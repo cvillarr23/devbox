@@ -276,3 +276,79 @@ def test_effort_carried_into_resume(monkeypatch, tmp_path):
         UUID, spawn._sh_quote(spawn.RESUME_HINT % 'codex resume'))
     assert '--effort' not in spawn.resume_script({**resume, 'effort': 'bogus'})
     assert '--effort' not in spawn.resume_script({**resume, 'effort': ''})
+
+
+def _roots_setup(tmp_path, monkeypatch, projects=None):
+    root = tmp_path / 'ws'
+    (root / 'a' / 'b').mkdir(parents=True)
+    (tmp_path / 'outside').mkdir()
+    config = _claude_config(tmp_path, monkeypatch, projects or {})
+    return root.resolve(), config
+
+
+def test_trusted_roots_marks_cwd_under_root(tmp_path, monkeypatch):
+    root, config = _roots_setup(tmp_path, monkeypatch, {'/o': {'k': 1}})
+    spawn.trust_under_roots(str(root / 'a' / 'b'), [str(root)])
+    spawn.trust_under_roots(str(root), [str(root)])
+    data = json.loads(config.read_text())['projects']
+    assert data[str(root / 'a' / 'b')] == {'hasTrustDialogAccepted': True}
+    assert data[str(root)] == {'hasTrustDialogAccepted': True} and data['/o'] == {'k': 1}
+
+
+def test_trusted_roots_ignores_outside_and_prefix_sibling(tmp_path, monkeypatch):
+    root, config = _roots_setup(tmp_path, monkeypatch)
+    sibling = tmp_path / 'ws-other'
+    sibling.mkdir()
+    before = config.read_text()
+    spawn.trust_under_roots(str(tmp_path / 'outside'), [str(root)])
+    spawn.trust_under_roots(str(sibling), [str(root)])
+    assert config.read_text() == before
+
+
+def test_trusted_roots_resolves_traversal_and_symlinks(tmp_path, monkeypatch):
+    root, config = _roots_setup(tmp_path, monkeypatch)
+    (root / 'link').symlink_to(tmp_path / 'outside')
+    before = config.read_text()
+    spawn.trust_under_roots(str(root / 'a' / '..' / '..' / 'outside'), [str(root)])
+    spawn.trust_under_roots(str(root / 'link'), [str(root)])
+    assert config.read_text() == before
+
+
+@pytest.mark.parametrize('kind', ['missing', 'invalid', 'symlink'])
+def test_trusted_roots_skips_unusable_config(tmp_path, monkeypatch, kind):
+    root, config = _roots_setup(tmp_path, monkeypatch)
+    if kind == 'missing':
+        config.unlink()
+    elif kind == 'invalid':
+        config.write_text('{nope')
+    else:
+        real = tmp_path / 'real.json'
+        real.write_text(config.read_text())
+        config.unlink()
+        config.symlink_to(real)
+    before = (config.read_text() if config.exists() else None)
+    spawn.trust_under_roots(str(root / 'a'), [str(root)])
+    assert (config.read_text() if config.exists() else None) == before
+    if kind == 'symlink':
+        assert json.loads(real.read_text())['projects'] == {}
+
+
+def test_trusted_roots_defaults(tmp_path, monkeypatch):
+    root = str((tmp_path).resolve())
+    assert spawn.trusted_roots({}) == []
+    assert spawn.trusted_roots({'DEVBOX_WORKSPACE': root}) == []
+    assert spawn.trusted_roots({'KUBERNETES_SERVICE_HOST': '1', 'DEVBOX_WORKSPACE': root}) == [root]
+    assert spawn.trusted_roots({'KUBERNETES_SERVICE_HOST': '1', 'DEVBOX_TRUSTED_ROOTS': ''}) == []
+    assert spawn.trusted_roots({'DEVBOX_TRUSTED_ROOTS': root + ':rel'}) == [root]
+
+
+def test_trusted_roots_unset_changes_nothing(tmp_path, monkeypatch):
+    root, config = _roots_setup(tmp_path, monkeypatch)
+    for key in ('DEVBOX_TRUSTED_ROOTS', 'KUBERNETES_SERVICE_HOST'):
+        monkeypatch.delenv(key, raising=False)
+    before = config.read_text()
+    spawn.trust_under_roots(str(root / 'a'))
+    assert config.read_text() == before
+    monkeypatch.setenv('DEVBOX_TRUSTED_ROOTS', str(root))
+    spawn.trust_under_roots(str(root / 'a'))
+    assert json.loads(config.read_text())['projects'][str(root / 'a')] == {'hasTrustDialogAccepted': True}

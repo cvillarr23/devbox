@@ -101,6 +101,7 @@ class Runtime:
                 cwd = cwd or os.environ.get('DEVBOX_WORKSPACE', '/workspace')
                 if not os.path.isabs(cwd) or not os.path.isdir(cwd):
                     raise ValueError('Working directory does not exist')
+                await asyncio.to_thread(child_session.trust_under_roots, cwd)
             else:
                 remote = Remote(config)
                 try:
