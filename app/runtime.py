@@ -60,18 +60,23 @@ class Remote:
 
 
 class Runtime:
+    RESTORE_BACKOFF = (15, 30, 60, 120, 375)  # seconds between remote restore tries (~10 min)
+
     def __init__(self):
         self.targets = environments.load()
         self.path = Path(store.state_dir()) / 'runtime.json'
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.sessions = json.loads(self.path.read_text()) if self.path.exists() else {}
         self._deferred = set()
+        self._restore_tasks = {}
         # Connected when the last server stopped (or died): recreated by restore().
         self.to_restore = [n for n, e in self.sessions.items()
-                           if e.get('restore') or e.get('connection') == 'connected']
+                           if e.get('restore') or e.get('restore_pending') or e.get('connection') == 'connected']
         for entry in self.sessions.values():
             entry['connection'] = 'stopped'
             entry['restore'] = False
+            entry.pop('restore_status', None)
+            entry.pop('restore_pending', None)
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
@@ -147,13 +152,17 @@ class Runtime:
                 raise
 
     async def restore(self):
-        """Bring back every local session that was connected before the restart.
+        """Bring back every session that was connected before the restart.
 
-        The zellij session is created here (resuming the last conversation when
-        there is one), so no dashboard click or open page is needed. Remote targets
-        stay stopped; their Reconnect needs the control connection.
+        Local sessions get their zellij recreated here (resuming the last
+        conversation when there is one). Remote targets are only reattached: ensure()
+        reopens the control connection and the terminal, whose attach joins the live
+        remote zellij; nothing is created or deleted on the target. An unreachable
+        target stays disconnected with a restore_status and is retried in the
+        background (RESTORE_BACKOFF), so it never delays local sessions.
         """
-        for name in self.to_restore:
+        names, self.to_restore = self.to_restore, []
+        for name in names:
             entry = self.sessions.get(name)
             if not entry or entry['target']['type'] != 'local':
                 continue
@@ -163,7 +172,37 @@ class Runtime:
                 await asyncio.to_thread(child_session.restore_session, name, cwd)
             except Exception as exc:
                 print('Could not restore session %s: %s' % (name, exc), flush=True)
-        self.to_restore = []
+        for name in names:
+            entry = self.sessions.get(name)
+            if entry and entry['target']['type'] != 'local':
+                self._restore_tasks[name] = asyncio.create_task(self._restore_remote(name))
+
+    async def _restore_remote(self, name):
+        """Reattach one remote session, retrying with bounded backoff."""
+        self.sessions[name]['restore_pending'] = True
+        for attempt in range(len(self.RESTORE_BACKOFF) + 1):
+            entry = self.sessions.get(name)  # ensure() replaces the entry dict
+            if not entry or entry['connection'] == 'connected':
+                return  # killed or reconnected by hand meanwhile
+            try:
+                await self.ensure(name, entry['environment'], entry['cwd'])
+                return  # the fresh entry carries no restore_status
+            except Exception as exc:
+                entry = self.sessions.get(name)
+                if not entry:
+                    return
+                last = attempt == len(self.RESTORE_BACKOFF)
+                entry['connection'] = 'disconnected'
+                entry['restore_status'] = ('Target unreachable (%s); gave up after %d tries, use Reconnect' % (exc, attempt + 1)
+                                           if last else 'Target unreachable (%s); retrying (%d/%d)'
+                                           % (exc, attempt + 1, len(self.RESTORE_BACKOFF) + 1))
+                print('Could not restore remote session %s: %s' % (name, entry['restore_status']), flush=True)
+                if last:
+                    entry.pop('restore_pending', None)
+                self.save()
+                if last:
+                    return
+                await asyncio.sleep(self.RESTORE_BACKOFF[attempt])
 
     async def close_forwards(self, name):
         for ident, item in list(self.forwards.items()):
@@ -487,7 +526,10 @@ class Runtime:
 
     async def close(self):
         await self.browser.stop()
+        for task in self._restore_tasks.values():
+            task.cancel()
+        await asyncio.gather(*self._restore_tasks.values(), return_exceptions=True)
         for entry in self.sessions.values():
-            entry['restore'] = entry['connection'] == 'connected'
+            entry['restore'] = entry['connection'] == 'connected' or bool(entry.get('restore_pending'))
         for name in list(self.children):
             await self.disconnect(name)
