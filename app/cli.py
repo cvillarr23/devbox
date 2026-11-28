@@ -173,9 +173,13 @@ def wait_sessions(caller, names, state, timeout=None, clock=None):
 
 
 def run_wait(args):
-    """Exit 0 reached, 1 timeout, 2 unknown session."""
-    caller = current_session()['session']
-    result = wait_sessions(caller, args.names, args.state, parse_duration(args.timeout) if args.timeout else None)
+    """Exit 0 reached, 1 timeout, 2 unknown session, 3 any other error (so 1 stays "timed out")."""
+    try:
+        caller = current_session()['session']
+        result = wait_sessions(caller, args.names, args.state, parse_duration(args.timeout) if args.timeout else None)
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(f'devbox: {exc}', file=sys.stderr)
+        return 3
     if result['unknown']:
         print('unknown session: ' + ', '.join(result['unknown']), file=sys.stderr)
         return 2

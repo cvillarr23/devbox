@@ -88,3 +88,11 @@ def test_exit_codes(monkeypatch, result, code):
     monkeypatch.setattr(cli, 'current_session', lambda: {'session': 'boss'})
     monkeypatch.setattr(cli, 'wait_sessions', lambda *a: result)
     assert cli.run_wait(argparse.Namespace(names=['a'], state='done', timeout='1m')) == code
+
+
+def test_other_errors_exit_3(monkeypatch):
+    def refuse(*a):
+        raise RuntimeError('x is not a child of boss')
+    monkeypatch.setattr(cli, 'current_session', lambda: {'session': 'boss'})
+    monkeypatch.setattr(cli, 'wait_sessions', refuse)
+    assert cli.run_wait(argparse.Namespace(names=['x'], state='done', timeout=None)) == 3
