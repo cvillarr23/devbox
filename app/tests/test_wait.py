@@ -1,0 +1,98 @@
+"""devbox wait: the server-side wait over a fake runtime, the CLI loop and exit codes."""
+import argparse
+import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cli
+import devbox_store as store
+import runtime
+
+
+@pytest.fixture
+def rt(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    rt = runtime.Runtime()
+    states = {}
+    for name in ('boss', 'kid', 'other'):
+        rt.sessions[name] = {'name': name, 'connection': 'connected', 'target': {'type': 'local'}}
+    monkeypatch.setattr(store, 'children', lambda parent: ['kid'] if parent == 'boss' else [])
+    monkeypatch.setattr(rt, 'status', lambda name: {'state': states.get(name, 'working')})
+    rt.states = states
+    return rt
+
+
+@pytest.mark.asyncio
+async def test_returns_when_state_reached(rt):
+    rt.states['kid'] = 'done'
+    result = await rt.operation('boss', 'wait', {'names': ['kid'], 'state': 'done', 'timeout': 5})
+    assert result == {'reached': True, 'states': {'kid': 'done'}, 'unknown': []}
+
+
+@pytest.mark.asyncio
+async def test_wakes_on_change_and_times_out(rt):
+    task = asyncio.create_task(rt.operation('boss', 'wait', {'names': ['kid'], 'state': 'done', 'timeout': 5}))
+    await asyncio.sleep(.1)
+    rt.states['kid'] = 'done'
+    assert (await task)['reached'] is True
+    rt.states['kid'] = 'working'
+    result = await rt.operation('boss', 'wait', {'names': ['kid'], 'state': 'done', 'timeout': .2})
+    assert result['reached'] is False and result['states'] == {'kid': 'working'}
+
+
+@pytest.mark.asyncio
+async def test_unknown_ended_and_refused(rt):
+    assert (await rt.operation('boss', 'wait', {'names': ['nope'], 'state': 'done'}))['unknown'] == ['nope']
+    del rt.sessions['kid']
+    result = await rt.operation('boss', 'wait', {'names': ['kid'], 'state': 'ended', 'continuing': True})
+    assert result['reached'] is True
+    with pytest.raises(ValueError, match='not a child'):
+        await rt.operation('boss', 'wait', {'names': ['other'], 'state': 'done'})
+    assert (await rt.operation('boss', 'wait', {'names': ['other'], 'state': 'working'}, restricted=False))['reached']
+    with pytest.raises(ValueError, match='itself'):
+        await rt.operation('boss', 'wait', {'names': ['boss'], 'state': 'done'}, restricted=False)
+    with pytest.raises(ValueError, match='state must be'):
+        await rt.operation('boss', 'wait', {'names': ['kid'], 'state': 'busy'})
+
+
+def test_client_loops_slices_until_reached(monkeypatch):
+    calls = []
+    answers = [{'reached': False, 'states': {'a': 'working'}, 'unknown': []},
+               {'reached': True, 'states': {'a': 'done'}, 'unknown': []}]
+    monkeypatch.setattr(cli, 'invoke', lambda caller, op, data: calls.append((caller, op, dict(data))) or answers.pop(0))
+    result = cli.wait_sessions('boss', ['a'], 'done', timeout=100, clock=lambda: 0)
+    assert result['reached'] and [c[2]['continuing'] for c in calls] == [False, True]
+    assert calls[0][1] == 'wait' and calls[0][2]['timeout'] == 100
+
+
+def test_client_stops_at_deadline(monkeypatch):
+    ticks = iter([0, 0, 10, 10])
+    monkeypatch.setattr(cli, 'invoke', lambda *a: {'reached': False, 'states': {'a': 'working'}, 'unknown': []})
+    assert cli.wait_sessions('boss', ['a'], 'done', timeout=5, clock=lambda: next(ticks))['reached'] is False
+
+
+def test_parse_duration():
+    assert [cli.parse_duration(t) for t in ('90', '90s', '5m', '2h')] == [90, 90, 300, 7200]
+    with pytest.raises(ValueError):
+        cli.parse_duration('soon')
+
+
+@pytest.mark.parametrize('result,code', [({'reached': True, 'states': {'a': 'done'}, 'unknown': []}, 0),
+                                         ({'reached': False, 'states': {'a': 'working'}, 'unknown': []}, 1),
+                                         ({'reached': False, 'states': {}, 'unknown': ['a']}, 2)])
+def test_exit_codes(monkeypatch, result, code):
+    monkeypatch.setattr(cli, 'current_session', lambda: {'session': 'boss'})
+    monkeypatch.setattr(cli, 'wait_sessions', lambda *a: result)
+    assert cli.run_wait(argparse.Namespace(names=['a'], state='done', timeout='1m')) == code
+
+
+def test_other_errors_exit_3(monkeypatch):
+    def refuse(*a):
+        raise RuntimeError('x is not a child of boss')
+    monkeypatch.setattr(cli, 'current_session', lambda: {'session': 'boss'})
+    monkeypatch.setattr(cli, 'wait_sessions', refuse)
+    assert cli.run_wait(argparse.Namespace(names=['x'], state='done', timeout=None)) == 3

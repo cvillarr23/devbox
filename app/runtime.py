@@ -298,6 +298,42 @@ class Runtime:
             ended.append(caller)
         return {'ended': ended}
 
+    WAIT_STATES = ('done', 'idle', 'waiting', 'working', 'ended')
+    WAIT_SLICE_MAX = 20
+
+    async def wait_sessions(self, caller, args, restricted=True):
+        """Block up to one slice (at most WAIT_SLICE_MAX seconds) until every named
+        session is in `state`; 'ended' means the session is gone. Returns
+        {reached, states, unknown}. A slice, not the whole wait: the remote relay
+        gives a request 30 seconds, so the client re-asks until its own deadline
+        and passes `continuing` so a session that ended meanwhile is not 'unknown'.
+        RESTRICTED limits targets to the caller's descendants, like kill."""
+        names = list(dict.fromkeys(args.get('names') or []))
+        state = args.get('state')
+        if not names:
+            raise ValueError('Name a session to wait for')
+        if state not in self.WAIT_STATES:
+            raise ValueError('state must be one of: ' + ', '.join(self.WAIT_STATES))
+        continuing = bool(args.get('continuing'))
+        unknown = [n for n in names if n not in self.sessions] if not continuing else []
+        if unknown:
+            return {'reached': False, 'states': {}, 'unknown': unknown}
+        own = self._descendants(caller)
+        for target in names:
+            if target == caller:
+                raise ValueError(f'{target} is the calling session; it cannot wait for itself')
+            if restricted and target not in own and target in self.sessions:
+                raise ValueError(f'{target} is not a child of {caller}; you can only wait for your own children')
+        limit = min(max(float(args.get('timeout', self.WAIT_SLICE_MAX)), 0), self.WAIT_SLICE_MAX)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + limit
+        while True:
+            states = {n: self.status(n)['state'] if n in self.sessions else 'ended' for n in names}
+            reached = all(v == state for v in states.values())
+            if reached or loop.time() >= deadline:
+                return {'reached': reached, 'states': states, 'unknown': []}
+            await asyncio.sleep(min(1, max(deadline - loop.time(), 0)))
+
     def _end_later(self, name):
         task = asyncio.get_running_loop().create_task(self.kill(name))
         self._deferred.add(task)
@@ -416,6 +452,8 @@ class Runtime:
             return await self.spawn(name, args)
         if operation == 'kill':
             return await self.kill_sessions(name, args, restricted)
+        if operation == 'wait':
+            return await self.wait_sessions(name, args, restricted)
         if operation == 'msg-send':
             return await message_router.send(self, name, args)
         if operation == 'msg-config':

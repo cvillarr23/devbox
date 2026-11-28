@@ -13,7 +13,7 @@ sys.path.insert(0, APP)
 
 import mcp_server  # noqa: E402
 
-PHASE_1 = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill'}
+PHASE_1 = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait'}
 
 
 class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -45,6 +45,8 @@ class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                     self.respond({'delivered': [{'to': data['to'], 'id': 7, 'delivery': 'queued'}]})
                 elif self.path.endswith('/spawn'):
                     self.respond({'name': 'child', 'url': 'http://x/view/child'})
+                elif self.path.endswith('/wait'):
+                    self.respond({'reached': True, 'states': {n: data['state'] for n in data['names']}, 'unknown': []})
                 else:
                     self.respond({'ok': True})
 
@@ -185,3 +187,11 @@ def test_session_kill_sends_restricted_request(tmp_path, control):
     assert not r1['result']['isError'] and not r2['result']['isError'] and r3['result']['isError']
     assert control.requests[0] == ('/api/sessions/s1/kill', {'names': ['kid'], 'self': False})
     assert control.requests[1][1]['self'] is True
+
+
+def test_session_wait_sends_wait_request(tmp_path, control):
+    (r1, r2) = run_server([call(1, 'session_wait', names=['kid'], state='done', timeout_seconds=5),
+                           call(2, 'session_wait', names=['kid'], state='busy')], tmp_path, socket=control.server_address)
+    assert not r1['result']['isError'] and r2['result']['isError']
+    path, data = control.requests[0]
+    assert path == '/api/sessions/s1/wait' and data['names'] == ['kid'] and data['state'] == 'done'
