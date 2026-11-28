@@ -21,6 +21,9 @@
 | `DEVBOX_BAO_ADDR` | unset | OpenBao address the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** button ([OpenBao login](#openbao-login-from-the-dashboard)); unset hides it and changes nothing else |
 | `DEVBOX_BAO_ROLE` | `admin` | OIDC role for the dashboard login |
 | `DEVBOX_BAO_MOUNT` | `oidc` | Path of the OIDC auth mount (`auth/<mount>`) |
+| `DEVBOX_BAO_BROKER_URL` | unset | bao-broker API for `devbox bao-elevate`, for example `http://bao-broker-api.bao-broker.svc:8080`. Unset: the command says it isn't configured and does nothing ([Elevated OpenBao access](#elevated-openbao-access-devbox-bao-elevate)) |
+| `DEVBOX_BAO_K8S_ROLE` | unset | Kubernetes auth role for the baseline login (`devbox-trial` or `devbox-dev`) |
+| `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for that login |
 | `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
 | `DEVBOX_CLAUDE_REMOTE_CONTROL` | `1` | `0`, `false`, `no` or `off` stops devbox from enabling Claude remote control at startup. Devbox sets `remoteControlAtStartup` in `~/.claude/settings.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a value you set is kept, and a pre-existing file is backed up to `settings.json.pre-devbox`. A symlinked `settings.json` (for example from a dotfiles installer) is never written through; see [Hooks and bootstrap](#hooks-and-bootstrap) |
 | `DEVBOX_TRUSTED_ROOTS` | `$DEVBOX_WORKSPACE` on Kubernetes (`KUBERNETES_SERVICE_HOST` set), otherwise unset | Colon-separated absolute paths. Before a local session starts its Claude agent (dashboard create, `devbox spawn`, restore after a restart), devbox marks the session's working directory trusted in `~/.claude.json` when it is a trusted root or under one, so Claude skips the folder trust dialog (Claude stores trust per exact path and does not inherit it from a parent). Symlinks and `..` are resolved first, so nothing outside the roots is ever trusted. Same safety rules as worktree trust: a missing, unparsable or symlinked `~/.claude.json` is left alone and failures never block the session. Empty disables it; unset elsewhere leaves behaviour unchanged. Does not cover a `cd` inside a running session or remote targets |
@@ -202,3 +205,21 @@ UID 1000, so agent self-update cannot work. It is disabled instead:
 `/etc/claude-code/managed-settings.json`, and
 `check_for_update_on_startup = false` in `/etc/codex/config.toml`. To update an
 agent, bump its pin and cut a release; `devbox doctor` shows when a pin is stale.
+
+## Elevated OpenBao access (`devbox bao-elevate`)
+
+A session normally holds only its kubernetes-auth baseline token. For more, `devbox bao-elevate` asks [bao-broker](https://github.com/cvillarr23/bao-broker), which pushes an ntfy approval request to a phone:
+
+```bash
+devbox bao-elevate --reason "rotate the grafana key" --paths secret/grafana/* --ttl 1h
+export BAO_TOKEN=$(cat ~/.../sessions/<session>/bao-token)   # the command prints the exact line
+devbox bao-elevate --exec -- bao kv get secret/grafana/key   # or run one command with the token
+devbox bao-elevate --revoke                                  # revoke early and delete the file
+```
+
+1. `bao login -method=kubernetes -no-store -token-only role=$DEVBOX_BAO_K8S_ROLE jwt=@$DEVBOX_BAO_JWT_FILE` gives a baseline token. It is held in memory only; `~/.vault-token` is never read or written.
+2. `POST $DEVBOX_BAO_BROKER_URL/v1/requests` with `Authorization: Bearer <baseline>`, `X-Devbox-Session` and `{reason, paths, ttl}`.
+3. `GET /v1/requests/{id}/wait` is long-polled in 30 s rounds, up to `--timeout` seconds (default 180). Denial, expiry and timeout exit non-zero.
+4. The wrapping token is unwrapped against `BAO_ADDR` (falling back to `VAULT_ADDR`, `DEVBOX_BAO_ADDR`, then `http://openbao.openbao.svc:8200`) and written to `$DEVBOX_STATE_DIR/sessions/<session>/bao-token`, mode 0600. If the unwrap fails, the wrap was used or expired, so the command warns of possible interception and revokes.
+
+`--paths` is informational: the approver sees it, but the token gets the broker's fixed elevated policy. Test on devbox-dev only.
