@@ -23,7 +23,7 @@ claude() { command claude "$@"; }
 devbox() { command devbox "$@"; }
 '''
 ZSHENV = '''export SHELL=/bin/zsh
-export PATH="/opt/devbox/bin:/opt/venv/bin:$PATH"
+export PATH="/opt/devbox/bin:/opt/venv/bin:$HOME/go/bin:$PATH"
 '''
 
 
