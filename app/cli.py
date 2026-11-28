@@ -142,6 +142,59 @@ def run_kill(args):
     return result
 
 
+def bao_elevate_parser():
+    parser = argparse.ArgumentParser(
+        prog='devbox bao-elevate',
+        usage='devbox bao-elevate --reason TEXT [--paths secret/x/*]... [--ttl 1h|8h] [--exec -- COMMAND...]\n'
+              '       devbox bao-elevate --exec -- COMMAND...   (use the current elevation)\n'
+              '       devbox bao-elevate --revoke')
+    parser.add_argument('--reason', help='why you need access; the approver sees it')
+    parser.add_argument('--paths', nargs='+', metavar='PATH', help='secret/... paths you need (shown to the approver, not enforced)')
+    parser.add_argument('--ttl', help='requested lifetime, for example 1h or 8h (default 1h)')
+    parser.add_argument('--revoke', action='store_true', help="revoke this session's elevated token")
+    parser.add_argument('--exec', dest='exec_', action='store_true',
+                        help='run COMMAND (after --) with BAO_TOKEN/VAULT_TOKEN set from the session token')
+    parser.add_argument('--session', help='override automatic detection')
+    parser.add_argument('--timeout', type=int, default=180, help='seconds to wait for approval (default 180)')
+    return parser
+
+
+def run_bao_elevate(argv):
+    import bao_elevate
+    command = []
+    if '--' in argv:
+        i = argv.index('--')
+        argv, command = argv[:i], argv[i + 1:]
+    parser = bao_elevate_parser()
+    args = parser.parse_args(argv)
+    if args.exec_ and not command:
+        parser.error('--exec needs a command after --')
+    if command and not args.exec_:
+        parser.error('a command after -- needs --exec')
+    if args.revoke and (args.reason or args.exec_):
+        parser.error('--revoke stands alone')
+    if not (args.revoke or args.reason or args.exec_):
+        parser.error('give --reason, --exec -- COMMAND, or --revoke')
+    session = current_session(args.session)['session']
+    try:
+        if args.revoke:
+            bao_elevate.run_revoke(session, sys.stdout)
+            return 0
+        if args.reason:
+            path, ttl = bao_elevate.run_elevate(session, args.reason, args.paths or [], args.ttl, sys.stderr,
+                                                total=args.timeout)
+            print(f'elevated token valid for {ttl or "the approved TTL"}, saved to {path} (mode 0600)', file=sys.stderr)
+            if not args.exec_:
+                print(f'export BAO_TOKEN=$(cat {path})')
+                print(f'# or: devbox bao-elevate --exec -- bao kv get secret/...', file=sys.stderr)
+        if args.exec_:
+            bao_elevate.exec_with_token(session, command)
+        return 0
+    except bao_elevate.ElevateError as exc:
+        print(f'devbox: {exc}', file=sys.stderr)
+        return 1
+
+
 AUTH_URL_RE = re.compile(r'https?://\S+')
 
 
@@ -325,6 +378,8 @@ def main():
                         'devbox-msg' if command == 'devbox-msg' else 'devbox msg')
     if command == 'devbox' and sys.argv[2:3] == ['auth-relay']:
         sys.exit(run_auth_relay(auth_relay_parser().parse_args(sys.argv[3:])))
+    if command == 'devbox' and sys.argv[2:3] == ['bao-elevate']:
+        sys.exit(run_bao_elevate(sys.argv[3:]))
     parser = argparse.ArgumentParser(prog=command)
     if command == 'devbox-open':
         parser.add_argument('--target', choices=('local', 'remote'), default=os.environ.get('DEVBOX_OPEN_TARGET', 'remote'))
