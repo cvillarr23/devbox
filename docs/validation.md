@@ -38,3 +38,12 @@ python tests/replacement_check.py seed --container devbox-ci
 docker rm -f devbox-ci && docker run -d --name devbox-ci ... # same volumes, next image
 python tests/replacement_check.py verify --container devbox-ci --cleanup
 ```
+
+Message delivery uses `tests/msg_check.py`, run inside a devbox (a throwaway one such as devbox-dev, never devbox-trial). It creates sessions `msgchk-a` (three agent panes) and `msgchk-b`/`msgchk-c` (children of one of a's panes) and sends real messages with the real `devbox-msg` and `devbox-status hook`. It checks `SESSION` (refused with several agents) versus `SESSION:PANE`, parent/children/siblings, quiet delivery as context on the next prompt, urgent versus quiet nudging, the Stop hook blocking once without a loop, and delivery after a restart. The agents are fake (a process named `claude` that calls the real hooks), so it needs no Claude login and doesn't show how a real Claude or Codex acts on the hook output.
+
+```sh
+kubectl -n devbox-dev exec -i deploy/devbox -- python3 - live < tests/msg_check.py     # about 1 minute
+kubectl -n devbox-dev exec -i deploy/devbox -- python3 - seed < tests/msg_check.py
+kubectl -n devbox-dev rollout restart deploy/devbox
+kubectl -n devbox-dev exec -i deploy/devbox -- python3 - verify --cleanup < tests/msg_check.py
+```

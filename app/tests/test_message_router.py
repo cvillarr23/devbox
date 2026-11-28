@@ -183,3 +183,23 @@ async def test_msg_config_sets_shows_and_resets_a_session_setting(rt):
         await rt.operation("c1", "msg-config", {"session": "solo", "nudge": ["chat"]})
     with pytest.raises(ValueError, match="unknown session"):
         await rt.operation("c1", "msg-config", {"session": "nope"})
+
+
+@pytest.mark.asyncio
+async def test_three_agent_session_pane_and_parent_pane_isolation(rt, monkeypatch):
+    """#58: a pm session with three agent panes; SESSION:PANE reaches only that pane, bare SESSION is refused,
+    and a child linked to one pane writes to and is addressed by that pane only."""
+    monkeypatch.setattr(store, "session_status", lambda n: {"state": "idle", "agents": [
+        {"pane": p, "agent": "claude", "state": "idle"} for p in (["0", "1", "2"] if n == "pm" else ["0"])]})
+    link("c1", "pm:2")
+    with pytest.raises(ValueError, match=r"ambiguous: pm has agents in panes 0 \(claude\), 1 \(claude\), 2 \(claude\)"):
+        await send(rt, "c1", "pm")
+    await send(rt, "c1", "pm:1", body="one")
+    await send(rt, "c1", "parent", body="parent")
+    assert [m["body"] for m in messages.inbox("pm", "1")] == ["one"]
+    assert [m["body"] for m in messages.inbox("pm", "2")] == ["parent"]
+    assert messages.inbox("pm", "0") == []
+    for pane in ("0", "1"):
+        with pytest.raises(ValueError, match="no children recorded for pm"):
+            await send(rt, "pm", "children", pane=pane)
+    assert [i["to"] for i in await send(rt, "pm", "children", pane="2")] == ["c1:0"]
