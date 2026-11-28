@@ -181,3 +181,8 @@ def test_setup_leaves_symlinked_settings_alone(tmp_path, monkeypatch):
     setup(tmp_path)
     assert target.read_text() == '{"theme": "dark"}'
     assert not list(tmp_path.rglob('*.pre-devbox'))
+
+
+def test_zshenv_puts_go_bin_on_path(tmp_path):
+    setup(tmp_path)
+    assert '$HOME/go/bin' in (tmp_path / '.zshenv').read_text()

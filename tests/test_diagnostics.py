@@ -31,6 +31,9 @@ def test_report_lists_gh_with_hint_when_missing(monkeypatch):
     gh = diagnostics.report()['tools']['gh']
     assert gh['available'] is False
     assert 'GH_VERSION' in gh['hint']
+    go = diagnostics.report()['tools']['go']
+    assert go['available'] is False
+    assert 'GO_VERSION' in go['hint']
 
 
 def no_managed(monkeypatch, tmp_path):
