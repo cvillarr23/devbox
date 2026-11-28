@@ -85,6 +85,12 @@ Every upgrade or rollback replaces the pod (`Recreate`):
 4. Check notes, projects and the Chrome profile.
 5. Reconnect the sessions you need.
 
+## Releasing
+
+`scripts/release.sh VERSION [--dry-run]` cuts a release: it opens the pin bump PR (`compose.yaml`, `deploy/kubernetes/deployment.yaml` and `kustomization.yaml`, the plugin manifest version), waits for its CI, squash-merges it, creates the `vVERSION` tag on the merge commit and creates the GitHub release. The release body is a one-line summary plus the PRs merged since the previous tag, taken from the commit subjects; edit it on GitHub afterwards. The pushed tag makes CI publish the `VERSION` image.
+
+It refuses unless you are on a clean `main` equal to `origin/main` whose CI run succeeded, VERSION is newer than the current pin, and the tag does not exist. It needs `gh` logged in with push and merge rights. `--dry-run` runs the same checks and prints the pin diff, PR body and release notes without changing anything. The script ends by printing the release gate below; the PR body carries it as a checklist. It does not run the gate, so do that before the homelab-deployment pin bump.
+
 ## Release gate
 
 Every devbox-trial bump restarts the pod and kills the live sessions, so a release candidate has to survive a restart on devbox-dev first. Work through these steps, each one a checkbox in the release PR template (`.github/PULL_REQUEST_TEMPLATE/release.md`; open the PR with `?template=release.md`):
