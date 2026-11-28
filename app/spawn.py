@@ -143,13 +143,20 @@ def inherit_folder_trust(repos, path):
     Never blanket trust: an untrusted repo still prompts. A missing, unparsable or
     symlinked ~/.claude.json is left alone, and failures never fail the spawn.
     """
+    _mark_trusted(path, repos)
+
+
+def _mark_trusted(path, repos):
+    """Set hasTrustDialogAccepted for `path`; with `repos`, only if one of them is already trusted."""
     config = Path.home() / ".claude.json"
     try:
         if config.is_symlink() or not config.is_file():
             return
         content = json.loads(config.read_text())
         projects = content.get("projects")
-        if not isinstance(projects, dict) or not any(
+        if not isinstance(projects, dict):
+            return
+        if repos is not None and not any(
                 isinstance(projects.get(r), dict) and projects[r].get("hasTrustDialogAccepted") is True
                 for r in repos):
             return
@@ -161,6 +168,37 @@ def inherit_folder_trust(repos, path):
         bootstrap._write_atomic(config, json.dumps(content, indent=2) + "\n")
     except (OSError, ValueError):
         pass
+
+
+def trusted_roots(env=None):
+    """Resolved DEVBOX_TRUSTED_ROOTS (colon-separated). Unset defaults to $DEVBOX_WORKSPACE on Kubernetes only; empty disables."""
+    env = os.environ if env is None else env
+    raw = env.get("DEVBOX_TRUSTED_ROOTS")
+    if raw is None:
+        if not env.get("KUBERNETES_SERVICE_HOST"):
+            return []
+        raw = env.get("DEVBOX_WORKSPACE", "/workspace")
+    roots = []
+    for item in raw.split(":"):
+        if item.strip() and os.path.isabs(item.strip()):
+            roots.append(os.path.realpath(item.strip()))
+    return roots
+
+
+def trust_under_roots(path, roots=None):
+    """Mark `path` trusted for Claude when its real path is inside a trusted root. Never trusts outside the roots.
+
+    Symlinks and `..` are resolved before the prefix check; the root itself counts.
+    Same safety rules as inherit_folder_trust: a missing, unparsable or symlinked
+    ~/.claude.json is left alone and failures never raise.
+    """
+    roots = trusted_roots() if roots is None else roots
+    if not roots or not path:
+        return
+    real = os.path.realpath(path)
+    if not any(real == r or real.startswith(r.rstrip("/") + "/") for r in roots):
+        return
+    _mark_trusted(real, None)
 
 
 def remove_worktree(cwd, path):
