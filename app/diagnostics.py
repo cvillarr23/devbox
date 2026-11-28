@@ -33,7 +33,8 @@ def confinement():
 
 
 MISSING_HINTS = {'gh': 'Rebuild the image; the GitHub CLI is installed from the pinned GH_VERSION release.',
-                 'bao': 'Rebuild the image; the OpenBao CLI is installed from the pinned BAO_VERSION release.'}
+                 'bao': 'Rebuild the image; the OpenBao CLI is installed from the pinned BAO_VERSION release.',
+                 'go': 'Rebuild the image; the Go toolchain is installed from the pinned GO_VERSION release.'}
 
 
 def _hooks_present(path):
@@ -95,6 +96,7 @@ def report():
         ('ttyd', ['--version']), ('google-chrome', ['--version']), ('node', ['--version']),
         ('python3', ['--version']), ('git', ['--version']),
         ('kubectl', ['version', '--client', '-o', 'json']), ('gh', ['--version']), ('bao', ['version']),
+        ('go', ['version']),
     ):
         executable = shutil.which(name)
         entry = {'available': bool(executable)}
