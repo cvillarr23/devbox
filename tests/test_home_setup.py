@@ -6,6 +6,45 @@ import home_setup
 from home_setup import main, run_installer, setup
 
 
+@pytest.fixture(autouse=True)
+def fake_passwd_home(tmp_path_factory, monkeypatch):
+    pw = tmp_path_factory.mktemp('passwd-home')
+    monkeypatch.setattr(home_setup, 'passwd_home', lambda: pw)
+    return pw
+
+
+def test_ssh_linked_from_passwd_home(tmp_path, fake_passwd_home):
+    setup(tmp_path)
+    link = fake_passwd_home / '.ssh'
+    assert link.is_symlink() and link.readlink() == tmp_path / '.ssh'
+
+
+def test_ssh_real_dir_untouched(tmp_path, fake_passwd_home):
+    (fake_passwd_home / '.ssh').mkdir()
+    (fake_passwd_home / '.ssh/config').write_text('mine\n')
+    setup(tmp_path)
+    assert not (fake_passwd_home / '.ssh').is_symlink()
+    assert (fake_passwd_home / '.ssh/config').read_text() == 'mine\n'
+
+
+def test_ssh_foreign_symlink_untouched(tmp_path, fake_passwd_home):
+    (fake_passwd_home / '.ssh').symlink_to('/elsewhere')
+    setup(tmp_path)
+    assert (fake_passwd_home / '.ssh').readlink() == Path('/elsewhere')
+
+
+def test_ssh_link_idempotent(tmp_path, fake_passwd_home):
+    setup(tmp_path)
+    setup(tmp_path)
+    assert (fake_passwd_home / '.ssh').readlink() == tmp_path / '.ssh'
+
+
+def test_ssh_noop_when_home_is_passwd_home(tmp_path, monkeypatch):
+    monkeypatch.setattr(home_setup, 'passwd_home', lambda: tmp_path)
+    setup(tmp_path)
+    assert not (tmp_path / '.ssh').exists() and not (tmp_path / '.ssh').is_symlink()
+
+
 def make_dotfiles(path, script='#!/bin/sh\nprintf "%s|%s\\n" "$PWD" "$*" > "$HOME/installer-ran"\n'):
     path.mkdir(parents=True)
     installer = path / 'install.sh'

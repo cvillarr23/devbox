@@ -58,6 +58,10 @@ The container image installs managed agent hooks without changing mounted user c
 
 Bootstrap is explicit and repeatable. It checks Python/Zellij first, replaces the helper bundle, replaces only hooks whose command invokes devbox-status, and preserves unrelated settings. Remote targets require Python 3.10 or newer.
 
+## SSH config under a relocated HOME
+
+On Kubernetes `HOME=/data/home` (the PVC) while the passwd home is `/home/devbox`, and OpenSSH reads `~/.ssh` from the passwd home. At every start `devbox-setup-home` links `/home/devbox/.ssh` to `$HOME/.ssh`, so `~/.ssh/config` on the volume is honored (including `type: ssh` environments). A real directory or a symlink to elsewhere at the passwd home is never replaced; with `HOME` equal to the passwd home (Docker Compose) nothing happens. Other tools that resolve `~` from the passwd home rather than `$HOME` are not covered.
+
 ## Skills plugin
 
 The devbox skills (`devbox-browser`, `devbox-msg`, `devbox-notes`, `devbox-spawn`) ship as a Claude Code plugin from this repository: marketplace `devbox` (`.claude-plugin/marketplace.json`), plugin `devbox`, install id `devbox@devbox`. Both names are a stable public interface. The skills live in `plugins/devbox/skills/` and version with devbox releases.

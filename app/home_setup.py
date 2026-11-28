@@ -1,6 +1,7 @@
 """Initialize a persistent shell home without importing host credentials."""
 import argparse
 import os
+import pwd
 from pathlib import Path
 import shutil
 import subprocess
@@ -35,6 +36,26 @@ def write_config(path, content):
     path.write_text(MARKER + content)
 
 
+def passwd_home():
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def link_ssh(home, pw_home):
+    """OpenSSH reads ~/.ssh from the passwd home, not $HOME; point it at $HOME/.ssh.
+
+    Never replaces a real directory or a symlink that points elsewhere.
+    """
+    if pw_home == home or not pw_home.is_dir():
+        return
+    link = pw_home / '.ssh'
+    if link.is_symlink() or link.exists():
+        return
+    try:
+        link.symlink_to(home / '.ssh')
+    except OSError as exc:
+        print(f'warning: could not link {link}: {exc}', file=sys.stderr)
+
+
 def setup(home, omz=Path('/opt/oh-my-zsh')):
     """Seed a dotfiles-agnostic shell home; never reads any dotfiles checkout."""
     home.mkdir(parents=True, exist_ok=True)
@@ -48,6 +69,7 @@ def setup(home, omz=Path('/opt/oh-my-zsh')):
     install_mcp(ROOT, home)
     enable_plugin(home / '.claude/settings.json', plugin_base(ROOT))
     install_skills(ROOT, home)
+    link_ssh(home, passwd_home())
 
 
 def _resolve_installer(checkout, installer):
