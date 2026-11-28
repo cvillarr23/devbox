@@ -30,9 +30,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-APP = os.environ.get('MSGCHK_APP', '/opt/devbox/app')
+APP = os.environ.get('MSGCHK_APP') or ('/opt/devbox/app' if os.path.isdir('/opt/devbox/app') else str(Path(__file__).resolve().parents[1] / 'app'))
 sys.path.insert(0, APP)
-os.environ.setdefault('DEVBOX_STATE_DIR', '/data/state')
 
 import devbox_store as store  # noqa: E402
 import messages  # noqa: E402
@@ -84,6 +83,18 @@ LAUNCH = ('import os,sys;'
 
 class Fail(AssertionError):
     pass
+
+
+# Instances whose sessions belong to the user: this check creates, messages and deletes sessions.
+PROTECTED_HOSTS = ('devbox.roo-net.cc', 'devbox-next.roo-net.cc')
+
+
+def refuse_protected(env):
+    """Raise unless ENV says this isn't devbox-trial/-next, or MSG_CHECK_ALLOW=1."""
+    url = env.get('DEVBOX_PUBLIC_URL', '')
+    if env.get('MSG_CHECK_ALLOW') != '1' and any(host in url for host in PROTECTED_HOSTS):
+        raise Fail('refusing to run on %s: this is not a throwaway devbox (use devbox-dev; '
+                   'MSG_CHECK_ALLOW=1 overrides)' % url)
 
 
 def check(ok, what, detail=''):
@@ -356,6 +367,8 @@ if __name__ == '__main__':
     parser.add_argument('--cleanup', action='store_true', help='verify: remove the sessions afterwards')
     args = parser.parse_args()
     try:
+        refuse_protected(os.environ)
+        os.environ.setdefault('DEVBOX_STATE_DIR', '/data/state')
         {'live': run_live, 'seed': run_seed, 'verify': run_verify}[args.phase](args)
     except Fail as error:
         print('FAIL: %s' % error, file=sys.stderr)
