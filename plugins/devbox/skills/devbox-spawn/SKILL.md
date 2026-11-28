@@ -36,6 +36,6 @@ Spawn appends one line to the prompt naming you and how to reach you. The child 
 
 ## Collecting results
 - `devbox msg inbox` shows questions and `done` reports from your children.
-- `devbox wait <child>... --state done` blocks until they finish, without polling.
+- `devbox wait <child>... --state done [--timeout 30m]` blocks until every named child is in the state (`done`, `idle`, `waiting`, `working` or `ended`; `ended` = the session is gone), without polling: the server holds each request and answers on change. Exit code 0 reached, 1 timeout (no timeout = wait forever), 2 unknown session, 3 other error such as naming a session that isn't your descendant. Only your own descendants may be waited for, the same limit as `devbox kill`. The MCP `session_wait` tool does the same (`names`, `state`, `timeout_seconds`, default 600) and returns `reached`, `timed_out`, `states` and `unknown`.
 - Review the child's branch or PR yourself before reporting it done.
 - End finished children with `devbox kill NAME...`, or `devbox kill --children` for all of yours that are done or idle with no unread urgent messages (lists them and asks first; `--yes` skips the prompt). `devbox kill --self` ends your own session; without `--self` the calling session is refused. The MCP `session_kill` tool does the same but only for your own children and yourself; `devbox kill` over the control socket has the same server-side limit (your descendants and yourself). Exit code 0 only if every named session was ended.

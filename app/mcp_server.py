@@ -83,6 +83,20 @@ def session_kill(args):
     return result
 
 
+def session_wait(args):
+    import cli
+    names = args.get('names')
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
+        raise ValueError('names must be a non-empty list of session names')
+    if args.get('state') not in cli.WAIT_STATES:
+        raise ValueError('state must be one of: ' + ', '.join(cli.WAIT_STATES))
+    timeout = args.get('timeout_seconds', 600)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout < 0:
+        raise ValueError('timeout_seconds must be a non-negative number')
+    result = cli.wait_sessions(cli.current_session()['session'], names, args['state'], timeout)
+    return {**result, 'timed_out': not result['reached'] and not result['unknown']}
+
+
 def _string(description, **extra):
     return {'type': 'string', 'description': description, **extra}
 
@@ -128,6 +142,14 @@ def _tools():
          _schema({'names': {'type': 'array', 'items': {'type': 'string'},
                             'description': 'Session names to end: your children and/or this session'}},
                  ['names']), session_kill),
+        ('session_wait', 'Block until your child sessions reach a state (done, idle, waiting, working or ended) '
+                         'or the timeout passes, without polling. Returns reached, timed_out, the states and any '
+                         'unknown sessions. Only your own children (descendants) are allowed.',
+         _schema({'names': {'type': 'array', 'items': {'type': 'string'},
+                            'description': 'Child session names; all must reach the state'},
+                  'state': _string('State to wait for', enum=['done', 'idle', 'waiting', 'working', 'ended']),
+                  'timeout_seconds': {'type': 'number', 'description': 'Give up after this long (default 600)'}},
+                 ['names', 'state']), session_wait),
     ]
 
 

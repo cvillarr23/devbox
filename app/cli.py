@@ -142,6 +142,48 @@ def run_kill(args):
     return result
 
 
+WAIT_STATES = ('done', 'idle', 'waiting', 'working', 'ended')
+
+
+def parse_duration(text):
+    """Seconds from 90, 90s, 5m, 2h."""
+    match = re.fullmatch(r'(\d+(?:\.\d+)?)([smh]?)', str(text).strip())
+    if not match:
+        raise ValueError(f'Invalid duration: {text} (use 90, 90s, 5m or 2h)')
+    return float(match.group(1)) * {'': 1, 's': 1, 'm': 60, 'h': 3600}[match.group(2)]
+
+
+def wait_sessions(caller, names, state, timeout=None, clock=None):
+    """Wait for NAMES to reach STATE; the server holds each request (a long-poll
+    of at most 20 seconds) and answers when they do, so there is no client
+    sleeping. Returns {reached, states, unknown}; reached False means timeout."""
+    import time
+    clock = clock or time.monotonic
+    deadline = None if timeout is None else clock() + timeout
+    continuing = False
+    while True:
+        remaining = None if deadline is None else max(deadline - clock(), 0)
+        data = {'names': names, 'state': state, 'continuing': continuing}
+        if remaining is not None:
+            data['timeout'] = remaining
+        result = invoke(caller, 'wait', data)
+        if result['reached'] or result['unknown'] or (deadline is not None and clock() >= deadline):
+            return result
+        continuing = True
+
+
+def run_wait(args):
+    """Exit 0 reached, 1 timeout, 2 unknown session."""
+    caller = current_session()['session']
+    result = wait_sessions(caller, args.names, args.state, parse_duration(args.timeout) if args.timeout else None)
+    if result['unknown']:
+        print('unknown session: ' + ', '.join(result['unknown']), file=sys.stderr)
+        return 2
+    summary = ' '.join(f'{n}={s}' for n, s in result['states'].items())
+    print(('reached ' if result['reached'] else 'timeout ') + summary)
+    return 0 if result['reached'] else 1
+
+
 def bao_elevate_parser():
     parser = argparse.ArgumentParser(
         prog='devbox bao-elevate',
@@ -441,7 +483,13 @@ def main():
         kill.add_argument('--children', action='store_true',
                           help='end your children that are done or idle with no unread urgent messages')
         kill.add_argument('--yes', action='store_true', help='skip the --children confirmation')
+        wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
+        wait.add_argument('names', nargs='+', metavar='SESSION')
+        wait.add_argument('--state', required=True, choices=WAIT_STATES)
+        wait.add_argument('--timeout', metavar='DUR', help='give up after DUR (90, 90s, 5m, 2h); default: wait forever')
         args = parser.parse_args(sys.argv[2:])
+        if args.command == 'wait':
+            sys.exit(run_wait(args))
         if args.command == 'spawn':
             return run_spawn(args)
         if args.command == 'kill':
