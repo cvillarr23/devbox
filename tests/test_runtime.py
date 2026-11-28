@@ -68,7 +68,7 @@ async def test_restart_does_not_resume_processes(state):
 
 
 @pytest.mark.asyncio
-async def test_restore_recreates_local_sessions_only(state, monkeypatch):
+async def test_restore_recreates_local_sessions_and_only_reattaches_remote(state, monkeypatch):
     rt = runtime.Runtime()
     for name, kind in (('one', 'local'), ('two', 'remote')):
         rt.sessions[name] = {'name': name, 'port': 7690, 'connection': 'connected', 'environment': kind,
@@ -82,8 +82,93 @@ async def test_restore_recreates_local_sessions_only(state, monkeypatch):
     monkeypatch.setattr(restored, 'ensure', ensure)
     monkeypatch.setattr(runtime.child_session, 'restore_session', lambda name, cwd: calls.append(('zellij', name)))
     await restored.restore()
-    assert calls == [('ensure', 'one'), ('zellij', 'one')]
+    await asyncio.gather(*restored._restore_tasks.values())
+    # Remote: ensure (reattach) only; no zellij is created or deleted for it.
+    assert calls == [('ensure', 'one'), ('zellij', 'one'), ('ensure', 'two')]
     assert restored.to_restore == []
+
+
+def _remote_runtime(state, monkeypatch):
+    rt = runtime.Runtime()
+    rt.sessions['two'] = {'name': 'two', 'port': 7690, 'connection': 'connected', 'environment': 'remote',
+                          'target': {'type': 'remote'}, 'cwd': str(state), 'started_at': 1}
+    rt.save()
+    restored = runtime.Runtime()
+    monkeypatch.setattr(restored, 'RESTORE_BACKOFF', (0, 0))
+    return restored
+
+
+@pytest.mark.asyncio
+async def test_unreachable_remote_is_retried_then_connects(state, monkeypatch):
+    restored = _remote_runtime(state, monkeypatch)
+    tries = []
+
+    async def ensure(name, target, cwd):
+        tries.append(name)
+        if len(tries) < 3:
+            raise RuntimeError('ssh: no route')
+        restored.sessions[name] = {**restored.sessions[name], 'connection': 'connected'}
+        restored.sessions[name].pop('restore_status', None)
+    monkeypatch.setattr(restored, 'ensure', ensure)
+    await restored.restore()
+    await asyncio.gather(*restored._restore_tasks.values())
+    assert len(tries) == 3
+    assert restored.sessions['two']['connection'] == 'connected'
+
+
+@pytest.mark.asyncio
+async def test_unreachable_remote_left_disconnected_after_bounded_retries(state, monkeypatch):
+    restored = _remote_runtime(state, monkeypatch)
+    tries = []
+
+    async def ensure(name, target, cwd):
+        tries.append(name)
+        raise RuntimeError('ssh: no route')
+    monkeypatch.setattr(restored, 'ensure', ensure)
+    await restored.restore()  # returns without waiting for the retries
+    await asyncio.gather(*restored._restore_tasks.values())
+    entry = restored.sessions['two']
+    assert len(tries) == 3  # first try + 2 backoff retries
+    assert entry['connection'] == 'disconnected'
+    assert 'gave up' in entry['restore_status'] and 'no route' in entry['restore_status']
+    assert not entry.get('restore_pending')
+
+
+@pytest.mark.asyncio
+async def test_pending_remote_restore_survives_another_restart(state, monkeypatch):
+    restored = _remote_runtime(state, monkeypatch)
+    monkeypatch.setattr(restored, 'RESTORE_BACKOFF', (3600,))
+
+    async def ensure(name, target, cwd):
+        raise RuntimeError('down')
+    monkeypatch.setattr(restored, 'ensure', ensure)
+    await restored.restore()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    await restored.close()
+    restored.save()
+    assert runtime.Runtime().to_restore == ['two']
+
+
+@pytest.mark.asyncio
+async def test_slow_remote_does_not_block_local_restore(state, monkeypatch):
+    rt = runtime.Runtime()
+    for name, kind in (('one', 'local'), ('two', 'remote')):
+        rt.sessions[name] = {'name': name, 'port': 7690, 'connection': 'connected', 'environment': kind,
+                             'target': {'type': kind}, 'cwd': str(state), 'started_at': 1}
+    rt.save()
+    restored = runtime.Runtime()
+    done = []
+
+    async def ensure(name, target, cwd):
+        if name == 'two':
+            await asyncio.sleep(3600)
+        done.append(name)
+    monkeypatch.setattr(restored, 'ensure', ensure)
+    monkeypatch.setattr(runtime.child_session, 'restore_session', lambda name, cwd: None)
+    await asyncio.wait_for(restored.restore(), 5)
+    assert done == ['one']
+    await restored.close()
 
 
 @pytest.mark.asyncio
