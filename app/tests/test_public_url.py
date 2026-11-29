@@ -37,9 +37,9 @@ async def test_public_url_in_config_and_session_list(dashboard, monkeypatch):  #
     monkeypatch.delenv('DEVBOX_PUBLIC_URL', raising=False)
     assert '"publicHost": ""' in await (await client.get('/')).text()
     assert 'view_url' not in (await (await client.get('/api/sessions')).json())[0]
-    monkeypatch.setenv('DEVBOX_PUBLIC_URL', 'https://devbox-next.roo-net.cc/')
-    assert '"publicHost": "https://devbox-next.roo-net.cc"' in await (await client.get('/')).text()
-    assert (await (await client.get('/api/sessions')).json())[0]['view_url'] == 'https://devbox-next.roo-net.cc/view/one'
+    monkeypatch.setenv('DEVBOX_PUBLIC_URL', 'https://devbox.example.com/')
+    assert '"publicHost": "https://devbox.example.com"' in await (await client.get('/')).text()
+    assert (await (await client.get('/api/sessions')).json())[0]['view_url'] == 'https://devbox.example.com/view/one'
 
 
 def test_devbox_session_json_view_url(monkeypatch, capsys):
@@ -48,9 +48,9 @@ def test_devbox_session_json_view_url(monkeypatch, capsys):
     monkeypatch.delenv('DEVBOX_PUBLIC_URL', raising=False)
     cli.main()
     assert 'view_url' not in json.loads(capsys.readouterr().out)
-    monkeypatch.setenv('DEVBOX_PUBLIC_URL', 'https://devbox-next.roo-net.cc')
+    monkeypatch.setenv('DEVBOX_PUBLIC_URL', 'https://devbox.example.com')
     cli.main()
-    assert json.loads(capsys.readouterr().out)['view_url'] == 'https://devbox-next.roo-net.cc/view/one'
+    assert json.loads(capsys.readouterr().out)['view_url'] == 'https://devbox.example.com/view/one'
 
 
 def test_state_dir_default(monkeypatch):

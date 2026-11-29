@@ -23,7 +23,7 @@ TOTAL_SECONDS = 180
 NOT_CONFIGURED = (
     'bao-elevate is not configured: set DEVBOX_BAO_BROKER_URL to the bao-broker API '
     '(for example http://bao-broker-api.bao-broker.svc:8080), and DEVBOX_BAO_K8S_ROLE to the '
-    'kubernetes auth role of this devbox (devbox-trial or devbox-dev). '
+    'kubernetes auth role of this devbox (the role bound to the namespace and service account devbox runs as). '
     'Without a broker there is nothing to elevate against.')
 
 

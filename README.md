@@ -1,8 +1,8 @@
 # Devbox
 
-A personal development environment with browser terminals, Claude Code and Codex status, session notes, and on-demand Chrome through web VNC. Run it with Docker or Kubernetes, and work locally or on managed SSH/Kubernetes targets.
+Devbox is a self-hosted development environment with browser terminals, Claude Code and Codex status, session notes, messaging between agent sessions, and on-demand Chrome through web VNC. It runs on Docker or Kubernetes and works on the local container or on managed SSH and Kubernetes targets.
 
-Each installation belongs to one trusted user. Share this project by deploying separate instances.
+Each installation serves one trusted user. To give several people an environment, deploy one instance each.
 
 ## Runtime prerequisites
 
@@ -43,13 +43,13 @@ docker compose exec devbox sh -c 'cat /data/access-token; printf "\n"'
 
 Open <http://localhost:7680> and enter the access token. Create a session, choose its environment, and open its terminal. Change `DEVBOX_HOST_PORT` if port 7680 is already occupied.
 
-Home, agent login configuration, Chrome's profile, and session state persist in Docker volumes. Projects use the directory configured by `DEVBOX_PROJECTS`. Mount writable directories owned by UID/GID 1000. No credentials are built into the image; log in to the agent CLIs from a terminal or supply your configuration at runtime.
+Home, agent login configuration, Chrome's profile, and session state persist in Docker volumes. Projects use the directory configured by `DEVBOX_PROJECTS`. Mounted writable directories must be owned by UID/GID 1000. The image contains no credentials; log in to the agent CLIs from a terminal or supply your configuration at runtime.
 
 To use `gh`, run `gh auth login` in a session and choose the device-code flow, which needs no loopback callback. The token is stored in `~/.config/gh` and persists in the home volume; nothing is baked into the image.
 
-Images are published for `linux/amd64` and `linux/arm64` under the same tag, so Docker pulls the native build. The initial release includes pinned Codex, Claude Code, Zellij, ttyd, Node, Python, kubectl, the GitHub CLI (`gh`), the OpenBao CLI (`bao`), Go (`go`, `gofmt`, `gopls`; module cache under `~/go`), and Chrome versions. Agent self-update is disabled; Codex and Claude Code versions change only through a new release (see [configuration](docs/configuration.md#agent-versions)). Extend the Dockerfile for project-specific dependencies.
+Images are published for `linux/amd64` and `linux/arm64` under the same tag, so Docker pulls the native build. The image includes pinned Codex, Claude Code, Zellij, ttyd, Node, Python, kubectl, the GitHub CLI (`gh`), the OpenBao CLI (`bao`), Go (`go`, `gofmt`, `gopls`; module cache under `~/go`), and Chrome versions. Agent self-update is disabled; Codex and Claude Code versions change only through a new release (see [configuration](docs/configuration.md#agent-versions)). Extend the Dockerfile for project-specific dependencies.
 
-Pull requests from branches in this repository also publish `ghcr.io/cvillarr23/devbox:pr-<number>` (plus `sha-<short>`) once CI passes, so a change can run in a real pod before merge. Fork PRs publish nothing. PR tags are not cleaned up automatically; delete stale `pr-*` versions from the package page.
+Pull requests from branches in this repository also publish `ghcr.io/cvillarr23/devbox:pr-<number>` (plus `sha-<short>`) once CI passes, so a change can run in a real pod before merge. Fork PRs publish nothing. Delete stale `pr-*` tags from the package page.
 
 
 ## macOS (Apple Silicon, Docker Desktop)
@@ -71,11 +71,11 @@ The in-container Chrome (Google Chrome for Linux arm64) works through the **Brow
 ## Kubernetes quickstart
 
 ```sh
-kubectl create namespace devbox-trial
-kubectl -n devbox-trial apply -k deploy/kubernetes
-kubectl -n devbox-trial rollout status deployment/devbox
-kubectl -n devbox-trial exec deployment/devbox -- sh -c 'cat /data/state/access-token; printf "\n"'
-kubectl -n devbox-trial port-forward service/devbox 17860:7680
+kubectl create namespace devbox
+kubectl -n devbox apply -k deploy/kubernetes
+kubectl -n devbox rollout status deployment/devbox
+kubectl -n devbox exec deployment/devbox -- sh -c 'cat /data/state/access-token; printf "\n"'
+kubectl -n devbox port-forward service/devbox 17860:7680
 ```
 
 Open <http://localhost:17860>. The manifests use one replica, a 20Gi ReadWriteOnce PVC for home and state, a 40Gi one for `/workspace`, a ClusterIP Service, health probes, and a memory-backed `/dev/shm`. Customize storage, resources, and environment configuration with Kustomize. The default ServiceAccount token is not mounted.
@@ -108,14 +108,13 @@ installer's own arguments with a repeatable `--dotfiles-arg`, for example
 the image's shell seeding works on its own. Restart your shell with `exec zsh`
 or create a new session afterwards.
 
-`--roo-coder` is deprecated, prints a warning and does nothing. It will be
-removed in the next release; the dotfiles installer installs Roo Coder.
+`--roo-coder` is a deprecated no-op that prints a warning.
 
 The installer runs only when you invoke `devbox-setup-home --dotfiles`, never
 automatically at startup, and devbox never downloads private repos. No private
 dotfiles, Git credentials, secrets, or Roo Coder source are included in the
 public image. Copy a checkout without its `.git` directories, or mount it using
-your deployment's configuration.
+your own configuration.
 
 The shell setup keeps the image's Claude launcher working and uses the local
 `devbox` CLI instead of a dotfiles shortcut to a separate host. Agent settings,
@@ -231,7 +230,7 @@ Agents in different sessions message each other with `devbox-msg` (also `devbox 
 ```sh
 devbox-msg who                                       # me, parent, children, siblings
 devbox-msg send parent --kind question "A or B? I lean A because ..."
-devbox-msg send ui-143:3 --kind review "Round 1 posted on PR #12"
+devbox-msg send ui-143:3 --kind review "Round 1 posted on the PR"
 devbox-msg inbox --unread
 devbox-msg ack --all
 ```

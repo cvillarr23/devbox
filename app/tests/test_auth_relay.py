@@ -7,10 +7,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import auth_relay
 
-PUBLIC = 'https://devbox-next.roo-net.cc'
+PUBLIC = 'https://devbox.example.com'
 
 
-def auth_url(state='st1', redirect='https://devbox-next.roo-net.cc:443/oidc/callback'):
+def auth_url(state='st1', redirect='https://devbox.example.com:443/oidc/callback'):
     return 'https://accounts.google.com/o/oauth2/v2/auth?' + urlencode(
         {'client_id': 'x', 'redirect_uri': redirect, 'state': state})
 
@@ -90,8 +90,8 @@ def test_requires_public_url(relay, monkeypatch):
 @pytest.mark.parametrize('redirect', [
     'http://localhost:8250/oidc/callback',
     'https://evil.example/oidc/callback',
-    'https://devbox-next.roo-net.cc:8443/oidc/callback',
-    'https://devbox-next.roo-net.cc/other',
+    'https://devbox.example.com:8443/oidc/callback',
+    'https://devbox.example.com/other',
     '',
 ])
 def test_redirect_uri_must_be_devbox_callback(relay, redirect):
@@ -102,7 +102,7 @@ def test_redirect_uri_must_be_devbox_callback(relay, redirect):
 
 def test_redirect_uri_without_explicit_port_accepted(relay):
     r, _ = relay
-    r.register('one', 8250, auth_url(redirect='https://devbox-next.roo-net.cc/oidc/callback'))
+    r.register('one', 8250, auth_url(redirect='https://devbox.example.com/oidc/callback'))
 
 
 def test_url_without_state_rejected(relay):
