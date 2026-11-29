@@ -23,10 +23,13 @@ def load(path=None):
         if not isinstance(name, str) or not NAME.fullmatch(name) or not isinstance(config, dict):
             raise ValueError('invalid environment name or configuration')
         kind = config.get('type')
-        required = {'local': (), 'ssh': ('host',), 'kubernetes': ('context', 'namespace', 'selector', 'container')}
+        required = {'local': (), 'ssh': ('host',), 'kubernetes': ('namespace', 'selector', 'container')}
         if kind not in required:
             raise ValueError(f'{name}: unknown environment type')
-        for key in required[kind]:
+        optional = ('context',) if kind == 'kubernetes' else ()
+        for key in required[kind] + optional:
+            if key in optional and config.get(key) is None:
+                continue
             value = config.get(key)
             if not isinstance(value, str) or not value or value.startswith('-') or '\n' in value or '\0' in value:
                 raise ValueError(f'{name}: invalid {key}')
@@ -48,10 +51,15 @@ async def run(argv, data=None, timeout=20):
     return out
 
 
+def _context_args(config):
+    # Without a context kubectl uses the pod's in-cluster ServiceAccount.
+    return ['--context', config['context']] if config.get('context') else []
+
+
 async def resolve(config):
     config = dict(config)
     if config['type'] == 'kubernetes':
-        out = await run(['kubectl', '--context', config['context'], '-n', config['namespace'],
+        out = await run(['kubectl', *_context_args(config), '-n', config['namespace'],
                          'get', 'pods', '-l', config['selector'], '-o', 'json'])
         pods = [p for p in json.loads(out)['items'] if not p['metadata'].get('deletionTimestamp')
                 and p.get('status', {}).get('phase') == 'Running'
@@ -69,7 +77,7 @@ def transport(config, command, tty=False):
                 '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2',
                 config['host'], shlex.join(command)]
     if config['type'] == 'kubernetes':
-        return ['kubectl', '--context', config['context'], '-n', config['namespace'],
+        return ['kubectl', *_context_args(config), '-n', config['namespace'],
                 'exec', '-it' if tty else '-i', config['pod'], '-c', config['container'], '--', *command]
     return command
 

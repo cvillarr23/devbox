@@ -25,6 +25,37 @@ def test_ssh_command_arguments_are_quoted():
     assert command[-1] == "printf '$(touch /tmp/unsafe)'"
 
 
+def test_kubernetes_context_is_optional(state):
+    base = '    type: kubernetes\n    namespace: n\n    selector: app=x\n    container: main\n'
+    path = state / 'environments.yaml'
+    path.write_text('environments:\n  pod:\n' + base)
+    assert 'context' not in environments.load()['pod']
+    path.write_text('environments:\n  pod:\n' + base + '    context: dev\n')
+    assert environments.load()['pod']['context'] == 'dev'
+    path.write_text('environments:\n  pod:\n' + base + '    context: "-bad"\n')
+    with pytest.raises(ValueError, match='context'):
+        environments.load()
+    path.write_text('environments:\n  pod:\n    type: kubernetes\n    namespace: n\n')
+    with pytest.raises(ValueError, match='selector'):
+        environments.load()
+
+
+def test_kubernetes_transport_context_flag():
+    config = {'type': 'kubernetes', 'namespace': 'n', 'pod': 'p', 'container': 'main'}
+    assert environments.transport(config, ['true']) == ['kubectl', '-n', 'n', 'exec', '-i', 'p', '-c', 'main', '--', 'true']
+    argv = environments.transport({**config, 'context': 'c'}, ['true'], tty=True)
+    assert argv[:5] == ['kubectl', '--context', 'c', '-n', 'n'] and '-it' in argv
+
+
+@pytest.mark.asyncio
+async def test_resolve_omits_context_without_one(monkeypatch):
+    pod = {'metadata': {'name': 'a', 'uid': '1'}, 'status': {'phase': 'Running', 'containerStatuses': [{'name': 'main', 'ready': True}]}}
+    run = AsyncMock(return_value=json.dumps({'items': [pod]}).encode())
+    monkeypatch.setattr(environments, 'run', run)
+    result = await environments.resolve({'type': 'kubernetes', 'namespace': 'n', 'selector': 'app=x', 'container': 'main'})
+    assert result['pod'] == 'a' and '--context' not in run.call_args[0][0]
+
+
 @pytest.mark.asyncio
 async def test_ambiguous_pods_rejected(monkeypatch):
     pod = {'metadata': {'name': 'a', 'uid': '1'}, 'status': {'phase': 'Running', 'containerStatuses': [{'name': 'main', 'ready': True}]}}
