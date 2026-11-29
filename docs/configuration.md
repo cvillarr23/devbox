@@ -27,6 +27,11 @@
 | `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
 | `DEVBOX_CLAUDE_REMOTE_CONTROL` | `1` | `0`, `false`, `no` or `off` stops devbox from enabling Claude remote control at startup. Devbox sets `remoteControlAtStartup` in `~/.claude/settings.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a value you set is kept, and a pre-existing file is backed up to `settings.json.pre-devbox`. A symlinked `settings.json` (for example from a dotfiles installer) is never written through; see [Hooks and bootstrap](#hooks-and-bootstrap) |
 | `DEVBOX_TRUSTED_ROOTS` | `$DEVBOX_WORKSPACE` on Kubernetes (`KUBERNETES_SERVICE_HOST` set), otherwise unset | Colon-separated absolute paths. Before a local session starts its Claude agent (dashboard create, `devbox spawn`, restore after a restart), devbox marks the session's working directory trusted in `~/.claude.json` when it is a trusted root or under one, so Claude skips the folder trust dialog (Claude stores trust per exact path and does not inherit it from a parent). Symlinks and `..` are resolved first, so nothing outside the roots is ever trusted. Same safety rules as worktree trust: a missing, unparsable or symlinked `~/.claude.json` is left alone and failures never block the session. Empty disables it; unset elsewhere leaves behaviour unchanged. Does not cover a `cd` inside a running session or remote targets |
+| `DEVBOX_NTFY_URL` | unset | [ntfy](https://ntfy.sh) server, for example `https://ntfy.sh` or your own. Unset turns push notifications off ([Push notifications](#push-notifications)) |
+| `DEVBOX_NTFY_TOPIC` | unset | ntfy topic to publish to; use a long, unguessable name on a public server. Required together with the URL |
+| `DEVBOX_NTFY_TOKEN` | unset | Optional ntfy access token, sent as a bearer token and never logged |
+| `DEVBOX_NOTIFY_DONE_AFTER` | `120s` | A session that finishes is announced only if it worked at least this long. Accepts `90`, `120s`, `5m`, `1h` |
+| `DEVBOX_NOTIFY_QUIET_HOURS` | unset | `HH:MM-HH:MM` in the server's local time zone, for example `23:00-07:00` (may span midnight). Nothing is sent in this window, and notifications that would have fired are dropped, not delayed |
 | `DEVBOX_SOCKET` | `/tmp/devbox-control.sock` | Private local CLI socket, mode 0600 |
 | `DEVBOX_CODEX_SOCKET` | autodetected | Optional existing local Codex daemon Unix socket |
 
@@ -223,3 +228,22 @@ devbox bao-elevate --revoke                                  # revoke early and 
 4. The wrapping token is unwrapped against `BAO_ADDR` (falling back to `VAULT_ADDR`, `DEVBOX_BAO_ADDR`, then `http://openbao.openbao.svc:8200`) and written to `$DEVBOX_STATE_DIR/sessions/<session>/bao-token`, mode 0600. If the unwrap fails, the wrap was used or expired, so the command warns of possible interception and revokes.
 
 `--paths` is informational: the approver sees it, but the token gets the broker's fixed elevated policy.
+
+## Push notifications
+
+The tab title and icon show a session's status only while the tab is open. With ntfy configured, devbox also pushes a notification when:
+
+- a session's agent is **waiting** for input (a permission prompt or question), or
+- a session's agent is **done** after working for at least `DEVBOX_NOTIFY_DONE_AFTER`.
+
+Set `DEVBOX_NTFY_URL` and `DEVBOX_NTFY_TOPIC` to enable it; leave the URL unset to turn it off. Subscribe to the topic in the ntfy app on your phone or desktop.
+
+Behavior:
+
+- The notification title is `<session>: waiting` or `<session>: done`, with a short fixed body. Prompt text, message bodies and file contents are never sent.
+- When `DEVBOX_PUBLIC_URL` is set, tapping the notification opens `<DEVBOX_PUBLIC_URL>/view/<session>`.
+- A state must hold for a few seconds before it is announced, and one session sends at most one notification every 30 seconds, so brief flips are ignored.
+- Each waiting or done transition is announced once. A done that you have already acknowledged (by opening the session) is not announced.
+- Sessions already waiting or done when the server starts are not announced.
+- During quiet hours nothing is sent.
+- Delivery failures are logged by session name and error type only; the token and topic never appear in logs.
