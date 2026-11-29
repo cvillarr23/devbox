@@ -19,6 +19,7 @@ jobs:
           node-version: '24'
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest app/tests tests -q
+      - run: python scripts/check_skills.py
       - run: node --test app/tests/*.test.cjs
       - run: cp .env.example .env && docker compose config --quiet
   image:
