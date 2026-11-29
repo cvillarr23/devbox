@@ -39,16 +39,21 @@ class Remote:
         return await self.call({'operation': 'hello'})
 
     async def connect(self):
-        """Open the control connection, reinstalling the helper when its release differs.
+        """Open the control connection; with auto_bootstrap, reinstall a helper of another release.
 
-        Running processes are untouched: only the helper's files change, and hooks and
-        CLI calls pick them up on their next call.
+        Bootstrap writes agent hook configuration into the target's home, so it runs on its
+        own only for environments that set auto_bootstrap: true. Otherwise a version mismatch
+        is only logged. Running processes are untouched either way.
         """
         hello = await self._open()
         if hello.get('version') != release.version():
-            await self.close()
-            await bootstrap.bootstrap(self.config)
-            hello = await self._open()
+            if self.config.get('auto_bootstrap'):
+                await self.close()
+                await bootstrap.bootstrap(self.config)
+                hello = await self._open()
+            else:
+                print(f"Target helper is release {hello.get('version')}, devbox is {release.version()}; "
+                      'run devbox env bootstrap for the target or set auto_bootstrap: true', file=sys.stderr)
         protocol = hello.get('protocol', 1)  # helpers before protocol 2 sent only {'version': 1}
         if protocol not in release.SUPPORTED_PROTOCOLS:
             await self.close()

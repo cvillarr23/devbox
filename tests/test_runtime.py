@@ -316,11 +316,11 @@ async def test_socket_kill_of_non_child_refused_without_client_flag(state, tmp_p
     await runner.cleanup()
 
 
-def _hello_remote(monkeypatch, hellos):
+def _hello_remote(monkeypatch, hellos, auto=True):
     """A Remote whose helper answers each hello from `hellos`; returns (remote, bootstraps)."""
     import bootstrap
     import release
-    remote = runtime.Remote({'type': 'ssh'})
+    remote = runtime.Remote({'type': 'ssh', 'auto_bootstrap': auto})
     answers = iter(hellos)
     opened, boots = [], []
 
@@ -385,3 +385,30 @@ def test_helper_reports_release_version():
     if not (shutil.which('zellij') and shutil.which('python3')):
         pytest.skip('hello needs zellij')
     assert remote.rpc({'operation': 'hello'}) == {'version': release.version(), 'protocol': release.PROTOCOL}
+
+
+def test_mismatch_without_auto_bootstrap_warns_and_connects(monkeypatch, capsys):
+    import release
+    remote, boots, _ = _hello_remote(monkeypatch, [
+        {'version': '0.0.1', 'protocol': release.PROTOCOL}], auto=False)
+    asyncio.run(remote.connect())
+    assert boots == []
+    assert 'auto_bootstrap' in capsys.readouterr().err
+
+
+def test_mismatch_without_auto_bootstrap_still_refuses_old_protocol(monkeypatch):
+    import release
+    remote, boots, _ = _hello_remote(monkeypatch, [
+        {'version': '0.0.1', 'protocol': release.PROTOCOL - 2}], auto=False)
+    with pytest.raises(ValueError, match='protocol'):
+        asyncio.run(remote.connect())
+    assert boots == []
+
+
+def test_auto_bootstrap_must_be_boolean(tmp_path):
+    f = tmp_path / 'e.yaml'
+    f.write_text('environments:\n  s:\n    type: ssh\n    host: h\n    auto_bootstrap: "yes"\n')
+    with pytest.raises(ValueError, match='auto_bootstrap'):
+        environments.load(str(f))
+    f.write_text('environments:\n  s:\n    type: ssh\n    host: h\n    auto_bootstrap: true\n')
+    assert environments.load(str(f))['s']['auto_bootstrap'] is True

@@ -67,7 +67,7 @@ The container image installs managed agent hooks without changing mounted user c
 
 Bootstrap is explicit and repeatable. It checks Python/Zellij first, replaces the helper bundle, replaces only hooks whose command invokes devbox-status, and preserves unrelated settings. Remote targets require Python 3.10 or newer.
 
-The helper reports its release version and a protocol number when devbox connects. If the version differs from devbox's own, devbox re-runs bootstrap once before attaching, so upgrading or rolling back devbox needs no manual step. A helper whose protocol is the current one or the one before it is accepted. An older one is refused with an error that names the supported protocols; run `devbox env bootstrap <target>` to update it.
+The helper reports its release version and a protocol number when devbox connects. If the version differs from devbox's own, devbox logs a warning and connects anyway. With `auto_bootstrap: true` on the environment in `environments.yaml` (default `false`), devbox instead re-runs bootstrap once before attaching, so upgrading or rolling back devbox needs no manual step; since bootstrap writes agent hook settings into the target's home, enable it only for targets you are happy to have devbox update. A helper whose protocol is the current one or the one before it is accepted. An older one is refused with an error that names the supported protocols; run `devbox env bootstrap <target>` to update it.
 
 ## SSH config under a relocated HOME
 
