@@ -1,0 +1,4 @@
+#!/bin/sh
+# Readiness probe for a workers pod: the helper's own `hello` requirements.
+command -v zellij >/dev/null && command -v python3 >/dev/null &&
+  test -f "$HOME/.local/share/devbox/remote.py"

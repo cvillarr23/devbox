@@ -14,6 +14,14 @@ What survives is files: notes, worktrees, and `sessions/<name>/resume.json`, whi
 
 To keep sessions running across devbox restarts on Kubernetes, see the proposed split into a gateway and a workers pod in [Design: a separate session runtime](design/session-runtime.md).
 
+### Worker mode
+
+The same image can run as a headless **workers** pod: set the container command to `/opt/devbox/bin/worker-entrypoint`. It prepares the home directory, installs the remote helper from the image into `~/.local/share/devbox` (the same install a gateway's bootstrap performs), then idles under tini. It starts no HTTP server, ttyd or Chrome. A gateway runs sessions in it through a `kubernetes` environment.
+
+Use `/opt/devbox/bin/worker-ready` as the exec readiness probe. It succeeds once `zellij` and `python3` are on `PATH` and the helper is installed.
+
+The image's managed agent hooks and the helper's user hooks both run in this pod. They write to the same `DEVBOX_STATE_DIR`, so each pane keeps a single agent record. The default image already sets it to `/data`; set it explicitly on the pod to keep that path on the pod's volume.
+
 If a session's working directory was deleted (for example its worktree was removed after a merge), attaching starts in the nearest existing parent directory, else `$HOME`, and prints a one-line notice; the session list marks such local sessions with `cwd_missing: true`.
 
 ## Sizing

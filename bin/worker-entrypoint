@@ -1,0 +1,16 @@
+#!/bin/sh
+# Entrypoint for a workers pod: prepare home, install the remote helper from the
+# image, then idle. Sessions are started later by a gateway over `kubectl exec`.
+set -eu
+mkdir -p "$HOME" "$DEVBOX_STATE_DIR" "${DEVBOX_WORKSPACE:-/workspace}"
+devbox-setup-home
+case "$(printf %s "${DEVBOX_CLAUDE_REMOTE_CONTROL:-1}" | tr '[:upper:]' '[:lower:]')" in
+  0|false|no|off) remote_control=0 ;;
+  *) remote_control=1 ;;
+esac
+# The image's managed hooks and the helper's user hooks both run in this pod.
+# They share DEVBOX_STATE_DIR, so an event recorded twice rewrites the same
+# per-pane record and each pane still has one agent record.
+python3 -c 'import sys; sys.path.insert(0, "/opt/devbox/app"); import bootstrap; print(bootstrap.archive())' |
+  python3 /opt/devbox/app/remote_install.py "$remote_control"
+exec sleep infinity
