@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Check a disposable container started with bin/worker-entrypoint."""
+import argparse
+import json
+import subprocess
+import time
+
+
+def sh(container, script, check=True):
+    return subprocess.run(['docker', 'exec', container, 'sh', '-c', script], capture_output=True, text=True, check=check)
+
+
+def main(container):
+    for _ in range(60):
+        if sh(container, 'worker-ready', check=False).returncode == 0:
+            break
+        time.sleep(.5)
+    else:
+        raise RuntimeError('Worker did not become ready')
+    print('Worker readiness probe: passed')
+    processes = sh(container, 'ps -eo args').stdout
+    for unwanted in ('server.py', 'ttyd', 'chrome', 'Xvfb'):
+        assert unwanted not in processes, (unwanted, processes)
+    assert 'sleep infinity' in processes, processes
+    print('No server, ttyd or Chrome: passed')
+    user_status = '$HOME/.local/share/devbox/devbox-status'
+    for pane, agent in (('1', 'claude'), ('2', 'codex')):
+        payload = json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': agent})
+        for script in ('/opt/devbox/app/devbox-status', user_status):
+            sh(container, f"echo '{payload}' | ZELLIJ_SESSION_NAME=smoke ZELLIJ_PANE_ID={pane} python3 {script} hook --agent {agent}")
+    records = sorted(sh(container, 'ls "$DEVBOX_STATE_DIR/sessions/smoke/agents"').stdout.split())
+    assert records == ['1.json', '2.json'], records
+    print('One agent record per pane for Claude and Codex: passed')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--container', default='devbox-worker-ci')
+    main(parser.parse_args().container)

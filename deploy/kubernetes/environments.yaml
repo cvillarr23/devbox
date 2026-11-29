@@ -10,3 +10,8 @@ environments:
   #   namespace: development
   #   selector: app=project-workspace
   #   container: workspace
+  # in-cluster:  # no context: kubectl uses the pod's own ServiceAccount
+  #   type: kubernetes
+  #   namespace: development
+  #   selector: app=project-workspace
+  #   container: workspace

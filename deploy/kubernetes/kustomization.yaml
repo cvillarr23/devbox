@@ -4,6 +4,7 @@ resources:
   - deployment.yaml
   - service.yaml
   - pvc.yaml
+  # - gateway-exec-role.yaml  # optional: exec into pods with the in-cluster ServiceAccount
 configMapGenerator:
   - name: devbox-environments
     files:

@@ -70,6 +70,10 @@ jobs:
       - run: python tests/container_smoke.py
       - if: always()
         run: docker logs devbox-ci && docker rm -f devbox-ci
+      - run: docker run -d --name devbox-worker-ci --cap-drop ALL --security-opt no-new-privileges=true --security-opt seccomp=config/seccomp-docker.json --security-opt apparmor=devbox-workspace --entrypoint /usr/bin/tini devbox-ci:latest -- /opt/devbox/bin/worker-entrypoint
+      - run: python tests/worker_smoke.py
+      - if: always()
+        run: docker logs devbox-worker-ci && docker rm -f devbox-worker-ci
       # Push the tested build by digest; the manifest job publishes the tags
       # once every architecture has passed.
       - uses: docker/build-push-action@v6
