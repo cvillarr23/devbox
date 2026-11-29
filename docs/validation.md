@@ -22,6 +22,8 @@ docker rm -f devbox-ci
 
 The smoke test uses an isolated session, checks card metadata and both terminal display assets, verifies Driftty selects the registered same-origin backend, executes the notes CLI over a real terminal WebSocket, verifies actual Codex sandbox execution, claims/acknowledges a local link, starts Chrome, fetches noVNC, completes a VNC handshake, opens a remote URL, and cleans up its session. It also checks `devbox doctor` for a working sandbox, the seccomp filter and the bundled tools. The token is read internally and is never printed. CI builds and runs this test on native `linux/amd64` and `linux/arm64` runners, pushes each tested build by digest, and only then publishes the multi-arch tags. The same checks run against Docker and Kubernetes.
 
+To check worker mode, start the same image with `bin/worker-entrypoint` and run `python tests/worker_smoke.py --container <name>`. It checks the readiness probe, that no server, ttyd or Chrome runs, and that a Claude and a Codex pane each end up with one agent record.
+
 For a Kubernetes deployment with an active port-forward:
 
 ```sh
