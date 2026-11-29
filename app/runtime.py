@@ -14,9 +14,11 @@ import devbox_store as store
 import environments
 import spawn as child_session
 import auth_relay
+import bootstrap
 import message_router
 import messages
 import notify
+import release
 import pr_watcher
 from browser import Browser
 
@@ -29,12 +31,30 @@ class Remote:
         self.proc = None
         self.lock = asyncio.Lock()
 
-    async def connect(self):
+    async def _open(self):
         self.proc = await asyncio.create_subprocess_exec(
             *environments.transport(self.config, environments.helper_command('rpc')),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, limit=2_000_000)
-        await self.call({'operation': 'hello'})
+        return await self.call({'operation': 'hello'})
+
+    async def connect(self):
+        """Open the control connection, reinstalling the helper when its release differs.
+
+        Running processes are untouched: only the helper's files change, and hooks and
+        CLI calls pick them up on their next call.
+        """
+        hello = await self._open()
+        if hello.get('version') != release.version():
+            await self.close()
+            await bootstrap.bootstrap(self.config)
+            hello = await self._open()
+        protocol = hello.get('protocol', 1)  # helpers before protocol 2 sent only {'version': 1}
+        if protocol not in release.SUPPORTED_PROTOCOLS:
+            await self.close()
+            raise ValueError(f'Target helper speaks protocol {protocol}; this devbox supports '
+                             f'{" and ".join(map(str, sorted(release.SUPPORTED_PROTOCOLS)))}. '
+                             'Run devbox env bootstrap for the target.')
 
     async def call(self, data, timeout=15):
         async with self.lock:

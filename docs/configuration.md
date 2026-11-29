@@ -67,6 +67,8 @@ The container image installs managed agent hooks without changing mounted user c
 
 Bootstrap is explicit and repeatable. It checks Python/Zellij first, replaces the helper bundle, replaces only hooks whose command invokes devbox-status, and preserves unrelated settings. Remote targets require Python 3.10 or newer.
 
+The helper reports its release version and a protocol number when devbox connects. If the version differs from devbox's own, devbox re-runs bootstrap once before attaching, so upgrading or rolling back devbox needs no manual step. A helper whose protocol is the current one or the one before it is accepted. An older one is refused with an error that names the supported protocols; run `devbox env bootstrap <target>` to update it.
+
 ## SSH config under a relocated HOME
 
 On Kubernetes `HOME=/data/home` (the PVC) while the passwd home is `/home/devbox`, and OpenSSH reads `~/.ssh` from the passwd home. At every start `devbox-setup-home` links `/home/devbox/.ssh` to `$HOME/.ssh`, so `~/.ssh/config` on the volume is honored (including `type: ssh` environments). A real directory or a symlink to elsewhere at the passwd home is never replaced; with `HOME` equal to the passwd home (Docker Compose) nothing happens. Other tools that resolve `~` from the passwd home rather than `$HOME` are not covered.
