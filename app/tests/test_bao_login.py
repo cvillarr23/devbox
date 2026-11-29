@@ -17,7 +17,7 @@ import bao_login
 import runtime
 import server
 
-PUBLIC = 'https://devbox-next.roo-net.cc'
+PUBLIC = 'https://devbox.example.com'
 TOKEN = 's.SECRET-bao-token-value'
 CODE = 'SECRET-oauth-code'
 

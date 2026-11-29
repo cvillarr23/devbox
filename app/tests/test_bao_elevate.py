@@ -84,7 +84,7 @@ def env(tmp_path):
     home.mkdir()
     e = {'PATH': f'{bindir}:{os.environ["PATH"]}', 'HOME': str(home), 'DEVBOX_STATE_DIR': str(state),
          'ZELLIJ_SESSION_NAME': 's1', 'DEVBOX_BAO_BROKER_URL': fake.url, 'BAO_ADDR': fake.url,
-         'DEVBOX_BAO_K8S_ROLE': 'devbox-dev', 'DEVBOX_BAO_JWT_FILE': str(jwt)}
+         'DEVBOX_BAO_K8S_ROLE': 'devbox', 'DEVBOX_BAO_JWT_FILE': str(jwt)}
     yield e, fake, tmp_path
     fake.shutdown()
 
@@ -119,7 +119,7 @@ def test_approved_writes_session_file_not_vault_token(env):
     assert f'BAO_TOKEN=$(cat {f})' in r.stdout
     assert ELEVATED not in r.stdout + r.stderr and BASELINE not in r.stdout + r.stderr
     args = (tmp / 'bao-args').read_text()
-    assert 'login' in args and 'role=devbox-dev' in args and 'jwt=@' in args and '-no-store' in args
+    assert 'login' in args and 'role=devbox' in args and 'jwt=@' in args and '-no-store' in args
     method, path, headers, body = fake.calls[0]
     assert (method, path) == ('POST', '/v1/requests')
     assert headers['Authorization'] == f'Bearer {BASELINE}' and headers['X-Devbox-Session'] == 's1'

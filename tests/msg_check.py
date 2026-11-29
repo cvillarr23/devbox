@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Acceptance check for devbox-msg delivery, run INSIDE a devbox (container or pod).
 
-    kubectl -n devbox-dev exec -i deploy/devbox -- python3 - live < tests/msg_check.py
-    kubectl -n devbox-dev exec -i deploy/devbox -- python3 - seed < tests/msg_check.py
+    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - live < tests/msg_check.py
+    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - seed < tests/msg_check.py
     # restart the pod, then:
-    kubectl -n devbox-dev exec -i deploy/devbox -- python3 - verify --cleanup < tests/msg_check.py
+    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verify --cleanup < tests/msg_check.py
 
 It creates throwaway sessions `msgchk-a` (three agent panes), `msgchk-b` and `msgchk-c` (children of
 msgchk-a's third agent) and sends real messages through the real `devbox-msg` CLI and server.
@@ -85,16 +85,12 @@ class Fail(AssertionError):
     pass
 
 
-# Instances whose sessions belong to the user: this check creates, messages and deletes sessions.
-PROTECTED_HOSTS = ('devbox.roo-net.cc', 'devbox-next.roo-net.cc')
-
-
 def refuse_protected(env):
-    """Raise unless ENV says this isn't devbox-trial/-next, or MSG_CHECK_ALLOW=1."""
-    url = env.get('DEVBOX_PUBLIC_URL', '')
-    if env.get('MSG_CHECK_ALLOW') != '1' and any(host in url for host in PROTECTED_HOSTS):
-        raise Fail('refusing to run on %s: this is not a throwaway devbox (use devbox-dev; '
-                   'MSG_CHECK_ALLOW=1 overrides)' % url)
+    """Raise unless MSG_CHECK_ALLOW=1: this check creates, messages and deletes sessions, so it must
+    only run on a throwaway devbox."""
+    if env.get('MSG_CHECK_ALLOW') != '1':
+        raise Fail('refusing to run: this creates, messages and deletes sessions, so run it only on a '
+                   'throwaway devbox, with MSG_CHECK_ALLOW=1')
 
 
 def check(ok, what, detail=''):

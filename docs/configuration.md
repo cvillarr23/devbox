@@ -17,12 +17,12 @@
 | `DEVBOX_CHROME_SANDBOX` | `0` | Set `1` when the runtime permits Chrome's sandbox namespaces |
 | `DEVBOX_CHROME` | `google-chrome` | Browser executable for a derived image, such as `chromium` on arm64 ([host Chrome](host-chrome.md)) |
 | `DEVBOX_SPAWN_LIMIT` | `5` | Most live child sessions one parent may `devbox spawn`; `0` disables the limit |
-| `DEVBOX_PUBLIC_URL` | unset (`devbox spawn` prints `http://localhost:$DEVBOX_PORT`) | Public origin, for example `https://devbox-next.roo-net.cc`. Sets `publicHost` in the dashboard config and adds an absolute `view_url` to each session in the API and to `devbox-session --json`; `devbox spawn` prints it too |
+| `DEVBOX_PUBLIC_URL` | unset (`devbox spawn` prints `http://localhost:$DEVBOX_PORT`) | Public origin, for example `https://devbox.example.com`. Sets `publicHost` in the dashboard config and adds an absolute `view_url` to each session in the API and to `devbox-session --json`; `devbox spawn` prints it too |
 | `DEVBOX_BAO_ADDR` | unset | OpenBao address the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** button ([OpenBao login](#openbao-login-from-the-dashboard)); unset hides it and changes nothing else |
 | `DEVBOX_BAO_ROLE` | `admin` | OIDC role for the dashboard login |
 | `DEVBOX_BAO_MOUNT` | `oidc` | Path of the OIDC auth mount (`auth/<mount>`) |
 | `DEVBOX_BAO_BROKER_URL` | unset | bao-broker API for `devbox bao-elevate`, for example `http://bao-broker-api.bao-broker.svc:8080`. Unset: the command says it isn't configured and does nothing ([Elevated OpenBao access](#elevated-openbao-access-devbox-bao-elevate)) |
-| `DEVBOX_BAO_K8S_ROLE` | unset | Kubernetes auth role for the baseline login (`devbox-trial` or `devbox-dev`) |
+| `DEVBOX_BAO_K8S_ROLE` | unset | Kubernetes auth role for the baseline login |
 | `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for that login |
 | `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
 | `DEVBOX_CLAUDE_REMOTE_CONTROL` | `1` | `0`, `false`, `no` or `off` stops devbox from enabling Claude remote control at startup. Devbox sets `remoteControlAtStartup` in `~/.claude/settings.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a value you set is kept, and a pre-existing file is backed up to `settings.json.pre-devbox`. A symlinked `settings.json` (for example from a dotfiles installer) is never written through; see [Hooks and bootstrap](#hooks-and-bootstrap) |
@@ -138,7 +138,7 @@ CLIs such as `bao login -method=oidc` wait for the browser's redirect on `localh
 
 ```bash
 devbox auth-relay --port 8250 -- bao login -method=oidc \
-  callbackmethod=https callbackhost=devbox-next.roo-net.cc callbackport=443 skip_browser=true
+  callbackmethod=https callbackhost=devbox.example.com callbackport=443 skip_browser=true
 ```
 
 The command prints an authorization URL. `auth-relay` registers its `state` with devbox for 5 minutes, then opens the URL in the viewer's browser (`devbox-open --target local`) and waits for the command to exit. When the browser lands on the callback, devbox looks up `state`, makes one `GET /oidc/callback?...` to `127.0.0.1:<registered port>` in that session's environment (through the forward for SSH/Kubernetes targets) and shows "Signed in, you can close this tab".
@@ -227,7 +227,7 @@ devbox bao-elevate --revoke                                  # revoke early and 
 3. `GET /v1/requests/{id}/wait` is long-polled in 30 s rounds, up to `--timeout` seconds (default 180). Denial, expiry and timeout exit non-zero.
 4. The wrapping token is unwrapped against `BAO_ADDR` (falling back to `VAULT_ADDR`, `DEVBOX_BAO_ADDR`, then `http://openbao.openbao.svc:8200`) and written to `$DEVBOX_STATE_DIR/sessions/<session>/bao-token`, mode 0600. If the unwrap fails, the wrap was used or expired, so the command warns of possible interception and revokes.
 
-`--paths` is informational: the approver sees it, but the token gets the broker's fixed elevated policy. Test on devbox-dev only.
+`--paths` is informational: the approver sees it, but the token gets the broker's fixed elevated policy.
 
 ## Push notifications
 

@@ -22,10 +22,10 @@ docker rm -f devbox-ci
 
 The smoke test uses an isolated session, checks card metadata and both terminal display assets, verifies Driftty selects the registered same-origin backend, executes the notes CLI over a real terminal WebSocket, verifies actual Codex sandbox execution, claims/acknowledges a local link, starts Chrome, fetches noVNC, completes a VNC handshake, opens a remote URL, and cleans up its session. It also checks `devbox doctor` for a working sandbox, the seccomp filter and the bundled tools. The token is read internally and is never printed. CI builds and runs this test on native `linux/amd64` and `linux/arm64` runners, pushes each tested build by digest, and only then publishes the multi-arch tags. The same checks run against Docker and Kubernetes.
 
-For a Kubernetes trial with an active port-forward:
+For a Kubernetes deployment with an active port-forward:
 
 ```sh
-python tests/container_smoke.py --namespace devbox-trial --url http://127.0.0.1:17860
+python tests/container_smoke.py --namespace devbox --url http://127.0.0.1:17860
 ```
 
 Remote acceptance checks use a disposable SSH host and a prepared Kubernetes container. Explicitly bootstrap each target, create a session, run `devbox-notes append`, request a local link, and forward a localhost-only preview server. Terminate or replace the target, verify disconnected status, then reconnect explicitly. Narrow selectors must reject multiple ready pods.
@@ -42,11 +42,11 @@ docker rm -f devbox-ci && docker run -d --name devbox-ci ... # same volumes, nex
 python tests/replacement_check.py verify --container devbox-ci --cleanup
 ```
 
-Message delivery uses `tests/msg_check.py`, run inside a devbox (a throwaway one such as devbox-dev, never devbox-trial). It refuses to run when `DEVBOX_PUBLIC_URL` is `devbox.roo-net.cc` or `devbox-next.roo-net.cc` unless `MSG_CHECK_ALLOW=1`. It creates sessions `msgchk-a` (three agent panes) and `msgchk-b`/`msgchk-c` (children of one of a's panes) and sends real messages with the real `devbox-msg` and `devbox-status hook`. It checks `SESSION` (refused with several agents) versus `SESSION:PANE`, parent/children/siblings, quiet delivery as context on the next prompt, urgent versus quiet nudging, the Stop hook blocking once without a loop, and delivery after a restart. The agents are fake (a process named `claude` that calls the real hooks), so it needs no Claude login and doesn't show how a real Claude or Codex acts on the hook output.
+Message delivery uses `tests/msg_check.py`, run inside a throwaway devbox, never one whose sessions you use. It creates and deletes sessions, so every phase refuses to run unless `MSG_CHECK_ALLOW=1` is set. It creates sessions `msgchk-a` (three agent panes) and `msgchk-b`/`msgchk-c` (children of one of a's panes) and sends real messages with the real `devbox-msg` and `devbox-status hook`. It checks `SESSION` (refused with several agents) versus `SESSION:PANE`, parent/children/siblings, quiet delivery as context on the next prompt, urgent versus quiet nudging, the Stop hook blocking once without a loop, and delivery after a restart. The agents are fake (a process named `claude` that calls the real hooks), so it needs no Claude login and doesn't show how a real Claude or Codex acts on the hook output.
 
 ```sh
-kubectl -n devbox-dev exec -i deploy/devbox -- python3 - live < tests/msg_check.py     # about 1 minute
-kubectl -n devbox-dev exec -i deploy/devbox -- python3 - seed < tests/msg_check.py
-kubectl -n devbox-dev rollout restart deploy/devbox
-kubectl -n devbox-dev exec -i deploy/devbox -- python3 - verify --cleanup < tests/msg_check.py
+kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - live < tests/msg_check.py     # about 1 minute
+kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - seed < tests/msg_check.py
+kubectl -n devbox rollout restart deploy/devbox
+kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verify --cleanup < tests/msg_check.py
 ```

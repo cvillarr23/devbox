@@ -83,12 +83,12 @@ release_notes() {
 gate_checklist() {
   cat <<'GATE'
 
-Release gate (#97, "Release gate" in docs/operations.md). Do all of it before the
-homelab-deployment pin bump for devbox-trial, which restarts the pod and kills live sessions:
-  [ ] Deploy the release candidate to devbox-dev with scripts/devbox-dev-deploy.sh (homelab-deployment)
+Release gate ("Release gate" in docs/operations.md). Do all of it before rolling the release
+out to a deployment with live sessions, since the rollout restarts the pod and kills them:
+  [ ] Deploy the release candidate to a staging instance
   [ ] Start 2+ sessions there, at least one Claude
-  [ ] Restart the pod: kubectl -n devbox-dev rollout restart deploy/devbox
-  [ ] Confirm each session comes back connected, with its conversation resumed (#79)
+  [ ] Restart the pod: kubectl -n devbox rollout restart deploy/devbox
+  [ ] Confirm each session comes back connected, with its conversation resumed
 GATE
 }
 
