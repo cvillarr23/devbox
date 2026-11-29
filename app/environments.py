@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -51,9 +52,35 @@ async def run(argv, data=None, timeout=20):
     return out
 
 
+SA_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')
+_incluster_kubeconfig = None
+
+
+def _incluster_args():
+    """Explicit in-cluster kubectl flags that never read KUBECONFIG or ~/.kube/config."""
+    global _incluster_kubeconfig
+    host, port = os.environ.get('KUBERNETES_SERVICE_HOST'), os.environ.get('KUBERNETES_SERVICE_PORT')
+    if not host or not port:
+        raise ValueError('In-cluster kubernetes environment needs KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT')
+    token, ca = SA_DIR / 'token', SA_DIR / 'ca.crt'
+    if not token.is_file() or not ca.is_file():
+        raise ValueError(f'In-cluster kubernetes environment needs the ServiceAccount token mounted at {SA_DIR} '
+                         '(automountServiceAccountToken: true or a projected token)')
+    if _incluster_kubeconfig is None or not _incluster_kubeconfig.is_file():
+        server = f'https://[{host}]:{port}' if ':' in host else f'https://{host}:{port}'
+        doc = {'apiVersion': 'v1', 'kind': 'Config', 'current-context': 'in-cluster',
+               'clusters': [{'name': 'in-cluster', 'cluster': {'server': server, 'certificate-authority': str(ca)}}],
+               'users': [{'name': 'in-cluster', 'user': {'tokenFile': str(token)}}],
+               'contexts': [{'name': 'in-cluster', 'context': {'cluster': 'in-cluster', 'user': 'in-cluster'}}]}
+        directory = Path(tempfile.mkdtemp(prefix='devbox-kube-'))
+        _incluster_kubeconfig = directory / 'config'
+        _incluster_kubeconfig.write_text(json.dumps(doc))
+    return ['--kubeconfig', str(_incluster_kubeconfig)]
+
+
 def _context_args(config):
-    # Without a context kubectl uses the pod's in-cluster ServiceAccount.
-    return ['--context', config['context']] if config.get('context') else []
+    # Without a context, never fall back to a kubeconfig that happens to be present.
+    return ['--context', config['context']] if config.get('context') else _incluster_args()
 
 
 async def resolve(config):

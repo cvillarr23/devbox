@@ -40,20 +40,53 @@ def test_kubernetes_context_is_optional(state):
         environments.load()
 
 
-def test_kubernetes_transport_context_flag():
+@pytest.fixture
+def incluster(tmp_path, monkeypatch):
+    sa = tmp_path / 'sa'
+    sa.mkdir()
+    (sa / 'token').write_text('tok')
+    (sa / 'ca.crt').write_text('ca')
+    monkeypatch.setattr(environments, 'SA_DIR', sa)
+    monkeypatch.setattr(environments, '_incluster_kubeconfig', None)
+    monkeypatch.setenv('KUBERNETES_SERVICE_HOST', '10.0.0.1')
+    monkeypatch.setenv('KUBERNETES_SERVICE_PORT', '443')
+    return sa
+
+
+def test_incluster_never_inherits_kubeconfig(incluster, tmp_path, monkeypatch):
+    monkeypatch.setenv('KUBECONFIG', str(tmp_path / 'admin'))
+    monkeypatch.setenv('HOME', str(tmp_path))
     config = {'type': 'kubernetes', 'namespace': 'n', 'pod': 'p', 'container': 'main'}
-    assert environments.transport(config, ['true']) == ['kubectl', '-n', 'n', 'exec', '-i', 'p', '-c', 'main', '--', 'true']
+    argv = environments.transport(config, ['true'])
+    assert '--context' not in argv and argv[1] == '--kubeconfig'
+    path = Path(argv[2])
+    assert path != tmp_path / 'admin' and path != tmp_path / '.kube' / 'config'
+    doc = json.loads(path.read_text())
+    assert doc['clusters'][0]['cluster']['server'] == 'https://10.0.0.1:443'
+    assert doc['users'][0]['user'] == {'tokenFile': str(incluster / 'token')}
+
+
+def test_incluster_fails_without_token(incluster):
+    (incluster / 'token').unlink()
+    config = {'type': 'kubernetes', 'namespace': 'n', 'pod': 'p', 'container': 'main'}
+    with pytest.raises(ValueError, match='token'):
+        environments.transport(config, ['true'])
+
+
+def test_kubernetes_transport_context_flag(incluster):
+    config = {'type': 'kubernetes', 'namespace': 'n', 'pod': 'p', 'container': 'main'}
+    assert environments.transport(config, ['true'])[3:] == ['-n', 'n', 'exec', '-i', 'p', '-c', 'main', '--', 'true']
     argv = environments.transport({**config, 'context': 'c'}, ['true'], tty=True)
     assert argv[:5] == ['kubectl', '--context', 'c', '-n', 'n'] and '-it' in argv
 
 
 @pytest.mark.asyncio
-async def test_resolve_omits_context_without_one(monkeypatch):
+async def test_resolve_omits_context_without_one(monkeypatch, incluster):
     pod = {'metadata': {'name': 'a', 'uid': '1'}, 'status': {'phase': 'Running', 'containerStatuses': [{'name': 'main', 'ready': True}]}}
     run = AsyncMock(return_value=json.dumps({'items': [pod]}).encode())
     monkeypatch.setattr(environments, 'run', run)
     result = await environments.resolve({'type': 'kubernetes', 'namespace': 'n', 'selector': 'app=x', 'container': 'main'})
-    assert result['pod'] == 'a' and '--context' not in run.call_args[0][0]
+    assert result['pod'] == 'a' and '--context' not in run.call_args[0][0] and '--kubeconfig' in run.call_args[0][0]
 
 
 @pytest.mark.asyncio
