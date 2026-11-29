@@ -8,7 +8,7 @@ node --test app/tests/*.test.cjs
 python scripts/check_skills.py
 ```
 
-`scripts/check_skills.py` lints every `plugins/devbox/skills/*/SKILL.md`: frontmatter present, `name` equal to the directory name, `description` within Claude Code's 1,536-character listing limit, and every `devbox` subcommand, `devbox-*` script and MCP tool named in a code span or block must exist in `app/cli.py`, `bin/` or the MCP tool table. Problems print one per line and exit non-zero.
+`scripts/check_skills.py` lints every `plugins/devbox/skills/*/SKILL.md`: frontmatter present, `name` equal to the directory name, `description` within the Agent Skills limit of 1,024 characters (and `name` of at most 64 lowercase letters, digits and hyphens), and every `devbox` subcommand, `devbox-*` script and MCP tool named in a code span or block must exist in `app/cli.py`, `bin/` or the MCP tool table. Problems print one per line and exit non-zero.
 
 For a real container smoke test:
 

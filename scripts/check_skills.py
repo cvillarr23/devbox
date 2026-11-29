@@ -9,9 +9,9 @@ import re
 import sys
 from pathlib import Path
 
-# Claude Code truncates a skill's description (plus when_to_use) at 1,536
-# characters in the skill listing; names follow the Agent Skills 64 limit.
-DESCRIPTION_MAX = 1536
+# Limits from the Agent Skills specification: description up to 1024
+# characters; name up to 64 of lowercase letters, digits and hyphens.
+DESCRIPTION_MAX = 1024
 NAME_MAX = 64
 NAME_RE = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 
@@ -136,7 +136,7 @@ def check(root):
         elif len(name) > NAME_MAX or not NAME_RE.fullmatch(name):
             problems.append(f'{label}: name "{name}" must be lowercase letters, digits and hyphens, at most {NAME_MAX} characters')
         description = fields.get('description', '')
-        length = len(description) + len(fields.get('when_to_use', ''))
+        length = len(description)
         if not description:
             problems.append(f'{label}: frontmatter has no description')
         elif length > DESCRIPTION_MAX:

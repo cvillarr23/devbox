@@ -43,7 +43,7 @@ def test_good_fixture_passes(repo):
     ('---\ndescription: x\n---\n', 'no name'),
     ('---\nname: other\ndescription: x\n---\n', 'does not match directory "bad"'),
     ('---\nname: bad\n---\n', 'no description'),
-    ('---\nname: bad\ndescription: ' + 'x' * 1537 + '\n---\n', 'over the 1536 limit'),
+    ('---\nname: bad\ndescription: ' + 'x' * 1025 + '\n---\n', 'over the 1024 limit'),
     (GOOD.format(name='bad', body='Run `devbox frobnicate`.'), '`devbox frobnicate` is not a devbox subcommand'),
     (GOOD.format(name='bad', body='```bash\ndevbox-msg shout parent\n```'), '`devbox-msg shout` is not a message action'),
     (GOOD.format(name='bad', body='Run `devbox msg shout`.'), '`devbox-msg shout` is not a message action'),
@@ -55,6 +55,16 @@ def test_bad_fixture_is_reported(repo, text, message):
     add_skill(repo, 'bad', text)
     problems = check_skills.check(repo)
     assert any(message in p and 'bad/SKILL.md' in p for p in problems), problems
+
+
+def test_name_must_be_lowercase_hyphenated(repo):
+    add_skill(repo, 'Bad_Name', GOOD.format(name='Bad_Name', body=''))
+    assert any('lowercase letters, digits and hyphens' in p for p in check_skills.check(repo))
+
+
+def test_description_at_the_limit_passes(repo):
+    add_skill(repo, 'bad', '---\nname: bad\ndescription: ' + 'x' * 1024 + '\n---\n')
+    assert check_skills.check(repo) == []
 
 
 def test_prose_is_not_checked(repo):
