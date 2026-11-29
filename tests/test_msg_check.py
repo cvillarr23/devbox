@@ -10,18 +10,11 @@ spec = importlib.util.spec_from_file_location('msg_check', Path(__file__).with_n
 msg_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(msg_check)
 
-PROTECTED = 'devbox.example.com, other.example.com'
+def test_refuses_without_the_allow_flag():
+    for env in ({}, {'MSG_CHECK_ALLOW': '0'}, {'DEVBOX_PUBLIC_URL': 'https://scratch.example.com'}):
+        with pytest.raises(msg_check.Fail, match='refusing to run'):
+            msg_check.refuse_protected(env)
 
 
-@pytest.mark.parametrize('url', ['https://devbox.example.com', 'https://other.example.com/'])
-def test_refuses_protected_hosts(url):
-    with pytest.raises(msg_check.Fail, match='refusing to run'):
-        msg_check.refuse_protected({'DEVBOX_PUBLIC_URL': url, 'MSG_CHECK_PROTECTED_HOSTS': PROTECTED})
-
-
-def test_allows_other_hosts_unset_url_unset_list_and_the_override():
-    msg_check.refuse_protected({'DEVBOX_PUBLIC_URL': 'https://scratch.example.com', 'MSG_CHECK_PROTECTED_HOSTS': PROTECTED})
-    msg_check.refuse_protected({'MSG_CHECK_PROTECTED_HOSTS': PROTECTED})
-    msg_check.refuse_protected({'DEVBOX_PUBLIC_URL': 'https://devbox.example.com'})
-    msg_check.refuse_protected({'DEVBOX_PUBLIC_URL': 'https://devbox.example.com',
-                                'MSG_CHECK_PROTECTED_HOSTS': PROTECTED, 'MSG_CHECK_ALLOW': '1'})
+def test_runs_with_the_allow_flag():
+    msg_check.refuse_protected({'MSG_CHECK_ALLOW': '1'})
