@@ -34,6 +34,8 @@ def load(path=None):
             value = config.get(key)
             if not isinstance(value, str) or not value or value.startswith('-') or '\n' in value or '\0' in value:
                 raise ValueError(f'{name}: invalid {key}')
+        if not isinstance(config.get('auto_bootstrap', False), bool):
+            raise ValueError(f'{name}: auto_bootstrap must be true or false')
         result[name] = dict(config)
     return result
 

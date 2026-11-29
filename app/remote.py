@@ -116,7 +116,8 @@ def rpc(request):
         missing = [tool for tool in ('zellij', 'python3') if not shutil.which(tool)]
         if missing:
             raise ValueError('Missing dependencies: ' + ', '.join(missing))
-        return {'version': 1}
+        import release
+        return {'version': release.version(), 'protocol': release.PROTOCOL}
     if op == 'doctor':
         import diagnostics
         return diagnostics.report()

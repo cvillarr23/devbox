@@ -1,0 +1,22 @@
+"""Release version and helper protocol, shared by the gateway and the remote helper."""
+import json
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PROTOCOL = 2
+# The gateway accepts helpers of this protocol and the one before it, so rolling
+# the gateway back alone keeps working.
+SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})
+
+
+def version():
+    """The devbox release this code belongs to, from the plugin manifest.
+
+    The manifest sits in ../plugins in the image and next to this file in the helper bundle.
+    """
+    for base in (HERE, HERE.parent):
+        try:
+            return json.loads((base / 'plugins/devbox/.claude-plugin/plugin.json').read_text())['version']
+        except (OSError, ValueError, KeyError):
+            continue
+    return 'unknown'
