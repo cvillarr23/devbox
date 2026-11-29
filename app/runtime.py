@@ -16,6 +16,7 @@ import spawn as child_session
 import auth_relay
 import message_router
 import messages
+import notify
 import pr_watcher
 from browser import Browser
 
@@ -84,6 +85,7 @@ class Runtime:
         self.forwards = {}
         self.lock = asyncio.Lock()
         self.browser = Browser()
+        self.notifier = notify.Notifier()
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
 
@@ -488,6 +490,9 @@ class Runtime:
             if ticks % 5 == 0:
                 with contextlib.suppress(Exception):
                     await asyncio.to_thread(self._nudge_local)
+            if ticks % 2 == 0 and self.notifier.enabled:
+                with contextlib.suppress(Exception):
+                    await self.notifier.cycle(self)
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
