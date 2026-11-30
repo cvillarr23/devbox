@@ -201,6 +201,8 @@ def handle(tools, message):
 
 
 def serve(stdin=sys.stdin, stdout=sys.stdout):
+    import cli
+    cli.use_relay_without_socket()
     tools = tool_table()
     for line in stdin:
         if not line.strip():

@@ -152,7 +152,10 @@ def rpc(request):
         name = request['session']
         if not store.valid_name(name):
             raise ValueError('Invalid session')
-        subprocess.run(['zellij', 'delete-session', '-f', name], capture_output=True, timeout=10)
+        # No pipes: run() with captured output waits for every holder of them, and
+        # zellij's server can inherit them, which would hang this helper.
+        subprocess.run(['zellij', 'delete-session', '-f', name], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         return {'ok': True}
     if op == 'deliver':
         return {'id': messages.deliver(request['session'], request['from'], request.get('pane'),

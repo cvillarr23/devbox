@@ -1,7 +1,12 @@
 import json
+import os
+
+import pytest
 
 import cli
 import diagnostics
+import io
+import mcp_server
 import remote
 
 DETECTION_VARS = ('DEVBOX_SESSION', 'ZELLIJ_SESSION_NAME', 'CLAUDE_CODE_SESSION_ID',
@@ -66,3 +71,48 @@ def test_kill_needs_a_target(monkeypatch, capsys):
     import pytest
     with pytest.raises(ValueError):
         run_kill(monkeypatch, capsys)
+
+
+def workers_pod(tmp_path, monkeypatch, helper=True):
+    """No gateway control socket; the helper installed or not."""
+    monkeypatch.setenv('DEVBOX_REMOTE', '')  # restored after the test, though the CLI sets it
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'absent.sock'))
+    monkeypatch.setattr(cli, 'HELPER', tmp_path / 'remote.py')
+    if helper:
+        cli.HELPER.write_text('')
+    seen = []
+    monkeypatch.setattr(remote, 'queue_request', lambda op, args: seen.append((op, args)) or {'ended': args['names']})
+    return seen
+
+
+def test_cli_on_workers_uses_the_relay(state, tmp_path, monkeypatch, capsys):
+    seen = workers_pod(tmp_path, monkeypatch)
+    monkeypatch.setenv('DEVBOX_SESSION', 'pm')
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'kill', 'a'])
+    cli.main()
+    assert seen == [('kill', {'names': ['a'], 'self': False, 'children': False})]
+
+
+def test_mcp_on_workers_uses_the_relay(state, tmp_path, monkeypatch):
+    seen = workers_pod(tmp_path, monkeypatch)
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'pm', 'pane': '1'})
+    call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+            'params': {'name': 'session_kill', 'arguments': {'names': ['a']}}}
+    out = io.StringIO()
+    mcp_server.serve(io.StringIO(json.dumps(call) + '\n'), out)
+    assert seen == [('kill', {'names': ['a'], 'self': False})]
+    assert 'error' not in json.loads(out.getvalue())
+
+
+def test_socket_present_keeps_the_socket(state, tmp_path, monkeypatch):
+    workers_pod(tmp_path, monkeypatch)
+    (tmp_path / 'absent.sock').write_text('')
+    cli.use_relay_without_socket()
+    assert os.environ['DEVBOX_REMOTE'] == ''
+
+
+def test_no_socket_and_no_helper_is_a_clear_error(state, tmp_path, monkeypatch):
+    workers_pod(tmp_path, monkeypatch, helper=False)
+    cli.use_relay_without_socket()
+    with pytest.raises(RuntimeError, match='absent.sock and no helper relay'):
+        cli.invoke('pm', 'kill', {'names': ['a']})

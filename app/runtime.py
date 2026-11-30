@@ -62,12 +62,23 @@ class Remote:
                              'Run devbox env bootstrap for the target.')
 
     async def call(self, data, timeout=15):
+        """One request/response on the control connection, bounded by TIMEOUT overall
+        (waiting for the lock included). A timed-out exchange leaves an answer owed on
+        the pipe, so the connection is dropped instead of read out of step."""
+        try:
+            return await asyncio.wait_for(self._call(data), timeout)
+        except asyncio.TimeoutError:
+            if self.proc and self.proc.returncode is None:
+                self.proc.kill()
+            raise RuntimeError('Target did not answer %s within %ds' % (data.get('operation'), timeout)) from None
+
+    async def _call(self, data):
         async with self.lock:
             if not self.proc or self.proc.returncode is not None:
                 raise RuntimeError('Target control connection is offline; reconnect explicitly')
             self.proc.stdin.write(json.dumps(data).encode() + b'\n')
             await self.proc.stdin.drain()
-            line = await asyncio.wait_for(self.proc.stdout.readline(), timeout)
+            line = await self.proc.stdout.readline()
             if not line:
                 raise RuntimeError('Target control connection closed')
             result = json.loads(line)
@@ -87,6 +98,7 @@ class Remote:
 
 class Runtime:
     RESTORE_BACKOFF = (15, 30, 60, 120, 375)  # seconds between remote restore tries (~10 min)
+    RELAY_TIMEOUT = 90  # seconds one relayed request may run; the client gives up after 30
 
     def __init__(self):
         self.targets = environments.load()
@@ -108,6 +120,7 @@ class Runtime:
         self.remotes = {}
         self.remote_states = {}
         self.responses = {}
+        self._relay_tasks = {}  # request id -> task running that relayed request
         self.forwards = {}
         self.lock = asyncio.Lock()
         self.browser = Browser()
@@ -276,8 +289,9 @@ class Runtime:
         if remote:
             await remote.close()
         await self.close_forwards(name)
-        self.sessions[name]['connection'] = 'disconnected'
-        self.save()
+        if name in self.sessions:  # a concurrent kill may have ended it meanwhile
+            self.sessions[name]['connection'] = 'disconnected'
+            self.save()
 
     async def kill(self, name):
         self.cancel_restore(name)
@@ -292,6 +306,7 @@ class Runtime:
             await remote.call({'operation': 'kill', 'session': name})
         await self.disconnect(name)
         self.sessions.pop(name)
+        self.responses.pop(name, None)
         folder = Path(store.session_dir(name))
         if folder.exists():
             archive = folder.parent / '.archive'
@@ -532,6 +547,12 @@ class Runtime:
                 messages.nudge_due(name, functools.partial(store.session_status, name))
 
     async def poll(self):
+        """Once a second: nudges, the notifier, the PR watcher and every remote relay.
+
+        Nothing here may stop the loop. Relayed requests run as tasks of their own
+        (_relay), so a slow or hung operation delays only its own answer, and a
+        session ended meanwhile (a relayed kill) is skipped, not looked up.
+        """
         ticks = 0
         while True:
             ticks += 1
@@ -544,28 +565,45 @@ class Runtime:
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
-            for name, remote in list(self.remotes.items()):
-                if self.sessions[name]['connection'] != 'connected':
-                    continue
-                try:
-                    await message_router.flush_outbox(self, name)
-                    result = await remote.call({'operation': 'snapshot', 'sessions': [name],
-                                                'responses': self.responses.pop(name, {})})
-                    self.remote_states[name] = result['states'][name]
-                    responses = {}
-                    for request in result['requests']:
-                        if request['session'] != name:
-                            continue
-                        try:
-                            responses[request['id']] = await self.operation(name, request['operation'], request['args'])
-                        except Exception as exc:
-                            responses[request['id']] = {'error': str(exc)}
-                    self.responses[name] = responses
-                except Exception:
-                    self.remote_states[name] = {'state': 'unavailable', 'agents': []}
-                    await self.disconnect(name)  # also reaps the dead terminal, so ensure() can reattach
-                    self.reattach(name)
+            await asyncio.gather(*(self._poll_remote(name, remote) for name, remote in list(self.remotes.items())))
             await asyncio.sleep(1)
+
+    async def _poll_remote(self, name, remote):
+        """Exchange one snapshot with a remote session and start its new requests."""
+        entry = self.sessions.get(name)
+        if not entry or self.remotes.get(name) is not remote or entry['connection'] != 'connected':
+            return
+        try:
+            await message_router.flush_outbox(self, name)
+            result = await remote.call({'operation': 'snapshot', 'sessions': [name],
+                                        'responses': self.responses.pop(name, {})})
+            self.remote_states[name] = result['states'][name]
+            for request in result['requests']:
+                ident = request.get('id')
+                # A request stays queued until its answer is delivered, so it reappears while it runs.
+                if request.get('session') != name or ident in self._relay_tasks or ident in self.responses.get(name, {}):
+                    continue
+                self._relay_tasks[ident] = asyncio.create_task(self._relay(name, request))
+        except Exception as exc:
+            if self.remotes.get(name) is not remote or name not in self.sessions:
+                return  # ended or replaced while this snapshot was in flight
+            print('Relay for %s failed: %s' % (name, exc), flush=True)
+            self.remote_states[name] = {'state': 'unavailable', 'agents': []}
+            await self.disconnect(name)  # also reaps the dead terminal, so ensure() can reattach
+            self.reattach(name)
+
+    async def _relay(self, name, request):
+        """Run one relayed request; its answer goes out with the session's next snapshot."""
+        try:
+            answer = await asyncio.wait_for(self.operation(name, request['operation'], request['args']), self.RELAY_TIMEOUT)
+        except asyncio.TimeoutError:
+            answer = {'error': '%s did not finish within %ds' % (request['operation'], self.RELAY_TIMEOUT)}
+        except Exception as exc:
+            answer = {'error': str(exc)}
+        finally:
+            self._relay_tasks.pop(request['id'], None)
+        if name in self.sessions:
+            self.responses.setdefault(name, {})[request['id']] = answer
 
     async def loopback_port(self, name, port):
         """A port on devbox's own loopback that reaches `port` in the session's environment."""
@@ -615,6 +653,9 @@ class Runtime:
 
     async def close(self):
         await self.browser.stop()
+        for task in self._relay_tasks.values():
+            task.cancel()
+        await asyncio.gather(*self._relay_tasks.values(), return_exceptions=True)
         for task in self._restore_tasks.values():
             task.cancel()
         await asyncio.gather(*self._restore_tasks.values(), return_exceptions=True)

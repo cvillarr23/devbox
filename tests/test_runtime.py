@@ -552,3 +552,97 @@ async def test_local_session_is_not_reattached(state, monkeypatch):
     rt.sessions['two']['target'] = {'type': 'local'}
     rt.reattach('two')
     assert rt._restore_tasks == {}
+
+
+class _RelayRemote:
+    """A remote session's control connection: queues REQUESTS until answered."""
+    def __init__(self, name, requests=()):
+        self.name, self.requests, self.answers, self.snapshots = name, list(requests), {}, 0
+
+    async def call(self, data, timeout=15):
+        if data['operation'] != 'snapshot':
+            return {'ok': True}
+        self.snapshots += 1
+        self.answers.update(data['responses'])
+        return {'states': {self.name: {'state': 'idle', 'agents': []}},
+                'requests': [r for r in self.requests if r['id'] not in self.answers]}
+
+    async def close(self):
+        pass
+
+
+def _relay_runtime(state, *names):
+    rt = runtime.Runtime()
+    for port, name in enumerate(names, 7690):
+        rt.sessions[name] = {'name': name, 'port': port, 'connection': 'connected', 'environment': 'workers',
+                             'target': {'type': 'kubernetes'}, 'cwd': str(state), 'started_at': 1}
+    return rt
+
+
+def _request(ident, session, operation, args):
+    return {'id': ident * 32, 'session': session, 'operation': operation, 'args': args}
+
+
+async def _until(predicate, limit=5):
+    async def wait():
+        while not predicate():
+            await asyncio.sleep(.05)
+    await asyncio.wait_for(wait(), limit)
+
+
+@pytest.mark.asyncio
+async def test_hanging_relay_request_does_not_stall_others(state, monkeypatch):
+    rt = _relay_runtime(state, 'a', 'b')
+    stuck, other = _request('a', 'a', 'msg-who', {}), _request('b', 'b', 'msg-who', {})
+    rt.remotes = {'a': _RelayRemote('a', [stuck]), 'b': _RelayRemote('b', [other])}
+    forever = asyncio.Event()
+
+    async def operation(name, op, args, restricted=True):
+        if name == 'a':
+            await forever.wait()
+        return {'me': name}
+    monkeypatch.setattr(rt, 'operation', operation)
+    monkeypatch.setattr(rt, 'RELAY_TIMEOUT', 1.5)
+    poll = asyncio.create_task(rt.poll())
+    try:
+        await _until(lambda: other['id'] in rt.remotes['b'].answers)
+        assert rt.remotes['b'].answers[other['id']] == {'me': 'b'}
+        assert stuck['id'] not in rt.remotes['a'].answers and len(rt._relay_tasks) == 1  # started once, still running
+        await _until(lambda: stuck['id'] in rt.remotes['a'].answers)
+        assert 'did not finish' in rt.remotes['a'].answers[stuck['id']]['error']
+        ticks = rt.remotes['b'].snapshots
+        await _until(lambda: rt.remotes['b'].snapshots > ticks)  # the poll cycle is still running
+    finally:
+        poll.cancel()
+        await asyncio.gather(poll, return_exceptions=True)
+        await rt.close()
+
+
+@pytest.mark.asyncio
+async def test_relayed_kill_of_remote_child_completes(state):
+    """A remote parent spawns a remote child, then kills it over the relay (#166)."""
+    import devbox_store as store
+    rt = _relay_runtime(state, 'pm', 'probe')
+    store.update_meta('probe', {'parent': 'pm'})
+    kill = _request('c', 'pm', 'kill', {'names': ['probe']})
+    rt.remotes = {'pm': _RelayRemote('pm', [kill]), 'probe': _RelayRemote('probe')}
+    poll = asyncio.create_task(rt.poll())
+    try:
+        await _until(lambda: kill['id'] in rt.remotes['pm'].answers)
+        assert rt.remotes['pm'].answers[kill['id']] == {'ended': ['probe']}
+        assert 'probe' not in rt.sessions and not poll.done()
+    finally:
+        poll.cancel()
+        await asyncio.gather(poll, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_remote_call_that_never_answers_is_bounded():
+    remote = runtime.Remote({})
+    remote.proc = await asyncio.create_subprocess_exec('sleep', '30', stdin=asyncio.subprocess.PIPE,
+                                                       stdout=asyncio.subprocess.PIPE)
+    with pytest.raises(RuntimeError, match='did not answer kill'):
+        await remote.call({'operation': 'kill', 'session': 'probe'}, timeout=.2)
+    await remote.proc.wait()  # dropped, so later calls fail fast instead of reading a stale answer
+    with pytest.raises(RuntimeError, match='offline'):
+        await remote.call({'operation': 'snapshot'})

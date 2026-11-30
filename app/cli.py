@@ -11,19 +11,41 @@ import sys
 from pathlib import Path
 
 
+HELPER = Path.home() / '.local/share/devbox/remote.py'
+
+
+def control_socket():
+    return os.environ.get('DEVBOX_SOCKET', '/tmp/devbox-control.sock')
+
+
+def use_relay_without_socket():
+    """Switch to the helper relay when the gateway socket is absent but a helper is installed.
+
+    That is a workers pod: commands run there by absolute path (/opt/devbox/bin/devbox,
+    the image's MCP server) lack the helper shims' DEVBOX_REMOTE=1. Wherever the
+    socket exists (single pod, local), nothing changes.
+    """
+    if os.environ.get('DEVBOX_REMOTE') != '1' and not os.path.exists(control_socket()) and HELPER.is_file():
+        os.environ['DEVBOX_REMOTE'] = '1'
+
+
 class UnixHTTP(http.client.HTTPConnection):
     def connect(self):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
-        self.sock.connect(os.environ.get('DEVBOX_SOCKET', '/tmp/devbox-control.sock'))
+        self.sock.connect(control_socket())
 
 
 def request(path, data=None):
     connection = UnixHTTP('localhost', timeout=75)
     try:
-        connection.request('POST' if data is not None else 'GET', path,
-                           body=json.dumps(data) if data is not None else None,
-                           headers={'Content-Type': 'application/json'})
+        try:
+            connection.request('POST' if data is not None else 'GET', path,
+                               body=json.dumps(data) if data is not None else None,
+                               headers={'Content-Type': 'application/json'})
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise RuntimeError(f'Cannot reach devbox: no server on the control socket {control_socket()} '
+                               f'and no helper relay at {HELPER}; run this inside a devbox session') from None
         response = connection.getresponse()
         result = json.loads(response.read())
         if response.status >= 400:
@@ -418,6 +440,7 @@ def msg_main(argv, prog='devbox-msg'):
 
 
 def main():
+    use_relay_without_socket()
     command = sys.argv[1]
     if command == 'devbox-msg' or (command == 'devbox' and sys.argv[2:3] == ['msg']):
         return msg_main(sys.argv[2:] if command == 'devbox-msg' else sys.argv[3:],
