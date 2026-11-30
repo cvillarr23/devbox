@@ -173,6 +173,7 @@ def test_local_checkout_still_matches(env, monkeypatch):
 def test_helper_snapshot_reports_checkout(tmp_path, monkeypatch):
     import subprocess
     import remote
+    monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path / "state"))
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", "-b", "feat/x", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
