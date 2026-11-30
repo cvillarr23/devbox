@@ -11,4 +11,4 @@ components:
 images:
   - name: devbox-workers
     newName: ghcr.io/cvillarr23/devbox
-    newTag: 0.1.13
+    newTag: 0.2.0
