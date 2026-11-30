@@ -205,6 +205,27 @@ class Runtime:
             if entry and entry['target']['type'] != 'local':
                 self._restore_tasks[name] = asyncio.create_task(self._restore_remote(name))
 
+    def reattach(self, name):
+        """Start the startup restore path for a remote session whose transport failed.
+
+        Used when the workers pod (or any remote target) goes away under a
+        connected session: ensure() re-resolves the environment, so a new pod
+        is found. Never blocks the caller; one retry task per session.
+        """
+        task = self._restore_tasks.get(name)
+        entry = self.sessions.get(name)
+        if entry and entry['target']['type'] != 'local' and not (task and not task.done()):
+            self._restore_tasks[name] = asyncio.create_task(self._restore_remote(name))
+
+    def cancel_restore(self, name):
+        """Stop automatic reattach for a session the user disconnected or ended."""
+        task = self._restore_tasks.pop(name, None)
+        if task and not task.done():
+            task.cancel()
+        entry = self.sessions.get(name)
+        if entry:
+            entry.pop('restore_pending', None)
+
     async def _restore_remote(self, name):
         """Reattach one remote session, retrying with bounded backoff."""
         self.sessions[name]['restore_pending'] = True
@@ -259,6 +280,7 @@ class Runtime:
         self.save()
 
     async def kill(self, name):
+        self.cancel_restore(name)
         entry = self.sessions[name]
         if entry['target']['type'] == 'local':
             with contextlib.suppress(RuntimeError):
@@ -540,11 +562,9 @@ class Runtime:
                             responses[request['id']] = {'error': str(exc)}
                     self.responses[name] = responses
                 except Exception:
-                    self.sessions[name]['connection'] = 'disconnected'
                     self.remote_states[name] = {'state': 'unavailable', 'agents': []}
-                    await remote.close()
-                    await self.close_forwards(name)
-                    self.save()
+                    await self.disconnect(name)  # also reaps the dead terminal, so ensure() can reattach
+                    self.reattach(name)
             await asyncio.sleep(1)
 
     async def loopback_port(self, name, port):

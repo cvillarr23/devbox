@@ -476,3 +476,79 @@ def test_auto_bootstrap_must_be_boolean(tmp_path):
         environments.load(str(f))
     f.write_text('environments:\n  s:\n    type: ssh\n    host: h\n    auto_bootstrap: true\n')
     assert environments.load(str(f))['s']['auto_bootstrap'] is True
+
+
+class _DeadRemote:
+    async def call(self, request):
+        raise RuntimeError('pod gone')
+
+    async def close(self):
+        pass
+
+
+async def _fail_transport(rt, name):
+    """Run one poll pass against a remote whose transport has died."""
+    rt.remotes[name] = _DeadRemote()
+    rt.sessions[name]['connection'] = 'connected'
+    task = asyncio.create_task(rt.poll())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_failed_transport_reattaches_to_new_pod(state, monkeypatch):
+    rt = _remote_runtime(state, monkeypatch)
+    rt.sessions['two']['connection'] = 'stopped'
+    tries = []
+
+    async def ensure(name, target, cwd):
+        tries.append(name)
+        rt.sessions[name]['connection'] = 'connected'
+    monkeypatch.setattr(rt, 'ensure', ensure)
+    await _fail_transport(rt, 'two')
+    await asyncio.gather(*rt._restore_tasks.values())
+    assert tries == ['two']
+    assert rt.sessions['two']['connection'] == 'connected'
+
+
+@pytest.mark.asyncio
+async def test_down_target_is_retried_with_backoff_only(state, monkeypatch):
+    rt = _remote_runtime(state, monkeypatch)
+    tries = []
+
+    async def ensure(name, target, cwd):
+        tries.append(name)
+        raise RuntimeError('pod not ready')
+    monkeypatch.setattr(rt, 'ensure', ensure)
+    await _fail_transport(rt, 'two')
+    await asyncio.gather(*rt._restore_tasks.values())
+    assert len(tries) == 3  # bounded, not every poll tick
+    assert 'gave up' in rt.sessions['two']['restore_status']
+
+
+@pytest.mark.asyncio
+async def test_session_ended_during_retry_is_not_restored(state, monkeypatch):
+    rt = _remote_runtime(state, monkeypatch)
+    monkeypatch.setattr(rt, 'RESTORE_BACKOFF', (3600,))
+    tries = []
+
+    async def ensure(name, target, cwd):
+        tries.append(name)
+        raise RuntimeError('down')
+    monkeypatch.setattr(rt, 'ensure', ensure)
+    await _fail_transport(rt, 'two')
+    assert tries == ['two']
+    rt.cancel_restore('two')
+    await asyncio.gather(*[t for t in rt._restore_tasks.values()], return_exceptions=True)
+    assert 'two' not in rt._restore_tasks and tries == ['two']
+    assert not rt.sessions['two'].get('restore_pending')
+
+
+@pytest.mark.asyncio
+async def test_local_session_is_not_reattached(state, monkeypatch):
+    rt = _remote_runtime(state, monkeypatch)
+    rt.sessions['two']['target'] = {'type': 'local'}
+    rt.reattach('two')
+    assert rt._restore_tasks == {}

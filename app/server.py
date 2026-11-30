@@ -257,6 +257,7 @@ async def session(request):
         entry = rt.sessions[name]
         if entry['connection'] == 'connected':
             raise ValueError('Session is already connected')
+        rt.cancel_restore(name)  # the manual reconnect replaces any automatic retry
         await rt.disconnect(name)
         await rt.ensure(name, entry['environment'], entry['cwd'])
         return web.json_response(public_entry(rt, name))
