@@ -57,10 +57,15 @@ def snapshot(names, responses):
                 request.unlink(missing_ok=True)
     requests = []
     for path in queue.glob('*.json'):
-        if time.time() - path.stat().st_mtime > 30:
-            path.unlink(missing_ok=True)
+        # Every session's snapshot and every waiting client share this queue, so a
+        # listed request can be answered or abandoned before it is read.
+        try:
+            if time.time() - path.stat().st_mtime > 30:
+                path.unlink(missing_ok=True)
+                continue
+            requests.append(json.loads(path.read_text()))
+        except FileNotFoundError:
             continue
-        requests.append(json.loads(path.read_text()))
     states = {name: _session_state(name) for name in names if store.valid_name(name)}
     return {'states': states, 'requests': requests}
 
@@ -152,7 +157,10 @@ def rpc(request):
         name = request['session']
         if not store.valid_name(name):
             raise ValueError('Invalid session')
-        subprocess.run(['zellij', 'delete-session', '-f', name], capture_output=True, timeout=10)
+        # No pipes: run() with captured output waits for every holder of them, and
+        # zellij's server can inherit them, which would hang this helper.
+        subprocess.run(['zellij', 'delete-session', '-f', name], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         return {'ok': True}
     if op == 'deliver':
         return {'id': messages.deliver(request['session'], request['from'], request.get('pane'),

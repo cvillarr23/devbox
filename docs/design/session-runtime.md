@@ -193,7 +193,7 @@ Blast radius after the split:
 
 ## 4. Identity, messaging, hooks and spawn across the split
 
-Everything an agent can do in a session already has a remote path, because the same code serves `ssh` and `kubernetes` targets. In the workers pod, session processes run with the helper's shims first on `PATH`. The shims set `DEVBOX_REMOTE=1`, so the `devbox`, `devbox-msg`, `devbox-notes` and `devbox-open` commands, and the MCP server, queue requests through the helper instead of the gateway's local socket.
+Everything an agent can do in a session already has a remote path, because the same code serves `ssh` and `kubernetes` targets. In the workers pod, session processes run with the helper's shims first on `PATH`. The shims set `DEVBOX_REMOTE=1`, so the `devbox`, `devbox-msg`, `devbox-notes` and `devbox-open` commands, and the MCP server, queue requests through the helper instead of the gateway's local socket. The image's own copies (`/opt/devbox/bin/devbox` and `/opt/devbox/app/mcp_server.py`), which agents sometimes call by absolute path, do the same when the gateway's control socket is absent and the helper is installed. When neither the socket nor the helper exists, they fail with an error that names both.
 
 | Capability | How it crosses the split | Where the data lives |
 |---|---|---|
@@ -213,7 +213,7 @@ Gaps to close:
 
 - **Default environment.** Dashboard-created sessions and top-level spawns default to `local`. A new setting, `DEVBOX_DEFAULT_ENVIRONMENT=workers`, makes the workers pod the default. Children already inherit their parent's environment. `local` stays available for maintenance shells in the gateway.
 - **PR event notifications.** The watcher matches a PR to a session by the session's view URL in the PR body, or by a local checkout. Remote sessions are skipped today. The view-URL match works for any session. The checkout match needs the workers session's repository and branch, which the helper can report in `snapshot`.
-- **Relay latency.** A relayed request waits for the next one-second poll, and it fails after 30 seconds if the gateway is offline. A request made during a gateway restart therefore fails with "Devbox control connection is offline". That is acceptable for interactive use. `devbox wait` already re-asks in slices. Message sends could queue in the helper and retry, which is a follow-up if it proves noisy.
+- **Relay latency.** A relayed request waits for the next one-second poll, and it fails after 30 seconds if the gateway is offline. A request made during a gateway restart therefore fails with "Devbox control connection is offline". That is acceptable for interactive use. The gateway runs each relayed request as a task of its own, limited to 90 seconds, so a slow or hung request delays only its own answer. Other sessions' requests, nudges, notifications and the PR watcher keep running. `devbox wait` already re-asks in slices. Message sends could queue in the helper and retry, which is a follow-up if it proves noisy.
 - **One control connection per session.** Each session has its own `kubectl exec` control process. With a few dozen sessions that is fine. A shared connection per environment would cut the exec count, but it is not needed for this design.
 
 ### Chrome and VNC
