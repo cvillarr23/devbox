@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO=${RELEASE_REPO:-cvillarr23/devbox}
-PIN_FILES=(compose.yaml deploy/kubernetes/deployment.yaml deploy/kubernetes/kustomization.yaml plugins/devbox/.claude-plugin/plugin.json)
+PIN_FILES=(compose.yaml deploy/kubernetes/deployment.yaml deploy/kubernetes-workers/kustomization.yaml deploy/kubernetes/kustomization.yaml plugins/devbox/.claude-plugin/plugin.json)
 
 die() { echo "release: $*" >&2; exit 1; }
 log() { echo "release: $*" >&2; }
@@ -33,7 +33,7 @@ current_version() {
   sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "${1:-.}/plugins/devbox/.claude-plugin/plugin.json" | head -n1
 }
 
-# bump_pins ROOT OLD NEW: rewrite the four pins under ROOT, each of which must match exactly once.
+# bump_pins ROOT OLD NEW: rewrite the five pins under ROOT, each of which must match exactly once.
 bump_pins() {
   local root=$1 old=$2 new=$3 f n
   local oldre=${old//./\\.}

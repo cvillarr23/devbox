@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Optional two-pod layout: a gateway (the base `devbox` Deployment) and a long-lived
+# `devbox-workers` pod that runs the sessions. See docs/operations.md.
+resources:
+  - workers-deployment.yaml
+  - gateway-pvc.yaml
+  - gateway-exec-role.yaml
+configMapGenerator:
+  - name: devbox-environments
+    behavior: replace
+    files:
+      - environments.yaml
+patches:
+  - path: gateway-patch.yaml
+    target:
+      kind: Deployment
+      name: devbox

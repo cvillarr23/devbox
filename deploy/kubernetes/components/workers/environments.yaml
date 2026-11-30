@@ -1,0 +1,9 @@
+environments:
+  local:
+    type: local
+  workers:
+    type: kubernetes  # no context: kubectl uses the gateway's ServiceAccount
+    namespace: devbox  # namespace of the workers pod; keep in line with the overlay's namespace
+    selector: app=devbox-workers
+    container: workers
+    auto_bootstrap: true

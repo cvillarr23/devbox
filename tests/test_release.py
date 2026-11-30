@@ -8,6 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'release.sh'
 PINS = ['compose.yaml', 'deploy/kubernetes/deployment.yaml',
+        'deploy/kubernetes-workers/kustomization.yaml',
         'deploy/kubernetes/kustomization.yaml', 'plugins/devbox/.claude-plugin/plugin.json']
 
 
@@ -44,10 +45,11 @@ def test_bump_pins_rewrites_every_pin(tmp_path):
     assert old
     r = sh(f'bump_pins {tmp_path} {old} 9.8.7')
     assert r.returncode == 0, r.stderr
-    assert json.loads((tmp_path / PINS[3]).read_text())['version'] == '9.8.7'
+    assert json.loads((tmp_path / PINS[4]).read_text())['version'] == '9.8.7'
     assert 'devbox:9.8.7\n' in (tmp_path / PINS[0]).read_text()
     assert 'devbox:9.8.7\n' in (tmp_path / PINS[1]).read_text()
     assert 'newTag: 9.8.7\n' in (tmp_path / PINS[2]).read_text()
+    assert 'newTag: 9.8.7\n' in (tmp_path / PINS[3]).read_text()
     for f in PINS:  # nothing but the version changed
         before = (ROOT / f).read_text().replace(old, '9.8.7')
         assert (tmp_path / f).read_text() == before
@@ -56,7 +58,7 @@ def test_bump_pins_rewrites_every_pin(tmp_path):
 def test_bump_pins_refuses_when_a_pin_is_missing(tmp_path):
     copy_pins(tmp_path)
     old = sh(f'current_version {tmp_path}').stdout.strip()
-    (tmp_path / PINS[2]).write_text('newTag: 0.0.1\n')
+    (tmp_path / PINS[3]).write_text('newTag: 0.0.1\n')
     r = sh(f'bump_pins {tmp_path} {old} 9.8.7')
     assert r.returncode != 0 and 'kustomization.yaml' in r.stderr
 

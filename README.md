@@ -162,7 +162,7 @@ environments:
     container: workspace
 ```
 
-SSH targets use aliases from the mounted `~/.ssh/config`, strict host-key verification, and key authentication. Kubernetes targets use a supplied kubeconfig. Omit `context` to use devbox's in-cluster ServiceAccount instead. devbox then ignores `KUBECONFIG` and `~/.kube/config` and uses only the pod's ServiceAccount token, so the token must be mounted (`automountServiceAccountToken: true` or a projected token) or the environment fails to connect; `deploy/kubernetes/gateway-exec-role.yaml` is an optional, exec-only Role and binding for it. The selector must match exactly one running pod with the named container ready. Use dedicated credentials scoped to the intended targets.
+SSH targets use aliases from the mounted `~/.ssh/config`, strict host-key verification, and key authentication. Kubernetes targets use a supplied kubeconfig. Omit `context` to use devbox's in-cluster ServiceAccount instead. devbox then ignores `KUBECONFIG` and `~/.kube/config` and uses only the pod's ServiceAccount token, so the token must be mounted (`automountServiceAccountToken: true` or a projected token) or the environment fails to connect; `deploy/kubernetes/gateway-exec-role.yaml` is an optional, exec-only Role and binding for it. The [two-pod layout](docs/operations.md#two-pod-deployment-kubernetes) uses it. The selector must match exactly one running pod with the named container ready. Use dedicated credentials scoped to the intended targets.
 
 Remote targets require Python 3.10+, Zellij, and the desired agent CLIs. Install the user-scoped helper explicitly:
 

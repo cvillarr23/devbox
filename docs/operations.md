@@ -12,7 +12,7 @@ Running processes don't persist: terminals, agents, Chrome and port forwards end
 
 What survives is files: notes, worktrees, and `sessions/<name>/resume.json`, which the agent hooks keep up to date with the last Claude or Codex conversation (session id, model, permission mode, cwd). When the server starts it recreates every local session that was connected before the restart, with no click or open page needed; remote-target (SSH, kubernetes) sessions that were connected are reattached to their still-running remote zellij (never recreated or deleted there). An unreachable target stays disconnected with a `restore_status` and is retried in the background (5 retries over about 10 minutes) before it is left for a manual Reconnect; this never delays local sessions. For a session with a resume record, the main pane runs `claude --resume <id> --model … --permission-mode …` or `codex resume <id>` straight away. `--resume` only reopens the conversation and sends no prompt, and the initial prompt is never replayed. The pane gets the permission mode the conversation was last seen in, except `bypassPermissions`, which a restart never turns back on. A mode switched after the last report from the agent's hooks isn't known. If the resume fails (expired or missing conversation) the pane drops to a shell with a hint (`claude --resume` with no id opens the picker). With no record, a session comes back with the plain default layout. Reconnect does the same for one session by hand. The dashboard card shows "Resume" for a stopped session that has a record. For a spawned session only the spawned agent is remembered; otherwise the last agent to report wins.
 
-To keep sessions running across devbox restarts on Kubernetes, see the proposed split into a gateway and a workers pod in [Design: a separate session runtime](design/session-runtime.md).
+To keep sessions running across devbox restarts on Kubernetes, run the [two-pod layout](#two-pod-deployment-kubernetes): a gateway and a separate workers pod. The rationale is in [Design: a separate session runtime](design/session-runtime.md).
 
 ### Worker mode
 
@@ -78,9 +78,79 @@ The script archives every named volume the container mounts. The `DEVBOX_PROJECT
 
 Take a backup before every upgrade, and on a schedule. Copy backups off the host, encrypted.
 
+## Two-pod deployment (Kubernetes)
+
+The default `deploy/kubernetes` is one pod. The optional two-pod layout splits it:
+
+- The **gateway** (the `devbox` Deployment) serves the web UI and the API, and runs Chrome. Replacing it does not end sessions.
+- The **workers** pod (the `devbox-workers` Deployment) runs the sessions: zellij, agents, shells, jobs and port forwards. It runs no server.
+
+The gateway reaches the workers pod with `kubectl exec` through its own ServiceAccount. After a gateway restart it reattaches every session that was connected. Replacing the workers pod ends the sessions, and they come back as after a single-pod restart (restored, conversation resumed).
+
+### What the layout adds
+
+`deploy/kubernetes-workers` is a ready overlay: the base plus the component in `deploy/kubernetes/components/workers`. The base is unchanged and renders the same with or without them.
+
+| Resource | Purpose |
+|---|---|
+| `devbox-workers` Deployment | Runs `/opt/devbox/bin/worker-entrypoint`, with `/opt/devbox/bin/worker-ready` as the readiness probe. It mounts the `devbox` PVC (home and the helper's state, `DEVBOX_STATE_DIR=/data/state`) and the `devbox-workspace` PVC. |
+| `devbox-gateway` PVC (5Gi) | The gateway's own `/data`: session list, notes, access token, Chrome profile. The gateway no longer mounts `devbox` or `devbox-workspace`. |
+| `devbox` ServiceAccount, `devbox-exec` Role and RoleBinding | Lets the gateway `get` and `list` pods and `create` `pods/exec`, in the overlay's namespace and nothing else. The gateway pod mounts its token. |
+| `DEVBOX_DEFAULT_ENVIRONMENT=workers` on the gateway | Dashboard sessions and top-level `devbox spawn` start in the workers pod. The gateway has no `/workspace`, so `local` sessions there are for maintenance shells only. |
+| `devbox-environments` ConfigMap | Replaced by one with a `workers` environment: `type: kubernetes`, no `context` (the gateway uses its ServiceAccount), `selector: app=devbox-workers`, `container: workers`, `auto_bootstrap: true`. |
+
+The workers pod mounts no kubeconfig, SSH keys or other credentials. Add the ones your agents need to it with an overlay patch.
+
+The `workers` environment names the namespace `devbox`. Change it in a copy of `environments.yaml` if you deploy elsewhere, and keep it equal to the namespace the Role is created in.
+
+### Deploy
+
+Build and review the result, then apply it:
+
+```sh
+kubectl kustomize deploy/kubernetes-workers | less
+kubectl -n devbox apply -k deploy/kubernetes-workers
+```
+
+To use the layout from your own overlay, list `deploy/kubernetes` as a resource and `deploy/kubernetes/components/workers` as a component, and set the `images` entries for both `ghcr.io/cvillarr23/devbox` (the gateway) and `devbox-workers` (renamed with `newName: ghcr.io/cvillarr23/devbox`) as `deploy/kubernetes-workers/kustomization.yaml` does.
+
+To validate against a cluster without changing it, use a server-side dry run: `kubectl kustomize deploy/kubernetes-workers | kubectl -n devbox apply --dry-run=server -f -`.
+
+Sessions use the workers pod when their environment is `workers`. Sessions you create default to it, and children inherit their parent's environment. `local` is still selectable and runs a shell inside the gateway, for maintenance.
+
+Moving an existing single-pod deployment to this layout replaces the pod, so take a backup first. The `devbox` and `devbox-workspace` volumes move to the workers pod unchanged. The gateway starts with the new, empty `devbox-gateway` volume, so copy `/data/state` and the Chrome profile (`/data/home/.config/devbox-chrome`) from the `devbox` volume into it before the first start if you want to keep notes, the session list and the access token.
+
+### Upgrade
+
+Both Deployments run the image pinned in the manifests, and the release tag sets both pins (see [Selecting image versions](#selecting-image-versions)): the gateway's `newTag` in `deploy/kubernetes/kustomization.yaml` and the workers' under `devbox-workers` in `deploy/kubernetes-workers/kustomization.yaml`. They can differ:
+
+- **Gateway only (the common case).** Change the gateway's image and leave the workers pod alone. The gateway pod is replaced, and sessions keep running. The gateway reinstalls its remote helper in the workers pod when the versions differ, and reattaches each session, retrying for about 10 minutes if the workers pod is unreachable. To keep the workers on their current tag, don't move the workers' `newTag` when you move the gateway's.
+- **Workers.** Change the workers image when the tools in it need to update (agent CLIs, `zellij`, base image). The workers pod is replaced and every session ends, so announce it and back up first (see below). The gateway stays up, shows the sessions as disconnected, and reattaches them once the pod is ready, with each conversation resumed.
+
+Wait for the rollout of the Deployment you changed (`kubectl -n devbox rollout status deploy/devbox` or `deploy/devbox-workers`), then check that your sessions are connected.
+
+### Backup
+
+`scripts/devbox-backup.sh` backs up one Deployment's volumes per run, chosen with `-d`:
+
+```sh
+# gateway state: the gateway is down for about a minute, sessions keep running
+scripts/devbox-backup.sh k8s backup -n devbox -d devbox
+# home and projects: stops the workers pod, which ends the sessions
+scripts/devbox-backup.sh k8s backup -n devbox -d devbox-workers
+```
+
+Run the gateway backup on a schedule. Run the workers backup before each planned workers restart, such as a workers upgrade. Restore passes the same `-d`: `scripts/devbox-backup.sh k8s restore DIR -n devbox -d devbox-workers`.
+
+### Roll back
+
+- **Gateway only:** set the gateway's image back to the previous tag. Sessions keep running, and the older gateway reattaches them.
+- **Workers:** set the workers image back to the previous tag. The pod is replaced, and the sessions are restored as in an upgrade. The `devbox` volume carries home and state across the change.
+- **Back to one pod:** back up both Deployments, then apply `deploy/kubernetes`. The single pod mounts `devbox` and `devbox-workspace` again, restores local sessions and resumes their conversations. Copy the gateway's state from `devbox-gateway` into `/data/state` on the `devbox` volume first if you want its notes and session list. Nothing in home or the projects moved.
+
 ## Selecting image versions
 
-Each devbox release is a Git tag `vX.Y.Z`. At that tag, `deploy/kubernetes/kustomization.yaml` (`images: newTag`) and `compose.yaml` (`image:`) pin the same image `ghcr.io/cvillarr23/devbox:X.Y.Z`. CI checks this with `tests/manifest_check.py`.
+Each devbox release is a Git tag `vX.Y.Z`. At that tag, `deploy/kubernetes/kustomization.yaml` (`images: newTag`) and `compose.yaml` (`image:`) pin the same image `ghcr.io/cvillarr23/devbox:X.Y.Z`; the workers component pins it in `deploy/kubernetes-workers/kustomization.yaml`. CI checks that the base and the two-pod layout both render that image, with `tests/manifest_check.py`.
 
 - **GitOps (Argo CD):** the Application's `spec.source.targetRevision` names a devbox tag, for example `v0.1.7`. Upgrading means changing it to the new tag. Rolling back means reverting that commit, which goes back to the previous tag, and therefore to both the previous image and the previous manifests. Don't point the Application at a branch or `main`. Don't let Image Updater bump the image separately from the manifests.
 - **Docker:** check out the release tag (or edit `image:` in `compose.yaml`), then run `docker compose pull && docker compose up -d`. To roll back, check out the previous tag and repeat.
@@ -97,7 +167,7 @@ Every upgrade or rollback replaces the pod (`Recreate`):
 
 ## Releasing
 
-`scripts/release.sh VERSION [--dry-run]` cuts a release: it opens the pin bump PR (`compose.yaml`, `deploy/kubernetes/deployment.yaml` and `kustomization.yaml`, the plugin manifest version), waits for its CI, squash-merges it, creates the `vVERSION` tag on the merge commit and creates the GitHub release. The release body is a one-line summary plus the commit subjects since the previous tag; edit it on GitHub afterwards. The pushed tag makes CI publish the `VERSION` image.
+`scripts/release.sh VERSION [--dry-run]` cuts a release: it opens the pin bump PR (`compose.yaml`, `deploy/kubernetes/deployment.yaml`, `kustomization.yaml` and `deploy/kubernetes-workers/kustomization.yaml`, the plugin manifest version), waits for its CI, squash-merges it, creates the `vVERSION` tag on the merge commit and creates the GitHub release. The release body is a one-line summary plus the commit subjects since the previous tag; edit it on GitHub afterwards. The pushed tag makes CI publish the `VERSION` image.
 
 It refuses unless you are on a clean `main` equal to `origin/main` whose CI run succeeded, VERSION is newer than the current pin, and the tag does not exist. It needs `gh` logged in with push and merge rights. `--dry-run` runs the same checks and prints the pin diff, PR body and release notes without changing anything. The script ends by printing the release gate below; the PR body carries it as a checklist. It does not run the gate, so do that before rolling the release out.
 
