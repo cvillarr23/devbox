@@ -2,6 +2,7 @@
 # Consistent backup and restore of devbox persistent volumes.
 #
 #   devbox-backup.sh k8s backup  [-n NAMESPACE] [-d DEPLOYMENT] [--argo-app APP] [--argo-parent APP] [-o DIR]
+#   devbox-backup.sh k8s backup --live [-n NAMESPACE] [-d DEPLOYMENT] [-o DIR]
 #   devbox-backup.sh k8s restore DIR [-n NAMESPACE] [-d DEPLOYMENT] [--argo-app APP] [--argo-parent APP]
 #   devbox-backup.sh docker backup  [-c CONTAINER] [-o DIR]
 #   devbox-backup.sh docker restore DIR [-c CONTAINER]
@@ -11,6 +12,15 @@
 # ~/backups/devbox/<target>-<UTC timestamp>), readable only by you: archives hold agent
 # logins, Git and SSH configuration and the devbox access token. Restore replaces each
 # volume's contents with its archive. See docs/operations.md.
+#
+# Run it once per Deployment (-d): in the two-pod layout the gateway and the workers each have
+# their own volumes. Each backup directory records its Deployment in MANIFEST, and restore
+# refuses a backup taken from a different one.
+#
+# --live (k8s only) archives a running Deployment without stopping it, so nothing restarts and
+# no sessions end. The copy is crash-consistent, not quiescent: Git repositories survive it,
+# but a file being written while it is read can be torn, and files created after the copy
+# starts may be missing. MANIFEST labels the backup "mode=live", and restore says so.
 set -eu
 
 die() { echo "devbox-backup: $*" >&2; exit 1; }
@@ -18,7 +28,7 @@ log() { echo "devbox-backup: $*" >&2; }
 
 NAMESPACE=devbox-trial DEPLOYMENT=devbox ARGO_APP= ARGO_PARENT= CONTAINER=devbox OUT= HELPER=devbox-backup-helper
 ARGO_NAMESPACE=${ARGO_NAMESPACE:-argocd}
-REPLICAS= ARGO_SYNC= ARGO_PARENT_SYNC= RESTORE_DIR= PARTIAL_RESTORE=
+LIVE= REPLICAS= ARGO_SYNC= ARGO_PARENT_SYNC= RESTORE_DIR= PARTIAL_RESTORE=
 
 # Archive a volume's entries, not "." itself: on rawfile PVCs the volume root (and lost+found)
 # belongs to root, and restoring "." as UID 1000 would fail trying to reset its mode and times.
@@ -32,6 +42,7 @@ parse_args() {
       -d) DEPLOYMENT=$2; shift 2 ;;
       -c) CONTAINER=$2; shift 2 ;;
       -o) OUT=$2; shift 2 ;;
+      --live) LIVE=1; shift ;;
       --argo-app) ARGO_APP=$2; shift 2 ;;
       --argo-parent) ARGO_PARENT=$2; shift 2 ;;
       -*) die "unknown option $1" ;;
@@ -46,6 +57,23 @@ new_backup_dir() {
   mkdir -p "$dir"
   chmod 700 "$dir"
   echo "$dir"
+}
+
+# MANIFEST names the Deployment (or container) a backup came from and whether it was live.
+write_manifest() {
+  mode=quiescent
+  [ -z "$LIVE" ] || mode=live
+  printf 'deployment=%s\nmode=%s\n' "$1" "$mode" > "$dir/MANIFEST"
+}
+
+# Backups made before MANIFEST existed have none; they restore as before.
+check_manifest() {
+  [ -f "$RESTORE_DIR/MANIFEST" ] || { log "no MANIFEST in $RESTORE_DIR; cannot check which Deployment it came from"; return 0; }
+  from=$(sed -n 's/^deployment=//p' "$RESTORE_DIR/MANIFEST")
+  [ "$from" = "$1" ] || die "$RESTORE_DIR is a backup of '$from', not '$1'; pass the matching -d"
+  if [ "$(sed -n 's/^mode=//p' "$RESTORE_DIR/MANIFEST")" = live ]; then
+    log "this is a live backup: it is crash-consistent, and files that were being written may be torn"
+  fi
 }
 
 verify_checksums() {
@@ -173,8 +201,38 @@ _report_partial_restore() {
   [ -z "$ARGO_PARENT_SYNC" ] || log "and for the parent: kubectl -n $ARGO_NAMESPACE patch application $ARGO_PARENT --type merge -p '{\"spec\":{\"syncPolicy\":{\"automated\":$ARGO_PARENT_SYNC}}}'"
 }
 
-k8s_backup() {
+# Archive each PVC from inside the running pod, at the path the Deployment mounts it. tar
+# exits 1 when a file changes while it is read; that is expected on a live volume and is not
+# a failure. Anything higher is.
+k8s_backup_live() {
+  [ -z "$ARGO_APP$ARGO_PARENT" ] || die "--live doesn't stop anything, so --argo-app and --argo-parent don't apply"
+  pod=$(kube get pod -l "$(deployment_selector)" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+  [ -n "$pod" ] || die "no running pod for $DEPLOYMENT"
+  container=$(kube get deployment "$DEPLOYMENT" -o jsonpath='{.spec.template.spec.containers[0].name}')
   dir=$(new_backup_dir "$NAMESPACE")
+  write_manifest "$DEPLOYMENT"
+  mounts=$(kube get deployment "$DEPLOYMENT" -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.name}={.mountPath}{"\n"}{end}')
+  vols=$(kube get deployment "$DEPLOYMENT" -o jsonpath='{range .spec.template.spec.volumes[*]}{.name}={.persistentVolumeClaim.claimName}{"\n"}{end}')
+  for entry in $vols; do
+    pvc=${entry#*=}
+    [ -n "$pvc" ] || continue
+    path=$(printf '%s\n' "$mounts" | sed -n "s|^${entry%%=*}=||p" | head -n 1)
+    [ -n "$path" ] || die "$DEPLOYMENT doesn't mount PVC $pvc in its first container"
+    log "archiving PVC $pvc live from $pod:$path"
+    rc=0
+    kube exec "$pod" -c "$container" -- sh -c "$ARCHIVE" sh "$path" > "$dir/$pvc.tar.gz" || rc=$?
+    [ "$rc" -le 1 ] || die "archiving $pvc failed (exit $rc)"
+    [ "$rc" -eq 0 ] || log "$pvc changed while it was copied; the archive is crash-consistent"
+  done
+  (cd "$dir" && sha256sum -- MANIFEST *.tar.gz > SHA256SUMS)
+  chmod 600 "$dir"/*
+  echo "$dir"
+}
+
+k8s_backup() {
+  [ -z "$LIVE" ] || { k8s_backup_live; return; }
+  dir=$(new_backup_dir "$NAMESPACE")
+  write_manifest "$DEPLOYMENT"
   pvcs=$(deployment_pvcs)
   refuse_unpaused_argo
   trap k8s_cleanup EXIT
@@ -185,14 +243,16 @@ k8s_backup() {
     log "archiving PVC $pvc"
     kube exec "$HELPER" -- sh -c "$ARCHIVE" sh "/pvc/$pvc" > "$dir/$pvc.tar.gz"
   done
-  (cd "$dir" && sha256sum -- *.tar.gz > SHA256SUMS)
+  (cd "$dir" && sha256sum -- MANIFEST *.tar.gz > SHA256SUMS)
   chmod 600 "$dir"/*
   echo "$dir"
 }
 
 k8s_restore() {
   [ -n "$RESTORE_DIR" ] || die "restore needs a backup directory"
+  [ -z "$LIVE" ] || die "--live applies to backup only"
   verify_checksums "$RESTORE_DIR"
+  check_manifest "$DEPLOYMENT"
   pvcs=$(deployment_pvcs)
   for pvc in $pvcs; do [ -f "$RESTORE_DIR/$pvc.tar.gz" ] || die "no archive for PVC $pvc"; done
   refuse_unpaused_argo
@@ -229,7 +289,9 @@ docker_cleanup() {
 }
 
 docker_backup() {
+  [ -z "$LIVE" ] || die "--live is for k8s only"
   dir=$(new_backup_dir "$CONTAINER")
+  write_manifest "$CONTAINER"
   vols=$(container_volumes)
   log "stopping $CONTAINER"
   docker stop "$CONTAINER" >/dev/null
@@ -238,7 +300,7 @@ docker_backup() {
     log "archiving volume $vol"
     volume_tool "$vol" "$ARCHIVE" > "$dir/$vol.tar.gz"
   done
-  (cd "$dir" && sha256sum -- *.tar.gz > SHA256SUMS)
+  (cd "$dir" && sha256sum -- MANIFEST *.tar.gz > SHA256SUMS)
   chmod 600 "$dir"/*
   echo "$dir"
 }
@@ -246,6 +308,7 @@ docker_backup() {
 docker_restore() {
   [ -n "$RESTORE_DIR" ] || die "restore needs a backup directory"
   verify_checksums "$RESTORE_DIR"
+  check_manifest "$CONTAINER"
   vols=$(container_volumes)
   for vol in $vols; do [ -f "$RESTORE_DIR/$vol.tar.gz" ] || die "no archive for volume $vol"; done
   log "stopping $CONTAINER"
