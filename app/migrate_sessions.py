@@ -8,6 +8,8 @@ and resumes the conversation.
 import argparse
 import asyncio
 import json
+import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -15,7 +17,18 @@ from pathlib import Path
 import devbox_store as store
 import environments
 
-LIVE = ('connected', 'starting')
+
+def server_running():
+    """True when a devbox server answers on its control socket."""
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(1)
+    try:
+        sock.connect(os.environ.get('DEVBOX_SOCKET', '/tmp/devbox-control.sock'))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
 
 
 def parser():
@@ -23,7 +36,7 @@ def parser():
                                 description='Point sessions at another environment, or back to local.')
     p.add_argument('--to', required=True, metavar='ENV|local', help='target environment name, or local to roll back')
     p.add_argument('--dry-run', action='store_true', help='print the plan and change nothing')
-    p.add_argument('--force', action='store_true', help='proceed although the target is unreachable or sessions are live')
+    p.add_argument('--force', action='store_true', help='proceed although the target environment is unreachable')
     p.add_argument('sessions', nargs='*', metavar='SESSION',
                    help='sessions to move (default: every session not already at the target)')
     return p
@@ -59,18 +72,19 @@ def run(argv, out=sys.stdout):
     sessions = json.loads(path.read_text()) if path.exists() else {}
     moves, skipped = plan(sessions, args.to, args.sessions)
 
+    if not args.dry_run and server_running():
+        raise ValueError('devbox is running: stop devbox first (a running server would overwrite the change)')
+
     print(f'Migrate to {args.to}: {len(moves)} to move, {len(skipped)} already there', file=out)
     for name in moves:
         entry = sessions[name]
-        print(f'  {name}: {entry.get("environment", "local")} -> {args.to} (port {entry["port"]}, cwd {entry["cwd"]})', file=out)
+        print(f'  {name}: {entry.get("environment", "local")} -> {args.to} (port {entry["port"]}, cwd {entry["cwd"]}, '
+              f'stored state {entry.get("connection", "unknown")})', file=out)
     for name in skipped:
         print(f'  {name}: already {args.to}, unchanged', file=out)
 
     target = {'type': 'local'}
     problems = []
-    live = [n for n in moves if sessions[n].get('connection') in LIVE]
-    if live:
-        problems.append('sessions are live (stop devbox first): ' + ', '.join(live))
     if moves and args.to != 'local':
         try:
             target = asyncio.run(environments.resolve(targets[args.to]))

@@ -54,7 +54,7 @@ Some node-local provisioners also count the full requested size of every volume 
 - With no `SESSION` arguments it moves every session that isn't already in the target. Running it again changes nothing.
 - It prints the plan first. `--dry-run` stops there and writes nothing.
 - Before changing anything it copies `runtime.json` to `runtime.json.<timestamp>.bak` beside it.
-- It refuses when the target environment is unknown or unreachable, or when a session it would move is still connected. `--force` overrides the last two.
+- It refuses when the target environment is unknown, when it is unreachable (`--force` overrides this), and whenever a devbox server is running, which `--force` does not override: stop devbox first. A running server is detected through its control socket (`DEVBOX_SOCKET`); the connection state stored in `runtime.json` is only shown in the plan, since it still reads `connected` after a crash.
 - Only the session list moves. Conversation history and projects stay on the volumes they were on, so the target must see the same home and workspace for sessions to resume.
 
 ## Backup and restore

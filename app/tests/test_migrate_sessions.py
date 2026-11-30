@@ -30,6 +30,7 @@ def state(tmp_path, monkeypatch):
     (tmp_path / 'environments.yaml').write_text(
         'environments:\n  workers:\n    type: kubernetes\n    namespace: ns\n    selector: app=w\n    container: c\n')
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'none.sock'))
     calls = []
 
     async def resolve(config):
@@ -127,23 +128,30 @@ def test_unreachable_environment_refused_unless_forced(state):
     assert 'unreachable' in text and load(state)['a']['environment'] == 'workers'
 
 
-def test_live_sessions_refused_unless_forced(state):
+def test_stored_connected_with_no_server_migrates(state, tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'none.sock'))
     data = load(state)
     data['a']['connection'] = 'connected'
     state.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match='live'):
-        go('--to', 'workers')
-    assert load(state)['b']['environment'] == 'local'
-    go('--to', 'workers', '--force')
-    assert load(state)['a']['environment'] == 'workers'
+    text = go('--to', 'workers')
+    assert 'stored state connected' in text and load(state)['a']['environment'] == 'workers'
 
 
-def test_live_session_not_in_the_selection_does_not_block(state):
-    data = load(state)
-    data['a']['connection'] = 'connected'
-    state.write_text(json.dumps(data))
-    go('--to', 'workers', 'b')
-    assert load(state)['b']['environment'] == 'workers'
+@pytest.mark.parametrize('force', [False, True])
+def test_running_server_refused_even_with_force(state, tmp_path, monkeypatch, force):
+    import socket
+    path = str(tmp_path / 's.sock')
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(path)
+    server.listen(1)
+    monkeypatch.setenv('DEVBOX_SOCKET', path)
+    before = state.read_text()
+    try:
+        with pytest.raises(ValueError, match='stop devbox first'):
+            go('--to', 'workers', *(['--force'] if force else []))
+    finally:
+        server.close()
+    assert state.read_text() == before and not list(state.parent.glob('*.bak'))
 
 
 def test_dry_run_reports_refusal_without_failing(state):
