@@ -90,6 +90,7 @@ class Runtime:
 
     def __init__(self):
         self.targets = environments.load()
+        self.default_environment = environments.default_name(self.targets)
         self.path = Path(store.state_dir()) / 'runtime.json'
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.sessions = json.loads(self.path.read_text()) if self.path.exists() else {}
@@ -425,7 +426,7 @@ class Runtime:
             raise ValueError('%s already has %d child sessions (DEVBOX_SPAWN_LIMIT=%d); end one first' % (parent, len(live), limit))
 
     def _default_environment(self, parent):
-        return self.sessions[parent]['environment'] if parent in self.sessions else 'local'
+        return self.sessions[parent]['environment'] if parent in self.sessions else self.default_environment
 
     async def _spawn_cwd(self, parent, spec, origin_cwd):
         """Resolve the child's directory; returns (cwd, created worktree path or None)."""

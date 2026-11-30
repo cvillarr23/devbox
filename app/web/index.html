@@ -142,7 +142,7 @@ document.getElementById('new-form').addEventListener('submit', async (e) => {
   window.open(viewUrl(s.name), '_blank');
   refresh();
 });
-fetch('/api/environments').then(r=>r.json()).then(items=>{for(const item of items){const option=el('option',item.name+' ('+item.type+')');option.value=item.name;document.getElementById('new-environment').append(option);}});
+fetch('/api/environments').then(r=>r.json()).then(items=>{for(const item of items){const option=el('option',item.name+' ('+item.type+')');option.value=item.name;option.selected=!!item.default;document.getElementById('new-environment').append(option);}});
 refresh();
 setInterval(refresh, 5000);
 </script>
