@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The two-pod layout: the base plus the workers component. Build it with
+# `kubectl kustomize deploy/kubernetes-workers`, or copy it as the start of your own
+# overlay. The workers image has its own name in the component, so the two pods'
+# tags can differ: the gateway's tag is the base's, and `newTag` below is the workers'.
+resources:
+  - ../kubernetes
+components:
+  - ../kubernetes/components/workers
+images:
+  - name: devbox-workers
+    newName: ghcr.io/cvillarr23/devbox
+    newTag: 0.1.13

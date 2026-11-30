@@ -1,0 +1,22 @@
+# The gateway keeps only its own state on a small volume and reaches the workers
+# pod through its ServiceAccount. The projects volume moves to the workers pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devbox
+spec:
+  template:
+    spec:
+      serviceAccountName: devbox
+      automountServiceAccountToken: true
+      containers:
+        - name: devbox
+          volumeMounts:
+            - mountPath: /workspace
+              $patch: delete
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: devbox-gateway
+        - name: workspace
+          $patch: delete

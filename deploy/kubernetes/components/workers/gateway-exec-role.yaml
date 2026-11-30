@@ -1,0 +1,31 @@
+# Lets the gateway reach the workers pod with `kubectl exec` through its own
+# ServiceAccount. Access is limited to getting pods and executing in them, in the
+# namespace of this kustomization.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: devbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: devbox-exec
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devbox-exec
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: devbox-exec
+subjects:
+  - kind: ServiceAccount
+    name: devbox

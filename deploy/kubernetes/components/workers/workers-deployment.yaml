@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devbox-workers
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: devbox-workers
+  template:
+    metadata:
+      labels:
+        app: devbox-workers
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: workers
+          image: devbox-workers  # set to the devbox image by `images` in kustomization.yaml
+          command: [/opt/devbox/bin/worker-entrypoint]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            appArmorProfile:
+              type: Localhost
+              localhostProfile: devbox-workspace
+            seccompProfile:
+              type: Localhost
+              localhostProfile: devbox.json
+          env:
+            - name: HOME
+              value: /data/home
+            - name: DEVBOX_STATE_DIR
+              value: /data/state
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "4"
+              memory: 4Gi
+          readinessProbe:
+            exec:
+              command: [/opt/devbox/bin/worker-ready]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: workspace
+              mountPath: /workspace
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: devbox
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: devbox-workspace
