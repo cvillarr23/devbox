@@ -352,3 +352,29 @@ def test_trusted_roots_unset_changes_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_TRUSTED_ROOTS', str(root))
     spawn.trust_under_roots(str(root / 'a'))
     assert json.loads(config.read_text())['projects'][str(root / 'a')] == {'hasTrustDialogAccepted': True}
+
+
+@pytest.mark.asyncio
+async def test_default_environment_applies_to_dashboard_and_top_level_spawn(gateway, tmp_path):
+    client, rt, started, _ = gateway
+    (tmp_path / 'environments.yaml').write_text('environments:\n  box: {type: ssh, host: box}\n')
+    rt.targets = runtime.environments.load()
+    rt.default_environment = 'box'
+    assert (await (await client.post('/api/spawn', json={})).json())['environment'] == 'box'
+    assert (await (await client.post('/api/spawn', json={'environment': 'local'})).json())['environment'] == 'local'
+    created = await (await client.post('/api/sessions', json={'name': 'dash'})).json()
+    assert created['environment'] == 'box'
+    rt.sessions['boss']['environment'] = 'local'
+    assert (await (await client.post('/api/sessions/boss/spawn', json={})).json())['environment'] == 'local'
+    listing = await (await client.get('/api/environments')).json()
+    assert {e['name']: e['default'] for e in listing} == {'local': False, 'box': True}
+
+
+def test_default_environment_must_exist(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_DEFAULT_ENVIRONMENT', 'nope')
+    with pytest.raises(ValueError, match='DEVBOX_DEFAULT_ENVIRONMENT=nope'):
+        runtime.Runtime()
+    monkeypatch.setenv('DEVBOX_DEFAULT_ENVIRONMENT', 'local')
+    assert runtime.Runtime().default_environment == 'local'
