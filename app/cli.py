@@ -426,6 +426,9 @@ def main():
         sys.exit(run_auth_relay(auth_relay_parser().parse_args(sys.argv[3:])))
     if command == 'devbox' and sys.argv[2:3] == ['bao-elevate']:
         sys.exit(run_bao_elevate(sys.argv[3:]))
+    if command == 'devbox' and sys.argv[2:3] == ['migrate-sessions']:
+        import migrate_sessions
+        return migrate_sessions.run(sys.argv[3:])
     parser = argparse.ArgumentParser(prog=command)
     if command == 'devbox-open':
         parser.add_argument('--target', choices=('local', 'remote'), default=os.environ.get('DEVBOX_OPEN_TARGET', 'remote'))

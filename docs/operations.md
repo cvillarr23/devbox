@@ -47,6 +47,16 @@ Some node-local provisioners also count the full requested size of every volume 
 - Restoring a backup restores its `access-token`, so the token from the backup is valid again. To rotate the token, delete `<state>/access-token` and restart.
 - Mounted Secrets (SSH keys, kubeconfig) aren't on the volumes. They are restored from their own source of truth, such as OpenBao or External Secrets.
 
+## Moving sessions between environments
+
+`devbox migrate-sessions --to ENV|local [--dry-run] [--force] [SESSION...]` repoints sessions at a named environment, or back to `local`. It edits `runtime.json` in the state directory, so run it on the devbox host while devbox is stopped. It keeps each session's name, port and working directory and marks it for restore, so the next start reattaches it, or recreates it and resumes the conversation.
+
+- With no `SESSION` arguments it moves every session that isn't already in the target. Running it again changes nothing.
+- It prints the plan first. `--dry-run` stops there and writes nothing.
+- Before changing anything it copies `runtime.json` to `runtime.json.<timestamp>.bak` beside it.
+- It refuses when the target environment is unknown, when it is unreachable (`--force` overrides this), and whenever a devbox server is running, which `--force` does not override: stop devbox first. A running server is detected through its control socket (`DEVBOX_SOCKET`); the connection state stored in `runtime.json` is only shown in the plan, since it still reads `connected` after a crash.
+- Only the session list moves. Conversation history and projects stay on the volumes they were on, so the target must see the same home and workspace for sessions to resume.
+
 ## Backup and restore
 
 `scripts/devbox-backup.sh` stops devbox and archives every volume it mounts. It writes one `<volume>.tar.gz` per volume plus `SHA256SUMS`, then starts devbox again, even if the copy fails. Stopping devbox makes the copy consistent: Chrome, Git and the JSON state files are quiescent. Expect about a minute of downtime and a Reconnect afterwards.
