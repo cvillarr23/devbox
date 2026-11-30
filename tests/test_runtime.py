@@ -141,7 +141,7 @@ async def test_restore_recreates_local_sessions_and_only_reattaches_remote(state
     restored = runtime.Runtime()
     calls = []
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         calls.append(('ensure', name))
     monkeypatch.setattr(restored, 'ensure', ensure)
     monkeypatch.setattr(runtime.child_session, 'restore_session', lambda name, cwd: calls.append(('zellij', name)))
@@ -167,7 +167,7 @@ async def test_unreachable_remote_is_retried_then_connects(state, monkeypatch):
     restored = _remote_runtime(state, monkeypatch)
     tries = []
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         tries.append(name)
         if len(tries) < 3:
             raise RuntimeError('ssh: no route')
@@ -185,7 +185,7 @@ async def test_unreachable_remote_left_disconnected_after_bounded_retries(state,
     restored = _remote_runtime(state, monkeypatch)
     tries = []
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         tries.append(name)
         raise RuntimeError('ssh: no route')
     monkeypatch.setattr(restored, 'ensure', ensure)
@@ -203,7 +203,7 @@ async def test_pending_remote_restore_survives_another_restart(state, monkeypatc
     restored = _remote_runtime(state, monkeypatch)
     monkeypatch.setattr(restored, 'RESTORE_BACKOFF', (3600,))
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         raise RuntimeError('down')
     monkeypatch.setattr(restored, 'ensure', ensure)
     await restored.restore()
@@ -224,7 +224,7 @@ async def test_slow_remote_does_not_block_local_restore(state, monkeypatch):
     restored = runtime.Runtime()
     done = []
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         if name == 'two':
             await asyncio.sleep(3600)
         done.append(name)
@@ -503,7 +503,7 @@ async def test_failed_transport_reattaches_to_new_pod(state, monkeypatch):
     rt.sessions['two']['connection'] = 'stopped'
     tries = []
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         tries.append(name)
         rt.sessions[name]['connection'] = 'connected'
     monkeypatch.setattr(rt, 'ensure', ensure)
@@ -518,7 +518,7 @@ async def test_down_target_is_retried_with_backoff_only(state, monkeypatch):
     rt = _remote_runtime(state, monkeypatch)
     tries = []
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         tries.append(name)
         raise RuntimeError('pod not ready')
     monkeypatch.setattr(rt, 'ensure', ensure)
@@ -534,7 +534,7 @@ async def test_session_ended_during_retry_is_not_restored(state, monkeypatch):
     monkeypatch.setattr(rt, 'RESTORE_BACKOFF', (3600,))
     tries = []
 
-    async def ensure(name, target, cwd):
+    async def ensure(name, target, cwd, restoring=False):
         tries.append(name)
         raise RuntimeError('down')
     monkeypatch.setattr(rt, 'ensure', ensure)
@@ -657,3 +657,26 @@ def test_snapshot_skips_a_request_removed_while_listing(state, monkeypatch):
     listed = Path.glob
     monkeypatch.setattr(Path, 'glob', lambda self, pattern: [self / 'gone.json', *listed(self, pattern)])
     assert remote.snapshot([], {})['requests'] == [{'id': 'k', 'session': 'a'}]
+
+
+def test_remote_check_defaults_to_workspace_and_trusts_under_roots(tmp_path, monkeypatch):
+    import remote
+    home, workspace = tmp_path / 'home', tmp_path / 'ws'
+    home.mkdir(); workspace.mkdir()
+    trusted = []
+    monkeypatch.setenv('DEVBOX_WORKSPACE', str(workspace))
+    monkeypatch.setattr(remote.Path, 'home', lambda: home)
+    monkeypatch.setattr(remote.child_session, 'trust_under_roots', trusted.append)
+    assert remote.rpc({'operation': 'check'}) == {'cwd': str(workspace)}
+    assert trusted == [str(workspace)]
+    monkeypatch.delenv('DEVBOX_WORKSPACE')
+    assert remote.rpc({'operation': 'check'}) == {'cwd': str(home)}
+    assert trusted == [str(workspace)]  # $HOME is never pre-trusted
+
+
+def test_remote_check_falls_back_to_existing_parent_only_on_restore(tmp_path):
+    import remote
+    gone = tmp_path / 'removed-worktree'
+    with pytest.raises(ValueError, match='does not exist'):
+        remote.rpc({'operation': 'check', 'cwd': str(gone)})
+    assert remote.rpc({'operation': 'check', 'cwd': str(gone), 'fallback': True}) == {'cwd': str(tmp_path)}

@@ -133,7 +133,7 @@ class Runtime:
         store._atomic_write(str(self.path.parent / 'sessions.json'),
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
-    async def ensure(self, name, target='local', cwd=''):
+    async def ensure(self, name, target='local', cwd='', restoring=False):
         if not store.valid_name(name) or target not in self.targets:
             raise ValueError('Invalid session or environment')
         async with self.lock:
@@ -152,7 +152,7 @@ class Runtime:
                 remote = Remote(config)
                 try:
                     await remote.connect()
-                    cwd = (await remote.call({'operation': 'check', 'cwd': cwd}))['cwd']
+                    cwd = (await remote.call({'operation': 'check', 'cwd': cwd, 'fallback': restoring}))['cwd']
                 except BaseException:
                     await remote.close()
                     raise
@@ -247,7 +247,7 @@ class Runtime:
             if not entry or entry['connection'] == 'connected':
                 return  # killed or reconnected by hand meanwhile
             try:
-                await self.ensure(name, entry['environment'], entry['cwd'])
+                await self.ensure(name, entry['environment'], entry['cwd'], restoring=True)
                 return  # the fresh entry carries no restore_status
             except Exception as exc:
                 entry = self.sessions.get(name)

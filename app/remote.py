@@ -142,9 +142,13 @@ def rpc(request):
     if op == 'snapshot':
         return snapshot(request.get('sessions', []), request.get('responses', {}))
     if op == 'check':
-        cwd = os.path.expanduser(request.get('cwd') or str(Path.home()))
+        cwd = os.path.expanduser(request.get('cwd') or os.environ.get('DEVBOX_WORKSPACE') or str(Path.home()))
+        if request.get('fallback'):  # restore: a removed worktree falls back to its nearest existing parent
+            cwd = str(child_session.existing_dir(cwd)[1])
         if not os.path.isabs(cwd) or not os.path.isdir(cwd):
             raise ValueError('Working directory does not exist on target')
+        if os.path.realpath(cwd) != os.path.realpath(Path.home()):  # never pre-trust $HOME
+            child_session.trust_under_roots(cwd)
         return {'cwd': cwd}
     if op == 'checkout':
         return _checkout(request['cwd'])
