@@ -65,6 +65,19 @@ def snapshot(names, responses):
     return {'states': states, 'requests': requests}
 
 
+def _checkout(cwd):
+    """The origin URL and branch checked out in CWD, asked for by the gateway's PR event watcher."""
+    out = {}
+    for key, args in (('repo', ['remote', 'get-url', 'origin']), ('branch', ['symbolic-ref', '--short', 'HEAD'])):
+        try:
+            done = subprocess.run(['git', '-C', os.path.expanduser(cwd), *args], capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0 and done.stdout.strip():
+            out[key] = done.stdout.strip()
+    return out
+
+
 def _session_state(name):
     """Agent status plus unread count; nudges idle agents about urgent mail."""
     state = {**store.session_status(name), 'unread': messages.unread_count(name)}
@@ -128,6 +141,8 @@ def rpc(request):
         if not os.path.isabs(cwd) or not os.path.isdir(cwd):
             raise ValueError('Working directory does not exist on target')
         return {'cwd': cwd}
+    if op == 'checkout':
+        return _checkout(request['cwd'])
     if op == 'worktree':
         return {'path': child_session.create_worktree(request['cwd'], request['branch'])}
     if op == 'spawn':

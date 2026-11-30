@@ -1,8 +1,9 @@
 """Tell sessions about their PR's events: merged, reviewed, failed checks.
 
 One `gh api graphql` search per cycle with the runtime's own `gh` auth. A PR
-belongs to the local session whose view URL is in the PR body, else the one
-whose cwd has the PR's repository and head branch checked out.
+belongs to the session whose view URL is in the PR body, else the one whose
+cwd has the PR's repository and head branch checked out. Remote sessions report
+their checkout when the watcher asks the helper; messages reach them through the router.
 """
 import asyncio
 import calendar
@@ -79,9 +80,9 @@ def _repo_of(url):
 
 
 async def owner(rt, pr):
-    """The local session that owns PR, or None."""
+    """The session that owns PR, or None."""
     local = {n: e for n, e in rt.sessions.items() if e["target"]["type"] == "local"}
-    for name in local:
+    for name in rt.sessions:
         url = store.public_view_url(name)
         if url and re.search(re.escape(url) + r"(?![\w-])", pr["body"] or ""):
             return name
@@ -90,6 +91,16 @@ async def owner(rt, pr):
         if await _git(entry["cwd"], "rev-parse", "--abbrev-ref", "HEAD") != pr["headRefName"]:
             continue
         if _repo_of(await _git(entry["cwd"], "remote", "get-url", "origin")) == repo:
+            return name
+    for name, entry in rt.sessions.items():
+        if entry["target"]["type"] == "local" or entry["connection"] != "connected":
+            continue
+        remote = rt.remotes.get(name)
+        try:
+            seen = await remote.call({"operation": "checkout", "cwd": entry["cwd"]}) if remote else {}
+        except (ValueError, RuntimeError, OSError, asyncio.TimeoutError):
+            continue  # a helper without the operation, or briefly unreachable: no match
+        if seen.get("branch") == pr["headRefName"] and _repo_of(seen.get("repo", "")) == repo:
             return name
     return None
 
