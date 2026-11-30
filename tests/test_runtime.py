@@ -646,3 +646,14 @@ async def test_remote_call_that_never_answers_is_bounded():
     await remote.proc.wait()  # dropped, so later calls fail fast instead of reading a stale answer
     with pytest.raises(RuntimeError, match='offline'):
         await remote.call({'operation': 'snapshot'})
+
+
+def test_snapshot_skips_a_request_removed_while_listing(state, monkeypatch):
+    """Sessions share the helper's queue, so another snapshot can answer a listed request first."""
+    import remote
+    queue = Path(state / 'state' / 'requests')
+    queue.mkdir(parents=True)
+    (queue / 'kept.json').write_text(json.dumps({'id': 'k', 'session': 'a'}))
+    listed = Path.glob
+    monkeypatch.setattr(Path, 'glob', lambda self, pattern: [self / 'gone.json', *listed(self, pattern)])
+    assert remote.snapshot([], {})['requests'] == [{'id': 'k', 'session': 'a'}]
