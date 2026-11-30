@@ -96,6 +96,7 @@ The gateway reaches the workers pod with `kubectl exec` through its own ServiceA
 | `devbox-workers` Deployment | Runs `/opt/devbox/bin/worker-entrypoint`, with `/opt/devbox/bin/worker-ready` as the readiness probe. It mounts the `devbox` PVC (home and the helper's state, `DEVBOX_STATE_DIR=/data/state`) and the `devbox-workspace` PVC. |
 | `devbox-gateway` PVC (5Gi) | The gateway's own `/data`: session list, notes, access token, Chrome profile. The gateway no longer mounts `devbox` or `devbox-workspace`. |
 | `devbox` ServiceAccount, `devbox-exec` Role and RoleBinding | Lets the gateway `get` and `list` pods and `create` `pods/exec`, in the overlay's namespace and nothing else. The gateway pod mounts its token. |
+| `DEVBOX_DEFAULT_ENVIRONMENT=workers` on the gateway | Dashboard sessions and top-level `devbox spawn` start in the workers pod. The gateway has no `/workspace`, so `local` sessions there are for maintenance shells only. |
 | `devbox-environments` ConfigMap | Replaced by one with a `workers` environment: `type: kubernetes`, no `context` (the gateway uses its ServiceAccount), `selector: app=devbox-workers`, `container: workers`, `auto_bootstrap: true`. |
 
 The workers pod mounts no kubeconfig, SSH keys or other credentials. Add the ones your agents need to it with an overlay patch.
@@ -115,7 +116,7 @@ To use the layout from your own overlay, list `deploy/kubernetes` as a resource 
 
 To validate against a cluster without changing it, use a server-side dry run: `kubectl kustomize deploy/kubernetes-workers | kubectl -n devbox apply --dry-run=server -f -`.
 
-Sessions use the workers pod when their environment is `workers`. Choose it as the environment when creating a session. `local` still runs a shell inside the gateway, for maintenance.
+Sessions use the workers pod when their environment is `workers`. Sessions you create default to it, and children inherit their parent's environment. `local` is still selectable and runs a shell inside the gateway, for maintenance.
 
 Moving an existing single-pod deployment to this layout replaces the pod, so take a backup first. The `devbox` and `devbox-workspace` volumes move to the workers pod unchanged. The gateway starts with the new, empty `devbox-gateway` volume, so copy `/data/state` and the Chrome profile (`/data/home/.config/devbox-chrome`) from the `devbox` volume into it before the first start if you want to keep notes, the session list and the access token.
 

@@ -11,6 +11,9 @@ spec:
       automountServiceAccountToken: true
       containers:
         - name: devbox
+          env:
+            - name: DEVBOX_DEFAULT_ENVIRONMENT
+              value: workers
           volumeMounts:
             - mountPath: /workspace
               $patch: delete
