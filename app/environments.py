@@ -13,6 +13,14 @@ NAME = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 HELPER = '.local/share/devbox/remote.py'
 
 
+def default_name(targets):
+    """The environment for new top-level sessions: DEVBOX_DEFAULT_ENVIRONMENT, else local."""
+    name = os.environ.get('DEVBOX_DEFAULT_ENVIRONMENT', '').strip() or 'local'
+    if name not in targets:
+        raise ValueError('DEVBOX_DEFAULT_ENVIRONMENT=%s is not in the environments file (have: %s)' % (name, ', '.join(targets)))
+    return name
+
+
 def load(path=None):
     path = path or os.environ.get('DEVBOX_ENVIRONMENTS', '/etc/devbox/environments.yaml')
     raw = yaml.safe_load(Path(path).read_text()) if Path(path).exists() else {}

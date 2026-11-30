@@ -212,7 +212,7 @@ async def sessions(request):
             raise ValueError('Use 1–64 letters, numbers, underscores or hyphens for the name')
         if name in rt.sessions:
             raise ValueError('Session already exists; use Reconnect')
-        entry = await rt.ensure(name, data.get('environment', 'local'), data.get('cwd', ''))
+        entry = await rt.ensure(name, data.get('environment') or rt.default_environment, data.get('cwd', ''))
         metadata = {k: data[k] for k in ('title', 'description', 'color') if k in data}
         if metadata:
             store.update_meta(name, metadata)
@@ -422,7 +422,7 @@ async def browser(request):
 async def targets(request):
     rt = request.app['runtime']
     if request.method == 'GET':
-        return web.json_response([{'name': n, 'type': c['type']} for n, c in rt.targets.items()])
+        return web.json_response([{'name': n, 'type': c['type'], 'default': n == rt.default_environment} for n, c in rt.targets.items()])
     name = request.match_info['name']
     config = await environments.resolve(rt.targets[name])
     if config['type'] == 'local':
