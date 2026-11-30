@@ -528,7 +528,6 @@ class Runtime:
                 try:
                     await message_router.flush_outbox(self, name)
                     result = await remote.call({'operation': 'snapshot', 'sessions': [name],
-                                                'cwds': {name: self.sessions[name]['cwd']},
                                                 'responses': self.responses.pop(name, {})})
                     self.remote_states[name] = result['states'][name]
                     responses = {}

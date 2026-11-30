@@ -3,7 +3,7 @@
 One `gh api graphql` search per cycle with the runtime's own `gh` auth. A PR
 belongs to the session whose view URL is in the PR body, else the one whose
 cwd has the PR's repository and head branch checked out. Remote sessions report
-their checkout in the helper's snapshot; messages reach them through the router.
+their checkout when the watcher asks the helper; messages reach them through the router.
 """
 import asyncio
 import calendar
@@ -95,7 +95,11 @@ async def owner(rt, pr):
     for name, entry in rt.sessions.items():
         if entry["target"]["type"] == "local" or entry["connection"] != "connected":
             continue
-        seen = rt.remote_states.get(name, {})
+        remote = rt.remotes.get(name)
+        try:
+            seen = await remote.call({"operation": "checkout", "cwd": entry["cwd"]}) if remote else {}
+        except (ValueError, RuntimeError, OSError, asyncio.TimeoutError):
+            continue  # a helper without the operation, or briefly unreachable: no match
         if seen.get("branch") == pr["headRefName"] and _repo_of(seen.get("repo", "")) == repo:
             return name
     return None

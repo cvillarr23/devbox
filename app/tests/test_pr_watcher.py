@@ -123,9 +123,20 @@ def test_gh_failure_is_quiet(env, monkeypatch):
     assert sent == []
 
 
+class Helper:
+    def __init__(self, reply):
+        self.reply, self.calls = reply, []
+
+    async def call(self, data, timeout=15):
+        self.calls.append(data)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
 def remote(rt, name, **state):
     rt.sessions[name] = {**session(name), "environment": "box", "target": {"type": "ssh"}, "cwd": "/w"}
-    rt.remote_states[name] = {"state": "idle", "agents": [], **state}
+    rt.remotes[name] = Helper(state)
 
 
 def test_merge_notifies_remote_session_by_checkout(env):
@@ -170,13 +181,23 @@ def test_local_checkout_still_matches(env, monkeypatch):
     assert sent and sent[0][1] == "github"
 
 
-def test_helper_snapshot_reports_checkout(tmp_path, monkeypatch):
+def test_helper_checkout_reports_repo_and_branch(tmp_path, monkeypatch):
     import subprocess
     import remote
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path / "state"))
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", "-b", "feat/x", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
-    state = remote.snapshot(["c1"], {}, {"c1": str(repo)})["states"]["c1"]
-    assert (state["repo"], state["branch"]) == ("https://github.com/o/r.git", "feat/x")
+    assert remote.rpc({"operation": "checkout", "cwd": str(repo)}) == {"repo": "https://github.com/o/r.git", "branch": "feat/x"}
     assert "repo" not in remote.snapshot(["c1"], {})["states"]["c1"]
+
+
+def test_helper_without_checkout_operation_is_no_match_not_disconnect(env):
+    rt, sent, prs = env
+    remote(rt, "r1")
+    rt.remotes["r1"] = Helper(ValueError("Unknown remote operation"))
+    prs.append(make_pr(merged=True, merged_at=NOW))
+    cycle(rt)
+    assert sent == []
+    assert rt.sessions["r1"]["connection"] == "connected"
+    assert rt.remotes["r1"].calls[0]["operation"] == "checkout"
