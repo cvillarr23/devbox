@@ -59,7 +59,7 @@ Some node-local provisioners also count the full requested size of every volume 
 
 ## Backup and restore
 
-`scripts/devbox-backup.sh` stops devbox and archives every volume it mounts. It writes one `<volume>.tar.gz` per volume plus `SHA256SUMS`, then starts devbox again, even if the copy fails. Stopping devbox makes the copy consistent: Chrome, Git and the JSON state files are quiescent. Expect about a minute of downtime and a Reconnect afterwards.
+`scripts/devbox-backup.sh` stops devbox and archives every volume it mounts. It writes one `<volume>.tar.gz` per volume plus `SHA256SUMS`, then starts devbox again, even if the copy fails. Each backup directory also holds a `MANIFEST` that records the Deployment (or container) it came from; restore refuses a backup taken from a different one, and restores older backups that have no `MANIFEST` without that check. Stopping devbox makes the copy consistent: Chrome, Git and the JSON state files are quiescent. Expect about a minute of downtime and a Reconnect afterwards.
 
 ### Kubernetes
 
@@ -74,6 +74,20 @@ scripts/devbox-backup.sh k8s restore ~/backups/devbox/devbox-<timestamp> -n devb
 - Restore into a new PVC: create it with the same name, then run restore.
 - `--argo-app` is required for a Deployment that Argo CD manages. Without it, self-heal would scale devbox back up in the middle of the copy. The script pauses the Application's automated sync, then puts the original policy back on exit. Set `ARGO_NAMESPACE` if Argo CD doesn't run in `argocd`.
 - `--argo-parent APP` is also needed when the Application has an app-of-apps parent with self-heal. The parent re-applies the child Application's spec, including its automated sync, about a second after the script pauses it, so self-heal still scales devbox back up and the script fails with "devbox pods are still running". With `--argo-parent`, the script pauses the parent first, then the app, and restores the app, then the parent, on exit, also on failure. For example: `--argo-app devbox --argo-parent root-app`.
+- `--live` archives a running Deployment without stopping it. See [Live backup](#live-backup).
+
+### Live backup
+
+`k8s backup --live` leaves the Deployment running. It runs `tar` inside the running pod, at the paths the Deployment mounts each PVC, so nothing is scaled, restarted or created, and `--argo-app` and `--argo-parent` don't apply. The backup's `MANIFEST` says `mode=live`, and restore prints a reminder when it unpacks one.
+
+The copy is crash-consistent, not quiescent:
+
+- A file written while it is read can be torn, for example a half-written JSON state file or a database. `tar` then exits with a warning, which the script reports and does not treat as a failure.
+- Files created after the copy starts may be missing.
+- Git repositories survive it, but uncommitted work in a file that was changing may not.
+- Open agent conversations and other running processes are not captured. Only files are.
+
+Use it for routine workspace and home snapshots. Use the stopped backup before an upgrade or a restart you plan, when you need a copy you can fully rely on. Restoring any backup stops the Deployment, as before.
 
 ### Docker
 
@@ -150,7 +164,13 @@ scripts/devbox-backup.sh k8s backup -n devbox -d devbox
 scripts/devbox-backup.sh k8s backup -n devbox -d devbox-workers
 ```
 
-Run the gateway backup on a schedule. Run the workers backup before each planned workers restart, such as a workers upgrade. Restore passes the same `-d`: `scripts/devbox-backup.sh k8s restore DIR -n devbox -d devbox-workers`.
+Run the gateway backup on a schedule. Run the workers backup before each planned workers restart, such as a workers upgrade. Restore passes the same `-d`: `scripts/devbox-backup.sh k8s restore DIR -n devbox -d devbox-workers`. A backup records its Deployment, so restoring a gateway backup with `-d devbox-workers` (or the reverse) stops with an error before anything is touched.
+
+Between workers upgrades, `--live` archives the workers volumes without ending any session:
+
+```sh
+scripts/devbox-backup.sh k8s backup --live -n devbox -d devbox-workers
+```
 
 ### Roll back
 
