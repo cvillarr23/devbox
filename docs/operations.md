@@ -194,7 +194,7 @@ Only then roll the release out to the deployment that matters.
 
 ## PR event notifications
 
-The runtime checks the user's recent PRs once a minute (one `gh api graphql` search, using the runtime's own `gh` auth; if `gh` is missing or logged out it logs once and skips). A PR belongs to the local session whose view URL (`DEVBOX_PUBLIC_URL`/view/NAME) appears in the PR body, else to the session whose cwd has the PR's repository and branch checked out. Events:
+The runtime checks the user's recent PRs once a minute (one `gh api graphql` search, using the runtime's own `gh` auth; if `gh` is missing or logged out it logs once and skips). A PR belongs to the session whose view URL (`DEVBOX_PUBLIC_URL`/view/NAME) appears in the PR body, else to the session whose cwd has the PR's repository and branch checked out. Events:
 
 | Event | Message |
 | --- | --- |
@@ -202,4 +202,4 @@ The runtime checks the user's recent PRs once a minute (one `gh api graphql` sea
 | review (changes requested, comment, approval) | `review` to the owner |
 | failed check (new check or new head commit) | `blocker` to the owner |
 
-Seen events persist in `<state>/pr-events.json`. A PR seen for the first time is recorded silently, and a merge only notifies when it happened after the watcher started, so a redeploy or lost state file does not replay old merges. Sessions on remote targets are not watched.
+Seen events persist in `<state>/pr-events.json`. A PR seen for the first time is recorded silently, and a merge only notifies when it happened after the watcher started, so a redeploy or lost state file does not replay old merges. Sessions on remote targets are watched too: the watcher runs in the gateway, the remote helper reports each session's repository and branch with its status, and messages reach the session through the usual remote delivery. A remote session on an older helper matches by view URL only until the helper updates.

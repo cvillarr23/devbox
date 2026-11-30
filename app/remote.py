@@ -46,7 +46,7 @@ def queue_request(operation, args):
         response.unlink(missing_ok=True)
 
 
-def snapshot(names, responses):
+def snapshot(names, responses, cwds=None):
     queue = Path(store.state_dir()) / 'requests'
     queue.mkdir(parents=True, exist_ok=True, mode=0o700)
     for ident, result in responses.items():
@@ -62,7 +62,23 @@ def snapshot(names, responses):
             continue
         requests.append(json.loads(path.read_text()))
     states = {name: _session_state(name) for name in names if store.valid_name(name)}
+    for name, cwd in (cwds or {}).items():
+        if name in states:
+            states[name].update(_checkout(cwd))
     return {'states': states, 'requests': requests}
+
+
+def _checkout(cwd):
+    """The origin URL and branch checked out in CWD, for the gateway's PR event watcher."""
+    out = {}
+    for key, args in (('repo', ['remote', 'get-url', 'origin']), ('branch', ['symbolic-ref', '--short', 'HEAD'])):
+        try:
+            done = subprocess.run(['git', '-C', os.path.expanduser(cwd), *args], capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0 and done.stdout.strip():
+            out[key] = done.stdout.strip()
+    return out
 
 
 def _session_state(name):
@@ -122,7 +138,7 @@ def rpc(request):
         import diagnostics
         return diagnostics.report()
     if op == 'snapshot':
-        return snapshot(request.get('sessions', []), request.get('responses', {}))
+        return snapshot(request.get('sessions', []), request.get('responses', {}), request.get('cwds'))
     if op == 'check':
         cwd = os.path.expanduser(request.get('cwd') or str(Path.home()))
         if not os.path.isabs(cwd) or not os.path.isdir(cwd):

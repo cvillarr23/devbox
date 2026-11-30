@@ -121,3 +121,61 @@ def test_gh_failure_is_quiet(env, monkeypatch):
     monkeypatch.setattr(environments, "run", boom)
     cycle(rt)
     assert sent == []
+
+
+def remote(rt, name, **state):
+    rt.sessions[name] = {**session(name), "environment": "box", "target": {"type": "ssh"}, "cwd": "/w"}
+    rt.remote_states[name] = {"state": "idle", "agents": [], **state}
+
+
+def test_merge_notifies_remote_session_by_checkout(env):
+    rt, sent, prs = env
+    remote(rt, "r1", repo="git@github.com:o/r.git", branch="feat/x")
+    prs.append(make_pr(merged=True, merged_at=NOW))
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("r1", "github")]
+    assert "post-merge" in sent[0][2]
+
+
+def test_merge_notifies_remote_session_by_view_url(env):
+    rt, sent, prs = env
+    remote(rt, "r1")
+    prs.append(make_pr(body="see https://d.example/view/r1", merged=True, merged_at=NOW))
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("r1", "github")]
+
+
+def test_remote_checkout_of_other_branch_or_repo_or_disconnected_is_skipped(env):
+    rt, sent, prs = env
+    remote(rt, "r1", repo="https://github.com/o/r", branch="other")
+    remote(rt, "r2", repo="https://github.com/o/else", branch="feat/x")
+    remote(rt, "r3", repo="https://github.com/o/r", branch="feat/x")
+    rt.sessions["r3"]["connection"] = "disconnected"
+    prs.append(make_pr(merged=True, merged_at=NOW))
+    cycle(rt)
+    assert sent == []
+
+
+def test_local_checkout_still_matches(env, monkeypatch):
+    rt, sent, prs = env
+
+    async def fake_run(argv, data=None, timeout=20):
+        if argv[0] == "gh":
+            return json.dumps({"data": {"search": {"nodes": prs}}}).encode()
+        return b"feat/x" if "rev-parse" in argv else b"https://github.com/o/r.git"
+
+    monkeypatch.setattr(environments, "run", fake_run)
+    prs.append(make_pr(merged=True, merged_at=NOW))
+    cycle(rt)
+    assert sent and sent[0][1] == "github"
+
+
+def test_helper_snapshot_reports_checkout(tmp_path, monkeypatch):
+    import subprocess
+    import remote
+    repo = tmp_path / "r"
+    subprocess.run(["git", "init", "-q", "-b", "feat/x", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
+    state = remote.snapshot(["c1"], {}, {"c1": str(repo)})["states"]["c1"]
+    assert (state["repo"], state["branch"]) == ("https://github.com/o/r.git", "feat/x")
+    assert "repo" not in remote.snapshot(["c1"], {})["states"]["c1"]
