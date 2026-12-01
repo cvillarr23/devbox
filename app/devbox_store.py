@@ -14,6 +14,7 @@ import os
 import re
 import tempfile
 import time
+import traceback
 import agent_process
 import codex_daemon
 import prompt_templates
@@ -386,7 +387,7 @@ def record_agent_event(name, pane, agent, payload, pid):
         if not os.path.isdir(adir):
             os.makedirs(adir, exist_ok=True)
             _hand_to_owner(adir)
-        _update_prompt(name, str(pane), agent, payload)
+        _update_prompt_safely(name, str(pane), agent, payload)
         if state == "end":
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
@@ -579,14 +580,18 @@ def _transcript_message(entry):
     return None, None
 
 
+def _list(value):
+    return value if isinstance(value, list) else []
+
+
 def _prompt_fields(agent, tool, tool_input, payload):
     """(type, fields) of the record for a permission dialog on TOOL."""
     if agent == "claude" and tool == "AskUserQuestion":
         questions = [{"question": q.get("question", ""), "header": q.get("header", ""),
                       "multiSelect": bool(q.get("multiSelect")),
                       "options": [{"label": o.get("label", ""), "description": o.get("description", "")}
-                                  for o in q.get("options") or [] if isinstance(o, dict)]}
-                     for q in tool_input.get("questions") or [] if isinstance(q, dict)]
+                                  for o in _list(q.get("options")) if isinstance(o, dict)]}
+                     for q in _list(tool_input.get("questions")) if isinstance(q, dict)]
         return "question", {"question": {"questions": _cap_strings(questions)}}
     if agent == "claude" and tool == "ExitPlanMode":
         return "plan", {"plan": {"text": _cap(tool_input.get("plan", ""), PLAN_MAX),
@@ -595,6 +600,15 @@ def _prompt_fields(agent, tool, tool_input, payload):
     return "permission", {"permission": {
         "tool": _cap(tool, 200), "summary": _summary(tool, tool_input), "input": _input_preview(tool_input),
         "suggestions": _cap_strings(suggestions[:8]) if isinstance(suggestions, list) else []}}
+
+
+def _update_prompt_safely(name, pane, agent, payload):
+    """Prompt capture is extra: a failure in it never costs the pane its state update."""
+    try:
+        _update_prompt(name, pane, agent, payload)
+    except Exception:
+        if os.environ.get("DEVBOX_STATUS_DEBUG"):
+            traceback.print_exc()
 
 
 def _update_prompt(name, pane, agent, payload):

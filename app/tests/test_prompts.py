@@ -231,6 +231,22 @@ def test_hook_stays_fast_with_prompt_capture():
     assert statistics.median(cost) < 0.020
 
 
+def test_hook_stays_fast_when_the_whole_transcript_tail_must_be_parsed(tmp_path):
+    entry = json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x" * 900}]}})
+    path = tmp_path / "long.jsonl"
+    path.write_text((entry + "\n") * (2 * store.TRANSCRIPT_TAIL // len(entry)))
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    pre, request = events[1], {**events[2], "transcript_path": str(path)}
+    cost = []
+    for _ in range(15):
+        start = time.perf_counter()
+        store.record_agent_event("s1", "0", "claude", pre, ME)
+        middle = time.perf_counter()
+        store.record_agent_event("s1", "0", "claude", request, ME)
+        cost.append((time.perf_counter() - middle) - (middle - start))
+    assert statistics.median(cost) < 0.020
+
+
 @pytest.mark.parametrize("payload", [
     {"hook_event_name": "PermissionRequest", "tool_name": 5, "tool_input": "x", "permission_suggestions": "x"},
     {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": {"questions": [1, {"options": [2]}]}},
@@ -240,6 +256,26 @@ def test_hook_stays_fast_with_prompt_capture():
 def test_odd_payloads_still_record(payload):
     store.record_agent_event("s1", "0", "claude", payload, ME)
     assert store.session_status("s1")["agents"][0]["agent"] == "claude"
+
+
+def test_malformed_permission_request_still_records_the_state():
+    # "options": 5 raised inside prompt capture before it was hardened.
+    payload = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+               "tool_input": {"questions": [{"question": "Q?", "options": 5}, "x"]}}
+    store.record_agent_event("s1", "0", "claude", payload, ME)
+    assert store.session_status("s1")["agents"][0]["state"] == "waiting"
+    assert store.read_prompt("s1", "0")["question"]["questions"][0]["options"] == []
+
+
+def test_a_failing_prompt_step_never_blocks_the_state_update(monkeypatch, capsys):
+    monkeypatch.setattr(store, "_update_prompt", mock.Mock(side_effect=RuntimeError("boom")))
+    store.record_agent_event("s1", "0", "claude", flow(CLAUDE / "permission-allow.jsonl")[2], ME)
+    assert store.session_status("s1")["agents"][0]["state"] == "waiting"
+    assert capsys.readouterr().err == ""
+    monkeypatch.setenv("DEVBOX_STATUS_DEBUG", "1")
+    store.record_agent_event("s1", "0", "claude", {"hook_event_name": "Stop"}, ME)
+    assert store.session_status("s1")["agents"][0]["state"] == "done"
+    assert "RuntimeError: boom" in capsys.readouterr().err
 
 
 def test_corrupt_side_files_are_ignored():
