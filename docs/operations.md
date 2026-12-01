@@ -111,6 +111,8 @@ The default `deploy/kubernetes` is one pod. The optional two-pod layout splits i
 
 The gateway reaches the workers pod with `kubectl exec` through its own ServiceAccount. After a gateway restart it reattaches every session that was connected. Replacing the workers pod ends the sessions, and they come back as after a single-pod restart (restored, conversation resumed).
 
+An agent on the workers pod reaches the gateway for `devbox spawn`, `kill`, `open`, `forward`, `msg` and `notes` through a request queue the gateway polls. A call made while the gateway restarts (typically 20 to 30 seconds) waits for it instead of failing: the client prints `devbox: waiting for devbox gateway…` after 5 seconds and waits up to 2 minutes, then reports that the control connection is offline. Set `DEVBOX_RELAY_WAIT` (seconds) in the workers' environment to change the wait. The gateway's readiness probe runs every 2 seconds and its termination grace period is 15 seconds, so the Service routes to a new gateway soon after it starts.
+
 ### What the layout adds
 
 `deploy/kubernetes-workers` is a ready overlay: the base plus the component in `deploy/kubernetes/components/workers`. The base is unchanged and renders the same with or without them.
