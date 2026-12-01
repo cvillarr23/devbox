@@ -80,12 +80,16 @@ run on cheaper models, so structured reports beat chatter.
   and anything the user said they'd decide.
 - Send `contract` to siblings the moment you change something they consume.
 - Finish with `--kind done` to the parent: what shipped, the PR, anything left.
+- Need a second PR before the first merges? Stack it on the first (`gh pr create --base <first branch>`,
+  `Stacked on #N` in the body; see the devbox-spawn skill) and send a `done` for each.
 
 ## For the parent
 
 - Answer questions briefly and decisively, with the reason. If it's the user's
   call, say so and ask the user.
 - Send review feedback with `--kind review` after commenting on the PR.
+- Merge stacked PRs bottom-up, and after each merge tell the child to rebase the
+  next one onto main and retarget it.
 
 ## Trust
 
