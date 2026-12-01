@@ -466,6 +466,9 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 - **Answers:** the server forwards a user action to the helper's `answer` RPC, which runs the same claim, look and type steps next to the target's Zellij. The prompt id check happens where the record lives, so a gateway with stale data can't type into the wrong prompt. While the target is unreachable, answering returns 503 "target offline". It is never queued, because a queued answer is stale by definition.
 - **Messages as the user** reuse the router, which already queues for offline targets.
 - **PRs:** the watcher already maps remote sessions by view URL or by the helper's `checkout` report.
+- **Version skew:** helper protocol 3 only adds `snapshot` fields and new operations. A protocol-3 helper works under a gateway one release older (the usual order is to upgrade the gateway alone), and an older helper under a new gateway shows "waiting" without prompt detail.
+- **No per-tick work on the target:** `snapshot` only reads what hooks already wrote. The branch is recorded by hooks, not by a `git` call each second. The stream fan-out and the PR cache live on the gateway.
+- **Membership fields** (`uid`, `parent_uid`) are written on the gateway and reach the target through the existing `meta.json` mirror, so helper-side readers see the same links.
 - **Terminals:** the peek and full-terminal links use the session's existing terminal proxy, which already attaches to remote Zellij.
 
 ## 11. Phasing
