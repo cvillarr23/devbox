@@ -201,3 +201,96 @@ def test_helper_without_checkout_operation_is_no_match_not_disconnect(env):
     assert sent == []
     assert rt.sessions["r1"]["connection"] == "connected"
     assert rt.remotes["r1"].calls[0]["operation"] == "checkout"
+
+
+FIXTURE = Path(__file__).parent / "fixtures" / "pr_status_graphql.json"
+
+
+@pytest.fixture
+def recorded(env, monkeypatch):
+    rt, sent, _ = env
+    for name in ("merged-one", "draft-one", "changes-one", "failing-one", "ready-one"):
+        rt.sessions[name] = session(name)
+    calls = []
+
+    async def fake_run(argv, data=None, timeout=20):
+        calls.append(argv)
+        if argv[0] == "gh":
+            return FIXTURE.read_bytes()
+        raise RuntimeError("no git")
+
+    monkeypatch.setattr(environments, "run", fake_run)
+    return rt, calls
+
+
+def status():
+    return json.loads((Path(store.state_dir()) / "pr-status.json").read_text())
+
+
+def test_status_file_from_recorded_response(recorded):
+    rt, _ = recorded
+    cycle(rt)
+    got = status()
+    assert {n: s["lifecycle"] for n, s in got.items()} == {
+        "merged-one": "merged", "draft-one": "draft", "changes-one": "changes_requested",
+        "failing-one": "checks_failed", "ready-one": "merge_ready"}
+    failing = got["failing-one"]
+    assert failing["failed"] == ["test"] and failing["checks"] == "FAILURE"
+    assert failing["ref"] == "acme/billing#44" and failing["issue"]["ref"] == "acme/billing#12"
+    assert failing["state"] == "OPEN" and failing["updated_at"] > 0
+
+
+def test_status_costs_no_extra_gh_calls_and_is_not_rewritten(recorded):
+    rt, calls = recorded
+    cycle(rt)
+    assert len([c for c in calls if c[0] == "gh"]) == 1
+    path = Path(store.state_dir()) / "pr-status.json"
+    mtime = path.stat().st_mtime_ns
+    cycle(rt)
+    assert path.stat().st_mtime_ns == mtime
+
+
+def test_status_lifecycle_rules():
+    life = pr_watcher.lifecycle
+    assert life("OPEN", False, "REVIEW_REQUIRED", "SUCCESS", "MERGEABLE") == "ready"
+    assert life("OPEN", False, "APPROVED", "PENDING", "MERGEABLE") == "approved"
+    assert life("OPEN", False, "APPROVED", "SUCCESS", "MERGEABLE") == "merge_ready"
+    assert life("OPEN", False, None, None, "MERGEABLE") == "merge_ready"
+    assert life("OPEN", False, None, "SUCCESS", "CONFLICTING") == "ready"
+    assert life("OPEN", True, "APPROVED", "FAILURE", "MERGEABLE") == "draft"
+    assert life("CLOSED", False, None, None, None) == "closed"
+
+
+def test_merged_status_outlives_query_window_but_vanished_open_pr_is_dropped(recorded, monkeypatch):
+    rt, _ = recorded
+    cycle(rt)
+
+    async def empty(argv, data=None, timeout=20):
+        return json.dumps({"data": {"search": {"nodes": []}}}).encode()
+
+    monkeypatch.setattr(environments, "run", empty)
+    del rt.sessions["ready-one"]
+    cycle(rt)
+    assert list(status()) == ["merged-one"]
+
+
+def test_gh_failure_keeps_status_file(recorded, monkeypatch):
+    rt, _ = recorded
+    cycle(rt)
+    before = status()
+
+    async def boom(argv, data=None, timeout=20):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(environments, "run", boom)
+    cycle(rt)
+    assert status() == before
+
+
+def test_hub_reads_the_file_the_watcher_wrote(recorded):
+    import status_hub
+    rt, _ = recorded
+    cycle(rt)
+    hub = status_hub.StatusHub.__new__(status_hub.StatusHub)
+    hub._pr = (None, {})
+    assert hub._read_prs()["failing-one"]["lifecycle"] == "checks_failed"

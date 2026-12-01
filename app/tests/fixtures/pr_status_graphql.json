@@ -1,0 +1,281 @@
+{
+ "data": {
+  "search": {
+   "nodes": [
+    {
+     "number": 41,
+     "title": "PR 41",
+     "url": "https://github.com/acme/billing/pull/41",
+     "body": "https://d.example/view/merged-one",
+     "headRefName": "feat/x41",
+     "merged": true,
+     "state": "MERGED",
+     "mergedAt": "2026-11-30T09:00:00Z",
+     "isDraft": false,
+     "reviewDecision": "APPROVED",
+     "mergeable": "UNKNOWN",
+     "updatedAt": "2026-11-30T10:00:00Z",
+     "closingIssuesReferences": {
+      "nodes": [
+       {
+        "number": 12,
+        "url": "https://github.com/acme/billing/issues/12",
+        "repository": {
+         "nameWithOwner": "acme/billing"
+        }
+       }
+      ]
+     },
+     "repository": {
+      "nameWithOwner": "acme/billing"
+     },
+     "reviews": {
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "abc41",
+         "statusCheckRollup": {
+          "state": "SUCCESS",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "conclusion": "SUCCESS"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 42,
+     "title": "PR 42",
+     "url": "https://github.com/acme/billing/pull/42",
+     "body": "https://d.example/view/draft-one",
+     "headRefName": "feat/x42",
+     "merged": false,
+     "state": "OPEN",
+     "mergedAt": null,
+     "isDraft": true,
+     "reviewDecision": "REVIEW_REQUIRED",
+     "mergeable": "MERGEABLE",
+     "updatedAt": "2026-11-30T10:00:00Z",
+     "closingIssuesReferences": {
+      "nodes": [
+       {
+        "number": 12,
+        "url": "https://github.com/acme/billing/issues/12",
+        "repository": {
+         "nameWithOwner": "acme/billing"
+        }
+       }
+      ]
+     },
+     "repository": {
+      "nameWithOwner": "acme/billing"
+     },
+     "reviews": {
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "abc42",
+         "statusCheckRollup": {
+          "state": "SUCCESS",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "conclusion": "SUCCESS"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 43,
+     "title": "PR 43",
+     "url": "https://github.com/acme/billing/pull/43",
+     "body": "https://d.example/view/changes-one",
+     "headRefName": "feat/x43",
+     "merged": false,
+     "state": "OPEN",
+     "mergedAt": null,
+     "isDraft": false,
+     "reviewDecision": "CHANGES_REQUESTED",
+     "mergeable": "MERGEABLE",
+     "updatedAt": "2026-11-30T10:00:00Z",
+     "closingIssuesReferences": {
+      "nodes": [
+       {
+        "number": 12,
+        "url": "https://github.com/acme/billing/issues/12",
+        "repository": {
+         "nameWithOwner": "acme/billing"
+        }
+       }
+      ]
+     },
+     "repository": {
+      "nameWithOwner": "acme/billing"
+     },
+     "reviews": {
+      "nodes": [
+       {
+        "id": "r1",
+        "state": "CHANGES_REQUESTED",
+        "author": {
+         "login": "bob"
+        }
+       }
+      ]
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "abc43",
+         "statusCheckRollup": {
+          "state": "SUCCESS",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "conclusion": "SUCCESS"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 44,
+     "title": "PR 44",
+     "url": "https://github.com/acme/billing/pull/44",
+     "body": "https://d.example/view/failing-one",
+     "headRefName": "feat/x44",
+     "merged": false,
+     "state": "OPEN",
+     "mergedAt": null,
+     "isDraft": false,
+     "reviewDecision": "REVIEW_REQUIRED",
+     "mergeable": "MERGEABLE",
+     "updatedAt": "2026-11-30T10:00:00Z",
+     "closingIssuesReferences": {
+      "nodes": [
+       {
+        "number": 12,
+        "url": "https://github.com/acme/billing/issues/12",
+        "repository": {
+         "nameWithOwner": "acme/billing"
+        }
+       }
+      ]
+     },
+     "repository": {
+      "nameWithOwner": "acme/billing"
+     },
+     "reviews": {
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "def",
+         "statusCheckRollup": {
+          "state": "FAILURE",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "conclusion": "FAILURE"
+            },
+            {
+             "__typename": "CheckRun",
+             "name": "lint",
+             "conclusion": "SUCCESS"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 45,
+     "title": "PR 45",
+     "url": "https://github.com/acme/billing/pull/45",
+     "body": "https://d.example/view/ready-one",
+     "headRefName": "feat/x45",
+     "merged": false,
+     "state": "OPEN",
+     "mergedAt": null,
+     "isDraft": false,
+     "reviewDecision": "APPROVED",
+     "mergeable": "MERGEABLE",
+     "updatedAt": "2026-11-30T10:00:00Z",
+     "closingIssuesReferences": {
+      "nodes": [
+       {
+        "number": 12,
+        "url": "https://github.com/acme/billing/issues/12",
+        "repository": {
+         "nameWithOwner": "acme/billing"
+        }
+       }
+      ]
+     },
+     "repository": {
+      "nameWithOwner": "acme/billing"
+     },
+     "reviews": {
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "abc45",
+         "statusCheckRollup": {
+          "state": "SUCCESS",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "conclusion": "SUCCESS"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}
