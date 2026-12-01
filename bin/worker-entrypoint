@@ -13,4 +13,7 @@ esac
 # per-pane record and each pane still has one agent record.
 python3 -c 'import sys; sys.path.insert(0, "/opt/devbox/app"); import bootstrap; print(bootstrap.archive())' |
   python3 /opt/devbox/app/remote_install.py "$remote_control"
+# Ready only once this start's install has finished: the home volume keeps the
+# previous helper, so its files alone don't prove the new one is in place.
+touch "${DEVBOX_WORKER_READY_FILE:-/tmp/devbox-worker-ready}"
 exec sleep infinity
