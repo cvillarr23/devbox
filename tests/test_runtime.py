@@ -448,7 +448,8 @@ def test_helper_reports_release_version():
     import shutil
     if not (shutil.which('zellij') and shutil.which('python3')):
         pytest.skip('hello needs zellij')
-    assert remote.rpc({'operation': 'hello'}) == {'version': release.version(), 'protocol': release.PROTOCOL}
+    assert remote.rpc({'operation': 'hello'}) == {'version': release.version(), 'protocol': release.PROTOCOL,
+                                                  'features': list(release.FEATURES)}
 
 
 def test_mismatch_without_auto_bootstrap_warns_and_connects(monkeypatch, capsys):

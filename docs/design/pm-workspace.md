@@ -309,18 +309,21 @@ data: {"target": "billing-api:0", "prompt_id": "0-17", "result": "delivered", "v
 ```
 
 - A patch replaces whole nodes. `null` removes one, which then moves to `ended`.
-- `rev` increases by one per change. A client that reconnects with `Last-Event-ID: <rev>` gets a fresh snapshot. Snapshots are small (10 nodes is a few KiB), so no replay buffer is kept.
+- `rev` is one counter for all sessions and increases by one with each change, so a stream's patches can skip numbers but never go back. A client that reconnects with `Last-Event-ID: <rev>` gets a fresh snapshot. Snapshots are small (10 nodes is a few KiB), so no replay buffer is kept.
 - An `action` event tells other open tabs that a prompt was answered, so their cards close before the next status change arrives.
 
 **Why SSE and not a WebSocket:** traffic is one-way, from server to page. Writes are ordinary POSTs that already pass the CSRF and Origin checks. The browser's `EventSource` reconnects on its own. SSE goes through reverse proxies and Cloudflare as a plain streaming response: `Cache-Control: no-store` and `X-Accel-Buffering: no`, with a heartbeat shorter than the usual 100-second idle timeout.
 
-### Remote helper RPC additions (protocol 3)
+### Remote helper RPC additions (helper features)
 
-- `snapshot`: each session's state gains `prompts` (the pane prompt records) and `branch`.
+The helper protocol stays at 2. The helper's `hello` reply gains a `features` list naming what it adds within that protocol. A gateway one release older ignores the list, and a newer gateway uses a feature only when the helper names it.
+
+- `prompts`: in `snapshot`, each agent carries its pane's pending prompt record as `agents[i].prompt`.
+- `branch`: in `snapshot`, each session's state gains `branch`.
 - `answer {session, pane, prompt_id, keys | text}` runs the guarded delivery (section 6) on the target, next to Zellij, and returns `delivered`, `stale` or `busy`.
 - `input {session, pane, text}` delivers idle input with the same guards.
 
-Helpers that speak only protocol 2 still work, but show "waiting" with no prompt detail, and answering is disabled with "update the target helper".
+Each of `answer` and `input` is a feature of the same name, sent only to a helper that names it. A helper without these features still works, but shows "waiting" with no prompt detail, and answering is disabled with "update the target helper".
 
 ## 6. Pending prompts: capture and answer
 
@@ -500,7 +503,7 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 - **Answers:** the server forwards a user action to the helper's `answer` RPC, which runs the same claim, look and type steps next to the target's Zellij. The prompt id check happens where the record lives, so a gateway with stale data can't type into the wrong prompt. While the target is unreachable, answering returns 503 "target offline". It is never queued, because a queued answer is stale by definition.
 - **Messages as the user** reuse the router, which already queues for offline targets.
 - **PRs:** the watcher already maps remote sessions by view URL or by the helper's `checkout` report.
-- **Version skew:** helper protocol 3 only adds `snapshot` fields and new operations. A protocol-3 helper works under a gateway one release older (the usual order is to upgrade the gateway alone), and an older helper under a new gateway shows "waiting" without prompt detail.
+- **Version skew:** the gateway and the targets may upgrade separately, in either order. The additions keep protocol 2 and are announced as `hello` features: `snapshot` fields and new operations only. A new helper works under a gateway one release older, which ignores the features and the extra fields. An older helper under a new gateway names no features, so it shows "waiting" without prompt detail and is never sent `answer` or `input`.
 - **No per-tick work on the target:** `snapshot` only reads what hooks already wrote. The branch is recorded by hooks, not by a `git` call each second. The stream fan-out and the PR cache live on the gateway.
 - **Membership fields** (`uid`, `parent_uid`) are written on the gateway and reach the target through the existing `meta.json` mirror, so helper-side readers see the same links.
 - **Terminals:** the read-only and full-terminal views use the session's existing terminal proxy, which already attaches to remote Zellij.
@@ -538,7 +541,7 @@ Each session has at most one **work item**: `{provider, key, title, state, url}`
 - Keep the fixtures as test data.
 
 **Phase 1: an MVP the user can live in**
-1. Status hub, tree endpoint and SSE stream (local and remote, helper protocol 3).
+1. Status hub, tree endpoint and SSE stream (local and remote, with the helper's `prompts` and `branch` features).
 2. Prompt capture for Claude (question, plan, permission) and Codex (permission and input, from the hook plus the daemon), with idle input derived from state.
 3. Event log and user-action audit.
 4. Answering from the page: guarded delivery, the confirmation tiers, the reserved `user` sender for idle input.

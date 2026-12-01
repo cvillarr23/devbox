@@ -20,6 +20,7 @@ import environments
 import events
 import diagnostics
 import session_details
+import status_hub
 from runtime import Runtime
 
 ROOT = Path(__file__).resolve().parent
@@ -309,6 +310,70 @@ async def session(request):
     raise web.HTTPNotFound()
 
 
+PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
+
+
+def _tree_depth(request):
+    try:
+        depth = int(request.query.get('depth', status_hub.DEPTH))
+    except ValueError:
+        raise ValueError('depth must be a number') from None
+    if not 0 <= depth <= 10:
+        raise ValueError('depth must be between 0 and 10')
+    return depth
+
+
+async def tree(request):
+    """A snapshot of a PM and its subtree, from the status hub."""
+    rt, name = request.app['runtime'], request.match_info['name']
+    if name not in rt.sessions:
+        raise web.HTTPNotFound()
+    return web.json_response(rt.hub.tree(name, _tree_depth(request)), headers={'Cache-Control': 'no-store'})
+
+
+def _event(kind, data, rev=None):
+    ident = '' if rev is None else f'id: {rev}\n'
+    return f'event: {kind}\n{ident}data: {json.dumps(data, separators=(",", ":"))}\n\n'.encode()
+
+
+async def tree_events(request):
+    """Server-sent events for a subtree: a snapshot, then patches and actions, and a ping every PING seconds.
+
+    Every connection starts with a fresh snapshot, so a client reconnecting with
+    Last-Event-ID needs no replay buffer."""
+    rt, name = request.app['runtime'], request.match_info['name']
+    if name not in rt.sessions:
+        raise web.HTTPNotFound()
+    depth = _tree_depth(request)
+    response = web.StreamResponse(headers={
+        'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no',
+        'X-Content-Type-Options': 'nosniff'})
+    await response.prepare(request)
+    subscriber, snapshot = rt.hub.subscribe(name, depth)
+    try:
+        await response.write(_event('snapshot', snapshot, snapshot['rev']))
+        while True:
+            try:
+                await asyncio.wait_for(subscriber.wake.wait(), PING)
+            except asyncio.TimeoutError:
+                await response.write(b': ping\n\n')
+                continue
+            if subscriber.closed:
+                break
+            rev, changes, actions = subscriber.take()
+            for action in actions:
+                await response.write(_event('action', action))
+            if changes:
+                await response.write(_event('patch', {'rev': rev, 'nodes': changes}, rev))
+            if name in changes and changes[name] is None:
+                break  # the root ended
+    except (ConnectionResetError, RuntimeError):
+        pass  # the client went away
+    finally:
+        rt.hub.unsubscribe(subscriber)
+    return response
+
+
 def _relay_page(status, message):
     """Static text only: callback query values are never reflected."""
     return web.Response(status=status, content_type='text/html', headers={
@@ -460,6 +525,10 @@ async def lifecycle(app):
     await app['client'].close()
 
 
+async def _close_streams(app):
+    app['runtime'].hub.close()
+
+
 def create_app(runtime=None):
     app = web.Application(middlewares=[boundary], client_max_size=2*1024*1024)
     app['runtime'] = runtime or Runtime()
@@ -485,6 +554,7 @@ def create_app(runtime=None):
     else:
         app['token'] = ''
     app.cleanup_ctx.append(lifecycle)
+    app.on_shutdown.append(lambda app: _close_streams(app))
     app.router.add_get('/healthz', lambda _: web.json_response({'ok': True}))
     app.router.add_route('*', '/login', login)
     app.router.add_get('/', lambda _: page('index.html'))
@@ -498,6 +568,8 @@ def create_app(runtime=None):
     app.router.add_post('/api/spawn', spawn_top_level)
     app.router.add_route('*', '/api/sessions', sessions)
     app.router.add_route('*', '/api/sessions/{name}', session)
+    app.router.add_get('/api/sessions/{name}/tree', tree)
+    app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
     app.router.add_route('*', '/api/sessions/{name}/{action:.*}', session)
     app.router.add_route('*', '/api/browser', browser)
     app.router.add_get('/api/environments', targets)

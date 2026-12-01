@@ -21,6 +21,7 @@ import messages
 import notify
 import release
 import pr_watcher
+import status_hub
 from browser import Browser
 
 ROOT = Path(__file__).resolve().parent
@@ -31,6 +32,7 @@ class Remote:
         self.config = config
         self.proc = None
         self.lock = asyncio.Lock()
+        self.features = frozenset()  # what the helper announced in hello (release.FEATURES)
 
     async def _open(self):
         self.proc = await asyncio.create_subprocess_exec(
@@ -61,6 +63,7 @@ class Remote:
             raise ValueError(f'Target helper speaks protocol {protocol}; this devbox supports '
                              f'{" and ".join(map(str, sorted(release.SUPPORTED_PROTOCOLS)))}. '
                              'Run devbox env bootstrap for the target.')
+        self.features = frozenset(hello.get('features') or ())
 
     async def call(self, data, timeout=15):
         """One request/response on the control connection, bounded by TIMEOUT overall
@@ -127,6 +130,7 @@ class Runtime:
         self.lock = asyncio.Lock()
         self.browser = Browser()
         self.notifier = notify.Notifier()
+        self.hub = status_hub.StatusHub(self)
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
 
@@ -458,11 +462,12 @@ class Runtime:
         if proc and proc.returncode is not None:
             entry['connection'] = 'disconnected'
         if entry['target']['type'] == 'local':
-            result = {**store.session_status(name), 'unread': messages.unread_count(name)}
+            # The hub's copy from the last tick; computed here only before a session's first tick.
+            result = self.hub.status(name) or {**store.session_status(name), 'unread': messages.unread_count(name)}
         else:
             result = self.remote_states.get(name, {'state': 'unavailable', 'agents': []})
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
-        return {**result, 'connection': entry['connection']}
+        return {**status_hub.public_status(result), 'connection': entry['connection']}
 
     async def sync_meta(self, name):
         """Mirror NAME's meta.json to its remote target, where the helper's own msg and hooks read it.
@@ -479,6 +484,7 @@ class Runtime:
     async def ack(self, name):
         if self.sessions[name]['target']['type'] == 'local':
             store.ack_done(name)
+            self.hub.forget(name)
         elif name in self.remotes:
             await self.remotes[name].call({'operation': 'ack', 'session': name})
             for agent in self.remote_states.get(name, {}).get('agents', []):
@@ -607,10 +613,10 @@ class Runtime:
         helper does the same for its sessions inside each snapshot)."""
         for name, entry in list(self.sessions.items()):
             if entry['target']['type'] == 'local':
-                messages.nudge_due(name, functools.partial(store.session_status, name))
+                messages.nudge_due(name, functools.partial(self.status, name))
 
     async def poll(self):
-        """Once a second: nudges, the notifier, the PR watcher and every remote relay.
+        """Once a second: every remote relay, the status hub, nudges, the notifier and the PR watcher.
 
         Nothing here may stop the loop. Relayed requests run as tasks of their own
         (_relay), so a slow or hung operation delays only its own answer, and a
@@ -619,6 +625,10 @@ class Runtime:
         ticks = 0
         while True:
             ticks += 1
+            await asyncio.gather(*(self._poll_remote(name, remote) for name, remote in list(self.remotes.items())))
+            # After the remote snapshots, so a remote change reaches the hub in the same second.
+            with contextlib.suppress(Exception):
+                await self.hub.tick()
             if ticks % 5 == 0:
                 with contextlib.suppress(Exception):
                     await asyncio.to_thread(self._nudge_local)
@@ -628,7 +638,6 @@ class Runtime:
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
-            await asyncio.gather(*(self._poll_remote(name, remote) for name, remote in list(self.remotes.items())))
             await asyncio.sleep(1)
 
     async def _poll_remote(self, name, remote):

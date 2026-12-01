@@ -4,6 +4,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PROTOCOL = 2
+# Additions within a protocol, announced in `hello`: an older gateway ignores the list,
+# and a newer one uses a feature only when the helper names it.
+#   prompts: snapshot agents carry their pending prompt record (`agents[i].prompt`)
+#   branch:  snapshot states carry the branch checked out in the session
+FEATURES = ('prompts', 'branch')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

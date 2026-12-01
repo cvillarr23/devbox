@@ -5,7 +5,6 @@ once per transition, only after the state has held for `HOLD` seconds, never rep
 once the user acks a "done", and is dropped during quiet hours. Titles carry only the
 session name and state: prompt text and message bodies are never sent.
 """
-import asyncio
 import contextlib
 import datetime
 import os
@@ -115,13 +114,16 @@ class Notifier:
         await self.send(name, state)
 
     async def cycle(self, runtime):
-        """One pass over the runtime's connected sessions."""
+        """One pass over the runtime's connected sessions, as of the status hub's last tick."""
         live = [n for n, e in runtime.sessions.items() if e.get('connection') == 'connected']
         for name in set(self.sessions) - set(live):
             self.forget(name)
         for name in live:
+            status = runtime.hub.status(name)
+            if status is None:
+                continue  # not computed yet: the next tick has it
             with contextlib.suppress(Exception):
-                await self.observe(name, await asyncio.to_thread(runtime.status, name))
+                await self.observe(name, status)
 
     async def _send_ntfy(self, name, state):
         headers = {'Title': f'{name}: {state}', 'Tags': 'hourglass' if state == 'waiting' else 'white_check_mark'}
