@@ -90,6 +90,32 @@ class DaemonStatusTest(ProcessTest):
             thread['status'] = {'type': 'active', 'activeFlags': []}
             self.assertEqual(store.session_status('work')['state'], 'working')
 
+    def test_daemon_waiting_writes_a_typed_prompt_until_it_resolves(self):
+        import codex_daemon
+        self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
+        thread = {'id': 'thread-1', 'cwd': '/workspace', 'status': {'type': 'active', 'activeFlags': ['waitingOnApproval']}}
+        with patch.object(codex_daemon, 'threads', return_value=[thread]):
+            prompt = store.session_status('work')['agents'][0]['prompt']
+            self.assertEqual((prompt['type'], prompt['source'], prompt['agent_session_id']), ('permission', 'daemon', 'thread-1'))
+            self.assertEqual(store.session_status('work')['agents'][0]['prompt'], prompt)  # written once
+            thread['status']['activeFlags'] = ['waitingOnUserInput']
+            self.assertEqual(store.session_status('work')['agents'][0]['prompt'], prompt)  # still pending
+            thread['status']['activeFlags'] = []
+            self.assertNotIn('prompt', store.session_status('work')['agents'][0])
+            thread['status']['activeFlags'] = ['waitingOnUserInput']
+            prompt = store.session_status('work')['agents'][0]['prompt']
+            self.assertEqual((prompt['type'], prompt['id']), ('input', '0-2'))
+
+    def test_daemon_leaves_hook_prompts_alone(self):
+        import codex_daemon
+        self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
+        store.record_agent_event('work', '0', 'codex', {'hook_event_name': 'PermissionRequest', 'tool_name': 'Bash',
+                                                        'tool_input': {'command': 'ls'}}, os.getpid())
+        thread = {'id': 'thread-1', 'cwd': '/workspace', 'status': {'type': 'active', 'activeFlags': []}}
+        with patch.object(codex_daemon, 'threads', return_value=[thread]):
+            prompt = store.session_status('work')['agents'][0]['prompt']
+        self.assertEqual((prompt['source'], prompt['permission']['input']), ('hook', {'command': 'ls'}))
+
     def test_ambiguous_daemon_threads_keep_status_unavailable(self):
         import codex_daemon
         self.process(os.getpid())

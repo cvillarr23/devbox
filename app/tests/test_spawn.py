@@ -229,8 +229,11 @@ def test_start_agent_launches_zellij_with_color_env(monkeypatch, tmp_path):
     monkeypatch.delenv('COLORTERM', raising=False)
     monkeypatch.setattr(spawn.store, 'session_dir', lambda name: str(tmp_path / name))
     monkeypatch.setattr(spawn, '_create_detached', lambda name, cwd, layout_file, env: seen.update(env))
+    watched = []
+    monkeypatch.setattr(spawn, 'watch_trust', lambda name, cwd: watched.append((name, cwd)))
     spawn.start_agent('s', str(tmp_path), {'agent': 'claude', 'model': 'opus', 'permission_mode': 'auto'}, 'p')
     assert seen['TERM'] == 'xterm-256color' and seen['COLORTERM'] == 'truecolor'
+    assert watched == [('s', str(tmp_path))]
 
 
 UUID = '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10'
