@@ -12,6 +12,7 @@ from pathlib import Path
 
 import devbox_store as store
 import environments
+import events
 import spawn as child_session
 import auth_relay
 import bootstrap
@@ -330,6 +331,7 @@ class Runtime:
     async def kill(self, name):
         self.cancel_restore(name)
         entry = self.sessions[name]
+        last_state = self.status(name)['state']  # before the agent processes and folder go away
         if entry['target']['type'] == 'local':
             with contextlib.suppress(RuntimeError):
                 await environments.run(['zellij', 'delete-session', '-f', name])
@@ -342,12 +344,23 @@ class Runtime:
         await self.disconnect(name)
         self.sessions.pop(name)
         self.responses.pop(name, None)
+        self._log_child_ended(name, last_state)
         folder = Path(store.session_dir(name))
         if folder.exists():
             archive = folder.parent / '.archive'
             archive.mkdir(exist_ok=True)
             folder.rename(archive / f'{name}-{time.time_ns()}')
         self.save()
+
+    @staticmethod
+    def _log_child_ended(name, state):
+        """Record in the parent's event log that its child NAME was killed, with its last state and PR (or None)."""
+        try:
+            parent = store.read_meta(name)['parent'].partition(':')[0]
+            if parent and os.path.isdir(store.session_dir(parent)):
+                events.append(parent, 'child_ended', child=name, state=state, pr=pr_watcher.pr_for(name))
+        except (OSError, ValueError) as exc:
+            print('Could not log child_ended for %s: %s' % (name, exc), flush=True)
 
     def _finished_children(self, caller):
         """Live children of CALLER that are done or idle with no unread urgent messages."""
@@ -571,6 +584,8 @@ class Runtime:
             return await message_router.send(self, name, args)
         if operation == 'msg-config':
             return message_router.config(self, name, args)
+        if operation == 'events':
+            return {'events': events.read(name, args.get('type') or None, int(args.get('limit') or events.DEFAULT_LIMIT))}
         if operation == 'msg-who':
             return message_router.who(self, name, args)
         if operation == 'notes':

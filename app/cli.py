@@ -513,6 +513,10 @@ def main():
         kill.add_argument('--children', action='store_true',
                           help='end your children that are done or idle with no unread urgent messages')
         kill.add_argument('--yes', action='store_true', help='skip the --children confirmation')
+        events = sub.add_parser('events', help="show this session's event log (newest last)")
+        events.add_argument('--type', help='only events of this type, e.g. user_action')
+        events.add_argument('--limit', type=int, default=100)
+        events.add_argument('--session', help='override automatic detection')
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -524,6 +528,11 @@ def main():
             return run_spawn(args)
         if args.command == 'kill':
             return run_kill(args)
+        if args.command == 'events':
+            session = current_session(args.session)['session']
+            for event in invoke(session, 'events', {'type': args.type, 'limit': args.limit})['events']:
+                print(json.dumps(event))
+            return
         if args.command == 'doctor':
             result = run_doctor(args)
         elif args.command == 'forward':

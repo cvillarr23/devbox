@@ -17,6 +17,7 @@ import bao_login
 import bootstrap
 import devbox_store as store
 import environments
+import events
 import diagnostics
 import session_details
 from runtime import Runtime
@@ -286,6 +287,10 @@ async def session(request):
                 raise ValueError('content must be a string')
             version = store.write_notes(name, data['content'], base_version=data.get('base_version'))
             return web.json_response({'version': version})
+    if action == 'events' and method == 'GET':
+        limit = request.query.get('limit', '')
+        return web.json_response({'events': events.read(name, request.query.get('type') or None,
+                                                        int(limit) if limit.isdigit() else events.DEFAULT_LIMIT)})
     if action == 'status' and method == 'GET':
         return web.json_response(rt.status(name))
     if action == 'status/ack' and method == 'POST':
@@ -298,7 +303,7 @@ async def session(request):
         else:
             result = rt.browser.ack(name, data['id'], data['viewer'], data['status'])
         return web.json_response(result)
-    if action in ('open', 'forward', 'notes-command', 'doctor', 'spawn', 'kill', 'wait', 'msg-send', 'msg-config', 'msg-who', 'auth-register') and method == 'POST':
+    if action in ('open', 'forward', 'notes-command', 'doctor', 'spawn', 'kill', 'wait', 'msg-send', 'msg-config', 'msg-who', 'events', 'auth-register') and method == 'POST':
         return web.json_response(await rt.operation(name, 'notes' if action == 'notes-command' else action, data,
                                                     restricted=_policy(request) == 'unix'))
     raise web.HTTPNotFound()
