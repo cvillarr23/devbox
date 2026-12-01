@@ -79,7 +79,15 @@ The main area shows one of three things:
   - notes and todo progress
   - the child's **live terminal, shown by default and read-only**, under the header and prompt card, so a plan or permission can be checked against what is on screen before answering. **Hide terminal** collapses it, and the choice is remembered per PM.
 
-Only the selected child's terminal is connected. It is replaced when the selection changes. Typing into a child happens in its full terminal.
+Only the selected child's terminal is connected. It is replaced when the selection changes.
+
+**Typing into a child without leaving the PM tab:** clicking the terminal, or **Type here**, opens a modal with a *writable* terminal for the same child. It uses the normal terminal connection, the same one the full view uses, and the read-only one pauses while the modal is open. The header reads "Typing into billing-api · pane 0". **Esc** (or ✕) closes the modal and returns to the read-only view. Rules:
+- While the modal is open, that child's prompt card buttons are disabled, so a keystroke and a button can't race on the same dialog.
+- Keystrokes go straight to the terminal, as in the full view. They are not audited one by one. Opening the modal is recorded as a `user_action` (`action: "terminal_input"`).
+- The inline pane itself stays read-only, so a stray `1` typed while reading a plan can never approve it.
+- On a phone, tapping the `>_` view does the same thing full screen.
+
+**Open full terminal** stays for longer work (resize, scrollback, the child's own sidebar).
 
 **Open full terminal** navigates to `/view/<child>?from=<pm>`. That page shows a "← Back to <pm>" chip in its toolbar, which returns to `/view/<pm>?child=<child>` with the same child selected. The browser's back button does the same. The existing right-hand sidebar (notes, agents, settings) stays and always belongs to the PM.
 
