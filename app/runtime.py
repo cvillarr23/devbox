@@ -20,6 +20,7 @@ import message_router
 import messages
 import notify
 import release
+import peek
 import pr_watcher
 import status_hub
 from browser import Browser
@@ -131,6 +132,8 @@ class Runtime:
         self.browser = Browser()
         self.notifier = notify.Notifier()
         self.hub = status_hub.StatusHub(self)
+        self.peeks = peek.Peeks()
+        self.viewers = {}  # session -> open connections to its writable terminal
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
 
@@ -302,6 +305,7 @@ class Runtime:
                 del self.forwards[ident]
 
     async def disconnect(self, name):
+        await self.peeks.close(name)
         proc = self.children.pop(name, None)
         if proc and proc.returncode is None:
             proc.terminate()
@@ -630,6 +634,8 @@ class Runtime:
             await asyncio.gather(*(self._poll_remote(name, remote) for name, remote in list(self.remotes.items())))
             # After the remote snapshots, so a remote change reaches the hub in the same second.
             await self.hub.tick()
+            with contextlib.suppress(Exception):
+                await self.peeks.reap()
             if ticks % 5 == 0:
                 with contextlib.suppress(Exception):
                     await asyncio.to_thread(self._nudge_local)
@@ -735,5 +741,6 @@ class Runtime:
         await asyncio.gather(*self._restore_tasks.values(), return_exceptions=True)
         for entry in self.sessions.values():
             entry['restore'] = entry['connection'] == 'connected' or bool(entry.get('restore_pending'))
+        await self.peeks.close_all()
         for name in list(self.children):
             await self.disconnect(name)

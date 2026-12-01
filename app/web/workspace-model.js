@@ -1,0 +1,172 @@
+// Pure logic of the PM workspace: no DOM, so node can test it.
+(function (root) {
+  const ORDER = ['waiting', 'working', 'done', 'idle'];
+  const GLYPH = {waiting: '⚑', working: '●', done: '✓', idle: '◌', unavailable: '?'};
+
+  // The tree stream: a snapshot replaces everything, a patch replaces whole nodes (null removes one).
+  function reduce(state, kind, data) {
+    if (kind === 'snapshot') return {rev: data.rev, root: data.root, nodes: {...data.nodes}, ended: data.ended || []};
+    if (kind !== 'patch' || !state || data.rev < state.rev) return state;
+    const nodes = {...state.nodes};
+    const ended = [...state.ended];
+    for (const [name, node] of Object.entries(data.nodes || {})) {
+      if (node === null) {
+        const gone = nodes[name];
+        delete nodes[name];
+        if (gone && !ended.some((e) => e.name === name)) ended.unshift({...gone, ended_at: Date.now() / 1000});
+      } else {
+        nodes[name] = node;
+      }
+    }
+    return {rev: data.rev, root: state.root, nodes, ended: ended.slice(0, 50)};
+  }
+
+  const descendants = (nodes, name, seen = new Set()) => {
+    const out = [];
+    for (const c of (nodes[name] && nodes[name].children) || []) {
+      if (seen.has(c) || !nodes[c]) continue;
+      seen.add(c);
+      out.push(nodes[c], ...descendants(nodes, c, seen));
+    }
+    return out;
+  };
+
+  // {waiting: 1, working: 2}: a collapsed group still counts every level below it.
+  function aggregate(nodes, name) {
+    const counts = {};
+    for (const n of descendants(nodes, name)) counts[n.state] = (counts[n.state] || 0) + 1;
+    return counts;
+  }
+  function aggregateText(counts) {
+    const keys = Object.keys(counts).sort((a, b) => (ORDER.indexOf(a) + 1 || 9) - (ORDER.indexOf(b) + 1 || 9));
+    return keys.map((k) => `${counts[k]} ${k}`).join(', ');
+  }
+  // The most urgent state of a group, for the dot on a collapsed row.
+  function groupState(counts) {
+    return ORDER.find((s) => counts[s]) || Object.keys(counts)[0] || 'idle';
+  }
+
+  // Pending prompts across the whole subtree, collapsed or not.
+  function promptCount(nodes, name) {
+    return descendants(nodes, name).reduce((n, c) => n + (c.prompts || []).length, 0);
+  }
+
+  // Rail rows: the root's children, each followed by its descendants when expanded.
+  function railRows(state, expanded) {
+    const rows = [];
+    const walk = (name, depth, seen) => {
+      for (const c of state.nodes[name].children || []) {
+        const node = state.nodes[c];
+        if (!node || seen.has(c)) continue;
+        const kids = descendants(state.nodes, c);
+        const open = kids.length > 0 && expanded.has(c);
+        rows.push({name: c, node, depth, descendants: kids.length, open,
+          aggregate: kids.length ? aggregateText(aggregate(state.nodes, c)) : '',
+          aggregateState: kids.length ? groupState(aggregate(state.nodes, c)) : node.state});
+        if (open) walk(c, depth + 1, new Set([...seen, c]));
+      }
+    };
+    if (state.nodes[state.root]) walk(state.root, 0, new Set([state.root]));
+    return rows;
+  }
+
+  // The children whose terminals the user can ask for: the selection must exist in the subtree.
+  function selectable(state, name) {
+    return !!(name && state.nodes[name] && name !== state.root);
+  }
+
+  function ago(since, now) {
+    if (typeof since !== 'number') return '';
+    const s = Math.max(0, Math.floor(now - since));
+    return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
+  }
+
+  // Default PR badge text; the PR badge ticket replaces it through registerPrBadge.
+  function prLabel(pr) {
+    if (!pr || typeof pr !== 'object') return null;
+    const m = /#(\d+)$/.exec(String(pr.ref || ''));
+    const tag = pr.lifecycle || (pr.state ? String(pr.state).toLowerCase() : '');
+    return {text: (m ? '#' + m[1] : 'PR') + (tag ? ' ' + tag : ''), title: String(pr.ref || ''), url: safeUrl(pr.url)};
+  }
+
+  const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : '');
+
+  // What a card shows, from a prompt record. Agent text stays text; only structure is read.
+  function cardModel(prompt) {
+    const p = prompt || {};
+    const base = {id: String(p.id || ''), type: p.type || 'input', agent: p.agent || '', context: String(p.context || '').slice(0, 2048)};
+    if (p.type === 'question') {
+      const questions = ((p.question || {}).questions || []).map((q) => ({
+        header: String(q.header || ''), question: String(q.question || ''), multi: !!q.multiSelect,
+        options: (q.options || []).map((o, i) => ({digit: i + 1, label: String(o.label || ''), description: String(o.description || '')})),
+      }));
+      return {...base, title: 'Question', questions};
+    }
+    const choices = (p.choices || []).map((c, i) => ({digit: i + 1, id: String(c.id || ''), label: String(c.label || ''), text: !!c.text}));
+    if (p.type === 'plan') return {...base, title: 'Plan approval', plan: String((p.plan || {}).text || ''), choices};
+    if (p.type === 'permission') {
+      const perm = p.permission || {};
+      return {...base, title: 'Permission' + (perm.tool ? ' · ' + perm.tool : ''), summary: String(perm.summary || ''),
+        command: perm.input && typeof perm.input.command === 'string' ? perm.input.command : JSON.stringify(perm.input || {}, null, 2), choices};
+    }
+    if (p.type === 'trust') return {...base, title: 'Folder trust', choices};
+    return {...base, title: 'Waiting for input', choices};
+  }
+
+  // --- Markdown: plans only, parsed to a small tree that is built with textContent. ---
+  // No raw HTML ever passes through: `<b>` is just text. Links keep only http(s) targets.
+  function inline(text) {
+    const out = [];
+    const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[([^\]]+)\]\(([^)\s]+)\))/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) out.push({t: 'text', text: text.slice(last, m.index)});
+      if (m[1]) out.push({t: 'code', text: m[1].slice(1, -1)});
+      else if (m[2]) out.push({t: 'strong', text: m[2].slice(2, -2)});
+      else if (m[3]) out.push({t: 'em', text: m[3].slice(1, -1)});
+      else {
+        const href = safeUrl(m[6]);
+        out.push(href ? {t: 'link', text: m[5], href} : {t: 'text', text: m[5]});
+      }
+      last = re.lastIndex;
+    }
+    if (last < text.length) out.push({t: 'text', text: text.slice(last)});
+    return out;
+  }
+
+  function parseMarkdown(src) {
+    const blocks = [];
+    const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+    let para = [], list = null, fence = null;
+    const flush = () => {
+      if (para.length) blocks.push({t: 'p', inline: inline(para.join(' '))});
+      para = [];
+    };
+    for (const line of lines) {
+      if (fence) {
+        if (/^```/.test(line)) { blocks.push({t: 'pre', text: fence.join('\n')}); fence = null; } else fence.push(line);
+        continue;
+      }
+      let m;
+      if (/^```/.test(line)) { flush(); list = null; fence = []; continue; }
+      if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) { flush(); list = null; blocks.push({t: 'h', level: m[1].length, inline: inline(m[2])}); continue; }
+      if ((m = /^\s*([-*]|\d+[.)])\s+(.*)$/.exec(line))) {
+        flush();
+        const ordered = /\d/.test(m[1]);
+        if (!list || list.ordered !== ordered) { list = {t: 'list', ordered, items: []}; blocks.push(list); }
+        list.items.push(inline(m[2]));
+        continue;
+      }
+      if (!line.trim()) { flush(); list = null; continue; }
+      list = null;
+      para.push(line.trim());
+    }
+    if (fence) blocks.push({t: 'pre', text: fence.join('\n')});
+    flush();
+    return blocks;
+  }
+
+  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable,
+    ago, prLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+  if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
+})(typeof window === 'undefined' ? globalThis : window);

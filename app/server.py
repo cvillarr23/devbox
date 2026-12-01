@@ -161,12 +161,39 @@ async def static(request):
     return web.FileResponse(path)
 
 
+async def _relay_websocket(request, client, url, protocols):
+    async with client.ws_connect(url, protocols=protocols, max_msg_size=16*1024*1024) as upstream:
+        downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=16*1024*1024)
+        await downstream.prepare(request)
+        async def relay(source, dest):
+            async for message in source:
+                if message.type == aiohttp.WSMsgType.TEXT:
+                    await dest.send_str(message.data)
+                elif message.type == aiohttp.WSMsgType.BINARY:
+                    await dest.send_bytes(message.data)
+                elif message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
+                    break
+        tasks = [asyncio.create_task(relay(upstream, downstream)), asyncio.create_task(relay(downstream, upstream))]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await downstream.close()
+        return downstream
+
+
 async def proxy(request):
     rt = request.app['runtime']
+    viewing = None
     if request.path.startswith('/browser/'):
         if not rt.browser.status()['running']:
             raise web.HTTPServiceUnavailable(text='Start the browser from the Browser panel')
         port, path = 6080, '/' + request.match_info['path']
+    elif request.path.startswith('/ro/'):
+        port = rt.peeks.port(int(request.match_info['slot']))
+        if port is None:
+            raise web.HTTPServiceUnavailable(text='Read-only terminal is not open')
+        path = request.path
     else:
         slot = int(request.match_info['slot'])
         if not 0 <= slot < 100:
@@ -176,30 +203,21 @@ async def proxy(request):
         if not entry or entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
         path = request.path
+        viewing = entry['name']
     url = f'http://127.0.0.1:{port}{path}'
     if request.query_string:
         url += '?' + request.query_string
     client = request.app['client']
     if request.headers.get('Upgrade', '').lower() == 'websocket':
         protocols = [p.strip() for p in request.headers.get('Sec-WebSocket-Protocol', '').split(',') if p.strip()]
-        async with client.ws_connect(url, protocols=protocols, max_msg_size=16*1024*1024) as upstream:
-            downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=16*1024*1024)
-            await downstream.prepare(request)
-            async def relay(source, dest):
-                async for message in source:
-                    if message.type == aiohttp.WSMsgType.TEXT:
-                        await dest.send_str(message.data)
-                    elif message.type == aiohttp.WSMsgType.BINARY:
-                        await dest.send_bytes(message.data)
-                    elif message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
-                        break
-            tasks = [asyncio.create_task(relay(upstream, downstream)), asyncio.create_task(relay(downstream, upstream))]
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            await downstream.close()
-            return downstream
+        if viewing:  # a full terminal attaches: the read-only view must not hold the session's size
+            rt.viewers[viewing] = rt.viewers.get(viewing, 0) + 1
+            await rt.peeks.close(viewing)
+        try:
+            return await _relay_websocket(request, client, url, protocols)
+        finally:
+            if viewing:
+                rt.viewers[viewing] -= 1
     async with client.request(request.method, url, data=await request.read(), allow_redirects=False) as upstream:
         headers = {k: v for k, v in upstream.headers.items() if k.lower() in ('content-type', 'cache-control')}
         return web.Response(body=await upstream.read(), status=upstream.status, headers=headers)
@@ -292,6 +310,19 @@ async def session(request):
         limit = request.query.get('limit', '')
         return web.json_response({'events': events.read(name, request.query.get('type') or None,
                                                         int(limit) if limit.isdigit() else events.DEFAULT_LIMIT)})
+    if action == 'peek' and method == 'POST':
+        _dashboard_only(request)  # a user's view; an agent has no use for a terminal stream
+        entry = rt.sessions[name]
+        if entry['connection'] != 'connected':
+            raise ValueError('Session is disconnected')
+        busy = ValueError('The full terminal is open, so this preview is paused. A second view would resize it.')
+        if rt.viewers.get(name):
+            raise busy
+        slot = await rt.peeks.open(name)
+        if rt.viewers.get(name):  # one connected while the listener was starting
+            await rt.peeks.close(name)
+            raise busy
+        return web.json_response({'path': f'/ro/{slot}/'})
     if action == 'status' and method == 'GET':
         return web.json_response(rt.status(name))
     if action == 'status/ack' and method == 'POST':
@@ -565,6 +596,7 @@ def create_app(runtime=None):
     app.router.add_get('/static/{path:.*}', static)
     app.router.add_get(auth_relay.CALLBACK_PATH, auth_callback)
     app.router.add_route('*', '/s/{slot:\\d+}/{path:.*}', proxy)
+    app.router.add_route('*', '/ro/{slot:\\d+}/{path:.*}', proxy)
     app.router.add_route('*', '/browser/{path:.*}', proxy)
     app.router.add_get('/api/widgets', lambda _: web.json_response(sorted(p.name for p in (WEB / 'widgets').glob('*.js'))))
     app.router.add_post('/api/spawn', spawn_top_level)
