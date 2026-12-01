@@ -166,6 +166,13 @@ def rpc(request):
         subprocess.run(['zellij', 'delete-session', '-f', name], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         return {'ok': True}
+    if op == 'ensure-session':
+        # Recreate the session's zellij detached, resuming its agent as local restore does; a live one is kept.
+        if not store.valid_name(request['session']):
+            raise ValueError('Invalid session')
+        cwd = str(child_session.existing_dir(request.get('cwd'))[1])
+        child_session.restore_session(request['session'], cwd)
+        return {'ok': True}
     if op == 'deliver':
         return {'id': messages.deliver(request['session'], request['from'], request.get('pane'),
                                        request['kind'], request['body'], urgent=request.get('urgent'))}

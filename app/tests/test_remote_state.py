@@ -32,7 +32,7 @@ class FakeTarget:
         finally:
             os.environ['DEVBOX_STATE_DIR'] = str(self.gateway_dir)
 
-    async def call(self, request):
+    async def call(self, request, timeout=15):
         self.operations.append(request['operation'])
         return self.on_workers(remote.rpc, request)
 
@@ -174,3 +174,94 @@ def test_type_line_failures_do_not_raise(monkeypatch):
     monkeypatch.setattr(pane_input.subprocess, 'run', boom)
     monkeypatch.setattr(pane_input.subprocess, 'Popen', boom)
     assert pane_input.type_line('child', '3', 'hi') is False
+
+
+class ZellijOnWorkers:
+    """Stands in for the workers' zellij: names live in a set, creating an existing one is a bug."""
+
+    def __init__(self, monkeypatch, live=()):
+        self.live, self.created = set(live), []
+        monkeypatch.setattr(remote.child_session, 'live_sessions', lambda env=None: sorted(self.live))
+        monkeypatch.setattr(remote.child_session, '_create_detached', self._create)
+        monkeypatch.setattr(remote.child_session.subprocess, 'run', lambda *a, **k: None)
+
+    def _create(self, name, cwd, layout_file, env):
+        assert name not in self.live
+        self.live.add(name)
+        self.created.append((name, Path(layout_file).read_text()))
+
+
+def _resume(target, name, sid):
+    target.on_workers(store.update_meta, name, {})
+    folder = Path(target.workers_dir) / 'sessions' / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'resume.json').write_text(json.dumps(
+        {'agent': 'claude', 'session_id': sid, 'cwd': '/', 'model': '', 'permission_mode': ''}))
+
+
+@pytest.mark.asyncio
+async def test_workers_restart_starts_every_agent_without_a_viewer(pods, monkeypatch):
+    rt, target = pods
+    zellij = ZellijOnWorkers(monkeypatch, live=['kept'])
+    ids = {'child': '11111111-1111-1111-1111-111111111111', 'kept': '22222222-2222-2222-2222-222222222222',
+           'fresh': None}
+    for name, sid in ids.items():
+        if sid:
+            _resume(target, name, sid)
+        await rt._ensure_remote_session(name, target, '/')
+    assert [n for n, _ in zellij.created] == ['child', 'fresh']
+    layouts = dict(zellij.created)
+    assert 'claude --resume ' + ids['child'] in layouts['child']
+    assert 'kept' not in layouts  # a live zellij is not duplicated
+    assert 'ensure-session' in target.operations
+
+
+@pytest.mark.asyncio
+async def test_older_helper_without_ensure_session_falls_back_to_viewer_attach(pods, monkeypatch):
+    rt, target = pods
+
+    async def old_call(request, timeout=15):
+        raise ValueError('Unknown remote operation')
+    target.call = old_call
+    await rt._ensure_remote_session('child', target, '/')  # no raise
+
+
+@pytest.mark.asyncio
+async def test_ensure_with_restoring_recreates_the_zellij_before_the_terminal(pods, monkeypatch, tmp_path):
+    rt, target = pods
+    zellij = ZellijOnWorkers(monkeypatch)
+    ttyd = tmp_path / 'ttyd'
+    ttyd.write_text('#!/usr/bin/env python3\nimport socket, sys, time\n'
+                    'a = sys.argv; s = socket.socket(); s.bind(("127.0.0.1", int(a[a.index("-p") + 1])))\n'
+                    's.listen(); time.sleep(30)\n')
+    ttyd.chmod(0o755)
+    monkeypatch.setenv('DEVBOX_TTYD', str(ttyd))
+    rt.targets['remote'] = {'type': 'remote'}
+    rt.sessions.pop('child')
+    rt.remotes.pop('child')
+    monkeypatch.setattr(runtime.environments, 'resolve', lambda config: _done({'type': 'remote'}))
+    monkeypatch.setattr(runtime, 'Remote', lambda config: _Connectable(target))
+    entry = await rt.ensure('child', 'remote', '/', restoring=True)
+    try:
+        assert entry['connection'] == 'connected'
+        assert [n for n, _ in zellij.created] == ['child']
+    finally:
+        await rt.disconnect('child')
+
+
+async def _done(value):
+    return value
+
+
+class _Connectable:
+    def __init__(self, target):
+        self.target = target
+
+    async def connect(self):
+        pass
+
+    async def call(self, request, timeout=15):
+        return await self.target.call(request, timeout)
+
+    async def close(self):
+        pass
