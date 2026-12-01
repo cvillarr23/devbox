@@ -167,6 +167,11 @@ async def proxy(request):
         if not rt.browser.status()['running']:
             raise web.HTTPServiceUnavailable(text='Start the browser from the Browser panel')
         port, path = 6080, '/' + request.match_info['path']
+    elif request.path.startswith('/ro/'):
+        port = rt.peeks.port(int(request.match_info['slot']))
+        if port is None:
+            raise web.HTTPServiceUnavailable(text='Read-only terminal is not open')
+        path = request.path
     else:
         slot = int(request.match_info['slot'])
         if not 0 <= slot < 100:
@@ -292,6 +297,12 @@ async def session(request):
         limit = request.query.get('limit', '')
         return web.json_response({'events': events.read(name, request.query.get('type') or None,
                                                         int(limit) if limit.isdigit() else events.DEFAULT_LIMIT)})
+    if action == 'peek' and method == 'POST':
+        _dashboard_only(request)  # a user's view; an agent has no use for a terminal stream
+        entry = rt.sessions[name]
+        if entry['connection'] != 'connected':
+            raise ValueError('Session is disconnected')
+        return web.json_response({'path': f'/ro/{await rt.peeks.open(name)}/'})
     if action == 'status' and method == 'GET':
         return web.json_response(rt.status(name))
     if action == 'status/ack' and method == 'POST':
@@ -565,6 +576,7 @@ def create_app(runtime=None):
     app.router.add_get('/static/{path:.*}', static)
     app.router.add_get(auth_relay.CALLBACK_PATH, auth_callback)
     app.router.add_route('*', '/s/{slot:\\d+}/{path:.*}', proxy)
+    app.router.add_route('*', '/ro/{slot:\\d+}/{path:.*}', proxy)
     app.router.add_route('*', '/browser/{path:.*}', proxy)
     app.router.add_get('/api/widgets', lambda _: web.json_response(sorted(p.name for p in (WEB / 'widgets').glob('*.js'))))
     app.router.add_post('/api/spawn', spawn_top_level)

@@ -52,6 +52,48 @@ button.danger{color:var(--danger);border-color:#e5484d66}
 .muted{color:var(--muted);font-size:.85em}
 .banner{background:#b7791f22;border:1px solid var(--warn);border-radius:4px;padding:.45rem;margin-bottom:.5rem}
 .banner .actions{display:flex;gap:.4rem;margin-top:.35rem}
+#term[hidden],#ws-pane[hidden],#ws-rail[hidden]{display:none}
+#back-chip{border:1px solid var(--border);border-radius:12px;padding:.1rem .6rem;font-size:.9em}
+#ws-toggle{display:none}
+#ws-rail{flex:none;width:260px;overflow:auto;background:var(--panel);border-right:1px solid var(--border);padding:.3rem}
+#ws-pane{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto;padding:.6rem;gap:.6rem}
+.ws-row{display:flex;align-items:center;gap:.5rem;width:100%;text-align:left;background:none;border:0;border-radius:4px;color:var(--fg);padding:.4rem .5rem;font:inherit;cursor:pointer}
+.ws-row:hover,.ws-row.active{background:var(--panel-2)}
+.ws-item{display:flex;align-items:flex-start}
+.ws-twist{background:none;border:0;color:var(--muted);cursor:pointer;padding:.4rem .2rem}
+.ws-main{display:flex;flex-direction:column;min-width:0;flex:1}
+.ws-top{display:flex;gap:.4rem;align-items:baseline}
+.ws-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-count{color:var(--warn);font-size:.85em}
+.ws-sub{display:flex;flex-wrap:wrap;gap:.5rem;color:var(--muted);font-size:.8em}
+.ws-dot{width:1.1em;text-align:center;color:var(--muted)}
+.ws-dot[data-state=waiting]{color:#f59e0b}.ws-dot[data-state=working]{color:#60a5fa}.ws-dot[data-state=done]{color:#22c55e}
+.ws-ended{margin:.5rem .5rem;color:var(--muted)}
+.ws-head{display:flex;flex-direction:column;gap:.3rem}
+.ws-title{display:flex;gap:.5rem;align-items:center;font-size:1.05em}
+.ws-bar{display:flex;gap:.8rem;color:var(--muted)}
+.ws-actions{display:flex;gap:.5rem}
+a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.3rem .6rem}
+.ws-cards{display:flex;flex-direction:column;gap:.6rem}
+.ws-card{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:.6rem;display:flex;flex-direction:column;gap:.5rem}
+.ws-card-head{display:flex;gap:.6rem;align-items:baseline}
+.ws-plan{max-height:16rem;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:.3rem .6rem}
+.ws-md h3,.ws-md h4,.ws-md h5,.ws-md h6{margin:.5rem 0 .2rem}.ws-md p{margin:.3rem 0}.ws-md code,.ws-md pre{font-family:ui-monospace,monospace;background:var(--panel-2)}
+.ws-command{margin:0;padding:.4rem;background:var(--panel-2);overflow:auto;white-space:pre-wrap}
+.ws-choices{display:flex;flex-direction:column;gap:.3rem}.ws-choice{text-align:left}
+.ws-option{display:flex;flex-wrap:wrap;gap:.5rem;width:100%;text-align:left;background:var(--panel-2);border:1px solid var(--border);border-radius:4px;color:var(--fg);padding:.4rem .6rem;font:inherit;margin-top:.3rem}
+.ws-option:disabled,.ws-choice:disabled{opacity:.85;cursor:default}
+.ws-desc{flex-basis:100%;padding-left:1.4rem}.ws-digit{color:var(--muted)}
+.ws-steps{display:flex;gap:.3rem;flex-wrap:wrap}.ws-steps .active{border-color:var(--fg)}
+.ws-why summary{cursor:pointer;color:var(--muted)}
+.ws-term{display:flex;flex-direction:column;flex:1;min-height:14rem}
+.ws-frame{flex:1;width:100%;min-height:12rem;border:0;background:#000}
+.ws-queue-item{display:flex;flex-direction:column;gap:.3rem;margin-top:.8rem}
+@media (max-width:700px){
+  #ws-toggle.on{display:inline-block}
+  #ws-rail{position:absolute;left:0;top:0;bottom:0;z-index:5;width:min(80vw,300px);box-shadow:8px 0 24px #0008}
+  body:not(.ws-open) #ws-rail{display:none}
+}
 @media (max-width:700px){
   #sidebar{position:absolute;right:0;top:0;bottom:0;width:min(90vw,360px);z-index:5;box-shadow:-8px 0 24px #0008}
   #resizer{display:none}
@@ -60,14 +102,16 @@ button.danger{color:var(--danger);border-color:#e5484d66}
 </head>
 <body>
 <nav id="client-bar" aria-label="Terminal display">
-  <a href="/" aria-label="All sessions">←</a>
+  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button>
   <label for="client-mode">Display</label>
   <select id="client-mode"><option value="auto">Auto</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option></select>
   <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><span id="unread-status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button>
 </nav>
 <div id="app">
   <section id="browser-panel" hidden style="position:absolute;inset:0;z-index:6;background:var(--bg)"><nav style="padding:.5rem;display:flex;gap:1rem"><button class="btn" id="browser-hide">Back to terminal</button><button class="btn" id="browser-stop">Stop shared browser</button><span id="browser-error" role="alert"></span></nav><iframe id="browser-frame" title="Remote Chrome" allow="clipboard-read; clipboard-write" style="width:100%;height:calc(100% - 48px);border:0"></iframe></section>
+  <nav id="ws-rail" aria-label="Child sessions" hidden></nav>
   <iframe id="term" allow="clipboard-read; clipboard-write" title="terminal"></iframe>
+  <section id="ws-pane" hidden></section>
   <div id="rail"><button id="open-btn" title="Show sidebar">◂</button></div>
   <aside id="sidebar">
     <div id="resizer" title="Drag to resize"></div>
@@ -378,6 +422,43 @@ document.getElementById('resizer').addEventListener('pointerdown', (e) => {
   addEventListener('pointerup', up);
 });
 
+
+// --- PM workspace --------------------------------------------------------
+// A session with children (or ?workspace=1, or ?child=) gets the rail; any other page is unchanged.
+const query = new URLSearchParams(location.search);
+const validName = (n) => /^[A-Za-z0-9_-]{1,64}$/.test(n || '');
+(function backChip() {
+  const from = query.get('from');
+  if (!validName(from)) return;
+  const chip = document.getElementById('back-chip');
+  chip.href = '/view/' + encodeURIComponent(from) + '?child=' + encodeURIComponent(NAME);
+  chip.textContent = '← Back to ' + from;
+  chip.hidden = false;
+})();
+
+let workspaceOn = false;
+async function activateWorkspace() {
+  if (workspaceOn) return;
+  workspaceOn = true;
+  await loadScript('/static/workspace-model.js');
+  await loadScript('/static/workspace.js');
+  const rail = document.getElementById('ws-rail');
+  rail.hidden = false;
+  document.getElementById('ws-toggle').classList.add('on');
+  document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
+  devboxWorkspace.start({pm: NAME, prefs, rail, pane: document.getElementById('ws-pane'), term,
+    onMode: (m) => { document.body.classList.remove('ws-open'); if (m === 'pm') focusTerminal(); }});
+}
+async function watchForChildren() {
+  if (workspaceOn) return;
+  if (query.get('workspace') === '1' || validName(query.get('child'))) return activateWorkspace();
+  try {
+    const r = await api('/tree?depth=0');
+    if (r.ok && ((r.data.nodes[NAME] || {}).children || []).length) return activateWorkspace();
+  } catch {}
+  setTimeout(watchForChildren, 15000);
+}
+
 // --- boot ----------------------------------------------------------------
 (async () => {
   const r = await api('');
@@ -422,6 +503,7 @@ document.getElementById('resizer').addEventListener('pointerdown', (e) => {
   await loadScript('/static/browser-panel.js');
   pollStatus();
   setInterval(pollStatus, 2000);
+  watchForChildren();
 })();
 </script>
 </body>

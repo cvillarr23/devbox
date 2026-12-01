@@ -26,7 +26,7 @@ form{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}input{flex:1;min-widt
 <div class="toolbar" aria-label="Session organization">
 <label>Sort by<select id="sort"><option value="last_activity_at">Last activity</option><option value="started_at">Start time</option><option value="name">Name</option><option value="agent">AI agent</option><option value="folder">Working folder</option><option value="repo">Repository</option></select></label>
 <label>Order<select id="direction"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label>
-<label>Group by<select id="group"><option value="none">None</option><option value="agent">AI agent</option><option value="folder">Working folder</option><option value="repo">Repository</option><option value="status">Status</option></select></label>
+<label>Group by<select id="group"><option value="parent">Parent session</option><option value="none">None</option><option value="agent">AI agent</option><option value="folder">Working folder</option><option value="repo">Repository</option><option value="status">Status</option></select></label>
 </div>
 <div id="sessions"></div>
 <details><summary>Create a session</summary>
@@ -86,6 +86,7 @@ function card(s) {
   const header=el('header'),heading=el('div'),main=link(viewUrl(s.name),s.title||s.name);main.className='title';heading.append(main);
   heading.append(el('div',s.name,'name'));header.append(heading);
   const badge=el('span',s.status||'idle','badge');badge.dataset.status=s.status;header.append(badge);
+  if(devboxCards.parentEnded(sessions,s)){const gone=el('span','parent ended','badge');gone.title='Its parent session '+devboxCards.parentOf(s)+' has ended';header.append(gone);}
   if(s.unread){const mail=el('span','✉ '+s.unread,'badge');mail.dataset.unread='';mail.title=s.unread+' unread devbox message'+(s.unread===1?'':'s')+' (devbox-msg inbox)';header.append(mail);}
   li.append(header);
   if(s.description)li.append(el('p',s.description,'desc'));
@@ -96,6 +97,8 @@ function card(s) {
   addField(dl,'Folder',(s.folders||[]).join('\n')||'Unknown','Active agent working directories; otherwise configured session startup directory.');
   addField(dl,'Repository',(s.repositories||[]).map(r=>r.name+' — '+r.path).join('\n')||'Not detected');li.append(dl);
   addField(dl,'Environment',s.environment+' · '+s.connection);
+  const kids=devboxCards.summary(sessions,s.name);
+  if(kids.total)addField(dl,'Children',kids.children+' child'+(kids.children===1?'':'ren')+(kids.aggregate?' — '+kids.aggregate:''),'Direct children, with the state of every session below this one.');
   if(s.resume&&s.connection!=='connected') addField(dl,'Resume','Available ('+s.resume.agent+(s.resume.updated_at?', last active '+new Date(s.resume.updated_at*1000).toLocaleString():'')+'). Reconnect resumes it.');
   const footer=el('footer');footer.append(link(viewUrl(s.name),'Open session'),link(`/s/${s.port-C.portStart}/`,'Raw terminal'));
   if(s.connection!=='connected') {const reconnect=el('button','Reconnect'); reconnect.onclick=async()=>{reconnect.disabled=true;try{const r=await fetch('/api/sessions/'+encodeURIComponent(s.name)+'/reconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw new Error((await r.json()).error);await refresh();}catch(e){document.getElementById('error').textContent=e.message;}finally{reconnect.disabled=false;}};footer.append(reconnect);}
@@ -106,8 +109,11 @@ function card(s) {
 }
 function render() {
   const fragment=document.createDocumentFragment();
-  for(const [group,items] of devboxCards.arrange(sessions,controls.sort.value,controls.direction.value,controls.group.value)) {
-    const section=el('section');if(group)section.append(el('h2',group+' ('+items.length+')'));
+  const groups=devboxCards.arrange(sessions,controls.sort.value,controls.direction.value,controls.group.value);
+  for(const [group,items] of groups) {
+    const section=el('section');
+    if(controls.group.value==='parent'){if(groups.length>1){const agg=devboxCards.aggregate(items);section.append(el('h2',(group?'Children of '+group:'Sessions')+' ('+items.length+')'+(group&&agg?' — '+agg:'')));}}
+    else if(group)section.append(el('h2',group+' ('+items.length+')'));
     const ul=el('ul',undefined,'cards');for(const s of items)ul.append(card(s));section.append(ul);fragment.append(section);
   }
   document.getElementById('sessions').replaceChildren(fragment);

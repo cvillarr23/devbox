@@ -8,7 +8,34 @@
     if (key === 'name') return s.name;
     return s[key];
   }
+  // A session's link is "parent" or "parent:pane".
+  const parentOf = (s) => String(s.parent || '').split(':')[0];
+  const ORDER = ['waiting', 'working', 'done', 'idle'];
+  function aggregate(items) {
+    const counts = {};
+    for (const s of items) counts[s.status || 'idle'] = (counts[s.status || 'idle'] || 0) + 1;
+    return Object.keys(counts).sort((a,b)=>(ORDER.indexOf(a)+1||9)-(ORDER.indexOf(b)+1||9)).map(k=>counts[k]+' '+k).join(', ');
+  }
+  // A PM's children and their descendants, with the aggregate state of all of them.
+  function summary(sessions, name) {
+    const found = [], seen = new Set([name]);
+    let level = [name];
+    while (level.length) {
+      const next = sessions.filter(s => level.includes(parentOf(s)) && !seen.has(s.name) && s.kind !== 'shell');
+      next.forEach(s => seen.add(s.name));
+      found.push(...next);
+      level = next.map(s => s.name);
+    }
+    const direct = found.filter(s => parentOf(s) === name).length;
+    return {children: direct, total: found.length, aggregate: aggregate(found)};
+  }
+  // The link names a parent that is no longer a session. Scratch shells never are "parent ended".
+  function parentEnded(sessions, s) {
+    const parent = parentOf(s);
+    return !!parent && s.kind !== 'shell' && !sessions.some(o => o.name === parent);
+  }
   function arrange(sessions, sort, direction, group) {
+    const names = new Set(sessions.map(s => s.name));
     const sorted = [...sessions].sort((a,b)=>{
       const av=value(a,sort), bv=value(b,sort);
       // Unknown timestamps always sort last, in either direction.
@@ -18,12 +45,12 @@
     });
     const groups = new Map();
     for (const session of sorted) {
-      const key = group === 'none' ? '' : value(session,group);
+      const key = group === 'none' ? '' : group === 'parent' ? (names.has(parentOf(session)) ? parentOf(session) : '') : value(session,group);
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(session);
     }
     return [...groups].sort((a,b)=>text(a[0],b[0]));
   }
-  root.devboxCards={arrange};
+  root.devboxCards={arrange,parentOf,summary,parentEnded,aggregate};
   if(typeof module!=='undefined') module.exports=root.devboxCards;
 })(typeof window==='undefined'?globalThis:window);
