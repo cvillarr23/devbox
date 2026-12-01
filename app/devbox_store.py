@@ -14,8 +14,10 @@ import os
 import re
 import tempfile
 import time
+import traceback
 import agent_process
 import codex_daemon
+import prompt_templates
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -318,6 +320,19 @@ def attached_pane(session_id):
     return best[1:] if best else None
 
 
+def _is_pane_record(filename):
+    """agents/<pane>.json: a pane's status (not its .prompt.json, .tool.json or .seq)."""
+    return filename.endswith(".json") and bool(PANE_RE.match(filename[:-len(".json")]))
+
+
+def reported_panes(name):
+    """Panes with a status record, i.e. whose agent has run at least one hook."""
+    try:
+        return sorted(f[:-len(".json")] for f in os.listdir(_agents_dir(name)) if _is_pane_record(f))
+    except FileNotFoundError:
+        return []
+
+
 def _drop_elsewhere(agent_session, keep_path):
     """An agent session lives in one pane: remove its entries anywhere else
     (a background job re-attached from a different pane)."""
@@ -332,15 +347,16 @@ def _drop_elsewhere(agent_session, keep_path):
             continue
         for f in os.listdir(adir):
             path = os.path.join(adir, f)
-            if path == keep_path or not f.endswith(".json"):
+            if path == keep_path or not _is_pane_record(f):
                 continue
             try:
                 entry = json.loads(_read(path))
             except ValueError:
                 continue
             if entry.get("session_id") == agent_session:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(path)
+                for stale in (path, path[:-len(".json")] + ".prompt.json", path[:-len(".json")] + ".tool.json"):
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(stale)
 
 
 def _pid_alive(pid):
@@ -368,13 +384,14 @@ def record_agent_event(name, pane, agent, payload, pid):
         path = os.path.join(adir, "%s.json" % pane)
         now = time.time()
         _atomic_write(os.path.join(session_dir(name), "activity.json"), json.dumps({"at": now}) + "\n")
+        if not os.path.isdir(adir):
+            os.makedirs(adir, exist_ok=True)
+            _hand_to_owner(adir)
+        _update_prompt_safely(name, str(pane), agent, payload)
         if state == "end":
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
             return
-        if not os.path.isdir(adir):
-            os.makedirs(adir, exist_ok=True)
-            _hand_to_owner(adir)
         prev = json.loads(_read(path) or "{}")
         same = prev.get("state") == state and prev.get("agent") == agent
         entry = {
@@ -393,6 +410,250 @@ def record_agent_event(name, pane, agent, payload, pid):
         _write_resume(name, entry, payload)
     if entry["session_id"]:
         _drop_elsewhere(entry["session_id"], path)
+
+
+# --- pending prompts: sessions/<name>/agents/<pane>.prompt.json -------------
+# What a waiting pane waits for (a question, a plan, a permission, folder
+# trust), so the dashboard can show and answer it. The hook writes it on
+# PermissionRequest and removes it on the event that resolves it. Next to it:
+# <pane>.seq, a counter that makes every prompt id new, and <pane>.tool.json,
+# the tools started since the last PostToolUse (PermissionRequest doesn't name
+# its tool_use_id, so it comes from the matching PreToolUse).
+
+PROMPT_TYPES = ("question", "plan", "permission", "trust", "input")
+CONTEXT_MAX = 2048
+PLAN_MAX = 65536
+INPUT_PREVIEW_MAX = 4096
+STRING_MAX = 2048
+TRANSCRIPT_TAIL = 262144
+_RECENT_TOOLS = 8
+_PROMPT_CLEARING = ("UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "SessionStart")
+
+
+def _pane_file(name, pane, suffix):
+    if not PANE_RE.match(str(pane)):
+        raise ValueError("invalid pane id: %r" % (pane,))
+    return os.path.join(_agents_dir(name), "%s%s" % (pane, suffix))
+
+
+def _load(path, default):
+    try:
+        value = json.loads(_read(path) or "null")
+    except ValueError:
+        return default
+    return value if isinstance(value, type(default)) else default
+
+
+def read_prompt(name, pane):
+    """PANE's pending prompt record, or None. An `answering` claim whose lease ran
+    out reads as `pending` again, so a lost answer doesn't hide the prompt."""
+    record = _load(_pane_file(name, pane, ".prompt.json"), {})
+    if not record.get("id"):
+        return None
+    if record.get("status") == "answering" and record.get("lease_until", 0) < time.time():
+        record["status"] = "pending"
+        record.pop("lease_until", None)
+    return record
+
+
+def _next_prompt_id(name, pane):
+    path = _pane_file(name, pane, ".seq")
+    try:
+        seq = int(_read(path).strip() or 0) + 1
+    except ValueError:
+        seq = 1
+    _atomic_write(path, "%d\n" % seq)
+    return "%s-%d" % (pane, seq)
+
+
+def _write_prompt_locked(name, pane, agent, kind, fields):
+    record = {"id": _next_prompt_id(name, pane), "agent": agent, "type": kind, "created_at": time.time(),
+              "agent_session_id": "", "tool_use_id": "", "source": "hook", "status": "pending",
+              "template": prompt_templates.TEMPLATES.get(agent, ""),
+              "choices": prompt_templates.choices(agent, kind), **fields}
+    _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+    return record
+
+
+def write_prompt(name, pane, agent, kind, **fields):
+    """Record a prompt seen without a hook (folder trust on screen, the Codex daemon)."""
+    if kind not in PROMPT_TYPES or agent not in AGENTS:
+        raise ValueError("invalid prompt %s/%s" % (agent, kind))
+    with _locked(name):
+        if not os.path.isdir(_agents_dir(name)):
+            os.makedirs(_agents_dir(name), exist_ok=True)
+            _hand_to_owner(_agents_dir(name))
+        return _write_prompt_locked(name, str(pane), agent, kind, fields)
+
+
+def clear_prompt(name, pane, prompt_id=None):
+    """Remove PANE's prompt (only if its id is PROMPT_ID, when given); True if removed."""
+    with _locked(name):
+        return _clear_prompt_locked(name, str(pane), prompt_id)
+
+
+def _clear_prompt_locked(name, pane, prompt_id=None):
+    path = _pane_file(name, pane, ".prompt.json")
+    if prompt_id is not None and _load(path, {}).get("id") != prompt_id:
+        return False
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _cap(text, limit):
+    """TEXT cut to at most LIMIT UTF-8 bytes, never mid-character."""
+    text = text if isinstance(text, str) else ""
+    raw = text.encode()
+    return text if len(raw) <= limit else raw[:limit].decode(errors="ignore") + "…"
+
+
+def _cap_strings(value, limit=STRING_MAX):
+    if isinstance(value, str):
+        return _cap(value, limit)
+    if isinstance(value, list):
+        return [_cap_strings(v, limit) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _cap_strings(v, limit) for k, v in value.items()}
+    return value
+
+
+def _input_preview(tool_input):
+    """The tool input with long strings cut, or a cut JSON string when it's still big."""
+    preview = _cap_strings(tool_input if isinstance(tool_input, dict) else {}, INPUT_PREVIEW_MAX)
+    text = json.dumps(preview)
+    return preview if len(text) <= INPUT_PREVIEW_MAX else {"preview": _cap(text, INPUT_PREVIEW_MAX)}
+
+
+def _input_sig(tool_input):
+    return hashlib.sha256(json.dumps(tool_input, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _summary(tool, tool_input):
+    for key in ("description", "file_path", "command", "url", "query"):
+        if isinstance(tool_input.get(key), str) and tool_input[key]:
+            return _cap(tool_input[key].strip().splitlines()[0] if tool_input[key].strip() else tool, 200)
+    return tool
+
+
+def _transcript_context(path):
+    """The agent's last assistant text in the current turn, from its transcript.
+
+    Best effort: the transcript is the agent's own format (Claude's JSONL entries,
+    Codex's response_item lines); anything unreadable gives ""."""
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return ""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - TRANSCRIPT_TAIL))
+            lines = f.read().split(b"\n")
+    except OSError:
+        return ""
+    if size > TRANSCRIPT_TAIL:
+        lines = lines[1:]  # the first line was cut by the seek
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        role, content = _transcript_message(entry)
+        texts = [c.get("text", "") for c in content if isinstance(c, dict)
+                 and c.get("type") in ("text", "output_text", "input_text")] if isinstance(content, list) else []
+        if role == "assistant" and any(t.strip() for t in texts):
+            return _cap("\n\n".join(t.strip() for t in texts if t.strip()), CONTEXT_MAX)
+        if role == "user" and (isinstance(content, str) or texts):
+            return ""  # reached the user's own message: nothing said in this turn
+    return ""
+
+
+def _transcript_message(entry):
+    if entry.get("type") in ("assistant", "user") and isinstance(entry.get("message"), dict):
+        return entry["type"], entry["message"].get("content")
+    payload = entry.get("payload")
+    if entry.get("type") == "response_item" and isinstance(payload, dict) and payload.get("type") == "message":
+        return payload.get("role"), payload.get("content")
+    return None, None
+
+
+def _list(value):
+    return value if isinstance(value, list) else []
+
+
+def _prompt_fields(agent, tool, tool_input, payload):
+    """(type, fields) of the record for a permission dialog on TOOL."""
+    if agent == "claude" and tool == "AskUserQuestion":
+        questions = [{"question": q.get("question", ""), "header": q.get("header", ""),
+                      "multiSelect": bool(q.get("multiSelect")),
+                      "options": [{"label": o.get("label", ""), "description": o.get("description", "")}
+                                  for o in _list(q.get("options")) if isinstance(o, dict)]}
+                     for q in _list(tool_input.get("questions")) if isinstance(q, dict)]
+        return "question", {"question": {"questions": _cap_strings(questions)}}
+    if agent == "claude" and tool == "ExitPlanMode":
+        return "plan", {"plan": {"text": _cap(tool_input.get("plan", ""), PLAN_MAX),
+                                 "path": _cap(tool_input.get("planFilePath", ""), 4096)}}
+    suggestions = payload.get("permission_suggestions")
+    return "permission", {"permission": {
+        "tool": _cap(tool, 200), "summary": _summary(tool, tool_input), "input": _input_preview(tool_input),
+        "suggestions": _cap_strings(suggestions[:8]) if isinstance(suggestions, list) else []}}
+
+
+def _update_prompt_safely(name, pane, agent, payload):
+    """Prompt capture is extra: a failure in it never costs the pane its state update."""
+    try:
+        _update_prompt(name, pane, agent, payload)
+    except Exception:
+        if os.environ.get("DEVBOX_STATUS_DEBUG"):
+            traceback.print_exc()
+
+
+def _update_prompt(name, pane, agent, payload):
+    """Keep PANE's prompt record in step with one hook event; caller holds the lock."""
+    event = payload.get("hook_event_name")
+    tools_path = _pane_file(name, pane, ".tool.json")
+    tools = _load(tools_path, [])
+    tool, tool_input = _text(payload.get("tool_name")), payload.get("tool_input")
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    if event == "PreToolUse":
+        tools = (tools + [{"id": _text(payload.get("tool_use_id")), "name": tool,
+                           "sig": _input_sig(tool_input)}])[-_RECENT_TOOLS:]
+        _atomic_write(tools_path, json.dumps(tools) + "\n")
+        _clear_prompt_locked(name, pane)
+    elif event == "PostToolUse":
+        done = _text(payload.get("tool_use_id"))
+        _atomic_write(tools_path, json.dumps([t for t in tools if t.get("id") != done]) + "\n")
+        current = _load(_pane_file(name, pane, ".prompt.json"), {})
+        if current and current.get("tool_use_id") in ("", done):
+            _clear_prompt_locked(name, pane)
+    elif event in _PROMPT_CLEARING:
+        _clear_prompt_locked(name, pane)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tools_path)
+    elif event == "PermissionRequest" or (
+            event == "Notification" and payload.get("notification_type") == "permission_prompt"):
+        current = _load(_pane_file(name, pane, ".prompt.json"), {})
+        if event == "Notification":
+            # A dialog with no PermissionRequest before it: describe the newest tool.
+            if current or not tools:
+                return
+            match = tools[-1]
+        else:
+            sig = _input_sig(tool_input)
+            same = [t for t in tools if t.get("name") == tool]
+            match = next((t for t in reversed(same) if t.get("sig") == sig), same[-1] if same else {})
+            if current and current.get("tool_use_id") and current["tool_use_id"] == match.get("id"):
+                return  # the same dialog reported twice
+        if event == "Notification":
+            tool = match.get("name", "")
+        kind, fields = _prompt_fields(agent, tool, tool_input, payload)
+        context = _transcript_context(payload.get("transcript_path"))
+        _write_prompt_locked(name, pane, agent, kind, {
+            **fields, "agent_session_id": _text(payload.get("session_id")),
+            "tool_use_id": _text(match.get("id")), **({"context": context} if context else {})})
 
 
 def _text(value):
@@ -460,7 +721,7 @@ def session_status(name, discovered=None):
     (the status hub does once per second for every session)."""
     adir = _agents_dir(name)
     try:
-        files = sorted(f for f in os.listdir(adir) if f.endswith(".json"))
+        files = sorted(f for f in os.listdir(adir) if _is_pane_record(f))
     except FileNotFoundError:
         files = []
     agents, dead = [], []
@@ -479,8 +740,9 @@ def session_status(name, discovered=None):
     if dead:
         with _locked(name):
             for f in dead:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(os.path.join(adir, f))
+                for stale in (f, f[:-len(".json")] + ".prompt.json", f[:-len(".json")] + ".tool.json"):
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(os.path.join(adir, stale))
     if discovered is None:
         discovered = agent_process.processes()
     records = codex_daemon.threads() if any(p["agent"] == "codex" and p["session"] == name for p in discovered) else []
@@ -507,9 +769,11 @@ def session_status(name, discovered=None):
                 _hand_to_owner(adir)
                 _atomic_write(os.path.join(adir, process["pane"] + ".json"), json.dumps(entry) + "\n")
                 _write_resume(name, entry, {})
+        _sync_daemon_prompt(name, process["pane"], codex_daemon.waiting_on(thread), thread["id"])
         agents = [a for a in agents if a["pane"] != process["pane"] or a["agent"] != "codex"] + [entry]
     known = {(a["pane"], a["agent"]) for a in agents}
     agents.extend(a for a in agent_process.presence(name, discovered) if (a["pane"], a["agent"]) not in known)
+    _attach_prompts(name, agents)
     agents.sort(key=lambda a: int(a["pane"]))
 
     def effective(a):
@@ -579,6 +843,41 @@ def session_branch(status, cwd=""):
     return branch(cwd)
 
 
+def _sync_daemon_prompt(name, pane, waiting_on, thread_id):
+    """Codex's daemon says the thread waits on an approval or on input: keep a typed
+    record when no hook wrote one, and drop it once the daemon stops waiting."""
+    current = read_prompt(name, pane)
+    if waiting_on and not current:
+        write_prompt(name, pane, "codex", waiting_on, source="daemon", agent_session_id=thread_id)
+    elif not waiting_on and current and current.get("source") == "daemon":
+        clear_prompt(name, pane, current["id"])
+
+
+def _attach_prompts(name, agents):
+    """Put each pane's prompt record on its agent entry. A record seen on screen
+    (folder trust) may come before the agent's first hook; it gets an entry of its own."""
+    try:
+        panes = sorted(f[:-len(".prompt.json")] for f in os.listdir(_agents_dir(name)) if f.endswith(".prompt.json"))
+    except FileNotFoundError:
+        return
+    for pane in panes:
+        if not PANE_RE.match(pane):
+            continue
+        record = read_prompt(name, pane)
+        if not record:
+            continue
+        owner = next((a for a in agents if a["pane"] == pane and a["agent"] == record.get("agent")), None)
+        if owner is None and record.get("source") == "screen":
+            owner = {"agent": record.get("agent"), "pane": pane, "state": "waiting", "source": "screen",
+                     "since": record.get("created_at", 0), "acked": False}
+            agents.append(owner)
+        if owner is None:
+            continue  # its agent is gone; the next hook in this pane replaces it
+        owner["prompt"] = record
+        if record.get("source") == "screen":
+            owner["state"] = "waiting"
+
+
 def ack_done(name):
     """Mark every pane's "done" as seen (the tab was viewed)."""
     adir = _agents_dir(name)
@@ -586,7 +885,7 @@ def ack_done(name):
         return
     with _locked(name):
         for f in os.listdir(adir):
-            if not f.endswith(".json"):
+            if not _is_pane_record(f):
                 continue
             path = os.path.join(adir, f)
             try:

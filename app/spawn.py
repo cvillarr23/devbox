@@ -8,11 +8,14 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 import bootstrap
 import devbox_store as store
+import pane_input
+import prompt_templates
 
 ROOT = Path(__file__).resolve().parent
 AGENTS = ("claude", "codex")
@@ -397,6 +400,37 @@ def start_agent(name, cwd, spec, prompt):
     env["PATH"] = str(ROOT / "bin") + ":" + env.get("PATH", "")
     color_env(env)
     _create_detached(name, cwd, layout_file, env)
+    if spec["agent"] == "claude":
+        watch_trust(name, cwd)
+
+
+# Claude's folder-trust dialog runs before any hook, so nothing reports that a
+# spawned child is stuck on it. Once SessionStart is overdue, look at the screen.
+TRUST_AFTER = 15
+TRUST_UNTIL = 120
+TRUST_EVERY = 2
+AGENT_PANE = "0"  # the layout's first terminal pane runs the agent
+
+
+def watch_trust(name, cwd):
+    thread = threading.Thread(target=_watch_trust, args=(name, cwd), daemon=True, name="trust-" + name)
+    thread.start()
+    return thread
+
+
+def _watch_trust(name, cwd, sleep=time.sleep, clock=time.monotonic):
+    """Record a `trust` prompt if the agent pane shows the trust dialog and no hook came."""
+    start = clock()
+    sleep(TRUST_AFTER)
+    while clock() - start < TRUST_UNTIL:
+        if store.reported_panes(name) or store.read_prompt(name, AGENT_PANE) or name not in live_sessions():
+            return
+        screen = pane_input.dump_screen(name, AGENT_PANE)
+        if screen and prompt_templates.signature_matches("claude", "trust", screen):
+            if not store.reported_panes(name):
+                store.write_prompt(name, AGENT_PANE, "claude", "trust", source="screen", trust={"path": cwd})
+            return
+        sleep(TRUST_EVERY)
 
 
 def _create_detached(name, cwd, layout_file, env):

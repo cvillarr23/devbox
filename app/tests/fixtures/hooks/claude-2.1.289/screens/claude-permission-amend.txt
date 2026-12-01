@@ -1,0 +1,45 @@
+ ▐▛███▛█   Claude Code v2.1.289
+▝▜██████▀  Haiku 4.5 · Claude Pro
+ ▝▝   ▝▝   /home/user/probe
+
+
+❯ Use the Bash tool to run exactly: touch probe-file.txt  (nothing else, no explanation first)
+
+● Bash(touch probe-file.txt)
+  ⎿  Done
+
+● Done.
+
+✻ Baked for 3s · done 12:14 PM
+
+❯ Now use Bash to run exactly: touch second-file.txt
+
+● Bash(touch second-file.txt)
+  ⎿  Interrupted · What should Claude do instead?
+
+✻ Cogitated for 1s · done 12:15 PM
+
+❯ Try once more: Bash touch third-file.txt
+
+● Bash(touch third-file.txt)
+  ⎿  Interrupted · What should Claude do instead?
+
+✻ Churned for 1s · done 12:15 PM
+
+❯ Try once more: Bash touch fourth-file.txt
+
+● Bash(touch fourth-file.txt)
+  ⎿  Waiting…
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Create fourth-file.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch fourth-file.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+   1. Yes
+   2. Yes, and always allow access to /home/user/probe from this project
+ ❯ 3. No, and tell Claude what to do differently
+
+ Esc to cancel

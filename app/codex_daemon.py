@@ -147,3 +147,12 @@ def state(thread):
     if value.get('type') == 'active':
         return 'waiting' if set(value.get('activeFlags', [])) & {'waitingOnApproval', 'waitingOnUserInput'} else 'working'
     return 'idle' if value.get('type') == 'idle' else 'unavailable'
+
+
+def waiting_on(thread):
+    """The prompt type a waiting thread needs: "permission", "input", or None."""
+    value = thread.get('status', {})
+    flags = set(value.get('activeFlags', [])) if value.get('type') == 'active' else set()
+    if 'waitingOnApproval' in flags:
+        return 'permission'
+    return 'input' if 'waitingOnUserInput' in flags else None

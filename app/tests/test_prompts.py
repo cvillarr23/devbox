@@ -1,0 +1,453 @@
+"""Pending-prompt capture from recorded hook payloads, and answering recorded dialogs."""
+import json
+import os
+import statistics
+import sys
+import time
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import devbox_store as store  # noqa: E402
+import prompt_templates as templates  # noqa: E402
+import spawn  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures" / "hooks"
+CLAUDE = FIXTURES / "claude-2.1.289"
+CODEX = FIXTURES / "codex-0.160"
+TRANSCRIPT = CLAUDE / "transcript-question.jsonl"
+ME = os.getpid()
+
+
+def flow(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def screen(name):
+    return (CLAUDE / "screens" / name).read_text()
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
+    return tmp_path
+
+
+def replay(events, agent="claude", pane="0", transcript=None):
+    """Feed EVENTS to the store; return (event name, prompt after it) per event."""
+    seen = []
+    for payload in events:
+        if transcript is not None:
+            payload = {**payload, "transcript_path": str(transcript)}
+        store.record_agent_event("s1", pane, agent, payload, ME)
+        seen.append((payload["hook_event_name"], store.read_prompt("s1", pane)))
+    return seen
+
+
+def test_permission_allow_records_the_tool_and_clears_on_its_post_tool_use():
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    seen = replay(events)
+    names = [name for name, _ in seen]
+    record = seen[names.index("PermissionRequest")][1]
+    pre = events[names.index("PreToolUse")]
+    assert record["id"] == "0-1" and record["type"] == "permission" and record["agent"] == "claude"
+    assert record["tool_use_id"] == pre["tool_use_id"]
+    assert record["agent_session_id"] == pre["session_id"]
+    assert (record["source"], record["status"]) == ("hook", "pending")
+    assert record["permission"]["tool"] == "Bash"
+    assert record["permission"]["summary"] == "Create probe-file.txt"
+    assert record["permission"]["input"]["command"] == "touch probe-file.txt"
+    assert [s["type"] for s in record["permission"]["suggestions"]] == ["addDirectories", "setMode"]
+    assert [c["id"] for c in record["choices"]] == ["yes", "always", "no", "no_note"]
+    assert seen[names.index("Notification")][1] == record  # the follow-up notification keeps it
+    assert seen[names.index("PostToolUse")][1] is None
+    assert store.session_status("s1")["agents"][0]["state"] == "done"
+
+
+def test_a_plain_deny_fires_no_hook_and_the_next_prompt_clears_it():
+    seen = replay(flow(CLAUDE / "permission-deny.jsonl"))
+    assert [n for n, _ in seen] == ["UserPromptSubmit", "PreToolUse", "PermissionRequest", "Notification", "UserPromptSubmit"]
+    assert seen[3][1]["type"] == "permission"
+    assert seen[-1][1] is None
+    assert next(c for c in templates._CHOICES["claude", "permission"] if c["id"] == "no")["resolves_without_hook"]
+
+
+def test_deny_with_a_note_is_cleared_by_the_next_attempt_which_gets_a_new_id():
+    seen = replay(flow(CLAUDE / "permission-deny-note.jsonl"))
+    requests = [p for n, p in seen if n == "PermissionRequest"]
+    assert [r["id"] for r in requests] == ["0-1", "0-2"]
+    assert requests[0]["tool_use_id"] != requests[1]["tool_use_id"]
+    assert requests[1]["permission"]["input"]["command"].startswith("python3 -c")
+    pre_after_note = [p for n, p in seen if n == "PreToolUse"][1]
+    assert pre_after_note is None
+    assert seen[-1] == ("PostToolUse", None)
+
+
+def test_question_keeps_the_structure_and_the_agents_last_words():
+    events = flow(CLAUDE / "question-single.jsonl")
+    seen = replay(events, transcript=TRANSCRIPT)
+    record = next(p for n, p in seen if n == "PermissionRequest")
+    asked = next(e for e in events if e["hook_event_name"] == "PermissionRequest")["tool_input"]["questions"]
+    assert record["type"] == "question" and record["choices"] == []
+    assert record["question"]["questions"] == asked
+    assert record["context"] == "I need to understand the probe configuration before proceeding."
+    assert seen[-2] == ("PostToolUse", None)
+
+
+def test_multi_question_record():
+    seen = replay(flow(CLAUDE / "question-multi.jsonl"))
+    questions = next(p for n, p in seen if n == "PermissionRequest")["question"]["questions"]
+    assert [(q["header"], q["multiSelect"], len(q["options"])) for q in questions] == [("Fruits", True, 3), ("Size", False, 2)]
+
+
+def test_plan_feedback_then_approval():
+    seen = replay(flow(CLAUDE / "plan-feedback-approve.jsonl"))
+    plans = [p for n, p in seen if n == "PermissionRequest"]
+    assert [p["type"] for p in plans] == ["plan", "plan"]
+    assert plans[0]["plan"]["text"].startswith("# Plan: add hello.txt")
+    assert plans[0]["plan"]["path"].endswith(".md")
+    assert [c["id"] for c in plans[0]["choices"]] == ["yes_auto", "yes_manual", "feedback"]
+    assert plans[0]["id"] != plans[1]["id"] and plans[0]["tool_use_id"] != plans[1]["tool_use_id"]
+    # Feedback fires no PostToolUse: the next PreToolUse (the plan edit) clears the first plan.
+    first = [n for n, _ in seen].index("PermissionRequest")
+    assert seen[first + 2] == ("PreToolUse", None)
+    assert seen[-2] == ("PostToolUse", None)
+
+
+@pytest.mark.parametrize("event", ["Stop", "UserPromptSubmit", "SessionEnd", "Interrupt", "SessionStart"])
+def test_resolving_events_clear_the_record(event):
+    replay(flow(CLAUDE / "permission-allow.jsonl")[:3])
+    assert store.read_prompt("s1", "0")
+    store.record_agent_event("s1", "0", "claude", {"hook_event_name": event}, ME)
+    assert store.read_prompt("s1", "0") is None
+
+
+def test_post_tool_use_of_another_tool_keeps_the_record():
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    replay(events[:3])
+    store.record_agent_event("s1", "0", "claude", {**events[4], "tool_use_id": "toolu_other"}, ME)
+    assert store.read_prompt("s1", "0")
+
+
+def test_permission_request_matches_its_own_pre_tool_use_among_parallel_tools():
+    pre = {"hook_event_name": "PreToolUse", "tool_name": "Bash"}
+    replay([{**pre, "tool_use_id": "a", "tool_input": {"command": "ls"}},
+            {**pre, "tool_use_id": "b", "tool_input": {"command": "rm x"}}])
+    store.record_agent_event("s1", "0", "claude", {"hook_event_name": "PermissionRequest", "tool_name": "Bash",
+                                                   "tool_input": {"command": "ls"}}, ME)
+    assert store.read_prompt("s1", "0")["tool_use_id"] == "a"
+
+
+def test_notification_without_permission_request_describes_the_last_tool():
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    replay([events[1], events[3]])  # PreToolUse, Notification
+    record = store.read_prompt("s1", "0")
+    assert (record["type"], record["tool_use_id"]) == ("permission", events[1]["tool_use_id"])
+    assert record["permission"]["tool"] == "Bash"
+
+
+def test_ids_are_never_reused_after_the_pane_ends():
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    replay(events[:3])
+    store.record_agent_event("s1", "0", "claude", {"hook_event_name": "SessionEnd"}, ME)
+    replay(events[:3])
+    assert store.read_prompt("s1", "0")["id"] == "0-2"
+
+
+def test_large_inputs_are_capped():
+    big = "x" * 200000
+    store.record_agent_event("s1", "0", "claude", {"hook_event_name": "PermissionRequest", "tool_name": "Write",
+                                                   "tool_input": {"file_path": "/a", "content": big}}, ME)
+    assert len(json.dumps(store.read_prompt("s1", "0")["permission"]["input"])) <= store.INPUT_PREVIEW_MAX + 100
+    store.record_agent_event("s1", "1", "claude", {"hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode",
+                                                   "tool_input": {"plan": "é" * 100000}}, ME)
+    assert len(store.read_prompt("s1", "1")["plan"]["text"].encode()) <= store.PLAN_MAX + 3
+
+
+def test_context_stops_at_the_users_message_and_survives_bad_transcripts(tmp_path):
+    lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "old turn"}]}},
+             {"type": "user", "message": {"content": "do it"}},
+             {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash"}]}}]
+    path = tmp_path / "t.jsonl"
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\nnot json\n")
+    assert store._transcript_context(str(path)) == ""
+    path.write_text(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "y" * 5000}]}}))
+    assert len(store._transcript_context(str(path)).encode()) <= store.CONTEXT_MAX + 3
+    codex = {"type": "response_item", "payload": {"type": "message", "role": "assistant",
+                                                  "content": [{"type": "output_text", "text": "Running the tests."}]}}
+    path.write_text(json.dumps(codex) + "\n")
+    assert store._transcript_context(str(path)) == "Running the tests."
+    for bad in (None, 3, "relative.jsonl", str(tmp_path / "missing"), str(tmp_path)):
+        assert store._transcript_context(bad) == ""
+
+
+def test_status_exposes_prompts_and_skips_side_files():
+    replay(flow(CLAUDE / "permission-allow.jsonl")[:3])
+    status = store.session_status("s1")
+    assert [a["pane"] for a in status["agents"]] == ["0"]
+    assert status["agents"][0]["prompt"]["id"] == "0-1"
+    assert status["state"] == "waiting"
+    assert sorted(os.listdir(store._agents_dir("s1"))) == ["0.json", "0.prompt.json", "0.seq", "0.tool.json"]
+
+
+def test_an_expired_answering_lease_reads_as_pending():
+    replay(flow(CLAUDE / "permission-allow.jsonl")[:3])
+    path = store._pane_file("s1", "0", ".prompt.json")
+    record = json.loads(Path(path).read_text())
+    Path(path).write_text(json.dumps({**record, "status": "answering", "lease_until": time.time() + 10}))
+    assert store.read_prompt("s1", "0")["status"] == "answering"
+    Path(path).write_text(json.dumps({**record, "status": "answering", "lease_until": time.time() - 1}))
+    assert store.read_prompt("s1", "0")["status"] == "pending"
+    assert "lease_until" not in store.read_prompt("s1", "0")
+
+
+def test_clear_prompt_checks_the_id():
+    replay(flow(CLAUDE / "permission-allow.jsonl")[:3])
+    assert not store.clear_prompt("s1", "0", "0-9")
+    assert store.clear_prompt("s1", "0", "0-1")
+    assert store.read_prompt("s1", "0") is None
+
+
+def test_dead_agent_takes_its_prompt_along():
+    dead = 2 ** 22 + 1
+    for payload in flow(CLAUDE / "permission-allow.jsonl")[:3]:
+        store.record_agent_event("s1", "0", "claude", payload, dead)
+    assert store.session_status("s1")["agents"] == []
+    assert store.read_prompt("s1", "0") is None
+
+
+def test_hook_stays_fast_with_prompt_capture():
+    events = flow(CLAUDE / "question-single.jsonl")
+    pre, request = events[1], {**events[2], "transcript_path": str(TRANSCRIPT)}
+    cost = []
+    for _ in range(15):
+        start = time.perf_counter()
+        store.record_agent_event("s1", "0", "claude", pre, ME)
+        middle = time.perf_counter()
+        store.record_agent_event("s1", "0", "claude", request, ME)
+        cost.append((time.perf_counter() - middle) - (middle - start))
+    assert statistics.median(cost) < 0.020
+
+
+def test_hook_stays_fast_when_the_whole_transcript_tail_must_be_parsed(tmp_path):
+    entry = json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x" * 900}]}})
+    path = tmp_path / "long.jsonl"
+    path.write_text((entry + "\n") * (2 * store.TRANSCRIPT_TAIL // len(entry)))
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    pre, request = events[1], {**events[2], "transcript_path": str(path)}
+    cost = []
+    for _ in range(15):
+        start = time.perf_counter()
+        store.record_agent_event("s1", "0", "claude", pre, ME)
+        middle = time.perf_counter()
+        store.record_agent_event("s1", "0", "claude", request, ME)
+        cost.append((time.perf_counter() - middle) - (middle - start))
+    assert statistics.median(cost) < 0.020
+
+
+@pytest.mark.parametrize("payload", [
+    {"hook_event_name": "PermissionRequest", "tool_name": 5, "tool_input": "x", "permission_suggestions": "x"},
+    {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": {"questions": [1, {"options": [2]}]}},
+    {"hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode", "tool_input": {"plan": 7}, "transcript_path": "/"},
+    {"hook_event_name": "PostToolUse", "tool_use_id": ["x"]},
+])
+def test_odd_payloads_still_record(payload):
+    store.record_agent_event("s1", "0", "claude", payload, ME)
+    assert store.session_status("s1")["agents"][0]["agent"] == "claude"
+
+
+def test_malformed_permission_request_still_records_the_state():
+    # "options": 5 raised inside prompt capture before it was hardened.
+    payload = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+               "tool_input": {"questions": [{"question": "Q?", "options": 5}, "x"]}}
+    store.record_agent_event("s1", "0", "claude", payload, ME)
+    assert store.session_status("s1")["agents"][0]["state"] == "waiting"
+    assert store.read_prompt("s1", "0")["question"]["questions"][0]["options"] == []
+
+
+def test_a_failing_prompt_step_never_blocks_the_state_update(monkeypatch, capsys):
+    monkeypatch.setattr(store, "_update_prompt", mock.Mock(side_effect=RuntimeError("boom")))
+    store.record_agent_event("s1", "0", "claude", flow(CLAUDE / "permission-allow.jsonl")[2], ME)
+    assert store.session_status("s1")["agents"][0]["state"] == "waiting"
+    assert capsys.readouterr().err == ""
+    monkeypatch.setenv("DEVBOX_STATUS_DEBUG", "1")
+    store.record_agent_event("s1", "0", "claude", {"hook_event_name": "Stop"}, ME)
+    assert store.session_status("s1")["agents"][0]["state"] == "done"
+    assert "RuntimeError: boom" in capsys.readouterr().err
+
+
+def test_corrupt_side_files_are_ignored():
+    os.makedirs(store._agents_dir("s1"))
+    for suffix in (".tool.json", ".prompt.json", ".seq"):
+        Path(store._pane_file("s1", "0", suffix)).write_text("{garbage")
+    replay(flow(CLAUDE / "permission-allow.jsonl")[:3])
+    assert store.read_prompt("s1", "0")["id"] == "0-1"
+
+
+# --- Codex (payloads built from the 0.160 hook schemas; unverified) ---------
+
+@pytest.mark.parametrize("name", ["permission", "input"])
+def test_codex_fixtures_fit_the_binarys_schemas(name):
+    files = {"SessionStart": "session-start", "UserPromptSubmit": "user-prompt-submit", "PreToolUse": "pre-tool-use",
+             "PermissionRequest": "permission-request", "PostToolUse": "post-tool-use", "Stop": "stop"}
+    for payload in flow(CODEX / (name + ".jsonl")):
+        schema = json.loads((CODEX / "schemas" / (files[payload["hook_event_name"]] + ".input.json")).read_text())
+        assert set(schema["required"]) <= set(payload) <= set(schema["properties"]), payload["hook_event_name"]
+
+
+def test_codex_permission_takes_its_tool_use_id_from_pre_tool_use():
+    events = flow(CODEX / "permission.jsonl")
+    seen = replay(events, agent="codex")
+    record = next(p for n, p in seen if n == "PermissionRequest")
+    assert (record["agent"], record["type"], record["template"]) == ("codex", "permission", "codex/0.160")
+    assert record["tool_use_id"] == events[2]["tool_use_id"]
+    assert record["permission"]["input"] == {"command": "touch probe-file.txt"}
+    assert [c["id"] for c in record["choices"]] == ["yes", "always", "no_note"]
+    assert seen[4] == ("PostToolUse", None)
+
+
+def test_codex_idle_input_is_derived_not_stored():
+    replay(flow(CODEX / "input.jsonl"), agent="codex")
+    agent = store.session_status("s1")["agents"][0]
+    assert agent["state"] == "done" and "prompt" not in agent
+
+
+# --- folder trust -----------------------------------------------------------
+
+def test_trust_record_from_the_screen_appears_within_20_seconds(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(spawn, "live_sessions", lambda env=None: ["s1"])
+    monkeypatch.setattr(spawn.pane_input, "dump_screen", lambda session, pane: screen("claude-trust.txt"))
+    spawn._watch_trust("s1", "/home/user/untrusted", sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+    record = store.read_prompt("s1", "0")
+    assert now[0] <= 20
+    assert (record["type"], record["source"], record["trust"]) == ("trust", "screen", {"path": "/home/user/untrusted"})
+    agent = store.session_status("s1")["agents"][0]
+    assert (agent["state"], agent["prompt"]["id"]) == ("waiting", "0-1")
+    store.record_agent_event("s1", "0", "claude", flow(CLAUDE / "session-start.jsonl")[0], ME)
+    assert store.read_prompt("s1", "0") is None
+
+
+def test_no_trust_record_once_the_agent_reported(monkeypatch):
+    now = [0.0]
+    store.record_agent_event("s1", "0", "claude", flow(CLAUDE / "session-start.jsonl")[0], ME)
+    dump = mock.Mock(return_value=screen("claude-trust.txt"))
+    monkeypatch.setattr(spawn, "live_sessions", lambda env=None: ["s1"])
+    monkeypatch.setattr(spawn.pane_input, "dump_screen", dump)
+    spawn._watch_trust("s1", "/x", sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+    assert not dump.called and store.read_prompt("s1", "0") is None
+
+
+def test_trust_watch_gives_up_on_other_screens(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(spawn, "live_sessions", lambda env=None: ["s1"])
+    monkeypatch.setattr(spawn.pane_input, "dump_screen", lambda session, pane: screen("claude-plan.txt"))
+    spawn._watch_trust("s1", "/x", sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+    assert store.read_prompt("s1", "0") is None and now[0] >= spawn.TRUST_UNTIL
+
+
+# --- answering recorded dialogs ---------------------------------------------
+
+def keys(record, answer, screens):
+    """Resolve ANSWER's steps; SCREENS maps a step index to the screen from then on."""
+    out, current = [], None
+    for i, step in enumerate(templates.steps(record, answer)):
+        current = screens.get(i, current)
+        out += templates.resolve(record, step, current)
+    return out
+
+
+PERMISSION = {"agent": "claude", "type": "permission"}
+PLAN = {"agent": "claude", "type": "plan"}
+
+
+@pytest.mark.parametrize("choice,want", [("yes", ["1"]), ("always", ["2"]), ("no", ["3"])])
+def test_permission_digits_come_from_the_screen(choice, want):
+    for name in ("claude-permission-bash.txt", "claude-permission-prefix.txt", "claude-permission-write.txt"):
+        assert keys(PERMISSION, {"choice": choice}, {0: screen(name)}) == want
+
+
+def test_permission_deny_with_note():
+    assert keys(PERMISSION, {"choice": "no_note", "text": "use a python\none-liner"},
+                {0: screen("claude-permission-bash.txt")}) == ["DOWN", "DOWN", "TAB", "use a python one-liner", "ENTER"]
+
+
+def test_plan_choices():
+    assert keys(PLAN, {"choice": "yes_manual"}, {0: screen("claude-plan.txt")}) == ["2"]
+    assert keys(PLAN, {"choice": "feedback", "text": "make step 3 use cat"},
+                {0: screen("claude-plan.txt")}) == ["3", "make step 3 use cat", "ENTER"]
+    with pytest.raises(ValueError):
+        templates.steps(PLAN, {"choice": "feedback"})
+
+
+def test_trust_choice():
+    assert keys({"agent": "claude", "type": "trust"}, {"choice": "trust"}, {0: screen("claude-trust.txt")}) == ["DOWN", "ENTER"]
+
+
+def test_wrong_dialog_on_screen_is_refused():
+    with pytest.raises(templates.Mismatch):
+        keys(PLAN, {"choice": "yes_manual"}, {0: screen("claude-permission-bash.txt")})
+    with pytest.raises(templates.Mismatch):
+        keys(PERMISSION, {"choice": "yes"}, {0: screen("claude-plan.txt")})
+    with pytest.raises(templates.Mismatch):
+        keys({"agent": "claude", "type": "trust"}, {"choice": "trust"}, {0: screen("claude-permission-bash.txt")})
+
+
+def question_record(name):
+    events = flow(CLAUDE / name)
+    request = next(e for e in events if e["hook_event_name"] == "PermissionRequest")
+    return {"agent": "claude", "type": "question", "question": {"questions": request["tool_input"]["questions"]}}
+
+
+def test_single_question_is_one_digit():
+    record = question_record("question-single.jsonl")
+    answer = {"answers": {"Which color should the probe use?": "Blue"}}
+    assert keys(record, answer, {0: screen("claude-question-single.txt")}) == ["2"]
+
+
+def test_multi_question_multi_select_and_free_text_with_review():
+    record = question_record("question-multi.jsonl")
+    answer = {"answers": {"Which fruits should the probe pack?": ["Cherry", "Apple"], "What size box?": {"text": "medium"}}}
+    steps = templates.steps(record, answer)
+    assert len(steps) == 11
+    # The screen changes after Tab (step 3) and after Enter on the free text (step 7).
+    screens = {0: screen("claude-question-multi-tab1.txt"), 4: screen("claude-question-multi-tab2.txt"),
+               8: screen("claude-question-multi-review.txt")}
+    assert keys(record, answer, screens) == ["1", "3", "TAB", "3", "medium", "ENTER", "1"]
+
+
+def test_review_screen_that_disagrees_refuses_submit():
+    record = question_record("question-multi.jsonl")
+    answer = {"answers": {"Which fruits should the probe pack?": ["Apple"], "What size box?": "Small"}}
+    steps = templates.steps(record, answer)
+    review = next(s for s in steps if "review" in s)
+    with pytest.raises(templates.Mismatch):
+        templates.resolve(record, review, screen("claude-question-multi-review.txt"))
+
+
+def test_answers_must_match_the_question():
+    record = question_record("question-multi.jsonl")
+    for bad in ({"answers": {"Which fruits should the probe pack?": ["Apple"]}},
+                {"answers": {"Which fruits should the probe pack?": ["Kiwi"], "What size box?": "Small"}},
+                {"answers": {"Which fruits should the probe pack?": ["Apple"], "What size box?": ["Small", "Large"]}},
+                {"answers": {"Which fruits should the probe pack?": {"text": "kiwi"}, "What size box?": "Small"}}):
+        with pytest.raises(ValueError):
+            templates.steps(record, bad)
+
+
+def test_a_label_missing_from_the_screen_is_refused():
+    record = question_record("question-single.jsonl")
+    with pytest.raises(templates.Mismatch):
+        keys(record, {"answers": {"Which color should the probe use?": "Blue"}}, {0: screen("claude-plan.txt")})
+
+
+def test_every_recorded_screen_matches_only_its_own_signature():
+    expected = {"claude-permission-bash.txt": "permission", "claude-permission-prefix.txt": "permission",
+                "claude-permission-write.txt": "permission", "claude-permission-amend.txt": "permission",
+                "claude-plan.txt": "plan", "claude-plan-feedback.txt": "plan", "claude-trust.txt": "trust",
+                "claude-question-multi-review.txt": "review"}
+    for name, kind in expected.items():
+        matched = [k for k in ("permission", "plan", "trust", "review") if templates.signature_matches("claude", k, screen(name))]
+        assert matched == [kind], name

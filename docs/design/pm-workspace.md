@@ -200,11 +200,14 @@ One record per agent pane, stored next to the pane's status: `sessions/<s>/agent
   "tool_use_id": "toolu_01HM…", // from the PreToolUse that preceded it; "" when unknown
   "source": "hook",             // hook | screen | daemon
   "status": "pending",          // pending | answering (claimed by one answer request)
+  "lease_until": 1764460010.1,  // answering only; a lapsed lease reads as pending
+  "template": "claude/2.1.289", // the dialog templates the choices come from
   "question": {                 // type=question: AskUserQuestion tool_input, verbatim structure
     "questions": [{"question": "…", "header": "…", "multiSelect": false,
                    "options": [{"label": "…", "description": "…"}]}]},
   "context": "The invoices table has 2M rows…",  // the agent's last assistant text before the prompt, from transcript_path, ≤2 KiB
   "plan": {"text": "…", "path": "…/plans/x.md"},            // type=plan, text capped at 64 KiB
+  "trust": {"path": "/work/billing"},                        // type=trust: the folder to trust
   "permission": {"tool": "Bash", "summary": "Create probe-file.txt",
                  "input": {"command": "touch probe-file.txt"},   // capped preview, 4 KiB
                  "suggestions": [{"type": "setMode", "mode": "acceptEdits"}]},
@@ -214,7 +217,9 @@ One record per agent pane, stored next to the pane's status: `sessions/<s>/agent
 }
 ```
 
-`input` prompts are not stored. They are derived: an agent whose state is `idle` or `done`, with no record, is "waiting for input".
+`input` prompts from hooks are not stored. They are derived: an agent whose state is `idle` or `done`, with no record, is "waiting for input". The one stored `input` record is a Codex thread that its daemon reports as `waitingOnUserInput` (`source: "daemon"`, type only).
+
+Only files named `<pane>.json` in `agents/` are pane status records. The prompt record sits next to `<pane>.seq` and `<pane>.tool.json`, the tools started since the last `PostToolUse`.
 
 ### Tree node (API view, computed)
 
@@ -333,22 +338,26 @@ Observed on Claude Code 2.1.289 with a hook that saved every payload (**verified
 
 | Prompt | Hook sequence | Structure available | On screen | Answer keys | Resolved by |
 |---|---|---|---|---|---|
-| Permission (for example Bash) | `PreToolUse` (has `tool_use_id`) → `PermissionRequest` (`tool_name`, `tool_input`, `permission_suggestions`, **no** `tool_use_id`) → `Notification` `permission_prompt` | the tool, its full input and the suggested rules | "Do you want to proceed? 1. Yes / 2. Yes, and always allow … / 3. No" | the digit alone selects, no Enter needed (`1` verified) | `PostToolUse` with the same `tool_use_id` (verified), or `Stop` / `UserPromptSubmit` on deny |
+| Permission (for example Bash) | `PreToolUse` (has `tool_use_id`) → `PermissionRequest` (`tool_name`, `tool_input`, `permission_suggestions`, **no** `tool_use_id`) → `Notification` `permission_prompt` | the tool, its full input and the suggested rules | "Do you want to proceed? 1. Yes / 2. Yes, and always allow … / 3. No" | the digit alone selects, no Enter needed (`1` verified). Deny with a note: Down to the "No" row, Tab, the text (it replaces the row label), Enter (verified) | `PostToolUse` with the same `tool_use_id` (verified). A plain "No" fires **no hook at all**, not even `Stop` (verified), so delivery removes the record itself after typing it. A note is followed by the agent's next `PreToolUse` (verified) |
 | Question (`AskUserQuestion`) | `PreToolUse` → `PermissionRequest` → `Notification` `permission_prompt` | `questions[]` with `question`, `header`, `options[{label, description}]` and `multiSelect` | header, question, numbered options, then "Type something." and "Chat about this" | the option digit (`2` verified) | `PostToolUse`, whose `tool_response.answers` maps each question to the chosen label (verified) |
 | Plan approval (`ExitPlanMode`) | `PreToolUse` → `PermissionRequest` → `Notification` `permission_prompt` ("…needs your approval for the plan") | `tool_input.plan` (full text) and `tool_input.planFilePath` | "1. Yes, auto-accept edits / 2. Yes, manually approve edits / 3. Tell Claude what to change" | the digit; for 3, the feedback text (it replaces the row label on screen) and Enter (verified) | `PostToolUse` on approval. On feedback **no** `PostToolUse` or `Stop` fires; the next `PreToolUse` (the revised plan's) clears it (verified). Registering `PostToolUseFailure` would clear it sooner (unverified) |
-| Folder trust | **no hook fires** while the dialog shows; `SessionStart` comes only after it is accepted | none | "Quick safety check … ❯ No, exit / Yes, I trust this folder"; the cursor **defaults to "No, exit"** | Down, then Enter (verified) | `SessionStart` |
+| Folder trust | **no hook fires** while the dialog shows; `SessionStart` comes only after it is accepted (verified) | none | "Quick safety check … ❯ No, exit / Yes, I trust this folder", rows without digits; the cursor **defaults to "No, exit"** (verified) | Down, then Enter (verified) | `SessionStart` |
 | Question with several `questions[]` and multi-select | same as a question | same structure | a tab bar ("← ☐ Fruits ☐ Size ✔ Submit →"). On a multi-select tab each digit toggles its checkbox (`[✔]`) and stays on the tab; on a single-select tab the digit selects and moves on; Tab moves to the next question. The last tab, "Review your answers", lists every answer, then "1. Submit answers / 2. Cancel". Sequence: per tab, the digits, then Tab; on the review tab, check that every listed answer matches, then `1` (verified) | `PostToolUse` `tool_response.answers`: multi-select labels joined with ", " (verified) |
 | "Type something" (free-text option) | same as a question | the option row after the last real option | its digit moves the cursor to the row, typed text replaces the row label on screen ("❯ 3. medium"), Enter confirms and moves on (verified) | the answer is the typed text verbatim (verified) |
 | Idle input | `Stop` → state `done`, or `SessionStart` → `idle` | none | the empty prompt | text, then Enter (existing nudge path) | `UserPromptSubmit` |
 
 Notes:
+- File tools ask "Do you want to create *name*?" or "Do you want to make this edit to *name*?" instead of "Do you want to proceed?" (verified).
+- `Notification` `permission_prompt` arrives about 6 seconds after `PermissionRequest` (verified), so the record is written on `PermissionRequest`.
+- Text typed while a dialog is open goes to the dialog, and Enter confirms its highlighted row (verified). Delivery therefore checks the screen before every step, not only the first.
 - The options in the plan-approval and permission dialogs depend on the agent's mode and settings. For example, extra modes are offered when they are enabled, and the "always allow" text names a directory or command prefix. The card's choice list is a template per agent version, and delivery confirms the exact label on screen before pressing its digit (below).
 - `prompt_id` in Claude payloads identifies the *user turn*, not the dialog, so it can't be the prompt id.
 - The Claude Code documentation describes a `PermissionRequest` decision output (`hookSpecificOutput.decision.behavior: allow|deny`, plus `updatedInput`). It does not document whether the terminal dialog waits for the hook, or the hook's maximum timeout (**unverified**).
 - The documentation lists `tool_use_id` for `PermissionRequest`, but 2.1.289 didn't send it, so the capture takes it from the preceding `PreToolUse` in the same pane.
 
 **Codex** (**unverified** beyond what devbox already reads):
-- The `PermissionRequest` hook is wired today, but its payload hasn't been recorded. Its fields must be captured by the implementing ticket.
+- The hook input schemas embedded in the Codex 0.160 binary (verified from the binary, not from a live session) give `PermissionRequest` the fields `session_id`, `turn_id`, `transcript_path`, `cwd`, `model`, `permission_mode`, `tool_name` and `tool_input`. It has no `tool_use_id` and no suggestions, so the capture takes the id from the preceding `PreToolUse`, as for Claude. Codex has no `Notification` event. A live payload is still to be recorded.
+- The approval dialog's labels in the same binary are "Would you like to run the following command?" (or "… make the following edits?") with "Yes, just this once", "Yes, and don't ask again …" and "No, and tell Codex what to do differently". Their order and keys are unverified, so delivery presses only the digit shown next to the chosen label.
 - The app-server thread status gives `waitingOnApproval` and `waitingOnUserInput` (read today, verified in use). That is enough for a "waiting: approval" card with the command taken from the hook payload if present, or a "waiting: input" card.
 - Codex approval keys (expected to be `y`, `a` and `n`, or numbered choices) must be confirmed on screen per version.
 - The app-server protocol answers approvals only to the client that owns the turn, so a second, read-only client can't answer them (**unverified**). Keystrokes are the answer path for Codex too.
@@ -365,8 +374,8 @@ The status hook gains one step: after recording the state, it updates the pane's
 - `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionEnd` and `Interrupt` delete the record.
 - Codex: the same events. When the daemon flags `waitingOnApproval` or `waitingOnUserInput` and there is no record, the status pass writes a `source: "daemon"` record with only the type.
 - Folder trust, for spawned sessions only:
-  - The trigger is no `SessionStart` within 15 seconds of spawn, with the agent process alive.
-  - The server dumps the pane's screen and matches the trust dialog's text, then writes a `trust` record with `source: "screen"`.
+  - The trigger is no hook from the child within 15 seconds of spawn. The check repeats every 2 seconds for up to 2 minutes.
+  - The process that started the agent (the server, or the helper on a remote target) dumps the agent pane's screen and matches the trust dialog's text. It then writes a `trust` record with `source: "screen"` and the folder path.
   - This rarely happens now that worktrees inherit trust from their repository, but it must not leave a child silently stuck.
 
 Hooks must stay fast and must never fail the agent. The prompt step is one small file write under the lock the hook already takes.

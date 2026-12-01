@@ -1,0 +1,49 @@
+# Hook payload fixtures
+
+Test data for pending-prompt capture (`devbox_store`) and the dialog templates
+(`prompt_templates`). Each `<flow>.jsonl` holds one hook payload per line, in
+the order the agent sent them. Local paths are replaced with `/home/user/...`.
+Nothing else in the payloads was changed.
+
+## Claude Code 2.1.289 (`claude-2.1.289/`): verified
+
+These were recorded from a real interactive session. A hook saved every payload
+for SessionStart, UserPromptSubmit, Pre/PostToolUse, PostToolUseFailure,
+PermissionRequest, Notification, Stop and SessionEnd. `screens/` holds the
+terminal text at each dialog, captured at 140x50.
+
+| Flow | Events | Notes |
+|---|---|---|
+| `permission-allow` | PreToolUse → PermissionRequest → Notification `permission_prompt` → PostToolUse → Stop | `1` answers. PermissionRequest has no `tool_use_id`. |
+| `permission-deny` | PreToolUse → PermissionRequest → Notification, then nothing until the next UserPromptSubmit | `3. No` fires **no hook at all**: no Stop, no PostToolUseFailure. |
+| `permission-deny-note` | … → PreToolUse of the agent's next attempt → PermissionRequest → … → PostToolUse | Down, Down, Tab turns row 3 into "No, and tell Claude what to do differently". The typed text replaces the label, and Enter sends it. |
+| `question-single` | PreToolUse → PermissionRequest → Notification → PostToolUse → Stop | The option digit answers at once. `tool_response.answers` maps question to label. |
+| `question-multi` | same | Two questions, the first multi-select: digits toggle `[✔]`, Tab moves on. The second is answered with "Type something": its digit, then text, then Enter. The review tab lists every answer, then `1` submits. A multi-select answer is the labels joined with ", ". |
+| `plan-feedback-approve` | ExitPlanMode PermissionRequest; feedback (`3`, text, Enter) fires no PostToolUse; the revised plan's PreToolUse follows; `2` approves → PostToolUse | |
+| `session-start`, `session-end` | one event each | |
+
+Other observations:
+- Notification `permission_prompt` arrives about 6 seconds after PermissionRequest.
+- The "always allow" row's label depends on the rule: "Yes, and always allow access to DIR from this project" or "Yes, and don't ask again for: python3 *". Templates match it by prefix.
+- File tools ask "Do you want to create NAME?" (`screens/claude-permission-write.txt`), not "Do you want to proceed?".
+- The folder-trust dialog (`screens/claude-trust.txt`) fires no hook. Its cursor starts on "No, exit", and its rows have no digits.
+- Text plus Enter typed while a dialog is open goes to the dialog, and Enter confirms the highlighted row. This is why delivery checks the screen before every step.
+- `transcript-question.jsonl` is an excerpt of the session transcript, from the user's message to the AskUserQuestion call. The agent's text before a prompt is a separate `assistant` entry with a `text` block.
+
+## Codex CLI 0.160 (`codex-0.160/`): unverified
+
+No authenticated Codex session was available when these were made, so no live
+payload was recorded. `schemas/` holds the hook input JSON Schemas embedded in
+the 0.160 binary (titled `<event>.command.input`). `permission.jsonl` and
+`input.jsonl` were written by hand to match them. A test checks every line
+against its schema's required and allowed fields.
+
+What the schemas show:
+- PermissionRequest has `tool_name`, `tool_input` and `turn_id`, with **no** `tool_use_id` and no permission suggestions. PreToolUse and PostToolUse do have `tool_use_id`.
+- Codex has no Notification event.
+- Stop carries `last_assistant_message`.
+
+Still unverified:
+- The `tool_name` Codex reports for shell commands. The fixtures use `Bash`.
+- The approval dialog's row order and keys. Templates match the labels found in the binary ("Yes, just this once", "Yes, and don't ask again …", "No, and tell Codex what to do differently") under the headings "Would you like to run the following command?" and "… make the following edits?". Delivery presses only the digit shown next to the label on screen, so a wrong guess refuses the answer instead of typing the wrong key.
+- The Codex rollout transcript format used for `context`.

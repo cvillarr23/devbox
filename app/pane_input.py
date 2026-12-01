@@ -1,11 +1,13 @@
-"""Type one line into a specific Zellij pane.
+"""Type one line into a specific Zellij pane, or read what it shows.
 
 Zellij 0.41 actions only reach the focused pane of an attached client, so
 this attaches a short-lived client when none is attached, moves focus until
 the target pane has it, then types the line and presses Enter.
 """
 import os
+import shutil
 import subprocess
+import tempfile
 import time
 
 # Panes per tab in a devbox session are few; this bounds the focus search.
@@ -76,5 +78,25 @@ def type_line(session, pane, text):
     except (OSError, subprocess.SubprocessError):
         return False
     finally:
+        if client:
+            _detach(client)
+
+
+def dump_screen(session, pane):
+    """The visible text of SESSION's PANE, or None when it can't be focused or read."""
+    client = None if focused_panes(session) else _attach_temporary_client(session)
+    folder = tempfile.mkdtemp(prefix="devbox-screen-")
+    try:
+        if not _focus(session, str(pane)):
+            return None
+        path = os.path.join(folder, "screen.txt")
+        if _action(session, "dump-screen", path) is None:
+            return None
+        with open(path, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
         if client:
             _detach(client)
