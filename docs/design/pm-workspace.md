@@ -65,11 +65,12 @@ The PM workspace is **the PM's own `/view/<pm>` page**, not a new page. A sessio
 
 The rail lists, from the top:
 1. **Prompts**: a count of pending prompts across the whole subtree. Selecting it opens the prompt queue.
-2. **The PM itself**: selecting it shows the PM's terminal, which is the default.
-3. **Each child**: state dot, name, PR badge, unread count and last activity. Grandchildren are collapsed under their parent, with a count and an aggregate state ("2 working, 1 waiting"). They expand in place.
-4. **Ended (n)**: collapsed, children that ended in the last 24 hours.
-5. **Shells**: plain shell sessions opened from this page (below).
-6. **+ New child…** and **+ Shell** actions.
+2. **Messages** (phase 2): every thread between the PM and its children, unread first. A thread shows each message's kind, direction and time, and has a compose box that sends *as the user*, to that child or to all children. The ✉ counts in the top bar and on child rows open the matching thread.
+3. **The PM itself**: selecting it shows the PM's terminal, which is the default.
+4. **Each child**: state dot, name, PR badge, unread count and last activity. Grandchildren are collapsed under their parent, with a count and an aggregate state ("2 working, 1 waiting"). They expand in place.
+5. **Ended (n)**: collapsed, children that ended in the last 24 hours.
+6. **Shells**: plain shell sessions opened from this page (below).
+7. **+ New child…** and **+ Shell** actions.
 
 **Adding a child.** **+ New child…** opens the existing spawn form (name, agent, model, permission mode, worktree branch, prompt) with this PM preset as the parent. It calls `POST /api/spawn` with `parent: <pm>`. That route is dashboard-only when `parent` is set, and it is a user action, audited. The result is the same as the PM running `devbox spawn`, including the parent link and the spawn limit.
 
