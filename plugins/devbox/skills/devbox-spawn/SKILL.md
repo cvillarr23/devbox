@@ -34,6 +34,14 @@ Use a stronger coordinator (opus) with cheaper children (mostly sonnet). A cheap
 
 Spawn appends one line to the prompt naming you and how to reach you. The child sends ambiguity up with `devbox msg send --to parent --kind question ...` instead of guessing, and ends with `devbox msg send --to parent --kind done ...`. Answer its questions rather than letting it stall.
 
+### More than one PR: stack them
+When the work needs several PRs, or a follow-up is ready before the first merges, the child shouldn't wait. Tell it to stack:
+1. Branch from the previous PR's branch, and open the next PR against it: `gh pr create --base <previous branch>`. Its diff then shows only the new work. Start the body with `Stacked on #N`.
+2. Report each PR with its own `done`.
+3. When the PR below is squash-merged, rebase onto the default branch and retarget: `git rebase --onto origin/main <previous branch>`, `git push --force-with-lease`, `gh pr edit <N> --base main`.
+
+Review a stacked PR against its base and merge bottom-up. Don't merge a PR while the one it's stacked on is open, and don't end the child while a PR in its stack is open.
+
 ## Collecting results
 - `devbox msg inbox` shows questions and `done` reports from your children.
 - `devbox wait <child>... --state done [--timeout 30m]` blocks until every named child is in the state (`done`, `idle`, `waiting`, `working` or `ended`; `ended` = the session is gone), without polling: the server holds each request and answers on change. Exit code 0 reached, 1 timeout (no timeout = wait forever), 2 unknown session, 3 other error such as naming a session that isn't your descendant. Only your own descendants may be waited for, the same limit as `devbox kill`. The MCP `session_wait` tool does the same (`names`, `state`, `timeout_seconds`, default 600) and returns `reached`, `timed_out`, `states` and `unknown`.
