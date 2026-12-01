@@ -1,0 +1,89 @@
+"""Per-session event log: <state>/sessions/<name>/events.jsonl.
+
+One JSON object per line, append-only. When the file passes MAX_BYTES it is
+renamed to events.jsonl.1 (replacing any older rotation), so a session keeps
+at most about two files of history. Appends take the session lock, so
+concurrent writers never interleave lines.
+
+Records are summaries, never raw hook payloads. Every record has `at` (unix
+seconds, set here) and `type`; the remaining fields depend on the type:
+
+    user_action  actor, via, viewer, target, prompt_id, prompt_type, action,
+                 choice, text (capped at MAX_TEXT bytes), result
+    membership   actor, action, parent
+    child_ended  child, pr
+"""
+import json
+import os
+import time
+
+import devbox_store as store
+
+FILE = "events.jsonl"
+MAX_BYTES = 1024 * 1024
+MAX_TEXT = 2048
+DEFAULT_LIMIT = 100
+
+
+def _path(name):
+    return os.path.join(store.session_dir(name), FILE)
+
+
+def _cap_text(value):
+    """Cap free text at MAX_TEXT bytes without splitting a character."""
+    if isinstance(value, str) and len(value.encode()) > MAX_TEXT:
+        return value.encode()[:MAX_TEXT].decode(errors="ignore")
+    return value
+
+
+def append(name, type, **fields):
+    """Append one event to session NAME's log and return the record.
+
+    `type` is the record type and `fields` its payload (see the module
+    docstring). `at` is stamped here, and `text` is capped. Rotates first when
+    the file is already over MAX_BYTES. Safe to call from any thread or
+    process; the session lock serializes writers.
+    """
+    if not isinstance(type, str) or not type:
+        raise ValueError("event type is required")
+    record = {"at": time.time(), "type": type, **fields}
+    if "text" in record:
+        record["text"] = _cap_text(record["text"])
+    line = json.dumps(record, separators=(",", ":")) + "\n"
+    path = _path(name)
+    with store._locked(name):
+        try:
+            if os.path.getsize(path) >= MAX_BYTES:
+                os.replace(path, path + ".1")
+        except FileNotFoundError:
+            pass
+        created = not os.path.exists(path)
+        with open(path, "a") as f:
+            f.write(line)
+        if created:
+            store._hand_to_owner(path)
+    return record
+
+
+def read(name, type=None, limit=DEFAULT_LIMIT):
+    """Newest-last list of the most recent LIMIT events, optionally of one type.
+
+    Reads the previous file too. A torn or non-JSON line is skipped.
+    """
+    path = _path(name)
+    records = []
+    with store._locked(name):
+        for p in (path + ".1", path):
+            try:
+                with open(p) as f:
+                    lines = f.readlines()
+            except FileNotFoundError:
+                continue
+            for line in lines:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(record, dict) and (type is None or record.get("type") == type):
+                    records.append(record)
+    return records[-limit:] if limit else records

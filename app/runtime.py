@@ -12,6 +12,7 @@ from pathlib import Path
 
 import devbox_store as store
 import environments
+import events
 import spawn as child_session
 import auth_relay
 import bootstrap
@@ -342,12 +343,23 @@ class Runtime:
         await self.disconnect(name)
         self.sessions.pop(name)
         self.responses.pop(name, None)
+        self._log_child_ended(name)
         folder = Path(store.session_dir(name))
         if folder.exists():
             archive = folder.parent / '.archive'
             archive.mkdir(exist_ok=True)
             folder.rename(archive / f'{name}-{time.time_ns()}')
         self.save()
+
+    @staticmethod
+    def _log_child_ended(name):
+        """Record in the parent's event log that its child NAME was killed."""
+        try:
+            parent = store.read_meta(name)['parent'].partition(':')[0]
+            if parent and os.path.isdir(store.session_dir(parent)):
+                events.append(parent, 'child_ended', child=name)
+        except (OSError, ValueError) as exc:
+            print('Could not log child_ended for %s: %s' % (name, exc), flush=True)
 
     def _finished_children(self, caller):
         """Live children of CALLER that are done or idle with no unread urgent messages."""
