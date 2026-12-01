@@ -1,0 +1,481 @@
+"""The status hub: one /proc walk per tick for every reader, the PM subtree as a snapshot
+and a server-sent event stream, remote children, and helpers with and without the prompts
+and branch features."""
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+import pytest_asyncio
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import agent_process
+import devbox_store as store
+import messages
+import notify
+import release
+import remote
+import runtime
+import server
+import status_hub
+
+ME = os.getpid()
+
+
+@pytest.fixture
+def walks(monkeypatch):
+    """Count /proc walks; the fake walk finds no agent processes."""
+    calls = []
+
+    def processes():
+        calls.append(time.monotonic())
+        return []
+    monkeypatch.setattr(agent_process, 'processes', processes)
+    return calls
+
+
+@pytest.fixture
+def rt(tmp_path, monkeypatch, walks):
+    gateway, workers = tmp_path / 'gateway', tmp_path / 'workers'
+    gateway.mkdir(), workers.mkdir()
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(gateway))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    instance = runtime.Runtime()
+    instance.workers_dir = workers
+    return instance
+
+
+def add(rt, name, parent='', kind='local', cwd='/'):
+    rt.sessions[name] = {'name': name, 'port': 7690 + len(rt.sessions), 'connection': 'connected',
+                         'environment': 'local' if kind == 'local' else 'workers',
+                         'target': {'type': kind}, 'cwd': cwd, 'started_at': 1}
+    if parent:
+        store.update_meta(name, {'parent': parent})
+
+
+def event(rt, name, hook, pane='0', **extra):
+    store.record_agent_event(name, pane, 'claude', {'hook_event_name': hook, **extra}, ME)
+
+
+@pytest.fixture
+def prompts(monkeypatch):
+    """Pending prompt records by (session, pane), attached the way prompt capture attaches them:
+    as `agents[i].prompt` in session_status (on the gateway and on the helper alike)."""
+    records = {}
+    real = store.session_status
+
+    def session_status(name, discovered=None):
+        status = real(name, discovered)
+        for agent in status['agents']:
+            if (name, agent['pane']) in records:
+                agent['prompt'] = records[name, agent['pane']]
+        return status
+    monkeypatch.setattr(store, 'session_status', session_status)
+    return records
+
+
+PLAN = {'id': '0-3', 'agent': 'claude', 'type': 'plan', 'created_at': 1.0, 'agent_session_id': 'a',
+        'tool_use_id': '', 'source': 'hook', 'status': 'pending', 'plan': {'text': 'Do it', 'path': ''},
+        'choices': [{'id': 'yes', 'label': 'Yes'}]}
+
+
+@pytest.mark.asyncio
+async def test_one_proc_walk_per_tick_for_ten_sessions_and_three_streams(rt, walks):
+    for i in range(10):
+        add(rt, f's{i}', parent='s0' if i else '')
+        event(rt, f's{i}', 'UserPromptSubmit')
+    rt.notifier = notify.Notifier(notify.Config({'DEVBOX_NTFY_URL': 'http://x', 'DEVBOX_NTFY_TOPIC': 't'}),
+                                  send=lambda *a: asyncio.sleep(0))
+    streams = [rt.hub.subscribe('s0') for _ in range(3)]
+    for second in range(3):
+        before = len(walks)
+        event(rt, 's3', 'Stop' if second % 2 == 0 else 'UserPromptSubmit')
+        await rt.hub.tick()
+        # Every reader in that second: the /status route, the listing, the notifier, the nudger, the streams.
+        for i in range(10):
+            rt.status(f's{i}')
+            server.public_entry(rt, f's{i}')
+        await rt.notifier.cycle(rt)
+        rt._nudge_local()
+        for subscriber, _ in streams:
+            subscriber.take()
+        assert len(walks) - before == 1
+    assert all(len(subscriber.sent) == 10 for subscriber, _ in streams)
+
+
+@pytest.mark.asyncio
+async def test_status_route_keeps_its_shape(rt):
+    add(rt, 'one')
+    event(rt, 'one', 'PermissionRequest')
+    before = rt.status('one')  # before the first tick: computed directly
+    await rt.hub.tick()
+    after = rt.status('one')
+    assert set(before) == set(after) == {'state', 'agents', 'unread', 'connection'}
+    assert after == before and after['state'] == 'waiting' and after['connection'] == 'connected'
+
+
+@pytest.mark.asyncio
+async def test_ack_is_visible_at_once(rt):
+    add(rt, 'one')
+    event(rt, 'one', 'Stop')
+    await rt.hub.tick()
+    assert rt.status('one')['state'] == 'done'
+    assert (await rt.ack('one'))['state'] == 'idle'
+
+
+@pytest.mark.asyncio
+async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
+    repo = tmp_path / 'repo'
+    (repo / '.git').mkdir(parents=True)
+    (repo / '.git/HEAD').write_text('ref: refs/heads/feat/invoice-retry\n')
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm:0', cwd=str(repo))
+    add(rt, 'grandchild', parent='child')
+    add(rt, 'deep', parent='grandchild')
+    add(rt, 'other')
+    event(rt, 'child', 'PermissionRequest', cwd=str(repo))
+    prompts['child', '0'] = PLAN
+    messages.deliver('child', {'session': 'pm'}, None, 'update', 'hi')
+    (Path(store.state_dir()) / 'pr-status.json').write_text(json.dumps({'child': {'ref': 'acme/x#1', 'state': 'OPEN'}}))
+    store.update_meta('child', {'title': 'Retry invoices'})
+    await rt.hub.tick()
+    tree = rt.hub.tree('pm')
+    assert set(tree) == {'rev', 'root', 'nodes', 'ended'} and tree['root'] == 'pm'
+    assert set(tree['nodes']) == {'pm', 'child', 'grandchild'}  # depth 2
+    node = tree['nodes']['child']
+    assert set(node) == {'name', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
+                         'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
+                         'pr', 'work_item', 'todo', 'ended_at'}
+    assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
+    assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1
+    assert node['agents'] == [{'pane': '0', 'agent': 'claude', 'state': 'waiting',
+                               'since': node['agents'][0]['since']}]
+    assert node['prompts'] == [PLAN]
+    assert node['branch'] == 'feat/invoice-retry' and node['pr']['ref'] == 'acme/x#1'
+    assert tree['nodes']['pm']['pr'] is None and tree['nodes']['pm']['depth'] == 0
+    assert set(rt.hub.tree('pm', 3)['nodes']) == {'pm', 'child', 'grandchild', 'deep'}
+    store.update_meta('other', {'parent': 'gone-pm'})
+    await rt.hub.tick()
+    assert rt.hub.nodes['other']['parent_gone'] is True
+
+
+@pytest.mark.asyncio
+async def test_rev_moves_only_on_change_and_patches_carry_whole_changed_nodes(rt):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    await rt.hub.tick()
+    subscriber, snapshot = rt.hub.subscribe('pm')
+    rev = snapshot['rev']
+    await rt.hub.tick()
+    assert rt.hub.rev == rev and not subscriber.wake.is_set()
+    event(rt, 'child', 'UserPromptSubmit')
+    await rt.hub.tick()
+    got_rev, changes, actions = subscriber.take()
+    assert got_rev == rev + 1 and list(changes) == ['child'] and changes['child']['state'] == 'working'
+    del rt.sessions['child']
+    await rt.hub.tick()
+    got_rev, changes, _ = subscriber.take()
+    assert got_rev == rev + 2 and changes['child'] is None
+    assert changes['pm']['children'] == []  # gone from rt.sessions, not from meta: the parent no longer lists it
+    rt.hub.publish_action({'target': 'pm:0', 'prompt_id': '0-1', 'result': 'delivered', 'via': 'pm:pm'})
+    assert subscriber.take()[2] == [{'target': 'pm:0', 'prompt_id': '0-1', 'result': 'delivered', 'via': 'pm:pm'}]
+    rt.hub.publish_action({'target': 'unrelated:0', 'prompt_id': '0-1', 'result': 'delivered', 'via': 'x'})
+    assert subscriber.take()[2] == []
+
+
+@pytest.mark.asyncio
+async def test_failing_hub_is_logged_once_and_status_falls_back(rt, monkeypatch, capsys):
+    add(rt, 'one')
+    event(rt, 'one', 'UserPromptSubmit')
+    await rt.hub.tick()
+    assert rt.hub.fresh and rt.status('one')['state'] == 'working'
+
+    def broken(*args):
+        raise OSError('disk gone')
+    monkeypatch.setattr(rt.hub, '_compute', broken)
+    await rt.hub.tick()
+    await rt.hub.tick()
+    assert capsys.readouterr().out.count('status hub: tick failed: OSError: disk gone') == 1
+    event(rt, 'one', 'PermissionRequest')
+    assert rt.status('one')['state'] == 'working'  # within STALE the last good tick still serves
+    rt.hub.ticked_at -= 6
+    assert not rt.hub.fresh
+    assert rt.status('one')['state'] == 'waiting'  # stale: computed directly
+    seen = []
+
+    async def observe(name, status):
+        seen.append(status['state'])
+    rt.notifier.observe = observe
+    await rt.notifier.cycle(rt)
+    assert seen == ['waiting']
+
+
+# --- HTTP and the event stream ---
+
+@pytest_asyncio.fixture
+async def client(rt):
+    app = server.create_app(rt)
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as http:
+        yield http, app
+
+
+async def read_event(response):
+    """One server-sent event as (event, id, data), or ('ping', None, None) for a heartbeat."""
+    fields = {}
+    while True:
+        line = (await response.content.readline()).decode().rstrip('\n')
+        if line == '':
+            if fields:
+                return fields.get('event'), fields.get('id'), json.loads(fields['data']) if 'data' in fields else None
+            continue
+        if line.startswith(':'):
+            return 'ping', None, None
+        key, _, value = line.partition(': ')
+        fields[key] = value
+
+
+async def ticking(rt):
+    while True:
+        await rt.hub.tick()
+        await asyncio.sleep(.2)
+
+
+@pytest.mark.asyncio
+async def test_tree_route_and_its_auth(rt, client):
+    http, _ = client
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    await rt.hub.tick()
+    response = await http.get('/api/sessions/pm/tree?depth=1')
+    assert response.status == 200 and set((await response.json())['nodes']) == {'pm', 'child'}
+    assert (await http.get('/api/sessions/nobody/tree')).status == 404
+    assert (await http.get('/api/sessions/pm/tree?depth=x')).status == 400
+    for path in ('/api/sessions/pm/tree', '/api/sessions/pm/tree/events'):
+        response = await http.get(path, headers={'Authorization': 'Bearer wrong'})
+        assert response.status == 401
+
+
+@pytest.mark.asyncio
+async def test_stream_delivers_a_state_change_within_two_seconds(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(server, 'PING', .3)
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    await rt.hub.tick()
+    loop = asyncio.create_task(ticking(rt))
+    try:
+        response = await http.get('/api/sessions/pm/tree/events', headers={'Last-Event-ID': '41'})
+        assert response.headers['Content-Type'] == 'text/event-stream'
+        assert response.headers['X-Accel-Buffering'] == 'no' and response.headers['Cache-Control'] == 'no-store'
+        kind, ident, data = await read_event(response)
+        assert kind == 'snapshot' and int(ident) == data['rev'] and set(data['nodes']) == {'pm', 'child'}
+        changed = time.monotonic()
+        event(rt, 'child', 'PermissionRequest')
+        while True:
+            kind, ident, data = await asyncio.wait_for(read_event(response), 3)
+            if kind == 'patch':
+                break
+            assert kind == 'ping'
+        assert time.monotonic() - changed < 2
+        assert int(ident) == data['rev'] and data['nodes']['child']['state'] == 'waiting'
+        assert await asyncio.wait_for(read_event(response), 3) == ('ping', None, None)
+        response.close()
+    finally:
+        loop.cancel()
+
+
+@pytest.mark.asyncio
+async def test_open_streams_are_capped(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(status_hub, 'MAX_STREAMS', 2)
+    add(rt, 'pm')
+    await rt.hub.tick()
+    streams = [await http.get('/api/sessions/pm/tree/events') for _ in range(2)]
+    for stream in streams:
+        assert (await read_event(stream))[0] == 'snapshot'
+    refused = await http.get('/api/sessions/pm/tree/events')
+    assert refused.status == 503 and len(rt.hub.subscribers) == 2
+    streams[0].close()
+    for _ in range(50):
+        if len(rt.hub.subscribers) < 2:
+            break
+        await asyncio.sleep(.05)
+    again = await http.get('/api/sessions/pm/tree/events')
+    assert again.status == 200 and (await read_event(again))[0] == 'snapshot'
+    again.close(), streams[1].close()
+
+
+@pytest.mark.asyncio
+async def test_kill_reads_the_last_state_through_the_hub(rt, monkeypatch):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    event(rt, 'child', 'Stop')
+    await rt.hub.tick()
+    logged = []
+    monkeypatch.setattr(rt, '_log_child_ended', lambda name, state: logged.append((name, state)))
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
+    await rt.kill('child')
+    assert logged == [('child', 'done')]
+
+
+@pytest.mark.asyncio
+async def test_stopping_server_ends_open_streams(rt, client):
+    http, app = client
+    add(rt, 'pm')
+    await rt.hub.tick()
+    response = await http.get('/api/sessions/pm/tree/events')
+    assert (await read_event(response))[0] == 'snapshot'
+    await app.shutdown()  # what the runner does before it waits on open requests
+    assert await asyncio.wait_for(response.content.read(), 2) == b''
+    assert rt.hub.subscribers == set()
+
+
+# --- remote children and helper features ---
+
+class Target:
+    """A remote target running the real helper (remote.rpc) on its own state directory."""
+
+    def __init__(self, gateway, workers, features=release.FEATURES):
+        self.gateway, self.workers, self.features = gateway, workers, features
+
+    def on_workers(self, fn, *args):
+        os.environ['DEVBOX_STATE_DIR'] = str(self.workers)
+        try:
+            return fn(*args)
+        finally:
+            os.environ['DEVBOX_STATE_DIR'] = str(self.gateway)
+
+    async def call(self, request, timeout=15):
+        result = self.on_workers(remote.rpc, request)
+        if not self.features and request['operation'] == 'snapshot':  # a helper before these features
+            for state in result['states'].values():
+                state.pop('branch')
+                for agent in state['agents']:
+                    agent.pop('prompt', None)
+        return result
+
+
+def remote_child(rt, prompts, features=release.FEATURES):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm', kind='remote')
+    target = Target(Path(store.state_dir()), rt.workers_dir, features)
+    rt.remotes['child'] = target
+    target.on_workers(event, rt, 'child', 'PermissionRequest')
+    prompts['child', '0'] = PLAN
+    return target
+
+
+@pytest.mark.asyncio
+async def test_remote_child_shows_in_the_tree_with_prompts(rt, prompts):
+    remote_child(rt, prompts)
+    await rt._poll_remote('child', rt.remotes['child'])
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['child']
+    assert node['state'] == 'waiting' and node['environment'] == 'workers'
+    assert [p['id'] for p in node['prompts']] == ['0-3']
+    assert set(rt.status('child')) == {'state', 'agents', 'unread', 'connection'}
+
+
+@pytest.mark.asyncio
+async def test_helper_without_the_features_still_works_without_prompts(rt, prompts):
+    remote_child(rt, prompts, features=())
+    await rt._poll_remote('child', rt.remotes['child'])
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['child']
+    assert node['state'] == 'waiting' and node['prompts'] == [] and node['branch'] == ''
+    assert rt.status('child')['state'] == 'waiting'
+
+
+def connect(monkeypatch, hello):
+    """Remote.connect against a helper whose hello is HELLO."""
+    link = runtime.Remote({'type': 'ssh'})
+
+    async def opened():
+        return hello
+    monkeypatch.setattr(link, '_open', opened)
+    asyncio.run(link.connect())
+    return link
+
+
+def test_previous_gateway_accepts_the_new_helper(monkeypatch):
+    """Gateway and workers upgrade separately: a gateway one release older (which accepts
+    protocols 2 and 1 and knows no features) connects to this helper."""
+    monkeypatch.setattr(remote.shutil, 'which', lambda tool: '/usr/bin/' + tool)
+    hello = remote.rpc({'operation': 'hello'})
+    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch']
+    monkeypatch.setattr(release, 'SUPPORTED_PROTOCOLS', frozenset({2, 1}))  # the previous release's
+    assert connect(monkeypatch, hello).features == {'prompts', 'branch'}
+
+
+def test_new_gateway_accepts_a_helper_without_features(monkeypatch):
+    assert release.SUPPORTED_PROTOCOLS == {2, 1}
+    assert connect(monkeypatch, {'version': release.version(), 'protocol': 2}).features == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_previous_gateway_reads_the_new_snapshot(rt, prompts):
+    """A gateway one release older stored the snapshot state as is and served it from /status:
+    the new keys are extra keys it never reads, and everything it did read is unchanged."""
+    target = remote_child(rt, prompts)
+    result = await target.call({'operation': 'snapshot', 'sessions': ['child'], 'responses': {}})
+    state = json.loads(json.dumps(result))['states']['child']  # crosses the pipe as JSON
+    old_status = {**state, 'unread': state.get('unread', 0), 'connection': 'connected'}  # N-1 Runtime.status
+    assert old_status['state'] == 'waiting' and old_status['agents'][0]['state'] == 'waiting'
+    assert set(state) - {'state', 'agents', 'unread', 'resume'} == {'branch'}
+    assert state['agents'][0]['prompt'] == PLAN
+    n = notify.Notifier(notify.Config({}))
+    await n.observe('child', old_status)  # the N-1 notifier reads state and agents only
+    assert messages._idle_pane(old_status, None) is None  # the N-1 nudger: a waiting agent is not idle
+
+
+def test_snapshot_reads_files_only(rt, tmp_path, monkeypatch, prompts):
+    """No per-tick work on workers: a snapshot of N sessions starts no process."""
+    repo = tmp_path / 'wt'
+    gitdir = tmp_path / 'main/.git/worktrees/wt'
+    gitdir.mkdir(parents=True)
+    repo.mkdir()
+    (repo / '.git').write_text(f'gitdir: {gitdir}\n')
+    (gitdir / 'HEAD').write_text('ref: refs/heads/feat/x\n')
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(rt.workers_dir))
+    names = [f'w{i}' for i in range(5)]
+    for name in names:
+        event(rt, name, 'UserPromptSubmit', cwd=str(repo))
+    prompts['w1', '0'] = PLAN
+
+    def refuse(*args, **kwargs):
+        raise AssertionError('snapshot started a process: %r' % (args,))
+    monkeypatch.setattr(subprocess.Popen, '__init__', refuse)
+    monkeypatch.setattr(os, 'fork', refuse)
+    states = remote.rpc({'operation': 'snapshot', 'sessions': names, 'responses': {}})['states']
+    assert all(states[n]['branch'] == 'feat/x' for n in names)
+    assert states['w1']['agents'][0]['prompt'] == PLAN and 'prompt' not in states['w0']['agents'][0]
+
+
+# --- store: the branch ---
+
+
+def test_branch_is_read_again_only_when_head_changes(tmp_path, monkeypatch):
+    head = tmp_path / 'repo/.git/HEAD'
+    head.parent.mkdir(parents=True)
+    (tmp_path / 'repo/sub').mkdir()
+    head.write_text('ref: refs/heads/main\n')
+    cwd = str(tmp_path / 'repo/sub')
+    assert store.branch(cwd) == 'main'
+    reads = []
+    real = store._read
+    monkeypatch.setattr(store, '_read', lambda p: reads.append(p) or real(p))
+    assert store.branch(cwd) == 'main' and reads == []
+    head.write_text('ref: refs/heads/feat/y\n')
+    os.utime(head, ns=(time.time_ns(), time.time_ns() + 10**9))
+    assert store.branch(cwd) == 'feat/y' and len(reads) == 1
+    head.write_text('0123abcd\n')  # detached
+    os.utime(head, ns=(time.time_ns(), time.time_ns() + 2 * 10**9))
+    assert store.branch(cwd) == ''
+    assert store.branch(str(tmp_path)) == '' and store.branch('') == ''

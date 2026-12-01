@@ -453,8 +453,11 @@ def read_resume(name):
     return None
 
 
-def session_status(name):
-    """{state, agents}: agents sorted by pane, dead agent processes dropped."""
+def session_status(name, discovered=None):
+    """{state, agents}: agents sorted by pane, dead agent processes dropped.
+
+    DISCOVERED is agent_process.processes() when the caller already walked /proc
+    (the status hub does once per second for every session)."""
     adir = _agents_dir(name)
     try:
         files = sorted(f for f in os.listdir(adir) if f.endswith(".json"))
@@ -478,7 +481,8 @@ def session_status(name):
             for f in dead:
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(os.path.join(adir, f))
-    discovered = agent_process.processes()
+    if discovered is None:
+        discovered = agent_process.processes()
     records = codex_daemon.threads() if any(p["agent"] == "codex" and p["session"] == name for p in discovered) else []
     for process in discovered:
         if process["session"] != name or process["agent"] != "codex":
@@ -505,7 +509,7 @@ def session_status(name):
                 _write_resume(name, entry, {})
         agents = [a for a in agents if a["pane"] != process["pane"] or a["agent"] != "codex"] + [entry]
     known = {(a["pane"], a["agent"]) for a in agents}
-    agents.extend(a for a in agent_process.presence(name) if (a["pane"], a["agent"]) not in known)
+    agents.extend(a for a in agent_process.presence(name, discovered) if (a["pane"], a["agent"]) not in known)
     agents.sort(key=lambda a: int(a["pane"]))
 
     def effective(a):
@@ -515,6 +519,64 @@ def session_status(name):
     resume = read_resume(name)
     return {"state": state, "agents": agents,
             **({"resume": {"agent": resume["agent"], "updated_at": resume.get("updated_at")}} if resume else {})}
+
+
+_heads = {}  # cwd -> (HEAD path, its mtime_ns, branch)
+
+
+def _head_path(cwd):
+    """The HEAD file of the checkout containing CWD (linked worktrees included), or None."""
+    path = os.path.abspath(os.path.expanduser(cwd))
+    while True:
+        dotgit = os.path.join(path, ".git")
+        if os.path.isdir(dotgit):
+            return os.path.join(dotgit, "HEAD")
+        if os.path.isfile(dotgit):
+            try:
+                marker = _read(dotgit).strip()
+            except OSError:
+                return None
+            if not marker.startswith("gitdir: "):
+                return None
+            return os.path.join(path, marker[len("gitdir: "):], "HEAD")
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
+
+
+def branch(cwd):
+    """The branch checked out at CWD, from .git/HEAD: no git process. HEAD is read again
+    only when its mtime changes, so calling this every second costs a stat."""
+    if not cwd:
+        return ""
+    cached = _heads.get(cwd)
+    head = cached[0] if cached else _head_path(cwd)
+    if not head:
+        return ""
+    try:
+        mtime = os.stat(head).st_mtime_ns
+    except OSError:
+        _heads.pop(cwd, None)
+        return ""
+    if cached and cached[1] == mtime:
+        return cached[2]
+    try:
+        ref = _read(head).strip()
+    except OSError:
+        return ""
+    name = ref[len("ref: refs/heads/"):] if ref.startswith("ref: refs/heads/") else ""
+    _heads[cwd] = (head, mtime, name)
+    return name
+
+
+def session_branch(status, cwd=""):
+    """The branch of the lowest pane whose cwd is a checkout, else of CWD."""
+    for agent in status.get("agents", []):
+        found = branch(agent.get("cwd", ""))
+        if found:
+            return found
+    return branch(cwd)
 
 
 def ack_done(name):

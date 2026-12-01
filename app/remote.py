@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
 sys.path.insert(0, str(ROOT))
+import agent_process
 import devbox_store as store
 import spawn as child_session
 import messages
@@ -85,7 +86,9 @@ def snapshot(names, responses):
             requests.append(json.loads(path.read_text()))
         except FileNotFoundError:
             continue
-    states = {name: _session_state(name) for name in names if store.valid_name(name)}
+    names = [name for name in names if store.valid_name(name)]
+    discovered = agent_process.processes() if names else []
+    states = {name: _session_state(name, discovered) for name in names}
     return {'states': states, 'requests': requests}
 
 
@@ -102,9 +105,13 @@ def _checkout(cwd):
     return out
 
 
-def _session_state(name):
-    """Agent status plus unread count; nudges idle agents about urgent mail."""
-    state = {**store.session_status(name), 'unread': messages.unread_count(name)}
+def _session_state(name, discovered):
+    """Agent status, unread count and branch; nudges idle agents about urgent mail.
+
+    Runs every second, so it only reads what hooks already wrote, never runs git or any
+    other process. `branch` is new with the `branch` feature; an older gateway ignores it."""
+    status = store.session_status(name, discovered)
+    state = {**status, 'unread': messages.unread_count(name), 'branch': store.session_branch(status)}
     messages.nudge_due(name, lambda: state)
     return state
 
@@ -154,7 +161,7 @@ def rpc(request):
         if missing:
             raise ValueError('Missing dependencies: ' + ', '.join(missing))
         import release
-        return {'version': release.version(), 'protocol': release.PROTOCOL}
+        return {'version': release.version(), 'protocol': release.PROTOCOL, 'features': list(release.FEATURES)}
     if op == 'doctor':
         import diagnostics
         return diagnostics.report()

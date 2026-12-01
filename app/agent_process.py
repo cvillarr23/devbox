@@ -81,8 +81,8 @@ def locate(agent, payload, session=None, pane=None):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def presence(name):
+def presence(name, discovered=None):
     now = time.time()
     return [{**p, "state": "unavailable", "since": p.get("started_at") or now, "acked": False,
              "session_id": p["resumed"], "source": "process"}
-            for p in processes() if p["session"] == name]
+            for p in (processes() if discovered is None else discovered) if p["session"] == name]

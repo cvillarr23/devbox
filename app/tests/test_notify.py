@@ -9,6 +9,7 @@ from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import notify
+import status_hub
 
 
 class Clock:
@@ -53,9 +54,32 @@ def make(url, clock, **env):
     return notify.Notifier(cfg, clock=clock)
 
 
-async def step(n, clock, name, st, seconds=0):
-    clock.advance(seconds)
-    await n.observe(name, st)
+class HubRuntime:
+    """Just enough runtime for a StatusHub: remote sessions, whose status is their snapshot."""
+
+    def __init__(self):
+        self.sessions, self.remote_states = {}, {}
+        self.hub = status_hub.StatusHub(self)
+
+    async def feed(self, name, st):
+        self.sessions.setdefault(name, {'target': {'type': 'remote'}, 'connection': 'connected',
+                                        'environment': 'workers', 'cwd': '/'})
+        self.remote_states[name] = st
+        await self.hub.tick()
+        return self.hub.status(name)
+
+
+@pytest.fixture(params=['direct', 'hub'])
+def step(request, tmp_path, monkeypatch):
+    """Feed a status to the notifier as it was before the hub, and again through a real StatusHub:
+    every scenario must notify the same either way."""
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    rt = HubRuntime()
+
+    async def step(n, clock, name, st, seconds=0):
+        clock.advance(seconds)
+        await n.observe(name, await rt.feed(name, st) if request.param == 'hub' else st)
+    return step
 
 
 def test_off_without_url():
@@ -71,7 +95,7 @@ def test_parsing():
 
 
 @pytest.mark.asyncio
-async def test_waiting_notifies_once_with_link_and_token(ntfy, monkeypatch):
+async def test_waiting_notifies_once_with_link_and_token(ntfy, step, monkeypatch):
     url, received = ntfy
     monkeypatch.setenv('DEVBOX_PUBLIC_URL', 'https://devbox.example/')
     clock = Clock()
@@ -90,7 +114,7 @@ async def test_waiting_notifies_once_with_link_and_token(ntfy, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_blip_shorter_than_hold_is_ignored(ntfy):
+async def test_blip_shorter_than_hold_is_ignored(ntfy, step):
     url, received = ntfy
     clock = Clock()
     n = make(url, clock)
@@ -102,7 +126,7 @@ async def test_blip_shorter_than_hold_is_ignored(ntfy):
 
 
 @pytest.mark.asyncio
-async def test_done_only_after_threshold(ntfy):
+async def test_done_only_after_threshold(ntfy, step):
     url, received = ntfy
     clock = Clock()
     n = make(url, clock, DEVBOX_NOTIFY_DONE_AFTER='2m')
@@ -118,7 +142,7 @@ async def test_done_only_after_threshold(ntfy):
 
 
 @pytest.mark.asyncio
-async def test_ack_before_hold_suppresses_done(ntfy):
+async def test_ack_before_hold_suppresses_done(ntfy, step):
     url, received = ntfy
     clock = Clock()
     n = make(url, clock, DEVBOX_NOTIFY_DONE_AFTER='10')
@@ -130,7 +154,7 @@ async def test_ack_before_hold_suppresses_done(ntfy):
 
 
 @pytest.mark.asyncio
-async def test_debounce_between_transitions(ntfy):
+async def test_debounce_between_transitions(ntfy, step):
     url, received = ntfy
     clock = Clock()
     n = make(url, clock)
@@ -146,7 +170,7 @@ async def test_debounce_between_transitions(ntfy):
 
 
 @pytest.mark.asyncio
-async def test_already_waiting_at_startup_is_not_announced(ntfy):
+async def test_already_waiting_at_startup_is_not_announced(ntfy, step):
     url, received = ntfy
     clock = Clock()
     n = make(url, clock)
@@ -156,7 +180,7 @@ async def test_already_waiting_at_startup_is_not_announced(ntfy):
 
 
 @pytest.mark.asyncio
-async def test_quiet_hours_drop_notifications(ntfy):
+async def test_quiet_hours_drop_notifications(ntfy, step):
     url, received = ntfy
     clock = Clock()
     n = make(url, clock, DEVBOX_NOTIFY_QUIET_HOURS='23:00-07:00')
@@ -195,16 +219,20 @@ async def test_cycle_reads_runtime_status_and_forgets_ended_sessions(ntfy):
     clock = Clock()
     n = make(url, clock)
 
-    class Runtime:
-        sessions = {'s1': {'connection': 'connected'}, 'gone': {'connection': 'stopped'}}
+    class Hub:
         state = status('working')
+        fresh = True
 
         def status(self, name):
             return self.state
 
+    class Runtime:
+        sessions = {'s1': {'connection': 'connected'}, 'gone': {'connection': 'stopped'}}
+        hub = Hub()
+
     rt = Runtime()
     await n.cycle(rt)
-    rt.state = status('waiting', 1)
+    rt.hub.state = status('waiting', 1)
     clock.advance(1)
     await n.cycle(rt)
     clock.advance(6)
