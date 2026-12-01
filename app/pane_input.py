@@ -77,14 +77,17 @@ def type_line(session, pane, text):
     Waits for the typing lock, and refuses (False) while the user holds the
     user-typing lease, so the line is tried again later."""
     text = " ".join(text.split())
-    with store.typing_lock(session):
-        if store.typing_held(session):
-            return False
-        with attached(session) as pane_io:
-            if not pane_io.press(pane, [text]):
+    try:
+        with store.typing_lock(session):
+            if store.typing_held(session):
                 return False
-            time.sleep(0.3)
-            return pane_io.press(pane, ["ENTER"])
+            with attached(session) as pane_io:
+                if not pane_io.press(pane, [text]):
+                    return False
+                time.sleep(0.3)
+                return pane_io.press(pane, ["ENTER"])
+    except OSError:
+        return False
 
 
 class _Pane:
