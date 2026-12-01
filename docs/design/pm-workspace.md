@@ -300,9 +300,11 @@ Observed on Claude Code 2.1.289 with a hook that saved every payload (**verified
 | Question (`AskUserQuestion`) | `PreToolUse` → `PermissionRequest` → `Notification` `permission_prompt` | `questions[]` with `question`, `header`, `options[{label, description}]` and `multiSelect` | header, question, numbered options, then "Type something." and "Chat about this" | the option digit (`2` verified) | `PostToolUse`, whose `tool_response.answers` maps each question to the chosen label (verified) |
 | Plan approval (`ExitPlanMode`) | `PreToolUse` → `PermissionRequest` → `Notification` `permission_prompt` ("…needs your approval for the plan") | `tool_input.plan` (full text) and `tool_input.planFilePath` | "1. Yes, auto-accept edits / 2. Yes, manually approve edits / 3. Tell Claude what to change" | the digit, then for 3 the feedback text and Enter (the digits are verified on screen; typing feedback is unverified) | `PostToolUse` on approval; `Stop` or the next `PreToolUse` on feedback |
 | Folder trust | **no hook fires** while the dialog shows; `SessionStart` comes only after it is accepted | none | "Quick safety check … ❯ No, exit / Yes, I trust this folder"; the cursor **defaults to "No, exit"** | Down, then Enter (verified) | `SessionStart` |
+| Question, multi-select or several `questions[]` (tabbed), and the "Type something" free-text option | same as a question | same structure | **unverified**: the key sequence (Space to toggle, arrows between tabs, a submit step, or typing into the free-text row) | — |
 | Idle input | `Stop` → state `done`, or `SessionStart` → `idle` | none | the empty prompt | text, then Enter (existing nudge path) | `UserPromptSubmit` |
 
 Notes:
+- Until the multi-select, multi-question and free-text ("Type something") flows are recorded with their keys and screen signatures, the MVP card for those cases is **read-only**: it shows the question and options with "Open terminal to answer". Single-question, single-select answers are fully supported.
 - The options in the plan-approval and permission dialogs depend on the agent's mode and settings. For example, extra modes are offered when they are enabled, and the "always allow" text names a directory or command prefix. The card's choice list is a template per agent version, and delivery confirms the exact label on screen before pressing its digit (below).
 - `prompt_id` in Claude payloads identifies the *user turn*, not the dialog, so it can't be the prompt id.
 - The Claude Code documentation describes a `PermissionRequest` decision output (`hookSpecificOutput.decision.behavior: allow|deny`, plus `updatedInput`). It does not document whether the terminal dialog waits for the hook, or the hook's maximum timeout (**unverified**).
@@ -388,7 +390,9 @@ The page never sends keystrokes the user didn't choose. "Answer all similar prom
 - **Relay and MCP:** neither the helper relay's operation list nor the MCP server exposes any of them. A test asserts that the relay's and MCP's operation lists don't contain them.
 - **Sender:** messages from the user carry the reserved sender `user`. `user` can't be used as a session name: `valid_name` refuses it for new sessions and for spawn. `user` is also a sender that only the dashboard route can stamp. The agent-side trust note says that a message from `user` *is* from the user, unlike peer messages.
 - **Rendering:** agent-written text (plan text, questions, options, commands) is rendered as text, never HTML. Plans render as Markdown through a sanitizer that drops raw HTML and links that aren't http(s). An agent can make a card *say* anything, so a card can't be trusted to describe its own effect. The confirmation names what will happen, built from server-side data (the type, the choice and the rule from `permission_suggestions`), not from agent text.
-- **Spoofed prompts:** an agent can run the hook script itself and write a fake prompt record for its own pane. The effect is limited to keystrokes typed into that same agent's pane, and the screen check refuses to type unless the real dialog is shown. A record can't name another session's pane, because the hook takes the pane from its own environment.
+- **Spoofed prompts, local sessions:** an agent can run the hook script itself and write a fake prompt record, but the hook takes the session and pane from its own environment, so the record lands on the agent's own pane. The screen check refuses to type unless the real dialog is shown.
+- **Spoofed prompts, remote targets:** agents there run as the same Unix user as the helper's store, so they can write *any* pane's prompt file on that target directly. Here the record is not trusted at all: **the screen check is the real guard.** Delivery types only when the target pane's screen shows the dialog that matches the record's type, with the chosen label next to the key. A forged record can at most make the user's click answer a real dialog with the option the user picked.
+- **Helper RPC:** the remote helper accepts `answer` and `input` only in `rpc` mode. That mode reads JSON lines from the stdin of the process the gateway started over its own transport (`kubectl exec` or `ssh`). The request queue that agents' CLI and MCP write to (`requests/*.json`, relayed in `snapshot`) never carries them: the gateway relays only the operations in `Runtime.operation`, which doesn't list them, and the helper refuses them in queued requests. Limit: an agent on the target shares the helper's uid and could start its own `remote.py rpc` and call `answer`. That gives it nothing new, because it can already run `zellij action write-chars` against its own runtime. The boundary that matters is that no path lets an agent make the *gateway* act as the user.
 
 ### The boundary's limit, stated plainly
 
@@ -477,15 +481,15 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 2. Prompt capture for Claude (question, plan, permission) and Codex (permission and input, from the hook plus the daemon), with idle input derived from state.
 3. Event log and user-action audit.
 4. Answering from the page: guarded delivery, the confirmation tiers, the reserved `user` sender for idle input.
-5. Workspace rail and child pane: live status, prompt cards, open full terminal and back, a peek terminal, nested children collapsed, a responsive prompt queue that works on a phone.
-6. PR, CI and review badges from the watcher cache.
+5. Folder-trust detection by screen for spawned children (part of prompt capture, since spawn already hits it).
+6. Workspace rail and child pane: live status, prompt cards, open full terminal and back, a peek terminal, nested children collapsed, a responsive prompt queue that works on a phone.
+7. PR, CI and review badges from the watcher cache.
 
 **Phase 2: complete the workspace**
 - The PM-to-child message thread, and sending as the user to a child, the PM or all children.
 - Adopt and detach (UI and CLI), parent uid, parent gone, the ended-children list.
 - A mobile layout with a bottom tab bar, a full-screen plan review and one-handed actions.
 - PM-aware push notifications: "billing-api needs a plan approval", deep-linked to `/view/<pm>?child=…&prompt=…`, still with no prompt text by default.
-- Folder-trust detection by screen for spawned children.
 
 **Phase 3: later**
 - An activity timeline over the event log.
@@ -500,4 +504,4 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 - **Embedded terminal sizing.** An embedded peek is another Zellij client, and it may resize the child's panes for the other viewers (**unverified**). If it does, the peek can be read-only and sized to the last full view, or it can be replaced by a periodic screen dump.
 - **Gateway-local agents** can act as the user while the token is readable (section 7). `DEVBOX_USER_ACTIONS=access-only` is the mitigation, and separate runtimes are the real fix.
 - **Hook decisions** may become attractive if the terminal turns out to show the dialog while a `PermissionRequest` hook is still running. That would allow structured answers with no keystrokes. Measure before relying on it.
-- **Open question for review:** should "approve plan with auto-accept edits" and "always allow" be offered from a phone at all, or only on desktop? This design offers them with a second confirmation.
+- **Recommendation:** offer "approve plan with auto-accept edits" and "always allow" on a phone too, behind the second confirmation. Leaving them off would force the user back to a desktop for the most common PM decision, and the confirmation names the mode or rule being granted.
