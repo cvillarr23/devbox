@@ -1,0 +1,503 @@
+# Design: the PM workspace
+
+A **PM session** is a devbox session whose agent coordinates several **child sessions**. It spawns them with `devbox spawn`, briefs them, answers their questions and reviews their PRs. Today the user manages those children by jumping between browser tabs, reading `devbox msg inbox`, and opening each child's terminal to find the one that is stuck on a prompt.
+
+This document designs a workspace inside the PM's own page. From there the user can:
+- see every child's live state, branch, PR, CI and review status, and unread messages
+- see and answer each child's pending prompt (questions, plan approvals, permission requests, folder trust, idle input) without opening the child's terminal
+- move between children inside the PM tab, and drop into a child's full terminal with one click and come back
+
+The design covers both desktop and phone.
+
+Claims about agent hook payloads and terminal behaviour are marked **verified** (observed on Claude Code 2.1.289, Codex CLI 0.160 and Zellij 0.41.2, as noted) or **unverified** (taken from documentation or inferred, and to be checked by the implementing ticket).
+
+## Contents
+
+1. Goals and non-goals
+2. Building blocks that already exist
+3. Information architecture and wireframes
+4. Data model
+5. API and events
+6. Pending prompts: capture and answer
+7. Acting as the user: security model
+8. Transport and cost
+9. Membership: adopt, detach, parent gone
+10. Remote-target children
+11. Phasing
+12. Risks and open questions
+
+## 1. Goals and non-goals
+
+**Goals**
+
+- A user can run a PM with 4 to 10 children for a day without opening a child terminal except by choice, on a desktop browser and on a phone.
+- Each child's pending prompt is shown with its structure (question and options, plan text, tool and command), and is answered with the matching control.
+- An answer reaches the agent only while the same prompt is still pending. A stale answer is refused and is never typed into whatever came next.
+- Every action taken as the user is explicit, confirmed in proportion to its risk, and audited. Agents can't trigger these actions.
+- The page stays cheap with 10 children and several open tabs, and it works for children running on remote targets.
+
+**Non-goals**
+
+- Agents acting for the user on other agents (delegated control). This design builds the primitive that feature would call, but grants and policies are out of scope.
+- A general multi-user permission model. Devbox is single-user. "The user" means whoever is signed in to the dashboard.
+- Replacing the terminal. The full terminal stays one click away and remains the place for direct work.
+- Mirroring Claude subagents or background jobs as children. They are a later phase.
+
+## 2. Building blocks that already exist
+
+| Piece | What it gives this design |
+|---|---|
+| Status hooks (`devbox-status hook`) | Claude Code and Codex hooks write `sessions/<s>/agents/<pane>.json` with `state` (idle, working, waiting, done), `since`, `session_id` and `cwd`. Claude is wired for SessionStart, UserPromptSubmit, Pre/PostToolUse, PermissionRequest, Stop, SessionEnd and Notification (`permission_prompt`, `elicitation_dialog`). Codex is wired for the same set plus Interrupt. The record says *that* an agent waits, not *what* it waits for. |
+| Codex daemon status (`codex_daemon.py`) | Codex threads report `waitingOnApproval` or `waitingOnUserInput` through the local app-server socket, read only. |
+| Parent links | The session meta `parent` is `"session"` or `"session:pane"`. `devbox_store.child_links()` lists children. Spawn writes the link, and `--to parent/children/siblings` addressing, `kill` and `wait` restrictions all use it. |
+| Messaging | A durable per-session inbox. The sender comes from the connection, never from a field. Urgency is configurable. Idle agents get a one-line nudge typed into their pane (`pane_input.type_line`), never while the agent is working or waiting. |
+| PR watcher | One GitHub GraphQL search of the user's PRs per minute. It maps a PR to a session by the session's view URL in the PR body, or by repository and branch (also for remote targets, through the helper), and sends merge, review and failed-check messages. It stores only which events it has already sent. |
+| Auth boundary | Agents reach the server over a Unix socket (policy `unix`), or over the remote helper's relay. The browser reaches it over HTTP with a token, an upstream auth proxy, or Cloudflare Access. `_dashboard_only()` refuses the socket and requires an `Origin` header. |
+| Remote targets | Sessions can run on ssh or Kubernetes targets. A helper there runs hooks, holds inboxes, and answers a `snapshot` RPC every second with each session's status and unread count. |
+| View page | `/view/<name>` is a terminal iframe (xterm through ttyd, or the Driftty mobile client) plus a sidebar of pluggable widgets. It polls `/api/sessions/<name>/status` every 2 seconds and reconnects a disconnected session when opened. |
+| Push notifications | ntfy notifications for `waiting` and long-running `done`, with no prompt text, quiet hours and a deep link to the view. |
+
+## 3. Information architecture and wireframes
+
+The PM workspace is **the PM's own `/view/<pm>` page**, not a new page. A session with children (or with `?workspace=1`) gets a left **workspace rail**. Sessions without children look exactly as they do today.
+
+The rail lists, from the top:
+1. **Prompts**: a count of pending prompts across the whole subtree. Selecting it opens the prompt queue.
+2. **The PM itself**: selecting it shows the PM's terminal, which is the default.
+3. **Each child**: state dot, name, PR badge, unread count and last activity. Grandchildren are collapsed under their parent, with a count and an aggregate state ("2 working, 1 waiting"). They expand in place.
+4. **Ended (n)**: collapsed, children that ended in the last 24 hours.
+
+The main area shows one of three things:
+- the PM terminal
+- the prompt queue
+- a **child pane** with:
+  - a header: state, branch, PR, CI and review
+  - the child's pending prompt card, if any
+  - its recent messages with the PM
+  - notes and todo progress
+  - a **Peek terminal** toggle that embeds the child's live terminal in the page
+
+Only one child terminal is embedded at a time. It loads on demand and is unloaded when the selection changes.
+
+**Open full terminal** navigates to `/view/<child>?from=<pm>`. That page shows a "← Back to <pm>" chip in its toolbar, which returns to `/view/<pm>?child=<child>` with the same child selected. The browser's back button does the same. The existing right-hand sidebar (notes, agents, settings) stays and always belongs to the PM.
+
+The dashboard groups session cards by parent. A PM card shows a child count and an aggregate state. A child whose parent has ended is marked "parent ended" and gets an **Adopt** action.
+
+### Desktop: a child selected
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────────────────┐
+│ ← sessions   pm-billing (PM)                                  ✉ 2   ● connected        [≡]  │
+├────────────────────┬───────────────────────────────────────────────────────┬─────────────────┤
+│ ⚑ Prompts      3   │ billing-api   ● waiting · plan approval        12m     │ Notes           │
+│────────────────────│ feat/invoice-retry · PR #41 ◐ checks · review: —      │ Agents          │
+│ ▣ pm-billing   ●   │ [Open full terminal ↗]  [Peek terminal ▾]  [Message]  │ Settings        │
+│────────────────────│───────────────────────────────────────────────────────│                 │
+│ ● billing-api  ⚑   │ ┌ Plan approval ── claude · pane 0 · 12m ───────────┐  │                 │
+│   PR#41 ◐  ✉1  12m │ │ ## Retry failed invoices                          │  │                 │
+│ ● billing-ui   ◌   │ │ 1. Add a retry queue in invoices/retry.py ...     │  │                 │
+│   PR#42 ✓  ·   2m  │ │ 2. ...                                (scrolls)   │  │                 │
+│ ● billing-docs ✓   │ │───────────────────────────────────────────────────│  │                 │
+│   PR#43 ✓✓ merged  │ │ (1) Yes, auto-accept edits                        │  │                 │
+│ ▸ billing-mig  ●   │ │ (2) Yes, manually approve edits                   │  │                 │
+│   2 children: 1 ⚑  │ │ (3) Tell Claude what to change: [____________]    │  │                 │
+│────────────────────│ │                    [Approve…]  [Send feedback]    │  │                 │
+│ ▸ Ended (2)        │ └───────────────────────────────────────────────────┘  │                 │
+│                    │ Messages with pm-billing                               │                 │
+│                    │  10:02 → question  "Which retry backoff?"              │                 │
+│                    │  10:05 ← update    "Use exponential, cap at 1h"        │                 │
+│                    │ Todo 3/7 · notes: "blocked on fixture…"                │                 │
+└────────────────────┴───────────────────────────────────────────────────────┴─────────────────┘
+ legend: ● working  ⚑ waiting on a prompt  ✓ done  ◌ idle   ◐ checks running  ✓✓ merged  ✗ failed
+```
+
+### Desktop: the prompt queue
+
+```
+┌────────────────────┬──────────────────────────────────────────────────────────────────────────┐
+│ ⚑ Prompts      3   │ 3 pending · oldest first                                                │
+│ ...                │ ┌ billing-api · plan approval · 12m ───────────── [open child] ┐        │
+│                    │ │ (plan, collapsed to 6 lines)  [Show full plan]                │        │
+│                    │ └───────────────────────────────────────────────────────────────┘        │
+│                    │ ┌ billing-ui · permission · Bash · 3m ─────────── [open child] ┐        │
+│                    │ │ $ npm install --save-dev vitest                               │        │
+│                    │ │ [Allow once]  [Always allow…]  [Deny]  [Deny with note…]      │        │
+│                    │ └───────────────────────────────────────────────────────────────┘        │
+│                    │ ┌ billing-mig/schema · question · 1m ─────────── [open child] ┐        │
+│                    │ │ Migration tool?   ( ) Alembic — fits existing setup           │        │
+│                    │ │                   ( ) Raw SQL — fewer deps                    │        │
+│                    │ │                   ( ) Other: [__________]        [Send]       │        │
+│                    │ └───────────────────────────────────────────────────────────────┘        │
+└────────────────────┴──────────────────────────────────────────────────────────────────────────┘
+```
+
+### Phone
+
+On a phone the rail becomes a bottom tab bar with three tabs: Prompts, Children and Terminal (the PM's). Cards are full width and actions sit in a sticky bar within thumb reach. A plan approval opens the plan full screen. The approve actions stay disabled until the plan has been scrolled to its end, or the user taps "Show all" and then scrolls it. Children's terminals open in the mobile client at `/view/<child>?display=mobile&from=<pm>`.
+
+```
+┌─────────────────────────────┐   ┌─────────────────────────────┐   ┌─────────────────────────────┐
+│ pm-billing          ✉2  ●  │   │ ← billing-api  plan · 12m   │   │ pm-billing          ✉2  ●  │
+├─────────────────────────────┤   ├─────────────────────────────┤   ├─────────────────────────────┤
+│ ┌ billing-api ───── 12m ┐   │   │ ## Retry failed invoices    │   │ ● billing-api   ⚑  PR#41 ◐ │
+│ │ Plan approval         │   │   │ 1. Add a retry queue ...    │   │ ● billing-ui    ●  PR#42 ✓ │
+│ │ Retry failed invoices │   │   │ 2. Backoff: exponential...  │   │ ● billing-docs  ✓  merged  │
+│ │ [Review plan  ›]      │   │   │ 3. Tests: ...               │   │ ▸ billing-mig   ●  1 ⚑     │
+│ └───────────────────────┘   │   │ ...                         │   │ ▸ Ended (2)                │
+│ ┌ billing-ui ─────── 3m ┐   │   │ (end of plan ✓)             │   │                             │
+│ │ Bash: npm install …   │   │   │                             │   │  tap → child card           │
+│ │ [Allow once] [Deny ▾] │   │   ├─────────────────────────────┤   │  long-press → terminal      │
+│ └───────────────────────┘   │   │ [Change…]  [Approve (2) ▾]  │   │                             │
+├─────────────────────────────┤   ├─────────────────────────────┤   ├─────────────────────────────┤
+│ ⚑ Prompts 3 │ Children │ >_ │   │ ⚑ Prompts 3 │ Children │ >_ │   │ ⚑ Prompts 3 │ Children │ >_ │
+└─────────────────────────────┘   └─────────────────────────────┘   └─────────────────────────────┘
+```
+
+**Why a summary pane plus on-demand peek, not always-on embedded terminals:** every embedded terminal is another ttyd WebSocket and another Zellij client attached to the child. With 10 children that is 10 live clients per tab, each one repainting. A summary pane costs nothing extra, and it already shows the thing the user is looking for: the prompt, the messages and the PR. The peek is there for "what is it doing right now", and only one is live at a time.
+
+## 4. Data model
+
+### Pending prompt (new)
+
+One record per agent pane, stored next to the pane's status: `sessions/<s>/agents/<pane>.prompt.json`. It is written by the status hook under the session lock and removed when the prompt resolves.
+
+```jsonc
+{
+  "id": "0-17",                 // "<pane>-<seq>": seq is a per-pane counter in agents/<pane>.seq, never reused
+  "agent": "claude",            // claude | codex
+  "type": "plan",               // question | plan | permission | trust | input
+  "created_at": 1764460000.1,
+  "agent_session_id": "ddfd9719-…",
+  "tool_use_id": "toolu_01HM…", // from the PreToolUse that preceded it; "" when unknown
+  "source": "hook",             // hook | screen | daemon
+  "status": "pending",          // pending | answering (claimed by one answer request)
+  "question": {                 // type=question: AskUserQuestion tool_input, verbatim structure
+    "questions": [{"question": "…", "header": "…", "multiSelect": false,
+                   "options": [{"label": "…", "description": "…"}]}]},
+  "plan": {"text": "…", "path": "…/plans/x.md"},            // type=plan, text capped at 64 KiB
+  "permission": {"tool": "Bash", "summary": "Create probe-file.txt",
+                 "input": {"command": "touch probe-file.txt"},   // capped preview, 4 KiB
+                 "suggestions": [{"type": "setMode", "mode": "acceptEdits"}]},
+  "choices": [                  // what the card offers; keys are resolved at delivery time
+    {"id": "yes", "label": "Yes"}, {"id": "always", "label": "Yes, and always allow …"},
+    {"id": "no", "label": "No"}, {"id": "no_note", "label": "No, and tell Claude what to do", "text": true}]
+}
+```
+
+`input` prompts are not stored. They are derived: an agent whose state is `idle` or `done`, with no record, is "waiting for input".
+
+### Tree node (API view, computed)
+
+```jsonc
+{
+  "name": "billing-api", "title": "", "parent": "pm-billing", "parent_gone": false,
+  "depth": 1, "children": ["…"], "environment": "workers", "connection": "connected",
+  "state": "waiting",                                 // aggregate, as today
+  "agents": [{"pane": "0", "agent": "claude", "state": "waiting", "since": 1764460000}],
+  "prompts": [/* Prompt records above, one per waiting pane */],
+  "unread": 1, "last_activity_at": 1764460100,
+  "branch": "feat/invoice-retry",
+  "pr": {"ref": "acme/billing#41", "url": "…", "state": "OPEN", "draft": false,
+         "review": "REVIEW_REQUIRED", "checks": "PENDING", "failed": [], "mergeable": "MERGEABLE",
+         "issue": {"ref": "acme/billing#12", "url": "…"}, "updated_at": 1764460050},
+  "todo": {"done": 3, "total": 7},                    // when the todo feature exists, else null
+  "ended_at": null                                    // set for entries in the "Ended" list
+}
+```
+
+### PR status cache (new, written by the PR watcher)
+
+`<state>/pr-status.json` maps each session name to its PR summary (the `pr` object above). The watcher already fetches these PRs every minute. The query gains `isDraft`, `reviewDecision`, `mergeable` and `closingIssuesReferences(first: 1)`. The UI reads only this file, so page views never add GitHub calls.
+
+### Membership fields (meta, extended)
+
+```jsonc
+{ "parent": "pm-billing:0",           // unchanged format
+  "parent_uid": "4f1c…",              // new: the parent's session uid at link time
+  "uid": "9a2e…" }                    // new: random id given to every session at creation
+```
+
+Today a link names a session only by name. If a PM ends and a new session later takes its name, the old PM's children would silently become the new session's children. The link is valid only when `parent_uid` matches the parent's current `uid`. Otherwise the child is shown as "parent gone". Links without a uid, created before this change, are trusted once and stamped.
+
+### Event log (new)
+
+`sessions/<s>/events.jsonl`, append-only. It rotates at 1 MiB, keeping one previous file. It is written under the session lock.
+
+```jsonc
+{"at": 1764460123.4, "type": "user_action", "actor": "user", "via": "pm:pm-billing",
+ "viewer": "user@example.com",           // Access identity when available, else "token" or "proxy"
+ "target": "billing-api:0", "prompt_id": "0-17", "prompt_type": "plan",
+ "action": "answer", "choice": "yes_manual", "text": null,
+ "result": "delivered"}                  // delivered | stale | failed:<reason>
+{"at": …, "type": "membership", "actor": "billing-api", "action": "adopt", "parent": "pm-billing"}
+{"at": …, "type": "child_ended", "child": "billing-docs", "pr": "acme/billing#43"}
+```
+
+Payloads are summaries, never raw hook JSON. Free text the user typed is stored, capped at 2 KiB, because it is the user's own words and the point of the audit. A later activity timeline reads the same file.
+
+## 5. API and events
+
+Every route below uses the existing HTTP auth. The **user-action** routes are additionally dashboard-only (see section 7).
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/sessions/{pm}/tree?depth=2` | A snapshot of the PM and its subtree: `{rev, root, nodes: {name: Node}, ended: [Node]}` |
+| `GET /api/sessions/{pm}/tree/events` | Server-sent events, described below |
+| `POST /api/sessions/{s}/prompts/{id}/answer` | **User action.** Body: `{"choice": "yes"}`, `{"answers": {"<question>": "<label>"}}`, `{"choice": "no_note", "text": "…"}` or `{"text": "…"}` for idle input. Returns `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current or null>}` or `423 {"error": "busy"}` (another answer holds the claim) |
+| `POST /api/sessions/{s}/input` | **User action.** Types one line into an idle agent, the same as answering an `input` prompt. Refused unless the agent is idle or done |
+| `POST /api/sessions/{s}/messages` | **User action.** `{to_pane?, kind, body, urgency?}` sends a devbox message with sender `{"session": "user"}` |
+| `GET /api/sessions/{s}/messages?with={pm}` | The thread between two sessions, from both inboxes, read only |
+| `POST /api/sessions/{s}/adopt` | **User action.** `{parent}` links `s` under `parent` |
+| `POST /api/sessions/{s}/detach` | **User action.** Clears the link |
+| `GET /api/sessions/{s}/events?type=user_action` | Read the event log |
+
+Agent-side CLI, over the socket or relay:
+
+- `devbox adopt --parent PM` is run *in the child* and links itself. `devbox adopt CHILD` run by a PM files an adoption *request* that the user confirms in the PM page.
+- `devbox detach [CHILD]`: a child detaches itself, or a parent detaches its own child.
+- `devbox events [--type T]`: read the current session's event log.
+
+There is no agent-side command to answer a prompt or to send as the user.
+
+### Server-sent events
+
+```
+event: snapshot
+data: {"rev": 41, "root": "pm-billing", "nodes": {...}, "ended": [...]}
+
+event: patch
+data: {"rev": 42, "nodes": {"billing-api": {...whole node...}, "billing-old": null}}
+
+event: action
+data: {"target": "billing-api:0", "prompt_id": "0-17", "result": "delivered", "via": "pm:pm-billing"}
+
+: ping            (comment line every 25 s)
+```
+
+- A patch replaces whole nodes. `null` removes one, which then moves to `ended`.
+- `rev` increases by one per change. A client that reconnects with `Last-Event-ID: <rev>` gets a fresh snapshot. Snapshots are small (10 nodes is a few KiB), so no replay buffer is kept.
+- An `action` event tells other open tabs that a prompt was answered, so their cards close before the next status change arrives.
+
+**Why SSE and not a WebSocket:** traffic is one-way, from server to page. Writes are ordinary POSTs that already pass the CSRF and Origin checks. The browser's `EventSource` reconnects on its own. SSE goes through reverse proxies and Cloudflare as a plain streaming response: `Cache-Control: no-store` and `X-Accel-Buffering: no`, with a heartbeat shorter than the usual 100-second idle timeout.
+
+### Remote helper RPC additions (protocol 3)
+
+- `snapshot`: each session's state gains `prompts` (the pane prompt records) and `branch`.
+- `answer {session, pane, prompt_id, keys | text}` runs the guarded delivery (section 6) on the target, next to Zellij, and returns `delivered`, `stale` or `busy`.
+- `input {session, pane, text}` delivers idle input with the same guards.
+
+Helpers that speak only protocol 2 still work, but show "waiting" with no prompt detail, and answering is disabled with "update the target helper".
+
+## 6. Pending prompts: capture and answer
+
+### What each agent tells us
+
+Observed on Claude Code 2.1.289 with a hook that saved every payload (**verified**):
+
+| Prompt | Hook sequence | Structure available | On screen | Answer keys | Resolved by |
+|---|---|---|---|---|---|
+| Permission (for example Bash) | `PreToolUse` (has `tool_use_id`) → `PermissionRequest` (`tool_name`, `tool_input`, `permission_suggestions`, **no** `tool_use_id`) → `Notification` `permission_prompt` | the tool, its full input and the suggested rules | "Do you want to proceed? 1. Yes / 2. Yes, and always allow … / 3. No" | the digit alone selects, no Enter needed (`1` verified) | `PostToolUse` with the same `tool_use_id` (verified), or `Stop` / `UserPromptSubmit` on deny |
+| Question (`AskUserQuestion`) | `PreToolUse` → `PermissionRequest` → `Notification` `permission_prompt` | `questions[]` with `question`, `header`, `options[{label, description}]` and `multiSelect` | header, question, numbered options, then "Type something." and "Chat about this" | the option digit (`2` verified) | `PostToolUse`, whose `tool_response.answers` maps each question to the chosen label (verified) |
+| Plan approval (`ExitPlanMode`) | `PreToolUse` → `PermissionRequest` → `Notification` `permission_prompt` ("…needs your approval for the plan") | `tool_input.plan` (full text) and `tool_input.planFilePath` | "1. Yes, auto-accept edits / 2. Yes, manually approve edits / 3. Tell Claude what to change" | the digit, then for 3 the feedback text and Enter (the digits are verified on screen; typing feedback is unverified) | `PostToolUse` on approval; `Stop` or the next `PreToolUse` on feedback |
+| Folder trust | **no hook fires** while the dialog shows; `SessionStart` comes only after it is accepted | none | "Quick safety check … ❯ No, exit / Yes, I trust this folder"; the cursor **defaults to "No, exit"** | Down, then Enter (verified) | `SessionStart` |
+| Idle input | `Stop` → state `done`, or `SessionStart` → `idle` | none | the empty prompt | text, then Enter (existing nudge path) | `UserPromptSubmit` |
+
+Notes:
+- The options in the plan-approval and permission dialogs depend on the agent's mode and settings. For example, extra modes are offered when they are enabled, and the "always allow" text names a directory or command prefix. The card's choice list is a template per agent version, and delivery confirms the exact label on screen before pressing its digit (below).
+- `prompt_id` in Claude payloads identifies the *user turn*, not the dialog, so it can't be the prompt id.
+- The Claude Code documentation describes a `PermissionRequest` decision output (`hookSpecificOutput.decision.behavior: allow|deny`, plus `updatedInput`). It does not document whether the terminal dialog waits for the hook, or the hook's maximum timeout (**unverified**).
+- The documentation lists `tool_use_id` for `PermissionRequest`, but 2.1.289 didn't send it, so the capture takes it from the preceding `PreToolUse` in the same pane.
+
+**Codex** (**unverified** beyond what devbox already reads):
+- The `PermissionRequest` hook is wired today, but its payload hasn't been recorded. Its fields must be captured by the implementing ticket.
+- The app-server thread status gives `waitingOnApproval` and `waitingOnUserInput` (read today, verified in use). That is enough for a "waiting: approval" card with the command taken from the hook payload if present, or a "waiting: input" card.
+- Codex approval keys (expected to be `y`, `a` and `n`, or numbered choices) must be confirmed on screen per version.
+- The app-server protocol answers approvals only to the client that owns the turn, so a second, read-only client can't answer them (**unverified**). Keystrokes are the answer path for Codex too.
+
+### Capture
+
+The status hook gains one step: after recording the state, it updates the pane's prompt record.
+
+- `PreToolUse` remembers `tool_use_id`, `tool_name` and `tool_input` in a small "last tool" slot, and clears any prompt left from before.
+- `PermissionRequest` (or a `Notification` `permission_prompt` with no `PermissionRequest` before it):
+  - Writes a record: `type` is `question` for AskUserQuestion, `plan` for ExitPlanMode, and `permission` otherwise.
+  - Takes `tool_use_id` from the last-tool slot when the tool name matches.
+  - Assigns `id = <pane>-<seq+1>`.
+- `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionEnd` and `Interrupt` delete the record.
+- Codex: the same events. When the daemon flags `waitingOnApproval` or `waitingOnUserInput` and there is no record, the status pass writes a `source: "daemon"` record with only the type.
+- Folder trust, for spawned sessions only:
+  - The trigger is no `SessionStart` within 15 seconds of spawn, with the agent process alive.
+  - The server dumps the pane's screen and matches the trust dialog's text, then writes a `trust` record with `source: "screen"`.
+  - This rarely happens now that worktrees inherit trust from their repository, but it must not leave a child silently stuck.
+
+Hooks must stay fast and must never fail the agent. The prompt step is one small file write under the lock the hook already takes.
+
+### Delivery: only to the same prompt
+
+An answer request names the prompt id. Delivery runs where Zellij runs: in the server for local sessions, in the helper for remote ones.
+
+1. **Claim**:
+   - Take the session lock.
+   - Read the pane's prompt record. If it is missing, or its `id` differs, return **stale** with the current prompt.
+   - If it is `answering`, return **busy**.
+   - Otherwise set `status: answering` with a 10-second lease, then release the lock.
+2. **Look**:
+   - Focus the pane (attaching a short-lived client if none is attached, as the message nudge does today) and dump its screen.
+   - Check the **dialog signature** for the type: "Do you want to proceed?" for permission, the question header and text for a question, "Would you like to proceed?" for a plan, "Quick safety check" for trust, an empty input box for idle input.
+   - Check that the label of the chosen choice is on screen next to the digit the server is about to press.
+   - On a mismatch, clear the lease and return **stale**.
+3. **Type** the keys: a digit, the arrow keys plus Enter, or, for text, the characters with newlines folded, then Enter.
+4. **Release**: leave the record in `answering`. The next hook (PostToolUse, Stop and so on) deletes it. If no hook arrives within the lease, the record goes back to `pending`, so the card reappears instead of hanging. Write the audit event with the result.
+
+A stale answer can't reach a later prompt:
+- The id check rejects an answer to a prompt that was resolved, for example one the user answered in the terminal.
+- The claim rejects a second tab or a double tap.
+- The screen check rejects the window where the record is current but the screen already moved on, because the hook for the next state hasn't run yet.
+- The digits are single keystrokes, and a wrong screen is never typed into.
+
+**Zellij limits (verified on 0.41.2):** `write-chars`, `write` and `dump-screen` act only on the focused pane of an attached client. Neither has a pane-id option. The delivery therefore moves focus to the target pane, as the nudge already does. A user who is watching that child's terminal sees focus jump to the agent pane. That is acceptable for an answer they just gave. Pane-targeted actions in newer Zellij releases would remove the focus step (**unverified**; check before upgrading).
+
+### Rejected alternatives
+
+- **Answer through a blocking hook decision.** A `PermissionRequest` hook could wait for the dashboard and return `allow` or `deny`. While it waits, though, the terminal user can't answer: the dialog doesn't show until the hook returns (inferred, unverified). The hook timeout would also bound how long a prompt can stay open. Keystrokes keep the terminal and the page equal, and whoever answers first wins. Hook decisions may come back as an option later, for policies that are decided instantly (for example delegated control).
+- **Screen scraping as the main source.** It is fragile across versions and themes, and loses structure such as option descriptions and multi-select. Here it is used only to *confirm* a dialog before typing, and to detect the one dialog with no hook (folder trust).
+- **Plan files only.** The plan text arrives in `ExitPlanMode`'s `tool_input.plan`, and the plan file path comes with it. Reading files would add nothing, and it doesn't work across a remote boundary.
+
+## 7. Acting as the user: security model
+
+### Actions that count as the user
+
+| Action | Confirmation | Notes |
+|---|---|---|
+| Answer a question (choose options) | Select, then **Send** (two taps). "Other" free text needs a non-empty field | Multi-select sends all checked options |
+| Permission: allow once | One tap. The full command or input is always shown expanded above the button | — |
+| Permission: always allow (option 2) | A confirm dialog that names the rule being added ("always allow Bash `npm install:*` in this project") | It changes the child's settings for the rest of its life |
+| Permission: deny, or deny with a note | One tap; with a note, Send | — |
+| Plan: approve (manual edits) | Disabled until the plan was scrolled to the end, then a confirm | — |
+| Plan: approve with auto-accept edits, or any mode that skips later prompts | As above, plus a second confirm that names the mode | — |
+| Plan: send feedback | Send, with non-empty text | — |
+| Folder trust: trust | A confirm that shows the folder path | — |
+| Idle input / send as user / message as user | Send | Typed text goes to an idle agent only |
+| Adopt, detach | A confirm that names both sessions | — |
+
+The page never sends keystrokes the user didn't choose. "Answer all similar prompts" doesn't exist: each prompt is answered on its own.
+
+### Agents can't trigger these actions
+
+- **Routes:** user-action routes call `_dashboard_only()`. They are refused on the Unix socket, which is the agents' path, and they need an `Origin` header that matches the host, a JSON body, and the listener's auth.
+- **Relay and MCP:** neither the helper relay's operation list nor the MCP server exposes any of them. A test asserts that the relay's and MCP's operation lists don't contain them.
+- **Sender:** messages from the user carry the reserved sender `user`. `user` can't be used as a session name: `valid_name` refuses it for new sessions and for spawn. `user` is also a sender that only the dashboard route can stamp. The agent-side trust note says that a message from `user` *is* from the user, unlike peer messages.
+- **Rendering:** agent-written text (plan text, questions, options, commands) is rendered as text, never HTML. Plans render as Markdown through a sanitizer that drops raw HTML and links that aren't http(s). An agent can make a card *say* anything, so a card can't be trusted to describe its own effect. The confirmation names what will happen, built from server-side data (the type, the choice and the rule from `permission_suggestions`), not from agent text.
+- **Spoofed prompts:** an agent can run the hook script itself and write a fake prompt record for its own pane. The effect is limited to keystrokes typed into that same agent's pane, and the screen check refuses to type unless the real dialog is shown. A record can't name another session's pane, because the hook takes the pane from its own environment.
+
+### The boundary's limit, stated plainly
+
+The HTTP check is a real boundary only when agents can't present the user's credentials. That holds when sessions run on a **separate runtime**: a workers pod or an ssh target. There, agents never see the gateway's token file or the user's Access cookie, and a request straight to the gateway gets 401 under Access.
+
+It does *not* hold for sessions running in the gateway's own environment (`local`). The server and those agents share a Unix user, so an agent can read the access token file and call the HTTP API as the user. Today that already allows any dashboard action. This design adds two mitigations:
+
+- `DEVBOX_USER_ACTIONS=access-only` accepts user actions only on a listener whose auth is not a readable token, meaning Cloudflare Access or an upstream proxy. The token listener can still view but not act. This is the recommended setting with Access.
+- In every mode, a user action whose **target** is a `local` session on a gateway that also runs remote sessions is shown with a "local session" warning. Deployments that keep agents in a separate runtime lose nothing.
+
+The audit log is the backstop: every user action records the listener's policy and the viewer identity.
+
+### Audit
+
+Every user action appends a `user_action` event to the **target** session's event log, and a copy to the PM's log when the action came from a PM page. Stale and busy results are logged too. The child pane shows the last ten actions. `devbox events --type user_action` lists them, as does `GET …/events`. Nothing in the log comes from raw hook payloads.
+
+## 8. Transport and cost
+
+**Today:**
+- Each open view polls its own status every 2 seconds.
+- Every status call walks `/proc` (`agent_process.processes()`) and may query the Codex daemon.
+- The notifier computes every connected session's status again every 2 seconds.
+
+A PM page built on the same pattern would poll each child: 10 children × 0.5 requests per second × 3 open tabs is 15 status computations a second, each one a full `/proc` walk. Remote children are cheaper, because their status is already cached from the per-second `snapshot`.
+
+**Proposed: one status hub.**
+- A `StatusHub` in the server computes every session's status **once per second**, in the existing poll loop and on a worker thread.
+- It caches the results with a per-session hash.
+- The notifier, the existing `/status` route, the dashboard list and the SSE streams all read the cache.
+
+The cost no longer depends on the number of tabs or children:
+- one `/proc` walk per second, plus a read of each session's prompt records
+- one unread-count pass per local session per second (directory listings of small inboxes)
+- for each SSE subscriber, a hash comparison of its subtree's nodes; a patch is sent only when a node changed
+
+For each tab, an SSE stream is one idle HTTP response plus a few hundred bytes per change. Browsers allow about six HTTP/1.1 connections per host. Over HTTP/2, which the usual TLS front ends speak, SSE streams share one connection. Over plain HTTP/1.1, several PM tabs plus their terminal WebSockets can hit the per-host limit, and `docs/configuration.md` should say so.
+
+PR data adds no calls: the watcher's one search per minute fills the cache. A per-session branch name is read from the status hub's existing cwd details (local), or from the helper snapshot (remote).
+
+## 9. Membership: adopt, detach, parent gone
+
+- **Spawned children** are linked as today, and also get `parent_uid`.
+- **Adopt** (for sessions started by hand, by `kubectl exec`, or under another PM):
+  - *From the child:* `devbox adopt --parent PM` links the calling session. It only gives the parent power over the caller itself, so it needs no confirmation.
+  - *From the PM:* `devbox adopt CHILD` files a membership request. The PM page shows a card ("billing-hotfix asks to join pm-billing" or "pm-billing wants to adopt billing-hotfix") with Accept and Decline. A link gives the parent `kill` and `wait` rights over the child, so the user decides.
+  - *From the UI:* the dashboard card and the PM rail have **Adopt…**, which picks a session, or a PM. It is a user action.
+  - Refused: cycles (a session can't be linked under one of its own descendants), adopting yourself, and going over the spawn limit (adopted children count toward it).
+- **Detach**:
+  - The child or the parent may detach over the socket. Detaching only removes power.
+  - The user may detach from the UI.
+  - Detaching writes a membership event to both logs.
+  - A detached session keeps running and shows at the top level of the dashboard.
+- **Move** between PMs is a detach followed by an adopt, done in one step from the UI.
+- **Parent gone:** when a parent ends, its children's links no longer resolve (the name is missing, or the `parent_uid` doesn't match).
+  - They appear on the dashboard under "Parent ended", with **Adopt…**.
+  - `devbox msg send --to parent` fails with "parent pm-billing has ended; ask the user to adopt this session or use devbox adopt".
+  - The PR watcher's "notify the parent" step is skipped.
+- **Ended children:**
+  - When a child ends, a `child_ended` event goes to the parent's log, with the child's last state and PR.
+  - The rail's **Ended (n)** section lists the last 24 hours from those events, with the final PR state. That is the record of "what did this PM finish today".
+- **Nested children:**
+  - The tree endpoint returns two levels by default. Deeper levels come on expand (`depth=…`).
+  - A collapsed grandchild group still contributes to the prompt count and the aggregate state, so a waiting grandchild is never hidden.
+  - A grandchild's prompt can be answered from the PM page. The audit records `via` as the PM.
+
+## 10. Remote-target children
+
+Children may run on a remote target, such as a separate workers pod or an ssh host, and the PM may sit on the gateway or on the same target.
+
+- **Status and prompts:** the target's hooks write prompt records into the helper's own store. The per-second `snapshot` already carries status and unread counts, and gains `prompts` and `branch`. The status hub merges remote snapshots with local status, so the tree endpoint can't tell local from remote.
+- **Answers:** the server forwards a user action to the helper's `answer` RPC, which runs the same claim, look and type steps next to the target's Zellij. The prompt id check happens where the record lives, so a gateway with stale data can't type into the wrong prompt. While the target is unreachable, answering returns 503 "target offline". It is never queued, because a queued answer is stale by definition.
+- **Messages as the user** reuse the router, which already queues for offline targets.
+- **PRs:** the watcher already maps remote sessions by view URL or by the helper's `checkout` report.
+- **Terminals:** the peek and full-terminal links use the session's existing terminal proxy, which already attaches to remote Zellij.
+
+## 11. Phasing
+
+**Phase 0: verification**, inside the capture ticket.
+- Record Codex PermissionRequest payloads and approval keys.
+- Record the Claude plan-feedback flow.
+- Confirm the dialog signatures on the Claude and Codex versions the image pins.
+- Keep the fixtures as test data.
+
+**Phase 1: an MVP the user can live in**
+1. Status hub, tree endpoint and SSE stream (local and remote, helper protocol 3).
+2. Prompt capture for Claude (question, plan, permission) and Codex (permission and input, from the hook plus the daemon), with idle input derived from state.
+3. Event log and user-action audit.
+4. Answering from the page: guarded delivery, the confirmation tiers, the reserved `user` sender for idle input.
+5. Workspace rail and child pane: live status, prompt cards, open full terminal and back, a peek terminal, nested children collapsed, a responsive prompt queue that works on a phone.
+6. PR, CI and review badges from the watcher cache.
+
+**Phase 2: complete the workspace**
+- The PM-to-child message thread, and sending as the user to a child, the PM or all children.
+- Adopt and detach (UI and CLI), parent uid, parent gone, the ended-children list.
+- A mobile layout with a bottom tab bar, a full-screen plan review and one-handed actions.
+- PM-aware push notifications: "billing-api needs a plan approval", deep-linked to `/view/<pm>?child=…&prompt=…`, still with no prompt text by default.
+- Folder-trust detection by screen for spawned children.
+
+**Phase 3: later**
+- An activity timeline over the event log.
+- Todo progress in the rail.
+- Claude subagents and background jobs as rows.
+- Delegated control: agents answering prompts for the user under explicit grants, calling the same answer primitive and audit.
+
+## 12. Risks and open questions
+
+- **Dialog drift.** Agent updates change dialog text and option order. The screen check turns drift into a refused answer instead of a wrong one. The templates live in one module with recorded fixtures per version, and CI checks the pinned versions.
+- **Focus jumps.** Delivery moves the focused pane in the target session (a Zellij 0.41 limit). Revisit with a Zellij upgrade.
+- **Embedded terminal sizing.** An embedded peek is another Zellij client, and it may resize the child's panes for the other viewers (**unverified**). If it does, the peek can be read-only and sized to the last full view, or it can be replaced by a periodic screen dump.
+- **Gateway-local agents** can act as the user while the token is readable (section 7). `DEVBOX_USER_ACTIONS=access-only` is the mitigation, and separate runtimes are the real fix.
+- **Hook decisions** may become attractive if the terminal turns out to show the dialog while a `PermissionRequest` hook is still running. That would allow structured answers with no keystrokes. Measure before relying on it.
+- **Open question for review:** should "approve plan with auto-accept edits" and "always allow" be offered from a phone at all, or only on desktop? This design offers them with a second confirmation.
