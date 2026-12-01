@@ -133,6 +133,7 @@ class Runtime:
         self.notifier = notify.Notifier()
         self.hub = status_hub.StatusHub(self)
         self.peeks = peek.Peeks()
+        self.viewers = {}  # session -> open connections to its writable terminal
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
 

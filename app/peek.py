@@ -1,5 +1,10 @@
 """Read-only terminal listeners for the PM workspace.
 
+A Zellij session is sized to its smallest attached client, so a small inline view would shrink the
+child's layout for anyone in its full terminal. Zellij 0.41 has no watch-only attach, so the two never
+run together: a listener is refused while the full terminal has a viewer (`Runtime.viewers`), and
+the server closes it the moment one connects. The full terminal then regains its size.
+
 A PM page shows the selected child's terminal without letting a keystroke reach it. That view is a
 second ttyd for the child, started on demand and without `-W` (ttyd 1.7 is read-only unless told
 otherwise). The page renews it every few seconds; one that nobody renews is stopped.
@@ -15,6 +20,12 @@ ROOT = Path(__file__).resolve().parent
 PORT_START = 7790   # after the writable terminals' 7690-7789
 SLOTS = 100
 IDLE = 30           # seconds without a renewal before the listener is stopped
+
+
+def command(name, port):
+    """The listener's command line. Never writable: no `-W` (ttyd 1.7 ignores input without it)."""
+    return [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-i', '127.0.0.1', '-p', str(port),
+            '-b', f'/ro/{port - PORT_START}', sys.executable, str(ROOT / 'terminal.py'), name]
 
 
 class Peeks:
@@ -33,9 +44,7 @@ class Peeks:
             port = next((p for p in range(PORT_START, PORT_START + SLOTS) if p not in used), None)
             if port is None:
                 raise ValueError('Too many read-only terminals open')
-            command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-i', '127.0.0.1', '-p', str(port),
-                       '-b', f'/ro/{port - PORT_START}', sys.executable, str(ROOT / 'terminal.py'), name]
-            proc = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.DEVNULL)
+            proc = await asyncio.create_subprocess_exec(*command(name, port), stdout=asyncio.subprocess.DEVNULL)
             try:
                 for _ in range(50):
                     if proc.returncode is not None:
