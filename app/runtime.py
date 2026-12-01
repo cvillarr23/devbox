@@ -133,7 +133,7 @@ class Runtime:
         store._atomic_write(str(self.path.parent / 'sessions.json'),
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
-    async def ensure(self, name, target='local', cwd=''):
+    async def ensure(self, name, target='local', cwd='', restoring=False):
         if not store.valid_name(name) or target not in self.targets:
             raise ValueError('Invalid session or environment')
         async with self.lock:
@@ -152,7 +152,7 @@ class Runtime:
                 remote = Remote(config)
                 try:
                     await remote.connect()
-                    cwd = (await remote.call({'operation': 'check', 'cwd': cwd}))['cwd']
+                    cwd = (await remote.call({'operation': 'check', 'cwd': cwd, 'fallback': restoring}))['cwd']
                 except BaseException:
                     await remote.close()
                     raise
@@ -247,7 +247,7 @@ class Runtime:
             if not entry or entry['connection'] == 'connected':
                 return  # killed or reconnected by hand meanwhile
             try:
-                await self.ensure(name, entry['environment'], entry['cwd'])
+                await self.ensure(name, entry['environment'], entry['cwd'], restoring=True)
                 return  # the fresh entry carries no restore_status
             except Exception as exc:
                 entry = self.sessions.get(name)
@@ -293,6 +293,20 @@ class Runtime:
             self.sessions[name]['connection'] = 'disconnected'
             self.save()
 
+    async def _kill_on_target(self, name, entry):
+        """Best-effort delete of a disconnected remote session's zellij via a fresh connection."""
+        remote = None
+        try:
+            remote = Remote(await environments.resolve(self.targets[entry['environment']]))
+            await remote.connect()
+            await remote.call({'operation': 'kill', 'session': name})
+        except Exception as exc:
+            print('Could not remove remote session %s on its target: %s' % (name, exc), flush=True)
+        finally:
+            if remote:
+                with contextlib.suppress(Exception):
+                    await remote.close()
+
     async def kill(self, name):
         self.cancel_restore(name)
         entry = self.sessions[name]
@@ -301,9 +315,10 @@ class Runtime:
                 await environments.run(['zellij', 'delete-session', '-f', name])
         else:
             remote = self.remotes.get(name)
-            if not remote:
-                raise ValueError('Reconnect the target before ending its remote session')
-            await remote.call({'operation': 'kill', 'session': name})
+            if remote:
+                await remote.call({'operation': 'kill', 'session': name})
+            else:  # not connected: end the gateway side regardless, and clean the target if reachable
+                await self._kill_on_target(name, entry)
         await self.disconnect(name)
         self.sessions.pop(name)
         self.responses.pop(name, None)
