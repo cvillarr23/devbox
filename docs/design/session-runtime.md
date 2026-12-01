@@ -202,6 +202,7 @@ Everything an agent can do in a session already has a remote path, because the s
 | `devbox msg send` | Request queued in the helper, answered by the gateway's router on the next `snapshot` | — |
 | Message delivery | Gateway calls `deliver`; while the workers pod is unreachable, messages wait in the gateway outbox and flush oldest-first on reconnect | workers inboxes; gateway outbox |
 | Urgent-message nudges | The helper nudges idle agents inside each `snapshot` | workers |
+| Session metadata | The gateway owns `meta.json` and mirrors it to the helper's `meta` operation on connect, on spawn and after each change | gateway state, copy in workers state |
 | Notes | Request relayed to the gateway | gateway state |
 | `devbox spawn`, `kill`, `wait` | Request relayed; the gateway runs the lifecycle and calls `spawn` or `kill` on the helper | gateway `runtime.json` (parent links in session metadata) |
 | `--worktree` on spawn | Gateway calls the helper's `worktree`; the worktree is created in the workers pod's `/workspace` | workers |

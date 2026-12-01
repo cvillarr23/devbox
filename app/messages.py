@@ -8,6 +8,7 @@ per-session sequence so `devbox-msg ack 12` stays easy to type.
 import json
 import os
 import re
+import sys
 import threading
 import time
 
@@ -200,11 +201,18 @@ def context_text(messages):
 
 # --- idle nudge -------------------------------------------------------------
 
+# A nudge that couldn't be typed (no pane focus, zellij missing) is retried after
+# this many seconds; the message stays marked while a try is in flight.
+NUDGE_RETRY = 30
+_retry_at = {}
+
+
 def _nudge_candidates(name, now):
     """Unnudged urgent unread messages, once the batch is due: the oldest has
     waited nudge_after and nothing new arrived within batch_window (or the
     oldest has waited both, so a steady stream can't delay the nudge forever)."""
-    waiting = [m for m in _all(name) if not m["read_at"] and not m["nudged_at"] and is_urgent(m)]
+    waiting = [m for m in _all(name) if not m["read_at"] and not m["nudged_at"] and is_urgent(m)
+               and _retry_at.get((name, m["id"]), 0) <= now]
     if not waiting:
         return []
     after, window = nudge_after(), batch_window()
@@ -234,6 +242,23 @@ def _mark_nudged(name, ids, now):
                 _write(name, message)
 
 
+def _type_nudge(type_line, name, pane, line, ids, now):
+    """Type LINE; when that fails, unmark IDS so a later pass tries again."""
+    try:
+        typed = type_line(name, pane, line)
+    except Exception as exc:  # a thread has nobody to raise to
+        print("devbox: nudge of %s:%s failed: %s" % (name, pane, exc), file=sys.stderr, flush=True)
+        typed = False
+    if typed is False:
+        for i in ids:
+            _retry_at[(name, i)] = now + NUDGE_RETRY
+        with store._locked(name):
+            for message in _all(name):
+                if message["id"] in ids and not message["read_at"]:
+                    message["nudged_at"] = None
+                    _write(name, message)
+
+
 def nudge_due(name, get_status, type_line=None, now=None):
     """Type one pointer line into idle agents with urgent unread messages older
     than nudge_after, batched per batch_window. Each message is nudged at most once. GET_STATUS is only
@@ -257,5 +282,5 @@ def nudge_due(name, get_status, type_line=None, now=None):
         type_line = pane_input.type_line
     for pane, ids in by_pane.items():
         line = "%d devbox message%s: run devbox-msg inbox --unread" % (len(ids), "" if len(ids) == 1 else "s")
-        threading.Thread(target=type_line, args=(name, pane, line), daemon=True).start()
+        threading.Thread(target=_type_nudge, args=(type_line, name, pane, line, ids, now), daemon=True).start()
     return sorted(by_pane)
