@@ -21,6 +21,20 @@ import spawn as child_session
 import messages
 
 
+def relay_wait():
+    """Seconds a relayed call waits for the gateway: long enough to outlast its restart.
+
+    DEVBOX_RELAY_WAIT overrides the default of two minutes.
+    """
+    try:
+        return max(float(os.environ.get('DEVBOX_RELAY_WAIT', '')), 1)
+    except ValueError:
+        return 120.0
+
+
+NOTICE_AFTER = 5  # seconds before the client says it is waiting for the gateway
+
+
 def queue_request(operation, args):
     session = os.environ.get('DEVBOX_SESSION', os.environ.get('ZELLIJ_SESSION_NAME', ''))
     if not store.valid_name(session):
@@ -32,8 +46,12 @@ def queue_request(operation, args):
     response = queue / (ident + '.response')
     store._atomic_write(str(path), json.dumps({'id': ident, 'session': session, 'operation': operation, 'args': args}))
     try:
-        deadline = time.monotonic() + 30
+        start = time.monotonic()
+        deadline, noticed = start + relay_wait(), False
         while time.monotonic() < deadline:
+            if not noticed and time.monotonic() - start > NOTICE_AFTER:
+                noticed = True
+                print('devbox: waiting for devbox gateway…', file=sys.stderr, flush=True)
             if response.exists():
                 result = json.loads(response.read_text())
                 if 'error' in result:
@@ -60,7 +78,8 @@ def snapshot(names, responses):
         # Every session's snapshot and every waiting client share this queue, so a
         # listed request can be answered or abandoned before it is read.
         try:
-            if time.time() - path.stat().st_mtime > 30:
+            # A bit past the client's wait, so a request is not dropped while its caller still waits.
+            if time.time() - path.stat().st_mtime > relay_wait() + 10:
                 path.unlink(missing_ok=True)
                 continue
             requests.append(json.loads(path.read_text()))

@@ -265,3 +265,39 @@ class _Connectable:
 
     async def close(self):
         pass
+
+
+def test_relayed_call_waits_out_a_gateway_restart(pods, monkeypatch, capsys):
+    """A spawn queued while the gateway is down is answered once it is back, however long that takes."""
+    rt, target = pods
+    monkeypatch.setattr(remote, 'NOTICE_AFTER', 0)
+    monkeypatch.setenv('DEVBOX_RELAY_WAIT', '100')
+    monkeypatch.setenv('DEVBOX_SESSION', 'child')
+    queue = Path(os.environ['DEVBOX_STATE_DIR']) / 'requests'
+    result = {}
+
+    def call():
+        result['answer'] = remote.queue_request('spawn', {'name': 'x'})
+    caller = threading.Thread(target=call)
+    caller.start()
+    deadline = time.time() + 5
+    while not list(queue.glob('*.json')) and time.time() < deadline:
+        time.sleep(.05)
+    request = next(queue.glob('*.json'))
+    old = time.time() - 60  # older than the previous 30s cutoff, as after a 30s restart
+    os.utime(request, (old, old))
+    time.sleep(.5)  # the gateway is still down: nothing answers
+    assert remote.snapshot([], {})['requests'] == [json.loads(request.read_text())]
+    ident = json.loads(request.read_text())['id']
+    remote.snapshot([], {ident: {'name': 'x'}})  # the gateway is back and answers
+    caller.join(10)
+    assert result['answer'] == {'name': 'x'}
+    assert 'waiting for devbox gateway' in capsys.readouterr().err
+
+
+def test_relay_wait_is_configurable(monkeypatch):
+    assert remote.relay_wait() == 120
+    monkeypatch.setenv('DEVBOX_RELAY_WAIT', '300')
+    assert remote.relay_wait() == 300
+    monkeypatch.setenv('DEVBOX_RELAY_WAIT', 'soon')
+    assert remote.relay_wait() == 120
