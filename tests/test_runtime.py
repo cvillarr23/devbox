@@ -680,3 +680,30 @@ def test_remote_check_falls_back_to_existing_parent_only_on_restore(tmp_path):
     with pytest.raises(ValueError, match='does not exist'):
         remote.rpc({'operation': 'check', 'cwd': str(gone)})
     assert remote.rpc({'operation': 'check', 'cwd': str(gone), 'fallback': True}) == {'cwd': str(tmp_path)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('reachable', [True, False])
+async def test_kill_disconnected_remote_session_always_succeeds(state, monkeypatch, reachable):
+    rt = _remote_runtime(state, monkeypatch)
+    rt.sessions['two'] = {'name': 'two', 'port': 7690, 'connection': 'disconnected', 'environment': 'remote',
+                          'target': {'type': 'remote'}, 'cwd': str(state), 'started_at': 1}
+    rt.targets['remote'] = {}
+    calls = []
+
+    async def resolve(target):
+        if not reachable:
+            raise OSError('pod gone')
+        return {'type': 'remote'}
+
+    class FakeRemote:
+        def __init__(self, config): pass
+        async def connect(self): calls.append('connect')
+        async def call(self, data): calls.append(data)
+        async def close(self): calls.append('close')
+
+    monkeypatch.setattr(runtime.environments, 'resolve', resolve)
+    monkeypatch.setattr(runtime, 'Remote', FakeRemote)
+    await rt.kill('two')
+    assert 'two' not in rt.sessions
+    assert ({'operation': 'kill', 'session': 'two'} in calls) == reachable
