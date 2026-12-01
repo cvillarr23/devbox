@@ -74,6 +74,14 @@ The rail lists, from the top:
 
 **Adding a child.** **+ New child…** opens the existing spawn form (name, agent, model, permission mode, worktree branch, prompt) with this PM preset as the parent. It calls `POST /api/spawn` with `parent: <pm>`. That route is dashboard-only when `parent` is set, and it is a user action, audited. The result is the same as the PM running `devbox spawn`, including the parent link and the spawn limit.
 
+**Prompt cards show each choice once.** A card's choices *are* its controls: a plan card has three buttons, "1 Approve, auto-accept edits…", "2 Approve, review edits…" and "3 Request changes…" (which opens the feedback box). Each carries the digit the terminal dialog uses, so the card lines up with the live terminal below it. There is no separate list of options above the buttons.
+
+**The shared browser.** Devbox runs one shared Chrome per instance, viewed over noVNC. It is what `devbox open` targets for remote sessions, and it is where the user signs in for agents. On the PM page:
+- **Browser** in the top bar opens it as a main-area tab, next to the PM terminal, Prompts, the selected child and shells. Today it opens as an overlay.
+- When a child opens a page there, its rail row shows a 🌐 marker and the browser tab gets a dot. The tree stream carries each child's `last_remote_open`, which the browser module already tracks per session. The page does not switch to the browser on its own when a *child* opens one, only when the PM does, as today.
+- Links a child opens for the viewer's *own* browser (local target) show in that child's pane under "Links from agents", with the same claim-once behaviour as today's widget. The PM's sidebar widget lists them for all children.
+- On a phone the browser is a link out to the noVNC page.
+
 **One-off commands.** **+ Shell** creates a plain session with no agent, in the PM's environment and working directory, named `<pm>-sh<n>`. Its meta has `kind: "shell"` and `parent: <pm>`. It opens as a main-area tab and is listed under Shells in the rail. A shell is a separate session, so a quick command never lands in an agent's prompt. Nudges, prompt capture, the digest and the spawn limit ignore shells. Closing its tab ends it after a confirm, or it can be kept for later. The main area shows its open views as tabs: the PM terminal, Prompts, the selected child and any open shells.
 
 The main area shows one of three things:
@@ -115,11 +123,10 @@ The dashboard groups session cards by parent. A PM card shows a child count and 
 │ ● billing-ui   ◌   │ │ 1. Add a retry queue in invoices/retry.py ...     │  │                 │
 │   PR#42 ✓  ·   2m  │ │ 2. ...                                (scrolls)   │  │                 │
 │ ● billing-docs ✓   │ │───────────────────────────────────────────────────│  │                 │
-│   PR#43 ✓✓ merged  │ │ (1) Yes, auto-accept edits                        │  │                 │
-│ ▸ billing-mig  ●   │ │ (2) Yes, manually approve edits                   │  │                 │
-│   2 children: 1 ⚑  │ │ (3) Tell Claude what to change: [____________]    │  │                 │
-│────────────────────│ │                    [Approve…]  [Send feedback]    │  │                 │
-│ ▸ Ended (2)        │ └───────────────────────────────────────────────────┘  │                 │
+│   PR#43 ✓✓ merged  │ │ [1 Approve, auto-accept edits…]                   │  │                 │
+│ │ [2 Approve, review edits…]                        │  │                 │
+│ │ [3 Request changes…]                              │  │                 │
+│ └───────────────────────────────────────────────────┘  │                 │
 │                    │ Messages with pm-billing                               │                 │
 │                    │  10:02 → question  "Which retry backoff?"              │                 │
 │                    │  10:05 ← update    "Use exponential, cap at 1h"        │                 │
