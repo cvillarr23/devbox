@@ -24,7 +24,7 @@ Some things are still lost:
 - An agent that was mid-turn stops, and continues only when someone resumes it.
 - The first turn after a restart re-reads the whole conversation with no prompt cache.
 
-Sessions on remote targets (`ssh` and `kubernetes` environments) already survive a devbox restart. Their zellij runs on the target. Only the relay between devbox and the target drops, and on startup devbox reattaches to the still-running remote zellij instead of recreating it. This design uses that same path for the default sessions.
+Sessions on remote targets (`ssh` and `kubernetes` environments) already survive a devbox restart. Their zellij runs on the target. Only the relay between devbox and the target drops, and on startup devbox reattaches to the still-running remote zellij instead of recreating it (if the target restarted, the helper recreates it detached with the resume layout). This design uses that same path for the default sessions.
 
 ## Goals and non-goals
 

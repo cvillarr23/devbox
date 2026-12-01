@@ -164,6 +164,8 @@ class Runtime:
                 self._meta_sent.pop(name, None)
                 with contextlib.suppress(Exception):  # the poll retries it
                     await self.sync_meta(name)
+                if restoring:
+                    await self._ensure_remote_session(name, remote, cwd)
             used = {v['port'] for n, v in self.sessions.items() if n != name}
             port = old['port'] if old else next((p for p in range(7690, 7790) if p not in used), None)
             if port is None:
@@ -196,13 +198,27 @@ class Runtime:
                 self.save()
                 raise
 
+    async def _ensure_remote_session(self, name, remote, cwd):
+        """Recreate NAME's zellij on its target without a viewer, resuming its agent.
+
+        A helper from before the ensure-session operation answers 'Unknown remote
+        operation'; then the viewer's attach creates the session, as it always did.
+        A failed create is logged only, so the terminal still connects.
+        """
+        try:
+            await remote.call({'operation': 'ensure-session', 'session': name, 'cwd': cwd}, timeout=45)
+        except Exception as exc:
+            if 'Unknown remote operation' not in str(exc):
+                print('Could not recreate remote session %s on its target: %s' % (name, exc), flush=True)
+
     async def restore(self):
         """Bring back every session that was connected before the restart.
 
         Local sessions get their zellij recreated here (resuming the last
-        conversation when there is one). Remote targets are only reattached: ensure()
-        reopens the control connection and the terminal, whose attach joins the live
-        remote zellij; nothing is created or deleted on the target. An unreachable
+        conversation when there is one). Remote targets are reattached: ensure()
+        reopens the control connection, has the helper recreate the session's zellij
+        detached with the resume layout (a live one is kept), then reopens the terminal,
+        whose attach just joins it. An unreachable
         target stays disconnected with a restore_status and is retried in the
         background (RESTORE_BACKOFF), so it never delays local sessions.
         """
