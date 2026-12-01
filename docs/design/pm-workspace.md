@@ -76,6 +76,10 @@ The rail lists, from the top:
 
 **Prompt cards show each choice once.** A card's choices *are* its controls: a plan card has three buttons, "1 Approve, auto-accept edits…", "2 Approve, review edits…" and "3 Request changes…" (which opens the feedback box). Each carries the digit the terminal dialog uses, so the card lines up with the live terminal below it. There is no separate list of options above the buttons.
 
+**Question cards.** Options are full-width rows: the digit the terminal uses, the label, and the description under it. Single-select rows answer on tap. Multi-select rows toggle a check mark. "Type something" is the last row and expands into a text box. All questions from one `AskUserQuestion` call share one card with a step per question and a review step, the same shape as the terminal's tabs.
+
+**Context on every card.** A collapsed "Why it's asking" line shows the agent's last message before the prompt, so a card in the Prompts queue makes sense without the terminal. The hook payload doesn't carry that text, but it does carry `transcript_path` (verified). At capture time, the hook reads the transcript's last assistant text entry and stores it capped at 2 KiB in the prompt record's `context`. The transcript is the agent's internal format, so this is best effort (**unverified** across versions). An unreadable transcript leaves `context` empty, and the card still works.
+
 **The shared browser.** Devbox runs one shared Chrome per instance, viewed over noVNC. It is what `devbox open` targets for remote sessions, and it is where the user signs in for agents. On the PM page:
 - **Browser** in the top bar opens it as a main-area tab, next to the PM terminal, Prompts, the selected child and shells. Today it opens as an overlay.
 - When a child opens a page there, its rail row shows a 🌐 marker and the browser tab gets a dot. The tree stream carries each child's `last_remote_open`, which the browser module already tracks per session. The page does not switch to the browser on its own when a *child* opens one, only when the PM does, as today.
@@ -198,6 +202,7 @@ One record per agent pane, stored next to the pane's status: `sessions/<s>/agent
   "question": {                 // type=question: AskUserQuestion tool_input, verbatim structure
     "questions": [{"question": "…", "header": "…", "multiSelect": false,
                    "options": [{"label": "…", "description": "…"}]}]},
+  "context": "The invoices table has 2M rows…",  // the agent's last assistant text before the prompt, from transcript_path, ≤2 KiB
   "plan": {"text": "…", "path": "…/plans/x.md"},            // type=plan, text capped at 64 KiB
   "permission": {"tool": "Bash", "summary": "Create probe-file.txt",
                  "input": {"command": "touch probe-file.txt"},   // capped preview, 4 KiB
@@ -399,7 +404,7 @@ A stale answer can't reach a later prompt:
 
 | Action | Confirmation | Notes |
 |---|---|---|
-| Answer a question (choose options) | Select, then **Send** (two taps). "Other" free text needs a non-empty field | Multi-select sends all checked options |
+| Answer a question (choose options) | Single-select: tap the option row (one tap, like the digit in the terminal). Multi-select: tick rows, then **Next**. Several questions: one card with a step per question and a **Review** step that submits them all at once, mirroring the terminal's review tab. "Type something": the row expands into a text box; Enter sends, Shift+Enter adds a line (lines are joined with spaces on delivery) | One card per prompt id, never one per question |
 | Permission: allow once | One tap. The full command or input is always shown expanded above the button | — |
 | Permission: always allow (option 2) | A confirm dialog that names the rule being added ("always allow Bash `npm install:*` in this project") | It changes the child's settings for the rest of its life |
 | Permission: deny, or deny with a note | One tap; with a note, Send | — |
