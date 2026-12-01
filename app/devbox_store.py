@@ -24,8 +24,8 @@ HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 PARENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}(:[0-9]+)?$")
 MESSAGE_KINDS = ("update", "question", "blocker", "contract", "review", "done", "github")
 MESSAGE_SETTING_KEYS = ("nudge", "quiet")
-META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "messages": {}}
-META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80}
+META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}}
+META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16}
 
 
 class InvalidMeta(ValueError):
@@ -162,6 +162,8 @@ def _validate(patch):
     color = patch.get("color")
     if color and not HEX_COLOR_RE.match(color):
         raise InvalidMeta("color must look like #rrggbb")
+    if patch.get("kind") not in (None, "", "shell"):
+        raise InvalidMeta("kind must be empty or shell")
     parent = patch.get("parent")
     if parent and not PARENT_RE.match(parent):
         raise InvalidMeta("parent must look like session or session:pane")
@@ -194,25 +196,33 @@ def parent_session(meta):
     return meta.get("parent", "").partition(":")[0]
 
 
-def child_links(parent):
-    """{child session: its recorded `parent` string} for sessions linked to `parent`."""
+def child_links(parent, shells=False):
+    """{child session: its recorded `parent` string} for sessions linked to `parent`.
+
+    Scratch shells (`kind: shell`) are the parent's, not its children: nudges, messages, waits and
+    the spawn limit never see them unless SHELLS is true."""
     links = {}
     root = sessions_root()
     for entry in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         if not valid_name(entry):
             continue
         try:
-            link = read_meta(entry)["parent"]
+            meta = read_meta(entry)
         except (OSError, ValueError):
             continue
-        if link.partition(":")[0] == parent:
-            links[entry] = link
+        if meta["parent"].partition(":")[0] == parent and (shells or meta["kind"] != "shell"):
+            links[entry] = meta["parent"]
     return links
 
 
 def children(parent):
-    """Names of sessions whose meta links to `parent`."""
+    """Names of sessions whose meta links to `parent`, scratch shells excluded."""
     return list(child_links(parent))
+
+
+def shells(parent):
+    """Names of PARENT's scratch shells."""
+    return [n for n in child_links(parent, shells=True) if read_meta(n)["kind"] == "shell"]
 
 
 def read_notes(name):

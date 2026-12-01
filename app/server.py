@@ -271,7 +271,10 @@ async def session(request):
         if method == 'GET':
             return web.json_response(public_entry(rt, name))
         if method == 'DELETE':
+            meta = store.read_meta(name)
             await rt.kill(name)
+            if meta['kind'] == 'shell' and meta['parent'] and _policy(request) != 'unix':
+                _audit_user_action(request, [meta['parent']], target=name, action='shell_end', result='delivered')
             return web.Response(status=204)
     if action == 'reconnect' and method == 'POST':
         entry = rt.sessions[name]
@@ -285,6 +288,8 @@ async def session(request):
         if method == 'GET':
             return web.json_response({**store.read_meta(name), 'cwd': rt.sessions[name]['cwd']})
         if method == 'PATCH':
+            if 'kind' in data:
+                raise ValueError('kind is set when the session is created')
             if 'cwd' in data:
                 cwd = data.pop('cwd')
                 if rt.sessions[name]['target']['type'] == 'local':
@@ -310,6 +315,11 @@ async def session(request):
         limit = request.query.get('limit', '')
         return web.json_response({'events': events.read(name, request.query.get('type') or None,
                                                         int(limit) if limit.isdigit() else events.DEFAULT_LIMIT)})
+    if action == 'shell' and method == 'POST':
+        _dashboard_only(request)  # a scratch shell is the user's: an agent has devbox spawn
+        shell = await rt.open_shell(name)
+        _audit_user_action(request, [name, shell['name']], target=shell['name'], action='shell_open', result='delivered')
+        return web.json_response(shell)
     if action == 'peek' and method == 'POST':
         _dashboard_only(request)  # a user's view; an agent has no use for a terminal stream
         entry = rt.sessions[name]
@@ -510,8 +520,34 @@ async def bao_start(request):
     return web.json_response({'auth_url': url}, headers={'Cache-Control': 'no-store'})
 
 
+def _audit_user_action(request, sessions, **fields):
+    """A user_action event in each of SESSIONS' logs: who (the listener's auth policy), what, and the result."""
+    for name in dict.fromkeys(sessions):
+        try:
+            events.append(name, 'user_action', actor='user', via='dashboard', viewer=_policy(request), **fields)
+        except (OSError, ValueError) as exc:
+            print('Could not audit %s on %s: %s' % (fields.get('action'), name, exc), flush=True)
+
+
 async def spawn_top_level(request):
-    return web.json_response(await request.app['runtime'].spawn(None, await request.json()))
+    rt, data = request.app['runtime'], await request.json()
+    parent = data.pop('parent', None)
+    if parent is None:
+        return web.json_response(await rt.spawn(None, data))
+    # A user adding a child to a PM from its page; an agent spawns with `devbox spawn` instead.
+    _dashboard_only(request)
+    if parent not in rt.sessions:
+        raise ValueError('Unknown parent session')
+    data.pop('pane', None)  # the link names the session; a pane is an agent's detail
+    try:
+        result = await rt.spawn(parent, data)
+    except Exception as exc:
+        _audit_user_action(request, [parent], target=data.get('name') or '', action='spawn', text=data.get('prompt') or '',
+                           result='failed:' + str(exc)[:200])
+        raise
+    _audit_user_action(request, [parent, result['name']], target=result['name'], action='spawn',
+                       choice=data.get('agent') or 'claude', text=data.get('prompt') or '', result='delivered')
+    return web.json_response(result)
 
 
 async def browser(request):

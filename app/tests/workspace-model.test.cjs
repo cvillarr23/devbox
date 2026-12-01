@@ -78,3 +78,26 @@ test('markdown keeps no raw HTML and only http(s) links',()=>{
   assert.equal(blocks[3].t,'pre');
   assert.equal(blocks[3].text,'<b>x</b>');
 });
+
+test('scratch shells are not children: no rail row, no aggregate, no prompt count',()=>{
+  const s=snap([node('pm','idle',['a','pm-sh1']),node('a','working'),node('pm-sh1','idle',[],{kind:'shell',prompts:[{id:'x'}]})]);
+  assert.deepEqual(M.railRows(s,new Set()).map(r=>r.name),['a']);
+  assert.equal(M.aggregateText(M.aggregate(s.nodes,'pm')),'1 working');
+  assert.equal(M.promptCount(s.nodes,'pm'),0);
+  assert.deepEqual(M.shells(s).map(n=>n.name),['pm-sh1']);
+});
+
+test('the newest page a child opened in the shared browser',()=>{
+  assert.equal(M.lastRemoteOpen(snap([node('pm','idle',['a','b']),node('a','idle',[],{last_remote_open:5}),node('b','idle',[],{last_remote_open:9})])),9);
+  assert.equal(M.lastRemoteOpen(snap([node('pm','idle')])),0);
+});
+
+test('the New child form sends only what was filled in and refuses what spawn refuses',()=>{
+  assert.deepEqual(M.spawnBody('pm',{agent:'claude',prompt:'  '}),{parent:'pm',agent:'claude'});
+  assert.deepEqual(M.spawnBody('pm',{name:' kid ',agent:'codex',model:'gpt-x',worktree:'feat/x',prompt:'go'}),
+    {parent:'pm',name:'kid',agent:'codex',model:'gpt-x',worktree:'feat/x',prompt:'go'});
+  assert.throws(()=>M.spawnBody('pm',{name:'bad name'}),/letters/);
+  assert.throws(()=>M.spawnBody('pm',{agent:'codex',permission_mode:'plan'}),/claude/);
+  assert.throws(()=>M.spawnBody('pm',{worktree:'a',cwd:'/b'}),/not both/);
+  assert.equal(M.spawnBody('pm',{permission_mode:'plan'}).permission_mode,'plan');
+});

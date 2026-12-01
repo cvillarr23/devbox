@@ -21,10 +21,12 @@
 
   let ctx, state = null, selected = null, mode = 'pm', stream = null, peekTimer = null, peekChild = null;
   const expanded = new Set();
-  let rail, pane, term, header, cards, termBox, frame, frameNote, queue, lastText = {};
+  let rail, pane, term, header, cards, termBox, frame, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
+  let seenOpen = 0, shellShown = null;
+  const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
   function start(options) {
-    ctx = options;  // {pm, prefs, term, rail, pane, onMode}
+    ctx = options;  // {pm, prefs, term, rail, pane, panel, showBrowser, hideBrowser, onMode}
     rail = ctx.rail;
     pane = ctx.pane;
     term = ctx.term;
@@ -33,6 +35,9 @@
     mode = selected ? 'child' : 'pm';
     buildPane();
     connect();
+    // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
+    new MutationObserver(() => { if (!ctx.panel.hidden && state) seenOpen = M.lastRemoteOpen(state); syncPeek(); rerender(); })
+      .observe(ctx.panel, {attributes: true, attributeFilter: ['hidden']});
     document.addEventListener('visibilitychange', () => syncPeek());
     addEventListener('popstate', () => {
       const c = new URLSearchParams(location.search).get('child');
@@ -47,6 +52,7 @@
     for (const kind of ['snapshot', 'patch']) {
       stream.addEventListener(kind, (e) => {
         try { state = M.reduce(state, kind, JSON.parse(e.data)); } catch (err) { console.error(err); return; }
+        if (kind === 'snapshot' && !seenOpen) seenOpen = M.lastRemoteOpen(state);  // pages opened before this one don't count
         rerender();
       });
     }
@@ -69,6 +75,7 @@
   }
 
   function select(child, remember = true) {
+    if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
     selected = child;
     mode = child ? 'child' : 'pm';
     if (remember) setUrl(child);
@@ -77,6 +84,7 @@
     syncPeek();
   }
   function showQueue() {
+    if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
     selected = null;
     mode = 'prompts';
     setUrl(null);
@@ -94,10 +102,27 @@
       if (mode === 'child') { mode = 'pm'; setUrl(null); ctx.onMode && ctx.onMode(mode); syncPeek(); }
     }
     renderRail();
-    pane.hidden = mode === 'pm';
-    term.hidden = mode !== 'pm';
-    if (mode === 'child') renderChild();
-    if (mode === 'prompts') renderQueue();
+    const browserOpen = !!ctx.panel && !ctx.panel.hidden;
+    pane.hidden = mode === 'pm' || browserOpen;
+    term.hidden = mode !== 'pm' || browserOpen;
+    if (browserOpen) return;
+    const shell = mode === 'child' && state.nodes[selected] && state.nodes[selected].kind === 'shell';
+    sections({head: mode === 'child' && !shell, cards: mode === 'child' && !shell, links: mode === 'child' && !shell,
+      term: mode === 'child' && !shell, queue: mode === 'prompts', shell, form: mode === 'new'});
+    if (shell) renderShell();
+    else if (mode === 'child') renderChild();
+    else if (mode === 'prompts') renderQueue();
+    else if (mode === 'new') renderForm();
+  }
+
+  function sections(show) {
+    header.hidden = !show.head;
+    cards.hidden = !show.cards;
+    linksBox.hidden = !show.links;
+    termBox.hidden = !show.term || !!ctx.prefs.get(hideKey(), false);
+    queue.hidden = !show.queue;
+    shellBox.hidden = !show.shell;
+    formBox.hidden = !show.form;
   }
 
   function dot(state_) {
@@ -167,6 +192,11 @@
       top.append(el('span', n.title || row.name, 'ws-name'));
       if ((n.prompts || []).length) top.append(el('span', '⚑ ' + n.prompts.length, 'ws-count'));
       if (n.unread) top.append(el('span', '✉ ' + n.unread, 'ws-count'));
+      if (n.last_remote_open) {
+        const globe = el('span', '🌐');
+        globe.title = 'Opened a page in the shared browser';
+        top.append(globe);
+      }
       main.append(top);
       const sub = el('span', undefined, 'ws-sub');
       sub.append(prSlot(n, 'rail'));
@@ -179,6 +209,26 @@
       wrap.append(b);
       out.append(wrap);
     }
+    out.append(el('div', 'Shells', 'ws-section'));
+    for (const sh of M.shells(state)) {
+      const b = railButton(null, mode === 'child' && selected === sh.name, () => select(sh.name));
+      b.dataset.child = sh.name;
+      b.append(el('span', '>_', 'ws-dot'), el('span', sh.name, 'ws-name'));
+      out.append(b);
+    }
+    const actions = el('div', undefined, 'ws-rail-actions');
+    actions.append(action('+ Shell', openShell), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncPeek(); }));
+    out.append(actions);
+    const open = M.lastRemoteOpen(state);
+    const br = railButton(null, !!ctx.panel && !ctx.panel.hidden, () => (ctx.panel.hidden ? ctx.showBrowser() : ctx.hideBrowser()));
+    br.dataset.tab = 'browser';
+    br.append(el('span', '🌐', 'ws-dot'), el('span', 'Browser', 'ws-name'));
+    if (open > seenOpen && ctx.panel.hidden) {
+      const dot_ = el('span', '●', 'ws-count');
+      dot_.title = 'A child opened a page here';
+      br.append(dot_);
+    }
+    out.append(br);
     if (state.ended.length) {
       const d = el('details', undefined, 'ws-ended');
       d.append(el('summary', 'Ended (' + state.ended.length + ')'));
@@ -199,14 +249,21 @@
     frame.className = 'ws-frame';
     frameNote = el('div', '', 'muted ws-note');
     termBox.append(frameNote, frame);
-    pane.append(header, cards, queue, termBox);
+    linksBox = el('div', undefined, 'ws-links');
+    shellBox = el('div', undefined, 'ws-shell');
+    shellTitle = el('div', undefined, 'ws-title');
+    shellFrame = document.createElement('iframe');
+    shellFrame.title = 'Shell';
+    shellFrame.className = 'ws-frame';
+    shellFrame.allow = 'clipboard-read; clipboard-write';
+    shellBox.append(shellTitle, shellFrame);
+    formBox = el('div', undefined, 'ws-form');
+    pane.append(header, linksBox, cards, queue, termBox, shellBox, formBox);
   }
 
   const hideKey = () => 'ws.' + ctx.pm + '.hideTerminal';
 
   function renderChild() {
-    queue.hidden = true;
-    header.hidden = cards.hidden = false;
     const n = state.nodes[selected];
     const text = JSON.stringify(n);
     if (lastText.child === selected && lastText.node === text) return;
@@ -235,11 +292,10 @@
     if (!(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
     cards.replaceChildren(c);
     termBox.hidden = !!ctx.prefs.get(hideKey(), false);
+    renderLinks(n);
   }
 
   function renderQueue() {
-    header.hidden = cards.hidden = termBox.hidden = true;
-    queue.hidden = false;
     const all = [];
     for (const n of M.descendants(state.nodes, state.root)) for (const p of n.prompts || []) all.push([n, p]);
     all.sort((a, b) => (a[1].created_at || 0) - (b[1].created_at || 0));
@@ -256,11 +312,125 @@
     queue.replaceChildren(out);
   }
 
+  // --- actions: shells, New child, links --------------------------------------
+  function action(label, onclick) {
+    const b = el('button', label, 'btn');
+    b.type = 'button';
+    b.onclick = onclick;
+    return b;
+  }
+
+  async function post(path, body) {
+    const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+    const data = await res.json().catch(() => ({}));
+    return {ok: res.ok, data};
+  }
+
+  async function openShell() {
+    const r = await post('/api/sessions/' + encodeURIComponent(ctx.pm) + '/shell');
+    if (!r.ok) { alert('Could not open a shell: ' + ((r.data && r.data.error) || 'failed')); return; }
+    select(r.data.name);
+  }
+
+  async function renderShell() {
+    const name = selected;
+    const sh = state.nodes[name];
+    const t = document.createDocumentFragment();
+    t.append(el('strong', name), el('span', sh.environment ? ' · ' + sh.environment : '', 'muted'));
+    const end = action('End shell', async () => {
+      if (!confirm('End shell "' + name + '"? Its terminal and anything running in it are closed.')) return;
+      await fetch('/api/sessions/' + encodeURIComponent(name), {method: 'DELETE'});
+      shellShown = null;
+      shellFrame.removeAttribute('src');
+      select(null);
+    });
+    const full = el('a', 'Open full page ↗', 'btn');
+    full.href = '/view/' + encodeURIComponent(name) + '?from=' + encodeURIComponent(ctx.pm);
+    const keep = action('Close view', () => select(null));
+    keep.title = 'The shell keeps running; open it again from Shells';
+    t.append(full, keep, end);
+    shellTitle.replaceChildren(t);
+    if (shellShown === name) return;
+    shellShown = name;
+    shellFrame.removeAttribute('src');
+    const res = await fetch('/api/sessions/' + encodeURIComponent(name));
+    const info = await res.json().catch(() => ({}));
+    if (shellShown === name && res.ok) shellFrame.src = '/s/' + (info.port - 7690) + '/';
+  }
+
+  function renderForm() {
+    if (formBox.firstChild) return;  // keep what the user typed while the stream updates
+    const f = el('form', undefined, 'ws-newform');
+    f.append(el('strong', 'New child of ' + ctx.pm));
+    const field = (label, node) => { const l = el('label', label); l.append(node); f.append(l); return node; };
+    const input = (name, placeholder) => { const i = el('input'); i.name = name; i.placeholder = placeholder || ''; return i; };
+    const select_ = (name, values) => { const s_ = el('select'); s_.name = name; for (const [v, t] of values) { const o = el('option', t); o.value = v; s_.append(o); } return s_; };
+    field('Name (optional)', input('name', 'generated from the parent when empty'));
+    const agent = field('Agent', select_('agent', [['claude', 'Claude'], ['codex', 'Codex']]));
+    field('Model (optional)', input('model', 'opus, sonnet, haiku or a codex model'));
+    const mode_ = field('Permission mode', select_('permission_mode', [['', 'default'], ['plan', 'plan'], ['auto', 'auto']]));
+    field('Worktree branch (optional)', input('worktree', 'feat/x: a new worktree beside the parent’s repository'));
+    field('Working directory (optional)', input('cwd', 'instead of a worktree'));
+    const prompt = el('textarea'); prompt.name = 'prompt'; prompt.rows = 6;
+    field('Prompt', prompt);
+    agent.onchange = () => { mode_.disabled = agent.value !== 'claude'; if (mode_.disabled) mode_.value = ''; };
+    const msg = el('div', '', 'ws-error');
+    const row = el('div', undefined, 'ws-actions');
+    const go = el('button', 'Start child', 'btn');
+    go.type = 'submit';
+    row.append(go, action('Cancel', () => { formBox.replaceChildren(); select(null); }));
+    f.append(row, msg);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      msg.textContent = '';
+      let body;
+      try { body = M.spawnBody(ctx.pm, Object.fromEntries(new FormData(f))); } catch (err) { msg.textContent = err.message; return; }
+      go.disabled = true;
+      try {
+        const r = await post('/api/spawn', body);
+        if (!r.ok) { msg.textContent = (r.data && r.data.error) || 'Could not start the child'; return; }
+        formBox.replaceChildren();
+        select(r.data.name);
+      } finally { go.disabled = false; }
+    };
+    formBox.append(f);
+  }
+
+  // Links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session.
+  let linksFor = null;
+  async function renderLinks(n) {
+    if (!n.links) { linksFor = null; linksBox.replaceChildren(); return; }
+    const child = n.name;
+    linksFor = child;
+    const res = await fetch('/api/sessions/' + encodeURIComponent(child) + '/links?viewer=' + viewer + '&active=1');
+    const data = await res.json().catch(() => ({links: []}));
+    if (linksFor !== child) return;
+    const out = document.createDocumentFragment();
+    if ((data.links || []).length) out.append(el('div', 'Links from agents', 'muted'));
+    for (const item of data.links || []) {
+      const row = el('div', undefined, 'ws-link');
+      row.append(el('span', item.url));
+      const b = action('Open link', async () => {
+        const tab = window.open('about:blank', '_blank');  // inside the click, so it isn't blocked
+        const claim = await post('/api/sessions/' + encodeURIComponent(child) + '/links/claim', {id: item.id, viewer});
+        if (!claim.ok || !claim.data.claimed) { if (tab) tab.close(); return; }
+        if (tab) { tab.opener = null; tab.location = claim.data.url; }
+        await post('/api/sessions/' + encodeURIComponent(child) + '/links/ack', {id: item.id, viewer, status: tab ? 'opened' : 'blocked'});
+        renderLinks(state.nodes[child] || n);
+      });
+      row.append(b);
+      out.append(row);
+    }
+    linksBox.replaceChildren(out);
+  }
+
   // --- read-only terminal --------------------------------------------------
   // One listener at a time: the selected child's. A different child, a hidden terminal, a
   // hidden tab or another view all stop renewing, and the server stops the idle listener.
   function wantPeek() {
-    return mode === 'child' && selected && !ctx.prefs.get(hideKey(), false) && document.visibilityState === 'visible';
+    const node = state && state.nodes[selected];
+    return mode === 'child' && node && node.kind !== 'shell' && !(ctx.panel && !ctx.panel.hidden) &&
+      !ctx.prefs.get(hideKey(), false) && document.visibilityState === 'visible';
   }
 
   async function renew(child) {

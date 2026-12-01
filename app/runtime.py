@@ -337,6 +337,9 @@ class Runtime:
                     await remote.close()
 
     async def kill(self, name):
+        for shell in store.shells(name):  # a PM's scratch shells end with it
+            if shell in self.sessions:
+                await self.kill(shell)
         self.cancel_restore(name)
         entry = self.sessions[name]
         last_state = self.status(name)['state']  # before the agent processes and folder go away
@@ -364,8 +367,9 @@ class Runtime:
     def _log_child_ended(name, state):
         """Record in the parent's event log that its child NAME was killed, with its last state and PR (or None)."""
         try:
-            parent = store.read_meta(name)['parent'].partition(':')[0]
-            if parent and os.path.isdir(store.session_dir(parent)):
+            meta = store.read_meta(name)
+            parent = meta['parent'].partition(':')[0]
+            if parent and meta['kind'] != 'shell' and os.path.isdir(store.session_dir(parent)):
                 events.append(parent, 'child_ended', child=name, state=state, pr=pr_watcher.pr_for(name))
         except (OSError, ValueError) as exc:
             print('Could not log child_ended for %s: %s' % (name, exc), flush=True)
@@ -522,6 +526,25 @@ class Runtime:
             raise
         return {'name': name, 'url': self._session_url(name), 'parent': link,
                 'cwd': self.sessions[name]['cwd'], 'environment': spec['environment']}
+
+    async def open_shell(self, parent):
+        """A plain shell session in PARENT's environment and directory, named PARENT-sh<n>."""
+        if parent not in self.sessions:
+            raise ValueError('Unknown session')
+        entry = self.sessions[parent]
+        n = next(i for i in range(1, 1000) if f'{parent}-sh{i}' not in self.sessions)
+        name = f'{parent}-sh{n}'
+        if not store.valid_name(name):
+            raise ValueError('The session name is too long to add a shell')
+        await self.ensure(name, entry['environment'], entry['cwd'])
+        try:
+            store.update_meta(name, {'parent': parent, 'kind': 'shell'})
+            await self.sync_meta(name)
+        except BaseException:
+            await self.kill(name)
+            raise
+        return {'name': name, 'parent': parent, 'kind': 'shell', 'port': self.sessions[name]['port'],
+                'cwd': self.sessions[name]['cwd'], 'environment': entry['environment']}
 
     @staticmethod
     def _parent_link(parent, pane):
