@@ -26,7 +26,8 @@ Claims about agent hook payloads and terminal behaviour are marked **verified** 
 11. Coordination in code, not in tokens
 12. Work items: issues now, Jira later
 13. Phasing
-14. Risks and open questions
+14. Behaviour and edge cases
+15. Risks and open questions
 
 ## 1. Goals and non-goals
 
@@ -250,7 +251,7 @@ One record per agent pane, stored next to the pane's status: `sessions/<s>/agent
   "uid": "9a2e…" }                    // new: random id given to every session at creation
 ```
 
-Today a link names a session only by name. If a PM ends and a new session later takes its name, the old PM's children would silently become the new session's children. The link is valid only when `parent_uid` matches the parent's current `uid`. Otherwise the child is shown as "parent gone". Links without a uid, created before this change, are trusted once and stamped.
+Today a link names a session only by name. If a PM ends and a new session later takes its name, the old PM's children would silently become the new session's children. The link is valid only when `parent_uid` matches the parent's current `uid`. Otherwise the child is shown as "parent gone". Links without a uid, created before this change, are stamped once if the parent is running, and marked "parent gone" otherwise (section 14).
 
 ### Event log (new)
 
@@ -566,7 +567,29 @@ Each session has at most one **work item**: `{provider, key, title, state, url}`
 - Cross-PM views: several PMs and their trees on one dashboard, with one prompt queue across them.
 - A daily summary per PM from the event log: what merged, what is blocked, what is waiting on the user.
 
-## 14. Risks and open questions
+## 14. Behaviour and edge cases
+
+**Typing collisions.** Three things can type into a child's pane: the user in the **Type here** modal, a prompt answer, and a message nudge. Nudges go only to idle agents, which is exactly when the user is likely to be typing. Rules:
+- While a Type here modal is open for a child, the server holds that child as **user-typing**, a lease the page renews every 10 seconds that ends when the modal closes or the lease lapses.
+- During the lease, message nudges to that child are deferred (the message still lands in the inbox and is nudged after the lease ends), and the answer route returns `423 busy` with `reason: "user typing"`.
+- Prompt cards for that child are disabled in every open tab, not only the tab with the modal; the tree stream carries the lease as `typing: true` on the node.
+- A prompt answer holds the same lock for its claim, look and type steps, so a nudge never lands between a digit and its Enter.
+
+**What the PM agent knows about prompts.**
+- The PM agent can read its children's pending prompts (`devbox prompts [--child NAME]`, read-only over the socket and MCP), so it can advise the user or tell a child what to do. It can never answer them: the answer routes stay user actions (section 7).
+- The digest reports new prompts and how each one ended: "billing-api: user answered the permission prompt (Allow once)", "billing-ui: plan approved by the user", or "billing-docs: prompt cleared in the terminal". Answer text the user typed is not repeated in the digest; the PM sees only that an answer was given and the chosen option's label.
+- When a child asks its PM a question by message and is also blocked on a prompt, the digest lists both, so the PM doesn't wait on a child that is waiting on the user.
+
+**Existing sessions on upgrade.**
+- A session created before this change gets a `uid` the first time the server loads its meta.
+- A link without `parent_uid` is stamped once with the parent's current `uid` if the parent is running at that moment. If the parent is not running, the link is marked "parent gone" instead of being stamped, so a later session that reuses the name never inherits it.
+- Remote targets get the stamped meta through the existing meta mirror. No data migration step is needed beyond this.
+
+**Scratch shells.**
+- A shell lives as long as its PM: killing the PM kills its shells after the same confirm that lists them. Shells are never shown as "parent gone".
+- After a server restart, shells are restored like any other session (same name and working directory; scrollback is not kept).
+
+## 15. Risks and open questions
 
 - **Dialog drift.** Agent updates change dialog text and option order. The screen check turns drift into a refused answer instead of a wrong one. The templates live in one module with recorded fixtures per version, and CI checks the pinned versions.
 - **Focus jumps.** Delivery moves the focused pane in the target session (a Zellij 0.41 limit). Revisit with a Zellij upgrade.
