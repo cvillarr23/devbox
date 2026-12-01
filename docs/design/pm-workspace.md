@@ -23,8 +23,10 @@ Claims about agent hook payloads and terminal behaviour are marked **verified** 
 8. Transport and cost
 9. Membership: adopt, detach, parent gone
 10. Remote-target children
-11. Phasing
-12. Risks and open questions
+11. Coordination in code, not in tokens
+12. Work items: issues now, Jira later
+13. Phasing
+14. Risks and open questions
 
 ## 1. Goals and non-goals
 
@@ -75,9 +77,9 @@ The main area shows one of three things:
   - the child's pending prompt card, if any
   - its recent messages with the PM
   - notes and todo progress
-  - a **Peek terminal** toggle that embeds the child's live terminal in the page
+  - the child's **live terminal, shown by default and read-only**, under the header and prompt card, so a plan or permission can be checked against what is on screen before answering. **Hide terminal** collapses it, and the choice is remembered per PM.
 
-Only one child terminal is embedded at a time. It loads on demand and is unloaded when the selection changes.
+Only the selected child's terminal is connected. It is replaced when the selection changes. Typing into a child happens in its full terminal.
 
 **Open full terminal** navigates to `/view/<child>?from=<pm>`. That page shows a "← Back to <pm>" chip in its toolbar, which returns to `/view/<pm>?child=<child>` with the same child selected. The browser's back button does the same. The existing right-hand sidebar (notes, agents, settings) stays and always belongs to the PM.
 
@@ -91,7 +93,7 @@ The dashboard groups session cards by parent. A PM card shows a child count and 
 ├────────────────────┬───────────────────────────────────────────────────────┬─────────────────┤
 │ ⚑ Prompts      3   │ billing-api   ● waiting · plan approval        12m     │ Notes           │
 │────────────────────│ feat/invoice-retry · PR #41 ◐ checks · review: —      │ Agents          │
-│ ▣ pm-billing   ●   │ [Open full terminal ↗]  [Peek terminal ▾]  [Message]  │ Settings        │
+│ ▣ pm-billing   ●   │ [Open full terminal ↗]  [Hide terminal ▴]  [Message]  │ Settings        │
 │────────────────────│───────────────────────────────────────────────────────│                 │
 │ ● billing-api  ⚑   │ ┌ Plan approval ── claude · pane 0 · 12m ───────────┐  │                 │
 │   PR#41 ◐  ✉1  12m │ │ ## Retry failed invoices                          │  │                 │
@@ -153,7 +155,7 @@ On a phone the rail becomes a bottom tab bar with three tabs: Prompts, Children 
 └─────────────────────────────┘   └─────────────────────────────┘   └─────────────────────────────┘
 ```
 
-**Why a summary pane plus on-demand peek, not always-on embedded terminals:** every embedded terminal is another ttyd WebSocket and another Zellij client attached to the child. With 10 children that is 10 live clients per tab, each one repainting. A summary pane costs nothing extra, and it already shows the thing the user is looking for: the prompt, the messages and the PR. The peek is there for "what is it doing right now", and only one is live at a time.
+**Why one terminal, read-only:** every embedded terminal is another ttyd WebSocket and another Zellij client attached to the child. Showing all 10 children's terminals would mean 10 live clients per tab, each one repainting. Showing only the selected child's keeps the cost at one client, whichever child is selected. Read-only means a stray keypress in the PM tab can't reach a child. Input is the full terminal's job, where the user is clearly working in that session. The read-only view is a second ttyd listener in read-only mode (`ttyd -R`), started on demand for the selected child and stopped when nobody views it (**unverified:** whether its client resizes the child's panes for other viewers; see section 14). On a phone the terminal stays behind the `>_` tab, since there is no room for it beside a card.
 
 ## 4. Data model
 
@@ -199,7 +201,10 @@ One record per agent pane, stored next to the pane's status: `sessions/<s>/agent
   "branch": "feat/invoice-retry",
   "pr": {"ref": "acme/billing#41", "url": "…", "state": "OPEN", "draft": false,
          "review": "REVIEW_REQUIRED", "checks": "PENDING", "failed": [], "mergeable": "MERGEABLE",
-         "issue": {"ref": "acme/billing#12", "url": "…"}, "updated_at": 1764460050},
+         "issue": {"ref": "acme/billing#12", "url": "…"}, "updated_at": 1764460050,
+         "lifecycle": "ready"},  // draft|ready|checks_failed|changes_requested|approved|merge_ready|merged|closed
+  "work_item": {"provider": "github", "key": "acme/billing#12", "title": "Retry failed invoices",
+                "state": "OPEN", "url": "…"},       // provider-neutral; Jira later
   "todo": {"done": 3, "total": 7},                    // when the todo feature exists, else null
   "ended_at": null                                    // set for entries in the "Ended" list
 }
@@ -469,9 +474,33 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 - **Version skew:** helper protocol 3 only adds `snapshot` fields and new operations. A protocol-3 helper works under a gateway one release older (the usual order is to upgrade the gateway alone), and an older helper under a new gateway shows "waiting" without prompt detail.
 - **No per-tick work on the target:** `snapshot` only reads what hooks already wrote. The branch is recorded by hooks, not by a `git` call each second. The stream fan-out and the PR cache live on the gateway.
 - **Membership fields** (`uid`, `parent_uid`) are written on the gateway and reach the target through the existing `meta.json` mirror, so helper-side readers see the same links.
-- **Terminals:** the peek and full-terminal links use the session's existing terminal proxy, which already attaches to remote Zellij.
+- **Terminals:** the read-only and full-terminal views use the session's existing terminal proxy, which already attaches to remote Zellij.
 
-## 11. Phasing
+## 11. Coordination in code, not in tokens
+
+A PM agent today spends tokens on bookkeeping: it runs `gh` to see where PRs stand, reads its inbox, and reacts to messages typed into its pane. The workspace moves that bookkeeping into devbox code. The PM agent spends tokens only on decisions: approve this plan, what feedback to give, fix or escalate a failing check.
+
+- **Code owns PR state.** The PR watcher becomes the source of truth for each child's PR lifecycle. It reads `isDraft`, the check rollup, `reviewDecision` and `mergeable` from its existing once-a-minute search, and from GitHub webhooks where the deployment can receive them (phase 4). Neither the PM nor the children run `gh` to find out where a PR stands.
+- **Draft and ready are the contract.** Children open PRs as drafts, and the spawn guidance says so. Marking a PR ready means "done from my side". The watcher computes one `lifecycle` state per PR:
+  - the main path: `draft → ready → approved → merge_ready → merged`
+  - `checks_failed` and `changes_requested` lead back to work
+  - `merge_ready` means ready, required checks green, approved (or no review required) and mergeable
+
+  The rail badge, the child header and the digest all use this one state.
+- **Merging in code, opt-in.** Each PM session has a merge policy:
+  - `off`, the default
+  - `auto-merge`: enable GitHub auto-merge when the PR is ready
+  - `merge-when-ready`: merge with the repository's default method once `merge_ready`
+
+  It is set from the PM page as a user action, audited, and never settable by an agent. Branch protection still applies. A merge produces the existing merged message, so the post-merge flow starts the same way.
+- **Events pushed to the PM as a digest.** PR transitions, children finishing or ending, new prompts and membership changes are written to the event log. The PM agent receives them as **one compact digest message** (`kind: update`), batched over the existing nudge window, for example "billing-api#41 checks failed · billing-ui#42 merge-ready · billing-docs#43 merged · billing-ui waiting on a permission". It never gets one message per event, and it never polls. The digest is factual and states what happened, not what to do. Its kinds follow the existing urgency rules.
+- **Hooks are sensors only.** Hooks keep recording prompts and state, because that structure exists only there. Apart from the message delivery that already exists, they don't inject instructions into an agent's context.
+
+## 12. Work items: issues now, Jira later
+
+Each session has at most one **work item**: `{provider, key, title, state, url}`. It is set by `devbox spawn --issue`, by adopt, or from the UI, or parsed from the branch name (`feat/12-…`) or from the PR's closing reference. It is stored in `meta.json` and reaches remote targets through the meta mirror. GitHub issues are the first provider, and their title and state come from the PR watcher's existing query (`closingIssuesReferences`), so no new polling is added. Jira, or any other tracker, is a second provider behind the same interface (a lookup by key, cached, refreshed with the watcher's cycle). Adding a provider needs no UI change. The rail and the child header show the work item next to the PR badge.
+
+## 13. Phasing
 
 **Phase 0: verification**, inside the capture ticket.
 - Record Codex PermissionRequest payloads and approval keys.
@@ -485,7 +514,7 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 3. Event log and user-action audit.
 4. Answering from the page: guarded delivery, the confirmation tiers, the reserved `user` sender for idle input.
 5. Folder-trust detection by screen for spawned children (part of prompt capture, since spawn already hits it).
-6. Workspace rail and child pane: live status, prompt cards, open full terminal and back, a peek terminal, nested children collapsed, a responsive prompt queue that works on a phone.
+6. Workspace rail and child pane: live status, prompt cards, open full terminal and back, the selected child's read-only terminal shown by default, nested children collapsed, a responsive prompt queue that works on a phone.
 7. PR, CI and review badges from the watcher cache.
 
 **Phase 2: complete the workspace**
@@ -493,6 +522,8 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 - Adopt and detach (UI and CLI), parent uid, parent gone, the ended-children list.
 - A mobile layout with a bottom tab bar, a full-screen plan review and one-handed actions.
 - PM-aware push notifications: "billing-api needs a plan approval", deep-linked to `/view/<pm>?child=…&prompt=…`, still with no prompt text by default.
+- PR lifecycle state, the draft/ready contract, the opt-in merge policy and the PM event digest (section 11).
+- Work items with the GitHub issue provider (section 12).
 
 **Phase 3: later**
 - An activity timeline over the event log.
@@ -500,11 +531,18 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 - Claude subagents and background jobs as rows.
 - Delegated control: agents answering prompts for the user under explicit grants, calling the same answer primitive and audit.
 
-## 12. Risks and open questions
+**Phase 4 and beyond: future plans**
+- A Jira work-item provider, and others behind the same interface.
+- GitHub webhooks in place of polling where the deployment can receive them.
+- PM policies in code: rules the user approves for auto-answering low-risk permission prompts (for example read-only commands in the child's worktree), with everything else escalated to the user. This builds on delegated control and the audit log.
+- Cross-PM views: several PMs and their trees on one dashboard, with one prompt queue across them.
+- A daily summary per PM from the event log: what merged, what is blocked, what is waiting on the user.
+
+## 14. Risks and open questions
 
 - **Dialog drift.** Agent updates change dialog text and option order. The screen check turns drift into a refused answer instead of a wrong one. The templates live in one module with recorded fixtures per version, and CI checks the pinned versions.
 - **Focus jumps.** Delivery moves the focused pane in the target session (a Zellij 0.41 limit). Revisit with a Zellij upgrade.
-- **Embedded terminal sizing.** An embedded peek is another Zellij client, and it may resize the child's panes for the other viewers (**unverified**). If it does, the peek can be read-only and sized to the last full view, or it can be replaced by a periodic screen dump.
+- **Embedded terminal sizing.** The embedded read-only terminal is another Zellij client, and it may resize the child's panes for the other viewers (**unverified**). If it does, the peek can be read-only and sized to the last full view, or it can be replaced by a periodic screen dump.
 - **Gateway-local agents** can act as the user while the token is readable (section 7). `DEVBOX_USER_ACTIONS=access-only` is the mitigation, and separate runtimes are the real fix.
 - **Hook decisions** may become attractive if the terminal turns out to show the dialog while a `PermissionRequest` hook is still running. That would allow structured answers with no keystrokes. Measure before relying on it.
 - **Recommendation:** offer "approve plan with auto-accept edits" and "always allow" on a phone too, behind the second confirmation. Leaving them off would force the user back to a desktop for the most common PM decision, and the confirmation names the mode or rule being granted.
