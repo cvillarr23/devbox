@@ -119,6 +119,7 @@ class Runtime:
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
+        self._meta_sent = {}  # session -> the meta.json text last mirrored to its target
         self.responses = {}
         self._relay_tasks = {}  # request id -> task running that relayed request
         self.forwards = {}
@@ -160,6 +161,9 @@ class Runtime:
                 if previous:
                     await previous.close()
                 self.remotes[name] = remote
+                self._meta_sent.pop(name, None)
+                with contextlib.suppress(Exception):  # the poll retries it
+                    await self.sync_meta(name)
             used = {v['port'] for n, v in self.sessions.items() if n != name}
             port = old['port'] if old else next((p for p in range(7690, 7790) if p not in used), None)
             if port is None:
@@ -431,6 +435,18 @@ class Runtime:
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
         return {**result, 'connection': entry['connection']}
 
+    async def sync_meta(self, name):
+        """Mirror NAME's meta.json to its remote target, where the helper's own msg and hooks read it.
+        The gateway's copy is the source of truth; the poll repeats this after every change."""
+        remote = self.remotes.get(name)
+        if not remote:
+            return
+        meta = store.read_meta(name)
+        text = json.dumps(meta, sort_keys=True)
+        if self._meta_sent.get(name) != text:
+            await remote.call({'operation': 'meta', 'session': name, 'meta': meta})
+            self._meta_sent[name] = text
+
     async def ack(self, name):
         if self.sessions[name]['target']['type'] == 'local':
             store.ack_done(name)
@@ -458,6 +474,7 @@ class Runtime:
             await self.ensure(name, spec['environment'], cwd)
             if link:
                 store.update_meta(name, {'parent': link})
+                await self.sync_meta(name)
             await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link))
         except BaseException:
             await self._discard_spawn(name, parent, worktree)
@@ -590,6 +607,7 @@ class Runtime:
             return
         try:
             await message_router.flush_outbox(self, name)
+            await self.sync_meta(name)
             result = await remote.call({'operation': 'snapshot', 'sessions': [name],
                                         'responses': self.responses.pop(name, {})})
             self.remote_states[name] = result['states'][name]

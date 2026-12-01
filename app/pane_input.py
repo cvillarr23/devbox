@@ -4,6 +4,7 @@ Zellij 0.41 actions only reach the focused pane of an attached client, so
 this attaches a short-lived client when none is attached, moves focus until
 the target pane has it, then types the line and presses Enter.
 """
+import os
 import subprocess
 import time
 
@@ -12,8 +13,11 @@ MAX_FOCUS_STEPS = 8
 
 
 def _action(session, *args):
-    result = subprocess.run(["zellij", "-s", session, "action", *args],
-                            capture_output=True, text=True, timeout=10)
+    try:
+        result = subprocess.run(["zellij", "-s", session, "action", *args],
+                                capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
     return result.stdout if result.returncode == 0 else None
 
 
@@ -26,8 +30,13 @@ def focused_panes(session):
 
 def _attach_temporary_client(session):
     """A detached session silently drops typed text; `script` gives the client a pty."""
-    client = subprocess.Popen(["script", "-qfc", "zellij attach " + session, "/dev/null"],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # The remote helper runs without a terminal, so TERM may be unset; zellij won't start without one.
+    env = {**os.environ, "TERM": os.environ.get("TERM") or "xterm-256color"}
+    try:
+        client = subprocess.Popen(["script", "-qfc", "zellij attach " + session, "/dev/null"], env=env,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
     for _ in range(20):
         if focused_panes(session):
             return client

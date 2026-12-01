@@ -177,6 +177,16 @@ def update_meta(name, patch):
     return meta
 
 
+def replace_meta(name, meta):
+    """Store META as NAME's whole meta.json. The gateway mirrors its copy to a remote
+    target this way; its cwd is a gateway path, so cwd isn't checked here."""
+    clean = {k: meta[k] for k in META_DEFAULTS if k in meta}
+    _validate({k: v for k, v in clean.items() if k != "cwd"})
+    with _locked(name):
+        _atomic_write(os.path.join(session_dir(name), "meta.json"),
+                      json.dumps({**META_DEFAULTS, **clean}, indent=2) + "\n")
+
+
 def parent_session(meta):
     """The session half of a meta `parent` link ("session" or "session:pane")."""
     return meta.get("parent", "").partition(":")[0]
