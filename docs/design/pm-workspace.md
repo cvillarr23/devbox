@@ -68,6 +68,12 @@ The rail lists, from the top:
 2. **The PM itself**: selecting it shows the PM's terminal, which is the default.
 3. **Each child**: state dot, name, PR badge, unread count and last activity. Grandchildren are collapsed under their parent, with a count and an aggregate state ("2 working, 1 waiting"). They expand in place.
 4. **Ended (n)**: collapsed, children that ended in the last 24 hours.
+5. **Shells**: plain shell sessions opened from this page (below).
+6. **+ New child…** and **+ Shell** actions.
+
+**Adding a child.** **+ New child…** opens the existing spawn form (name, agent, model, permission mode, worktree branch, prompt) with this PM preset as the parent. It calls `POST /api/spawn` with `parent: <pm>`. That route is dashboard-only when `parent` is set, and it is a user action, audited. The result is the same as the PM running `devbox spawn`, including the parent link and the spawn limit.
+
+**One-off commands.** **+ Shell** creates a plain session with no agent, in the PM's environment and working directory, named `<pm>-sh<n>`. Its meta has `kind: "shell"` and `parent: <pm>`. It opens as a main-area tab and is listed under Shells in the rail. A shell is a separate session, so a quick command never lands in an agent's prompt. Nudges, prompt capture, the digest and the spawn limit ignore shells. Closing its tab ends it after a confirm, or it can be kept for later. The main area shows its open views as tabs: the PM terminal, Prompts, the selected child and any open shells.
 
 The main area shows one of three things:
 - the PM terminal
@@ -226,6 +232,7 @@ One record per agent pane, stored next to the pane's status: `sessions/<s>/agent
 
 ```jsonc
 { "parent": "pm-billing:0",           // unchanged format
+  "kind": "",                         // new: "" for a normal session, "shell" for a scratch shell
   "parent_uid": "4f1c…",              // new: the parent's session uid at link time
   "uid": "9a2e…" }                    // new: random id given to every session at creation
 ```
