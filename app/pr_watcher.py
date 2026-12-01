@@ -23,7 +23,8 @@ MERGED_WINDOW = 24 * 3600
 SENDER = {"session": "devbox", "pane": None}
 QUERY = """
 query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
-  number title url body headRefName merged state mergedAt
+  number title url body headRefName merged state mergedAt isDraft reviewDecision mergeable updatedAt
+  closingIssuesReferences(first: 1) { nodes { number url repository { nameWithOwner } } }
   repository { nameWithOwner }
   reviews(last: 10) { nodes { id state author { login } } }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state
@@ -46,6 +47,73 @@ def _merged_since_start(pr):
 
 def _state_path():
     return Path(store.state_dir()) / "pr-events.json"
+
+
+def _status_path():
+    return Path(store.state_dir()) / "pr-status.json"
+
+
+def _epoch(stamp):
+    try:
+        return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return 0
+
+
+def lifecycle(state, draft, review, checks, mergeable):
+    """The one state the rail, header and digest show for a PR."""
+    if state == "MERGED":
+        return "merged"
+    if state == "CLOSED":
+        return "closed"
+    if draft:
+        return "draft"
+    if checks == "FAILURE":
+        return "checks_failed"
+    if review == "CHANGES_REQUESTED":
+        return "changes_requested"
+    clean = checks in (None, "SUCCESS") and mergeable == "MERGEABLE"
+    if review == "APPROVED":
+        return "merge_ready" if clean else "approved"
+    if review is None and clean:  # no review required
+        return "merge_ready"
+    return "ready"
+
+
+def summary(pr):
+    """The `pr` object the status hub puts on a tree node, from one GraphQL PR node."""
+    _, failed = _failed_checks(pr)
+    commit = (pr["commits"]["nodes"] or [{}])[0].get("commit") or {}
+    checks = (commit.get("statusCheckRollup") or {}).get("state")
+    if failed or checks == "ERROR":
+        checks = "FAILURE"
+    state = "MERGED" if pr["merged"] else pr.get("state", "OPEN")
+    review, mergeable = pr.get("reviewDecision"), pr.get("mergeable")
+    closing = ((pr.get("closingIssuesReferences") or {}).get("nodes") or [None])[0]
+    issue = None
+    if closing:
+        issue = {"ref": "%s#%d" % (closing["repository"]["nameWithOwner"], closing["number"]), "url": closing["url"]}
+    return {"ref": "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"]), "url": pr["url"],
+            "state": state, "draft": bool(pr.get("isDraft")), "review": review, "checks": checks,
+            "failed": failed, "mergeable": mergeable, "issue": issue, "updated_at": _epoch(pr.get("updatedAt")),
+            "lifecycle": lifecycle(state, bool(pr.get("isDraft")), review, checks, mergeable)}
+
+
+def _write_status(rt, matched):
+    """Write pr-status.json: session -> summary, one PR per session (an open one wins, then the newest).
+    A merged PR outlives the query window while its session lives; one that vanished unmerged is dropped."""
+    try:
+        old = json.loads(_status_path().read_text())
+    except (OSError, ValueError):
+        old = {}
+    result = {n: s for n, s in old.items() if n in rt.sessions and n not in matched
+              and isinstance(s, dict) and s.get("state") == "MERGED"}
+    for name, items in matched.items():
+        items.sort(key=lambda s: (s["state"] == "OPEN", s["updated_at"]))
+        result[name] = items[-1]
+    text = json.dumps(result, sort_keys=True)
+    if text != json.dumps(old, sort_keys=True):
+        store._atomic_write(str(_status_path()), text)
 
 
 def _load():
@@ -173,11 +241,14 @@ async def cycle(rt):
     _warned = False
     stored = _load()
     result = dict(stored)
+    matched = {}
     for pr in prs:
         ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
         session = await owner(rt, pr)
         if not session:
             continue
+        matched.setdefault(session, []).append(summary(pr))
         result[ref] = await _handle(rt, pr, stored.get(ref, {}), session)
+    _write_status(rt, matched)
     if result != stored:
         store._atomic_write(str(_state_path()), json.dumps(result))
