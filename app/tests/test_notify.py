@@ -221,6 +221,7 @@ async def test_cycle_reads_runtime_status_and_forgets_ended_sessions(ntfy):
 
     class Hub:
         state = status('working')
+        fresh = True
 
         def status(self, name):
             return self.state

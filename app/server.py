@@ -345,12 +345,14 @@ async def tree_events(request):
     if name not in rt.sessions:
         raise web.HTTPNotFound()
     depth = _tree_depth(request)
+    if len(rt.hub.subscribers) >= status_hub.MAX_STREAMS:
+        return web.json_response({'error': 'Too many open streams'}, status=503)
     response = web.StreamResponse(headers={
         'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no',
         'X-Content-Type-Options': 'nosniff'})
-    await response.prepare(request)
-    subscriber, snapshot = rt.hub.subscribe(name, depth)
+    subscriber, snapshot = rt.hub.subscribe(name, depth)  # right after the cap check: no await between
     try:
+        await response.prepare(request)
         await response.write(_event('snapshot', snapshot, snapshot['rev']))
         while True:
             try:

@@ -462,8 +462,10 @@ class Runtime:
         if proc and proc.returncode is not None:
             entry['connection'] = 'disconnected'
         if entry['target']['type'] == 'local':
-            # The hub's copy from the last tick; computed here only before a session's first tick.
-            result = self.hub.status(name) or {**store.session_status(name), 'unread': messages.unread_count(name)}
+            # The hub's copy from the last tick; computed here before a session's first tick,
+            # or when the hub has not ticked for a while.
+            cached = self.hub.status(name) if self.hub.fresh else None
+            result = cached or {**store.session_status(name), 'unread': messages.unread_count(name)}
         else:
             result = self.remote_states.get(name, {'state': 'unavailable', 'agents': []})
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
@@ -627,8 +629,7 @@ class Runtime:
             ticks += 1
             await asyncio.gather(*(self._poll_remote(name, remote) for name, remote in list(self.remotes.items())))
             # After the remote snapshots, so a remote change reaches the hub in the same second.
-            with contextlib.suppress(Exception):
-                await self.hub.tick()
+            await self.hub.tick()
             if ticks % 5 == 0:
                 with contextlib.suppress(Exception):
                     await asyncio.to_thread(self._nudge_local)

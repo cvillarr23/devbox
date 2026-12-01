@@ -5,6 +5,7 @@ once per transition, only after the state has held for `HOLD` seconds, never rep
 once the user acks a "done", and is dropped during quiet hours. Titles carry only the
 session name and state: prompt text and message bodies are never sent.
 """
+import asyncio
 import contextlib
 import datetime
 import os
@@ -119,6 +120,10 @@ class Notifier:
         for name in set(self.sessions) - set(live):
             self.forget(name)
         for name in live:
+            if not runtime.hub.fresh:  # the hub is failing: compute as before it existed
+                with contextlib.suppress(Exception):
+                    await self.observe(name, await asyncio.to_thread(runtime.status, name))
+                continue
             status = runtime.hub.status(name)
             if status is None:
                 continue  # not computed yet: the next tick has it

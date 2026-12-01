@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -22,6 +23,7 @@ import release
 import remote
 import runtime
 import server
+import status_hub
 
 ME = os.getpid()
 
@@ -188,6 +190,33 @@ async def test_rev_moves_only_on_change_and_patches_carry_whole_changed_nodes(rt
     assert subscriber.take()[2] == []
 
 
+@pytest.mark.asyncio
+async def test_failing_hub_is_logged_once_and_status_falls_back(rt, monkeypatch, capsys):
+    add(rt, 'one')
+    event(rt, 'one', 'UserPromptSubmit')
+    await rt.hub.tick()
+    assert rt.hub.fresh and rt.status('one')['state'] == 'working'
+
+    def broken(*args):
+        raise OSError('disk gone')
+    monkeypatch.setattr(rt.hub, '_compute', broken)
+    await rt.hub.tick()
+    await rt.hub.tick()
+    assert capsys.readouterr().out.count('status hub: tick failed: OSError: disk gone') == 1
+    event(rt, 'one', 'PermissionRequest')
+    assert rt.status('one')['state'] == 'working'  # within STALE the last good tick still serves
+    rt.hub.ticked_at -= 6
+    assert not rt.hub.fresh
+    assert rt.status('one')['state'] == 'waiting'  # stale: computed directly
+    seen = []
+
+    async def observe(name, status):
+        seen.append(status['state'])
+    rt.notifier.observe = observe
+    await rt.notifier.cycle(rt)
+    assert seen == ['waiting']
+
+
 # --- HTTP and the event stream ---
 
 @pytest_asyncio.fixture
@@ -260,6 +289,40 @@ async def test_stream_delivers_a_state_change_within_two_seconds(rt, client, mon
         response.close()
     finally:
         loop.cancel()
+
+
+@pytest.mark.asyncio
+async def test_open_streams_are_capped(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(status_hub, 'MAX_STREAMS', 2)
+    add(rt, 'pm')
+    await rt.hub.tick()
+    streams = [await http.get('/api/sessions/pm/tree/events') for _ in range(2)]
+    for stream in streams:
+        assert (await read_event(stream))[0] == 'snapshot'
+    refused = await http.get('/api/sessions/pm/tree/events')
+    assert refused.status == 503 and len(rt.hub.subscribers) == 2
+    streams[0].close()
+    for _ in range(50):
+        if len(rt.hub.subscribers) < 2:
+            break
+        await asyncio.sleep(.05)
+    again = await http.get('/api/sessions/pm/tree/events')
+    assert again.status == 200 and (await read_event(again))[0] == 'snapshot'
+    again.close(), streams[1].close()
+
+
+@pytest.mark.asyncio
+async def test_kill_reads_the_last_state_through_the_hub(rt, monkeypatch):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    event(rt, 'child', 'Stop')
+    await rt.hub.tick()
+    logged = []
+    monkeypatch.setattr(rt, '_log_child_ended', lambda name, state: logged.append((name, state)))
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
+    await rt.kill('child')
+    assert logged == [('child', 'done')]
 
 
 @pytest.mark.asyncio

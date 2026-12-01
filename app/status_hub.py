@@ -10,6 +10,7 @@ a patch carries only the whole nodes that changed since that subscriber's last e
 """
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import agent_process
@@ -18,6 +19,9 @@ import message_router
 import messages
 
 DEPTH = 2           # default subtree depth below the root
+STALE = 5           # seconds after the last good tick when readers stop trusting the cache
+LOG_EVERY = 60      # seconds between two logged tick failures
+MAX_STREAMS = 64    # open event streams, all PM pages together
 UNAVAILABLE = {'state': 'unavailable', 'agents': []}
 
 
@@ -56,6 +60,13 @@ class StatusHub:
         self.rev = 0
         self.subscribers = set()
         self._pr = (None, {})  # (pr-status.json mtime, its contents)
+        self.ticked_at = None  # monotonic time of the last good tick
+        self._logged_at = None
+
+    @property
+    def fresh(self):
+        """Whether the last good tick is recent; when not, readers compute status themselves."""
+        return self.ticked_at is not None and time.monotonic() - self.ticked_at < STALE
 
     def status(self, name):
         """NAME's status from the last tick, or None before its first one."""
@@ -66,6 +77,18 @@ class StatusHub:
         self.statuses.pop(name, None)
 
     async def tick(self):
+        """One tick; a failure is logged (at most once a minute) and leaves the cache to go stale."""
+        try:
+            await self._tick()
+        except Exception as exc:
+            now = time.monotonic()
+            if self._logged_at is None or now - self._logged_at >= LOG_EVERY:
+                self._logged_at = now
+                print('status hub: tick failed: %s: %s' % (type(exc).__name__, exc), flush=True)
+            return
+        self.ticked_at = time.monotonic()
+
+    async def _tick(self):
         rt = self.runtime
         entries = {n: {'local': e['target']['type'] == 'local', 'cwd': e.get('cwd', ''),
                        'environment': e.get('environment', ''), 'connection': e.get('connection', '')}
