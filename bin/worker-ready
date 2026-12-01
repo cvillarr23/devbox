@@ -2,4 +2,4 @@
 # Readiness probe for a workers pod: the helper's own `hello` requirements.
 command -v zellij >/dev/null && command -v python3 >/dev/null &&
   test -f "$HOME/.local/share/devbox/remote.py" &&
-  test -f /tmp/devbox-worker-ready  # written by worker-entrypoint after the install
+  test -f "${DEVBOX_WORKER_READY_FILE:-/tmp/devbox-worker-ready}"  # written by worker-entrypoint after the install

@@ -19,11 +19,13 @@ def worker(tmp_path):
     (bin_dir / 'zellij').chmod(0o755)
     home = tmp_path / 'home'
     home.mkdir()
-    env = {'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'HOME': str(home), 'DEVBOX_STATE_DIR': str(tmp_path / 'state')}
+    env = {'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'HOME': str(home), 'DEVBOX_STATE_DIR': str(tmp_path / 'state'),
+           'DEVBOX_WORKER_READY_FILE': str(tmp_path / 'worker-ready')}
     archive = subprocess.run(
         [sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import bootstrap; print(bootstrap.archive())' % str(APP)],
         capture_output=True, text=True, check=True, env=env).stdout
     subprocess.run([sys.executable, str(APP / 'remote_install.py'), '1'], input=archive, text=True, check=True, env=env, capture_output=True)
+    Path(env['DEVBOX_WORKER_READY_FILE']).touch()  # what the entrypoint does after the install
     return env
 
 
@@ -51,3 +53,9 @@ def test_ready_probe(worker):
     env = {**worker, 'PATH': '/usr/bin:/bin'}
     shell = subprocess.run([str(probe)], env={**env, 'PATH': str(Path(worker['HOME']))}, capture_output=True)
     assert shell.returncode != 0
+
+
+def test_not_ready_until_this_start_installed(worker):
+    """A helper left on the home volume by an earlier start isn't enough."""
+    Path(worker['DEVBOX_WORKER_READY_FILE']).unlink()
+    assert subprocess.run([str(ROOT / 'bin/worker-ready')], env=worker).returncode != 0
