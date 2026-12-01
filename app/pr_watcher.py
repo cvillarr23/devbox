@@ -105,6 +105,14 @@ async def owner(rt, pr):
     return None
 
 
+def pr_for(session):
+    """"owner/repo#N" of the PR the watcher last matched to SESSION, preferring an open one; None if unknown.
+    Reads only the watcher's stored state, so it makes no GitHub calls."""
+    mine = [(ref, st) for ref, st in _load().items() if st.get("session") == session]
+    mine.sort(key=lambda item: bool(item[1].get("merged")), reverse=True)  # open ones sort last
+    return mine[-1][0] if mine else None
+
+
 async def _send(rt, session, kind, body, pane=None):
     try:
         pane = pane or message_router._primary_pane(rt, session)
@@ -127,7 +135,7 @@ async def _handle(rt, pr, seen, session):
     first = not seen
     reviews = [r for r in pr["reviews"]["nodes"] if r["state"] in REVIEW_STATES]
     oid, failed = _failed_checks(pr)
-    state = {"merged": bool(pr["merged"]), "reviews": sorted(r["id"] for r in reviews),
+    state = {"session": session, "merged": bool(pr["merged"]), "reviews": sorted(r["id"] for r in reviews),
              "failed": {"sha": oid, "names": failed}}
     if pr["merged"]:
         # Unrecorded merged PRs seed silently unless they merged after we started,

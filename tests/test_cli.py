@@ -116,3 +116,15 @@ def test_no_socket_and_no_helper_is_a_clear_error(state, tmp_path, monkeypatch):
     cli.use_relay_without_socket()
     with pytest.raises(RuntimeError, match='absent.sock and no helper relay'):
         cli.invoke('pm', 'kill', {'names': ['a']})
+
+
+def test_events_on_a_remote_target_go_through_the_relay(state, monkeypatch, capsys):
+    for var in DETECTION_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv('DEVBOX_REMOTE', '1')
+    seen = []
+    monkeypatch.setattr(remote, 'queue_request', lambda op, args: seen.append((op, args)) or {'events': [{'type': 'child_ended'}]})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'events', '--session', 'work', '--type', 'child_ended'])
+    cli.main()
+    assert seen == [('events', {'type': 'child_ended', 'limit': 100})]
+    assert json.loads(capsys.readouterr().out) == {'type': 'child_ended'}

@@ -56,11 +56,3 @@ def test_concurrent_appends_do_not_interleave():
     lines = Path(events._path("a")).read_text().splitlines()
     assert len(lines) == 200
     assert all(json.loads(line)["text"] == payload for line in lines)
-
-
-def test_kill_logs_child_ended_to_parent():
-    import runtime
-    store.update_meta("child", {"parent": "pm:2"})
-    store.update_meta("pm", {})
-    runtime.Runtime._log_child_ended("child")
-    assert events.read("pm", "child_ended")[0]["child"] == "child"

@@ -529,10 +529,8 @@ def main():
         if args.command == 'kill':
             return run_kill(args)
         if args.command == 'events':
-            from urllib.parse import urlencode
-            query = urlencode({k: v for k, v in (('type', args.type), ('limit', args.limit)) if v})
             session = current_session(args.session)['session']
-            for event in request(f'/api/sessions/{session}/events?{query}')['events']:
+            for event in invoke(session, 'events', {'type': args.type, 'limit': args.limit})['events']:
                 print(json.dumps(event))
             return
         if args.command == 'doctor':

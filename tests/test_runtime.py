@@ -707,3 +707,30 @@ async def test_kill_disconnected_remote_session_always_succeeds(state, monkeypat
     await rt.kill('two')
     assert 'two' not in rt.sessions
     assert ({'operation': 'kill', 'session': 'two'} in calls) == reachable
+
+
+@pytest.mark.asyncio
+async def test_kill_logs_child_ended_to_the_parent_with_state_and_pr(state, monkeypatch):
+    import events
+    import pr_watcher
+    rt = runtime.Runtime()
+    for name in ('pm', 'kid'):
+        rt.sessions[name] = {'name': name, 'port': 7690, 'connection': 'connected', 'environment': 'local',
+                             'target': {'type': 'local'}, 'cwd': str(state), 'started_at': 1}
+    runtime.store.update_meta('pm', {})
+    runtime.store.update_meta('kid', {'parent': 'pm:1'})
+    store_pr = {'acme/x#7': {'session': 'kid', 'merged': False}, 'acme/x#3': {'session': 'other'}}
+    monkeypatch.setattr(pr_watcher, '_load', lambda: store_pr)
+    monkeypatch.setattr(rt, 'status', lambda n: {'state': 'working'})
+
+    async def fake_run(*a, **k): return ''
+    monkeypatch.setattr(runtime.environments, 'run', fake_run)
+    await rt.kill('kid')
+    [event] = events.read('pm', 'child_ended')
+    assert (event['child'], event['state'], event['pr']) == ('kid', 'working', 'acme/x#7')
+
+    runtime.store.update_meta('kid2', {'parent': 'pm'})
+    rt.sessions['kid2'] = {**rt.sessions['pm'], 'name': 'kid2'}
+    store_pr.clear()
+    await rt.kill('kid2')
+    assert events.read('pm', 'child_ended')[-1]['pr'] is None
