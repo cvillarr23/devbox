@@ -27,6 +27,7 @@ Other observations:
 - The "always allow" row's label depends on the rule: "Yes, and always allow access to DIR from this project" or "Yes, and don't ask again for: python3 *". Templates match it by prefix.
 - File tools ask "Do you want to create NAME?" (`screens/claude-permission-write.txt`), not "Do you want to proceed?".
 - The folder-trust dialog (`screens/claude-trust.txt`) fires no hook. Its cursor starts on "No, exit", and its rows have no digits.
+- An idle agent (`screens/claude-idle.txt`) shows an empty input box between two rules, with a placeholder: `❯ Try "…"`. Idle input is typed only when that box is on screen and no dialog is.
 - Text plus Enter typed while a dialog is open goes to the dialog, and Enter confirms the highlighted row. This is why delivery checks the screen before every step.
 - `transcript-question.jsonl` is an excerpt of the session transcript, from the user's message to the AskUserQuestion call. The agent's text before a prompt is a separate `assistant` entry with a `text` block.
 

@@ -1,14 +1,21 @@
-"""Type one line into a specific Zellij pane, or read what it shows.
+"""Type into a specific Zellij pane, or read what it shows.
 
 Zellij 0.41 actions only reach the focused pane of an attached client, so
 this attaches a short-lived client when none is attached, moves focus until
 the target pane has it, then types the line and presses Enter.
+
+Typing takes the session's typing lock (devbox_store.typing_lock), the same
+one a prompt answer holds for its whole claim, look and type sequence.
 """
+import contextlib
 import os
 import shutil
 import subprocess
 import tempfile
 import time
+
+import devbox_store as store
+import prompt_templates
 
 # Panes per tab in a devbox session are few; this bounds the focus search.
 MAX_FOCUS_STEPS = 8
@@ -65,18 +72,65 @@ def _focus(session, pane):
 
 
 def type_line(session, pane, text):
-    """Type TEXT plus Enter into SESSION's PANE; False when the pane can't be focused."""
+    """Type TEXT plus Enter into SESSION's PANE; False when the pane can't be focused.
+
+    Waits for the typing lock, and refuses (False) while the user holds the
+    user-typing lease, so the line is tried again later."""
     text = " ".join(text.split())
+    with store.typing_lock(session):
+        if store.typing_held(session):
+            return False
+        with attached(session) as pane_io:
+            if not pane_io.press(pane, [text]):
+                return False
+            time.sleep(0.3)
+            return pane_io.press(pane, ["ENTER"])
+
+
+class _Pane:
+    """dump/press on one session's panes through the client `attached` keeps."""
+
+    def __init__(self, session):
+        self.session = session
+
+    def dump(self, pane):
+        """The visible text of PANE, or None when it can't be focused or read."""
+        folder = tempfile.mkdtemp(prefix="devbox-screen-")
+        try:
+            if not _focus(self.session, str(pane)):
+                return None
+            path = os.path.join(folder, "screen.txt")
+            if _action(self.session, "dump-screen", path) is None:
+                return None
+            with open(path, errors="replace") as f:
+                return f.read()
+        except OSError:
+            return None
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def press(self, pane, keys):
+        """Send KEYS to PANE, in order: names from prompt_templates.KEYS, or literal text.
+        False when the pane can't be focused or a key isn't taken."""
+        for key in keys:
+            if not _focus(self.session, str(pane)):
+                return False
+            if key in prompt_templates.KEYS:
+                ok = _action(self.session, "write", *[str(b) for b in prompt_templates.KEYS[key].encode()])
+            else:
+                ok = _action(self.session, "write-chars", key)
+            if ok is None:
+                return False
+        return True
+
+
+@contextlib.contextmanager
+def attached(session):
+    """A _Pane for SESSION, with a short-lived client attached for the duration
+    when no client is attached (a detached session drops typed text)."""
     client = None if focused_panes(session) else _attach_temporary_client(session)
     try:
-        if not _focus(session, str(pane)):
-            return False
-        _action(session, "write-chars", text)
-        time.sleep(0.3)
-        _action(session, "write", "13")
-        return True
-    except (OSError, subprocess.SubprocessError):
-        return False
+        yield _Pane(session)
     finally:
         if client:
             _detach(client)
@@ -84,19 +138,11 @@ def type_line(session, pane, text):
 
 def dump_screen(session, pane):
     """The visible text of SESSION's PANE, or None when it can't be focused or read."""
-    client = None if focused_panes(session) else _attach_temporary_client(session)
-    folder = tempfile.mkdtemp(prefix="devbox-screen-")
-    try:
-        if not _focus(session, str(pane)):
-            return None
-        path = os.path.join(folder, "screen.txt")
-        if _action(session, "dump-screen", path) is None:
-            return None
-        with open(path, errors="replace") as f:
-            return f.read()
-    except OSError:
-        return None
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
-        if client:
-            _detach(client)
+    with attached(session) as pane_io:
+        return pane_io.dump(pane)
+
+
+def press(session, pane, keys):
+    """Send KEYS (see _Pane.press) to SESSION's PANE; the caller holds the typing lock."""
+    with attached(session) as pane_io:
+        return pane_io.press(pane, keys)

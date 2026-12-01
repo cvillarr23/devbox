@@ -21,6 +21,7 @@ import messages
 import notify
 import release
 import pr_watcher
+import prompt_answer
 import status_hub
 from browser import Browser
 
@@ -100,9 +101,23 @@ class Remote:
                 await self.proc.wait()
 
 
+class TargetOffline(RuntimeError):
+    """A user action for a remote session whose target isn't connected. Never queued:
+    an answer that waits is stale by the time it arrives."""
+
+
+class HelperTooOld(RuntimeError):
+    """The target's helper doesn't name the feature a user action needs."""
+
+
 class Runtime:
     RESTORE_BACKOFF = (15, 30, 60, 120, 375)  # seconds between remote restore tries (~10 min)
     RELAY_TIMEOUT = 90  # seconds one relayed request may run; the client gives up after 30
+    # What agents may ask for, over the Unix socket or relayed from a remote target.
+    # User actions (answering prompts, typing as the user) are never in this list.
+    OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
+                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes')
+    USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
 
     def __init__(self):
         self.targets = environments.load()
@@ -572,6 +587,8 @@ class Runtime:
     async def operation(self, name, operation, args, restricted=True):
         if name not in self.sessions:
             raise ValueError('Unknown session')
+        if operation not in self.OPERATIONS:
+            raise ValueError('Unknown operation')
         if operation == 'doctor':
             report = await self.remotes[name].call({'operation': 'doctor'}) if name in self.remotes else {}
             return {**report, 'session': name, 'environment': self.sessions[name]['environment'], **self.status(name)}
@@ -609,6 +626,27 @@ class Runtime:
                 raise ValueError('Unsupported remote notes action')
             return {'ok': True}
         raise ValueError('Unknown operation')
+
+    async def user_action(self, name, operation, args):
+        """Run a user action (`answer` or `input`, see prompt_answer) where NAME's Zellij runs.
+
+        Only the dashboard's user-action routes call this; it is not in OPERATIONS."""
+        entry = self.sessions[name]
+        if entry['target']['type'] == 'local':
+            if operation == 'answer':
+                return await asyncio.to_thread(prompt_answer.answer, name, args['prompt_id'], args['answer'])
+            return await asyncio.to_thread(prompt_answer.input_line, name, args['pane'], args['text'])
+        remote = self.remotes.get(name)
+        if remote is None or entry['connection'] != 'connected':
+            raise TargetOffline('target offline')
+        if operation not in remote.features:
+            raise HelperTooOld('The helper on this target cannot %s; update the target helper '
+                               '(devbox env bootstrap)' % ('answer prompts' if operation == 'answer' else 'type input'))
+        try:
+            return await remote.call({'operation': operation, 'session': name, **args},
+                                     timeout=self.USER_ACTION_TIMEOUT)
+        except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
+            raise TargetOffline('target offline: %s' % exc) from exc
 
     def _nudge_local(self):
         """Nudge idle local agents about urgent unread messages (the remote

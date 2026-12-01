@@ -18,10 +18,12 @@ import bootstrap
 import devbox_store as store
 import environments
 import events
+import message_router
 import diagnostics
+import prompt_answer
 import session_details
 import status_hub
-from runtime import Runtime
+from runtime import HelperTooOld, Runtime, TargetOffline
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -304,9 +306,9 @@ async def session(request):
         else:
             result = rt.browser.ack(name, data['id'], data['viewer'], data['status'])
         return web.json_response(result)
-    if action in ('open', 'forward', 'notes-command', 'doctor', 'spawn', 'kill', 'wait', 'msg-send', 'msg-config', 'msg-who', 'events', 'auth-register') and method == 'POST':
-        return web.json_response(await rt.operation(name, 'notes' if action == 'notes-command' else action, data,
-                                                    restricted=_policy(request) == 'unix'))
+    relayed = 'notes' if action == 'notes-command' else action
+    if method == 'POST' and action != 'notes' and relayed in rt.OPERATIONS:
+        return web.json_response(await rt.operation(name, relayed, data, restricted=_policy(request) == 'unix'))
     raise web.HTTPNotFound()
 
 
@@ -453,6 +455,111 @@ def _dashboard_only(request):
         raise web.HTTPForbidden(text='Origin header required')
 
 
+USER_ACTION_POLICIES = ('all', 'access-only')
+
+
+def _user_action(request):
+    """A route that acts as the user: dashboard only, and with DEVBOX_USER_ACTIONS=access-only
+    only on a listener whose auth an agent can't read (Cloudflare Access or the auth proxy)."""
+    _dashboard_only(request)
+    if request.app['user_actions'] == 'access-only' and _policy(request) not in ('cloudflare-access', 'proxy'):
+        raise web.HTTPForbidden(text='User actions are accepted only through Cloudflare Access or the auth proxy '
+                                     '(DEVBOX_USER_ACTIONS=access-only)')
+
+
+def _capped(value):
+    """Answer values for the audit, with every string capped like event text."""
+    if isinstance(value, str):
+        return events._cap_text(value)
+    if isinstance(value, list):
+        return [_capped(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k)[:events.MAX_TEXT]: _capped(v) for k, v in value.items()}
+    return value
+
+
+async def answer_prompt(request):
+    """POST /api/sessions/{name}/prompts/{prompt_id}/answer: deliver the user's answer."""
+    _user_action(request)
+    rt, name, prompt_id = request.app['runtime'], request.match_info['name'], request.match_info['prompt_id']
+    if name not in rt.sessions:
+        raise web.HTTPNotFound()
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise ValueError('Body must be a JSON object')
+    pane = prompt_answer.pane_of(prompt_id)
+    given = {k: data[k] for k in ('choice', 'answers', 'text') if k in data}
+    return await _run_user_action(request, name, pane, data, 'answer', {'prompt_id': prompt_id, 'answer': given},
+                                  {'prompt_id': prompt_id, 'choice': given.get('choice'),
+                                   'answers': _capped(given.get('answers')), 'text': given.get('text')})
+
+
+async def type_input(request):
+    """POST /api/sessions/{name}/input: type one line into an idle agent as the user."""
+    _user_action(request)
+    rt, name = request.app['runtime'], request.match_info['name']
+    if name not in rt.sessions:
+        raise web.HTTPNotFound()
+    data = await request.json()
+    if not isinstance(data, dict) or not isinstance(data.get('text'), str) or not data['text'].strip():
+        raise ValueError('text is required')
+    pane = str(data['pane']) if data.get('pane') not in (None, '') else message_router._primary_pane(rt, name)
+    if pane is None:
+        raise ValueError('No agent is running in %s' % name)
+    return await _run_user_action(request, name, pane, data, 'input', {'pane': pane, 'text': data['text']},
+                                  {'prompt_id': None, 'choice': None, 'text': data['text']})
+
+
+async def _run_user_action(request, name, pane, data, action, args, fields):
+    """Run ACTION on NAME's PANE, write the audit record, and map the result to a response."""
+    rt = request.app['runtime']
+    pm = data.get('via_pm')
+    pm = pm if isinstance(pm, str) and pm in rt.sessions and pm != name else None
+    via = 'pm:' + pm if pm else 'dashboard'
+    audit = {'actor': 'user', 'via': via, 'viewer': request.get('access_email') or _policy(request),
+             'policy': request.app['user_actions'], 'target': '%s:%s' % (name, pane), 'action': action,
+             'prompt_type': None, **fields}
+
+    def log(result, prompt_type=None):
+        record = {**audit, 'prompt_type': prompt_type or ('input' if action == 'input' else None), 'result': result}
+        for session in (name, pm) if pm else (name,):
+            events.append(session, 'user_action', **record)
+
+    if store.typing_held(name):
+        log('busy')
+        return web.json_response({'error': 'busy', 'reason': 'user typing'}, status=423)
+    try:
+        result = await rt.user_action(name, action, args)
+    except TargetOffline:
+        log('failed:offline')
+        return web.json_response({'error': 'target offline'}, status=503)
+    except HelperTooOld as exc:
+        log('failed:helper')
+        return web.json_response({'error': str(exc)}, status=501)
+    except (ValueError, KeyError, TypeError):
+        log('failed:invalid')
+        raise
+    except Exception:
+        log('failed:error')
+        raise
+    outcome, prompt_type = result.get('result'), result.get('prompt_type')
+    if outcome == 'delivered':
+        log('delivered', prompt_type)
+        rt.hub.publish_action({'target': audit['target'], 'prompt_id': fields['prompt_id'],
+                               'result': 'delivered', 'via': via})
+        return web.json_response({'result': 'delivered'})
+    if outcome == 'stale':
+        log('stale', prompt_type)
+        return web.json_response({'error': 'stale', 'prompt': result.get('prompt'), 'reason': result.get('reason')},
+                                 status=409)
+    if outcome == 'busy':
+        log('busy', prompt_type)
+        return web.json_response({'error': 'busy', 'reason': result.get('reason')}, status=423)
+    reason = str(result.get('reason') or 'failed')
+    log('failed:' + reason, prompt_type)
+    return web.json_response({'error': reason}, status=503)
+
+
 async def bao_status(request):
     _dashboard_only(request)
     bao = request.app['bao']
@@ -540,6 +647,9 @@ def create_app(runtime=None):
     if auth not in ('token', 'proxy', 'cloudflare-access'):
         raise ValueError('DEVBOX_AUTH_MODE must be token, proxy or cloudflare-access')
     app['auth'] = auth
+    app['user_actions'] = os.environ.get('DEVBOX_USER_ACTIONS', 'all')
+    if app['user_actions'] not in USER_ACTION_POLICIES:
+        raise ValueError('DEVBOX_USER_ACTIONS must be all or access-only')
     app['token_port'] = _token_port()
     app['bao'] = bao_login.from_env()
     if auth == 'cloudflare-access':
@@ -572,6 +682,8 @@ def create_app(runtime=None):
     app.router.add_route('*', '/api/sessions/{name}', session)
     app.router.add_get('/api/sessions/{name}/tree', tree)
     app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
+    app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
+    app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_route('*', '/api/sessions/{name}/{action:.*}', session)
     app.router.add_route('*', '/api/browser', browser)
     app.router.add_get('/api/environments', targets)

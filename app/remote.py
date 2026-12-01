@@ -65,6 +65,12 @@ def queue_request(operation, args):
         response.unlink(missing_ok=True)
 
 
+# Operations that act as the user. Only the gateway sends them, over the rpc
+# transport it started; agents' CLI and MCP calls reach the gateway through the
+# request queue below, which refuses them.
+USER_OPERATIONS = ('answer', 'input')
+
+
 def snapshot(names, responses):
     queue = Path(store.state_dir()) / 'requests'
     queue.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -83,9 +89,16 @@ def snapshot(names, responses):
             if time.time() - path.stat().st_mtime > relay_wait() + 10:
                 path.unlink(missing_ok=True)
                 continue
-            requests.append(json.loads(path.read_text()))
+            request = json.loads(path.read_text())
         except FileNotFoundError:
             continue
+        if isinstance(request, dict) and request.get('operation') in USER_OPERATIONS:
+            # Never relayed: only the user, through the gateway, answers prompts.
+            store._atomic_write(str(path.with_suffix('.response')),
+                                json.dumps({'error': 'Only the user can do this, from the dashboard'}))
+            path.unlink(missing_ok=True)
+            continue
+        requests.append(request)
     names = [name for name in names if store.valid_name(name)]
     discovered = agent_process.processes() if names else []
     states = {name: _session_state(name, discovered) for name in names}
@@ -210,6 +223,13 @@ def rpc(request):
     if op == 'ack':
         store.ack_done(request['session'])
         return {'ok': True}
+    if op in USER_OPERATIONS:
+        import prompt_answer
+        if not store.valid_name(request['session']):
+            raise ValueError('Invalid session')
+        if op == 'answer':
+            return prompt_answer.answer(request['session'], request['prompt_id'], request['answer'])
+        return prompt_answer.input_line(request['session'], request['pane'], request['text'])
     raise ValueError('Unknown remote operation')
 
 

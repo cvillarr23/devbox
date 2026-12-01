@@ -107,7 +107,11 @@ class CloudflareAccess:
             claims = await self._claims(token, session)
         except jwt.PyJWTError:
             return False
-        return self._email_allowed(claims)
+        if not self._email_allowed(claims):
+            return False
+        if isinstance(claims.get('email'), str):
+            request['access_email'] = claims['email']  # the viewer named in the user-action audit
+        return True
 
     async def _claims(self, token, session):
         kid = jwt.get_unverified_header(token).get('kid')

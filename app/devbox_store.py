@@ -503,6 +503,50 @@ def _clear_prompt_locked(name, pane, prompt_id=None):
     return True
 
 
+# An answer claims its prompt for this long, renewed before each step; the
+# record goes back to pending if neither a hook nor the answer touches it.
+ANSWER_LEASE = 10
+
+
+def claim_prompt(name, pane, prompt_id, lease=ANSWER_LEASE):
+    """Claim PANE's prompt PROMPT_ID for one answer: ("claimed" | "stale" | "busy", record).
+
+    stale: there is no prompt or it has another id (the record is the current one or None).
+    busy: another answer holds the claim and its lease hasn't run out."""
+    with _locked(name):
+        record = read_prompt(name, str(pane))
+        if not record or record["id"] != prompt_id:
+            return "stale", record
+        if record.get("status") == "answering":
+            return "busy", record
+        record.update(status="answering", lease_until=time.time() + lease)
+        _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+        return "claimed", record
+
+
+def renew_claim(name, pane, prompt_id, lease=ANSWER_LEASE):
+    """Extend the claim on PROMPT_ID; False when the record moved on meanwhile."""
+    with _locked(name):
+        record = _load(_pane_file(name, pane, ".prompt.json"), {})
+        if record.get("id") != prompt_id or record.get("status") != "answering":
+            return False
+        record["lease_until"] = time.time() + lease
+        _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+        return True
+
+
+def release_claim(name, pane, prompt_id):
+    """Put PROMPT_ID back to pending (an answer that typed nothing, or stopped part way)."""
+    with _locked(name):
+        record = _load(_pane_file(name, pane, ".prompt.json"), {})
+        if record.get("id") != prompt_id:
+            return False
+        record["status"] = "pending"
+        record.pop("lease_until", None)
+        _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+        return True
+
+
 def _cap(text, limit):
     """TEXT cut to at most LIMIT UTF-8 bytes, never mid-character."""
     text = text if isinstance(text, str) else ""
@@ -895,3 +939,79 @@ def ack_done(name):
             if entry.get("state") == "done" and not entry.get("acked"):
                 entry["acked"] = True
                 _atomic_write(path, json.dumps(entry) + "\n")
+
+
+# --- typing into a pane -------------------------------------------------------
+# Three things type into an agent's pane: a prompt answer, a message nudge and the
+# user in a writable terminal. Answers and nudges serialize on typing_lock, so a
+# nudge never lands between a digit and its Enter. The user-typing lease
+# (sessions/<name>/typing.json) marks a session the user is typing into: while it
+# is held, nudges wait and answers are refused as busy.
+
+TYPING_LEASE = 30  # seconds; the page renews every 10
+
+
+@contextlib.contextmanager
+def typing_lock(name):
+    """Held while keys are typed into NAME's panes. Separate from the session lock,
+    so hooks are never held up by a slow terminal."""
+    lock = os.path.join(_ensure_dir(name), ".typing.lock")
+    with open(lock, "a") as f:
+        _hand_to_owner(lock)
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _typing_path(name):
+    return os.path.join(session_dir(name), "typing.json")
+
+
+def _typing_locked(name):
+    lease = _load(_typing_path(name), {})
+    return lease if lease.get("holder") and lease.get("until", 0) > time.time() else None
+
+
+def typing_held(name):
+    """The live user-typing lease on NAME ({"holder", "until"}), or None."""
+    with _locked(name):
+        return _typing_locked(name)
+
+
+def take_typing(name, holder, ttl=TYPING_LEASE):
+    """Take (or renew) the user-typing lease for HOLDER, an id the page picks per
+    modal. Returns the lease, or None while another holder's lease is live."""
+    if not isinstance(holder, str) or not 1 <= len(holder) <= 128:
+        raise ValueError("holder must be a string of 1-128 characters")
+    with _locked(name):
+        current = _typing_locked(name)
+        if current and current["holder"] != holder:
+            return None
+        lease = {"holder": holder, "until": time.time() + ttl}
+        _atomic_write(_typing_path(name), json.dumps(lease) + "\n")
+        return lease
+
+
+def renew_typing(name, holder, ttl=TYPING_LEASE):
+    """Extend HOLDER's live lease; None when it lapsed or someone else holds it
+    (take it again to start a new one)."""
+    with _locked(name):
+        current = _typing_locked(name)
+        if not current or current["holder"] != holder:
+            return None
+        lease = {"holder": holder, "until": time.time() + ttl}
+        _atomic_write(_typing_path(name), json.dumps(lease) + "\n")
+        return lease
+
+
+def release_typing(name, holder):
+    """End HOLDER's lease; True if it held one."""
+    with _locked(name):
+        current = _load(_typing_path(name), {})
+        if current.get("holder") != holder:
+            return False
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(_typing_path(name))
+        return True

@@ -1,0 +1,19 @@
+ ▐▛███▛█   Claude Code v2.1.289
+▝▜██████▀  Haiku 4.5 · Claude Pro
+ ▝▝   ▝▝   /home/user/probe
+
+
+──────────────────────────────────────────────────────────────────────────────
+❯ Try "fix typecheck errors"
+──────────────────────────────────────────────────────────────────────────────
+  ⚠ Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker ·…
+  ⏸ manual mode on · ? for shortcuts                                     /rc
+
+
+
+
+
+
+
+
+
