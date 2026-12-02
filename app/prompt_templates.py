@@ -5,6 +5,7 @@ the parts that depend on the agent's terminal UI and so on its version:
 
 - `choices(agent, type, tool_name)`: what a prompt card offers.
 - `SIGNATURES`: text that must be on screen before anything is typed.
+- `idle_box(agent, screen)`: whether an idle agent's empty input box is shown.
 - `steps(record, answer)`: the keystrokes for an answer, as steps that are
   checked against the current screen one at a time (`resolve`), so a dialog
   that moved on or changed its wording refuses the answer instead of
@@ -34,6 +35,26 @@ SIGNATURES = {
                        r"|grant these permissions|send input to)"],
     },
 }
+
+# The idle input box. Claude 2.1.289: "❯" between two rules, empty or with its
+# placeholder ("❯ Try \"fix typecheck errors\""). Codex (unverified): the "›" composer.
+_RULE_RE = re.compile(r"^\s*─{20,}\s*$")
+_CLAUDE_EMPTY_BOX_RE = re.compile(r'^❯\s*(Try ".*")?\s*$')
+_CODEX_COMPOSER_RE = re.compile(r"^\s*›\s")
+
+
+def idle_box(agent, screen):
+    """True when SCREEN shows AGENT's input box ready for a new line, and no known dialog."""
+    if any(signature_matches(agent, kind, screen) for kind in SIGNATURES.get(agent, {})):
+        return False
+    lines = screen.splitlines()
+    if agent == "claude":
+        return any(_RULE_RE.match(lines[i - 1]) and _CLAUDE_EMPTY_BOX_RE.match(lines[i].strip())
+                   and _RULE_RE.match(lines[i + 1]) for i in range(1, len(lines) - 1))
+    if agent == "codex":
+        return any(_CODEX_COMPOSER_RE.match(line) for line in lines)
+    return False
+
 
 _CLAUDE_PERMISSION = [
     {"id": "yes", "label": "Yes"},
@@ -134,9 +155,10 @@ def steps(record, answer):
     """The checked steps that deliver ANSWER to RECORD's dialog.
 
     ANSWER is {"choice": id, "text"?: str} for permission, plan and trust
-    prompts, and {"answers": {question: label | [labels] | {"text": str}}} for
+    prompts, {"text": str} for idle input, and {"answers": {question: label | [labels] | {"text": str}}} for
     questions. Each step is one of:
       {"expect": kind}             the dialog signature for KIND must be on screen
+                                   (for "input": the empty input box, no dialog)
       {"digit": label, "prefix"?}  press the digit shown next to LABEL
       {"move_to": label}           press Down until the cursor is on LABEL's row
       {"key": name}                press a key from KEYS
@@ -146,6 +168,12 @@ def steps(record, answer):
     agent, kind = record.get("agent"), record.get("type")
     if kind == "question":
         return _question_steps(record, answer)
+    if kind == "input":
+        # Idle input: one line into the empty input box, then Enter.
+        text = _one_line(answer.get("text", ""))
+        if not text:
+            raise ValueError("text is required")
+        return [{"expect": "input"}, {"text": text}, {"key": "ENTER"}]
     choice = _choice(agent, kind, answer.get("choice"))
     if not choice:
         raise ValueError("unknown choice %r for %s %s" % (answer.get("choice"), agent, kind))
@@ -208,6 +236,10 @@ def resolve(record, step, screen):
     Raises Mismatch when the screen doesn't fit the step: delivery then stops
     and reports the answer as stale."""
     agent = record.get("agent")
+    if step.get("expect") == "input":
+        if not idle_box(agent, screen):
+            raise Mismatch("no empty input box on screen")
+        return []
     if "expect" in step:
         if not signature_matches(agent, step["expect"], screen):
             raise Mismatch("no %s dialog on screen" % step["expect"])

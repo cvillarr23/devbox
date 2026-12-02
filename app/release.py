@@ -8,7 +8,9 @@ PROTOCOL = 2
 # and a newer one uses a feature only when the helper names it.
 #   prompts: snapshot agents carry their pending prompt record (`agents[i].prompt`)
 #   branch:  snapshot states carry the branch checked out in the session
-FEATURES = ('prompts', 'branch')
+#   answer:  the `answer` operation types a user's answer into a pending prompt
+#   input:   the `input` operation types a user's line into an idle agent
+FEATURES = ('prompts', 'branch', 'answer', 'input')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

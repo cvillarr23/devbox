@@ -325,8 +325,9 @@ The helper protocol stays at 2. The helper's `hello` reply gains a `features` li
 
 - `prompts`: in `snapshot`, each agent carries its pane's pending prompt record as `agents[i].prompt`.
 - `branch`: in `snapshot`, each session's state gains `branch`.
-- `answer {session, pane, prompt_id, keys | text}` runs the guarded delivery (section 6) on the target, next to Zellij, and returns `delivered`, `stale` or `busy`.
+- `answer {session, prompt_id, answer}` runs the guarded delivery (section 6) on the target, next to Zellij, and returns `delivered`, `stale` or `busy`.
 - `input {session, pane, text}` delivers idle input with the same guards.
+- The target resolves the keys from the answer itself, against its own screen, so the gateway never sends raw keystrokes.
 
 Each of `answer` and `input` is a feature of the same name, sent only to a helper that names it. A helper without these features still works, but shows "waiting" with no prompt detail, and answering is disabled with "update the target helper".
 

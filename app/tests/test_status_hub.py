@@ -409,9 +409,9 @@ def test_previous_gateway_accepts_the_new_helper(monkeypatch):
     protocols 2 and 1 and knows no features) connects to this helper."""
     monkeypatch.setattr(remote.shutil, 'which', lambda tool: '/usr/bin/' + tool)
     hello = remote.rpc({'operation': 'hello'})
-    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch']
+    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input']
     monkeypatch.setattr(release, 'SUPPORTED_PROTOCOLS', frozenset({2, 1}))  # the previous release's
-    assert connect(monkeypatch, hello).features == {'prompts', 'branch'}
+    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input'}
 
 
 def test_new_gateway_accepts_a_helper_without_features(monkeypatch):

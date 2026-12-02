@@ -13,6 +13,7 @@
 | `DEVBOX_ACCESS_EMAILS` | unset | `cloudflare-access` only, optional: comma-separated allowlist matched case-insensitively against the JWT `email` claim |
 | `DEVBOX_TOKEN_FILE` | `<state>/access-token` | Existing token file or generated token location, used by `token` mode and by `DEVBOX_TOKEN_PORT` |
 | `DEVBOX_TOKEN_PORT` | unset | Optional second HTTP listener that always uses token auth, whatever `DEVBOX_AUTH_MODE` is. For a private fallback ingress only; never expose it publicly ([token port](#token-port)) |
+| `DEVBOX_USER_ACTIONS` | `all` | Where the dashboard may act as the user (answer an agent's prompt, type a line into an idle agent). `all`: on every HTTP listener. `access-only`: only through Cloudflare Access or the auth proxy; the token listener can still view but not act. Recommended with Access ([acting as the user](#acting-as-the-user)) |
 | `DEVBOX_SECURE_COOKIE` | unset | Set `1` when HTTPS terminates at a reverse proxy |
 | `DEVBOX_CHROME_SANDBOX` | `0` | Set `1` when the runtime permits Chrome's sandbox namespaces |
 | `DEVBOX_CHROME` | `google-chrome` | Browser executable for a derived image, such as `chromium` on arm64 ([host Chrome](host-chrome.md)) |
@@ -175,6 +176,25 @@ The OIDC role and the OAuth client must allow `<DEVBOX_PUBLIC_URL>/oidc/callback
 Security: the start route is refused on the Unix socket (which agents and the `devbox` CLI use) and needs an `Origin` header matching the host, a JSON body and the listener's normal auth (Access JWT, or the token on `DEVBOX_TOKEN_PORT`). The callback needs the same auth as the rest of the app, so only the signed-in user's browser completes it. `~/.vault-token` carries the same trust as running `bao login` in a terminal: every session and agent running as that Unix user in the pod can read it.
 
 Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback state=<first 6 chars> flow=bao|relay outcome=<claimed|replayed|unknown|expired|disconnected|failed|write-failed>`. Codes, nonces, tokens and full states are never logged.
+
+## Acting as the user
+
+Two routes type into an agent's terminal on the user's behalf:
+
+- `POST /api/sessions/{name}/prompts/{id}/answer` answers a pending prompt (a permission, a question, a plan approval, folder trust). Body: `{"choice": "yes"}`, `{"choice": "no_note", "text": "…"}` or `{"answers": {"<question>": "<label>"}}`.
+- `POST /api/sessions/{name}/input` types one line into an agent that is idle or done: `{"text": "…", "pane"?: "0"}`.
+
+Both return `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current prompt or null>}` when the prompt was already answered or the screen no longer shows it, `423 {"error": "busy", "reason"}` while another answer holds the prompt or the user is typing into that session, `503 {"error": "target offline"}` when a remote target isn't connected (never queued), and `501` when the target's helper is too old to answer (update it with `devbox env bootstrap`).
+
+Delivery types only what the screen confirms. It claims the prompt by id, dumps the agent's pane, checks the dialog's text and the label next to the key it is about to press, and repeats that check before every keystroke. A mismatch types nothing more. Answers and message nudges share one lock per session, so a nudge never lands inside an answer. For a remote session the same steps run in the target's helper, next to its Zellij.
+
+Who can call them:
+
+- Both routes are refused on the Unix socket, which agents and the `devbox` CLI use, and need an `Origin` header matching the host, a JSON body and the listener's auth. The `devbox` CLI, the MCP server and the remote helper's request queue have no operation that reaches them, and the helper accepts `answer` and `input` only from the gateway's own connection.
+- An agent that can read the gateway's token file can call the HTTP API as the user. That is the case for sessions in the gateway's own environment (`local`), which run as the same Unix user. With Cloudflare Access or the auth proxy in front, set `DEVBOX_USER_ACTIONS=access-only` so the token listener can't act. Sessions in a separate runtime (a workers pod or an ssh target) never see the token.
+- On a remote target an agent can write any pane's prompt record, so the record is never trusted to describe the screen: without the matching dialog on screen, nothing is typed.
+
+Every attempt, including stale, busy and failed ones, appends a `user_action` record to the target session's event log (`devbox events --type user_action`), with the viewer (the Access email, or `token`/`proxy`), the listener policy, the choice, and any text the user typed (capped at 2 KiB). An answer sent from a PM's page is copied to the PM's log too.
 
 ## Network behavior
 

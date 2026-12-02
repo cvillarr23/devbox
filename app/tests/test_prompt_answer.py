@@ -1,0 +1,500 @@
+"""Answering a pending prompt as the user: claim, look, type, release, and who may ask for it.
+
+A fake terminal stands in for Zellij: its screen moves on as keys arrive, and
+it records every key, so each refusal can show that nothing was typed.
+"""
+import asyncio
+import contextlib
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import aiohttp
+import pytest
+import pytest_asyncio
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import devbox_store as store  # noqa: E402
+import events  # noqa: E402
+import mcp_server  # noqa: E402
+import messages  # noqa: E402
+import pane_input  # noqa: E402
+import prompt_answer  # noqa: E402
+import release  # noqa: E402
+import remote  # noqa: E402
+import runtime  # noqa: E402
+import server  # noqa: E402
+
+SCREENS = Path(__file__).parent / "fixtures" / "hooks" / "claude-2.1.289" / "screens"
+ME = os.getpid()
+
+
+def screen(name):
+    return (SCREENS / ("claude-%s.txt" % name)).read_text()
+
+
+class FakeTerm:
+    """One agent pane. MOVES maps (screen, key) to the screen shown after that key."""
+
+    def __init__(self, current, moves=None, log=None, on_press=None):
+        self.current, self.moves, self.on_press = current, moves or {}, on_press
+        self.keys = [] if log is None else log
+        self.dumps = 0
+
+    def dump(self, pane):
+        self.dumps += 1
+        return screen(self.current) if self.current else None
+
+    def press(self, pane, keys):
+        for key in keys:
+            self.keys.append(key)
+            if self.on_press:
+                self.on_press(key)
+            self.current = self.moves.get((self.current, key), self.current)
+        return True
+
+    def attach(self, session):
+        return contextlib.nullcontext(self)
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(prompt_answer, "SETTLE", 0)
+    monkeypatch.setattr(prompt_answer, "LOOK_EVERY", 0)
+    return tmp_path
+
+
+def permission(name="s1", pane="0"):
+    return store.write_prompt(name, pane, "claude", "permission",
+                              permission={"tool": "Bash", "summary": "Create probe-file.txt",
+                                          "input": {"command": "touch probe-file.txt"}})
+
+
+def idle_agent(name="s1", pane="0"):
+    store.record_agent_event(name, pane, "claude", {"hook_event_name": "Stop", "session_id": "x"}, ME)
+
+
+def answer(term, prompt_id, given, name="s1"):
+    return prompt_answer.answer(name, prompt_id, given, attach=term.attach, sleep=lambda s: None)
+
+
+# --- claim, look, type -------------------------------------------------------
+
+def test_permission_is_answered_with_the_digit_on_screen_and_left_for_the_hook():
+    record = permission()
+    term = FakeTerm("permission-bash")
+    assert answer(term, record["id"], {"choice": "yes"}) == {"result": "delivered", "prompt_type": "permission"}
+    assert term.keys == ["1"]
+    after = store.read_prompt("s1", "0")
+    assert after["id"] == record["id"] and after["status"] == "answering"
+
+
+def test_plain_no_clears_the_record_itself():
+    record = permission()
+    term = FakeTerm("permission-bash")
+    assert answer(term, record["id"], {"choice": "no"})["result"] == "delivered"
+    assert term.keys == ["3"] and store.read_prompt("s1", "0") is None
+
+
+def test_stale_id_is_refused_without_typing():
+    old = permission()
+    store.clear_prompt("s1", "0")
+    current = permission()  # answered in the terminal; a new dialog came up
+    term = FakeTerm("permission-bash")
+    result = answer(term, old["id"], {"choice": "yes"})
+    assert result["result"] == "stale" and result["prompt"]["id"] == current["id"]
+    assert term.keys == [] and term.dumps == 0
+
+
+def test_missing_prompt_is_stale_with_no_prompt():
+    term = FakeTerm("permission-bash")
+    assert answer(term, "0-4", {"choice": "yes"}) == {"result": "stale", "prompt": None, "reason": "prompt changed"}
+    assert term.keys == []
+
+
+def test_mismatched_screen_is_refused_without_typing_and_the_claim_released():
+    record = permission()
+    term = FakeTerm("plan")  # the record says permission, the pane shows a plan dialog
+    result = answer(term, record["id"], {"choice": "yes"})
+    assert result["result"] == "stale" and result["prompt"]["status"] == "pending"
+    assert term.keys == []
+
+
+def test_a_dialog_that_moves_on_part_way_gets_nothing_more():
+    """Plan feedback is a digit, the text, then Enter; the screen is checked before each."""
+    record = store.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
+    term = FakeTerm("plan", moves={("plan", "3"): "idle"})  # the agent went on after the digit
+    result = answer(term, record["id"], {"choice": "feedback", "text": "use cat"})
+    assert result["result"] == "stale" and term.keys == ["3"]
+
+
+def test_plan_feedback_types_digit_text_and_enter():
+    record = store.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
+    term = FakeTerm("plan", moves={("plan", "3"): "plan-feedback"})
+    assert answer(term, record["id"], {"choice": "feedback", "text": "use cat"})["result"] == "delivered"
+    assert term.keys == ["3", "use cat", "ENTER"]
+
+
+def test_multi_question_walks_the_tabs_and_submits_after_the_review():
+    request = next(json.loads(line) for line in (SCREENS.parent / "question-multi.jsonl").read_text().splitlines()
+                   if json.loads(line)["hook_event_name"] == "PermissionRequest")
+    record = store.write_prompt("s1", "0", "claude", "question", question={"questions": request["tool_input"]["questions"]})
+    term = FakeTerm("question-multi-tab1", moves={
+        ("question-multi-tab1", "1"): "question-multi-tab1-checked",
+        ("question-multi-tab1-checked", "TAB"): "question-multi-tab2",
+        ("question-multi-tab2", "ENTER"): "question-multi-review",
+        ("question-multi-review", "1"): "idle"})
+    given = {"answers": {"Which fruits should the probe pack?": ["Apple", "Cherry"], "What size box?": {"text": "medium"}}}
+    assert answer(term, record["id"], given)["result"] == "delivered"
+    assert term.keys == ["1", "3", "TAB", "3", "medium", "ENTER", "1"]
+
+
+def test_a_redrawing_screen_is_looked_at_again_before_refusing():
+    record = permission()
+    term = FakeTerm(None)
+    frames = iter(["idle", "permission-bash"])
+
+    def dump(pane):
+        term.current = next(frames, "permission-bash")
+        return screen(term.current)
+    term.dump = dump
+    assert answer(term, record["id"], {"choice": "yes"})["result"] == "delivered"
+
+
+def test_unreadable_pane_fails_without_typing():
+    record = permission()
+    term = FakeTerm(None)
+    assert answer(term, record["id"], {"choice": "yes"})["result"] == "failed"
+    assert term.keys == [] and store.read_prompt("s1", "0")["status"] == "pending"
+
+
+def test_bad_answer_is_rejected_and_leaves_the_prompt_pending():
+    record = permission()
+    with pytest.raises(ValueError):
+        answer(FakeTerm("permission-bash"), record["id"], {"choice": "launch"})
+    assert store.read_prompt("s1", "0")["status"] == "pending"
+
+
+def test_second_concurrent_answer_is_busy_and_types_nothing():
+    """Two tabs answer the same prompt at once: one types, the other is refused."""
+    record = permission()
+    inside, release_first = threading.Event(), threading.Event()
+
+    def hold(key):
+        inside.set()
+        release_first.wait(5)
+    first = FakeTerm("permission-bash", on_press=hold)
+    results = {}
+    worker = threading.Thread(target=lambda: results.setdefault("first", answer(first, record["id"], {"choice": "yes"})))
+    worker.start()
+    assert inside.wait(5)
+    second = FakeTerm("permission-bash")
+    late = threading.Thread(target=lambda: results.setdefault("second", answer(second, record["id"], {"choice": "no"})))
+    late.start()
+    time.sleep(0.2)
+    release_first.set()
+    worker.join(5)
+    late.join(5)
+    assert results["first"]["result"] == "delivered"
+    assert results["second"]["result"] == "busy" and second.keys == []
+
+
+def test_claim_lease_lapses_back_to_pending():
+    record = permission()
+    state, _ = store.claim_prompt("s1", "0", record["id"], lease=-1)
+    assert state == "claimed"
+    assert store.read_prompt("s1", "0")["status"] == "pending"
+    assert store.claim_prompt("s1", "0", record["id"])[0] == "claimed"
+    assert store.claim_prompt("s1", "0", record["id"])[0] == "busy"
+
+
+def test_nudge_never_lands_between_a_digit_and_its_enter(monkeypatch):
+    """Answer and nudge type under the same lock: the nudge's line comes after the whole answer."""
+    record = store.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
+    log, started = [], threading.Event()
+
+    def slow(key):
+        started.set()
+        time.sleep(0.15)
+    term = FakeTerm("plan", moves={("plan", "3"): "plan-feedback"}, log=log, on_press=slow)
+    nudge_term = FakeTerm("idle", log=log)
+    monkeypatch.setattr(pane_input, "attached", nudge_term.attach)
+    monkeypatch.setattr(pane_input.time, "sleep", lambda s: None)
+    worker = threading.Thread(target=answer, args=(term, record["id"], {"choice": "feedback", "text": "use cat"}))
+    worker.start()
+    assert started.wait(5)
+    assert pane_input.type_line("s1", "0", "1 devbox message: run devbox-msg inbox --unread") is True
+    worker.join(5)
+    assert log == ["3", "use cat", "ENTER", "1 devbox message: run devbox-msg inbox --unread", "ENTER"]
+
+
+# --- user-typing lease -------------------------------------------------------
+
+def test_typing_lease_take_renew_release():
+    lease = store.take_typing("s1", "tab-a")
+    assert lease["holder"] == "tab-a" and lease["until"] > time.time()
+    assert store.take_typing("s1", "tab-b") is None
+    assert store.renew_typing("s1", "tab-a")["holder"] == "tab-a"
+    assert store.renew_typing("s1", "tab-b") is None
+    assert store.release_typing("s1", "tab-b") is False
+    assert store.release_typing("s1", "tab-a") is True and store.typing_held("s1") is None
+    store.take_typing("s1", "tab-a", ttl=-1)
+    assert store.typing_held("s1") is None and store.take_typing("s1", "tab-b")["holder"] == "tab-b"
+
+
+def test_answer_and_nudge_wait_while_the_user_types(monkeypatch):
+    record = permission()
+    store.take_typing("s1", "tab-a")
+    term = FakeTerm("permission-bash")
+    assert answer(term, record["id"], {"choice": "yes"}) == {"result": "busy", "reason": "user typing"}
+    assert term.keys == [] and store.read_prompt("s1", "0")["status"] == "pending"
+    monkeypatch.setattr(pane_input, "attached", term.attach)
+    assert pane_input.type_line("s1", "0", "hi") is False and term.keys == []
+    messages.deliver("s1", {"session": "pm", "pane": None}, None, "blocker", "look", urgent=True)
+    assert messages.nudge_due("s1", lambda: pytest.fail("not asked while the user types"),
+                              now=time.time() + 3600) == []
+
+
+# --- idle input ----------------------------------------------------------------
+
+def test_input_goes_only_to_an_idle_agent_showing_its_empty_box():
+    idle_agent()
+    term = FakeTerm("idle")
+    result = prompt_answer.input_line("s1", "0", "carry on\nplease", attach=term.attach, sleep=lambda s: None)
+    assert result == {"result": "delivered", "prompt_type": "input"}
+    assert term.keys == ["carry on please", "ENTER"]
+
+
+def test_input_is_refused_when_a_dialog_shows_or_the_agent_is_busy():
+    idle_agent()
+    term = FakeTerm("permission-bash")  # idle by the hooks, but a dialog is up
+    assert prompt_answer.input_line("s1", "0", "hi", attach=term.attach, sleep=lambda s: None)["result"] == "stale"
+    store.record_agent_event("s1", "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
+    assert prompt_answer.input_line("s1", "0", "hi", attach=term.attach, sleep=lambda s: None)["result"] == "stale"
+    assert term.keys == []
+
+
+# --- remote helper -------------------------------------------------------------
+
+def test_forged_record_on_a_remote_target_is_never_typed_into(monkeypatch):
+    """On a target an agent can write any pane's record; with no matching dialog on screen
+    the helper's answer types nothing."""
+    idle_agent()
+    forged = store.write_prompt("s1", "0", "claude", "permission", permission={"tool": "Bash"})
+    term = FakeTerm("idle")
+    monkeypatch.setattr(pane_input, "attached", term.attach)
+    monkeypatch.setattr(prompt_answer.time, "sleep", lambda s: None)
+    result = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": forged["id"],
+                         "answer": {"choice": "yes"}})
+    assert result["result"] == "stale" and term.keys == []
+
+
+def test_helper_answers_over_rpc(monkeypatch):
+    record = permission()
+    term = FakeTerm("permission-bash")
+    monkeypatch.setattr(pane_input, "attached", term.attach)
+    result = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"}})
+    assert result["result"] == "delivered" and term.keys == ["1"]
+
+
+@pytest.mark.parametrize("operation", ["answer", "input"])
+def test_helper_refuses_user_actions_from_the_request_queue(state, operation):
+    """Agents' CLI and MCP calls on a target go through requests/; those are never relayed."""
+    queue = state / "requests"
+    queue.mkdir()
+    ident = "a" * 32
+    (queue / (ident + ".json")).write_text(json.dumps(
+        {"id": ident, "session": "s1", "operation": operation, "args": {"prompt_id": "0-1"}}))
+    assert remote.snapshot(["s1"], {})["requests"] == []
+    assert "error" in json.loads((queue / (ident + ".response")).read_text())
+
+
+def test_hello_names_the_features():
+    assert {"answer", "input"} <= set(release.FEATURES)
+
+
+def test_user_actions_are_not_agent_operations():
+    """Neither the relay (socket and remote requests) nor MCP offers a way to act as the user."""
+    for operation in runtime.Runtime.OPERATIONS:
+        assert "answer" not in operation and "input" not in operation and "prompt" not in operation
+    for tool in mcp_server.tool_table():
+        assert "answer" not in tool and "input" not in tool and "prompt" not in tool
+
+
+@pytest.mark.asyncio
+async def test_relayed_user_action_is_an_unknown_operation(dashboard):
+    _, rt, _ = dashboard
+    for operation in ("answer", "input"):
+        with pytest.raises(ValueError, match="Unknown operation"):
+            await rt.operation("s1", operation, {"prompt_id": "0-1", "answer": {"choice": "yes"}})
+
+
+# --- HTTP routes ---------------------------------------------------------------
+
+@pytest_asyncio.fixture
+async def dashboard(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVBOX_ENVIRONMENTS", str(tmp_path / "environments.yaml"))
+    monkeypatch.setenv("DEVBOX_SOCKET", str(tmp_path / "control.sock"))
+    rt = runtime.Runtime()
+    for name in ("s1", "pm"):
+        rt.sessions[name] = {"name": name, "port": 7697, "connection": "connected", "environment": "local",
+                             "target": {"type": "local"}, "cwd": str(tmp_path), "started_at": 1}
+    rt.sessions["far"] = {"name": "far", "port": 7698, "connection": "connected", "environment": "workers",
+                          "target": {"type": "kubernetes"}, "cwd": "/work", "started_at": 1}
+    published = []
+    rt.hub.publish_action = published.append
+    term = FakeTerm("permission-bash")
+    monkeypatch.setattr(pane_input, "attached", term.attach)
+    app = server.create_app(rt)
+    async with TestClient(TestServer(app), headers={"Authorization": "Bearer " + app["token"]}) as client:
+        client.origin = str(client.make_url("")).rstrip("/")
+        client.term, client.published = term, published
+        yield client, rt, app
+
+
+async def post(client, path, body, **headers):
+    return await client.post(path, json=body, headers={"Origin": client.origin, **headers})
+
+
+def audit(name):
+    return events.read(name, "user_action")
+
+
+@pytest.mark.asyncio
+async def test_answer_route_delivers_audits_and_tells_other_tabs(dashboard):
+    client, _, _ = dashboard
+    record = permission()
+    r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes", "via_pm": "pm"})
+    assert r.status == 200 and await r.json() == {"result": "delivered"}
+    assert client.term.keys == ["1"]
+    [entry] = audit("s1")
+    assert {k: entry[k] for k in ("actor", "via", "viewer", "target", "prompt_id", "prompt_type", "action",
+                                  "choice", "result")} == {
+        "actor": "user", "via": "pm:pm", "viewer": "token", "target": "s1:0", "prompt_id": record["id"],
+        "prompt_type": "permission", "action": "answer", "choice": "yes", "result": "delivered"}
+    assert audit("pm")[0]["target"] == "s1:0"  # the PM's copy
+    assert client.published == [{"target": "s1:0", "prompt_id": record["id"], "result": "delivered", "via": "pm:pm"}]
+
+
+@pytest.mark.asyncio
+async def test_stale_answer_is_409_with_the_current_prompt_and_audited(dashboard):
+    client, _, _ = dashboard
+    record = permission()
+    r = await post(client, "/api/sessions/s1/prompts/0-99/answer", {"choice": "yes"})
+    assert r.status == 409
+    body = await r.json()
+    assert body["error"] == "stale" and body["prompt"]["id"] == record["id"]
+    assert client.term.keys == [] and audit("s1")[0]["result"] == "stale"
+    assert client.published == []
+
+
+@pytest.mark.asyncio
+async def test_busy_answer_is_423_and_audited(dashboard):
+    client, _, _ = dashboard
+    record = permission()
+    store.claim_prompt("s1", "0", record["id"])
+    r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes"})
+    assert r.status == 423 and (await r.json())["error"] == "busy"
+    store.release_claim("s1", "0", record["id"])
+    store.take_typing("s1", "tab-a")
+    r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes"})
+    assert r.status == 423 and await r.json() == {"error": "busy", "reason": "user typing"}
+    assert client.term.keys == [] and [e["result"] for e in audit("s1")] == ["busy", "busy"]
+
+
+@pytest.mark.asyncio
+async def test_input_route_types_into_the_idle_agent(dashboard):
+    client, _, _ = dashboard
+    idle_agent()
+    client.term.current = "idle"
+    r = await post(client, "/api/sessions/s1/input", {"text": "go on"})
+    assert r.status == 200 and client.term.keys == ["go on", "ENTER"]
+    assert audit("s1")[0]["action"] == "input" and audit("s1")[0]["text"] == "go on"
+
+
+@pytest.mark.asyncio
+async def test_user_action_routes_need_origin_and_json(dashboard):
+    client, _, _ = dashboard
+    record = permission()
+    r = await client.post("/api/sessions/s1/prompts/%s/answer" % record["id"], json={"choice": "yes"})
+    assert r.status == 403
+    r = await client.post("/api/sessions/s1/input", data="text=hi",
+                          headers={"Origin": client.origin, "Content-Type": "application/x-www-form-urlencoded"})
+    assert r.status == 415
+    assert client.term.keys == []
+
+
+@pytest.mark.asyncio
+async def test_user_action_routes_are_refused_on_the_unix_socket(dashboard):
+    client, _, app = dashboard
+    record = permission()
+    site = web.UnixSite(client.server.runner, app["socket"])
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=app["socket"])) as unix:
+            for path, body in (("/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes"}),
+                               ("/api/sessions/s1/input", {"text": "hi"})):
+                async with unix.post("http://devbox" + path, json=body, headers={"Origin": "http://devbox"}) as r:
+                    assert r.status == 403
+    finally:
+        await site.stop()
+    assert client.term.keys == [] and store.read_prompt("s1", "0")["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_access_only_refuses_user_actions_on_the_token_listener(dashboard, monkeypatch):
+    client, _, app = dashboard
+    app["user_actions"] = "access-only"
+    record = permission()
+    r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes"})
+    assert r.status == 403 and client.term.keys == []
+    monkeypatch.setenv("DEVBOX_USER_ACTIONS", "sometimes")
+    with pytest.raises(ValueError):
+        server.create_app(runtime.Runtime())
+
+
+class FakeRemote:
+    def __init__(self, features, result=None, error=None):
+        self.features = frozenset(features)
+        self.call = AsyncMock(return_value=result, side_effect=error)
+
+
+@pytest.mark.asyncio
+async def test_remote_answer_goes_to_a_helper_that_names_the_feature(dashboard):
+    client, rt, _ = dashboard
+    rt.remotes["far"] = FakeRemote(release.FEATURES, {"result": "delivered", "prompt_type": "plan"})
+    r = await post(client, "/api/sessions/far/prompts/0-3/answer", {"choice": "yes_manual"})
+    assert r.status == 200
+    rt.remotes["far"].call.assert_awaited_once()
+    sent = rt.remotes["far"].call.await_args.args[0]
+    assert sent == {"operation": "answer", "session": "far", "prompt_id": "0-3", "answer": {"choice": "yes_manual"}}
+    assert audit("far")[0]["prompt_type"] == "plan"
+
+
+@pytest.mark.asyncio
+async def test_remote_helper_without_the_feature_is_told_to_update(dashboard):
+    client, rt, _ = dashboard
+    rt.remotes["far"] = FakeRemote(("prompts", "branch"))
+    r = await post(client, "/api/sessions/far/prompts/0-3/answer", {"choice": "yes"})
+    assert r.status == 501 and "update the target helper" in (await r.json())["error"]
+    rt.remotes["far"].call.assert_not_awaited()
+    assert audit("far")[0]["result"] == "failed:helper"
+
+
+@pytest.mark.asyncio
+async def test_offline_target_is_503_and_never_queued(dashboard):
+    client, rt, _ = dashboard
+    r = await post(client, "/api/sessions/far/prompts/0-3/answer", {"choice": "yes"})
+    assert r.status == 503 and await r.json() == {"error": "target offline"}
+    rt.remotes["far"] = FakeRemote(release.FEATURES, error=RuntimeError("Target control connection closed"))
+    r = await post(client, "/api/sessions/far/input", {"text": "hi", "pane": "0"})
+    assert r.status == 503
+    assert [e["result"] for e in audit("far")] == ["failed:offline", "failed:offline"]
+    assert not (Path(store.state_dir()) / "outbox" / "far").exists()

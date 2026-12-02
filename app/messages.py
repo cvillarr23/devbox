@@ -265,6 +265,8 @@ def nudge_due(name, get_status, type_line=None, now=None):
     called when something is due, since it scans processes. Returns the panes
     nudged; typing itself runs on a background thread."""
     now = now or time.time()
+    if store.typing_held(name):
+        return []  # the user is typing into this session: nudge once the lease ends
     candidates = _nudge_candidates(name, now)
     if not candidates:
         return []
