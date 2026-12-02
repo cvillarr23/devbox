@@ -112,3 +112,37 @@ test('Type here is offered unless another view holds the lease, and cards lock f
   assert.equal(M.typing(n({connection:'disconnected'}),false).canType,false);
   assert.equal(M.typing(n({kind:'shell'}),false).canType,false);
 });
+
+test('confirmation tiers follow the design table',()=>{
+  const perm={type:'permission',permission:{suggestions:[{type:'addRules',rules:[{toolName:'Bash',ruleContent:'npm install:*'}],destination:'localSettings'}]}};
+  assert.equal(M.confirmTier(perm,'yes').confirm,null);
+  assert.equal(M.confirmTier(perm,'no').confirm,null);
+  assert.match(M.confirmTier(perm,'always').confirm,/Bash `npm install:\*`/);
+  assert.equal(M.confirmTier(perm,'no_note').needsText,true);
+  const plan={type:'plan'};
+  const manual=M.confirmTier(plan,'yes_manual'),auto=M.confirmTier(plan,'yes_auto');
+  assert.ok(manual.needsScrollEnd&&manual.confirm&&!manual.second);
+  assert.ok(auto.needsScrollEnd&&auto.confirm&&auto.second);
+  assert.deepEqual([M.confirmTier(plan,'feedback').needsText,M.confirmTier(plan,'feedback').needsScrollEnd],[true,false]);
+  assert.match(M.confirmTier({type:'trust',context:'/work/x'},'trust').confirm,/\/work\/x/);
+  assert.equal(M.confirmTier({type:'trust'},'exit').confirm,null);
+});
+
+test('answer bodies: one call carries every question',()=>{
+  const qs=[{question:'Fruit?',multi:true},{question:'Size?',multi:false}];
+  assert.deepEqual(M.questionBody(qs,[['a','b'],{text:'medium'}]),{answers:{'Fruit?':['a','b'],'Size?':{text:'medium'}}});
+  assert.deepEqual(M.answerBody({type:'permission'},'yes'),{choice:'yes'});
+  assert.deepEqual(M.answerBody({type:'plan'},'feedback','change x'),{choice:'feedback',text:'change x'});
+  assert.deepEqual(M.answerBody({type:'input'},null,'hi'),{text:'hi'});
+});
+
+test('answer outcomes: stale swaps the prompt, busy names the cause',()=>{
+  assert.equal(M.answerOutcome(200,{}).kind,'done');
+  const cur={id:'0-2'};
+  const st=M.answerOutcome(409,{error:'stale',prompt:cur});
+  assert.equal(st.kind,'stale');assert.equal(st.prompt,cur);
+  assert.match(M.answerOutcome(423,{reason:'answering'}).message,/another tab/i);
+  assert.match(M.answerOutcome(423,{reason:'user typing'}).message,/typing/i);
+  assert.equal(M.answerOutcome(503,{}).kind,'offline');
+  assert.equal(M.answerOutcome(501,{}).kind,'old');
+});
