@@ -451,3 +451,13 @@ def test_every_recorded_screen_matches_only_its_own_signature():
     for name, kind in expected.items():
         matched = [k for k in ("permission", "plan", "trust", "review") if templates.signature_matches("claude", k, screen(name))]
         assert matched == [kind], name
+
+
+def test_always_picks_the_rule_row_not_the_auto_mode_row():
+    assert keys(PERMISSION, {"choice": "always"}, {0: screen("claude-permission-auto-mode.txt")}) == ["2"]
+    assert keys(PERMISSION, {"choice": "yes"}, {0: screen("claude-permission-auto-mode.txt")}) == ["1"]
+
+
+def test_always_refuses_a_screen_with_only_the_mode_row():
+    with pytest.raises(templates.Mismatch):
+        keys(PERMISSION, {"choice": "always"}, {0: screen("claude-permission-mode-only.txt")})
