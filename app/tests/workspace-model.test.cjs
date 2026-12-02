@@ -124,7 +124,7 @@ test('confirmation tiers follow the design table',()=>{
   assert.ok(manual.needsScrollEnd&&manual.confirm&&!manual.second);
   assert.ok(auto.needsScrollEnd&&auto.confirm&&auto.second);
   assert.deepEqual([M.confirmTier(plan,'feedback').needsText,M.confirmTier(plan,'feedback').needsScrollEnd],[true,false]);
-  assert.match(M.confirmTier({type:'trust',context:'/work/x'},'trust').confirm,/\/work\/x/);
+  assert.match(M.confirmTier({type:'trust',trust:{path:'/work/x'}},'trust').confirm,/\/work\/x/);
   assert.equal(M.confirmTier({type:'trust'},'exit').confirm,null);
 });
 

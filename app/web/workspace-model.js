@@ -147,7 +147,7 @@
         if (choiceId === 'yes_auto') tier.second = 'Auto-accept edits mode: the child will make later edits without asking you. Really approve in this mode?';
       }
     } else if (type === 'trust' && choiceId === 'trust') {
-      tier.confirm = 'Trust ' + (String((prompt || {}).context || '').trim() || 'this folder') + '? The agent will be allowed to read and run code there.';
+      tier.confirm = 'Trust ' + (String(((prompt || {}).trust || {}).path || '').trim() || 'this folder') + '? The agent will be allowed to read and run code there.';
     } else if (type === 'input') tier.needsText = true;
     return tier;
   }
