@@ -599,6 +599,7 @@
       box.lastChild.append(no, ok);
       ov.append(box);
       ov.addEventListener('click', (e) => { if (e.target === ov) done(false); });
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(false); });
       document.body.append(ov);
       no.focus();
     });
@@ -674,13 +675,14 @@
     }
     if (planBox) {
       const check = () => {
-        if (planBox.scrollTop + planBox.clientHeight >= planBox.scrollHeight - 2) {
+        if (M.atScrollEnd({connected: planBox.isConnected, clientHeight: planBox.clientHeight, scrollTop: planBox.scrollTop, scrollHeight: planBox.scrollHeight})) {
           scrolledEnd.add(prompt.id);
           gates.forEach(([b, t]) => gate(b, t));
         }
       };
       planBox.addEventListener('scroll', check);
       setTimeout(check, 0);  // a short plan has nothing to scroll
+      if (window.ResizeObserver) new ResizeObserver(check).observe(planBox);  // laid out later (hidden pane)
     }
     return wrap;
   }

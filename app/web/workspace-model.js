@@ -152,6 +152,11 @@
     return tier;
   }
 
+  // The plan was seen to its end only when its box is laid out: a hidden pane reports 0/0/0.
+  function atScrollEnd(m) {
+    return !!m && m.connected !== false && m.clientHeight > 0 && m.scrollTop + m.clientHeight >= m.scrollHeight - 2;
+  }
+
   function answerBody(prompt, choiceId, text) {
     const body = {};
     if (prompt.type === 'input') body.text = String(text || '');
@@ -272,7 +277,7 @@
     return blocks;
   }
 
-  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, answerBody, questionBody, answerOutcome,
+  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
     ago, prLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

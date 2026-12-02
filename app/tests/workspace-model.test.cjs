@@ -146,3 +146,10 @@ test('answer outcomes: stale swaps the prompt, busy names the cause',()=>{
   assert.equal(M.answerOutcome(503,{}).kind,'offline');
   assert.equal(M.answerOutcome(501,{}).kind,'old');
 });
+
+test('a plan counts as scrolled only when laid out',()=>{
+  assert.equal(M.atScrollEnd({connected:true,clientHeight:0,scrollTop:0,scrollHeight:0}),false);
+  assert.equal(M.atScrollEnd({connected:false,clientHeight:100,scrollTop:0,scrollHeight:100}),false);
+  assert.equal(M.atScrollEnd({connected:true,clientHeight:100,scrollTop:0,scrollHeight:300}),false);
+  assert.equal(M.atScrollEnd({connected:true,clientHeight:100,scrollTop:200,scrollHeight:300}),true);
+});
