@@ -104,6 +104,18 @@
     return body;
   }
 
+  // Type here: the lease is per child. MINE is whether this page holds it. Prompt cards lock for
+  // everyone while anyone types, so a keystroke and a button never race on the same dialog.
+  function typing(node, mine) {
+    const held = !!(node && node.typing);
+    return {
+      canType: !!node && node.kind !== 'shell' && node.connection === 'connected' && (!held || !!mine),
+      locked: held,
+      note: !held ? '' : mine ? 'You are typing into this child; its prompt buttons are off until you close the terminal.'
+        : 'Someone is typing into this child in another view; its prompt buttons are off for now.',
+    };
+  }
+
   // The children whose terminals the user can ask for: the selection must exist in the subtree.
   function selectable(state, name) {
     return !!(name && state.nodes[name] && name !== state.root);
@@ -200,7 +212,7 @@
     return blocks;
   }
 
-  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody,
+  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing,
     ago, prLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

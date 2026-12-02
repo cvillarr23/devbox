@@ -152,7 +152,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'work_item', 'todo', 'ended_at', 'kind', 'last_remote_open', 'links'}
+                         'pr', 'work_item', 'todo', 'ended_at', 'kind', 'last_remote_open', 'links', 'typing'}
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1
     assert node['agents'] == [{'pane': '0', 'agent': 'claude', 'state': 'waiting',
@@ -495,3 +495,18 @@ async def test_nodes_carry_shell_kind_and_the_browser_marks(rt):
     assert nodes['pm-sh1']['kind'] == 'shell' and nodes['kid']['kind'] == ''
     assert (nodes['kid']['last_remote_open'], nodes['kid']['links']) == (1234.5, 1)
     assert (nodes['pm']['last_remote_open'], nodes['pm']['links']) == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_typing_lease_shows_on_the_node_and_not_in_status(rt):
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    await rt.hub.tick()
+    assert rt.hub.tree('pm')['nodes']['kid']['typing'] is False
+    store.take_typing('kid', 'tab-1')
+    await rt.hub.tick()
+    assert rt.hub.tree('pm')['nodes']['kid']['typing'] is True
+    assert 'typing' not in status_hub.public_status(rt.hub.status('kid'))
+    store.release_typing('kid', 'tab-1')
+    await rt.hub.tick()
+    assert rt.hub.tree('pm')['nodes']['kid']['typing'] is False

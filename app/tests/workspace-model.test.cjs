@@ -101,3 +101,14 @@ test('the New child form sends only what was filled in and refuses what spawn re
   assert.throws(()=>M.spawnBody('pm',{worktree:'a',cwd:'/b'}),/not both/);
   assert.equal(M.spawnBody('pm',{permission_mode:'plan'}).permission_mode,'plan');
 });
+
+test('Type here is offered unless another view holds the lease, and cards lock for everyone while it is held',()=>{
+  const n=(extra)=>({name:'a',kind:'',connection:'connected',typing:false,...extra});
+  assert.deepEqual(M.typing(n(),false),{canType:true,locked:false,note:''});
+  const other=M.typing(n({typing:true}),false);
+  assert.equal(other.canType,false);assert.equal(other.locked,true);assert.match(other.note,/another view/);
+  const mine=M.typing(n({typing:true}),true);
+  assert.equal(mine.canType,true);assert.equal(mine.locked,true);assert.match(mine.note,/You are typing/);
+  assert.equal(M.typing(n({connection:'disconnected'}),false).canType,false);
+  assert.equal(M.typing(n({kind:'shell'}),false).canType,false);
+});
