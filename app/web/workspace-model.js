@@ -174,7 +174,10 @@
   function answerOutcome(status, data) {
     data = data || {};
     if (status >= 200 && status < 300) return {kind: 'done', message: ''};
-    if (status === 409) return {kind: 'stale', message: 'The prompt changed, so nothing was sent.', prompt: data.prompt || null};
+    if (status === 409) {
+      const why = data.reason && data.reason !== 'prompt changed' ? 'The screen didn’t match (' + data.reason + '), so nothing was typed.' : 'The prompt changed, so nothing was sent.';
+      return {kind: 'stale', message: why, prompt: data.prompt || null};
+    }
     if (status === 423) return {kind: 'busy', message: data.reason === 'user typing' ? 'Someone is typing into this child, so it can’t be answered now.' : 'Another tab is answering this prompt.'};
     if (status === 503) return {kind: 'offline', message: 'The child’s target is offline.'};
     if (status === 501) return {kind: 'old', message: 'The target’s helper is too old to answer prompts; upgrade it.'};

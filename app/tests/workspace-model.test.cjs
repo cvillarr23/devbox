@@ -153,3 +153,8 @@ test('a plan counts as scrolled only when laid out',()=>{
   assert.equal(M.atScrollEnd({connected:true,clientHeight:100,scrollTop:0,scrollHeight:300}),false);
   assert.equal(M.atScrollEnd({connected:true,clientHeight:100,scrollTop:200,scrollHeight:300}),true);
 });
+
+test('a stale answer that names a screen mismatch says so',()=>{
+  assert.match(M.answerOutcome(409,{reason:"'Yes, and' is not on screen",prompt:{id:'0-5'}}).message,/screen didn.t match.*Yes, and/);
+  assert.match(M.answerOutcome(409,{reason:'prompt changed',prompt:null}).message,/prompt changed/);
+});
