@@ -60,7 +60,8 @@ _CLAUDE_PERMISSION = [
     {"id": "yes", "label": "Yes"},
     # The rest of the row names the rule ("always allow access to DIR", "don't ask
     # again for: CMD *"); the card states it from permission_suggestions.
-    {"id": "always", "label": "Yes, and", "match": "prefix"},
+    # The dialog may also offer "Yes, and switch to auto mode"; that row is a mode change, not the rule.
+    {"id": "always", "label": "Yes, and", "match": "prefix", "exclude": ["switch to"]},
     # A plain No fires no hook (2.1.289): delivery clears the record itself.
     {"id": "no", "label": "No", "resolves_without_hook": True},
     # Tab on the No row turns it into a text field; the text replaces the label.
@@ -138,9 +139,12 @@ def _plain_rows(screen):
     return out
 
 
-def _digit_for(screen, label, prefix=False):
-    """The digit shown next to LABEL; Mismatch when the label isn't there exactly once."""
-    hits = [d for d, text, _ in rows(screen) if (text.startswith(label) if prefix else text == label)]
+def _digit_for(screen, label, prefix=False, exclude=()):
+    """The digit shown next to LABEL; Mismatch when the label isn't there exactly once.
+
+    EXCLUDE lists substrings that disqualify a row from a prefix match."""
+    hits = [d for d, text, _ in rows(screen)
+            if (text.startswith(label) and not any(x in text for x in exclude) if prefix else text == label)]
     if len(hits) != 1:
         raise Mismatch("%r is not on screen" % label)
     return hits[0]
@@ -159,7 +163,7 @@ def steps(record, answer):
     questions. Each step is one of:
       {"expect": kind}             the dialog signature for KIND must be on screen
                                    (for "input": the empty input box, no dialog)
-      {"digit": label, "prefix"?}  press the digit shown next to LABEL
+      {"digit": label, "prefix"?, "exclude"?}  press the digit shown next to LABEL
       {"move_to": label}           press Down until the cursor is on LABEL's row
       {"key": name}                press a key from KEYS
       {"text": str}                type the text
@@ -186,7 +190,8 @@ def steps(record, answer):
         return out + [{"move_to": choice["label"]}, {"key": "TAB"}, {"text": text}, {"key": "ENTER"}]
     if kind == "trust":
         return out + [{"move_to": choice["label"]}, {"key": "ENTER"}]
-    out.append({"digit": choice["label"], **({"prefix": True} if choice.get("match") == "prefix" else {})})
+    out.append({"digit": choice["label"], **({"prefix": True} if choice.get("match") == "prefix" else {}),
+                **({"exclude": choice["exclude"]} if choice.get("exclude") else {})})
     if choice.get("text"):
         out += [{"text": text}, {"key": "ENTER"}]
     return out
@@ -249,7 +254,7 @@ def resolve(record, step, screen):
             raise Mismatch("question not on screen")
         return []
     if "digit" in step:
-        return [_digit_for(screen, step["digit"], step.get("prefix", False))]
+        return [_digit_for(screen, step["digit"], step.get("prefix", False), step.get("exclude", ()))]
     if "move_to" in step:
         found = rows(screen) or _plain_rows(screen)
         target = [i for i, (_, text, _) in enumerate(found) if text == step["move_to"]]
