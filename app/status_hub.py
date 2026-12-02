@@ -27,7 +27,7 @@ UNAVAILABLE = {'state': 'unavailable', 'agents': []}
 
 def public_status(status):
     """The /status shape: the branch is for the tree only."""
-    return {k: v for k, v in status.items() if k != 'branch'}
+    return {k: v for k, v in status.items() if k not in ('branch', 'typing')}
 
 
 class Subscriber:
@@ -112,6 +112,7 @@ class StatusHub:
                     # A helper without the prompts and branch features sends neither: show none.
                     status = {'branch': '', **remote_states.get(name, UNAVAILABLE)}
                     status['unread'] = status.get('unread', 0) + message_router.queued_count(name)
+                status['typing'] = bool(store.typing_held(name))  # the lease lives in the gateway's store
                 metas[name] = store.read_meta(name)
             except Exception as exc:  # one broken session must not stop the others
                 print('status hub: %s: %s' % (name, exc), flush=True)
@@ -231,6 +232,6 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'kind': meta.get('kind', ''), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
-            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '',
+            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'typing': bool(status.get('typing')),
             'last_remote_open': last_open, 'links': links,
             'pr': pr if isinstance(pr, dict) else None, 'work_item': None, 'todo': None, 'ended_at': None}

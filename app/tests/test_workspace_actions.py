@@ -124,3 +124,24 @@ async def test_killing_a_pm_ends_its_shells(client, monkeypatch):
     await rt.kill('pm')
     assert ended == ['pm-sh1', 'pm-sh2', 'pm'] and not rt.sessions
     assert events.read('pm', 'child_ended') == []  # a shell is not a child
+
+
+@pytest.mark.asyncio
+async def test_typing_lease_routes_audit_once_and_refuse_a_second_holder(client):
+    http, rt = client
+    rt.sessions['kid'] = {**rt.sessions['pm'], 'name': 'kid', 'port': 7691}
+    post = lambda path, body, **kw: http.post('/api/sessions/kid/' + path, json=body, **kw)
+    assert (await post('typing', {'holder': 'a'})).status == 403  # not from an agent
+    res = await post('typing', {'holder': 'a', 'via': 'pm'}, headers=http.origin)
+    assert res.status == 200 and store.typing_held('kid')['holder'] == 'a'
+    assert (await post('typing', {'holder': 'a', 'via': 'pm'}, headers=http.origin)).status == 200  # a renewal
+    busy = await post('typing', {'holder': 'b'}, headers=http.origin)
+    assert busy.status == 423 and (await busy.json()) == {'error': 'busy', 'reason': 'user typing'}
+    for session in ('kid', 'pm'):  # one audit event per opening, in the child's and the PM's log
+        [event] = events.read(session, 'user_action')
+        assert (event['action'], event['target'], event['result']) == ('terminal_input', 'kid', 'delivered')
+    assert (await (await post('typing/release', {'holder': 'b'}, headers=http.origin)).json()) == {'released': False}
+    assert store.typing_held('kid')
+    assert (await (await post('typing/release', {'holder': 'a'}, headers=http.origin)).json()) == {'released': True}
+    assert store.typing_held('kid') is None
+    assert (await post('typing', {'holder': 'b'}, headers=http.origin)).status == 200

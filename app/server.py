@@ -322,6 +322,20 @@ async def session(request):
         shell = await rt.open_shell(name)
         _audit_user_action(request, [name, shell['name']], target=shell['name'], action='shell_open', result='delivered')
         return web.json_response(shell)
+    if action in ('typing', 'typing/release') and method == 'POST':
+        _dashboard_only(request)  # the user typing into a child's terminal; an agent never holds this
+        holder = data.get('holder')
+        if action == 'typing/release':
+            return web.json_response({'released': store.release_typing(name, holder)})
+        had = store.typing_held(name)
+        lease = store.take_typing(name, holder)  # takes it, or renews this holder's own
+        if lease is None:
+            return web.json_response({'error': 'busy', 'reason': 'user typing'}, status=423)
+        via = data.get('via')
+        if not (had and had['holder'] == holder):  # opening the modal, not renewing it
+            sessions = [name] + ([via] if isinstance(via, str) and via in rt.sessions and via != name else [])
+            _audit_user_action(request, sessions, target=name, action='terminal_input', result='delivered')
+        return web.json_response(lease)
     if action == 'peek' and method == 'POST':
         _dashboard_only(request)  # a user's view; an agent has no use for a terminal stream
         entry = rt.sessions[name]

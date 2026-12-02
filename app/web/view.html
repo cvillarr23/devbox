@@ -55,6 +55,10 @@ button.danger{color:var(--danger);border-color:#e5484d66}
 #term[hidden],#ws-pane[hidden],#ws-rail[hidden]{display:none}
 #back-chip{border:1px solid var(--border);border-radius:12px;padding:.1rem .6rem;font-size:.9em}
 #ws-toggle{display:none}
+.ws-modal{position:fixed;inset:0;z-index:20;background:#000a;display:flex;align-items:center;justify-content:center}
+.ws-modal-box{display:flex;flex-direction:column;width:min(1100px,95vw);height:min(760px,90vh);background:var(--panel);border:1px solid var(--border);border-radius:6px}
+.ws-modal-bar{display:flex;gap:.8rem;align-items:center;padding:.4rem .6rem;border-bottom:1px solid var(--border)}.ws-modal-bar .btn{margin-left:auto}
+.ws-note-typing{color:var(--warn)}.ws-card[data-locked]{opacity:.7}
 body.ws #browser-panel{position:static!important;flex:1;min-width:0;z-index:auto!important}
 #ws-rail{order:-1}
 .ws-section{margin:.7rem .5rem .2rem;color:var(--muted);font-size:.8em;text-transform:uppercase;letter-spacing:.05em}
