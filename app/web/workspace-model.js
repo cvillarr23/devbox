@@ -116,6 +116,74 @@
     };
   }
 
+  // --- answering cards (doc section 7) ------------------------------------------
+  // What a choice needs before it is sent. Confirm texts come from server-side record data
+  // (type, choice id, permission suggestions), never from text the agent wrote about itself.
+  function ruleText(prompt) {
+    for (const s of (prompt.permission || {}).suggestions || []) {
+      if (!s || typeof s !== 'object') continue;
+      const rules = (Array.isArray(s.rules) ? s.rules : []).map((r) => r && r.toolName ? r.toolName + (r.ruleContent ? ' `' + r.ruleContent + '`' : '') : '').filter(Boolean);
+      const mode = s.type === 'setMode' && s.mode ? 'switch to ' + s.mode + ' mode' : '';
+      const dirs = Array.isArray(s.directories) ? s.directories.map((d) => 'access to ' + d) : [];
+      const parts = [...rules, ...dirs, mode].filter(Boolean);
+      if (parts.length) return parts.join(', ') + (s.destination ? ' (' + s.destination + ')' : '');
+    }
+    return '';
+  }
+
+  function confirmTier(prompt, choiceId) {
+    const tier = {confirm: null, second: null, needsScrollEnd: false, needsText: false};
+    const type = (prompt || {}).type;
+    if (type === 'permission') {
+      if (choiceId === 'always') {
+        const rule = ruleText(prompt);
+        tier.confirm = 'Always allow ' + (rule || 'this') + '? It changes this child’s settings for the rest of its life.';
+      } else if (choiceId === 'no_note') tier.needsText = true;
+    } else if (type === 'plan') {
+      if (choiceId === 'feedback') tier.needsText = true;
+      else {
+        tier.needsScrollEnd = true;
+        tier.confirm = 'Approve this plan and keep approving edits manually?';
+        if (choiceId === 'yes_auto') tier.second = 'Auto-accept edits mode: the child will make later edits without asking you. Really approve in this mode?';
+      }
+    } else if (type === 'trust' && choiceId === 'trust') {
+      tier.confirm = 'Trust ' + (String(((prompt || {}).trust || {}).path || '').trim() || 'this folder') + '? The agent will be allowed to read and run code there.';
+    } else if (type === 'input') tier.needsText = true;
+    return tier;
+  }
+
+  // The plan was seen to its end only when its box is laid out: a hidden pane reports 0/0/0.
+  function atScrollEnd(m) {
+    return !!m && m.connected !== false && m.clientHeight > 0 && m.scrollTop + m.clientHeight >= m.scrollHeight - 2;
+  }
+
+  function answerBody(prompt, choiceId, text) {
+    const body = {};
+    if (prompt.type === 'input') body.text = String(text || '');
+    else { body.choice = choiceId; if (text !== undefined && text !== '') body.text = String(text); }
+    return body;
+  }
+
+  // picks: one entry per question: a label, an array of labels (multi) or {text}.
+  function questionBody(questions, picks) {
+    const answers = {};
+    questions.forEach((q, i) => { answers[q.question] = picks[i]; });
+    return {answers};
+  }
+
+  function answerOutcome(status, data) {
+    data = data || {};
+    if (status >= 200 && status < 300) return {kind: 'done', message: ''};
+    if (status === 409) {
+      const why = data.reason && data.reason !== 'prompt changed' ? 'The screen didn’t match (' + data.reason + '), so nothing was typed.' : 'The prompt changed, so nothing was sent.';
+      return {kind: 'stale', message: why, prompt: data.prompt || null};
+    }
+    if (status === 423) return {kind: 'busy', message: data.reason === 'user typing' ? 'Someone is typing into this child, so it can’t be answered now.' : 'Another tab is answering this prompt.'};
+    if (status === 503) return {kind: 'offline', message: 'The child’s target is offline.'};
+    if (status === 501) return {kind: 'old', message: 'The target’s helper is too old to answer prompts; upgrade it.'};
+    return {kind: 'error', message: data.error || 'Could not send the answer.'};
+  }
+
   // The children whose terminals the user can ask for: the selection must exist in the subtree.
   function selectable(state, name) {
     return !!(name && state.nodes[name] && name !== state.root);
@@ -212,7 +280,7 @@
     return blocks;
   }
 
-  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing,
+  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
     ago, prLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

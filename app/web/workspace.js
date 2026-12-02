@@ -297,7 +297,7 @@
     header.replaceChildren(h);
 
     const c = document.createDocumentFragment();
-    for (const p of n.prompts || []) c.append(renderCard(p));
+    for (const p of n.prompts || []) c.append(renderCard(p, n));
     if (!(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
     cards.replaceChildren(c);
     termBox.hidden = !!ctx.prefs.get(hideKey(), false);
@@ -332,7 +332,7 @@
   async function post(path, body) {
     const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
     const data = await res.json().catch(() => ({}));
-    return {ok: res.ok, data};
+    return {ok: res.ok, status: res.status, data};
   }
 
   async function openShell() {
@@ -557,7 +557,7 @@
     peekTimer = setInterval(() => renew(child), PEEK_RENEW);
   }
 
-  // --- prompt cards (read-only: answering happens in the terminal) ----------
+  // --- prompt cards: answered through POST .../prompts/{id}/answer, with the doc's confirmation tiers ---
   function renderMarkdown(src) {
     const root = el('div', undefined, 'ws-md');
     const fill = (parent, inlines) => {
@@ -582,14 +582,107 @@
     return root;
   }
 
-  function choiceButtons(choices) {
+  // Drafts survive the card re-render every tree patch causes: picks, typed text, scroll-to-end.
+  const drafts = {}, scrolledEnd = new Set(), sending = new Set();
+  const draftOf = (id) => drafts[id] || (drafts[id] = {picks: {}, text: {}, active: 0, review: false, free: {}});
+
+  // A confirm modal; resolves true on Confirm. Text is set with textContent.
+  function confirmDialog(texts) {
+    return new Promise((resolve) => {
+      const ov = el('div', undefined, 'ws-modal');
+      ov.setAttribute('role', 'dialog');
+      const box = el('div', undefined, 'ws-confirm');
+      const done = (v) => { ov.remove(); resolve(v); };
+      const ok = action('Confirm', () => done(true));
+      const no = action('Cancel', () => done(false));
+      box.append(...texts.map((t) => el('p', t)), el('div', undefined, 'ws-actions'));
+      box.lastChild.append(no, ok);
+      ov.append(box);
+      ov.addEventListener('click', (e) => { if (e.target === ov) done(false); });
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(false); });
+      document.body.append(ov);
+      no.focus();
+    });
+  }
+
+  const lockedFor = (node) => !!node && M.typing(node, typingChild === node.name).locked;
+
+  // POST the answer; map the outcome onto the card. A stale answer typed nothing.
+  async function submitAnswer(prompt, node, body, card) {
+    if (sending.has(prompt.id) || !node) return;
+    sending.add(prompt.id);
+    card.dataset.sending = '';
+    card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    let outcome;
+    try {
+      const r = await post('/api/sessions/' + encodeURIComponent(node.name) + '/prompts/' + encodeURIComponent(prompt.id) + '/answer', {...body, via_pm: ctx.pm});
+      outcome = M.answerOutcome(r.status, r.data);
+    } catch (err) {
+      outcome = {kind: 'error', message: 'Could not send the answer.'};
+    }
+    sending.delete(prompt.id);
+    delete card.dataset.sending;
+    if (outcome.kind === 'done') { delete drafts[prompt.id]; return; }  // the next tree patch drops the card, in every tab
+    if (outcome.kind === 'stale') {
+      delete drafts[prompt.id];
+      const fresh = outcome.prompt ? renderCard(outcome.prompt, node) : null;
+      if (fresh) { fresh.prepend(el('div', outcome.message, 'ws-err')); card.replaceWith(fresh); } else card.remove();
+      return;
+    }
+    card.querySelectorAll('button').forEach((b) => { b.disabled = b.dataset.off === '1' || lockedFor(node); });
+    let note = card.querySelector('.ws-err');
+    if (!note) { note = el('div', undefined, 'ws-err'); card.prepend(note); }
+    note.textContent = outcome.message;
+  }
+
+  async function chooseAnswer(prompt, node, card, choice, text) {
+    const tier = M.confirmTier(prompt, choice.id);
+    if (tier.needsText && !String(text || '').trim()) return;
+    const texts = [tier.confirm, tier.second].filter(Boolean);
+    for (const t of texts) if (!(await confirmDialog([t]))) return;
+    await submitAnswer(prompt, node, M.answerBody(prompt, choice.id, text), card);
+  }
+
+  function choiceButtons(prompt, node, m, card, planBox) {
     const wrap = el('div', undefined, 'ws-choices');
-    for (const c of choices) {
+    const d = draftOf(prompt.id);
+    const locked = lockedFor(node);
+    const gate = (b, tier) => {
+      const wait = tier.needsScrollEnd && !scrolledEnd.has(prompt.id);
+      b.disabled = locked || wait;
+      b.dataset.off = wait ? '1' : '';
+      b.title = locked ? 'Someone is typing into this child' : wait ? 'Scroll the plan to its end first' : '';
+    };
+    const gates = [];
+    for (const c of m.choices) {
+      const tier = M.confirmTier(prompt, c.id);
+      const row = el('div', undefined, 'ws-choice-row');
       const b = el('button', c.digit + '  ' + c.label, 'btn ws-choice');
       b.type = 'button';
-      b.disabled = true;
-      b.title = 'Answer in the terminal';
-      wrap.append(b);
+      let box = null;
+      if (c.text || tier.needsText) {
+        box = el('textarea'); box.rows = 2; box.placeholder = c.text ? 'Your note' : 'Text to send';
+        box.value = d.text[c.id] || '';
+        box.oninput = () => { d.text[c.id] = box.value; };
+        box.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); b.click(); } };
+        b.textContent = c.digit + '  ' + c.label + ' — Send';
+      }
+      b.onclick = () => chooseAnswer(prompt, node, card, c, box ? box.value : undefined);
+      gate(b, tier);
+      gates.push([b, tier]);
+      row.append(...(box ? [b, box] : [b]));
+      wrap.append(row);
+    }
+    if (planBox) {
+      const check = () => {
+        if (M.atScrollEnd({connected: planBox.isConnected, clientHeight: planBox.clientHeight, scrollTop: planBox.scrollTop, scrollHeight: planBox.scrollHeight})) {
+          scrolledEnd.add(prompt.id);
+          gates.forEach(([b, t]) => gate(b, t));
+        }
+      };
+      planBox.addEventListener('scroll', check);
+      setTimeout(check, 0);  // a short plan has nothing to scroll
+      if (window.ResizeObserver) new ResizeObserver(check).observe(planBox);  // laid out later (hidden pane)
     }
     return wrap;
   }
@@ -598,64 +691,117 @@
     const m = M.cardModel(prompt);
     const card = el('section', undefined, 'ws-card');
     card.dataset.type = m.type;
-    const lock = node ? M.typing(node, typingChild === node.name) : null;
-    if (lock && lock.locked) card.dataset.locked = '';
+    const locked = lockedFor(node);
+    if (locked) card.dataset.locked = '';
     const head = el('div', undefined, 'ws-card-head');
     head.append(el('strong', m.title), el('span', [node && (node.title || node.name), m.agent, M.ago(prompt.created_at, Date.now() / 1000)].filter(Boolean).join(' · '), 'muted'));
     card.append(head);
-    if (lock && lock.locked) card.append(el('div', lock.note, 'muted ws-note-typing'));
+    if (locked) card.append(el('div', M.typing(node, typingChild === node.name).note, 'muted ws-note-typing'));
     if (m.context) {
       const d = el('details', undefined, 'ws-why');
       d.append(el('summary', 'Why it’s asking'), el('div', m.context));
       card.append(d);
     }
+    let planBox = null;
     if (m.plan !== undefined) {
-      const plan = el('div', undefined, 'ws-plan');
-      plan.append(renderMarkdown(m.plan));
-      card.append(plan);
+      planBox = el('div', undefined, 'ws-plan');
+      planBox.append(renderMarkdown(m.plan));
+      card.append(planBox);
     }
     if (m.command !== undefined) {
       if (m.summary) card.append(el('div', m.summary));
       card.append(el('pre', m.command, 'ws-command'));
     }
-    if (m.questions) card.append(questionSteps(m.questions));
-    if (m.choices) card.append(choiceButtons(m.choices));
+    if (m.questions) card.append(questionSteps(prompt, node, m.questions, card));
+    if (m.choices) card.append(choiceButtons(prompt, node, m, card, planBox));
     return card;
   }
 
-  function questionSteps(questions) {
+  // One card per prompt id: a step per question, then a Review step that submits all answers at once.
+  // A lone single-select question answers on tap, like the digit in the terminal.
+  function questionSteps(prompt, node, questions, card) {
     const box = el('div');
-    const steps = el('div', undefined, 'ws-steps');
+    const d = draftOf(prompt.id);
+    const locked = lockedFor(node);
+    const lone = questions.length === 1 && !questions[0].multi;
+    const picksFor = () => questions.map((q, i) => d.picks[i]);
+    const complete = () => questions.every((q, i) => {
+      const p = d.picks[i];
+      return q.multi ? Array.isArray(p) && p.length : p && (typeof p === 'string' || String(p.text || '').trim());
+    });
+    const label = (q, i) => { const p = d.picks[i]; return p === undefined ? '—' : Array.isArray(p) ? p.join(', ') : typeof p === 'string' ? p : p.text; };
+    const submit = () => submitAnswer(prompt, node, M.questionBody(questions, picksFor()), card);
     const body = el('div');
-    let active = 0;
+    const steps = el('div', undefined, 'ws-steps');
     const show = () => {
-      [...steps.children].forEach((b, i) => b.classList.toggle('active', i === active));
-      const q = questions[active];
+      [...steps.children].forEach((b, i) => b.classList.toggle('active', !d.review && i === d.active));
       const out = document.createDocumentFragment();
+      if (d.review) {
+        out.append(el('div', 'Review your answers', 'ws-q'));
+        questions.forEach((q, i) => out.append(el('div', (q.header || q.question) + ': ' + label(q, i))));
+        const go = action('Submit answers', submit);
+        go.disabled = locked || !complete();
+        out.append(go);
+        body.replaceChildren(out);
+        return;
+      }
+      const q = questions[d.active], i = d.active;
+      const advance = () => {
+        if (d.active < questions.length - 1) d.active++; else d.review = true;
+        show();
+      };
       out.append(el('div', q.question, 'ws-q'));
       for (const o of q.options) {
         const row = el('button', undefined, 'ws-option');
         row.type = 'button';
-        row.disabled = true;
-        row.title = 'Answer in the terminal';
-        row.append(el('span', (q.multi ? '☐ ' : '') + o.digit, 'ws-digit'), el('span', o.label, 'ws-label'));
+        row.disabled = locked;
+        const on = q.multi ? (d.picks[i] || []).includes(o.label) : d.picks[i] === o.label;
+        row.setAttribute('aria-pressed', on ? 'true' : 'false');
+        row.append(el('span', (q.multi ? (on ? '☑ ' : '☐ ') : '') + o.digit, 'ws-digit'), el('span', o.label, 'ws-label'));
         if (o.description) row.append(el('span', o.description, 'muted ws-desc'));
+        row.onclick = () => {
+          if (q.multi) {
+            const cur = new Set(d.picks[i] || []);
+            if (cur.has(o.label)) cur.delete(o.label); else cur.add(o.label);
+            d.picks[i] = [...cur];
+            show();
+          } else {
+            d.picks[i] = o.label;
+            if (lone) submit(); else advance();
+          }
+        };
         out.append(row);
       }
-      const other = el('button', undefined, 'ws-option');
-      other.type = 'button';
-      other.disabled = true;
-      other.append(el('span', String(q.options.length + 1), 'ws-digit'), el('span', 'Type something', 'ws-label'));
-      out.append(other);
+      if (!q.multi) {
+        const free = el('div', undefined, 'ws-free');
+        const ta = el('textarea'); ta.rows = 2; ta.placeholder = 'Type something'; ta.disabled = locked;
+        ta.value = (d.picks[i] && d.picks[i].text) || '';
+        const send = () => {
+          if (!ta.value.trim()) return;
+          d.picks[i] = {text: ta.value};
+          if (lone) submit(); else advance();
+        };
+        ta.oninput = () => { if (d.picks[i] && typeof d.picks[i] === 'object') d.picks[i] = {text: ta.value}; };
+        ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+        free.append(el('span', String(q.options.length + 1), 'ws-digit'), ta, action('Send', send));
+        free.lastChild.disabled = locked;
+        out.append(free);
+      } else {
+        const next = action(d.active < questions.length - 1 ? 'Next' : (lone ? 'Submit' : 'Review'), () => (lone ? submit() : advance()));
+        next.disabled = locked || !(d.picks[i] || []).length;
+        out.append(next);
+      }
       body.replaceChildren(out);
     };
     if (questions.length > 1) {
       questions.forEach((q, i) => {
         const b = el('button', q.header || 'Question ' + (i + 1), 'btn');
         b.type = 'button';
-        b.onclick = () => { active = i; show(); };
+        b.onclick = () => { d.active = i; d.review = false; show(); };
         steps.append(b);
       });
+      const rv = action('Review', () => { d.review = true; show(); });
+      steps.append(rv);
       box.append(steps);
     }
     box.append(body);
