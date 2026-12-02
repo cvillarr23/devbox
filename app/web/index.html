@@ -103,7 +103,8 @@ function card(s) {
   const footer=el('footer');footer.append(link(viewUrl(s.name),'Open session'),link(`/s/${s.port-C.portStart}/`,'Raw terminal'));
   if(s.connection!=='connected') {const reconnect=el('button','Reconnect'); reconnect.onclick=async()=>{reconnect.disabled=true;try{const r=await fetch('/api/sessions/'+encodeURIComponent(s.name)+'/reconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw new Error((await r.json()).error);await refresh();}catch(e){document.getElementById('error').textContent=e.message;}finally{reconnect.disabled=false;}};footer.append(reconnect);}
   const del=el('button','Kill','danger');del.onclick=async()=>{
-    if(!confirm('Kill session "'+s.name+'"? This ends it for good.'))return;
+    const shells=sessions.filter(o=>o.kind==='shell'&&devboxCards.parentOf(o)===s.name).map(o=>o.name);
+    if(!confirm('Kill session "'+s.name+'"? This ends it for good.'+(shells.length?'\n\nIts scratch shells end with it: '+shells.join(', ')+'.':'')))return;
     try {const res=await fetch('/api/sessions/'+encodeURIComponent(s.name),{method:'DELETE'});if(!res.ok)throw new Error('Could not kill session');await refresh();}catch(e){document.getElementById('error').textContent=e.message;}
   };footer.append(del);li.append(footer);return li;
 }

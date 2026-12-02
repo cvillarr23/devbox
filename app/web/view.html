@@ -55,6 +55,13 @@ button.danger{color:var(--danger);border-color:#e5484d66}
 #term[hidden],#ws-pane[hidden],#ws-rail[hidden]{display:none}
 #back-chip{border:1px solid var(--border);border-radius:12px;padding:.1rem .6rem;font-size:.9em}
 #ws-toggle{display:none}
+body.ws #browser-panel{position:static!important;flex:1;min-width:0;z-index:auto!important}
+#ws-rail{order:-1}
+.ws-section{margin:.7rem .5rem .2rem;color:var(--muted);font-size:.8em;text-transform:uppercase;letter-spacing:.05em}
+.ws-rail-actions{display:flex;gap:.4rem;flex-wrap:wrap;padding:.3rem .5rem}
+.ws-shell{display:flex;flex-direction:column;flex:1;min-height:0;gap:.5rem}
+.ws-newform{display:flex;flex-direction:column;gap:.2rem;max-width:42rem}
+.ws-error{color:var(--danger)}.ws-link{display:flex;gap:.6rem;align-items:center;overflow-wrap:anywhere}
 #ws-rail{flex:none;width:260px;overflow:auto;background:var(--panel);border-right:1px solid var(--border);padding:.3rem}
 #ws-pane{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto;padding:.6rem;gap:.6rem}
 .ws-row{display:flex;align-items:center;gap:.5rem;width:100%;text-align:left;background:none;border:0;border-radius:4px;color:var(--fg);padding:.4rem .5rem;font:inherit;cursor:pointer}
@@ -449,7 +456,11 @@ async function activateWorkspace() {
   rail.hidden = false;
   document.getElementById('ws-toggle').classList.add('on');
   document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
+  document.body.classList.add('ws');
   devboxWorkspace.start({pm: NAME, prefs, rail, pane: document.getElementById('ws-pane'), term,
+    panel: document.getElementById('browser-panel'),
+    showBrowser: () => document.getElementById('browser-toggle').click(),
+    hideBrowser: () => document.getElementById('browser-hide').click(),
     onMode: (m) => { document.body.classList.remove('ws-open'); if (m === 'pm') focusTerminal(); }});
 }
 async function watchForChildren() {

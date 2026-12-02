@@ -152,7 +152,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'work_item', 'todo', 'ended_at'}
+                         'pr', 'work_item', 'todo', 'ended_at', 'kind', 'last_remote_open', 'links'}
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1
     assert node['agents'] == [{'pane': '0', 'agent': 'claude', 'state': 'waiting',
@@ -479,3 +479,19 @@ def test_branch_is_read_again_only_when_head_changes(tmp_path, monkeypatch):
     os.utime(head, ns=(time.time_ns(), time.time_ns() + 2 * 10**9))
     assert store.branch(cwd) == ''
     assert store.branch(str(tmp_path)) == '' and store.branch('') == ''
+
+
+@pytest.mark.asyncio
+async def test_nodes_carry_shell_kind_and_the_browser_marks(rt):
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    add(rt, 'pm-sh1', parent='pm')
+    store.update_meta('pm-sh1', {'kind': 'shell'})
+    rt.browser.last_open['kid'] = 1234.5
+    rt.browser.requests['a'] = {'id': 'a', 'session': 'kid', 'status': 'pending'}
+    rt.browser.requests['b'] = {'id': 'b', 'session': 'kid', 'status': 'opened'}
+    await rt.hub.tick()
+    nodes = rt.hub.tree('pm')['nodes']
+    assert nodes['pm-sh1']['kind'] == 'shell' and nodes['kid']['kind'] == ''
+    assert (nodes['kid']['last_remote_open'], nodes['kid']['links']) == (1234.5, 1)
+    assert (nodes['pm']['last_remote_open'], nodes['pm']['links']) == (0, 0)

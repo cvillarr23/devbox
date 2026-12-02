@@ -143,12 +143,19 @@ class StatusHub:
             parent = store.parent_session(meta)
             if parent:
                 children.setdefault(parent, []).append(name)
+        browser = getattr(self.runtime, 'browser', None)
+        last_opens = browser.last_open if browser else {}
+        pending = {}
+        for request in list(browser.requests.values() if browser else ()):  # links an agent asked this viewer to open
+            if request['status'] not in ('opened', 'dismissed'):
+                pending[request['session']] = pending.get(request['session'], 0) + 1
         nodes = {}
         for name, status in statuses.items():
             meta = metas.get(name, {})
             parent = store.parent_session(meta)
             nodes[name] = _node(name, entries[name], status, meta, parent, parent and parent not in entries,
-                                sorted(children.get(name, [])), prs.get(name))
+                                sorted(children.get(name, [])), prs.get(name),
+                                last_opens.get(name, 0), pending.get(name, 0))
         texts = {n: json.dumps(node, sort_keys=True) for n, node in nodes.items()}
         self.statuses, self.metas = statuses, metas
         if texts != self._texts:
@@ -214,15 +221,16 @@ class StatusHub:
                 subscriber.wake.set()
 
 
-def _node(name, entry, status, meta, parent, parent_gone, children, pr):
+def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, links=0):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
               for a in status.get('agents', [])]
     prompts = [a['prompt'] for a in status.get('agents', []) if isinstance(a.get('prompt'), dict)]
     stamps = [a.get('updated_at', a.get('since')) for a in status.get('agents', [])]
     stamps = [s for s in stamps if isinstance(s, (int, float))]
     return {'name': name, 'title': meta.get('title', ''), 'parent': parent, 'parent_gone': bool(parent_gone),
-            'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
+            'kind': meta.get('kind', ''), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '',
+            'last_remote_open': last_open, 'links': links,
             'pr': pr if isinstance(pr, dict) else None, 'work_item': None, 'todo': None, 'ended_at': None}

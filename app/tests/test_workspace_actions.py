@@ -1,0 +1,126 @@
+"""PM workspace user actions: spawn with a parent, scratch shells."""
+import sys
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import devbox_store as store
+import events
+import runtime
+import server
+
+
+@pytest_asyncio.fixture
+async def client(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    rt = runtime.Runtime()
+    rt.sessions['pm'] = {'name': 'pm', 'port': 7690, 'connection': 'connected', 'environment': 'local',
+                         'target': {'type': 'local'}, 'cwd': str(tmp_path), 'started_at': 1}
+    calls = []
+
+    async def spawn(parent, args):
+        calls.append((parent, args))
+        if args.get('name') == 'boom':
+            raise ValueError('pm already has 5 child sessions')
+        name = args.get('name') or 'pm-c1'
+        rt.sessions[name] = {**rt.sessions['pm'], 'name': name, 'port': 7691}
+        if parent:
+            store.update_meta(name, {'parent': parent})
+        return {'name': name, 'url': 'u', 'parent': parent, 'cwd': '/', 'environment': 'local'}
+    rt.spawn = spawn
+    app = server.create_app(rt)
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as http:
+        http.origin = {'Origin': 'http://%s:%s' % (http.server.host, http.server.port)}
+        http.calls = calls
+        yield http, rt
+
+
+@pytest.mark.asyncio
+async def test_spawn_with_a_parent_is_dashboard_only_and_audited(client):
+    http, rt = client
+    body = {'parent': 'pm', 'name': 'kid', 'agent': 'codex', 'prompt': 'do the thing', 'pane': '3'}
+    assert (await http.post('/api/spawn', json=body)).status == 403  # no Origin: not a browser
+    assert not http.calls
+    res = await http.post('/api/spawn', json=body, headers=http.origin)
+    assert res.status == 200 and (await res.json())['parent'] == 'pm'
+    assert http.calls == [('pm', {'name': 'kid', 'agent': 'codex', 'prompt': 'do the thing'})]
+    for session in ('pm', 'kid'):
+        [event] = events.read(session, 'user_action')
+        assert (event['action'], event['target'], event['actor'], event['result']) == ('spawn', 'kid', 'user', 'delivered')
+        assert event['text'] == 'do the thing' and event['choice'] == 'codex' and event['viewer'] == 'token'
+
+
+@pytest.mark.asyncio
+async def test_a_refused_spawn_is_audited_and_unknown_parents_are_refused(client):
+    http, rt = client
+    res = await http.post('/api/spawn', json={'parent': 'pm', 'name': 'boom'}, headers=http.origin)
+    assert res.status == 400
+    [event] = events.read('pm', 'user_action')
+    assert event['result'].startswith('failed:') and 'child sessions' in event['result']
+    assert (await http.post('/api/spawn', json={'parent': 'nobody'}, headers=http.origin)).status == 400
+
+
+@pytest.mark.asyncio
+async def test_spawn_without_a_parent_is_unchanged(client):
+    http, rt = client
+    assert (await http.post('/api/spawn', json={'name': 'top'})).status == 200  # agents spawn top-level too
+    assert http.calls == [(None, {'name': 'top'})]
+    assert events.read('pm', 'user_action') == []
+
+
+@pytest.mark.asyncio
+async def test_shell_actions_are_dashboard_only(client):
+    http, rt = client
+    assert (await http.post('/api/sessions/pm/shell', json={})).status == 403
+
+
+@pytest.mark.asyncio
+async def test_shells_are_not_children(client, monkeypatch):
+    http, rt = client
+
+    async def ensure(name, env, cwd, restoring=False):
+        rt.sessions[name] = {**rt.sessions['pm'], 'name': name, 'port': 7692 + len(rt.sessions)}
+        return rt.sessions[name]
+    monkeypatch.setattr(rt, 'ensure', ensure)
+
+    async def sync(name):
+        pass
+    monkeypatch.setattr(rt, 'sync_meta', sync)
+    first = await (await http.post('/api/sessions/pm/shell', json={}, headers=http.origin)).json()
+    second = await (await http.post('/api/sessions/pm/shell', json={}, headers=http.origin)).json()
+    assert (first['name'], second['name']) == ('pm-sh1', 'pm-sh2')
+    assert store.read_meta('pm-sh1')['kind'] == 'shell' and store.read_meta('pm-sh1')['parent'] == 'pm'
+    assert store.children('pm') == [] and store.shells('pm') == ['pm-sh1', 'pm-sh2']
+    rt._check_spawn_limit('pm')  # shells never count against the spawn limit
+    assert rt._finished_children('pm') == [] and rt._descendants('pm') == set()
+    [event, _] = events.read('pm', 'user_action')[:2]
+    assert event['action'] == 'shell_open' and event['target'] == 'pm-sh1'
+    # kind is set at creation only
+    res = await http.patch('/api/sessions/pm-sh1/meta', json={'kind': ''}, headers=http.origin)
+    assert res.status == 400
+
+
+@pytest.mark.asyncio
+async def test_killing_a_pm_ends_its_shells(client, monkeypatch):
+    http, rt = client
+    store.update_meta('pm', {'title': 't'})
+    for n in ('pm-sh1', 'pm-sh2'):
+        rt.sessions[n] = {**rt.sessions['pm'], 'name': n}
+        store.update_meta(n, {'parent': 'pm', 'kind': 'shell'})
+    ended = []
+
+    async def disconnect(name):
+        ended.append(name)
+    monkeypatch.setattr(rt, 'disconnect', disconnect)
+
+    async def run(cmd, *a, **k):
+        return ''
+    monkeypatch.setattr(runtime.environments, 'run', run)
+    await rt.kill('pm')
+    assert ended == ['pm-sh1', 'pm-sh2', 'pm'] and not rt.sessions
+    assert events.read('pm', 'child_ended') == []  # a shell is not a child

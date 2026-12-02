@@ -24,7 +24,7 @@
   const descendants = (nodes, name, seen = new Set()) => {
     const out = [];
     for (const c of (nodes[name] && nodes[name].children) || []) {
-      if (seen.has(c) || !nodes[c]) continue;
+      if (seen.has(c) || !nodes[c] || nodes[c].kind === 'shell') continue;  // a scratch shell is not a child
       seen.add(c);
       out.push(nodes[c], ...descendants(nodes, c, seen));
     }
@@ -57,7 +57,7 @@
     const walk = (name, depth, seen) => {
       for (const c of state.nodes[name].children || []) {
         const node = state.nodes[c];
-        if (!node || seen.has(c)) continue;
+        if (!node || seen.has(c) || node.kind === 'shell') continue;
         const kids = descendants(state.nodes, c);
         const open = kids.length > 0 && expanded.has(c);
         rows.push({name: c, node, depth, descendants: kids.length, open,
@@ -68,6 +68,40 @@
     };
     if (state.nodes[state.root]) walk(state.root, 0, new Set([state.root]));
     return rows;
+  }
+
+  // The PM's scratch shells, by name.
+  function shells(state) {
+    const root = state.nodes[state.root];
+    return ((root && root.children) || []).map((c) => state.nodes[c]).filter((n) => n && n.kind === 'shell');
+  }
+
+  // Newest time any child opened a page in the shared browser (0 when none has).
+  const lastRemoteOpen = (state) => Math.max(0, ...M_values(state.nodes).map((n) => n.last_remote_open || 0));
+  const M_values = (o) => Object.values(o);
+
+  // The + New child form: only what was filled in, checked the way `devbox spawn` checks it.
+  function spawnBody(parent, f) {
+    const body = {parent};
+    const name = String(f.name || '').trim();
+    if (name) {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('Use 1\u201364 letters, numbers, underscores or hyphens for the name');
+      body.name = name;
+    }
+    const agent = f.agent === 'codex' ? 'codex' : 'claude';
+    body.agent = agent;
+    for (const k of ['model', 'effort']) if (String(f[k] || '').trim()) body[k] = String(f[k]).trim();
+    if (f.permission_mode) {
+      if (agent !== 'claude') throw new Error('Permission mode is only for claude');
+      body.permission_mode = f.permission_mode;
+    }
+    const worktree = String(f.worktree || '').trim();
+    const cwd = String(f.cwd || '').trim();
+    if (worktree && cwd) throw new Error('Use a worktree branch or a working directory, not both');
+    if (worktree) body.worktree = worktree;
+    if (cwd) body.cwd = cwd;
+    if (String(f.prompt || '').trim()) body.prompt = String(f.prompt);
+    return body;
   }
 
   // The children whose terminals the user can ask for: the selection must exist in the subtree.
@@ -166,7 +200,7 @@
     return blocks;
   }
 
-  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable,
+  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody,
     ago, prLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);
