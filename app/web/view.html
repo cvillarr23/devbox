@@ -60,6 +60,7 @@ button.danger{color:var(--danger);border-color:#e5484d66}
 .ws-note-typing{color:var(--warn)}.ws-card[data-locked]{opacity:.7}.ws-card[data-focus]{border-color:var(--accent,#58a6ff);box-shadow:0 0 0 2px var(--accent,#58a6ff)}
 body.ws #browser-panel{position:static!important;flex:1;min-width:0;z-index:auto!important}
 #ws-rail{order:-1}
+.ws-requests{display:flex;flex-direction:column;gap:.3rem;padding:.3rem .5rem}.ws-request{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-radius:6px;padding:.3rem .5rem}.ws-adopt{max-width:min(28rem,92vw)}.ws-adopt>*{display:block;margin:.4rem 0}
 .ws-section{margin:.7rem .5rem .2rem;color:var(--muted);font-size:.8em;text-transform:uppercase;letter-spacing:.05em}
 .ws-rail-actions{display:flex;gap:.4rem;flex-wrap:wrap;padding:.3rem .5rem}
 .ws-shell{display:flex;flex-direction:column;flex:1;min-height:0;gap:.5rem}
@@ -459,6 +460,7 @@ async function activateWorkspace() {
   workspaceOn = true;
   document.getElementById('pm-view-btn').hidden = true;
   await loadScript('/static/workspace-model.js');
+  await loadScript('/static/membership.js');
   await loadScript('/static/workspace.js');
   await loadScript('/static/pr-badge.js');
   const rail = document.getElementById('ws-rail');

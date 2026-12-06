@@ -8,6 +8,7 @@ import signal
 import socket
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import devbox_store as store
@@ -117,7 +118,7 @@ class Runtime:
     # What agents may ask for, over the Unix socket or relayed from a remote target.
     # User actions (answering prompts, typing as the user) are never in this list.
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
-                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes')
+                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership')
     USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
 
     def __init__(self):
@@ -136,6 +137,9 @@ class Runtime:
             entry['restore'] = False
             entry.pop('restore_status', None)
             entry.pop('restore_pending', None)
+        with contextlib.suppress(OSError, ValueError):
+            store.stamp_legacy_links(self.sessions)  # uids, and parent_uid on links made before they existed
+        self.membership_requests = {}  # id -> pending adoption request; the user alone accepts one
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
@@ -368,7 +372,12 @@ class Runtime:
             else:  # not connected: end the gateway side regardless, and clean the target if reachable
                 await self._kill_on_target(name, entry)
         await self.disconnect(name)
+        orphans = [c for c in store.children(name) if c in self.sessions]  # their links stop resolving once NAME's folder goes
+        for child in orphans:
+            with contextlib.suppress(OSError, ValueError):
+                events.append(child, 'membership', action='parent_gone', child=child, parent=name, actor='system', via='kill')
         self.sessions.pop(name)
+        self.membership_requests = {i: r for i, r in self.membership_requests.items() if name not in (r['child'], r['parent'])}
         self.responses.pop(name, None)
         self._log_child_ended(name, last_state)
         folder = Path(store.session_dir(name))
@@ -494,6 +503,99 @@ class Runtime:
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
         return {**status_hub.public_status(result), 'connection': entry['connection']}
 
+    async def adopt(self, child, parent, pane=None, actor='user', via='dashboard'):
+        """Link CHILD under PARENT (moving it when it has another parent). Raises ValueError when refused."""
+        for name in (child, parent):
+            if name not in self.sessions:
+                raise ValueError(f'Unknown session: {name}')
+        if child == parent:
+            raise ValueError('A session cannot adopt itself')
+        if store.read_meta(child)['kind'] == 'shell':
+            raise ValueError('A scratch shell belongs to its own session')
+        if store.would_cycle(child, parent):
+            raise ValueError(f'{child} is an ancestor of {parent}; that would make a loop')
+        meta = store.read_meta(child)
+        previous = store.parent_session(meta) if store.link_valid(meta) else ''
+        if previous != parent:
+            self._check_spawn_limit(parent)
+        link = self._parent_link(parent, pane)
+        store.set_parent(child, link)
+        for name in (child, parent):
+            await self.sync_meta(name)
+        self._log_membership('adopt', child, parent, actor, via, previous=previous)
+        self.membership_requests = {i: r for i, r in self.membership_requests.items() if r['child'] != child}
+        return {'child': child, 'parent': link}
+
+    async def detach(self, child, actor='user', via='dashboard'):
+        if child not in self.sessions:
+            raise ValueError(f'Unknown session: {child}')
+        meta = store.read_meta(child)
+        parent = store.parent_session(meta)
+        if not parent or meta['kind'] == 'shell':
+            raise ValueError(f'{child} has no parent to detach from')
+        store.clear_parent(child)
+        await self.sync_meta(child)
+        self._log_membership('detach', child, parent, actor, via)
+        return {'child': child, 'parent': ''}
+
+    async def agent_membership(self, caller, args):
+        """`devbox adopt` and `devbox detach` from an agent. Only the caller's own power over itself changes
+        directly (adopt itself under a parent, detach itself); a PM adopting a child files a request.
+        Detaching a child you parent is allowed: it only removes power."""
+        action, other = args.get('action'), args.get('session') or ''
+        if action == 'adopt':
+            if args.get('parent'):
+                return await self.adopt(caller, args['parent'], actor=caller, via='agent')
+            if not other:
+                raise ValueError('Name a session to adopt, or pass --parent PM to join one')
+            request = self.request_adoption(other, caller, 'parent')
+            return {'requested': request['id'], 'child': other, 'parent': caller}
+        if action == 'detach':
+            target = other or caller
+            meta = store.read_meta(target) if target in self.sessions else None
+            if meta is None:
+                raise ValueError(f'Unknown session: {target}')
+            if target != caller and not (store.link_valid(meta) and store.parent_session(meta) == caller):
+                raise ValueError(f'{target} is not a child of {caller}')
+            return await self.detach(target, actor=caller, via='agent')
+        raise ValueError('Unknown membership action')
+
+    def request_adoption(self, child, parent, direction):
+        """File a request only the user can accept. DIRECTION is who asked: 'parent' (a PM wants CHILD) or 'child'."""
+        for name in (child, parent):
+            if name not in self.sessions:
+                raise ValueError(f'Unknown session: {name}')
+        if child == parent or store.would_cycle(child, parent):
+            raise ValueError('That adoption would make a loop')
+        for request in self.membership_requests.values():
+            if (request['child'], request['parent']) == (child, parent):
+                return request
+        request = {'id': uuid.uuid4().hex[:8], 'child': child, 'parent': parent, 'direction': direction,
+                   'created_at': time.time()}
+        self.membership_requests[request['id']] = request
+        self._log_membership('request', child, parent, direction, 'agent')
+        return request
+
+    async def answer_request(self, request_id, accept):
+        request = self.membership_requests.get(request_id)
+        if not request:
+            raise ValueError('Unknown or already handled request')
+        if accept:
+            result = await self.adopt(request['child'], request['parent'])
+        else:
+            result = {'declined': True}
+            self.membership_requests.pop(request_id, None)
+            self._log_membership('decline', request['child'], request['parent'], 'user', 'dashboard')
+        return result
+
+    @staticmethod
+    def _log_membership(action, child, parent, actor, via, **fields):
+        for name in dict.fromkeys((child, parent)):
+            try:
+                events.append(name, 'membership', action=action, child=child, parent=parent, actor=actor, via=via, **fields)
+            except (OSError, ValueError) as exc:
+                print('Could not log %s on %s: %s' % (action, name, exc), flush=True)
+
     async def sync_meta(self, name):
         """Mirror NAME's meta.json to its remote target, where the helper's own msg and hooks read it.
         The gateway's copy is the source of truth; the poll repeats this after every change."""
@@ -533,7 +635,7 @@ class Runtime:
             cwd, worktree = await self._spawn_cwd(parent, spec, args.get('origin_cwd', ''))
             await self.ensure(name, spec['environment'], cwd)
             if link:
-                store.update_meta(name, {'parent': link})
+                store.set_parent(name, link)
                 await self.sync_meta(name)
             await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link))
         except BaseException:
@@ -553,7 +655,8 @@ class Runtime:
             raise ValueError('The session name is too long to add a shell')
         await self.ensure(name, entry['environment'], entry['cwd'])
         try:
-            store.update_meta(name, {'parent': parent, 'kind': 'shell'})
+            store.update_meta(name, {'kind': 'shell'})
+            store.set_parent(name, parent)
             await self.sync_meta(name)
         except BaseException:
             await self.kill(name)
@@ -640,6 +743,8 @@ class Runtime:
             return {'events': events.read(name, args.get('type') or None, int(args.get('limit') or events.DEFAULT_LIMIT))}
         if operation == 'msg-who':
             return message_router.who(self, name, args)
+        if operation == 'membership':
+            return await self.agent_membership(name, args)
         if operation == 'notes':
             action = args['action']
             if action == 'cat':

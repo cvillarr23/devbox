@@ -38,6 +38,7 @@
     focusPrompt = q.get('prompt') || null;  // a push link: scroll to and mark this card once
     mode = selected ? 'child' : 'pm';
     buildPane();
+    if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
     // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
     new MutationObserver(() => { if (!ctx.panel.hidden && state) seenOpen = M.lastRemoteOpen(state); syncPeek(); rerender(); })
@@ -242,7 +243,7 @@
       out.append(b);
     }
     const actions = el('div', undefined, 'ws-rail-actions');
-    actions.append(action('+ Shell', openShell), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncPeek(); }));
+    actions.append(action('+ Shell', openShell), action('Adopt…', () => window.devboxMembership && devboxMembership.adopt(ctx.pm)), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncPeek(); }));
     out.append(actions);
     const open = M.lastRemoteOpen(state);
     const br = railButton(null, !!ctx.panel && !ctx.panel.hidden, () => (ctx.panel.hidden ? ctx.showBrowser() : ctx.hideBrowser()));
@@ -331,6 +332,12 @@
     type.dataset.typingKeep = '';  // pressing it while typing is not a click outside
     const msg = action('Message', () => showMessages(n.name));
     actions.append(type, full, hide, msg);
+    if (window.devboxMembership && n.kind !== 'shell') {
+      const detach = el('button', 'Detach', 'btn');
+      detach.type = 'button';
+      detach.onclick = () => devboxMembership.detach(n.name, ctx.pm);
+      actions.append(detach);
+    }
     h.append(title, bar, actions);
     if (t.note) h.append(el('div', t.note, 'ws-note-typing'));
     header.replaceChildren(h);

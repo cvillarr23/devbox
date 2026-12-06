@@ -257,7 +257,7 @@ def public_entry(rt, name):
             'folders': [entry['cwd']], 'repositories': []}
     view_url = store.public_view_url(name)
     return {**{k: entry[k] for k in ('name', 'port', 'environment', 'connection')},
-            **meta, **details, **({'restore_status': entry['restore_status']} if entry.get('restore_status') else {}), 'status': status['state'], 'unread': status.get('unread', 0),
+            **meta, **details, 'parent_gone': bool(meta['parent']) and meta['kind'] != 'shell' and not store.link_valid(meta), **({'restore_status': entry['restore_status']} if entry.get('restore_status') else {}), 'status': status['state'], 'unread': status.get('unread', 0),
             **({'view_url': view_url} if view_url else {}),
             **({'cwd_missing': True} if entry['target']['type'] == 'local' and not os.path.isdir(entry['cwd']) else {}),
             **({'resume': status['resume']} if status.get('resume') else {})}
@@ -314,6 +314,36 @@ async def session(request):
                 raise ValueError('content must be a string')
             version = store.write_notes(name, data['content'], base_version=data.get('base_version'))
             return web.json_response({'version': version})
+    if action in ('adopt', 'detach') and method == 'POST':
+        _user_action(request)  # a link gives the parent kill and wait rights: the user decides, never an agent
+        parent = data.get('parent') if action == 'adopt' else ''
+        if action == 'adopt':
+            if not isinstance(parent, str) or not parent:
+                raise ValueError('parent is required')
+            was = store.parent_session(store.read_meta(name))
+            try:
+                result = await rt.adopt(name, parent, actor='user', via='dashboard')
+            except ValueError as exc:
+                _audit_user_action(request, [name], target=name, action='adopt', result='failed:' + str(exc)[:200])
+                raise
+        else:
+            was = store.parent_session(store.read_meta(name))
+            result = await rt.detach(name, actor='user', via='dashboard')
+        _audit_user_action(request, [name, parent or was], target=name, action=action, choice=parent or was, result='delivered')
+        return web.json_response(result)
+    if action == 'membership' and method == 'GET':
+        _dashboard_only(request)
+        return web.json_response({'requests': [r for r in rt.membership_requests.values() if r['parent'] == name]})
+    if action in ('membership/accept', 'membership/decline') and method == 'POST':
+        _user_action(request)
+        request_id = data.get('id')
+        pending = rt.membership_requests.get(request_id)
+        if not pending or pending['parent'] != name:
+            raise ValueError('Unknown or already handled request')
+        result = await rt.answer_request(request_id, action.endswith('accept'))
+        _audit_user_action(request, [pending['child'], name], target=pending['child'], action=action.partition('/')[2] + '_adoption',
+                           choice=name, result='delivered')
+        return web.json_response(result)
     if action == 'events' and method == 'GET':
         limit = request.query.get('limit', '')
         return web.json_response({'events': events.read(name, request.query.get('type') or None,

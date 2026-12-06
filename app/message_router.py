@@ -24,7 +24,14 @@ def _split(address):
 
 def _parent(name):
     """The parent link spawn records: "SESSION" or "SESSION:PANE", else None."""
-    return store.read_meta(name)["parent"] or None
+    meta = store.read_meta(name)
+    return meta["parent"] if meta["parent"] and store.link_valid(meta) else None
+
+
+def _parent_ended(name):
+    """The name of NAME's parent when that link no longer resolves, else None."""
+    meta = store.read_meta(name)
+    return meta["parent"].partition(":")[0] if meta["parent"] and not store.link_valid(meta) else None
 
 
 def _is_child_of(link, session, pane):
@@ -66,6 +73,9 @@ def _addresses(rt, sender, pane, to):
     if to == "parent":
         link = _parent(sender)
         if not link:
+            ended = _parent_ended(sender)
+            if ended:
+                raise ValueError("parent %s has ended; ask the user to adopt this session or use devbox adopt" % ended)
             raise ValueError("no parent recorded for %s (see devbox-msg who)" % sender)
         return [_split(link)]
     if to == "children":

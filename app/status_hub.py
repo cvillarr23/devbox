@@ -142,7 +142,7 @@ class StatusHub:
         children = {}
         for name, meta in metas.items():
             parent = store.parent_session(meta)
-            if parent:
+            if parent and store.link_valid(meta):
                 children.setdefault(parent, []).append(name)
         browser = getattr(self.runtime, 'browser', None)
         last_opens = browser.last_open if browser else {}
@@ -154,7 +154,8 @@ class StatusHub:
         for name, status in statuses.items():
             meta = metas.get(name, {})
             parent = store.parent_session(meta)
-            nodes[name] = _node(name, entries[name], status, meta, parent, parent and parent not in entries,
+            nodes[name] = _node(name, entries[name], status, meta, parent,
+                                parent and meta.get('kind') != 'shell' and (parent not in entries or not store.link_valid(meta)),
                                 sorted(children.get(name, [])), prs.get(name),
                                 last_opens.get(name, 0), pending.get(name, 0))
         texts = {n: json.dumps(node, sort_keys=True) for n, node in nodes.items()}
@@ -179,7 +180,8 @@ class StatusHub:
         return found
 
     def tree(self, root, depth=DEPTH):
-        return {'rev': self.rev, 'root': root, 'nodes': self.subtree(root, depth), 'ended': []}
+        requests = [r for r in getattr(self.runtime, 'membership_requests', {}).values() if r['parent'] == root]
+        return {'rev': self.rev, 'root': root, 'nodes': self.subtree(root, depth), 'ended': [], 'requests': requests}
 
     def subscribe(self, root, depth=DEPTH):
         """A new subscriber and the snapshot it starts from."""
