@@ -111,7 +111,7 @@
     return {
       canType: !!node && node.kind !== 'shell' && node.connection === 'connected' && (!held || !!mine),
       locked: held,
-      note: !held ? '' : mine ? 'You are typing into this child; its prompt buttons are off until you close the terminal.'
+      note: !held ? '' : mine ? 'You are typing into this child; its prompt buttons are off until you stop typing.'
         : 'Someone is typing into this child in another view; its prompt buttons are off for now.',
     };
   }

@@ -23,7 +23,7 @@
   const expanded = new Set();
   let rail, pane, term, header, cards, termBox, frame, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null;
-  let typingChild = null, typingHolder = null, typingTimer = null, modal = null;
+  let typingChild = null, typingHolder = null, typingTimer = null, typingFrame, typingBar;
   const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
   function start(options) {
@@ -78,6 +78,7 @@
 
   function select(child, remember = true) {
     if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
+    if (typingChild && typingChild !== child) closeTyping();
     selected = child;
     mode = child ? 'child' : 'pm';
     if (remember) setUrl(child);
@@ -121,7 +122,7 @@
     header.hidden = !show.head;
     cards.hidden = !show.cards;
     linksBox.hidden = !show.links;
-    termBox.hidden = !show.term || !!ctx.prefs.get(hideKey(), false);
+    termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && !typingChild);
     queue.hidden = !show.queue;
     shellBox.hidden = !show.shell;
     formBox.hidden = !show.form;
@@ -251,7 +252,13 @@
     frame.className = 'ws-frame';
     frameNote = el('div', '', 'muted ws-note');
     frame.addEventListener('load', () => watchClicks());
-    termBox.append(frameNote, frame);
+    typingBar = el('div', undefined, 'ws-typing-bar');
+    typingFrame = document.createElement('iframe');
+    typingFrame.title = 'Terminal';
+    typingFrame.className = 'ws-frame';
+    typingFrame.allow = 'clipboard-read; clipboard-write';
+    typingFrame.addEventListener('load', () => { if (typingChild) focusTyping(); });
+    termBox.append(frameNote, typingBar, frame, typingFrame);
     linksBox = el('div', undefined, 'ws-links');
     shellBox = el('div', undefined, 'ws-shell');
     shellTitle = el('div', undefined, 'ws-title');
@@ -290,8 +297,9 @@
     const type = el('button', 'Type here', 'btn');
     type.type = 'button';
     type.disabled = !t.canType;
-    type.title = t.canType ? 'Open a writable terminal for this child' : (t.note || 'This child is not connected');
+    type.title = t.canType ? 'Type into this child\'s terminal here; click outside it to stop' : (t.note || 'This child is not connected');
     type.onclick = () => openTyping(n.name);
+    type.dataset.typingKeep = '';  // pressing it while typing is not a click outside
     actions.append(type, full, hide);
     h.append(title, bar, actions);
     if (t.note) h.append(el('div', t.note, 'ws-note-typing'));
@@ -301,7 +309,9 @@
     for (const p of n.prompts || []) c.append(renderCard(p, n));
     if (!(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
     cards.replaceChildren(c);
-    termBox.hidden = !!ctx.prefs.get(hideKey(), false);
+    termBox.hidden = !!ctx.prefs.get(hideKey(), false) && typingChild !== n.name;
+    typingBar.hidden = typingFrame.hidden = typingChild !== n.name;
+    frame.hidden = typingChild === n.name;
     renderLinks(n);
   }
 
@@ -434,25 +444,33 @@
     linksBox.replaceChildren(out);
   }
 
-  // --- Type here: a writable terminal in a modal ------------------------------
-  // The page holds the child's user-typing lease while it is open (renewed every 10 s, released on
-  // close). Opening it is audited. The read-only view pauses; prompt buttons stay off in every tab.
+  // --- Type here: the preview turns writable in place ----------------------------
+  // Clicking the read-only view (or Type here) swaps in the writable terminal and takes the child's
+  // user-typing lease (renewed every 10 s, released on stop). Opening it is audited. A click anywhere
+  // on the page outside the terminal stops typing; Esc goes to the agent. Prompt buttons stay off
+  // in every tab while the lease is held.
   async function lease(child, path = 'typing') {
     const r = await post('/api/sessions/' + encodeURIComponent(child) + '/' + path, {holder: typingHolder, via: ctx.pm});
     return r;
   }
 
-  function watchClicks() {  // a click in the read-only view opens the modal, like Type here
+  function watchClicks() {  // a click in the read-only view starts typing, like Type here
     try {
       const doc = frame.contentDocument;
       if (!doc || doc.__wsClick) return;
       doc.__wsClick = true;
-      doc.addEventListener('click', () => { if (selected && M.typing(state.nodes[selected], false).canType) openTyping(selected); });
+      doc.addEventListener('mousedown', () => { if (selected && M.typing(state.nodes[selected], false).canType) openTyping(selected); });
     } catch {}
   }
-  
+
+  // Clicks inside the writable iframe never reach this document, so any mousedown here is outside it.
+  function onOutside(e) {
+    if (typingBar.contains(e.target) || (e.target.closest && e.target.closest('[data-typing-keep]'))) return;
+    closeTyping();
+  }
+
   async function openTyping(child) {
-    if (typingChild) return;
+    if (typingChild) { focusTyping(); return; }
     typingHolder = 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random());
     const r = await lease(child);
     if (!r.ok) {
@@ -460,29 +478,16 @@
       alert(r.data && r.data.reason === 'user typing' ? 'Someone else is typing into ' + child + ' in another view.' : 'Could not start typing: ' + ((r.data && r.data.error) || 'failed'));
       return;
     }
+    if (selected !== child) { await lease(child, 'typing/release').catch(() => {}); typingHolder = null; return; }
     typingChild = child;
     const info = await (await fetch('/api/sessions/' + encodeURIComponent(child))).json().catch(() => ({}));
+    if (typingChild !== child) return;  // stopped while the lookup was in flight
     const node = state.nodes[child] || {};
-    modal = el('div', undefined, 'ws-modal');
-    modal.setAttribute('role', 'dialog');
-    const box = el('div', undefined, 'ws-modal-box');
-    const bar = el('div', undefined, 'ws-modal-bar');
-    const close = action('✕', () => closeTyping());
-    close.title = 'Close (Esc)';
-    bar.append(el('strong', 'Typing into ' + (node.title || child) + ' · pane ' + ((node.agents && node.agents[0] && node.agents[0].pane) || '0')),
-      el('span', 'Esc closes this and returns to the read-only view', 'muted'), close);
-    const term_ = document.createElement('iframe');
-    term_.className = 'ws-frame';
-    term_.title = 'Terminal';
-    term_.allow = 'clipboard-read; clipboard-write';
-    term_.src = '/s/' + (info.port - 7690) + '/';
-    term_.addEventListener('load', () => {
-      try { term_.contentWindow.focus(); term_.contentDocument.addEventListener('keydown', onEsc, true); } catch {}
-    });
-    box.append(bar, term_);
-    modal.append(box);
-    document.body.append(modal);
-    document.addEventListener('keydown', onEsc, true);
+    const stop = action('Stop typing', () => closeTyping());
+    typingBar.replaceChildren(el('strong', 'Typing into ' + (node.title || child) + ' · pane ' + ((node.agents && node.agents[0] && node.agents[0].pane) || '0')),
+      el('span', 'Click outside the terminal to stop', 'muted'), stop);
+    typingFrame.src = '/s/' + (info.port - 7690) + '/';
+    document.addEventListener('mousedown', onOutside, true);
     typingTimer = setInterval(async () => {
       const again = await lease(child).catch(() => ({ok: false}));
       if (!again.ok) closeTyping(true);  // the lease lapsed or another view took it
@@ -492,11 +497,8 @@
     render();
   }
 
-  function onEsc(e) {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeTyping();
+  function focusTyping() {
+    try { typingFrame.contentWindow.focus(); } catch {}
   }
 
   async function closeTyping(lost) {
@@ -504,9 +506,9 @@
     const child = typingChild;
     clearInterval(typingTimer);
     typingTimer = null;
-    document.removeEventListener('keydown', onEsc, true);
-    modal.remove();
-    modal = null;
+    document.removeEventListener('mousedown', onOutside, true);
+    typingFrame.removeAttribute('src');
+    typingBar.replaceChildren();
     typingChild = null;
     if (!lost) await lease(child, 'typing/release').catch(() => {});
     typingHolder = null;

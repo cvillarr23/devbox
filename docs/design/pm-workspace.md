@@ -101,10 +101,10 @@ The main area shows one of three things:
 
 Only the selected child's terminal is connected. It is replaced when the selection changes.
 
-**Typing into a child without leaving the PM tab:** clicking the terminal, or **Type here**, opens a modal with a *writable* terminal for the same child. It uses the normal terminal connection, the same one the full view uses, and the read-only one pauses while the modal is open. The header reads "Typing into billing-api · pane 0". **Esc** (or ✕) closes the modal and returns to the read-only view. Rules:
-- While the modal is open, that child's prompt card buttons are disabled, so a keystroke and a button can't race on the same dialog.
-- Keystrokes go straight to the terminal, as in the full view. They are not audited one by one. Opening the modal is recorded as a `user_action` (`action: "terminal_input"`).
-- The inline pane itself stays read-only, so a stray `1` typed while reading a plan can never approve it.
+**Typing into a child without leaving the PM tab:** clicking the terminal, or **Type here**, turns the preview *writable in place*: the read-only view is swapped for the normal terminal connection (the same one the full view uses), under a bar reading "Typing into billing-api · pane 0". A click anywhere on the page outside the terminal, **Stop typing**, or selecting another child returns it to the read-only view. **Esc** is not captured, so it reaches the agent (to interrupt Claude, for example). Rules:
+- While typing, that child's prompt card buttons are disabled, so a keystroke and a button can't race on the same dialog.
+- Keystrokes go straight to the terminal, as in the full view. They are not audited one by one. Starting to type is recorded as a `user_action` (`action: "terminal_input"`).
+- The preview is read-only until clicked, so a stray `1` typed while reading a plan can never approve it.
 - On a phone, tapping the `>_` view does the same thing full screen.
 
 **Open full terminal** stays for longer work (resize, scrollback, the child's own sidebar).
@@ -582,10 +582,10 @@ Each session has at most one **work item**: `{provider, key, title, state, url}`
 
 ## 14. Behaviour and edge cases
 
-**Typing collisions.** Three things can type into a child's pane: the user in the **Type here** modal, a prompt answer, and a message nudge. Nudges go only to idle agents, which is exactly when the user is likely to be typing. Rules:
-- While a Type here modal is open for a child, the server holds that child as **user-typing**, a lease the page renews every 10 seconds that ends when the modal closes or the lease lapses.
+**Typing collisions.** Three things can type into a child's pane: the user typing in the preview (**Type here**), a prompt answer, and a message nudge. Nudges go only to idle agents, which is exactly when the user is likely to be typing. Rules:
+- While the user is typing into a child's preview, the server holds that child as **user-typing**, a lease the page renews every 10 seconds that ends when typing stops or the lease lapses.
 - During the lease, message nudges to that child are deferred (the message still lands in the inbox and is nudged after the lease ends), and the answer route returns `423 busy` with `reason: "user typing"`.
-- Prompt cards for that child are disabled in every open tab, not only the tab with the modal; the tree stream carries the lease as `typing: true` on the node.
+- Prompt cards for that child are disabled in every open tab, not only the tab that is typing; the tree stream carries the lease as `typing: true` on the node.
 - A prompt answer holds the same lock for its claim, look and type steps, so a nudge never lands between a digit and its Enter.
 
 **What the PM agent knows about prompts.**
