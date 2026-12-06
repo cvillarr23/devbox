@@ -144,3 +144,9 @@ def test_a_remote_session_attaches_through_its_transport(tmp_path, monkeypatch):
     argv = out.read_text().split('\n')
     assert '-tt' in argv and 'box' in argv
     assert 'attach far /w' in argv[-2] or ('attach' in argv[-2] and 'far' in argv[-2])
+
+
+def test_terminals_never_ask_before_leaving():
+    args = peek.command('kid', peek.PORT_START)
+    i = args.index('-t')
+    assert args[i + 1] == 'disableLeaveAlert=true'
