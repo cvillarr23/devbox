@@ -241,3 +241,49 @@ async def test_cycle_reads_runtime_status_and_forgets_ended_sessions(ntfy):
     rt.sessions['s1']['connection'] = 'stopped'
     await n.cycle(rt)
     assert 's1' not in n.sessions
+
+
+def pm_status(*prompts, state='waiting'):
+    return {'state': state, 'agents': [{'state': state, 'since': 1, 'prompt': {'id': i, 'type': t}} for i, t in prompts]}
+
+
+@pytest.mark.asyncio
+async def test_pm_child_notifies_once_per_prompt_id_with_deep_link(ntfy, monkeypatch):
+    url, received = ntfy
+    monkeypatch.setenv('DEVBOX_PUBLIC_URL', 'https://devbox.example')
+    monkeypatch.setattr(notify, 'pm_of', lambda name: 'pm')
+    clock = Clock()
+    n = make(url, clock)
+    await n.observe('c1', status('working'))
+    clock.advance(1)
+    await n.observe('c1', pm_status(('p1', 'plan')))
+    clock.advance(6)
+    for _ in range(3):
+        await n.observe('c1', pm_status(('p1', 'plan')))
+        clock.advance(1)
+    await n.observe('c1', status('working'))   # the prompt is answered, then asked again under a new id
+    clock.advance(1)
+    await n.observe('c1', pm_status(('p2', 'permission')))
+    clock.advance(6)
+    await n.observe('c1', pm_status(('p2', 'permission')))
+    assert [m['headers']['Title'] for m in received] == ['c1 needs a plan approval', 'c1 needs a permission']
+    assert received[0]['headers']['Click'] == 'https://devbox.example/view/pm?child=c1&prompt=p1'
+    assert received[0]['body'] == 'Needs your input'
+
+
+@pytest.mark.asyncio
+async def test_pm_child_prompt_at_startup_and_quiet_hours_are_silent(ntfy, monkeypatch):
+    url, received = ntfy
+    monkeypatch.setattr(notify, 'pm_of', lambda name: 'pm')
+    clock = Clock()
+    n = make(url, clock, DEVBOX_NOTIFY_QUIET_HOURS='22:00-07:00')
+    await n.observe('c1', pm_status(('p0', 'input')))
+    clock.advance(10)
+    await n.observe('c1', pm_status(('p0', 'input')))
+    clock.set(23)
+    await n.observe('c1', pm_status(('p1', 'input')))
+    clock.advance(10)
+    await n.observe('c1', pm_status(('p1', 'input')))
+    clock.set(9)
+    await n.observe('c1', pm_status(('p1', 'input')))
+    assert received == []

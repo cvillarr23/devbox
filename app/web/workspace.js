@@ -22,7 +22,7 @@
   let ctx, state = null, selected = null, mode = 'pm', stream = null, peekTimer = null, peekChild = null;
   const expanded = new Set();
   let rail, pane, term, header, cards, termBox, frame, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
-  let seenOpen = 0, shellShown = null;
+  let seenOpen = 0, shellShown = null, focusPrompt = null;
   let typingChild = null, typingHolder = null, typingTimer = null, typingFrame, typingBar;
   const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
@@ -33,6 +33,7 @@
     term = ctx.term;
     const q = new URLSearchParams(location.search);
     selected = q.get('child') || null;
+    focusPrompt = q.get('prompt') || null;  // a push link: scroll to and mark this card once
     mode = selected ? 'child' : 'pm';
     buildPane();
     connect();
@@ -309,6 +310,8 @@
     for (const p of n.prompts || []) c.append(renderCard(p, n));
     if (!(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
     cards.replaceChildren(c);
+    const target = focusPrompt && [...cards.children].find((k) => k.dataset.promptId === focusPrompt);
+    if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); focusPrompt = null; }
     termBox.hidden = !!ctx.prefs.get(hideKey(), false) && typingChild !== n.name;
     typingBar.hidden = typingFrame.hidden = typingChild !== n.name;
     frame.hidden = typingChild === n.name;
@@ -694,6 +697,7 @@
     const m = M.cardModel(prompt);
     const card = el('section', undefined, 'ws-card');
     card.dataset.type = m.type;
+    card.dataset.promptId = m.id;
     const locked = lockedFor(node);
     if (locked) card.dataset.locked = '';
     const head = el('div', undefined, 'ws-card-head');
