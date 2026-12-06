@@ -158,7 +158,7 @@ class Runtime:
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
     async def ensure(self, name, target='local', cwd='', restoring=False):
-        if not store.valid_name(name) or target not in self.targets:
+        if not (store.valid_name(name) if restoring else store.valid_new_name(name)) or target not in self.targets:
             raise ValueError('Invalid session or environment')
         async with self.lock:
             old = self.sessions.get(name)

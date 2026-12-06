@@ -214,7 +214,8 @@ def rpc(request):
         return {'ok': True}
     if op == 'deliver':
         return {'id': messages.deliver(request['session'], request['from'], request.get('pane'),
-                                       request['kind'], request['body'], urgent=request.get('urgent'))}
+                                       request['kind'], request['body'], urgent=request.get('urgent'),
+                                       as_user=request['from'].get('session') == messages.USER)}
     if op == 'meta':  # the gateway's meta.json (parent link, title, messages settings), mirrored here
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')

@@ -19,6 +19,7 @@ import devbox_store as store
 import environments
 import events
 import message_router
+import messages
 import diagnostics
 import prompt_answer
 import session_details
@@ -230,7 +231,7 @@ async def sessions(request):
     if request.method == 'POST':
         data = await request.json()
         name = data.get('name', '')
-        if not store.valid_name(name):
+        if not store.valid_new_name(name):
             raise ValueError('Use 1–64 letters, numbers, underscores or hyphens for the name')
         if name in rt.sessions:
             raise ValueError('Session already exists; use Reconnect')
@@ -565,6 +566,52 @@ async def type_input(request):
                                   {'prompt_id': None, 'choice': None, 'text': data['text']})
 
 
+async def _message_targets(rt, name, data):
+    """(session, pane) pairs for a user message about NAME: `child` (the thread's other
+    session), `pm` (NAME itself) or `children` (all of NAME's children)."""
+    to = data.get('to') or 'pm'
+    if to == 'children':
+        targets = [(c, None) for c in sorted(store.child_links(name)) if c in rt.sessions]
+        if not targets:
+            raise ValueError('%s has no children' % name)
+    else:
+        session = name if to == 'pm' else to
+        if session not in rt.sessions:
+            raise ValueError('Unknown session: %s' % session)
+        pane = messages._pane_or_none(data.get('to_pane'))
+        targets = [(session, pane)]
+    return [(s, p or message_router._primary_pane(rt, s)) for s, p in targets]
+
+
+async def send_message(request):
+    """POST /api/sessions/{name}/messages: send a devbox message as the user (sender `user`)."""
+    _user_action(request)
+    rt, name = request.app['runtime'], request.match_info['name']
+    if name not in rt.sessions:
+        raise web.HTTPNotFound()
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise ValueError('Body must be a JSON object')
+    targets = await _message_targets(rt, name, data)
+    sent = await message_router.send_as_user(rt, targets, data.get('kind'), data.get('body'), data.get('urgency') or None)
+    _audit_user_action(request, [name] + [s for s, _ in targets], action='message', kind=data['kind'],
+                       to=[a['to'] for a in sent], text=_capped(data['body']))
+    return web.json_response({'delivered': sent})
+
+
+async def message_thread(request):
+    """GET /api/sessions/{name}/messages?with=OTHER: the messages between two sessions, both inboxes."""
+    _dashboard_only(request)
+    rt, name = request.app['runtime'], request.match_info['name']
+    other = request.query.get('with', messages.USER)
+    if name not in rt.sessions or (other != messages.USER and other not in rt.sessions):
+        raise web.HTTPNotFound()
+    found = messages.thread(name, other)
+    if other != messages.USER:  # what the user sent to OTHER belongs to the same conversation
+        found = sorted(found + messages.thread(other, messages.USER), key=lambda m: (m['at'], m['id']))
+    return web.json_response({'messages': found})
+
+
 async def _run_user_action(request, name, pane, data, action, args, fields):
     """Run ACTION on NAME's PANE, write the audit record, and map the result to a response."""
     rt = request.app['runtime']
@@ -766,6 +813,8 @@ def create_app(runtime=None):
     app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
     app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
     app.router.add_post('/api/sessions/{name}/input', type_input)
+    app.router.add_post('/api/sessions/{name}/messages', send_message)
+    app.router.add_get('/api/sessions/{name}/messages', message_thread)
     app.router.add_route('*', '/api/sessions/{name}/{action:.*}', session)
     app.router.add_route('*', '/api/browser', browser)
     app.router.add_get('/api/environments', targets)

@@ -102,6 +102,7 @@ a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:
 .ws-why summary{cursor:pointer;color:var(--muted)}
 .ws-term{display:flex;flex-direction:column;flex:1;min-height:14rem}
 .ws-frame{flex:1;width:100%;min-height:12rem;border:0;background:#000}
+.ws-thread{display:flex;flex-direction:column;gap:.5rem;margin:.8rem 0}.ws-msg{border-left:3px solid var(--border,#888);padding-left:.6rem}.ws-msg[data-from=user]{border-color:#4a90d9}.ws-compose{display:flex;flex-wrap:wrap;gap:.4rem;align-items:flex-start}.ws-compose textarea{flex:1 1 100%}.ws-compose>div{flex:1 1 100%}
 .ws-queue-item{display:flex;flex-direction:column;gap:.3rem;margin-top:.8rem}
 @media (max-width:700px){
   #ws-toggle.on{display:inline-block}
@@ -317,6 +318,8 @@ function setStatus(next) {
   const unread = document.getElementById('unread-status');
   unread.hidden = !next.unread;
   unread.textContent = next.unread ? '✉ ' + next.unread : '';
+  unread.style.cursor = 'pointer';
+  unread.onclick = () => window.devboxWorkspace && window.devboxWorkspace.openMessages && window.devboxWorkspace.openMessages(null);
   unread.title = next.unread + ' unread devbox message' + (next.unread === 1 ? '' : 's') + ' (devbox-msg inbox)';
   if (statusLoaded) notifyTransitions(prev, next);
   const first = !statusLoaded;

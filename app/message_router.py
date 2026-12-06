@@ -106,7 +106,8 @@ async def _route(rt, sender, session, pane, kind, body, urgency=None):
               "urgent": messages.resolve_urgent(session, kind, urgency)}
     address = session + (":" + pane if pane else "")
     if rt.sessions[session]["target"]["type"] == "local":
-        ident = messages.deliver(session, sender, pane, kind, body, urgent=record["urgent"])
+        ident = messages.deliver(session, sender, pane, kind, body, urgent=record["urgent"],
+                                  as_user=sender["session"] == messages.USER)
         return {"to": address, "id": ident, "delivery": "inbox"}
     if _remote_connected(rt, session):
         try:
@@ -125,6 +126,14 @@ async def send(rt, sender, args):
     targets = _targets(rt, sender, pane, args.get("to", ""))
     return {"delivered": [await _route(rt, origin, session, target, args["kind"], args["body"], urgency)
                           for session, target in targets]}
+
+
+async def send_as_user(rt, targets, kind, body, urgency=None):
+    """Dashboard user action: send as the reserved `user` sender. TARGETS are
+    (session, pane) pairs the caller validated. Routed like any message, so an
+    offline remote target queues it."""
+    origin = messages._validated({"session": messages.USER}, kind, body, urgency, as_user=True)
+    return [await _route(rt, origin, session, pane, kind, body, urgency) for session, pane in targets]
 
 
 async def flush_outbox(rt, name):

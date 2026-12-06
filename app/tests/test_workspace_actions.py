@@ -145,3 +145,27 @@ async def test_typing_lease_routes_audit_once_and_refuse_a_second_holder(client)
     assert (await (await post('typing/release', {'holder': 'a'}, headers=http.origin)).json()) == {'released': True}
     assert store.typing_held('kid') is None
     assert (await post('typing', {'holder': 'b'}, headers=http.origin)).status == 200
+
+
+@pytest.mark.asyncio
+async def test_message_route_sends_as_user_and_audits(client, monkeypatch):
+    http, rt = client
+    import messages
+    rt.sessions['c1'] = {**rt.sessions['pm'], 'name': 'c1'}
+    rt.sessions['c2'] = {**rt.sessions['pm'], 'name': 'c2'}
+    store.update_meta('c1', {'parent': 'pm'})
+    store.update_meta('c2', {'parent': 'pm'})
+    monkeypatch.setattr(store, 'session_status', lambda n: {'state': 'idle', 'agents': []})
+    body = {'to': 'children', 'kind': 'review', 'body': 'hello all'}
+    denied = await http.post('/api/sessions/pm/messages', json=body)
+    assert denied.status == 403
+    ok = await http.post('/api/sessions/pm/messages', json=body, headers=http.origin)
+    assert ok.status == 200 and len((await ok.json())['delivered']) == 2
+    assert messages.inbox('c1')[0]['from']['session'] == 'user'
+    assert [e['action'] for e in events.read('c1', 'user_action')] == ['message']
+    thread = await (await http.get('/api/sessions/pm/messages?with=c1')).json()
+    assert [m['body'] for m in thread['messages']] == ['hello all']  # the user's message to c1 is in the thread
+    to_pm = await http.post('/api/sessions/pm/messages', json={'kind': 'update', 'body': 'x'}, headers=http.origin)
+    assert to_pm.status == 200
+    assert (await http.post('/api/sessions/nope/messages', json=body, headers=http.origin)).status == 404
+    assert (await http.get('/api/sessions/pm/messages?with=user')).status == 200

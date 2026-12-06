@@ -280,7 +280,31 @@
     return blocks;
   }
 
-  root.devboxWorkspaceModel = {reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
+  const MESSAGE_KINDS = ['update', 'question', 'blocker', 'contract', 'review', 'done', 'github'];
+
+  // The PM and its direct and nested children, as thread tabs: unread first, then by name.
+  function messageThreads(state) {
+    const rows = [state.nodes[state.root], ...descendants(state.nodes, state.root)].filter(n => n && n.kind !== 'shell');
+    return rows.map(n => ({name: n.name, title: n.title || n.name, unread: n.unread || 0}))
+      .sort((a, b) => (a.name === state.root ? -1 : b.name === state.root ? 1 : (b.unread > 0) - (a.unread > 0) || a.title.localeCompare(b.title)));
+  }
+
+  // POST body for the messages route. TO is a session name, or 'children'; the PM's own thread sends to the PM.
+  function messageBody(to, pm, kind, body, urgency) {
+    const out = {to: to === pm ? 'pm' : to, kind, body};
+    if (urgency) out.urgency = urgency;
+    return out;
+  }
+
+  // Display rows for a thread: who sent it, kind, time and read state. Sender `user` is "You".
+  function threadRows(messages, pm) {
+    return messages.map(m => ({from: m.from.session, label: m.from.session === 'user' ? 'You' : m.from.session === pm ? 'PM' : m.from.session,
+      kind: m.kind, at: m.at, read: m.read_at ? 'read' : 'unread', body: m.body}));
+  }
+
+  const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
+
+  root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
     ago, prLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

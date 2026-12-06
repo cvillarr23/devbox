@@ -203,3 +203,43 @@ async def test_three_agent_session_pane_and_parent_pane_isolation(rt, monkeypatc
         with pytest.raises(ValueError, match="no children recorded for pm"):
             await send(rt, "pm", "children", pane=pane)
     assert [i["to"] for i in await send(rt, "pm", "children", pane="2")] == ["c1:0"]
+
+
+# --- messages as the user (#104) ---------------------------------------------
+
+@pytest.mark.asyncio
+async def test_an_agent_cannot_send_as_user(rt):
+    rt.sessions["user"] = session("user")  # even a stale session named user
+    with pytest.raises(ValueError, match="invalid sender"):
+        await send(rt, "user", "solo")
+    with pytest.raises(ValueError, match="invalid sender"):
+        messages.deliver("solo", {"session": "user"}, None, "update", "x")
+    assert messages.inbox("solo") == []
+
+
+def test_user_is_not_a_session_name_for_new_sessions():
+    assert store.valid_name("user") and not store.valid_new_name("user")
+    assert store.valid_new_name("users")
+
+
+@pytest.mark.asyncio
+async def test_send_as_user_to_children_and_thread(rt):
+    link("c1", "pm")
+    link("c2", "pm")
+    sent = await server.message_router.send_as_user(rt, [("c1", "0"), ("c2", "0")], "review", "ship it")
+    assert [s["delivery"] for s in sent] == ["inbox", "inbox"]
+    [m] = messages.inbox("c1")
+    assert m["from"] == {"session": "user", "pane": None} and m["urgent"] is True
+    assert "from the user" in messages.TRUST_NOTE and "reply:" not in messages.render(m)
+    await send(rt, "c1", "pm:2", kind="question", body="why?")
+    thread = messages.thread("pm", "c1")
+    assert [(t["from"]["session"], t["direction"]) for t in thread] == [("c1", "in")]
+    assert [t["body"] for t in messages.thread("c1", "user")] == ["ship it"]
+
+
+@pytest.mark.asyncio
+async def test_user_message_urgency_follows_the_rules(rt):
+    [sent] = await server.message_router.send_as_user(rt, [("solo", "4")], "update", "fyi")
+    assert messages.inbox("solo")[0]["urgent"] is False
+    await server.message_router.send_as_user(rt, [("solo", "4")], "update", "now", "urgent")
+    assert messages.inbox("solo")[1]["urgent"] is True

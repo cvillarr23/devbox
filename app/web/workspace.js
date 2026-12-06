@@ -10,6 +10,8 @@
     // The slot for PR badges. fn(pr, node, where) -> Node | string | null, where is 'rail' or 'header'.
     // Return null to fall back to the plain label.
     registerPrBadge(fn) { prBadgeHook = fn; rerender(); },
+    // Open the Messages view on one child's thread (null: the first thread with unread messages).
+    openMessages(child) { showMessages(child); },
   };
 
   const el = (tag, text, cls) => {
@@ -21,7 +23,7 @@
 
   let ctx, state = null, selected = null, mode = 'pm', stream = null, peekTimer = null, peekChild = null;
   const expanded = new Set();
-  let rail, pane, term, header, cards, termBox, frame, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
+  let msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frame, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
   let typingChild = null, typingHolder = null, typingTimer = null, typingFrame, typingBar;
   const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
@@ -97,6 +99,18 @@
     syncPeek();
   }
 
+  function showMessages(child) {
+    if (!state) return;
+    if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
+    selected = null;
+    mode = 'messages';
+    msgThread = child || null;
+    setUrl(null);
+    ctx.onMode && ctx.onMode(mode);
+    render();
+    syncPeek();
+  }
+
   // --- rendering -----------------------------------------------------------
   function render() {
     if (!state) return;
@@ -112,10 +126,11 @@
     if (browserOpen) return;
     const shell = mode === 'child' && state.nodes[selected] && state.nodes[selected].kind === 'shell';
     sections({head: mode === 'child' && !shell, cards: mode === 'child' && !shell, links: mode === 'child' && !shell,
-      term: mode === 'child' && !shell, queue: mode === 'prompts', shell, form: mode === 'new'});
+      term: mode === 'child' && !shell, queue: mode === 'prompts', messages: mode === 'messages', shell, form: mode === 'new'});
     if (shell) renderShell();
     else if (mode === 'child') renderChild();
     else if (mode === 'prompts') renderQueue();
+    else if (mode === 'messages') renderMessages();
     else if (mode === 'new') renderForm();
   }
 
@@ -125,6 +140,8 @@
     linksBox.hidden = !show.links;
     termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && !typingChild);
     queue.hidden = !show.queue;
+    msgBox.hidden = !show.messages;
+    if (!show.messages) stopMessagePoll();
     shellBox.hidden = !show.shell;
     formBox.hidden = !show.form;
   }
@@ -171,6 +188,10 @@
     const pq = railButton(null, mode === 'prompts', showQueue);
     pq.append(el('span', '⚑', 'ws-dot'), el('span', 'Prompts', 'ws-name'), el('span', count ? String(count) : '', 'ws-count'));
     out.append(pq);
+    const unread = M.messageThreads(state).reduce((sum, t) => sum + t.unread, 0);
+    const mb = railButton(null, mode === 'messages', () => showMessages(null));
+    mb.append(el('span', '✉', 'ws-dot'), el('span', 'Messages', 'ws-name'), el('span', unread ? String(unread) : '', 'ws-count'));
+    out.append(mb);
 
     const rootNode = state.nodes[state.root];
     const pm = railButton(null, mode === 'pm', () => select(null));
@@ -247,6 +268,7 @@
     header = el('div', undefined, 'ws-head');
     cards = el('div', undefined, 'ws-cards');
     queue = el('div', undefined, 'ws-queue');
+    msgBox = el('div', undefined, 'ws-messages');
     termBox = el('div', undefined, 'ws-term');
     frame = document.createElement('iframe');
     frame.title = 'Read-only terminal';
@@ -269,7 +291,7 @@
     shellFrame.allow = 'clipboard-read; clipboard-write';
     shellBox.append(shellTitle, shellFrame);
     formBox = el('div', undefined, 'ws-form');
-    pane.append(header, linksBox, cards, queue, termBox, shellBox, formBox);
+    pane.append(header, linksBox, cards, queue, msgBox, termBox, shellBox, formBox);
   }
 
   const hideKey = () => 'ws.' + ctx.pm + '.hideTerminal';
@@ -287,7 +309,13 @@
     const parts = [n.state + (n.agents && n.agents[0] ? ' · ' + n.agents[0].agent : '')];
     if (n.branch) parts.push(n.branch);
     bar.append(el('span', parts.join(' · ')), prSlot(n, 'header'));
-    if (n.unread) bar.append(el('span', '✉ ' + n.unread));
+    if (n.unread) {
+      const mail = el('button', '✉ ' + n.unread, 'btn');
+      mail.type = 'button';
+      mail.title = 'Open the message thread';
+      mail.onclick = () => showMessages(n.name);
+      bar.append(mail);
+    }
     const actions = el('div', undefined, 'ws-actions');
     const full = el('a', 'Open full terminal ↗', 'btn');
     full.href = '/view/' + encodeURIComponent(n.name) + '?from=' + encodeURIComponent(ctx.pm);
@@ -301,7 +329,8 @@
     type.title = t.canType ? 'Type into this child\'s terminal here; click outside it to stop' : (t.note || 'This child is not connected');
     type.onclick = () => openTyping(n.name);
     type.dataset.typingKeep = '';  // pressing it while typing is not a click outside
-    actions.append(type, full, hide);
+    const msg = action('Message', () => showMessages(n.name));
+    actions.append(type, full, hide, msg);
     h.append(title, bar, actions);
     if (t.note) h.append(el('div', t.note, 'ws-note-typing'));
     header.replaceChildren(h);
@@ -333,6 +362,76 @@
       out.append(wrap);
     }
     queue.replaceChildren(out);
+  }
+
+  // --- messages: the PM's threads with its children, sent as the user ---------
+  function stopMessagePoll() { if (msgTimer) { clearInterval(msgTimer); msgTimer = null; } }
+
+  function renderMessages() {
+    const threads = M.messageThreads(state);
+    if (!msgThread || !threads.some(t => t.name === msgThread)) msgThread = (threads.find(t => t.unread) || threads[0] || {}).name || null;
+    const out = document.createDocumentFragment();
+    const tabs = el('div', undefined, 'ws-actions');
+    for (const t of threads) {
+      const b = el('button', (t.name === state.root ? 'PM' : t.title) + (t.unread ? ' ✉ ' + t.unread : ''), 'btn');
+      b.type = 'button';
+      b.classList.toggle('active', t.name === msgThread);
+      b.onclick = () => { msgThread = t.name; renderMessages(); };
+      tabs.append(b);
+    }
+    out.append(tabs);
+    const list = el('div', undefined, 'ws-thread');
+    const form = el('form', undefined, 'ws-compose');
+    out.append(list, form);
+    msgBox.replaceChildren(out);
+    if (!msgThread) { list.append(el('div', 'No children yet.', 'muted')); return; }
+    const thread = msgThread;
+    const load = async () => {
+      const res = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/messages?with=' + encodeURIComponent(thread === state.root ? 'user' : thread));
+      const data = await res.json().catch(() => ({}));
+      if (thread !== msgThread || mode !== 'messages') return;
+      list.replaceChildren(...M.threadRows(data.messages || [], ctx.pm).map(r => {
+        const row = el('div', undefined, 'ws-msg');
+        row.dataset.from = r.from;
+        row.append(el('strong', r.label), el('span', ' ' + r.kind + ' · ' + M.clock(r.at) + ' · ' + r.read, 'muted'), el('div', r.body));
+        return row;
+      }));
+      if (!list.children.length) list.append(el('div', 'No messages yet.', 'muted'));
+    };
+    load();
+    stopMessagePoll();
+    msgTimer = setInterval(load, 5000);
+
+    form.append(el('div', 'Sending as you', 'muted'));
+    const to = document.createElement('select');
+    to.title = 'Recipient';
+    const choices = thread === state.root ? [[state.root, 'PM (this session)']] : [[thread, thread]];
+    if (thread !== state.root) choices.push(['children', 'Send to all children']);
+    for (const [v, l] of choices) { const o = document.createElement('option'); o.value = v; o.textContent = l; to.append(o); }
+    const kind = document.createElement('select');
+    kind.title = 'Kind';
+    for (const k of M.MESSAGE_KINDS) { const o = document.createElement('option'); o.value = k; o.textContent = k; kind.append(o); }
+    kind.value = 'update';
+    const urgency = document.createElement('select');
+    urgency.title = 'Urgency';
+    for (const [v, l] of [['', 'default urgency'], ['urgent', 'urgent'], ['quiet', 'quiet']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; urgency.append(o); }
+    const text = document.createElement('textarea');
+    text.rows = 3;
+    text.placeholder = 'Message';
+    const send = el('button', 'Send', 'btn');
+    send.type = 'submit';
+    const note = el('span', '', 'muted');
+    form.append(to, kind, urgency, text, send, note);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (!text.value.trim()) return;
+      send.disabled = true;
+      const r = await post('/api/sessions/' + encodeURIComponent(ctx.pm) + '/messages',
+        M.messageBody(to.value, state.root, kind.value, text.value, urgency.value));
+      send.disabled = false;
+      note.textContent = r.ok ? 'Sent' : ((r.data && r.data.error) || 'Failed');
+      if (r.ok) { text.value = ''; load(); }
+    };
   }
 
   // --- actions: shells, New child, links --------------------------------------
