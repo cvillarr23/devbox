@@ -116,7 +116,7 @@ a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:
 </head>
 <body>
 <nav id="client-bar" aria-label="Terminal display">
-  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button>
+  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button>
   <label for="client-mode">Display</label>
   <select id="client-mode"><option value="auto">Auto</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option></select>
   <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><span id="unread-status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button>
@@ -454,6 +454,7 @@ let workspaceOn = false;
 async function activateWorkspace() {
   if (workspaceOn) return;
   workspaceOn = true;
+  document.getElementById('pm-view-btn').hidden = true;
   await loadScript('/static/workspace-model.js');
   await loadScript('/static/workspace.js');
   await loadScript('/static/pr-badge.js');
@@ -468,9 +469,13 @@ async function activateWorkspace() {
     hideBrowser: () => document.getElementById('browser-hide').click(),
     onMode: (m) => { document.body.classList.remove('ws-open'); if (m === 'pm') focusTerminal(); }});
 }
+// A session without children gets the rail from the PM view button; the choice is remembered per session.
+const pmViewKey = () => 'pmView.' + NAME;
+document.getElementById('pm-view-btn').onclick = () => { prefs.set(pmViewKey(), true); activateWorkspace(); };
 async function watchForChildren() {
   if (workspaceOn) return;
-  if (query.get('workspace') === '1' || validName(query.get('child'))) return activateWorkspace();
+  if (query.get('workspace') === '1' || validName(query.get('child')) || prefs.get(pmViewKey(), false)) return activateWorkspace();
+  document.getElementById('pm-view-btn').hidden = false;
   try {
     const r = await api('/tree?depth=0');
     if (r.ok && ((r.data.nodes[NAME] || {}).children || []).length) return activateWorkspace();
