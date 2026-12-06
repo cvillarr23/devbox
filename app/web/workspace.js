@@ -54,6 +54,7 @@
       stream.addEventListener(kind, (e) => {
         try { state = M.reduce(state, kind, JSON.parse(e.data)); } catch (err) { console.error(err); return; }
         if (kind === 'snapshot' && !seenOpen) seenOpen = M.lastRemoteOpen(state);  // pages opened before this one don't count
+        syncPeek();  // a ?child= selection made before the first snapshot starts its terminal here
         rerender();
       });
     }
