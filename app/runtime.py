@@ -198,7 +198,7 @@ class Runtime:
             self.sessions[name] = entry
             self.save()
             command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-i', '127.0.0.1', '-p', str(port),
-                       '-b', f'/s/{port - 7690}', sys.executable, str(ROOT / 'terminal.py'), name]
+                       '-b', f'/s/{port - 7690}', *peek.ttyd_client_options(), sys.executable, str(ROOT / 'terminal.py'), name]
             try:
                 proc = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.DEVNULL)
                 self.children[name] = proc

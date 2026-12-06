@@ -22,10 +22,17 @@ SLOTS = 100
 IDLE = 30           # seconds without a renewal before the listener is stopped
 
 
+def ttyd_client_options():
+    """ttyd client options for every terminal page (ttyd's own and driftty).
+
+    No "leave site?" prompt: the session lives on in Zellij, so closing the tab loses nothing."""
+    return ['-t', 'disableLeaveAlert=true']
+
+
 def command(name, port):
     """The listener's command line. Never writable: no `-W` (ttyd 1.7 ignores input without it)."""
     return [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-i', '127.0.0.1', '-p', str(port),
-            '-b', f'/ro/{port - PORT_START}', sys.executable, str(ROOT / 'terminal.py'), name]
+            '-b', f'/ro/{port - PORT_START}', *ttyd_client_options(), sys.executable, str(ROOT / 'terminal.py'), name]
 
 
 class Peeks:
