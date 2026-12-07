@@ -32,7 +32,7 @@
   // The link names a parent that is no longer a session. Scratch shells never are "parent ended".
   function parentEnded(sessions, s) {
     const parent = parentOf(s);
-    return !!parent && s.kind !== 'shell' && !sessions.some(o => o.name === parent);
+    return !!parent && s.kind !== 'shell' && (!!s.parent_gone || !sessions.some(o => o.name === parent));
   }
   function arrange(sessions, sort, direction, group) {
     const names = new Set(sessions.map(s => s.name));

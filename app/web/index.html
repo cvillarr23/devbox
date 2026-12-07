@@ -38,6 +38,7 @@ form{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}input{flex:1;min-widt
 </form></details>
 <p id="error" role="alert"></p>
 <script src="/static/session-cards.js"></script>
+<script src="/static/membership.js"></script>
 <script>
 const C = __DEVBOX_CONFIG__;
 if (C.bao) {
@@ -106,7 +107,9 @@ function card(s) {
     const shells=sessions.filter(o=>o.kind==='shell'&&devboxCards.parentOf(o)===s.name).map(o=>o.name);
     if(!confirm('Kill session "'+s.name+'"? This ends it for good.'+(shells.length?'\n\nIts scratch shells end with it: '+shells.join(', ')+'.':'')))return;
     try {const res=await fetch('/api/sessions/'+encodeURIComponent(s.name),{method:'DELETE'});if(!res.ok)throw new Error('Could not kill session');await refresh();}catch(e){document.getElementById('error').textContent=e.message;}
-  };footer.append(del);li.append(footer);return li;
+  };footer.append(del);
+  if(s.kind!=='shell'){const adopt=el('button',devboxCards.parentOf(s)?'Move…':'Adopt…');adopt.onclick=()=>devboxMembership.joinPm(s.name,refresh).catch(e=>{document.getElementById('error').textContent=e.message;});footer.append(adopt);}
+  li.append(footer);return li;
 }
 function render() {
   const fragment=document.createDocumentFragment();

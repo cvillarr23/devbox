@@ -164,6 +164,22 @@ def run_kill(args):
     return result
 
 
+def run_membership(args):
+    """`devbox adopt` / `devbox detach`: the server decides who may change which link."""
+    caller = current_session(args.session)['session']
+    if args.command == 'adopt' and bool(args.parent) == bool(args.child):
+        raise ValueError('Use either --parent PM (join a PM) or CHILD (ask to adopt it)')
+    data = {'action': args.command, 'session': args.child or '', **({'parent': args.parent} if args.parent else {})}
+    result = invoke(caller, 'membership', data)
+    if result.get('requested'):
+        print(f"asked the user to let {result['child']} join {result['parent']}")
+    elif args.command == 'adopt':
+        print(f"{result['child']} is now a child of {result['parent']}")
+    else:
+        print(f"{result['child']} is detached")
+    return result
+
+
 WAIT_STATES = ('done', 'idle', 'waiting', 'working', 'ended')
 
 
@@ -513,6 +529,13 @@ def main():
         kill.add_argument('--children', action='store_true',
                           help='end your children that are done or idle with no unread urgent messages')
         kill.add_argument('--yes', action='store_true', help='skip the --children confirmation')
+        adopt = sub.add_parser('adopt', help='join a PM as its child (--parent PM), or ask the user to let CHILD join you')
+        adopt.add_argument('child', nargs='?', metavar='CHILD', help='a session to adopt; the user confirms it on your page')
+        adopt.add_argument('--parent', metavar='PM', help='link the calling session under PM')
+        detach = sub.add_parser('detach', help='leave your parent, or detach one of your children')
+        detach.add_argument('child', nargs='?', metavar='CHILD')
+        for membership in (adopt, detach):
+            membership.add_argument('--session', help='override automatic detection')
         events = sub.add_parser('events', help="show this session's event log (newest last)")
         events.add_argument('--type', help='only events of this type, e.g. user_action')
         events.add_argument('--limit', type=int, default=100)
@@ -528,6 +551,8 @@ def main():
             return run_spawn(args)
         if args.command == 'kill':
             return run_kill(args)
+        if args.command in ('adopt', 'detach'):
+            return run_membership(args)
         if args.command == 'events':
             session = current_session(args.session)['session']
             for event in invoke(session, 'events', {'type': args.type, 'limit': args.limit})['events']:

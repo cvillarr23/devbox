@@ -16,6 +16,7 @@ import tempfile
 import time
 import traceback
 import urllib.parse
+import uuid
 import agent_process
 import codex_daemon
 import prompt_templates
@@ -25,8 +26,11 @@ HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 PARENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}(:[0-9]+)?$")
 MESSAGE_KINDS = ("update", "question", "blocker", "contract", "review", "done", "github")
 MESSAGE_SETTING_KEYS = ("nudge", "quiet")
-META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}}
-META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16}
+META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {},
+                "uid": "", "parent_uid": ""}
+META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16,
+                "uid": 64, "parent_uid": 64}
+GONE_UID = "gone"  # a parent_uid no session ever has: the link was found dangling
 
 
 class InvalidMeta(ValueError):
@@ -188,6 +192,10 @@ def _validate(patch):
 
 def update_meta(name, patch):
     _validate(patch)
+    if "parent" in patch and "parent_uid" not in patch:
+        # A link written by name alone is pinned to the parent as it is now; none, or a missing parent, clears it.
+        parent = parent_session(patch)
+        patch = {**patch, "parent_uid": (ensure_uid(parent, create=True) or GONE_UID) if parent and valid_name(parent) else ""}
     with _locked(name):
         meta = read_meta(name)
         meta.update(patch)
@@ -210,11 +218,87 @@ def parent_session(meta):
     return meta.get("parent", "").partition(":")[0]
 
 
+def ensure_uid(name, create=False):
+    """NAME's uid, giving the session a random one the first time. "" when the session has no folder,
+    unless CREATE says NAME is a live session that just hasn't written anything yet."""
+    if not create and not os.path.isdir(session_dir(name)):
+        return ""
+    with _locked(name):
+        meta = read_meta(name)
+        if not meta["uid"]:
+            meta["uid"] = uuid.uuid4().hex
+            _atomic_write(os.path.join(session_dir(name), "meta.json"), json.dumps(meta, indent=2) + "\n")
+        return meta["uid"]
+
+
+def link_valid(meta):
+    """True when META's parent link names a session that still is the one linked to.
+
+    A link holds only while the parent's current uid is the `parent_uid` stamped at link time, so a
+    later session reusing the parent's name doesn't inherit its children. A link with no `parent_uid`
+    (made before uids) holds by name until it is stamped."""
+    parent = parent_session(meta)
+    if not (parent and valid_name(parent)) or meta["parent_uid"] == GONE_UID:
+        return False
+    if not meta["parent_uid"]:
+        return True  # a legacy link, trusted by name until stamp_legacy_links pins it
+    return os.path.isdir(session_dir(parent)) and ensure_uid(parent) == meta["parent_uid"]
+
+
+def would_cycle(child, parent):
+    """True when linking CHILD under PARENT would make a session its own ancestor."""
+    seen = set()
+    while parent and parent not in seen:
+        if parent == child:
+            return True
+        seen.add(parent)
+        try:
+            meta = read_meta(parent)
+        except (OSError, ValueError):
+            return False
+        parent = parent_session(meta) if link_valid(meta) else ""
+    return False
+
+
+def set_parent(child, link):
+    """Link CHILD under LINK ("session" or "session:pane"), stamping the parent's uid and CHILD's own."""
+    ensure_uid(child, create=True)
+    puid = ensure_uid(parent_session({"parent": link}), create=True)
+    if not puid:
+        raise InvalidMeta("unknown parent session")
+    return update_meta(child, {"parent": link, "parent_uid": puid})
+
+
+def clear_parent(child):
+    return update_meta(child, {"parent": "", "parent_uid": ""})
+
+
+def stamp_legacy_links(running):
+    """The once-on-upgrade rule: a link without `parent_uid` is stamped if its parent is in RUNNING,
+    and marked gone otherwise. Gives every session a uid. Returns the names changed."""
+    changed = []
+    root = sessions_root()
+    for entry in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if not valid_name(entry):
+            continue
+        try:
+            ensure_uid(entry)
+            meta = read_meta(entry)
+        except (OSError, ValueError):
+            continue
+        if meta["parent"] and not meta["parent_uid"]:
+            parent = parent_session(meta)
+            uid = ensure_uid(parent, create=True) if parent in running and valid_name(parent) else ""
+            update_meta(entry, {"parent_uid": uid or GONE_UID})
+            changed.append(entry)
+    return changed
+
+
 def child_links(parent, shells=False):
     """{child session: its recorded `parent` string} for sessions linked to `parent`.
 
     Scratch shells (`kind: shell`) are the parent's, not its children: nudges, messages, waits and
-    the spawn limit never see them unless SHELLS is true."""
+    the spawn limit never see them unless SHELLS is true. Links whose parent_uid no longer matches are skipped."""
     links = {}
     root = sessions_root()
     for entry in sorted(os.listdir(root)) if os.path.isdir(root) else []:
@@ -224,7 +308,7 @@ def child_links(parent, shells=False):
             meta = read_meta(entry)
         except (OSError, ValueError):
             continue
-        if meta["parent"].partition(":")[0] == parent and (shells or meta["kind"] != "shell"):
+        if meta["parent"].partition(":")[0] == parent and (shells or meta["kind"] != "shell") and link_valid(meta):
             links[entry] = meta["parent"]
     return links
 
