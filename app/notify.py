@@ -39,6 +39,19 @@ def parse_quiet_hours(text):
     return h1 * 60 + m1, h2 * 60 + m2
 
 
+PROMPT_LABELS = {'permission': 'a permission', 'question': 'an answer', 'plan': 'a plan approval',
+                 'trust': 'folder trust', 'input': 'input'}
+
+
+def pm_of(name):
+    """The parent session of NAME when it is a non-shell child, else ''."""
+    try:
+        meta = store.read_meta(name)
+    except Exception:
+        return ''
+    return '' if meta.get('kind') == 'shell' else store.parent_session(meta)
+
+
 class Config:
     def __init__(self, env=None):
         env = os.environ if env is None else env
@@ -88,13 +101,15 @@ class Notifier:
         first = track is None
         if first:
             track = self.sessions[name] = {'state': None, 'work_start': None, 'key': None,
-                                           'seen': now, 'handled': None, 'sent_at': None}
+                                           'seen': now, 'handled': None, 'sent_at': None, 'prompts': None}
         if state != track['state']:
             if state == 'working' and track['state'] not in ('waiting', 'working'):
                 track['work_start'] = now
             if state in ('idle', 'unavailable'):
                 track['work_start'] = None
             track['state'], track['seen'] = state, now
+        if await self._observe_prompts(name, status, track, now):
+            return
         if state not in ('waiting', 'done'):
             return
         agents = [a for a in status.get('agents', []) if a.get('state') == state and not a.get('acked')]
@@ -114,6 +129,33 @@ class Notifier:
         track['sent_at'] = now
         await self.send(name, state)
 
+    async def _observe_prompts(self, name, status, track, now):
+        """One notification per prompt id for a child of a PM. True when it owns the `waiting` state."""
+        pm = pm_of(name)
+        if not pm:
+            return False
+        prompts = {}
+        for agent in status.get('agents', []):
+            p = agent.get('prompt')
+            if isinstance(p, dict) and p.get('id'):
+                prompts[str(p['id'])] = p
+        known = track['prompts']
+        if known is None:  # first sight: prompts already pending at startup are not announced
+            known = track['prompts'] = {pid: None for pid in prompts}
+        for pid in set(known) - set(prompts):
+            del known[pid]
+        for pid, p in prompts.items():
+            first = known.setdefault(pid, now)
+            if first is None or now - first < HOLD:
+                continue
+            known[pid] = None  # handled
+            if not self.quiet_now():
+                await self.send(name, 'waiting', {'id': pid, 'type': p.get('type'), 'pm': pm})
+        if prompts and status.get('state') == 'waiting':
+            track['handled'] = (status.get('state'), max((a.get('since') or 0 for a in status.get('agents', [])), default=0))
+            return True
+        return False
+
     async def cycle(self, runtime):
         """One pass over the runtime's connected sessions, as of the status hub's last tick."""
         live = [n for n, e in runtime.sessions.items() if e.get('connection') == 'connected']
@@ -130,9 +172,12 @@ class Notifier:
             with contextlib.suppress(Exception):
                 await self.observe(name, status)
 
-    async def _send_ntfy(self, name, state):
+    async def _send_ntfy(self, name, state, prompt=None):
         headers = {'Title': f'{name}: {state}', 'Tags': 'hourglass' if state == 'waiting' else 'white_check_mark'}
         link = store.public_view_url(name)
+        if prompt:
+            headers['Title'] = f"{name} needs {PROMPT_LABELS.get(prompt['type'], 'your input')}"
+            link = store.public_view_url(prompt['pm'], child=name, prompt=prompt['id'])
         if link:
             headers['Click'] = link
         if self.config.token:

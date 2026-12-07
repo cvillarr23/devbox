@@ -15,6 +15,7 @@ import re
 import tempfile
 import time
 import traceback
+import urllib.parse
 import agent_process
 import codex_daemon
 import prompt_templates
@@ -50,9 +51,12 @@ def public_base_url():
     return os.environ.get("DEVBOX_PUBLIC_URL", "").rstrip("/")
 
 
-def public_view_url(name):
+def public_view_url(name, **query):
     base = public_base_url()
-    return f"{base}/view/{name}" if base else ""
+    if not base:
+        return ""
+    url = f"{base}/view/{name}"
+    return f"{url}?{urllib.parse.urlencode(query)}" if query else url
 
 
 def sessions_root():
