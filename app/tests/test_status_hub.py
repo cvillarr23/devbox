@@ -582,7 +582,8 @@ async def test_a_pm_reads_its_descendants_prompts_only(rt, prompts):
 
 
 @pytest.mark.asyncio
-async def test_a_former_pm_still_hears_that_its_last_child_ended(rt, tmp_path):
+async def test_a_former_pm_still_hears_that_its_last_child_ended(rt, tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())  # no real zellij
     (tmp_path / 'config.toml').write_text('[messages]\nnudge_after = 0\nbatch_window = 0\n')
     add(rt, 'pm')
     add(rt, 'child', parent='pm')
