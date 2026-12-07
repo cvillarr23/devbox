@@ -321,6 +321,8 @@ PR_PHRASES = {"draft": "is a draft", "ready": "is ready for review", "checks_fai
 PROMPT_PHRASES = {"plan": "a plan approval", "permission": "a permission prompt", "question": "a question",
                   "trust": "a folder trust prompt", "input": "input"}
 WAKE_STAGES = frozenset({"merged", "checks_failed"})
+MEMBERSHIP_PHRASES = {"adopt": "joined", "detach": "left", "request": "has an adoption request waiting for the user",
+                      "decline": "adoption was declined by the user", "parent_gone": "lost its parent"}
 
 
 def _digest_path(name):
@@ -422,7 +424,7 @@ def _digest_lines(events_, waiting, messaged):
         elif e["type"] == "child_ended":
             lines.append("%s ended" % child + (" (%s)" % e["pr"] if e.get("pr") else ""))
         elif e["type"] == "membership":
-            lines.append("%s: %s" % (child, " ".join(str(e[k]) for k in ("action", "parent") if e.get(k))))
+            lines.append("%s %s" % (child, MEMBERSHIP_PHRASES.get(e.get("action"), e.get("action"))))
     for ref, e in prs.items():
         urgent = urgent or e.get("to") in WAKE_STAGES
         lines.append("%s: %s %s" % (e.get("child") or "?", ref, PR_PHRASES.get(e.get("to"), e.get("to"))))

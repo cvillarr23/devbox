@@ -286,12 +286,14 @@ def test_digest_lists_a_child_waiting_on_a_prompt_that_also_messaged_the_pm():
     events.append("pm", "prompt", child="ui", action="opened", prompt_id="0-2", prompt_type="plan")
     events.append("pm", "prompt", child="ui", action="ended", prompt_id="0-2", prompt_type="plan", labels={})
     events.append("pm", "child_ended", child="old", pr="o/r#9")
+    events.append("pm", "membership", action="adopt", child="stray", parent="pm", actor="user", via="dashboard")
     messages.deliver("pm", {"session": "docs"}, None, "question", "ok?")
     body, urgent = messages.digest_due("pm", waiting={"api": ["permission"], "docs": ["plan"]}, now=now)
     assert body.split(" · ") == [
         "api is waiting on a permission prompt and messaged you (#1)",
         "ui: a plan approval was cleared in the terminal",  # opened and ended in one batch: one line
         "old ended (o/r#9)",
+        "stray joined",
         "docs is waiting on a plan approval and messaged you (#2)"]
     assert urgent
 
