@@ -67,6 +67,16 @@ def valid_name(name):
     return isinstance(name, str) and bool(NAME_RE.match(name))
 
 
+# Names no session may take: `user` is the sender of messages the dashboard
+# sends on the user's behalf (messages.USER).
+RESERVED_NAMES = frozenset({"user"})
+
+
+def valid_new_name(name):
+    """A name a new session may take: valid, and not reserved."""
+    return valid_name(name) and name not in RESERVED_NAMES
+
+
 def session_dir(name):
     if not valid_name(name):
         raise ValueError("invalid session name: %r" % (name,))

@@ -158,3 +158,15 @@ test('a stale answer that names a screen mismatch says so',()=>{
   assert.match(M.answerOutcome(409,{reason:"'Yes, and' is not on screen",prompt:{id:'0-5'}}).message,/screen didn.t match.*Yes, and/);
   assert.match(M.answerOutcome(409,{reason:'prompt changed',prompt:null}).message,/prompt changed/);
 });
+
+test('message threads list the PM first, then unread children',()=>{
+  const s=snap([node('pm','idle',['a','b']),node('a','idle',[],{title:'alpha'}),node('b','idle',[],{title:'beta',unread:2})]);
+  assert.deepEqual(M.messageThreads(s).map(t=>[t.name,t.unread]),[['pm',0],['b',2],['a',0]]);
+});
+
+test('message bodies target the PM, a child or all children, and thread rows label the user',()=>{
+  assert.deepEqual(M.messageBody('pm','pm','update','hi',''),{to:'pm',kind:'update',body:'hi'});
+  assert.deepEqual(M.messageBody('children','pm','review','x','urgent'),{to:'children',kind:'review',body:'x',urgency:'urgent'});
+  const rows=M.threadRows([{from:{session:'user'},kind:'update',at:1,read_at:null,body:'a'},{from:{session:'pm'},kind:'question',at:2,read_at:3,body:'b'}],'pm');
+  assert.deepEqual(rows.map(r=>[r.label,r.read]),[['You','unread'],['PM','read']]);
+});

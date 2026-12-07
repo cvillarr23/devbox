@@ -42,7 +42,7 @@ def plan(args):
               "prompt": _prompt(args.get("prompt")), "worktree": _branch(args.get("worktree")),
               "cwd": args.get("cwd") or "", "environment": args.get("environment") or "local",
               "name": args.get("name") or ""}
-    if result["name"] and not store.valid_name(result["name"]):
+    if result["name"] and not store.valid_new_name(result["name"]):
         raise ValueError("Use 1-64 letters, numbers, underscores or hyphens for the name")
     if result["cwd"] and result["worktree"]:
         raise ValueError("Use --cwd or --worktree, not both")

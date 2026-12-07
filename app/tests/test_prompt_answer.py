@@ -443,6 +443,12 @@ async def test_user_action_routes_are_refused_on_the_unix_socket(dashboard):
                                ("/api/sessions/s1/input", {"text": "hi"})):
                 async with unix.post("http://devbox" + path, json=body, headers={"Origin": "http://devbox"}) as r:
                     assert r.status == 403
+                async with unix.post("http://devbox/api/sessions/s1/messages", json={"kind": "update", "body": "x"},
+                                     headers={"Origin": "http://devbox"}) as r:
+                    assert r.status == 403
+            # the thread with the user is dashboard-only too, read as well as write
+            async with unix.get("http://devbox/api/sessions/s1/messages?with=user") as r:
+                assert r.status == 403
     finally:
         await site.stop()
     assert client.term.keys == [] and store.read_prompt("s1", "0")["status"] == "pending"
