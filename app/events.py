@@ -10,8 +10,15 @@ seconds, set here) and `type`; the remaining fields depend on the type:
 
     user_action  actor, via, viewer, target, prompt_id, prompt_type, action,
                  choice, text (capped at MAX_TEXT bytes), result
-    membership   actor, action, parent
+    membership   actor, action, child, parent
     child_ended  child, pr
+    pr           ref, url, title, from, to (lifecycle states; from is None on
+                 first sight); the parent's copy adds child
+    prompt       child, action (opened|ended), prompt_id, prompt_type, labels
+                 ({choices: {id: label}, options: [label]}); in the parent's log
+
+The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended and
+membership records from a parent's log.
 """
 import json
 import os

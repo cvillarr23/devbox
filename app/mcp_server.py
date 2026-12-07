@@ -97,6 +97,14 @@ def session_wait(args):
     return {**result, 'timed_out': not result['reached'] and not result['unknown']}
 
 
+def session_prompts(args):
+    import cli
+    child = args.get('child')
+    if child is not None and (not isinstance(child, str) or not child):
+        raise ValueError('child must be a non-empty string')
+    return cli.invoke(cli.current_session()['session'], 'prompts', {'child': child})['prompts']
+
+
 def _string(description, **extra):
     return {'type': 'string', 'description': description, **extra}
 
@@ -150,6 +158,9 @@ def _tools():
                   'state': _string('State to wait for', enum=['done', 'idle', 'waiting', 'working', 'ended']),
                   'timeout_seconds': {'type': 'number', 'description': 'Give up after this long (default 600)'}},
                  ['names', 'state']), session_wait),
+        ('session_prompts', "Read your child sessions' pending prompts (questions, plans, permissions), keyed by "
+                            'child. Read-only: only the user can answer them, from the dashboard.',
+         _schema({'child': _string('Only this child (any descendant)')}), session_prompts),
     ]
 
 

@@ -13,7 +13,7 @@ sys.path.insert(0, APP)
 
 import mcp_server  # noqa: E402
 
-PHASE_1 = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait'}
+TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts'}
 
 
 class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -88,7 +88,7 @@ def result_text(response):
 
 def test_tool_schemas():
     tools = mcp_server.tool_table()
-    assert set(tools) == PHASE_1
+    assert set(tools) == TOOLS
     for tool in tools.values():
         assert tool['description']
         schema = tool['inputSchema']
@@ -106,7 +106,7 @@ def test_initialize_and_list(tmp_path):
                                rpc(2, 'tools/list')], tmp_path)
     assert init['result']['protocolVersion'] == '2025-03-26'
     assert init['result']['capabilities'] == {'tools': {}}
-    assert {t['name'] for t in listed['result']['tools']} == PHASE_1
+    assert {t['name'] for t in listed['result']['tools']} == TOOLS
     assert all('handler' not in t for t in listed['result']['tools'])
 
 
@@ -195,3 +195,15 @@ def test_session_wait_sends_wait_request(tmp_path, control):
     assert not r1['result']['isError'] and r2['result']['isError']
     path, data = control.requests[0]
     assert path == '/api/sessions/s1/wait' and data['names'] == ['kid'] and data['state'] == 'done'
+
+
+def test_session_prompts_reads_through_the_prompts_operation(monkeypatch):
+    import cli
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'pm'})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'prompts': {'kid': []}})
+    tools = mcp_server.tool_table()
+    result = mcp_server.call_tool(tools, 'session_prompts', {'child': 'kid'})
+    assert not result['isError'] and json.loads(result['content'][0]['text']) == {'kid': []}
+    assert calls == [('pm', 'prompts', {'child': 'kid'})]
+    assert mcp_server.call_tool(tools, 'session_prompts', {'child': ''})['isError']

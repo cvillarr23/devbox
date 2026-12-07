@@ -203,3 +203,119 @@ def test_nudge_after_and_batch_window_come_from_user_config(state):
     write_config(state, "[messages]\nnudge_after = 5\nbatch_window = 0\n")
     messages.deliver("a", SENDER, None, "question", "q")
     assert messages.nudge_due("a", lambda: status(("3", "idle")), lambda *a: None, now=time.time() + 6) == ["3"]
+
+
+# --- PM digest ----------------------------------------------------------------
+
+import os
+
+import devbox_store as store
+import events
+
+PERMISSION = {"choices": {"yes": "Yes", "always": "Yes, and always allow", "no": "No"}, "options": []}
+
+
+def started_digest():
+    """A PM whose digest cursor started a little in the past; returns the time to judge at."""
+    os.makedirs(store.session_dir("pm"), exist_ok=True)
+    messages._set_digest_cursor("pm", time.time(), None)
+    return time.time() + 60  # long after every event below: the batch is due
+
+
+def pr(child, ref, to, frm="ready"):
+    events.append("pm", "pr", child=child, ref=ref, url="u", title="t", **{"from": frm, "to": to})
+
+
+def test_digest_is_one_message_per_batch_and_reports_each_event_once():
+    events.append("pm", "pr", ref="old#1", to="merged")  # before the digest started: never replayed
+    now = started_digest()
+    assert messages.digest_due("pm", now=now) is None
+    pr("billing-api", "acme/billing#41", "checks_failed")
+    pr("billing-ui", "acme/billing#42", "merge_ready")
+    pr("billing-docs", "acme/billing#43", "merge_ready", "approved")
+    pr("billing-docs", "acme/billing#43", "merged", "merge_ready")
+    events.append("pm", "user_action", action="answer")  # audit records are not digest news
+    body, urgent = messages.digest_due("pm", now=now)
+    assert body == ("billing-api: acme/billing#41 checks failed · billing-ui: acme/billing#42 is merge-ready · "
+                    "billing-docs: acme/billing#43 merged")
+    assert urgent  # a merge and failed checks wake the PM
+    assert messages.digest_due("pm", now=now + 60) is None
+
+
+def test_digest_waits_for_the_batch_window():
+    started_digest()
+    pr("c", "o/r#1", "approved")
+    t0 = time.time()
+    assert messages.digest_due("pm", now=t0 + 5) is None  # the oldest has not waited nudge_after
+    body, urgent = messages.digest_due("pm", now=t0 + 45)
+    assert body == "c: o/r#1 is approved" and not urgent
+
+
+def test_digest_names_the_chosen_label_never_typed_text():
+    now = started_digest()
+    events.append("api", "user_action", prompt_id="0-1", choice="always", result="delivered", text=None)
+    events.append("ui", "user_action", prompt_id="0-2", choice="yes_auto", result="delivered")
+    events.append("docs", "user_action", prompt_id="0-3", choice="no_note", result="delivered", text="use the other table")
+    events.append("q", "user_action", prompt_id="0-5", answers={"Which?": "SQLite"}, result="delivered")
+    events.append("q2", "user_action", prompt_id="0-6", answers={"Which?": {"text": "my own secret words"}},
+                  result="delivered")
+    events.append("gone", "user_action", prompt_id="0-4", choice="yes", result="stale")
+    for child, ident, kind, labels in (
+            ("api", "0-1", "permission", PERMISSION),
+            ("ui", "0-2", "plan", {"choices": {"yes_auto": "Yes, auto-accept edits"}, "options": []}),
+            ("docs", "0-3", "permission", PERMISSION),
+            ("gone", "0-4", "permission", PERMISSION),
+            ("q", "0-5", "question", {"choices": {}, "options": ["Postgres", "SQLite"]}),
+            ("q2", "0-6", "question", {"choices": {}, "options": ["Postgres", "SQLite"]})):
+        events.append("pm", "prompt", child=child, action="ended", prompt_id=ident, prompt_type=kind, labels=labels)
+    body, urgent = messages.digest_due("pm", now=now)
+    assert body.split(" · ") == [
+        "api: the user answered a permission prompt (Yes, and always allow)",
+        "ui: the user approved the plan (Yes, auto-accept edits)",
+        "docs: the user answered a permission prompt",
+        "gone: a permission prompt was cleared in the terminal",
+        "q: the user answered the question (SQLite)",
+        "q2: the user answered the question"]
+    assert "other table" not in body and "secret" not in body and not urgent
+
+
+def test_digest_lists_a_child_waiting_on_a_prompt_that_also_messaged_the_pm():
+    now = started_digest()
+    messages.deliver("pm", {"session": "api"}, None, "question", "which table?")
+    events.append("pm", "prompt", child="api", action="opened", prompt_id="0-1", prompt_type="permission")
+    events.append("pm", "prompt", child="ui", action="opened", prompt_id="0-2", prompt_type="plan")
+    events.append("pm", "prompt", child="ui", action="ended", prompt_id="0-2", prompt_type="plan", labels={})
+    events.append("pm", "child_ended", child="old", pr="o/r#9")
+    events.append("pm", "membership", action="adopt", child="stray", parent="pm", actor="user", via="dashboard")
+    messages.deliver("pm", {"session": "docs"}, None, "question", "ok?")
+    body, urgent = messages.digest_due("pm", waiting={"api": ["permission"], "docs": ["plan"]}, now=now)
+    assert body.split(" · ") == [
+        "api is waiting on a permission prompt and messaged you (#1)",
+        "ui: a plan approval was cleared in the terminal",  # opened and ended in one batch: one line
+        "old ended (o/r#9)",
+        "stray joined",
+        "docs is waiting on a plan approval and messaged you (#2)"]
+    assert urgent
+
+
+def test_digest_reads_the_log_only_after_an_append(monkeypatch):
+    now = started_digest()
+    events.append("pm", "user_action", action="answer")
+    reads = []
+    real = events.read
+    monkeypatch.setattr(events, "read", lambda *a, **k: reads.append(a) or real(*a, **k))
+    assert messages.digest_due("pm", now=now) is None
+    assert messages.digest_due("pm", now=now) is None
+    assert len(reads) == 1  # the audit-only append was read once, then skipped
+    pr("c", "o/r#1", "merged")
+    assert messages.digest_due("pm", now=now + 60)[0] == "c: o/r#1 merged"
+
+
+def test_a_first_digest_covers_events_since_the_server_started():
+    os.makedirs(store.session_dir("pm"), exist_ok=True)
+    events.append("pm", "pr", child="c", ref="old#1", to="merged")
+    started = time.time()
+    pr("c", "o/r#2", "merged")
+    assert not messages.has_digest("pm")
+    body, _ = messages.digest_due("pm", now=time.time() + 60, since=started)
+    assert body == "c: o/r#2 merged" and messages.has_digest("pm")

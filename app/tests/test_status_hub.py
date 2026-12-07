@@ -17,6 +17,7 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import agent_process
 import devbox_store as store
+import events
 import messages
 import notify
 import release
@@ -164,6 +165,37 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     store.update_meta('other', {'parent': 'gone-pm'})
     await rt.hub.tick()
     assert rt.hub.nodes['other']['parent_gone'] is True
+
+
+@pytest.mark.asyncio
+async def test_prompts_opening_and_ending_are_logged_for_the_parent(rt, prompts):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm:0')
+    add(rt, 'loose')
+    event(rt, 'child', 'UserPromptSubmit')  # the records come from the fixture, not hook capture
+    event(rt, 'loose', 'UserPromptSubmit')
+    prompts['child', '0'] = PLAN
+    prompts['loose', '0'] = PLAN
+    await rt.hub.tick()
+    assert events.read('pm', 'prompt') == []  # the first tick seeds
+    question = {**PLAN, 'id': '0-4', 'type': 'question', 'choices': [],
+                'question': {'questions': [{'question': 'Which?', 'options': [{'label': 'Postgres'}, {'label': 'SQLite'}]}]}}
+    prompts['child', '0'] = question
+    await rt.hub.tick()
+    await rt.hub.tick()
+    del prompts['child', '0']
+    await rt.hub.tick()
+    got = [(e['child'], e['action'], e['prompt_id'], e['prompt_type']) for e in events.read('pm', 'prompt')]
+    assert got == [('child', 'opened', '0-4', 'question'), ('child', 'ended', '0-3', 'plan'),
+                   ('child', 'ended', '0-4', 'question')]
+    labels = events.read('pm', 'prompt')
+    assert labels[1]['labels'] == {'choices': {'yes': 'Yes'}, 'options': []}
+    assert labels[2]['labels']['options'] == ['Postgres', 'SQLite']
+    assert events.read('loose', 'prompt') == []  # no parent: nobody to tell
+    store.update_meta('child', {'parent_uid': store.GONE_UID})  # the parent this link named has ended
+    prompts['child', '0'] = PLAN
+    await rt.hub.tick()
+    assert len(events.read('pm', 'prompt')) == 3
 
 
 @pytest.mark.asyncio
@@ -510,3 +542,62 @@ async def test_a_typing_lease_shows_on_the_node_and_not_in_status(rt):
     store.release_typing('kid', 'tab-1')
     await rt.hub.tick()
     assert rt.hub.tree('pm')['nodes']['kid']['typing'] is False
+
+
+@pytest.mark.asyncio
+async def test_send_digests_delivers_one_update_to_the_parent(rt, tmp_path, prompts):
+    (tmp_path / 'config.toml').write_text('[messages]\nnudge_after = 0\nbatch_window = 0\n')
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    event(rt, 'child', 'UserPromptSubmit')
+    await rt.hub.tick()
+    await rt.send_digests()
+    prompts['child', '0'] = PLAN
+    await rt.hub.tick()
+    events.append('pm', 'pr', child='child', ref='o/r#1', **{'from': 'draft', 'to': 'ready'})
+    time.sleep(0.01)
+    await rt.send_digests()
+    await rt.send_digests()
+    [message] = messages.inbox('pm')
+    assert message['from'] == {'session': 'devbox', 'pane': None} and message['kind'] == 'update'
+    assert message['body'] == 'child is waiting on a plan approval · child: o/r#1 is ready for review'
+    assert message['urgent']  # a new prompt wakes the PM
+    assert messages.inbox('child') == []
+
+
+@pytest.mark.asyncio
+async def test_a_pm_reads_its_descendants_prompts_only(rt, prompts):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    add(rt, 'grandchild', parent='child')
+    add(rt, 'idle-child', parent='pm')
+    add(rt, 'stranger')
+    for name in ('child', 'grandchild', 'stranger'):
+        event(rt, name, 'UserPromptSubmit')
+        prompts[name, '0'] = {**PLAN, 'id': '0-%d' % len(name)}
+    await rt.hub.tick()
+    got = (await rt.operation('pm', 'prompts', {}))['prompts']
+    assert sorted(got) == ['child', 'grandchild'] and got['child'][0]['type'] == 'plan'
+    assert (await rt.operation('pm', 'prompts', {'child': 'idle-child'}))['prompts'] == {'idle-child': []}
+    with pytest.raises(ValueError, match='not a child'):
+        await rt.operation('pm', 'prompts', {'child': 'stranger'})
+    with pytest.raises(ValueError, match='not a child'):
+        await rt.operation('child', 'prompts', {'child': 'pm'})
+
+
+@pytest.mark.asyncio
+async def test_a_former_pm_still_hears_that_its_last_child_ended(rt, tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())  # no real zellij
+    (tmp_path / 'config.toml').write_text('[messages]\nnudge_after = 0\nbatch_window = 0\n')
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    await rt.hub.tick()
+    events.append('pm', 'pr', child='child', ref='o/r#1', **{'from': 'ready', 'to': 'merged'})
+    time.sleep(0.01)
+    await rt.send_digests()
+    await rt.kill('child')
+    await rt.hub.tick()
+    assert rt.hub.nodes['pm']['children'] == []
+    time.sleep(0.01)
+    await rt.send_digests()
+    assert [m['body'] for m in messages.inbox('pm')] == ['child: o/r#1 merged', 'child ended']

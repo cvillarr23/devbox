@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import devbox_store as store
 import environments
+import events
 import pr_watcher
 import runtime
 
@@ -23,10 +24,11 @@ def session(name):
             "target": {"type": "local"}, "cwd": "/", "started_at": 1}
 
 
-def make_pr(body="", merged=False, merged_at=None, reviews=(), checks=(), sha="a1"):
+def make_pr(body="", merged=False, merged_at=None, reviews=(), checks=(), sha="a1", created_at=EARLIER, **extra):
     nodes = [{"conclusion": c, "name": n, "__typename": "CheckRun"} for n, c in checks]
-    return {"number": 5, "title": "T", "url": "https://github.com/o/r/pull/5", "body": body,
+    return {"number": 5, "title": "T", "url": "https://github.com/o/r/pull/5", "body": body, **extra,
             "headRefName": "feat/x", "merged": merged, "state": "MERGED" if merged else "OPEN", "mergedAt": merged_at,
+            "createdAt": created_at,
             "repository": {"nameWithOwner": "o/r"},
             "reviews": {"nodes": [{"id": i, "state": s, "author": {"login": "bob"}} for i, s in reviews]},
             "commits": {"nodes": [{"commit": {"oid": sha, "statusCheckRollup": {"state": "X", "contexts": {"nodes": nodes}}}}]}}
@@ -63,13 +65,62 @@ def cycle(rt):
     asyncio.run(pr_watcher.cycle(rt))
 
 
-def test_merge_notifies_owner_and_parent_once(env):
+def test_merge_notifies_owner_once_and_logs_for_the_parent_digest(env):
     rt, sent, prs = env
     prs.append(make_pr(body="see https://d.example/view/c1", merged=True, merged_at=NOW))
     cycle(rt)
     cycle(rt)
-    assert [(n, k) for n, k, _ in sent] == [("c1", "github"), ("pm", "done")]
+    assert [(n, k) for n, k, _ in sent] == [("c1", "github")]  # the parent hears it in its digest
     assert "post-merge" in sent[0][2]
+    [mine], [theirs] = events.read("c1", "pr"), events.read("pm", "pr")
+    assert mine["to"] == theirs["to"] == "merged" and mine["ref"] == "o/r#5"
+    assert theirs["child"] == "c1" and "child" not in mine
+
+
+def pr_events(name):
+    return [(e["from"], e["to"]) for e in events.read(name, "pr")]
+
+
+def test_lifecycle_transitions_are_logged_once_each(env):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    prs.append(make_pr(body, isDraft=True, created_at=NOW))
+    cycle(rt)
+    cycle(rt)
+    assert pr_events("pm") == [(None, "draft")]  # opened after the watcher started
+    prs[:] = [make_pr(body, reviewDecision="REVIEW_REQUIRED", mergeable="MERGEABLE", created_at=NOW)]
+    cycle(rt)
+    prs[:] = [make_pr(body, reviewDecision="APPROVED", mergeable="MERGEABLE", created_at=NOW)]
+    cycle(rt)
+    cycle(rt)
+    assert pr_events("pm") == [(None, "draft"), ("draft", "ready"), ("ready", "approved")]  # checks not green yet
+    assert pr_events("c1") == pr_events("pm")
+
+
+def test_old_prs_and_state_from_before_lifecycles_seed_silently(env):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    prs.append(make_pr(body, isDraft=True))  # opened before the watcher started
+    cycle(rt)
+    assert pr_events("pm") == []
+    state = json.loads(pr_watcher._state_path().read_text())
+    for value in state.values():
+        del value["lifecycle"]  # state written by an older watcher
+    pr_watcher._state_path().write_text(json.dumps(state))
+    prs[:] = [make_pr(body)]
+    cycle(rt)
+    assert pr_events("pm") == []
+    prs[:] = [make_pr(body, isDraft=True)]
+    cycle(rt)
+    assert pr_events("pm") == [("ready", "draft")]
+
+
+def test_parentless_session_logs_only_its_own_events(env):
+    rt, sent, prs = env
+    prs.append(make_pr(body="https://d.example/view/c10", merged=True, merged_at=NOW))
+    cycle(rt)
+    assert pr_events("c10") == [(None, "merged")]
+    assert pr_events("pm") == []
 
 
 def test_merge_before_watcher_start_is_seeded_silently(env):
@@ -209,7 +260,8 @@ FIXTURE = Path(__file__).parent / "fixtures" / "pr_status_graphql.json"
 @pytest.fixture
 def recorded(env, monkeypatch):
     rt, sent, _ = env
-    for name in ("merged-one", "draft-one", "changes-one", "failing-one", "ready-one"):
+    for name in ("merged-one", "draft-one", "changes-one", "failing-one", "ready-one",
+                 "review-one", "approved-one", "closed-one"):
         rt.sessions[name] = session(name)
     calls = []
 
@@ -233,7 +285,9 @@ def test_status_file_from_recorded_response(recorded):
     got = status()
     assert {n: s["lifecycle"] for n, s in got.items()} == {
         "merged-one": "merged", "draft-one": "draft", "changes-one": "changes_requested",
-        "failing-one": "checks_failed", "ready-one": "merge_ready"}
+        "failing-one": "checks_failed", "ready-one": "merge_ready", "review-one": "ready",
+        "approved-one": "approved", "closed-one": "closed"}
+    assert set(pr_watcher.LIFECYCLES) == {s["lifecycle"] for s in got.values()}  # every state is recorded
     failing = got["failing-one"]
     assert failing["failed"] == ["test"] and failing["checks"] == "FAILURE"
     assert failing["ref"] == "acme/billing#44" and failing["issue"]["ref"] == "acme/billing#12"

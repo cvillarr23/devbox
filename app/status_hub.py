@@ -15,6 +15,7 @@ from pathlib import Path
 
 import agent_process
 import devbox_store as store
+import events
 import message_router
 import messages
 
@@ -62,6 +63,7 @@ class StatusHub:
         self._pr = (None, {})  # (pr-status.json mtime, its contents)
         self.ticked_at = None  # monotonic time of the last good tick
         self._logged_at = None
+        self._prompts = None  # name -> {prompt id: record}, as of the last tick; None before the first
 
     @property
     def fresh(self):
@@ -120,7 +122,36 @@ class StatusHub:
                     statuses[name], metas[name] = self.statuses[name], self.metas.get(name, {})
                 continue
             statuses[name] = status
+        self._log_prompts(statuses, metas)
         return statuses, metas, self._read_prs()
+
+    def _log_prompts(self, statuses, metas):
+        """A `prompt` event in the parent's log for each prompt that opened or ended since the last tick,
+        for the PM digest. The first tick only seeds; how a prompt ended is worked out by the digest,
+        since the answer's audit record may be written after the prompt is gone."""
+        before = self._prompts
+        now = {name: {p['id']: p for p in _prompts(status) if isinstance(p.get('id'), str)}
+               for name, status in statuses.items()}
+        for name, status in statuses.items():
+            if status.get('state') == 'unavailable' and before:  # a remote child out of reach: nothing ended
+                now[name] = before.get(name, {})
+        self._prompts = now
+        if before is None:
+            return
+        for name, current in now.items():
+            old = before.get(name, {})
+            changes = [('opened', current[i]) for i in current if i not in old]
+            changes += [('ended', old[i]) for i in old if i not in current]
+            meta = metas.get(name, {})
+            parent = store.parent_session(meta)
+            if not changes or not parent or parent not in statuses or not store.link_valid(meta):
+                continue  # a gone parent's name, reused by a new session, hears nothing
+            for action, prompt in changes:
+                try:
+                    events.append(parent, 'prompt', child=name, action=action, prompt_id=prompt['id'],
+                                  prompt_type=prompt.get('type'), labels=_labels(prompt))
+                except (OSError, ValueError) as exc:
+                    print('status hub: %s: could not log a prompt event: %s' % (name, exc), flush=True)
 
     def _read_prs(self):
         """<state>/pr-status.json (session -> PR summary), read again only when it changes."""
@@ -223,10 +254,24 @@ class StatusHub:
                 subscriber.wake.set()
 
 
+def _prompts(status):
+    """The pending prompt records on STATUS's agents."""
+    return [a['prompt'] for a in status.get('agents', []) if isinstance(a.get('prompt'), dict)]
+
+
+def _labels(prompt):
+    """{choice id: label} and every question option's label: what the digest may name when the user
+    picked one. Free text the user typed never matches these, so it is never repeated."""
+    choices = {c['id']: c.get('label', '') for c in prompt.get('choices') or [] if isinstance(c, dict) and 'id' in c}
+    options = [o.get('label', '') for q in (prompt.get('question') or {}).get('questions') or []
+               for o in q.get('options') or [] if isinstance(o, dict)]
+    return {'choices': choices, 'options': options}
+
+
 def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, links=0):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
               for a in status.get('agents', [])]
-    prompts = [a['prompt'] for a in status.get('agents', []) if isinstance(a.get('prompt'), dict)]
+    prompts = _prompts(status)
     stamps = [a.get('updated_at', a.get('since')) for a in status.get('agents', [])]
     stamps = [s for s in stamps if isinstance(s, (int, float))]
     return {'name': name, 'title': meta.get('title', ''), 'parent': parent, 'parent_gone': bool(parent_gone),
