@@ -404,7 +404,8 @@ def test_merge_when_ready_merges_once_with_the_default_method(merges):
     prs[:] = [ready_pr()]
     cycle(rt)
     cycle(rt)
-    assert calls == [["https://github.com/o/r/pull/5", "--squash"]]
+    assert calls == [["https://github.com/o/r/pull/5", "--squash", "--subject", "T (#5)",
+                      "--body", "https://d.example/view/c1"]]
     assert merge_events("pm") == [("merged", "merged by the merge policy")]
     assert merge_events("c1") == merge_events("pm")
 
@@ -436,7 +437,8 @@ def test_auto_merge_is_enabled_once_and_not_on_drafts(merges):
     prs[:] = [make_pr("https://d.example/view/c1", reviewDecision="REVIEW_REQUIRED",
                       autoMergeRequest={"enabledAt": "2026-12-01T00:00:00Z"})]
     cycle(rt)
-    assert calls == [["https://github.com/o/r/pull/5", "--merge", "--auto"]]  # no default method: --merge
+    assert calls == [["https://github.com/o/r/pull/5", "--squash", "--subject", "T (#5)",
+                      "--body", "https://d.example/view/c1", "--auto"]]  # no default method: squash
     assert merge_events("pm") == [("enabled", "auto-merge enabled")]
 
 
@@ -447,3 +449,17 @@ def test_policy_is_the_direct_parents(merges):
     cycle(rt)
     assert calls == []
     assert pr_watcher.merge_policy(rt, "c10") == "off"  # no parent at all
+
+
+def test_merge_message_is_explicit_and_drops_attribution_trailers():
+    body = ("Fixes the retry.\r\n\r\nCo-Authored-By: Claude <noreply@anthropic.com>\r\n"
+            "Claude-Session: https://claude.ai/code/session_01X\n\n"
+            "🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
+            "https://claude.ai/code/session_01X\n")
+    pr = make_pr(body, title="Retry invoices")
+    pr["number"], pr["title"] = 41, "Retry invoices"
+    for method, flag in (("SQUASH", "--squash"), ("MERGE", "--merge"), (None, "--squash")):
+        pr["repository"]["viewerDefaultMergeMethod"] = method
+        assert pr_watcher.merge_args(pr) == [flag, "--subject", "Retry invoices (#41)", "--body", "Fixes the retry."]
+    pr["repository"]["viewerDefaultMergeMethod"] = "REBASE"
+    assert pr_watcher.merge_args(pr) == ["--rebase"]  # a rebase keeps the commits and has no message

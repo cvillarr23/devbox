@@ -37,6 +37,8 @@ query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on 
 """
 LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved", "merge_ready", "merged", "closed")
 MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
+# Lines that never go into a merge message: agent attribution trailers and footers.
+TRAILER_RE = re.compile(r"^\s*(co-authored-by:|claude-session:|🤖 generated with|https://claude\.ai/code/session_)", re.I)
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR"}
 REVIEW_STATES = {"CHANGES_REQUESTED": "requested changes on", "COMMENTED": "commented on",
                  "APPROVED": "approved"}
@@ -253,6 +255,18 @@ def merge_policy(rt, session):
         return "off"
 
 
+def merge_args(pr):
+    """The method flag, and for a squash or merge commit an explicit message: "<title> (#N)" and the
+    PR body without attribution trailers, so GitHub never builds one from the branch's commits.
+    The repository's default method, else squash (never a merge commit by accident)."""
+    flag = MERGE_FLAGS.get(pr["repository"].get("viewerDefaultMergeMethod"), "--squash")
+    if flag == "--rebase":
+        return [flag]
+    lines = [line for line in (pr.get("body") or "").replace("\r\n", "\n").split("\n") if not TRAILER_RE.match(line)]
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return [flag, "--subject", "%s (#%d)" % (pr["title"], pr["number"]), "--body", body]
+
+
 async def _apply_policy(rt, pr, state, seen, session):
     """Merge PR, or enable GitHub auto-merge, when its PM's policy says so. One try per head commit:
     a refusal (branch protection, a merge queue, missing rights) is logged for the digest and
@@ -267,8 +281,7 @@ async def _apply_policy(rt, pr, state, seen, session):
         due = False
     if not due or (record and record.get("sha") == sha and record.get("policy") == policy):
         return record
-    flag = MERGE_FLAGS.get(pr["repository"].get("viewerDefaultMergeMethod"), "--merge")
-    argv = ["gh", "pr", "merge", pr["url"], flag] + (["--auto"] if policy == "auto-merge" else [])
+    argv = ["gh", "pr", "merge", pr["url"], *merge_args(pr)] + (["--auto"] if policy == "auto-merge" else [])
     ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
     try:
         await environments.run(argv, timeout=60)
