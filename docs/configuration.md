@@ -146,6 +146,16 @@ Every few seconds the server sends each PM one `update` message from `devbox` th
 
 Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt).
 
+### Merge policy
+
+Each PM has a merge policy for its **direct** children's PRs, kept as `merge_policy` in its `meta.json`:
+
+- `off` (the default): devbox never merges.
+- `auto-merge`: once a PR is out of draft, the PR watcher runs `gh pr merge --auto` with the repository's default merge method, so GitHub merges it when its requirements pass.
+- `merge-when-ready`: the watcher runs `gh pr merge` with the repository's default method once the PR is `merge_ready` (ready, checks green, approved or no review required, mergeable).
+
+The policy is set only from the PM page's **Merge** menu (`POST /api/sessions/{pm}/merge-policy {"policy": …}`), a user action: it is refused over the control socket, the remote relay and MCP, honours `DEVBOX_USER_ACTIONS=access-only`, and is audited as a `user_action` (`action: merge_policy`) in the PM's log. `PATCH …/meta` refuses the field. The merge message is always explicit: the subject is `<PR title> (#N)` and the body is the PR body with attribution trailers (`Co-Authored-By:`, `Claude-Session:`, the `🤖 Generated with` footer and session links) removed, so GitHub never builds one from the branch's commits. Without a known default method it squashes; a repository whose default is rebase gets `--rebase`, which carries no message. Merges run with the server's own `gh` auth, so branch protection, required reviews and merge queues still apply. Each head commit gets one try: a refused merge is logged as a `pr_merge` event (`result: refused`, the first line of gh's error) and reported in the digest, and it is tried again only after a new push or a policy change. A successful merge then takes the usual merged path: the child's `github` message starts post-merge.
+
 ## Spawning child sessions
 
 `devbox spawn [--name N] [--environment E] [--cwd DIR | --worktree BRANCH] [--agent claude|codex] [--model M] [--effort LEVEL] [--permission-mode plan|auto] [--prompt TEXT|-]` creates a session, optionally a git worktree beside the current repository, starts the agent with the prompt, and prints the child's name and URL. `--effort` is checked against a per-agent list (claude `--effort low|medium|high|xhigh|max`; codex `-c model_reasoning_effort=minimal|low|medium|high|xhigh`), is recorded in `spawn.json` and `resume.json`, and is passed again when a restart resumes the conversation; unset adds no flag. The child's `meta.json` records `parent: <session>[:<pane>]` from the detected session (never from an argument), and the dashboard API returns it as `parent`. The prompt gets one line naming the parent and how to message it. It works for local and managed environments; a worktree needs the child in the caller's own environment. The `devbox-spawn` skill covers when to spawn and how to brief a child.

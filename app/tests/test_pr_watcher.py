@@ -348,3 +348,118 @@ def test_hub_reads_the_file_the_watcher_wrote(recorded):
     hub = status_hub.StatusHub.__new__(status_hub.StatusHub)
     hub._pr = (None, {})
     assert hub._read_prs()["failing-one"]["lifecycle"] == "checks_failed"
+
+
+# --- merge policy ---------------------------------------------------------------
+
+REFUSED = (Path(__file__).parent / "fixtures" / "gh_merge_refused.txt").read_text()
+
+
+def ready_pr(sha="a1", **extra):
+    pr = make_pr("https://d.example/view/c1", sha=sha, reviewDecision="APPROVED", mergeable="MERGEABLE", **extra)
+    pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = "SUCCESS"
+    pr["repository"]["viewerDefaultMergeMethod"] = "SQUASH"
+    return pr
+
+
+@pytest.fixture
+def merges(env, monkeypatch):
+    """gh calls: the search answers with PRS; `gh pr merge` is recorded and refused while REFUSE is set."""
+    rt, sent, prs = env
+    calls, refuse = [], []
+
+    async def fake_run(argv, data=None, timeout=20):
+        if argv[:3] == ["gh", "pr", "merge"]:
+            calls.append(argv[3:])
+            if refuse:
+                raise RuntimeError(REFUSED)
+            return b""
+        if argv[0] == "gh":
+            return json.dumps({"data": {"search": {"nodes": prs}}}).encode()
+        raise RuntimeError("no git")
+
+    monkeypatch.setattr(environments, "run", fake_run)
+    return rt, prs, calls, refuse
+
+
+def merge_events(name):
+    return [(e["result"], e["summary"]) for e in events.read(name, "pr_merge")]
+
+
+def test_policy_off_by_default_never_merges(merges):
+    rt, prs, calls, _ = merges
+    assert store.read_meta("pm")["merge_policy"] == "off"
+    prs.append(ready_pr())
+    cycle(rt)
+    cycle(rt)
+    assert calls == [] and merge_events("pm") == []
+
+
+def test_merge_when_ready_merges_once_with_the_default_method(merges):
+    rt, prs, calls, _ = merges
+    store.update_meta("pm", {"merge_policy": "merge-when-ready"})
+    prs.append(make_pr("https://d.example/view/c1", reviewDecision="APPROVED", mergeable="MERGEABLE"))
+    cycle(rt)
+    assert calls == []  # approved, checks not green: not merge_ready yet
+    prs[:] = [ready_pr()]
+    cycle(rt)
+    cycle(rt)
+    assert calls == [["https://github.com/o/r/pull/5", "--squash", "--subject", "T (#5)",
+                      "--body", "https://d.example/view/c1"]]
+    assert merge_events("pm") == [("merged", "merged by the merge policy")]
+    assert merge_events("c1") == merge_events("pm")
+
+
+def test_a_refused_merge_is_surfaced_once_and_not_retried_until_the_branch_moves(merges):
+    rt, prs, calls, refuse = merges
+    store.update_meta("pm", {"merge_policy": "merge-when-ready"})
+    refuse.append(True)
+    prs.append(ready_pr())
+    for _ in range(3):
+        cycle(rt)
+    assert len(calls) == 1  # never retried in a loop
+    assert merge_events("pm") == [("refused", "merge refused: X Pull request acme/billing#45 is not mergeable: "
+                                              "the base branch policy prohibits the merge.")]
+    prs[:] = [ready_pr(sha="b2")]  # a new push: one more try
+    cycle(rt)
+    cycle(rt)
+    assert len(calls) == 2 and len(merge_events("pm")) == 2
+
+
+def test_auto_merge_is_enabled_once_and_not_on_drafts(merges):
+    rt, prs, calls, _ = merges
+    store.update_meta("pm", {"merge_policy": "auto-merge"})
+    prs.append(make_pr("https://d.example/view/c1", isDraft=True))
+    cycle(rt)
+    assert calls == []
+    prs[:] = [make_pr("https://d.example/view/c1", reviewDecision="REVIEW_REQUIRED")]
+    cycle(rt)
+    prs[:] = [make_pr("https://d.example/view/c1", reviewDecision="REVIEW_REQUIRED",
+                      autoMergeRequest={"enabledAt": "2026-12-01T00:00:00Z"})]
+    cycle(rt)
+    assert calls == [["https://github.com/o/r/pull/5", "--squash", "--subject", "T (#5)",
+                      "--body", "https://d.example/view/c1", "--auto"]]  # no default method: squash
+    assert merge_events("pm") == [("enabled", "auto-merge enabled")]
+
+
+def test_policy_is_the_direct_parents(merges):
+    rt, prs, calls, _ = merges
+    store.update_meta("c10", {"merge_policy": "merge-when-ready"})  # not c1's parent
+    prs.append(ready_pr())
+    cycle(rt)
+    assert calls == []
+    assert pr_watcher.merge_policy(rt, "c10") == "off"  # no parent at all
+
+
+def test_merge_message_is_explicit_and_drops_attribution_trailers():
+    body = ("Fixes the retry.\r\n\r\nCo-Authored-By: Claude <noreply@anthropic.com>\r\n"
+            "Claude-Session: https://claude.ai/code/session_01X\n\n"
+            "🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
+            "https://claude.ai/code/session_01X\n")
+    pr = make_pr(body, title="Retry invoices")
+    pr["number"], pr["title"] = 41, "Retry invoices"
+    for method, flag in (("SQUASH", "--squash"), ("MERGE", "--merge"), (None, "--squash")):
+        pr["repository"]["viewerDefaultMergeMethod"] = method
+        assert pr_watcher.merge_args(pr) == [flag, "--subject", "Retry invoices (#41)", "--body", "Fixes the retry."]
+    pr["repository"]["viewerDefaultMergeMethod"] = "REBASE"
+    assert pr_watcher.merge_args(pr) == ["--rebase"]  # a rebase keeps the commits and has no message

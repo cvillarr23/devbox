@@ -244,7 +244,7 @@
     }
     const actions = el('div', undefined, 'ws-rail-actions');
     actions.append(action('+ Shell', openShell), action('Adopt…', () => window.devboxMembership && devboxMembership.adopt(ctx.pm)), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncPeek(); }));
-    out.append(actions);
+    out.append(actions, mergePolicy());
     const open = M.lastRemoteOpen(state);
     const br = railButton(null, !!ctx.panel && !ctx.panel.hidden, () => (ctx.panel.hidden ? ctx.showBrowser() : ctx.hideBrowser()));
     br.dataset.tab = 'browser';
@@ -453,6 +453,32 @@
     const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
     const data = await res.json().catch(() => ({}));
     return {ok: res.ok, status: res.status, data};
+  }
+
+  // The PM's merge policy: what devbox may do with its children's PRs. Built once, since the rail re-renders.
+  const POLICIES = {'off': 'Merge: off', 'auto-merge': 'Merge: GitHub auto-merge', 'merge-when-ready': 'Merge: when ready'};
+  let policyBox = null;
+  function mergePolicy() {
+    if (policyBox) return policyBox;
+    policyBox = el('label', undefined, 'ws-rail-actions');
+    const pick = document.createElement('select');
+    pick.title = "What devbox does with this PM's children's PRs once they are ready. Branch protection still applies.";
+    for (const [value, label] of Object.entries(POLICIES)) pick.append(new Option(label, value));
+    let current = 'off';
+    pick.value = current;
+    fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/meta').then((r) => r.json())
+      .then((m) => { current = m.merge_policy || 'off'; pick.value = current; }).catch(() => {});
+    pick.onchange = async () => {
+      const want = pick.value;
+      const effect = {'auto-merge': 'turn on GitHub auto-merge for', 'merge-when-ready': 'merge, with the repository\'s default method,'}[want];
+      if (effect && !confirm('Let devbox ' + effect + ' every ready PR of ' + ctx.pm + "'s children, as you?")) { pick.value = current; return; }
+      const r = await post('/api/sessions/' + encodeURIComponent(ctx.pm) + '/merge-policy', {policy: want});
+      if (!r.ok) { alert('Could not change the merge policy: ' + ((r.data && r.data.error) || 'failed')); pick.value = current; return; }
+      current = r.data.merge_policy;
+      pick.value = current;
+    };
+    policyBox.append(pick);
+    return policyBox;
   }
 
   async function openShell() {

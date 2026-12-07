@@ -25,8 +25,9 @@ SENDER = {"session": "devbox", "pane": None}
 QUERY = """
 query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
   number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
+  autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 1) { nodes { number url repository { nameWithOwner } } }
-  repository { nameWithOwner }
+  repository { nameWithOwner viewerDefaultMergeMethod }
   reviews(last: 10) { nodes { id state author { login } } }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state
     contexts(first: 50) { nodes { __typename
@@ -35,6 +36,9 @@ query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on 
 } } } }
 """
 LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved", "merge_ready", "merged", "closed")
+MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
+# Lines that never go into a merge message: agent attribution trailers and footers.
+TRAILER_RE = re.compile(r"^\s*(co-authored-by:|claude-session:|🤖 generated with|https://claude\.ai/code/session_)", re.I)
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR"}
 REVIEW_STATES = {"CHANGES_REQUESTED": "requested changes on", "COMMENTED": "commented on",
                  "APPROVED": "approved"}
@@ -241,6 +245,57 @@ async def _handle(rt, pr, seen, session):
     return state
 
 
+def merge_policy(rt, session):
+    """The merge policy of SESSION's live parent (its PM), set on the PM page; "off" without one."""
+    try:
+        link = message_router._parent(session)
+        parent = message_router._split(link)[0] if link else None
+        return store.read_meta(parent)["merge_policy"] if parent in rt.sessions else "off"
+    except (OSError, ValueError):
+        return "off"
+
+
+def merge_args(pr):
+    """The method flag, and for a squash or merge commit an explicit message: "<title> (#N)" and the
+    PR body without attribution trailers, so GitHub never builds one from the branch's commits.
+    The repository's default method, else squash (never a merge commit by accident)."""
+    flag = MERGE_FLAGS.get(pr["repository"].get("viewerDefaultMergeMethod"), "--squash")
+    if flag == "--rebase":
+        return [flag]
+    lines = [line for line in (pr.get("body") or "").replace("\r\n", "\n").split("\n") if not TRAILER_RE.match(line)]
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return [flag, "--subject", "%s (#%d)" % (pr["title"], pr["number"]), "--body", body]
+
+
+async def _apply_policy(rt, pr, state, seen, session):
+    """Merge PR, or enable GitHub auto-merge, when its PM's policy says so. One try per head commit:
+    a refusal (branch protection, a merge queue, missing rights) is logged for the digest and
+    not tried again until the branch moves or the policy changes. Returns the merge record to keep."""
+    record = seen.get("merge")
+    policy, stage, sha = merge_policy(rt, session), state["lifecycle"], state["failed"]["sha"]
+    if policy == "auto-merge":
+        due = stage not in ("draft", "merged", "closed") and not pr.get("autoMergeRequest")
+    elif policy == "merge-when-ready":
+        due = stage == "merge_ready"
+    else:
+        due = False
+    if not due or (record and record.get("sha") == sha and record.get("policy") == policy):
+        return record
+    argv = ["gh", "pr", "merge", pr["url"], *merge_args(pr)] + (["--auto"] if policy == "auto-merge" else [])
+    ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
+    try:
+        await environments.run(argv, timeout=60)
+    except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
+        reason = next((line.strip() for line in str(exc).splitlines() if line.strip()), "gh failed")[:300]
+        _log(rt, session, "pr_merge", ref=ref, url=pr["url"], policy=policy, result="refused",
+             summary="merge refused: " + reason)
+        return {"sha": sha, "policy": policy, "result": "refused", "error": reason}
+    result = "enabled" if policy == "auto-merge" else "merged"
+    _log(rt, session, "pr_merge", ref=ref, url=pr["url"], policy=policy, result=result,
+         summary="auto-merge enabled" if result == "enabled" else "merged by the merge policy")
+    return {"sha": sha, "policy": policy, "result": result}
+
+
 async def cycle(rt):
     """One watcher pass over the user's recent PRs."""
     global _warned
@@ -264,7 +319,11 @@ async def cycle(rt):
         if not session:
             continue
         matched.setdefault(session, []).append(summary(pr))
-        result[ref] = await _handle(rt, pr, stored.get(ref, {}), session)
+        seen = stored.get(ref, {})
+        result[ref] = await _handle(rt, pr, seen, session)
+        merge = await _apply_policy(rt, pr, result[ref], seen, session)
+        if merge:
+            result[ref]["merge"] = merge
     _write_status(rt, matched)
     if result != stored:
         store._atomic_write(str(_state_path()), json.dumps(result))

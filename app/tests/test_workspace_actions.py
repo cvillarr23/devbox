@@ -169,3 +169,39 @@ async def test_message_route_sends_as_user_and_audits(client, monkeypatch):
     assert to_pm.status == 200
     assert (await http.post('/api/sessions/nope/messages', json=body, headers=http.origin)).status == 404
     assert (await http.get('/api/sessions/pm/messages?with=user')).status == 200
+
+
+@pytest.mark.asyncio
+async def test_merge_policy_is_set_only_from_the_dashboard_and_audited(client):
+    import aiohttp
+    from aiohttp import web
+    import mcp_server
+    http, rt = client
+    assert store.read_meta('pm')['merge_policy'] == 'off'
+    path = '/api/sessions/pm/merge-policy'
+    assert (await http.post(path, json={'policy': 'merge-when-ready'})).status == 403  # no Origin
+    assert (await http.post(path, json={'policy': 'yolo'}, headers=http.origin)).status == 400
+    # the generic meta route, which agents reach over the socket, never sets it
+    assert (await http.patch('/api/sessions/pm/meta', json={'merge_policy': 'auto-merge'})).status == 400
+    app = http.server.app
+    site = web.UnixSite(http.server.runner, app['socket'])
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=app['socket'])) as unix:
+            async with unix.post('http://devbox' + path, json={'policy': 'auto-merge'},
+                                 headers={'Origin': 'http://devbox'}) as r:
+                assert r.status == 403
+    finally:
+        await site.stop()
+    # nor the relay (socket operations and remote requests) or MCP
+    assert not any('merge' in op for op in rt.OPERATIONS)
+    assert not any('merge' in tool for tool in mcp_server.tool_table())
+    with pytest.raises(ValueError, match='Unknown operation'):
+        await rt.operation('pm', 'merge-policy', {'policy': 'auto-merge'})
+    assert store.read_meta('pm')['merge_policy'] == 'off' and events.read('pm', 'user_action') == []
+    res = await http.post(path, json={'policy': 'merge-when-ready'}, headers=http.origin)
+    assert res.status == 200 and (await res.json()) == {'merge_policy': 'merge-when-ready'}
+    assert store.read_meta('pm')['merge_policy'] == 'merge-when-ready'
+    [event] = events.read('pm', 'user_action')
+    assert (event['action'], event['choice'], event['text'], event['actor'], event['result']) == (
+        'merge_policy', 'merge-when-ready', 'was off', 'user', 'delivered')

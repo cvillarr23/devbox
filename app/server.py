@@ -293,6 +293,8 @@ async def session(request):
         if method == 'PATCH':
             if 'kind' in data:
                 raise ValueError('kind is set when the session is created')
+            if 'merge_policy' in data:
+                raise ValueError('merge_policy is set from the PM page')
             if 'cwd' in data:
                 cwd = data.pop('cwd')
                 if rt.sessions[name]['target']['type'] == 'local':
@@ -348,6 +350,16 @@ async def session(request):
         limit = request.query.get('limit', '')
         return web.json_response({'events': events.read(name, request.query.get('type') or None,
                                                         int(limit) if limit.isdigit() else events.DEFAULT_LIMIT)})
+    if action == 'merge-policy' and method == 'POST':
+        _user_action(request)  # lets devbox merge PRs as the user: never an agent's choice
+        policy = data.get('policy')
+        if policy not in store.MERGE_POLICIES:
+            raise ValueError('policy must be one of: ' + ', '.join(store.MERGE_POLICIES))
+        old = store.read_meta(name)['merge_policy']
+        meta = store.update_meta(name, {'merge_policy': policy})
+        _audit_user_action(request, [name], target=name, action='merge_policy', choice=policy,
+                           text='was ' + old, result='delivered')
+        return web.json_response({'merge_policy': meta['merge_policy']})
     if action == 'shell' and method == 'POST':
         _dashboard_only(request)  # a scratch shell is the user's: an agent has devbox spawn
         shell = await rt.open_shell(name)
