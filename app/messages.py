@@ -13,6 +13,7 @@ import threading
 import time
 
 import devbox_store as store
+import events
 import user_config
 
 KINDS = store.MESSAGE_KINDS
@@ -304,3 +305,154 @@ def nudge_due(name, get_status, type_line=None, now=None):
         line = "%d devbox message%s: run devbox-msg inbox --unread" % (len(ids), "" if len(ids) == 1 else "s")
         threading.Thread(target=_type_nudge, args=(type_line, name, pane, line, ids, now), daemon=True).start()
     return sorted(by_pane)
+
+
+# --- PM digest ----------------------------------------------------------------
+
+# What a PM hears about its children: PR transitions, merges, prompts, children ending and
+# membership changes, written to the PM's event log as they happen and sent to it as one
+# `update` per batch, never one message per event. A batch that needs the PM's attention
+# (a merge, failed checks, a refused merge, a new prompt) is urgent, so it wakes the PM.
+DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "membership"})
+DIGEST_SENDER = {"session": "devbox", "pane": None}
+PR_PHRASES = {"draft": "is a draft", "ready": "is ready for review", "checks_failed": "checks failed",
+              "changes_requested": "has changes requested", "approved": "is approved",
+              "merge_ready": "is merge-ready", "merged": "merged", "closed": "was closed without merging"}
+PROMPT_PHRASES = {"plan": "a plan approval", "permission": "a permission prompt", "question": "a question",
+                  "trust": "a folder trust prompt", "input": "input"}
+WAKE_STAGES = frozenset({"merged", "checks_failed"})
+
+
+def _digest_path(name):
+    return os.path.join(store.session_dir(name), "digest.json")
+
+
+def _log_stamp(name):
+    """(size, mtime_ns) of NAME's event log, or None: unchanged means nothing was appended."""
+    try:
+        info = os.stat(events._path(name))
+    except OSError:
+        return None
+    return [info.st_size, info.st_mtime_ns]
+
+
+def _digest_cursor(name):
+    try:
+        cursor = json.loads(store._read(_digest_path(name)) or "{}")
+        return float(cursor["at"]), cursor.get("log")
+    except (ValueError, KeyError, TypeError):
+        return None, None
+
+
+def _set_digest_cursor(name, at, stamp):
+    store._atomic_write(_digest_path(name), json.dumps({"at": at, "log": stamp}) + "\n")
+
+
+def has_digest(name):
+    """Whether NAME has had a digest started, so it keeps getting one after its last child ends."""
+    return os.path.exists(_digest_path(name))
+
+
+def _digest_events(name, since):
+    """(digest events in NAME's log after its cursor, the log's stamp taken before reading it).
+    A PM without a cursor starts from SINCE (the server's start), so history from before is never replayed."""
+    cursor, seen = _digest_cursor(name)
+    stamp = _log_stamp(name)
+    if cursor is None:
+        cursor, seen = since, None
+    if stamp in (None, seen):
+        return [], stamp  # nothing appended since: skip reading the log
+    batch = [e for e in events.read(name, limit=0) if e.get("type") in DIGEST_TYPES and e.get("at", 0) > cursor]
+    if not batch:
+        _set_digest_cursor(name, cursor, stamp)  # only audit records since: don't read them again
+    return batch, stamp
+
+
+def _answer_of(child, prompt):
+    """How CHILD's ended PROMPT event was resolved, from the child's audit: a phrase that names
+    the chosen option's label, never text the user typed."""
+    kind = PROMPT_PHRASES.get(prompt.get("prompt_type"), "a prompt")
+    labels = prompt.get("labels") or {}
+    answer = next((e for e in reversed(events.read(child, "user_action", 200))
+                   if e.get("prompt_id") == prompt.get("prompt_id") and e.get("result") == "delivered"), None)
+    if answer is None:
+        return "%s was cleared in the terminal" % kind
+    choice = answer.get("choice")
+    label = (labels.get("choices") or {}).get(choice)
+    if prompt.get("prompt_type") == "plan":
+        if isinstance(choice, str) and choice.startswith("yes"):
+            return "the user approved the plan" + (" (%s)" % label if label else "")
+        return "the user sent feedback on the plan"
+    if prompt.get("prompt_type") == "question":
+        options, picked = set(labels.get("options") or ()), []
+        for value in (answer.get("answers") or {}).values():
+            for one in value if isinstance(value, list) else [value]:
+                picked.append(one if isinstance(one, str) and one in options else None)  # not typed text
+        if picked and all(picked):
+            return "the user answered the question (%s)" % ", ".join(picked)
+        return "the user answered the question"
+    return "the user answered %s" % kind + (" (%s)" % label if label else "")
+
+
+def _digest_lines(events_, waiting, messaged):
+    """(lines, urgent) for a batch of EVENTS_. WAITING is {child: [prompt types]} still pending,
+    MESSAGED {child: [unread message ids from it in the PM's inbox]}."""
+    lines, urgent, prs, mentioned = [], False, {}, set()
+    ended = {(e.get("child"), e.get("prompt_id")) for e in events_
+             if e["type"] == "prompt" and e.get("action") == "ended"}
+    for e in events_:
+        child = e.get("child") or e.get("actor") or "?"
+        if e["type"] == "pr":
+            prs[e.get("ref")] = e  # one line per PR: where it stands at the end of the batch
+            continue
+        if e["type"] == "pr_merge":
+            urgent = urgent or e.get("result") != "enabled"
+            lines.append("%s: %s %s" % (child, e.get("ref"), e.get("summary") or e.get("result")))
+        elif e["type"] == "prompt" and e.get("action") == "opened":
+            if (child, e.get("prompt_id")) in ended:
+                continue  # answered within the batch: its ending says enough
+            urgent = True
+            mentioned.add(child)
+            line = "%s is waiting on %s" % (child, PROMPT_PHRASES.get(e.get("prompt_type"), "a prompt"))
+            if messaged.get(child):
+                line += " and messaged you (%s)" % ", ".join("#%d" % i for i in messaged[child])
+            lines.append(line)
+        elif e["type"] == "prompt":
+            lines.append("%s: %s" % (child, _answer_of(child, e)))
+        elif e["type"] == "child_ended":
+            lines.append("%s ended" % child + (" (%s)" % e["pr"] if e.get("pr") else ""))
+        elif e["type"] == "membership":
+            lines.append("%s: %s" % (child, " ".join(str(e[k]) for k in ("action", "parent") if e.get(k))))
+    for ref, e in prs.items():
+        urgent = urgent or e.get("to") in WAKE_STAGES
+        lines.append("%s: %s %s" % (e.get("child") or "?", ref, PR_PHRASES.get(e.get("to"), e.get("to"))))
+    for child in sorted(set(waiting) & set(messaged) - mentioned):
+        types = " and ".join(PROMPT_PHRASES.get(t, "a prompt") for t in waiting[child])
+        lines.append("%s is waiting on %s and messaged you (%s)"
+                     % (child, types, ", ".join("#%d" % i for i in messaged[child])))
+    return lines, urgent
+
+
+def digest_due(name, waiting=None, now=None, since=None):
+    """The digest to send to PM session NAME, or None when nothing is due: (body, urgent).
+
+    Batched like the nudge: due once the oldest event has waited nudge_after and nothing
+    new arrived within batch_window (or the oldest has waited both). WAITING is
+    {child: [pending prompt types]} from the status hub. The cursor moves past the
+    batch, so each event is reported once; a first digest covers events after SINCE (default NOW)."""
+    now = now or time.time()
+    batch, stamp = _digest_events(name, now if since is None else since)
+    if not batch:
+        return None
+    after, window = nudge_after(), batch_window()
+    oldest, newest = now - batch[0]["at"], now - batch[-1]["at"]
+    if not (oldest >= after and (newest >= window or oldest >= after + window)):
+        return None
+    messaged = {}
+    for message in inbox(name, unread=True):
+        messaged.setdefault(message["from"]["session"], []).append(message["id"])
+    lines, urgent = _digest_lines(batch, waiting or {}, messaged)
+    _set_digest_cursor(name, batch[-1]["at"], stamp)
+    if not lines:
+        return None
+    return " · ".join(lines), urgent

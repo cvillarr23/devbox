@@ -322,9 +322,10 @@ def test_hello_names_the_features():
 
 def test_user_actions_are_not_agent_operations():
     """Neither the relay (socket and remote requests) nor MCP offers a way to act as the user."""
-    for operation in runtime.Runtime.OPERATIONS:
+    read_only = {"prompts", "session_prompts"}  # a PM reads its children's prompts; it can't answer them
+    for operation in set(runtime.Runtime.OPERATIONS) - read_only:
         assert "answer" not in operation and "input" not in operation and "prompt" not in operation
-    for tool in mcp_server.tool_table():
+    for tool in set(mcp_server.tool_table()) - read_only:
         assert "answer" not in tool and "input" not in tool and "prompt" not in tool
 
 

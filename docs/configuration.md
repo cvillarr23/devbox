@@ -132,6 +132,20 @@ Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent messa
 
 A message gets one pointer line per pane per batch, never one per message. An idle PM wakes within `nudge_after` + `batch_window` of a child's `done`. On a managed target the server resolves each message's urgency and the target stores it, but `nudge_after` and `batch_window` use the defaults there. The server also copies the session's `meta.json` (parent link, title, message settings) to the target when it connects, when it spawns a child and after every change, so the target's own copy matches the server's. If typing a nudge fails (no focusable pane, `zellij` unavailable), the message is nudged again after 30 seconds.
 
+## The PM digest
+
+A PM hears about its children from devbox code instead of running `gh` or reading every child's inbox. The PR watcher, the status hub and the runtime write these events to the PM's event log (`devbox events`):
+
+- `pr`: a child's PR changed lifecycle state (`draft`, `ready`, `checks_failed`, `changes_requested`, `approved`, `merge_ready`, `merged`, `closed`). PRs that were already open when the server started, or state written before lifecycles were tracked, seed silently.
+- `prompt`: a child's prompt opened or ended.
+- `child_ended` and `membership`.
+
+Every few seconds the server sends each PM one `update` message from `devbox` that covers everything since the last one, batched by the same `nudge_after` and `batch_window` as nudges, for example `billing-api: acme/billing#41 checks failed · billing-docs: acme/billing#43 merged · billing-ui is waiting on a plan approval`. A prompt's ending names the option the user chose ("the user answered a permission prompt (Yes)", "the user approved the plan") or says it was cleared in the terminal. Text the user typed is never repeated. A child that is waiting on a prompt and has an unread message in the PM's inbox is listed with both. A digest with a merge, failed checks or a new prompt is sent urgent, so it wakes the PM; others follow the `update` urgency rules above. A merge is no longer also sent to the parent as a `done` message; the child still gets its `github` merged message. The digest cursor is `sessions/<pm>/digest.json`; a PM without one starts from the server's start, so older history is never replayed. A PM whose last child ended keeps its digest.
+
+`devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. It is read-only: answering stays a dashboard user action.
+
+Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt).
+
 ## Spawning child sessions
 
 `devbox spawn [--name N] [--environment E] [--cwd DIR | --worktree BRANCH] [--agent claude|codex] [--model M] [--effort LEVEL] [--permission-mode plan|auto] [--prompt TEXT|-]` creates a session, optionally a git worktree beside the current repository, starts the agent with the prompt, and prints the child's name and URL. `--effort` is checked against a per-agent list (claude `--effort low|medium|high|xhigh|max`; codex `-c model_reasoning_effort=minimal|low|medium|high|xhigh`), is recorded in `spawn.json` and `resume.json`, and is passed again when a restart resumes the conversation; unset adds no flag. The child's `meta.json` records `parent: <session>[:<pane>]` from the detected session (never from an argument), and the dashboard API returns it as `parent`. The prompt gets one line naming the parent and how to message it. It works for local and managed environments; a worktree needs the child in the caller's own environment. The `devbox-spawn` skill covers when to spawn and how to brief a child.

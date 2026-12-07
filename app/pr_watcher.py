@@ -15,6 +15,7 @@ from pathlib import Path
 
 import devbox_store as store
 import environments
+import events
 import message_router
 import messages
 
@@ -23,7 +24,7 @@ MERGED_WINDOW = 24 * 3600
 SENDER = {"session": "devbox", "pane": None}
 QUERY = """
 query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
-  number title url body headRefName merged state mergedAt isDraft reviewDecision mergeable updatedAt
+  number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
   closingIssuesReferences(first: 1) { nodes { number url repository { nameWithOwner } } }
   repository { nameWithOwner }
   reviews(last: 10) { nodes { id state author { login } } }
@@ -33,6 +34,7 @@ query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on 
       ... on StatusContext { context state } } } } } } }
 } } } }
 """
+LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved", "merge_ready", "merged", "closed")
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR"}
 REVIEW_STATES = {"CHANGES_REQUESTED": "requested changes on", "COMMENTED": "commented on",
                  "APPROVED": "approved"}
@@ -43,6 +45,10 @@ STARTED = time.time()
 def _merged_since_start(pr):
     merged_at = pr.get("mergedAt")
     return bool(merged_at) and calendar.timegm(time.strptime(merged_at, "%Y-%m-%dT%H:%M:%SZ")) > STARTED
+
+
+def _created_since_start(pr):
+    return _epoch(pr.get("createdAt")) > STARTED
 
 
 def _state_path():
@@ -189,12 +195,17 @@ async def _send(rt, session, kind, body, pane=None):
         print("pr_watcher: %s: %s" % (session, exc), file=sys.stderr)
 
 
-async def _notify_parent(rt, session, kind, body):
-    link = message_router._parent(session)
-    if link:
-        parent, pane = message_router._split(link)
+def _log(rt, session, type, **fields):
+    """One event in SESSION's log and, naming it as the child, in its live parent's log.
+    The parent learns of it from the digest (messages.digest_due), never from a message per event."""
+    try:
+        events.append(session, type, **fields)
+        link = message_router._parent(session)
+        parent = message_router._split(link)[0] if link else None
         if parent in rt.sessions:
-            await _send(rt, parent, kind, body, pane)
+            events.append(parent, type, child=session, **fields)
+    except (OSError, ValueError) as exc:
+        print("pr_watcher: %s: could not log %s: %s" % (session, type, exc), file=sys.stderr)
 
 
 async def _handle(rt, pr, seen, session):
@@ -203,15 +214,20 @@ async def _handle(rt, pr, seen, session):
     first = not seen
     reviews = [r for r in pr["reviews"]["nodes"] if r["state"] in REVIEW_STATES]
     oid, failed = _failed_checks(pr)
+    stage = summary(pr)["lifecycle"]
     state = {"session": session, "merged": bool(pr["merged"]), "reviews": sorted(r["id"] for r in reviews),
-             "failed": {"sha": oid, "names": failed}}
+             "failed": {"sha": oid, "names": failed}, "lifecycle": stage}
+    # A PR seen for the first time is news only when it was opened (or merged) after we started,
+    # so a deploy or lost state file doesn't replay old transitions; state stored before
+    # lifecycles were tracked seeds silently too.
+    known = "lifecycle" in seen or (not seen and (_created_since_start(pr) or _merged_since_start(pr)))
+    if known and seen.get("lifecycle") != stage:
+        _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"],
+             **{"from": seen.get("lifecycle"), "to": stage})
     if pr["merged"]:
-        # Unrecorded merged PRs seed silently unless they merged after we started,
-        # so a deploy or lost state file doesn't replay old merges.
         if not seen.get("merged") and (seen or _merged_since_start(pr)):
             text = "%s merged: %s (%s)" % (ref, pr["title"], pr["url"])
             await _send(rt, session, "github", text + ". Run the post-merge skill.")
-            await _notify_parent(rt, session, "done", "%s's PR %s" % (session, text))
         return state
     if not first:
         for review in reviews:
@@ -229,7 +245,7 @@ async def cycle(rt):
     """One watcher pass over the user's recent PRs."""
     global _warned
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - MERGED_WINDOW))
-    query = "is:pr author:@me sort:updated-desc (is:open OR merged:>=%s)" % since
+    query = "is:pr author:@me sort:updated-desc (is:open OR closed:>=%s)" % since  # closed: merged or not
     try:
         out = await environments.run(["gh", "api", "graphql", "-f", "query=" + QUERY, "-f", "q=" + query], timeout=30)
         prs = [p for p in json.loads(out)["data"]["search"]["nodes"] if p]

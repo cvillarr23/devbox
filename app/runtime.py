@@ -118,12 +118,13 @@ class Runtime:
     # What agents may ask for, over the Unix socket or relayed from a remote target.
     # User actions (answering prompts, typing as the user) are never in this list.
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
-                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership')
+                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts')
     USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
 
     def __init__(self):
         self.targets = environments.load()
         self.default_environment = environments.default_name(self.targets)
+        self.started_at = time.time()  # a PM's first digest covers its children's events since then
         self.path = Path(store.state_dir()) / 'runtime.json'
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.sessions = json.loads(self.path.read_text()) if self.path.exists() else {}
@@ -741,6 +742,8 @@ class Runtime:
             return message_router.config(self, name, args)
         if operation == 'events':
             return {'events': events.read(name, args.get('type') or None, int(args.get('limit') or events.DEFAULT_LIMIT))}
+        if operation == 'prompts':
+            return {'prompts': self.child_prompts(name, args.get('child') or None)}
         if operation == 'msg-who':
             return message_router.who(self, name, args)
         if operation == 'membership':
@@ -758,6 +761,17 @@ class Runtime:
                 raise ValueError('Unsupported remote notes action')
             return {'ok': True}
         raise ValueError('Unknown operation')
+
+    def child_prompts(self, caller, child=None):
+        """{descendant: its pending prompt records} for CALLER's subtree, or only CHILD's. Read-only:
+        a PM can see what its children wait on and advise, but answering stays a user action."""
+        found = self.hub.subtree(caller, depth=10)
+        found.pop(caller, None)
+        if child is not None:
+            if child not in found:
+                raise ValueError('%s is not a child of %s' % (child, caller))
+            found = {child: found[child]}
+        return {name: node['prompts'] for name, node in found.items() if node['prompts'] or child}
 
     async def user_action(self, name, operation, args):
         """Run a user action (`answer` or `input`, see prompt_answer) where NAME's Zellij runs.
@@ -787,6 +801,23 @@ class Runtime:
             if entry['target']['type'] == 'local':
                 messages.nudge_due(name, functools.partial(self.status, name))
 
+    async def send_digests(self):
+        """One digest message to each parent whose children's events are due (messages.digest_due)."""
+        nodes = dict(self.hub.nodes)
+        for name, node in nodes.items():
+            if name not in self.sessions or not (node['children'] or messages.has_digest(name)):
+                continue  # a former PM keeps its digest, so its last child's ending is reported
+            waiting = {c: [p.get('type') for p in nodes[c]['prompts']] for c in node['children']
+                       if c in nodes and nodes[c]['prompts']}
+            try:
+                digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at)
+                if digest:
+                    body, urgent = digest
+                    await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
+                                                'urgent' if urgent else None)
+            except (OSError, ValueError) as exc:
+                print('Could not send the digest to %s: %s' % (name, exc), flush=True)
+
     async def poll(self):
         """Once a second: every remote relay, the status hub, nudges, the notifier and the PR watcher.
 
@@ -805,6 +836,8 @@ class Runtime:
             if ticks % 5 == 0:
                 with contextlib.suppress(Exception):
                     await asyncio.to_thread(self._nudge_local)
+                with contextlib.suppress(Exception):
+                    await self.send_digests()
             if ticks % 2 == 0 and self.notifier.enabled:
                 with contextlib.suppress(Exception):
                     await self.notifier.cycle(self)

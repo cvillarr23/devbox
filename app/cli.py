@@ -540,6 +540,9 @@ def main():
         events.add_argument('--type', help='only events of this type, e.g. user_action')
         events.add_argument('--limit', type=int, default=100)
         events.add_argument('--session', help='override automatic detection')
+        prompts = sub.add_parser('prompts', help="show your children's pending prompts (read-only; the user answers them)")
+        prompts.add_argument('--child', metavar='NAME', help='only this child (any descendant)')
+        prompts.add_argument('--session', help='override automatic detection')
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -558,7 +561,9 @@ def main():
             for event in invoke(session, 'events', {'type': args.type, 'limit': args.limit})['events']:
                 print(json.dumps(event))
             return
-        if args.command == 'doctor':
+        if args.command == 'prompts':
+            result = invoke(current_session(args.session)['session'], 'prompts', {'child': args.child})
+        elif args.command == 'doctor':
             result = run_doctor(args)
         elif args.command == 'forward':
             result = invoke(current_session(args.session)['session'], 'forward', {'port': args.port})

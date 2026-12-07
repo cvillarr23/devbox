@@ -34,9 +34,16 @@ Use a stronger coordinator (opus) with cheaper children (mostly sonnet). A cheap
 
 Spawn appends one line to the prompt naming you and how to reach you. The child sends ambiguity up with `devbox msg send --to parent --kind question ...` instead of guessing, and ends with `devbox msg send --to parent --kind done ...`. Answer its questions rather than letting it stall.
 
+### Pull requests: draft, then ready
+Children open PRs as drafts (`gh pr create --draft`) and mark them ready (`gh pr ready`) when the work is done from their side; spawn's appended line says so. Ready means "review me". Devbox's PR watcher tracks every child's PR (draft, ready, checks failed, changes requested, approved, merge-ready, merged, closed), so neither you nor the child needs `gh` to see where a PR stands.
+
+You hear about your children as one digest message (`kind: update`, from `devbox`) per batch, never one message per event: PR transitions, merges, children ending, new prompts and how each prompt ended ("the user approved the plan", "the user answered a permission prompt (Yes)", "cleared in the terminal"). A digest with a merge, failed checks or a new prompt wakes you. A child that is waiting on a prompt and has also messaged you is listed with both.
+
+`devbox prompts [--child NAME]` (MCP `session_prompts`) shows the pending prompts of your descendants: the question, plan or command each one waits on. It is read-only. Only the user answers prompts, from the dashboard; you can advise the user or message the child.
+
 ### More than one PR: stack them
 When the work needs several PRs, or a follow-up is ready before the first merges, the child shouldn't wait. Tell it to stack:
-1. Branch from the previous PR's branch, and open the next PR against it: `gh pr create --base <previous branch>`. Its diff then shows only the new work. Start the body with `Stacked on #N`.
+1. Branch from the previous PR's branch, and open the next PR against it: `gh pr create --draft --base <previous branch>`. Its diff then shows only the new work. Start the body with `Stacked on #N`.
 2. Report each PR with its own `done`.
 3. When the PR below is squash-merged, rebase onto the default branch and retarget: `git rebase --onto origin/main <previous branch>`, `git push --force-with-lease`, `gh pr edit <N> --base main`.
 

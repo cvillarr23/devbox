@@ -119,7 +119,9 @@ def child_prompt(prompt, parent):
     session = parent.partition(":")[0]
     line = ("You were spawned by devbox session `%s`. If anything is ambiguous, ask it with "
             "`devbox msg send --to parent --kind question \"...\"` instead of guessing, and "
-            "finish with `devbox msg send --to parent --kind done \"...\"`." % session)
+            "finish with `devbox msg send --to parent --kind done \"...\"`. Open pull requests as drafts "
+            "(`gh pr create --draft`) and mark one ready (`gh pr ready`) only when it is done from your side; "
+            "devbox reports its review, checks and merge to `%s`." % (session, session))
     return (prompt.rstrip() + "\n\n" if prompt.strip() else "") + line
 
 
