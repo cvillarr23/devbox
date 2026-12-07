@@ -139,12 +139,13 @@ class StatusHub:
         if before is None:
             return
         for name, current in now.items():
-            parent = store.parent_session(metas.get(name, {}))
-            if not parent or parent not in statuses:
-                continue
             old = before.get(name, {})
             changes = [('opened', current[i]) for i in current if i not in old]
             changes += [('ended', old[i]) for i in old if i not in current]
+            meta = metas.get(name, {})
+            parent = store.parent_session(meta)
+            if not changes or not parent or parent not in statuses or not store.link_valid(meta):
+                continue  # a gone parent's name, reused by a new session, hears nothing
             for action, prompt in changes:
                 try:
                     events.append(parent, 'prompt', child=name, action=action, prompt_id=prompt['id'],

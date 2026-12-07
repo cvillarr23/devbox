@@ -192,6 +192,10 @@ async def test_prompts_opening_and_ending_are_logged_for_the_parent(rt, prompts)
     assert labels[1]['labels'] == {'choices': {'yes': 'Yes'}, 'options': []}
     assert labels[2]['labels']['options'] == ['Postgres', 'SQLite']
     assert events.read('loose', 'prompt') == []  # no parent: nobody to tell
+    store.update_meta('child', {'parent_uid': store.GONE_UID})  # the parent this link named has ended
+    prompts['child', '0'] = PLAN
+    await rt.hub.tick()
+    assert len(events.read('pm', 'prompt')) == 3
 
 
 @pytest.mark.asyncio
