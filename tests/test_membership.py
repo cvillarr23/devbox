@@ -116,7 +116,7 @@ async def test_a_pm_adopting_a_child_files_a_request_only_the_user_accepts(state
     rt = _runtime(state, 'pm', 'kid')
     result = await rt.operation('pm', 'membership', {'action': 'adopt', 'session': 'kid'})
     assert result['requested'] and store.children('pm') == []
-    assert rt.hub.tree('pm')['requests'][0]['child'] == 'kid'
+    assert [r['child'] for r in rt.membership_requests.values()] == ['kid']
     app = server.create_app(rt)
     async with TestClient(TestServer(app)) as client:
         auth = {'Authorization': 'Bearer ' + app['token'], 'Origin': str(client.make_url('')).rstrip('/')}
@@ -166,3 +166,14 @@ async def test_adopting_a_remote_child_updates_the_mirrored_meta(state):
     assert meta['parent'] == 'pm' and meta['parent_uid'] == store.ensure_uid('pm')
     store.replace_meta('kid', meta)  # the helper's side of the mirror
     assert store.children('pm') == ['kid']
+
+
+def test_a_legacy_link_without_uids_keeps_working_by_name(state):
+    import json, os
+    store.update_meta('pm', {})
+    store.update_meta('kid', {})
+    path = os.path.join(store.session_dir('kid'), 'meta.json')
+    json.dump({'parent': 'pm'}, open(path, 'w'))
+    assert store.children('pm') == ['kid'] and store.link_valid(store.read_meta('kid'))
+    store.update_meta('kid', {'parent_uid': store.GONE_UID})
+    assert store.children('pm') == []

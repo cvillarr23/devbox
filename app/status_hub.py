@@ -180,8 +180,7 @@ class StatusHub:
         return found
 
     def tree(self, root, depth=DEPTH):
-        requests = [r for r in getattr(self.runtime, 'membership_requests', {}).values() if r['parent'] == root]
-        return {'rev': self.rev, 'root': root, 'nodes': self.subtree(root, depth), 'ended': [], 'requests': requests}
+        return {'rev': self.rev, 'root': root, 'nodes': self.subtree(root, depth), 'ended': []}
 
     def subscribe(self, root, depth=DEPTH):
         """A new subscriber and the snapshot it starts from."""
