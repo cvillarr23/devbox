@@ -27,7 +27,8 @@ class StoreTest(unittest.TestCase):
             store.session_dir("../etc")
 
     def test_meta_defaults(self):
-        self.assertEqual(store.read_meta("s1"), {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}, "uid": "", "parent_uid": ""})
+        self.assertEqual(store.read_meta("s1"), {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}, "uid": "", "parent_uid": "",
+                                                  "merge_policy": "off"})
 
     def test_update_meta_merges_and_persists(self):
         store.update_meta("s1", {"title": "Fantasy PM"})

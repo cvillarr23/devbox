@@ -16,6 +16,8 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  first sight); the parent's copy adds child
     prompt       child, action (opened|ended), prompt_id, prompt_type, labels
                  ({choices: {id: label}, options: [label]}); in the parent's log
+    pr_merge     ref, url, policy, result (merged|enabled|refused), summary;
+                 the parent's copy adds child
 
 The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended and
 membership records from a parent's log.
