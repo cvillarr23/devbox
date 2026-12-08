@@ -21,6 +21,8 @@
     return e;
   };
 
+  let reviewId = null;  // the plan open full screen survives a re-render
+  const isPhone = () => matchMedia('(max-width:700px)').matches;
   let ctx, state = null, selected = null, mode = 'pm', stream = null, peekTimer = null, peekChild = null;
   const expanded = new Set();
   let msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frame, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
@@ -121,6 +123,7 @@
       if (mode === 'child') { mode = 'pm'; setUrl(null); ctx.onMode && ctx.onMode(mode); syncPeek(); }
     }
     renderRail();
+    renderTabs();
     const browserOpen = !!ctx.panel && !ctx.panel.hidden;
     pane.hidden = mode === 'pm' || browserOpen;
     term.hidden = mode !== 'pm' || browserOpen;
@@ -133,6 +136,27 @@
     else if (mode === 'prompts') renderQueue();
     else if (mode === 'messages') renderMessages();
     else if (mode === 'new') renderForm();
+  }
+
+  // The phone's bottom tab bar: Prompts, Children (the rail as a full-width list) and the PM's own terminal.
+  function renderTabs() {
+    const bar = ctx.tabs;
+    if (!bar) return;
+    const unread = M.messageThreads(state).reduce((sum, t) => sum + t.unread, 0);
+    const count = M.promptCount(state.nodes, state.root);
+    const active = M.activeTab(mode, document.body.classList.contains('ws-open'));
+    const defs = [['prompts', '⚑ Prompts', count, showQueue],
+      ['children', '☰ Children', unread, () => document.body.classList.toggle('ws-open')],
+      ['terminal', '>_ Terminal', 0, () => select(null)]];
+    const out = defs.map(([id, label, n, fn]) => {
+      const b = el('button', label + (n ? ' ' + n : ''), 'ws-tab');
+      b.type = 'button';
+      b.dataset.tab = id;
+      if (id === active) b.setAttribute('aria-current', 'page');
+      b.onclick = () => { fn(); renderTabs(); };
+      return b;
+    });
+    bar.replaceChildren(...out);
   }
 
   function sections(show) {
@@ -319,7 +343,7 @@
     }
     const actions = el('div', undefined, 'ws-actions');
     const full = el('a', 'Open full terminal ↗', 'btn');
-    full.href = '/view/' + encodeURIComponent(n.name) + '?from=' + encodeURIComponent(ctx.pm);
+    full.href = M.terminalHref(n.name, ctx.pm, isPhone());
     const hide = el('button', ctx.prefs.get(hideKey(), false) ? 'Show terminal ▾' : 'Hide terminal ▴', 'btn');
     hide.type = 'button';
     hide.onclick = () => { ctx.prefs.set(hideKey(), !ctx.prefs.get(hideKey(), false)); lastText = {}; render(); syncPeek(); };
@@ -500,7 +524,7 @@
       select(null);
     });
     const full = el('a', 'Open full page ↗', 'btn');
-    full.href = '/view/' + encodeURIComponent(name) + '?from=' + encodeURIComponent(ctx.pm);
+    full.href = M.terminalHref(name, ctx.pm, isPhone());
     const keep = action('Close view', () => select(null));
     keep.title = 'The shell keeps running; open it again from Shells';
     t.append(full, keep, end);
@@ -846,6 +870,16 @@
       planBox = el('div', undefined, 'ws-plan');
       planBox.append(renderMarkdown(m.plan));
       card.append(planBox);
+      // On a phone the plan opens full screen (same nodes, so the scroll gate keeps working).
+      const review = el('button', 'Review plan ›', 'btn ws-review');
+      review.type = 'button';
+      review.onclick = () => { reviewId = m.id; card.dataset.full = '1'; planBox.scrollTop = 0; };
+      const close = el('button', '✕ Close plan', 'btn ws-review-close');
+      close.type = 'button';
+      close.onclick = () => { reviewId = null; delete card.dataset.full; };
+      head.append(close);
+      if (reviewId === m.id) card.dataset.full = '1';
+      card.insertBefore(review, planBox);
     }
     if (m.command !== undefined) {
       if (m.summary) card.append(el('div', m.summary));

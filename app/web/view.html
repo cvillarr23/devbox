@@ -105,9 +105,26 @@ a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:
 .ws-frame{flex:1;width:100%;min-height:12rem;border:0;background:#000}
 .ws-thread{display:flex;flex-direction:column;gap:.5rem;margin:.8rem 0}.ws-msg{border-left:3px solid var(--border,#888);padding-left:.6rem}.ws-msg[data-from=user]{border-color:#4a90d9}.ws-compose{display:flex;flex-wrap:wrap;gap:.4rem;align-items:flex-start}.ws-compose textarea{flex:1 1 100%}.ws-compose>div{flex:1 1 100%}
 .ws-queue-item{display:flex;flex-direction:column;gap:.3rem;margin-top:.8rem}
+#ws-tabs,.ws-review,.ws-review-close{display:none}
 @media (max-width:700px){
-  #ws-toggle.on{display:inline-block}
-  #ws-rail{position:absolute;left:0;top:0;bottom:0;z-index:5;width:min(80vw,300px);box-shadow:8px 0 24px #0008}
+  #ws-toggle.on{display:none}
+  body.ws #ws-tabs{display:flex;flex:none;background:var(--panel);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
+  .ws-tab{all:unset;flex:1;box-sizing:border-box;min-height:52px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);cursor:pointer;font-size:.95em}
+  .ws-tab[aria-current=page]{color:var(--fg);box-shadow:inset 0 3px 0 var(--accent)}
+  #ws-rail{position:absolute;left:0;top:0;bottom:0;z-index:5;width:100%;box-shadow:none}
+  #ws-rail .ws-row,#ws-rail .btn{min-height:44px}
+  .ws-choices{position:sticky;bottom:0;background:var(--panel);padding:.4rem 0;z-index:1}
+  .ws-choice{min-height:48px;width:100%}
+  .ws-choice-row{flex-direction:column;align-items:stretch}
+  .ws-choice[data-off='1']{opacity:.45}
+  .ws-card{border-radius:0;border-left:0;border-right:0}
+  .ws-plan{max-height:7.5rem}
+  .ws-review{display:block;min-height:44px}
+  .ws-card[data-full]{position:fixed;inset:0;z-index:15;border:0;overflow:auto;padding-bottom:calc(.6rem + env(safe-area-inset-bottom))}
+  .ws-card[data-full] .ws-plan{max-height:none;flex:1;overflow:auto;min-height:0}
+  .ws-card[data-full] .ws-review{display:none}
+  .ws-card[data-full] .ws-review-close{display:inline-block;margin-left:auto;min-height:44px}
+  .ws-card[data-full] .ws-choices{margin-top:auto}
   body:not(.ws-open) #ws-rail{display:none}
 }
 @media (max-width:700px){
@@ -139,6 +156,7 @@ a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:
     <div id="widgets"></div>
   </aside>
 </div>
+<nav id="ws-tabs" aria-label="Workspace"></nav>
 <script src="/static/client-mode.js"></script>
 <script>
 const C = __DEVBOX_CONFIG__;
@@ -468,7 +486,7 @@ async function activateWorkspace() {
   document.getElementById('ws-toggle').classList.add('on');
   document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
   document.body.classList.add('ws');
-  devboxWorkspace.start({pm: NAME, prefs, rail, pane: document.getElementById('ws-pane'), term,
+  devboxWorkspace.start({pm: NAME, prefs, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term,
     panel: document.getElementById('browser-panel'),
     showBrowser: () => document.getElementById('browser-toggle').click(),
     hideBrowser: () => document.getElementById('browser-hide').click(),
