@@ -302,9 +302,20 @@
       kind: m.kind, at: m.at, read: m.read_at ? 'read' : 'unread', body: m.body}));
   }
 
+  // A child's full terminal page. On a phone it opens the Driftty client and links back to the PM.
+  function terminalHref(child, pm, mobile) {
+    return '/view/' + encodeURIComponent(child) + '?' + (mobile ? 'display=mobile&' : '') + 'from=' + encodeURIComponent(pm);
+  }
+
+  // Which bottom tab is lit: the Children tab covers the child, messages and new-child views.
+  function activeTab(mode, railOpen) {
+    if (railOpen) return 'children';
+    return mode === 'prompts' ? 'prompts' : mode === 'pm' ? 'terminal' : 'children';
+  }
+
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+    ago, prLabel, terminalHref, activeTab, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -170,3 +170,15 @@ test('message bodies target the PM, a child or all children, and thread rows lab
   const rows=M.threadRows([{from:{session:'user'},kind:'update',at:1,read_at:null,body:'a'},{from:{session:'pm'},kind:'question',at:2,read_at:3,body:'b'}],'pm');
   assert.deepEqual(rows.map(r=>[r.label,r.read]),[['You','unread'],['PM','read']]);
 });
+
+test('terminalHref opens the mobile client on a phone and links back to the PM', () => {
+  assert.equal(M.terminalHref('billing-api', 'pm-x', true), '/view/billing-api?display=mobile&from=pm-x');
+  assert.equal(M.terminalHref('a b', 'pm', false), '/view/a%20b?from=pm');
+});
+
+test('activeTab maps the workspace mode onto the bottom tabs', () => {
+  assert.equal(M.activeTab('prompts', false), 'prompts');
+  assert.equal(M.activeTab('pm', false), 'terminal');
+  assert.equal(M.activeTab('child', false), 'children');
+  assert.equal(M.activeTab('prompts', true), 'children');
+});
