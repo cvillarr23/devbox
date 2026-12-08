@@ -635,8 +635,11 @@ class Runtime:
         try:
             cwd, worktree = await self._spawn_cwd(parent, spec, args.get('origin_cwd', ''))
             await self.ensure(name, spec['environment'], cwd)
+            if spec.get('issue'):
+                store.update_meta(name, {'work_item': spec['issue']})
             if link:
                 store.set_parent(name, link)
+            if link or spec.get('issue'):
                 await self.sync_meta(name)
             await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link))
         except BaseException:

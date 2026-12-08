@@ -14,6 +14,7 @@ from pathlib import Path
 
 import bootstrap
 import devbox_store as store
+import work_items
 import pane_input
 import prompt_templates
 
@@ -41,12 +42,25 @@ def plan(args):
               "permission_mode": _permission_mode(agent, args.get("permission_mode")),
               "prompt": _prompt(args.get("prompt")), "worktree": _branch(args.get("worktree")),
               "cwd": args.get("cwd") or "", "environment": args.get("environment") or "local",
-              "name": args.get("name") or ""}
+              "name": args.get("name") or "", "issue": _issue(args.get("issue"))}
     if result["name"] and not store.valid_new_name(result["name"]):
         raise ValueError("Use 1-64 letters, numbers, underscores or hyphens for the name")
     if result["cwd"] and result["worktree"]:
         raise ValueError("Use --cwd or --worktree, not both")
     return result
+
+
+def _issue(issue):
+    """The work item a spawned session starts with, or None."""
+    if not issue:
+        return None
+    key = work_items.PROVIDERS["github"].parse_key(str(issue))
+    if not key:
+        raise ValueError("--issue must look like 12 or owner/repo#12")
+    number = key.rsplit("#", 1)[1]
+    repo = key.split("#")[0]
+    url = "https://github.com/%s/issues/%s" % (repo, number) if repo else ""
+    return work_items.item("github", key, url=url)
 
 
 def _model(agent, model):

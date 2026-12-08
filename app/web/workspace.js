@@ -197,6 +197,17 @@
     return slot;
   }
 
+  function workItemSlot(node) {
+    const label = M.workItemLabel(node.work_item);
+    if (!label) return null;
+    let made;
+    if (label.url) { made = el('a', label.text); made.href = label.url; made.target = '_blank'; made.rel = 'noopener'; }
+    else made = el('span', label.text);
+    made.className = 'ws-work-item';
+    made.title = label.title;
+    return made;
+  }
+
   function railButton(label, active, onclick) {
     const b = el('button', undefined, 'ws-row');
     b.type = 'button';
@@ -250,6 +261,8 @@
       main.append(top);
       const sub = el('span', undefined, 'ws-sub');
       sub.append(prSlot(n, 'rail'));
+      const wi = workItemSlot(n);
+      if (wi) sub.append(wi);
       const when = M.ago(n.last_activity_at, now);
       if (when) sub.append(el('span', when));
       if (row.descendants && !row.open) sub.append(el('span', row.descendants + ' below: ' + row.aggregate));
@@ -334,6 +347,8 @@
     const parts = [n.state + (n.agents && n.agents[0] ? ' · ' + n.agents[0].agent : '')];
     if (n.branch) parts.push(n.branch);
     bar.append(el('span', parts.join(' · ')), prSlot(n, 'header'));
+    const headerItem = workItemSlot(n);
+    if (headerItem) bar.append(headerItem);
     if (n.unread) {
       const mail = el('button', '✉ ' + n.unread, 'btn');
       mail.type = 'button';

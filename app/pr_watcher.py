@@ -26,7 +26,7 @@ QUERY = """
 query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
   number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
   autoMergeRequest { enabledAt }
-  closingIssuesReferences(first: 1) { nodes { number url repository { nameWithOwner } } }
+  closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner } } }
   repository { nameWithOwner viewerDefaultMergeMethod }
   reviews(last: 10) { nodes { id state author { login } } }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state
@@ -102,7 +102,8 @@ def summary(pr):
     closing = ((pr.get("closingIssuesReferences") or {}).get("nodes") or [None])[0]
     issue = None
     if closing:
-        issue = {"ref": "%s#%d" % (closing["repository"]["nameWithOwner"], closing["number"]), "url": closing["url"]}
+        issue = {"ref": "%s#%d" % (closing["repository"]["nameWithOwner"], closing["number"]), "url": closing["url"],
+                 "title": closing.get("title") or "", "state": closing.get("state") or ""}
     return {"ref": "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"]), "url": pr["url"],
             "state": state, "draft": bool(pr.get("isDraft")), "review": review, "checks": checks,
             "failed": failed, "mergeable": mergeable, "issue": issue, "updated_at": _epoch(pr.get("updatedAt")),

@@ -182,3 +182,10 @@ test('activeTab maps the workspace mode onto the bottom tabs', () => {
   assert.equal(M.activeTab('child', false), 'children');
   assert.equal(M.activeTab('prompts', true), 'children');
 });
+
+test('workItemLabel reads only the generic fields',()=>{
+  assert.equal(M.workItemLabel(null),null);
+  const l=M.workItemLabel({provider:'fake',key:'o/r#12',title:'Fix',state:'open',url:'javascript:x'});
+  assert.equal(l.text,'#12 Fix');assert.equal(l.url,'');
+  assert.equal(M.workItemLabel({provider:'jira',key:'ABC-1',url:'https://j/ABC-1'}).text,'ABC-1');
+});
