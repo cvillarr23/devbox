@@ -1,0 +1,68 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import devbox_store as store
+import spawn
+import work_items
+
+PR = {"ref": "acme/billing#44", "issue": {"ref": "acme/billing#12", "url": "https://github.com/acme/billing/issues/12",
+                                          "title": "Fix totals", "state": "OPEN"}}
+
+
+class FakeTracker:
+    name = "fake"
+
+    def from_pr(self, pr):
+        return None
+
+    def parse_branch(self, branch):
+        return work_items.item("fake", "FAKE-7", "Seven", "todo", "https://fake.example/FAKE-7") if branch == "fake-7" else None
+
+
+class WorkItemTests(unittest.TestCase):
+    def test_pr_closing_reference(self):
+        found = work_items.resolve({}, PR, "feat/12-x")
+        self.assertEqual((found["key"], found["title"], found["state"]), ("acme/billing#12", "Fix totals", "open"))
+
+    def test_branch_name_fallback(self):
+        self.assertEqual(work_items.resolve({}, None, "feat/186-work-items")["key"], "#186")
+        self.assertIsNone(work_items.resolve({}, None, "main"))
+
+    def test_stored_wins_but_is_filled_from_the_same_issue(self):
+        stored = work_items.item("github", "#12")
+        self.assertEqual(work_items.resolve(stored, PR, "")["title"], "Fix totals")
+        other = work_items.item("github", "#99")
+        self.assertEqual(work_items.resolve(other, PR, ""), other)
+
+    def test_second_provider_resolves_through_the_same_shape(self):
+        work_items.PROVIDERS["fake"] = FakeTracker()
+        try:
+            found = work_items.resolve({}, None, "fake-7")
+        finally:
+            del work_items.PROVIDERS["fake"]
+        self.assertEqual(sorted(found), sorted(work_items.FIELDS))
+        self.assertEqual(found["key"], "FAKE-7")
+
+    def test_validate(self):
+        self.assertIsNone(work_items.validate({}))
+        self.assertIsNone(work_items.validate(work_items.item("github", "#1", url="https://x/1")))
+        self.assertTrue(work_items.validate({"provider": "g", "key": "1", "url": "javascript:1"}))
+        self.assertTrue(work_items.validate({"key": "1"}))
+        self.assertTrue(work_items.validate({"provider": "g", "key": "1", "bogus": "x"}))
+        with self.assertRaises(store.InvalidMeta):
+            store._validate({"work_item": "nope"})
+
+    def test_spawn_issue(self):
+        self.assertEqual(spawn.plan({"issue": "12"})["issue"]["key"], "#12")
+        found = spawn.plan({"issue": "acme/billing#12"})["issue"]
+        self.assertEqual(found["url"], "https://github.com/acme/billing/issues/12")
+        self.assertIsNone(spawn.plan({})["issue"])
+        with self.assertRaises(ValueError):
+            spawn.plan({"issue": "not an issue"})
+
+
+if __name__ == "__main__":
+    unittest.main()

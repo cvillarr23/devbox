@@ -119,7 +119,7 @@ def spawn_request(args):
     prompt = sys.stdin.read() if args.prompt == '-' else args.prompt
     fields = {'name': args.name, 'environment': args.environment, 'cwd': args.cwd, 'worktree': args.worktree,
               'agent': args.agent, 'model': args.model, 'effort': args.effort, 'permission_mode': args.permission_mode, 'prompt': prompt,
-              'origin_cwd': os.getcwd()}
+              'issue': args.issue, 'origin_cwd': os.getcwd()}
     return {k: v for k, v in fields.items() if v}
 
 
@@ -522,6 +522,7 @@ def main():
         spawn.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
         spawn.add_argument('--permission-mode', choices=('plan', 'auto'))
         spawn.add_argument('--prompt', metavar='TEXT|-', help='initial prompt; - reads stdin')
+        spawn.add_argument('--issue', metavar='N|OWNER/REPO#N', help='GitHub issue this session works on')
         spawn.add_argument('--json', action='store_true')
         kill = sub.add_parser('kill', help='end sessions: NAME..., --self, or --children (your finished children)')
         kill.add_argument('names', nargs='*', metavar='NAME')

@@ -542,6 +542,8 @@ A PM agent today spends tokens on bookkeeping: it runs `gh` to see where PRs sta
 
 Each session has at most one **work item**: `{provider, key, title, state, url}`. It is set by `devbox spawn --issue`, by adopt, or from the UI, or parsed from the branch name (`feat/12-…`) or from the PR's closing reference. It is stored in `meta.json` and reaches remote targets through the meta mirror. GitHub issues are the first provider, and their title and state come from the PR watcher's existing query (`closingIssuesReferences`), so no new polling is added. Jira, or any other tracker, is a second provider behind the same interface (a lookup by key, cached, refreshed with the watcher's cycle). Adding a provider needs no UI change. The rail and the child header show the work item next to the PR badge.
 
+Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta.json`. Otherwise the tree derives it when it builds a node, from the PR's closing reference and then from the branch name, so nothing is written back and nothing new is polled. A stored GitHub item for the same issue as the PR's closing reference takes its title and state from the PR. The code is `app/work_items.py`.
+
 ## 13. Phasing
 
 **Phase 0: verification**, inside the capture ticket.

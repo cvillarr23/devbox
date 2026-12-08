@@ -18,6 +18,7 @@ import devbox_store as store
 import events
 import message_router
 import messages
+import work_items
 
 DEPTH = 2           # default subtree depth below the root
 STALE = 5           # seconds after the last good tick when readers stop trusting the cache
@@ -280,4 +281,4 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'typing': bool(status.get('typing')),
             'last_remote_open': last_open, 'links': links,
-            'pr': pr if isinstance(pr, dict) else None, 'work_item': None, 'todo': None, 'ended_at': None}
+            'pr': pr if isinstance(pr, dict) else None, 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'todo': None, 'ended_at': None}

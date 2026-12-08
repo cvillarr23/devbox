@@ -203,6 +203,15 @@
     return {text: (m ? '#' + m[1] : 'PR') + (tag ? ' ' + tag : ''), title: String(pr.ref || ''), url: safeUrl(pr.url)};
   }
 
+  // A work item {provider, key, title, state, url} from any provider; only these generic fields are read.
+  function workItemLabel(item) {
+    if (!item || typeof item !== 'object' || !item.key) return null;
+    const key = String(item.key).replace(/^.*(?=#)/, '');
+    const title = String(item.title || '');
+    return {text: key + (title ? ' ' + title : ''), title: [item.provider, item.key, item.state, title].filter(Boolean).join(' · '),
+      url: safeUrl(item.url), state: String(item.state || '')};
+  }
+
   const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : '');
 
   // What a card shows, from a prompt record. Agent text stays text; only structure is read.
@@ -316,6 +325,6 @@
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, terminalHref, activeTab, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+    ago, prLabel, terminalHref, activeTab, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

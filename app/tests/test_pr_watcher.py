@@ -291,6 +291,7 @@ def test_status_file_from_recorded_response(recorded):
     failing = got["failing-one"]
     assert failing["failed"] == ["test"] and failing["checks"] == "FAILURE"
     assert failing["ref"] == "acme/billing#44" and failing["issue"]["ref"] == "acme/billing#12"
+    assert failing["issue"]["title"] == "Fix totals" and failing["issue"]["state"] == "OPEN"
     assert failing["state"] == "OPEN" and failing["updated_at"] > 0
 
 

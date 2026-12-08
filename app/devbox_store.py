@@ -20,6 +20,7 @@ import uuid
 import agent_process
 import codex_daemon
 import prompt_templates
+import work_items
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -27,7 +28,7 @@ PARENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}(:[0-9]+)?$")
 MESSAGE_KINDS = ("update", "question", "blocker", "contract", "review", "done", "github")
 MESSAGE_SETTING_KEYS = ("nudge", "quiet")
 META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {},
-                "uid": "", "parent_uid": "", "merge_policy": "off"}
+                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}}
 META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16,
                 "uid": 64, "parent_uid": 64, "merge_policy": 16}
 GONE_UID = "gone"  # a parent_uid no session ever has: the link was found dangling
@@ -174,6 +175,11 @@ def _validate(patch):
             raise InvalidMeta("unknown field: %s" % key)
         if key == "messages":
             _validate_messages_setting(value)
+            continue
+        if key == "work_item":
+            problem = work_items.validate(value)
+            if problem:
+                raise InvalidMeta(problem)
             continue
         if not isinstance(value, str):
             raise InvalidMeta("%s must be a string" % key)

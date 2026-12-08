@@ -64,7 +64,7 @@ def msg_inbox(args):
     return messages.inbox(session, pane, unread=bool(args.get('unread')))
 
 
-SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt')
+SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue')
 
 
 def session_spawn(args):
@@ -139,6 +139,7 @@ def _tools():
          _schema({'name': _string('Session name'), 'environment': _string('Environment name'),
                   'cwd': _string('Working directory; not with worktree'),
                   'worktree': _string('Branch for a new git worktree from the current repo; not with cwd'),
+                  'issue': _string('GitHub issue the session works on: N or owner/repo#N'),
                   'agent': _string('Agent to run', enum=['claude', 'codex']),
                   'model': _string('Model name'),
                   'effort': _string('Reasoning effort; claude: low, medium, high, xhigh, max; codex: minimal, low, medium, high, xhigh',
