@@ -1,6 +1,7 @@
 """On-demand browser processes and acknowledged local-viewer link requests."""
 import asyncio
 import os
+import socket
 import time
 import uuid
 from pathlib import Path
@@ -16,6 +17,29 @@ def validate_url(url):
     return url
 
 
+def clear_foreign_lock(profile, host=None):
+    """Drop Chrome's profile lock when it names another host.
+
+    Chrome writes SingletonLock as a symlink to `<hostname>-<pid>`. After a pod is
+    replaced the profile volume keeps the old pod's lock, and Chrome then reports
+    the profile as in use on another computer. A lock for this host is left to
+    Chrome, which checks the PID itself.
+    """
+    lock = Path(profile) / 'SingletonLock'
+    try:
+        owner = os.readlink(lock)
+    except OSError:
+        return False
+    if owner.rpartition('-')[0] == (host or socket.gethostname()):
+        return False
+    for name in ('SingletonLock', 'SingletonCookie', 'SingletonSocket'):
+        try:
+            (Path(profile) / name).unlink()
+        except FileNotFoundError:
+            pass
+    return True
+
+
 class Browser:
     def __init__(self):
         self.processes = []
@@ -25,10 +49,14 @@ class Browser:
         self.last_open = {}
         self.env = {**os.environ, 'DISPLAY': ':99'}
 
+    @staticmethod
+    def profile():
+        return Path.home() / '.config/devbox-chrome'
+
     def chrome_command(self):
         command = [os.environ.get('DEVBOX_CHROME', 'google-chrome'), '--no-first-run',
                    '--no-default-browser-check', '--password-store=basic',
-                   '--user-data-dir=' + str(Path.home() / '.config/devbox-chrome')]
+                   '--user-data-dir=' + str(self.profile())]
         # Default Docker seccomp prevents Chrome from creating its own namespaces.
         # The browser shares the trusted single-user container; deployments with
         # compatible namespace policy can opt into Chrome's internal sandbox.
@@ -51,6 +79,7 @@ class Browser:
             if self.processes and all(p.returncode is None for p in self.processes):
                 return
             await self._stop()
+            clear_foreign_lock(self.profile())
             commands = [
                 self.xvfb_command(),
                 ['openbox'],

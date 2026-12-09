@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from bootstrap import ensure_remote_control, install_hooks, remote_control_enabled
+from bootstrap import claude_in_chrome_enabled, ensure_remote_control, install_hooks, install_mcp, remote_control_enabled
 
 
 @pytest.mark.parametrize('value,expected', [(None, True), ('1', True), ('yes', True), ('0', False), ('false', False), ('OFF', False), (' no ', False)])
@@ -276,3 +276,41 @@ def test_owned_claude_links_removed_once_plugin_installed(tmp_path):
     (home / '.claude/plugins/installed_plugins.json').write_text(json.dumps({'version': 2, 'plugins': {'devbox@devbox': [{}]}}))
     install_skills(base, home)
     assert not (claude / 'devbox-msg').is_symlink()
+
+
+@pytest.mark.parametrize('value,expected', [(None, True), ('1', True), ('0', False), ('off', False)])
+def test_claude_in_chrome_env(value, expected):
+    env = {} if value is None else {'DEVBOX_CLAUDE_IN_CHROME': value}
+    assert claude_in_chrome_enabled(env) is expected
+
+
+def test_install_mcp_enables_claude_in_chrome(tmp_path):
+    install_mcp(tmp_path / 'app', tmp_path, chrome=True)
+    content = json.loads((tmp_path / '.claude.json').read_text())
+    assert content['claudeInChromeDefaultEnabled'] is True and content['hasCompletedClaudeInChromeOnboarding'] is True
+
+
+@pytest.mark.parametrize('choice', [True, False])
+def test_install_mcp_keeps_user_chrome_choice(tmp_path, choice):
+    original = json.dumps({'mcpServers': {'devbox': {'command': 'mine'}}, 'claudeInChromeDefaultEnabled': choice})
+    (tmp_path / '.claude.json').write_text(original)
+    install_mcp(tmp_path / 'app', tmp_path, chrome=True)
+    assert (tmp_path / '.claude.json').read_text() == original
+
+
+def test_install_mcp_adds_chrome_to_existing_registration(tmp_path):
+    (tmp_path / '.claude.json').write_text(json.dumps({'mcpServers': {'devbox': {'command': 'mine'}}}))
+    install_mcp(tmp_path / 'app', tmp_path, chrome=True)
+    content = json.loads((tmp_path / '.claude.json').read_text())
+    assert content == {'mcpServers': {'devbox': {'command': 'mine'}}, 'claudeInChromeDefaultEnabled': True,
+                       'hasCompletedClaudeInChromeOnboarding': True}
+
+
+def test_install_mcp_chrome_opt_out_writes_nothing(tmp_path):
+    install_mcp(tmp_path / 'app', tmp_path, chrome=False)
+    assert 'claudeInChromeDefaultEnabled' not in json.loads((tmp_path / '.claude.json').read_text())
+
+
+def test_install_hooks_passes_chrome_choice(tmp_path):
+    install_hooks(tmp_path / 'root', tmp_path, remote_control=True, chrome=False)
+    assert 'claudeInChromeDefaultEnabled' not in json.loads((tmp_path / '.claude.json').read_text())
