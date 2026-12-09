@@ -6,6 +6,11 @@ on:
     tags: ['v*']
 permissions:
   contents: read
+# Pushes to main run one at a time, in order: two concurrent runs both push :main, and the
+# older one finishing last left :main on the older build. A newer PR push cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-latest
