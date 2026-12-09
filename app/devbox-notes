@@ -9,6 +9,7 @@ registration. Detection fails if no unique live session can be identified.
   devbox-notes append TEXT      append TEXT as a new line (or `append -` for stdin)
   devbox-notes write            replace the whole notepad with stdin
   devbox-notes path             print the notes file path
+  devbox-notes handoff          print on or off: whether the devbox-handoff skill is enabled
   devbox-notes --session NAME … target another session
 """
 import argparse
@@ -28,6 +29,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("cat")
     sub.add_parser("path")
+    sub.add_parser("handoff")
     ap = sub.add_parser("append")
     ap.add_argument("text", help="text to append, or - to read stdin")
     wp = sub.add_parser("write")
@@ -43,6 +45,8 @@ def main():
         sys.stdout.write(store.read_notes(session)[0])
     elif args.cmd == "path":
         print(store.notes_path(session))
+    elif args.cmd == "handoff":
+        print(store.read_meta(session)["handoff"])
     elif args.cmd == "append":
         text = sys.stdin.read() if args.text == "-" else args.text
         store.append_notes(session, text)

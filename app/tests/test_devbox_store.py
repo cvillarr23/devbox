@@ -28,7 +28,7 @@ class StoreTest(unittest.TestCase):
 
     def test_meta_defaults(self):
         self.assertEqual(store.read_meta("s1"), {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}, "uid": "", "parent_uid": "",
-                                                  "merge_policy": "off", "work_item": {}})
+                                                  "merge_policy": "off", "work_item": {}, "handoff": "on"})
 
     def test_update_meta_merges_and_persists(self):
         store.update_meta("s1", {"title": "Fantasy PM"})
@@ -96,6 +96,22 @@ class StoreTest(unittest.TestCase):
         store.write_notes("s1", "no trailing newline")
         store.append_notes("s1", "next")
         self.assertEqual(store.read_notes("s1")[0], "no trailing newline\nnext\n")
+
+    def test_handoff_append_keeps_existing_notes(self):
+        before = "# mine\n- typed by the user"  # no trailing newline
+        store.write_notes("s1", before)
+        store.append_notes("s1", "## Hand-off 2026-12-09 10:00\n- did x")
+        store.append_notes("s1", "## Hand-off 2026-12-09 11:00\n- did y")
+        notes = store.read_notes("s1")[0]
+        self.assertTrue(notes.startswith(before + "\n## Hand-off 2026-12-09 10:00\n"))
+        self.assertIn("## Hand-off 2026-12-09 11:00", notes)
+
+    def test_handoff_flag(self):
+        self.assertEqual(store.read_meta("s1")["handoff"], "on")
+        store.update_meta("s1", {"handoff": "off"})
+        self.assertEqual(store.read_meta("s1")["handoff"], "off")
+        with self.assertRaises(store.InvalidMeta):
+            store.update_meta("s1", {"handoff": "maybe"})
 
     def test_no_temp_files_left(self):
         store.write_notes("s1", "x")

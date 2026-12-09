@@ -32,6 +32,13 @@ class DevboxNotesCliTest(unittest.TestCase):
         self.assertEqual(self.run_cli("append", "-", stdin="second\n").returncode, 0)
         self.assertEqual(self.run_cli("cat").stdout, "first\nsecond\n")
 
+    def test_handoff_flag(self):
+        self.assertEqual(self.run_cli("handoff").stdout, "on\n")
+        os.makedirs(os.path.join(self.tmp.name, "sessions", "s1"))
+        with open(os.path.join(self.tmp.name, "sessions", "s1", "meta.json"), "w") as f:
+            f.write('{"handoff": "off"}')
+        self.assertEqual(self.run_cli("handoff").stdout, "off\n")
+
     def test_write_replaces_from_stdin(self):
         self.run_cli("append", "old")
         self.assertEqual(self.run_cli("write", stdin="new\n").returncode, 0)

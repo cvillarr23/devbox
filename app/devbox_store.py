@@ -28,12 +28,14 @@ PARENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}(:[0-9]+)?$")
 MESSAGE_KINDS = ("update", "question", "blocker", "contract", "review", "done", "github")
 MESSAGE_SETTING_KEYS = ("nudge", "quiet")
 META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {},
-                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}}
+                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}, "handoff": "on"}
 META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16,
-                "uid": 64, "parent_uid": 64, "merge_policy": 16}
+                "uid": 64, "parent_uid": 64, "merge_policy": 16, "handoff": 8}
 GONE_UID = "gone"  # a parent_uid no session ever has: the link was found dangling
 # What the PR watcher may do with a PM's children's PRs. Only the dashboard sets it (a user action).
 MERGE_POLICIES = ("off", "auto-merge", "merge-when-ready")
+# `off` makes the devbox-handoff skill a no-op for the session.
+HANDOFF_MODES = ("on", "off")
 
 
 class InvalidMeta(ValueError):
@@ -192,6 +194,8 @@ def _validate(patch):
         raise InvalidMeta("kind must be empty or shell")
     if patch.get("merge_policy") not in (None, *MERGE_POLICIES):
         raise InvalidMeta("merge_policy must be one of: " + ", ".join(MERGE_POLICIES))
+    if patch.get("handoff") not in (None, *HANDOFF_MODES):
+        raise InvalidMeta("handoff must be one of: " + ", ".join(HANDOFF_MODES))
     parent = patch.get("parent")
     if parent and not PARENT_RE.match(parent):
         raise InvalidMeta("parent must look like session or session:pane")
