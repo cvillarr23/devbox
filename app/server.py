@@ -242,8 +242,13 @@ async def proxy(request):
         finally:
             if viewing:
                 rt.viewers[viewing] -= 1
-    async with client.request(request.method, url, data=await request.read(), allow_redirects=False) as upstream:
-        headers = {k: v for k, v in upstream.headers.items() if k.lower() in ('content-type', 'cache-control')}
+    # Pass the body through as sent: ttyd's page is 734 KB plain and 195 KB gzipped, and the
+    # workspace loads it on every switch to a child.
+    forward = {'Accept-Encoding': request.headers.get('Accept-Encoding', 'identity')}
+    async with client.request(request.method, url, data=await request.read(), allow_redirects=False,
+                              headers=forward, auto_decompress=False) as upstream:
+        headers = {k: v for k, v in upstream.headers.items()
+                   if k.lower() in ('content-type', 'cache-control', 'content-encoding', 'vary')}
         return web.Response(body=await upstream.read(), status=upstream.status, headers=headers)
 
 
