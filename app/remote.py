@@ -177,7 +177,7 @@ def rpc(request):
         if missing:
             raise ValueError('Missing dependencies: ' + ', '.join(missing))
         import release
-        return {'version': release.version(), 'protocol': release.PROTOCOL, 'features': list(release.FEATURES)}
+        return {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL, 'features': list(release.FEATURES)}
     if op == 'doctor':
         import diagnostics
         return diagnostics.report()

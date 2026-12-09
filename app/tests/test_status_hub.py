@@ -601,3 +601,46 @@ async def test_a_former_pm_still_hears_that_its_last_child_ended(rt, tmp_path, m
     time.sleep(0.01)
     await rt.send_digests()
     assert [m['body'] for m in messages.inbox('pm')] == ['child: o/r#1 merged', 'child ended']
+
+
+def connect_counting_installs(monkeypatch, hello_after, config):
+    """Remote.connect against a helper that answers hello_after[i] on the i-th open; returns installs."""
+    link = runtime.Remote(config)
+    hellos, installs = list(hello_after), []
+
+    async def opened():
+        return hellos.pop(0)
+
+    async def installed(cfg):
+        installs.append(cfg)
+    monkeypatch.setattr(link, '_open', opened)
+    monkeypatch.setattr(link, 'close', lambda: asyncio.sleep(0))
+    monkeypatch.setattr(runtime.bootstrap, 'bootstrap', installed)
+    asyncio.run(link.connect())
+    return installs
+
+
+def test_auto_bootstrap_refreshes_a_helper_of_another_build_of_this_release(monkeypatch):
+    current = {'version': release.version(), 'bundle': runtime.bootstrap.bundle_hash(), 'protocol': 2}
+    stale = dict(current, bundle='0' * 64)
+    assert connect_counting_installs(monkeypatch, [stale, current], {'type': 'ssh', 'auto_bootstrap': True}) == [
+        {'type': 'ssh', 'auto_bootstrap': True}]
+    assert connect_counting_installs(monkeypatch, [current], {'type': 'ssh', 'auto_bootstrap': True}) == []
+    assert connect_counting_installs(monkeypatch, [stale], {'type': 'ssh'}) == []  # no auto_bootstrap: only logged
+
+
+def test_bundle_hash_follows_helper_files(monkeypatch, tmp_path):
+    import bootstrap
+    before = bootstrap.bundle_hash()
+    extra = tmp_path / 'events.py'
+    extra.write_text('changed')
+    sources = bootstrap.bundle_sources()
+    monkeypatch.setattr(bootstrap, 'bundle_sources', lambda: [(n, extra if n == 'events.py' else p) for n, p in sources])
+    assert bootstrap.bundle_hash.__wrapped__() != before
+
+
+def test_archive_stamps_the_bundle_hash():
+    import base64, io, tarfile, bootstrap
+    tar = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz')
+    assert tar.extractfile(release.BUNDLE_STAMP).read().decode() == bootstrap.bundle_hash()
+    assert 'plugins/devbox/.claude-plugin/plugin.json' in tar.getnames()
