@@ -586,6 +586,7 @@ Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta
 
 **Typing collisions.** Three things can type into a child's pane: the user typing in the preview (**Type here**), a prompt answer, and a message nudge. Nudges go only to idle agents, which is exactly when the user is likely to be typing. Rules:
 - While the user is typing into a child's preview, the server holds that child as **user-typing**, a lease the page renews every 10 seconds that ends when typing stops or the lease lapses.
+- For a remote target the gateway mirrors the lease to the helper in each `snapshot` request (the `typing` helper feature, as remaining seconds so clock skew does not matter), because the helper runs that child's nudges.
 - During the lease, message nudges to that child are deferred (the message still lands in the inbox and is nudged after the lease ends), and the answer route returns `423 busy` with `reason: "user typing"`.
 - Prompt cards for that child are disabled in every open tab, not only the tab that is typing; the tree stream carries the lease as `typing: true` on the node.
 - A prompt answer holds the same lock for its claim, look and type steps, so a nudge never lands between a digit and its Enter.

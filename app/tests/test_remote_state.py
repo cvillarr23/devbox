@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import devbox_store as store
 import messages
 import pane_input
+import release
 import remote
 import runtime
 
@@ -24,6 +25,8 @@ class FakeTarget:
     def __init__(self, gateway_dir, workers_dir):
         self.gateway_dir, self.workers_dir = gateway_dir, workers_dir
         self.operations = []
+        self.requests = []
+        self.features = frozenset(release.FEATURES)
 
     def on_workers(self, fn, *args):
         os.environ['DEVBOX_STATE_DIR'] = str(self.workers_dir)
@@ -34,6 +37,7 @@ class FakeTarget:
 
     async def call(self, request, timeout=15):
         self.operations.append(request['operation'])
+        self.requests.append(request)
         return self.on_workers(remote.rpc, request)
 
 
@@ -166,6 +170,53 @@ def test_failed_typing_is_retried(pods, instant, monkeypatch):
         time.sleep(.1)
         remote.rpc({'operation': 'snapshot', 'sessions': ['child']})
     assert len(calls) == 2
+
+
+def _helper_lease(target):
+    return target.on_workers(store.typing_held, 'child')
+
+
+@pytest.mark.asyncio
+async def test_typing_lease_is_mirrored_and_defers_the_helpers_nudge(pods, instant, monkeypatch):
+    rt, target = pods
+    calls, done = _typed(monkeypatch)
+    _agent(target, 'claude')
+    _urgent_message(target, 'review')
+    store.take_typing('child', 'tab-a')
+    await rt._poll_remote('child', target)
+    assert _helper_lease(target)['holder'] == 'tab-a'
+    assert not done.wait(.5)
+    store.release_typing('child', 'tab-a')
+    await rt._poll_remote('child', target)
+    assert _helper_lease(target) is None
+    assert done.wait(5)
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_typing_lease_is_not_sent_to_a_helper_without_the_feature(pods):
+    rt, target = pods
+    target.features = frozenset(f for f in release.FEATURES if f != 'typing')
+    store.take_typing('child', 'tab-a')
+    await rt._poll_remote('child', target)
+    snapshot = [r for r in target.requests if r['operation'] == 'snapshot'][0]
+    assert 'typing' not in snapshot
+    assert _helper_lease(target) is None
+
+
+def test_set_typing_sets_replaces_and_clears(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    store.set_typing('s', {'holder': 'a', 'ttl': 20})
+    assert store.typing_held('s')['holder'] == 'a'
+    store.set_typing('s', {'holder': 'b', 'ttl': 20})
+    assert store.typing_held('s')['holder'] == 'b'
+    store.set_typing('s', {'holder': '', 'ttl': 20})
+    assert store.typing_held('s') is None
+    store.set_typing('s', {'holder': 'a', 'ttl': 20})
+    store.set_typing('s', None)
+    assert store.typing_held('s') is None
+    store.set_typing('s', {'holder': 'a', 'ttl': -1})
+    assert store.typing_held('s') is None
 
 
 def test_type_line_failures_do_not_raise(monkeypatch):
