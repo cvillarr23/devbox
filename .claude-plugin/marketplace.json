@@ -6,7 +6,7 @@
     {
       "name": "devbox",
       "source": "./plugins/devbox",
-      "description": "Skills for agents running inside devbox: browser, messages, notes, spawn."
+      "description": "Skills for agents running inside devbox: browser, messages, notes, hand-off, spawn."
     }
   ]
 }

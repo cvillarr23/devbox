@@ -136,7 +136,7 @@ a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:
 </head>
 <body>
 <nav id="client-bar" aria-label="Terminal display">
-  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button>
+  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button><button class="btn" id="handoff-btn" title="Ask the agent to write a hand-off into the notes, then /clear and resume from it" hidden>Hand off</button>
   <label for="client-mode">Display</label>
   <select id="client-mode"><option value="auto">Auto</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option></select>
   <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><span id="unread-status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button>
@@ -496,6 +496,15 @@ async function activateWorkspace() {
 // A session without children gets the rail from the PM view button; the choice is remembered per session.
 const pmViewKey = () => 'pmView.' + NAME;
 document.getElementById('pm-view-btn').onclick = () => { prefs.set(pmViewKey(), true); activateWorkspace(); };
+// Asks this session's agent to write a hand-off into the notes (the devbox-handoff skill), typed as the user.
+const handoffBtn = document.getElementById('handoff-btn');
+handoffBtn.onclick = async () => {
+  handoffBtn.disabled = true;
+  try {
+    const r = await api('/input', {method: 'POST', body: {text: 'Write a hand-off into the notes (devbox-handoff skill).'}});
+    handoffBtn.title = r.ok ? 'Hand-off requested; when it is written, /clear and ask the agent to read the latest hand-off' : 'Could not send: ' + ((r.data && r.data.error) || r.status);
+  } finally { setTimeout(() => { handoffBtn.disabled = false; }, 3000); }
+};
 async function watchForChildren() {
   if (workspaceOn) return;
   if (query.get('workspace') === '1' || validName(query.get('child')) || prefs.get(pmViewKey(), false)) return activateWorkspace();
@@ -512,6 +521,8 @@ async function watchForChildren() {
   const r = await api('');
   if (!r.ok) { document.body.textContent = 'No such session: ' + NAME; return; }
   const s = r.data;
+  handoffBtn.hidden = s.handoff === 'off';
+  metaListeners.push((m) => { handoffBtn.hidden = m.handoff === 'off'; });
   const offset = s.port - C.portStart;
   const selector = document.getElementById('client-mode');
   const validModes = ['auto', 'desktop', 'mobile'];
