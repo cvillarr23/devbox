@@ -505,3 +505,18 @@ async def test_offline_target_is_503_and_never_queued(dashboard):
     assert r.status == 503
     assert [e["result"] for e in audit("far")] == ["failed:offline", "failed:offline"]
     assert not (Path(store.state_dir()) / "outbox" / "far").exists()
+
+
+def test_a_temporary_client_detaches_without_holding_up_the_answer(monkeypatch):
+    class Client:
+        terminated = False
+        def terminate(self): self.terminated = True
+        def wait(self, timeout=None): time.sleep(.5)  # a Zellij client takes ~2s to exit
+        def kill(self): pass
+    client = Client()
+    monkeypatch.setattr(pane_input, "focused_panes", lambda session: [])
+    monkeypatch.setattr(pane_input, "_attach_temporary_client", lambda session: client)
+    started = time.monotonic()
+    with pane_input.attached("kid"):
+        pass
+    assert client.terminated and time.monotonic() - started < .2

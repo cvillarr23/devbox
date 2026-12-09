@@ -799,7 +799,12 @@
     }
     sending.delete(prompt.id);
     delete card.dataset.sending;
-    if (outcome.kind === 'done') { delete drafts[prompt.id]; return; }  // the next tree patch drops the card, in every tab
+    if (outcome.kind === 'done') {  // the next tree patch drops the card, in every tab
+      delete drafts[prompt.id];
+      card.dataset.sent = '';
+      card.prepend(el('div', 'Sent. Waiting for the agent to move on…', 'ws-sent'));
+      return;
+    }
     if (outcome.kind === 'stale') {
       delete drafts[prompt.id];
       const fresh = outcome.prompt ? renderCard(outcome.prompt, node) : null;
