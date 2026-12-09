@@ -150,7 +150,7 @@ main() {
   [ -n "$prev" ] || die "no previous v* tag on main"
   range="$prev..HEAD"
 
-  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
   for f in "${PIN_FILES[@]}"; do mkdir -p "$tmp/$(dirname "$f")"; cp "$f" "$tmp/$f"; done
   bump_pins "$tmp" "$old" "$version"
 
