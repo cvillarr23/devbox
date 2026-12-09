@@ -1,5 +1,7 @@
 """Explicit helper installation; user hooks retain the agent's trust review."""
 import base64
+import functools
+import hashlib
 import io
 import json
 import os
@@ -8,6 +10,8 @@ import shlex
 import sys
 import tarfile
 from pathlib import Path
+
+import release
 
 
 ROOT = Path(__file__).resolve().parent
@@ -255,15 +259,39 @@ def install_hooks(root, home, managed=False, remote_control=None):
     return notes
 
 
+BUNDLE_APP_FILES = ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox_store.py', 'agent_process.py', 'codex_daemon.py', 'devbox-status', 'cli.py', 'current_session.py', 'spawn.py', 'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'prompt_answer.py', 'work_items.py', 'mcp_server.py', 'user_config.py', 'release.py')
+
+
+def bundle_sources():
+    """(archive name, path) of every file in the helper bundle, sorted by name."""
+    sources = {name: ROOT / name for name in BUNDLE_APP_FILES}
+    sources['zellij.kdl'] = ROOT.parent / 'config/zellij.kdl'
+    sources['layout.kdl'] = ROOT.parent / 'config/layout.kdl'
+    for tree in ('.claude-plugin', 'plugins'):
+        for path in (ROOT.parent / tree).rglob('*'):
+            if path.is_file() and '__pycache__' not in path.parts:
+                sources[path.relative_to(ROOT.parent).as_posix()] = path
+    return sorted(sources.items())
+
+
+@functools.lru_cache(maxsize=1)
+def bundle_hash():
+    """Content hash of the helper bundle. Builds of one release share a version, so this is
+    what tells a target's helper apart from the one this gateway would install."""
+    digest = hashlib.sha256()
+    for name, path in bundle_sources():
+        digest.update(name.encode() + b'\0' + hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def archive():
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w:gz') as tar:
-        for name in ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox_store.py', 'agent_process.py', 'codex_daemon.py', 'devbox-status', 'cli.py', 'current_session.py', 'spawn.py', 'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'prompt_answer.py', 'work_items.py', 'mcp_server.py', 'user_config.py', 'release.py'):
-            tar.add(ROOT / name, arcname=name)
-        tar.add(ROOT.parent / 'config/zellij.kdl', arcname='zellij.kdl')
-        tar.add(ROOT.parent / 'config/layout.kdl', arcname='layout.kdl')
-        tar.add(ROOT.parent / '.claude-plugin', arcname='.claude-plugin')
-        tar.add(ROOT.parent / 'plugins', arcname='plugins')
+        for name, path in bundle_sources():
+            tar.add(path, arcname=name, recursive=False)
+        stamp = tarfile.TarInfo(release.BUNDLE_STAMP)
+        stamp.size = len(bundle_hash())
+        tar.addfile(stamp, io.BytesIO(bundle_hash().encode()))
     return base64.b64encode(buf.getvalue()).decode()
 
 

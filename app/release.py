@@ -4,6 +4,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PROTOCOL = 2
+# Written into the helper bundle by bootstrap: the content hash it was built from.
+BUNDLE_STAMP = 'BUNDLE'
 # Additions within a protocol, announced in `hello`: an older gateway ignores the list,
 # and a newer one uses a feature only when the helper names it.
 #   prompts: snapshot agents carry their pending prompt record (`agents[i].prompt`)
@@ -28,3 +30,11 @@ def version():
         except (OSError, ValueError, KeyError):
             continue
     return 'unknown'
+
+
+def bundle():
+    """Content hash of the helper bundle installed here, or None when this isn't one."""
+    try:
+        return (HERE / BUNDLE_STAMP).read_text().strip() or None
+    except OSError:
+        return None

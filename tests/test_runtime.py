@@ -380,6 +380,9 @@ async def test_socket_kill_of_non_child_refused_without_client_flag(state, tmp_p
     await runner.cleanup()
 
 
+import bootstrap
+
+
 def _hello_remote(monkeypatch, hellos, auto=True):
     """A Remote whose helper answers each hello from `hellos`; returns (remote, bootstraps)."""
     import bootstrap
@@ -404,7 +407,7 @@ def _hello_remote(monkeypatch, hellos, auto=True):
 def test_matching_version_does_not_bootstrap(monkeypatch):
     import release
     remote, boots, _ = _hello_remote(monkeypatch, [
-        {'version': release.version(), 'protocol': release.PROTOCOL}])
+        {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL}])
     asyncio.run(remote.connect())
     assert boots == []
 
@@ -413,7 +416,7 @@ def test_version_mismatch_bootstraps_once_then_reconnects(monkeypatch):
     import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': '0.0.1', 'protocol': release.PROTOCOL},
-        {'version': release.version(), 'protocol': release.PROTOCOL}])
+        {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL}])
     asyncio.run(remote.connect())
     assert len(boots) == 1
 
@@ -421,7 +424,7 @@ def test_version_mismatch_bootstraps_once_then_reconnects(monkeypatch):
 def test_previous_protocol_is_accepted(monkeypatch):
     import release
     remote, boots, _ = _hello_remote(monkeypatch, [
-        {'version': release.version(), 'protocol': release.PROTOCOL - 1}])
+        {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL - 1}])
     asyncio.run(remote.connect())
 
 
@@ -429,7 +432,7 @@ def test_legacy_helper_is_bootstrapped(monkeypatch):
     import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': 1},
-        {'version': release.version(), 'protocol': release.PROTOCOL}])
+        {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL}])
     asyncio.run(remote.connect())
     assert len(boots) == 1
 
@@ -437,7 +440,7 @@ def test_legacy_helper_is_bootstrapped(monkeypatch):
 def test_older_protocol_is_refused_with_a_clear_error(monkeypatch):
     import release
     remote, boots, _ = _hello_remote(monkeypatch, [
-        {'version': release.version(), 'protocol': release.PROTOCOL - 2}])
+        {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL - 2}])
     with pytest.raises(ValueError, match='protocol'):
         asyncio.run(remote.connect())
 
@@ -448,7 +451,7 @@ def test_helper_reports_release_version():
     import shutil
     if not (shutil.which('zellij') and shutil.which('python3')):
         pytest.skip('hello needs zellij')
-    assert remote.rpc({'operation': 'hello'}) == {'version': release.version(), 'protocol': release.PROTOCOL,
+    assert remote.rpc({'operation': 'hello'}) == {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL,
                                                   'features': list(release.FEATURES)}
 
 

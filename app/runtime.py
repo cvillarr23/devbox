@@ -49,16 +49,18 @@ class Remote:
 
         Bootstrap writes agent hook configuration into the target's home, so it runs on its
         own only for environments that set auto_bootstrap: true. Otherwise a version mismatch
-        is only logged. Running processes are untouched either way.
+        is only logged. A helper differs when its release or its bundle content does: builds of
+        one release (devbox-dev on :main) share a version. Running processes are untouched either way.
         """
         hello = await self._open()
-        if hello.get('version') != release.version():
+        if hello.get('version') != release.version() or hello.get('bundle') != bootstrap.bundle_hash():
             if self.config.get('auto_bootstrap'):
                 await self.close()
                 await bootstrap.bootstrap(self.config)
                 hello = await self._open()
             else:
-                print(f"Target helper is release {hello.get('version')}, devbox is {release.version()}; "
+                print(f"Target helper is release {hello.get('version')} bundle {str(hello.get('bundle'))[:12]}, "
+                      f"devbox is {release.version()} bundle {bootstrap.bundle_hash()[:12]}; "
                       'run devbox env bootstrap for the target or set auto_bootstrap: true', file=sys.stderr)
         protocol = hello.get('protocol', 1)  # helpers before protocol 2 sent only {'version': 1}
         if protocol not in release.SUPPORTED_PROTOCOLS:
