@@ -857,8 +857,13 @@ class Runtime:
         try:
             await message_router.flush_outbox(self, name)
             await self.sync_meta(name)
-            result = await remote.call({'operation': 'snapshot', 'sessions': [name],
-                                        'responses': self.responses.pop(name, {})})
+            request = {'operation': 'snapshot', 'sessions': [name],
+                       'responses': self.responses.pop(name, {})}
+            if 'typing' in remote.features:
+                lease = store.typing_held(name)  # None clears a released lease on the helper
+                request['typing'] = lease and {'holder': lease['holder'],
+                                               'ttl': lease['until'] - time.time()}
+            result = await remote.call(request)
             self.remote_states[name] = result['states'][name]
             for request in result['requests']:
                 ident = request.get('id')

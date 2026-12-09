@@ -71,7 +71,7 @@ def queue_request(operation, args):
 USER_OPERATIONS = ('answer', 'input')
 
 
-def snapshot(names, responses):
+def snapshot(names, responses, typing=False):
     queue = Path(store.state_dir()) / 'requests'
     queue.mkdir(parents=True, exist_ok=True, mode=0o700)
     for ident, result in responses.items():
@@ -100,6 +100,9 @@ def snapshot(names, responses):
             continue
         requests.append(request)
     names = [name for name in names if store.valid_name(name)]
+    if typing is not False:  # an older gateway sends none; keep what the helper has
+        for name in names:
+            store.set_typing(name, typing)  # before the states, whose nudges consult it
     discovered = agent_process.processes() if names else []
     states = {name: _session_state(name, discovered) for name in names}
     return {'states': states, 'requests': requests}
@@ -179,7 +182,8 @@ def rpc(request):
         import diagnostics
         return diagnostics.report()
     if op == 'snapshot':
-        return snapshot(request.get('sessions', []), request.get('responses', {}))
+        return snapshot(request.get('sessions', []), request.get('responses', {}),
+                        request.get('typing', False))
     if op == 'check':
         cwd = os.path.expanduser(request.get('cwd') or os.environ.get('DEVBOX_WORKSPACE') or str(Path.home()))
         if request.get('fallback'):  # restore: a removed worktree falls back to its nearest existing parent

@@ -1124,6 +1124,22 @@ def renew_typing(name, holder, ttl=TYPING_LEASE):
         return lease
 
 
+def set_typing(name, lease):
+    """Mirror a gateway's user-typing lease into this store, for a remote helper whose
+    nudges must wait too. LEASE is {"holder", "ttl"} (seconds left, so clock skew
+    between the two hosts does not matter), or None to clear it."""
+    with _locked(name):
+        holder = lease.get("holder") if isinstance(lease, dict) else None
+        ttl = lease.get("ttl") if isinstance(lease, dict) else None
+        if (isinstance(holder, str) and 1 <= len(holder) <= 128
+                and isinstance(ttl, (int, float)) and not isinstance(ttl, bool) and ttl > 0):
+            _atomic_write(_typing_path(name), json.dumps(
+                {"holder": holder, "until": time.time() + min(ttl, TYPING_LEASE)}) + "\n")
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(_typing_path(name))
+
+
 def release_typing(name, holder):
     """End HOLDER's lease; True if it held one."""
     with _locked(name):

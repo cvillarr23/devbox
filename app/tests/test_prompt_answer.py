@@ -317,7 +317,7 @@ def test_helper_refuses_user_actions_from_the_request_queue(state, operation):
 
 
 def test_hello_names_the_features():
-    assert {"answer", "input"} <= set(release.FEATURES)
+    assert {"answer", "input", "typing"} <= set(release.FEATURES)
 
 
 def test_user_actions_are_not_agent_operations():

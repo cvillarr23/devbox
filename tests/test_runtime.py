@@ -559,6 +559,7 @@ class _RelayRemote:
     """A remote session's control connection: queues REQUESTS until answered."""
     def __init__(self, name, requests=()):
         self.name, self.requests, self.answers, self.snapshots = name, list(requests), {}, 0
+        self.features = frozenset()
 
     async def call(self, data, timeout=15):
         if data['operation'] != 'snapshot':
