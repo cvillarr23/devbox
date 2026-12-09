@@ -106,21 +106,40 @@ class Mismatch(ValueError):
 
 def signature_matches(agent, kind, screen):
     patterns = SIGNATURES.get(agent, {}).get(kind)
-    return bool(patterns) and all(re.search(p, screen) for p in patterns)
+    # Fold the screen to one line: a narrow pane wraps a signature across rows.
+    flat = _one_line(screen)
+    return bool(patterns) and all(re.search(p, flat) for p in patterns)
 
 
 # "❯ 3. No" / "  2. [✔] Banana": the digit, then the label after any checkbox.
 _ROW_RE = re.compile(r"^\s*(?:❯\s*)?(\d+)\.\s+(?:\[[ ✔]\]\s+)?(.*?)\s*$")
 
 
+def _row_forms(screen):
+    """[(digit, forms, has_cursor)] for each numbered row on SCREEN, top to bottom.
+
+    FORMS is the label as it reads with 0, 1, 2... following lines folded in, since a
+    narrow pane wraps a long label. A wrapped line and a description line under the
+    option look alike, so a row keeps every reading and a caller picks the one it
+    expects. Folding stops at a blank line, another row or a rule."""
+    lines = screen.splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        m = _ROW_RE.match(line)
+        if not m:
+            continue
+        forms = [m.group(2)]
+        for nxt in lines[i + 1:]:
+            if not nxt.strip() or _ROW_RE.match(nxt) or _RULE_RE.match(nxt) or "╌" in nxt:
+                break
+            forms.append(forms[-1] + " " + nxt.strip())
+        out.append((m.group(1), forms, line.lstrip().startswith("❯")))
+    return out
+
+
 def rows(screen):
     """[(digit, label, has_cursor)] for each numbered row on SCREEN, top to bottom."""
-    out = []
-    for line in screen.splitlines():
-        m = _ROW_RE.match(line)
-        if m:
-            out.append((m.group(1), m.group(2), line.lstrip().startswith("❯")))
-    return out
+    return [(digit, forms[0], here) for digit, forms, here in _row_forms(screen)]
 
 
 def _plain_rows(screen):
@@ -143,8 +162,9 @@ def _digit_for(screen, label, prefix=False, exclude=()):
     """The digit shown next to LABEL; Mismatch when the label isn't there exactly once.
 
     EXCLUDE lists substrings that disqualify a row from a prefix match."""
-    hits = [d for d, text, _ in rows(screen)
-            if (text.startswith(label) and not any(x in text for x in exclude) if prefix else text == label)]
+    hits = [d for d, forms, _ in _row_forms(screen)
+            if (any(f.startswith(label) for f in forms) and not any(x in f for f in forms for x in exclude)
+                if prefix else label in forms)]
     if len(hits) != 1:
         raise Mismatch("%r is not on screen" % label)
     return hits[0]
@@ -256,8 +276,8 @@ def resolve(record, step, screen):
     if "digit" in step:
         return [_digit_for(screen, step["digit"], step.get("prefix", False), step.get("exclude", ()))]
     if "move_to" in step:
-        found = rows(screen) or _plain_rows(screen)
-        target = [i for i, (_, text, _) in enumerate(found) if text == step["move_to"]]
+        found = _row_forms(screen) or [(d, [t], here) for d, t, here in _plain_rows(screen)]
+        target = [i for i, (_, forms, _) in enumerate(found) if step["move_to"] in forms]
         cursor = [i for i, (_, _, here) in enumerate(found) if here]
         if len(target) != 1 or len(cursor) != 1 or target[0] < cursor[0]:
             raise Mismatch("%r is not on screen below the cursor" % step["move_to"])
