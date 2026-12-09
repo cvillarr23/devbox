@@ -10,7 +10,9 @@ Nothing else in the payloads was changed.
 These were recorded from a real interactive session. A hook saved every payload
 for SessionStart, UserPromptSubmit, Pre/PostToolUse, PostToolUseFailure,
 PermissionRequest, Notification, Stop and SessionEnd. `screens/` holds the
-terminal text at each dialog, captured at 140x50.
+terminal text at each dialog, captured at 140x50. The `*-narrow` screens are
+the same dialogs re-wrapped by hand to 50 columns (not recorded from a live
+session); they cover signatures and labels that wrap across lines.
 
 | Flow | Events | Notes |
 |---|---|---|
