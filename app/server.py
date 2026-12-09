@@ -2,6 +2,7 @@
 """Same-origin HTTP/WebSocket gateway for a single-user devbox."""
 import asyncio
 import contextlib
+import hashlib
 import html
 import json
 import os
@@ -28,6 +29,21 @@ from runtime import HelperTooOld, Runtime, TargetOffline
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
+
+
+def _asset_tag():
+    """Changes whenever a shipped web file does, so an upgrade gets new static URLs."""
+    digest = hashlib.sha1()
+    for path in sorted(WEB.rglob('*')):
+        if path.is_file():
+            stat = path.stat()
+            digest.update(f'{path.relative_to(WEB)}:{stat.st_size}:{stat.st_mtime_ns}\n'.encode())
+    return digest.hexdigest()[:12]
+
+
+# Pages are no-store; their /static/ URLs carry this tag, so neither the browser nor a CDN in
+# front (Cloudflare caches .js by default) can serve a previous release's module.
+ASSET_TAG = _asset_tag()
 COOKIE = 'devbox_session'
 
 
@@ -137,7 +153,8 @@ def _cookie_secure(request):
 def page(name):
     config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
               'bao': bool(os.environ.get('DEVBOX_BAO_ADDR', '').strip())}
-    return web.Response(text=(WEB / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config)),
+    text = (WEB / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
+    return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
 
 
@@ -158,10 +175,14 @@ async def view(request):
 
 
 async def static(request):
-    path = (WEB / request.match_info['path']).resolve()
+    name = request.match_info['path']
+    if name.startswith('v-'):
+        name = name.partition('/')[2]
+    path = (WEB / name).resolve()
     if not path.is_relative_to(WEB) or not path.is_file():
         raise web.HTTPNotFound()
-    return web.FileResponse(path)
+    # Revalidate every time (a 304 when unchanged), for any URL loaded without the tag.
+    return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
 
 
 async def _relay_websocket(request, client, url, protocols):

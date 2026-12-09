@@ -40,6 +40,29 @@ async def test_pages_and_shared_modules(dashboard):
 
 
 @pytest.mark.asyncio
+async def test_static_modules_revalidate_so_an_upgrade_is_never_served_stale(dashboard):
+    client, _ = dashboard
+    response = await client.get('/static/session-cards.js')
+    assert response.headers['Cache-Control'] == 'no-cache'
+    again = await client.get('/static/session-cards.js', headers={'If-Modified-Since': response.headers['Last-Modified']})
+    assert again.status == 304
+
+
+@pytest.mark.asyncio
+async def test_pages_load_static_modules_under_the_release_tag(dashboard):
+    client, _ = dashboard
+    tagged = f'/static/v-{server.ASSET_TAG}/'
+    for route in ['/', '/view/one']:
+        body = await (await client.get(route)).text()
+        assert tagged in body
+        assert body.count('/static/') == body.count(tagged)
+    response = await client.get(tagged + 'session-cards.js')
+    assert response.status == 200
+    assert 'devboxCards' in await response.text()
+    assert (await client.get('/static/v-old/../../server.py')).status == 404
+
+
+@pytest.mark.asyncio
 async def test_mobile_uses_registered_backend(dashboard):
     client, _ = dashboard
     response = await client.get('/mobile/one?backend=https://example.com')
