@@ -27,6 +27,11 @@ def remote_control_enabled(env=None):
     return value.strip().lower() not in ('0', 'false', 'no', 'off')
 
 
+def claude_in_chrome_enabled(env=None):
+    value = (os.environ if env is None else env).get('DEVBOX_CLAUDE_IN_CHROME', '1')
+    return value.strip().lower() not in ('0', 'false', 'no', 'off')
+
+
 def _backup_once(path):
     backup = path.with_suffix(path.suffix + '.pre-devbox')
     if path.exists() and not backup.exists():
@@ -91,14 +96,20 @@ def _symlinked(path, hint):
     return True
 
 
-def install_mcp(root, home):
+def install_mcp(root, home, chrome=None):
     """Register the devbox MCP server for Claude and Codex in the user's own config.
 
     Same rule as the hooks: other entries are never touched, and an existing
     `devbox` entry is the user's to keep. Symlinked configs are skipped.
     Managed config is not used because Claude treats managed-mcp.json as the
     only MCP source.
+
+    With `chrome` (default: DEVBOX_CLAUDE_IN_CHROME), Claude in Chrome is turned on
+    for Claude unless the user already chose with /chrome. Claude only auto-enables
+    it when the extension is in a local Chrome profile, and devbox's Chrome is
+    reached through Anthropic's bridge from every target instead.
     """
+    chrome = claude_in_chrome_enabled() if chrome is None else chrome
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     script = str(Path(root) / 'mcp_server.py')
@@ -108,8 +119,13 @@ def install_mcp(root, home):
         try:
             content = json.loads(claude.read_text()) if claude.exists() else {}
             servers = content.setdefault('mcpServers', {})
-            if 'devbox' not in servers:
-                servers['devbox'] = entry
+            changed = 'devbox' not in servers
+            servers.setdefault('devbox', entry)
+            if chrome and 'claudeInChromeDefaultEnabled' not in content:
+                # The first-run notice would block a spawned session's prompt.
+                content.setdefault('hasCompletedClaudeInChromeOnboarding', True)
+                content['claudeInChromeDefaultEnabled'] = changed = True
+            if changed:
                 _backup_once(claude)
                 _write_atomic(claude, json.dumps(content, indent=2) + '\n')
         except (ValueError, AttributeError):
@@ -204,7 +220,7 @@ def _plugin_note(path):
     return f'devbox plugin not enabled: {path} is a symlink; add enabledPlugins "{PLUGIN_ID}" and the devbox marketplace there'
 
 
-def install_hooks(root, home, managed=False, remote_control=None):
+def install_hooks(root, home, managed=False, remote_control=None, chrome=None):
     """Install hooks; return notes for user settings left alone because they are symlinked."""
     home = Path(home)
     notes = []
@@ -255,7 +271,7 @@ def install_hooks(root, home, managed=False, remote_control=None):
                 print(_plugin_note(path), file=sys.stderr)
     install_skills(root, home)
     if not managed:
-        install_mcp(root, home)
+        install_mcp(root, home, chrome)
     return notes
 
 
@@ -300,4 +316,5 @@ async def bootstrap(config):
     payload = archive()
     # Fixed program; data is transferred on stdin, never interpolated in shell commands.
     program = (ROOT / 'remote_install.py').read_text()
-    return (await run(transport(config, ['python3', '-c', program, '1' if remote_control_enabled() else '0']), payload.encode(), timeout=60)).decode()
+    return (await run(transport(config, ['python3', '-c', program, '1' if remote_control_enabled() else '0',
+                                       '1' if claude_in_chrome_enabled() else '0']), payload.encode(), timeout=60)).decode()

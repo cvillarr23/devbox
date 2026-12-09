@@ -79,6 +79,58 @@ nothing over the bridge. Not pursued.
 - Traffic between the CLI and the extension goes through Anthropic's bridge
   service rather than staying on the machine.
 
+## devbox's remote Chrome
+
+The same cloud bridge connects Claude Code to the Chrome that devbox runs on the gateway (the
+**Browser** panel). Agent sessions usually run elsewhere (the workers pod, ssh or Kubernetes targets),
+so no native host or local socket can reach that Chrome, and none is needed. Tested on 2.1.289 from the
+workers pod with no native host installed: `list_connected_browsers` returns the gateway's Chrome and
+`tabs_context_mcp` answers in under a second.
+
+Claude Code only auto-enables Claude in Chrome when it finds the extension in a local Chrome profile,
+which no devbox target has. Devbox therefore sets `claudeInChromeDefaultEnabled: true` in
+`~/.claude.json` locally and at bootstrap on remote targets, only when the key is absent, and marks
+the one-time Claude in Chrome notice as seen so it does not block a spawned session's prompt. Turn it off
+with `/chrome` (kept from then on) or with `DEVBOX_CLAUDE_IN_CHROME=0`.
+
+### Setup
+
+1. Open **Browser**, install the Claude extension from <https://claude.ai/chrome> if it is missing, and
+   sign in with the same claude.ai account Claude Code uses. The profile in `~/.config/devbox-chrome`
+   is on the gateway's volume, so the sign-in survives restarts.
+2. Start a new Claude session (running sessions: `/chrome`) and ask for a browser task. Approve the
+   pairing prompt in the Browser panel the first time.
+
+The requirements from [Option 1](#requirements) apply: a claude.ai OAuth login (a
+`CLAUDE_CODE_OAUTH_TOKEN` setup token cannot use Claude in Chrome), an organization that allows it, and
+outbound access to `bridge.claudeusercontent.com:443` from every target.
+
+When a session cannot reach the browser (Chrome stopped, extension signed out, bridge blocked), tool
+calls return "Browser extension is not connected" after about 10 seconds instead of hanging. Start the
+browser from the Browser panel and retry.
+
+If the same account also has the extension in your own Chrome, both browsers are connected. Pick one
+with `select_browser` or `switch_browser` in the session, or pin it with
+`CLAUDE_CHROME_PAIRED_DEVICE_ID`.
+
+### Trust boundary
+
+- There is one Chrome and one profile for the whole devbox. Every session, on every environment, shares
+  its cookies and sign-ins; each Claude session works in its own tab group but can read any site the
+  profile is signed in to.
+- Any process on any target that can run `claude` with this claude.ai login can drive the browser. That
+  includes Claude sessions spawned by other sessions and anything else with access to the home volume
+  where the login lives.
+- Commands and page content go through Anthropic's bridge.
+- Sign the devbox Chrome in only to what agents need. Keep the default `ask` permission mode, and never
+  set `CLAUDE_CHROME_PERMISSION_MODE=skip_all_permission_checks`.
+
+### Profile lock after a restart
+
+Chrome locks its profile with a `SingletonLock` symlink that names the host. A replaced gateway pod has
+a new hostname, so the old lock would make Chrome report the profile as in use on another computer.
+Devbox removes a lock that names another host before it starts Chrome.
+
 ## Option 2: CDP to host Chrome
 
 ### Findings

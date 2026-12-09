@@ -193,6 +193,8 @@ A local link request is queued for the session viewer and claimed once. Browser 
 
 Chrome's internal sandbox is disabled by default because Docker's default seccomp policy blocks Chrome's namespace setup. It runs as the same unprivileged user inside this trusted single-user container. Set `DEVBOX_CHROME_SANDBOX=1` on a deployment whose namespace policy supports Chrome's sandbox.
 
+Claude Code sessions on any environment can drive this Chrome with Claude in Chrome. Open **Browser**, sign in to the Claude extension once with the same claude.ai account as Claude Code, and new sessions get the browser tools. They reach the extension through Anthropic's bridge, so no native host or socket is involved. Any session or agent with that login can drive the shared, signed-in browser. See [devbox's remote Chrome](docs/host-chrome.md#devboxs-remote-chrome).
+
 On a Mac, agents can also drive the host's own Chrome: Claude Code through Claude in Chrome, and other agents over CDP to a dedicated profile. See [host Chrome](docs/host-chrome.md).
 
 ## Clipboard

@@ -43,7 +43,7 @@ def _hooks_present(path):
 
 
 def _agent_settings(agent, home):
-    """Whether devbox hooks (and, for claude, remote control) are active for one agent.
+    """Whether devbox hooks (and, for claude, remote control and Claude in Chrome) are active for one agent.
 
     A symlinked user file is reported, not followed for writes: bootstrap leaves it to
     the dotfiles that manage it.
@@ -66,6 +66,11 @@ def _agent_settings(agent, home):
         except ValueError:
             value = None
         entry['remote_control'] = value if isinstance(value, bool) else None
+        try:
+            value = json.loads(_read(home / '.claude.json') or '{}').get('claudeInChromeDefaultEnabled')
+        except ValueError:
+            value = None
+        entry['claude_in_chrome'] = value if isinstance(value, bool) else None
     return entry
 
 

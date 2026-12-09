@@ -47,7 +47,10 @@ def test_agent_settings_states(tmp_path, monkeypatch):
     settings = diagnostics.agent_settings(tmp_path)
     assert settings['claude']['state'] == 'ok' and settings['claude']['hooks'] is True
     assert settings['claude']['remote_control'] is True
+    assert settings['claude']['claude_in_chrome'] is None
     assert settings['codex']['state'] == 'missing' and 'hint' in settings['codex']
+    (tmp_path / '.claude.json').write_text('{"claudeInChromeDefaultEnabled": false}')
+    assert diagnostics.agent_settings(tmp_path)['claude']['claude_in_chrome'] is False
 
 
 def test_agent_settings_reports_symlink_without_hooks(tmp_path, monkeypatch):
