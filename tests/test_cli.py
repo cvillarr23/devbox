@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 
 import pytest
 
@@ -104,11 +105,25 @@ def test_mcp_on_workers_uses_the_relay(state, tmp_path, monkeypatch):
     assert 'error' not in json.loads(out.getvalue())
 
 
-def test_socket_present_keeps_the_socket(state, tmp_path, monkeypatch):
+def test_a_served_socket_keeps_the_socket(state, tmp_path, monkeypatch):
     workers_pod(tmp_path, monkeypatch)
-    (tmp_path / 'absent.sock').write_text('')
-    cli.use_relay_without_socket()
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(tmp_path / 'absent.sock'))
+    server.listen()
+    try:
+        cli.use_relay_without_socket()
+    finally:
+        server.close()
     assert os.environ['DEVBOX_REMOTE'] == ''
+
+
+def test_a_dead_socket_file_falls_back_to_the_relay(state, tmp_path, monkeypatch):
+    workers_pod(tmp_path, monkeypatch)
+    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    dead.bind(str(tmp_path / 'absent.sock'))  # bound, never listening, like a stopped server's
+    dead.close()
+    cli.use_relay_without_socket()
+    assert os.environ['DEVBOX_REMOTE'] == '1'
 
 
 def test_no_socket_and_no_helper_is_a_clear_error(state, tmp_path, monkeypatch):

@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 
 import devbox_store as store
@@ -60,6 +61,13 @@ def _detach(client):
         client.wait(timeout=5)
     except subprocess.TimeoutExpired:
         client.kill()
+
+
+def _detach_later(client):
+    """Detach without waiting: a Zellij client takes about 2s to exit after SIGTERM, and the
+    keys are already typed, so an answer or nudge shouldn't wait for it."""
+    client.terminate()
+    threading.Thread(target=_detach, args=(client,), daemon=True).start()
 
 
 def _focus(session, pane):
@@ -136,7 +144,7 @@ def attached(session):
         yield _Pane(session)
     finally:
         if client:
-            _detach(client)
+            _detach_later(client)
 
 
 def dump_screen(session, pane):

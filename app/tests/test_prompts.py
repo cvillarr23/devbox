@@ -447,6 +447,8 @@ def test_every_recorded_screen_matches_only_its_own_signature():
     expected = {"claude-permission-bash.txt": "permission", "claude-permission-prefix.txt": "permission",
                 "claude-permission-write.txt": "permission", "claude-permission-amend.txt": "permission",
                 "claude-plan.txt": "plan", "claude-plan-feedback.txt": "plan", "claude-trust.txt": "trust",
+                "claude-plan-narrow.txt": "plan", "claude-permission-narrow.txt": "permission",
+                "claude-permission-narrow-label.txt": "permission",
                 "claude-question-multi-review.txt": "review"}
     for name, kind in expected.items():
         matched = [k for k in ("permission", "plan", "trust", "review") if templates.signature_matches("claude", k, screen(name))]
@@ -461,3 +463,31 @@ def test_always_picks_the_rule_row_not_the_auto_mode_row():
 def test_always_refuses_a_screen_with_only_the_mode_row():
     with pytest.raises(templates.Mismatch):
         keys(PERMISSION, {"choice": "always"}, {0: screen("claude-permission-mode-only.txt")})
+
+
+# --- narrow panes: dialog text wrapped across lines --------------------------
+
+def test_a_signature_wrapped_across_lines_still_matches():
+    assert templates.signature_matches("claude", "plan", screen("claude-plan-narrow.txt"))
+    assert templates.signature_matches("claude", "permission", screen("claude-permission-narrow.txt"))
+    assert keys(PLAN, {"choice": "yes_manual"}, {0: screen("claude-plan-narrow.txt")}) == ["2"]
+
+
+def test_a_prefix_label_wrapped_after_its_digit_resolves():
+    assert keys(PERMISSION, {"choice": "always"}, {0: screen("claude-permission-narrow.txt")}) == ["2"]
+    assert keys(PERMISSION, {"choice": "no"}, {0: screen("claude-permission-narrow.txt")}) == ["3"]
+
+
+def test_an_exact_label_wrapped_onto_the_next_line_resolves():
+    row = {"digit": "Yes, and don’t ask again for: python3 /home/user/probe/*"}
+    assert templates.resolve(PERMISSION, row, screen("claude-permission-narrow-label.txt")) == ["2"]
+    assert templates.resolve(PERMISSION, {"digit": "Yes"}, screen("claude-permission-narrow-label.txt")) == ["1"]
+
+
+def test_a_description_under_a_row_does_not_change_its_exact_label():
+    assert keys(PLAN, {"choice": "feedback", "text": "x"}, {0: screen("claude-plan-narrow.txt")})[0] == "3"
+
+
+def test_move_to_finds_a_wrapped_row():
+    step = {"move_to": "Yes, and don’t ask again for: python3 /home/user/probe/*"}
+    assert templates.resolve(PERMISSION, step, screen("claude-permission-narrow-label.txt")) == ["DOWN"]

@@ -18,8 +18,12 @@ import http.server, sys
 a = sys.argv
 open(a[a.index("-p") + 1] + ".args", "w").write(" ".join(a[1:]))
 class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b"read-only terminal " + self.path.encode())
+    def do_GET(self):  # like ttyd: its page gzipped when the client takes gzip
+        body = b"read-only terminal " + self.path.encode()
+        self.send_response(200)
+        if "gzip" in self.headers.get("Accept-Encoding", ""):
+            import gzip; body = gzip.compress(body); self.send_header("Content-Encoding", "gzip")
+        self.end_headers(); self.wfile.write(body)
     def log_message(self, *args): pass
 http.server.HTTPServer(("127.0.0.1", int(a[a.index("-p") + 1])), H).serve_forever()
 '''
@@ -61,6 +65,9 @@ async def test_peek_starts_a_listener_without_the_writable_flag_and_proxies_it(c
     assert '-W' not in args.split() and f'-b /ro/{port - peek.PORT_START}' in args and args.endswith('kid')
     page = await http.get(path)
     assert page.status == 200 and (await page.text()).startswith('read-only terminal /ro/')
+    assert page.headers['Content-Encoding'] == 'gzip'  # passed through, not inflated by the proxy
+    plain = await http.get(path, headers={'Accept-Encoding': 'identity'})
+    assert 'Content-Encoding' not in plain.headers and (await plain.text()).startswith('read-only terminal /ro/')
     again = await http.post('/api/sessions/kid/peek', json={}, headers=origin)
     assert (await again.json())['path'] == path  # a renewal, not a second listener
     assert len(rt.peeks.listeners) == 1

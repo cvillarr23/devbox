@@ -22,11 +22,23 @@ def use_relay_without_socket():
     """Switch to the helper relay when the gateway socket is absent but a helper is installed.
 
     That is a workers pod: commands run there by absolute path (/opt/devbox/bin/devbox,
-    the image's MCP server) lack the helper shims' DEVBOX_REMOTE=1. Wherever the
-    socket exists (single pod, local), nothing changes.
+    the image's MCP server) lack the helper shims' DEVBOX_REMOTE=1. Wherever a server
+    listens on the socket (single pod, local), nothing changes.
     """
-    if os.environ.get('DEVBOX_REMOTE') != '1' and not os.path.exists(control_socket()) and HELPER.is_file():
+    if os.environ.get('DEVBOX_REMOTE') != '1' and not socket_listening() and HELPER.is_file():
         os.environ['DEVBOX_REMOTE'] = '1'
+
+
+def socket_listening():
+    """A socket file nobody serves (a crashed server, a test run) counts as absent."""
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.connect(control_socket())
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
 
 
 class UnixHTTP(http.client.HTTPConnection):

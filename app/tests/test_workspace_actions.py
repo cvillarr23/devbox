@@ -18,6 +18,9 @@ async def client(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
     monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    # The socket test below binds it; the default /tmp path would leave a dead socket that
+    # sends a workers pod's CLI to it instead of the helper relay.
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'control.sock'))
     rt = runtime.Runtime()
     rt.sessions['pm'] = {'name': 'pm', 'port': 7690, 'connection': 'connected', 'environment': 'local',
                          'target': {'type': 'local'}, 'cwd': str(tmp_path), 'started_at': 1}
