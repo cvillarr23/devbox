@@ -1,0 +1,28 @@
+
+ 1. node --test app/tests/*.cjs and pytest app/tests (tests/ too, for runtime).
+ 2. Local run (ttyd and zellij are installed; use the run skill or the repo's dev
+    entry point) with a PM and two children. Use Playwright: pip install
+    playwright into the scratchpad venv, or Claude in Chrome if that isn't
+    possible.
+    - Switching A→B→A: the frame src is unchanged, and there is no new /s/N/
+      document request (page.on('request'), resource type document).
+    - Click in: the frame isn't inert and has focus within about 100 ms, with no
+      request. Click out: the frame is inert again, with no request.
+    - On a non-typing frame, Tab never focuses inside it, and a keydown listener
+      in the frame's document doesn't fire.
+ 3. Sizing: with three cached frames, zellij list-clients/the child's stty size
+    stay the same across switches, PM mode, Hide terminal and the browser panel.
+    Then open the child's full page in a narrower tab and note the result in the
+    docs.
+ 4. After merge: repeat 2 and 3 on devbox-dev, and check the phone layout (#216).
+ 5. Draft PR → gh pr ready → devbox-msg send parent --kind done with the PR link
+    and results.
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+──────────────────────────────────────────────────────────────────────────────────
+ Claude has written up a plan and is ready to execute. Would you like to proceed?
+
+ ❯ 1. Yes, and use auto mode
+   2. Yes, manually approve edits
+   3. Tell Claude what to change
+      shift+tab to approve with this feedback
