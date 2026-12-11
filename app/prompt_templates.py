@@ -68,7 +68,9 @@ _CLAUDE_PERMISSION = [
     {"id": "no_note", "label": "No", "text": True, "amend": True},
 ]
 _CLAUDE_PLAN = [
-    {"id": "yes_auto", "label": "Yes, auto-accept edits"},
+    # Claude words it by whether auto mode is available; earlier builds, or sessions without
+    # auto mode, say "Yes, auto-accept edits".
+    {"id": "yes_auto", "label": "Yes, and use auto mode", "also": ["Yes, auto-accept edits"]},
     {"id": "yes_manual", "label": "Yes, manually approve edits"},
     # Its digit moves to a text row; the typed text replaces the label, Enter sends.
     {"id": "feedback", "label": "Tell Claude what to change", "text": True},
@@ -161,12 +163,14 @@ def _plain_rows(screen):
 def _digit_for(screen, label, prefix=False, exclude=()):
     """The digit shown next to LABEL; Mismatch when the label isn't there exactly once.
 
+    LABEL may be a list of wordings of the same choice, of which exactly one row must match.
     EXCLUDE lists substrings that disqualify a row from a prefix match."""
+    labels = [label] if isinstance(label, str) else list(label)
     hits = [d for d, forms, _ in _row_forms(screen)
-            if (any(f.startswith(label) for f in forms) and not any(x in f for f in forms for x in exclude)
-                if prefix else label in forms)]
+            if any((any(f.startswith(one) for f in forms) and not any(x in f for f in forms for x in exclude)
+                    if prefix else one in forms) for one in labels)]
     if len(hits) != 1:
-        raise Mismatch("%r is not on screen" % label)
+        raise Mismatch("%r is not on screen" % labels[0])
     return hits[0]
 
 
@@ -210,7 +214,8 @@ def steps(record, answer):
         return out + [{"move_to": choice["label"]}, {"key": "TAB"}, {"text": text}, {"key": "ENTER"}]
     if kind == "trust":
         return out + [{"move_to": choice["label"]}, {"key": "ENTER"}]
-    out.append({"digit": choice["label"], **({"prefix": True} if choice.get("match") == "prefix" else {}),
+    out.append({"digit": [choice["label"], *choice["also"]] if choice.get("also") else choice["label"],
+                **({"prefix": True} if choice.get("match") == "prefix" else {}),
                 **({"exclude": choice["exclude"]} if choice.get("exclude") else {})})
     if choice.get("text"):
         out += [{"text": text}, {"key": "ENTER"}]

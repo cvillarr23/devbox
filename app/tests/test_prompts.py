@@ -375,6 +375,7 @@ def test_permission_deny_with_note():
 
 
 def test_plan_choices():
+    assert keys(PLAN, {"choice": "yes_auto"}, {0: screen("claude-plan.txt")}) == ["1"]
     assert keys(PLAN, {"choice": "yes_manual"}, {0: screen("claude-plan.txt")}) == ["2"]
     assert keys(PLAN, {"choice": "feedback", "text": "make step 3 use cat"},
                 {0: screen("claude-plan.txt")}) == ["3", "make step 3 use cat", "ENTER"]
@@ -448,7 +449,7 @@ def test_every_recorded_screen_matches_only_its_own_signature():
                 "claude-permission-write.txt": "permission", "claude-permission-amend.txt": "permission",
                 "claude-plan.txt": "plan", "claude-plan-feedback.txt": "plan", "claude-trust.txt": "trust",
                 "claude-plan-narrow.txt": "plan", "claude-permission-narrow.txt": "permission",
-                "claude-permission-narrow-label.txt": "permission",
+                "claude-permission-narrow-label.txt": "permission", "claude-plan-auto-mode.txt": "plan",
                 "claude-question-multi-review.txt": "review"}
     for name, kind in expected.items():
         matched = [k for k in ("permission", "plan", "trust", "review") if templates.signature_matches("claude", k, screen(name))]
@@ -491,3 +492,12 @@ def test_a_description_under_a_row_does_not_change_its_exact_label():
 def test_move_to_finds_a_wrapped_row():
     step = {"move_to": "Yes, and don’t ask again for: python3 /home/user/probe/*"}
     assert templates.resolve(PERMISSION, step, screen("claude-permission-narrow-label.txt")) == ["DOWN"]
+
+
+def test_plan_approval_where_claude_offers_auto_mode():
+    # Claude words choice 1 "Yes, and use auto mode" when auto mode is available, and the
+    # plan's own numbered steps above the dialog reuse the digits.
+    shown = {0: screen("claude-plan-auto-mode.txt")}
+    assert keys(PLAN, {"choice": "yes_auto"}, shown) == ["1"]
+    assert keys(PLAN, {"choice": "yes_manual"}, shown) == ["2"]
+    assert keys(PLAN, {"choice": "feedback", "text": "split it"}, shown) == ["3", "split it", "ENTER"]
