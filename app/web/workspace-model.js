@@ -322,9 +322,46 @@
     return mode === 'prompts' ? 'prompts' : mode === 'pm' ? 'terminal' : 'children';
   }
 
+  // --- child terminal frames (doc section 3) --------------------------------------
+  // Each child keeps one writable terminal frame, loaded once and kept connected, so a switch or a
+  // click-in never reloads. ORDER lists the cached children, most recently viewed last.
+  const FRAME_CAP = 8;
+
+  function frameKeep(state, name) {
+    const n = state && name && state.nodes[name];
+    return !!n && name !== state.root && n.kind !== 'shell' && n.connection === 'connected';
+  }
+
+  // Marks NAME as just viewed; past CAP the least recently viewed are evicted.
+  function frameTouch(order, name, cap = FRAME_CAP) {
+    const next = order.filter((n) => n !== name).concat(name);
+    const evicted = next.splice(0, Math.max(0, next.length - cap));
+    return {order: next, evicted};
+  }
+
+  // Drops children that ended or disconnected.
+  function framePrune(order, state) {
+    const keep = order.filter((n) => frameKeep(state, n));
+    return {order: keep, evicted: order.filter((n) => !keep.includes(n))};
+  }
+
+  // The PM's own children not cached yet, in rail order, that still fit under the cap.
+  function framePrewarm(state, order, cap = FRAME_CAP) {
+    const room = cap - order.length;
+    if (room <= 0) return [];
+    const top = railRows(state, new Set()).map((r) => r.name);
+    return top.filter((n) => frameKeep(state, n) && !order.includes(n)).slice(0, room);
+  }
+
+  // How NAME's frame shows: 'typing' (writable, focused), 'readonly' (shown, inert) or 'hidden'.
+  function frameView(name, {selected, typingChild, shown}) {
+    if (name !== selected || !shown) return 'hidden';
+    return typingChild === name ? 'typing' : 'readonly';
+  }
+
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, terminalHref, activeTab, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);
