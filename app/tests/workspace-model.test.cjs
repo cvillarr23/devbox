@@ -189,3 +189,40 @@ test('workItemLabel reads only the generic fields',()=>{
   assert.equal(l.text,'#12 Fix');assert.equal(l.url,'');
   assert.equal(M.workItemLabel({provider:'jira',key:'ABC-1',url:'https://j/ABC-1'}).text,'ABC-1');
 });
+
+test('the frame cache keeps the most recently viewed children up to the cap',()=>{
+  let r=M.frameTouch([],'a',2);
+  r=M.frameTouch(r.order,'b',2);
+  assert.deepEqual(r,{order:['a','b'],evicted:[]});
+  r=M.frameTouch(r.order,'a',2);
+  assert.deepEqual(r.order,['b','a'],'a re-viewed child moves to the end');
+  r=M.frameTouch(r.order,'c',2);
+  assert.deepEqual(r,{order:['a','c'],evicted:['b']});
+  assert.equal(M.FRAME_CAP,8);
+});
+
+test('frames of ended, disconnected and shell children are dropped',()=>{
+  const s=snap([node('pm','idle',['a','b','sh']),node('a','working',[],{connection:'connected'}),
+    node('b','idle',[],{connection:'disconnected'}),node('sh','idle',[],{kind:'shell',connection:'connected'})]);
+  assert.deepEqual(M.framePrune(['gone','a','b'],s),{order:['a'],evicted:['gone','b']});
+  assert.ok(M.frameKeep(s,'a'));
+  assert.ok(!M.frameKeep(s,'sh'));
+  assert.ok(!M.frameKeep(s,'pm'),'the PM has its own terminal');
+});
+
+test('prewarm loads the PM\'s connected children in rail order within the cap',()=>{
+  const c={connection:'connected'};
+  const s=snap([node('pm','idle',['a','b','c','d','sh']),node('a','working',['a1'],c),node('a1','idle',[],c),node('b','idle',[],c),
+    node('c','idle',[],{connection:'disconnected'}),node('d','idle',[],c),node('sh','idle',[],{kind:'shell',connection:'connected'})]);
+  assert.deepEqual(M.framePrewarm(s,['b']),['a','d'],'grandchildren, shells and disconnected children are skipped');
+  assert.deepEqual(M.framePrewarm(s,['b'],2),['a']);
+  assert.deepEqual(M.framePrewarm(s,['b','x'],2),[]);
+});
+
+test('only the selected, shown frame is visible, and only the typing one is writable',()=>{
+  const v=(name,o)=>M.frameView(name,{selected:'a',typingChild:null,shown:true,...o});
+  assert.equal(v('a'),'readonly');
+  assert.equal(v('a',{typingChild:'a'}),'typing');
+  assert.equal(v('b'),'hidden');
+  assert.equal(v('a',{shown:false}),'hidden');
+});

@@ -99,12 +99,12 @@ The main area shows one of three things:
   - notes and todo progress
   - the child's **live terminal, shown by default and read-only**, under the header and prompt card, so a plan or permission can be checked against what is on screen before answering. **Hide terminal** collapses it, and the choice is remembered per PM.
 
-Only the selected child's terminal is connected. It is replaced when the selection changes.
+Each child's terminal is loaded once and stays connected, like the PM's own, so switching back to a child shows its screen at once with no reload. The PM's children are loaded ahead, one at a time, and any other child joins when first viewed. The page keeps at most 8 (`FRAME_CAP`) and drops the least recently viewed one past that, or a child that ended or disconnected.
 
-**Typing into a child without leaving the PM tab:** clicking the terminal, or **Type here**, turns the preview *writable in place*: the read-only view is swapped for the normal terminal connection (the same one the full view uses), under a bar reading "Typing into billing-api · pane 0". A click anywhere on the page outside the terminal, **Stop typing**, or selecting another child returns it to the read-only view. **Esc** is not captured, so it reaches the agent (to interrupt Claude, for example). Rules:
+**Typing into a child without leaving the PM tab:** clicking the terminal, or **Type here**, turns the preview *writable in place*: the frame is already the normal terminal connection (the same one the full view uses). Starting to type only lifts its client-side guard, with no reload, under a bar reading "Typing into billing-api · pane 0". A click anywhere on the page outside the terminal, **Stop typing**, or selecting another child returns it to the read-only view. **Esc** is not captured, so it reaches the agent (to interrupt Claude, for example). Rules:
 - While typing, that child's prompt card buttons are disabled, so a keystroke and a button can't race on the same dialog.
 - Keystrokes go straight to the terminal, as in the full view. They are not audited one by one. Starting to type is recorded as a `user_action` (`action: "terminal_input"`).
-- The preview is read-only until clicked, so a stray `1` typed while reading a plan can never approve it.
+- The preview is read-only until clicked, so a stray `1` typed while reading a plan can never approve it. The read-only state is enforced in the page: a non-typing frame is `inert` (no focus, keys or pointer) under a transparent overlay that turns a click into Type here.
 - On a phone, tapping the `>_` view does the same thing full screen.
 
 **Open full terminal** stays for longer work (resize, scrollback, the child's own sidebar).
@@ -182,7 +182,9 @@ On a phone the rail becomes a bottom tab bar with three tabs: Prompts, Children 
 └─────────────────────────────┘   └─────────────────────────────┘   └─────────────────────────────┘
 ```
 
-**Why one terminal, read-only:** every embedded terminal is another ttyd WebSocket and another Zellij client attached to the child. Showing all 10 children's terminals would mean 10 live clients per tab, each one repainting. Showing only the selected child's keeps the cost at one client, whichever child is selected. Read-only means a stray keypress in the PM tab can't reach a child. Input is the full terminal's job, where the user is clearly working in that session. The read-only view is a second ttyd listener in read-only mode (`ttyd -R`), started on demand for the selected child and stopped when nobody views it (**unverified:** whether its client resizes the child's panes for other viewers; see section 14). On a phone the terminal stays behind the `>_` tab, since there is no room for it beside a card.
+**Why kept terminals, read-only until clicked:** every embedded terminal is another ttyd WebSocket and another Zellij client attached to the child. Children are mostly viewed from the PM tab, and the first version paid for its single client with a cold load (page, attach, redraw) on every switch and on every click into the terminal. Now the page keeps one writable connection per child, up to 8, so the cost is up to 8 idle clients per PM tab in exchange for switches with no reload. Read-only means a stray keypress in the PM tab can't reach a child. That is enforced in the page (`inert` plus a click overlay), not by a second read-only ttyd. On a phone the terminal stays behind the `>_` tab, since there is no room for it beside a card.
+
+**Sizing.** Zellij sizes a session to its smallest attached client. The kept frames all sit in one box of the same size, so they agree with each other. A hidden frame keeps its last size: frames are laid over the terminal slot and hidden with `visibility`, never `display:none`, because a terminal that loads or resizes with no layout box would report a small size and shrink the child. A client of a different size still shrinks the child for everyone: the child's full page open in a smaller tab or window, or the same PM on a phone. The first version avoided this by closing its read-only listener whenever a full terminal attached. The kept frames don't do that, because they are the full terminal. Whoever views the child in a larger window sees the smaller size until the smaller client goes away.
 
 ## 4. Data model
 
@@ -516,7 +518,7 @@ Children may run on a remote target, such as a separate workers pod or an ssh ho
 - **Version skew:** the gateway and the targets may upgrade separately, in either order. The additions keep protocol 2 and are announced as `hello` features: `snapshot` fields and new operations only. A new helper works under a gateway one release older, which ignores the features and the extra fields. An older helper under a new gateway names no features, so it shows "waiting" without prompt detail and is never sent `answer` or `input`.
 - **No per-tick work on the target:** `snapshot` only reads what hooks already wrote. The branch is recorded by hooks, not by a `git` call each second. The stream fan-out and the PR cache live on the gateway.
 - **Membership fields** (`uid`, `parent_uid`) are written on the gateway and reach the target through the existing `meta.json` mirror, so helper-side readers see the same links.
-- **Terminals:** the read-only and full-terminal views use the session's existing terminal proxy, which already attaches to remote Zellij.
+- **Terminals:** the embedded and full-terminal views use the session's existing terminal proxy, which already attaches to remote Zellij.
 
 ## 11. Coordination in code, not in tokens
 
@@ -558,7 +560,7 @@ Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta
 3. Event log and user-action audit.
 4. Answering from the page: guarded delivery, the confirmation tiers, the reserved `user` sender for idle input.
 5. Folder-trust detection by screen for spawned children (part of prompt capture, since spawn already hits it).
-6. Workspace rail and child pane: live status, prompt cards, open full terminal and back, the selected child's read-only terminal shown by default, nested children collapsed, a responsive prompt queue that works on a phone.
+6. Workspace rail and child pane: live status, prompt cards, open full terminal and back, the child's terminal kept connected and read-only until clicked, shown by default, nested children collapsed, a responsive prompt queue that works on a phone.
 7. PR, CI and review badges from the watcher cache.
 
 **Phase 2: complete the workspace**
@@ -609,7 +611,7 @@ Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta
 
 - **Dialog drift.** Agent updates change dialog text and option order. The screen check turns drift into a refused answer instead of a wrong one. The templates live in one module with recorded fixtures per version, and CI checks the pinned versions.
 - **Focus jumps.** Delivery moves the focused pane in the target session (a Zellij 0.41 limit). Revisit with a Zellij upgrade.
-- **Embedded terminal sizing.** The embedded read-only terminal is another Zellij client, and it may resize the child's panes for the other viewers (**unverified**). If it does, the peek can be read-only and sized to the last full view, or it can be replaced by a periodic screen dump.
+- **Embedded terminal sizing.** The kept terminal frames are Zellij clients. A full view in a smaller window (or a phone) shrinks the child for every viewer while it is attached (section 3). A per-client size would need Zellij support.
 - **Gateway-local agents** can act as the user while the token is readable (section 7). `DEVBOX_USER_ACTIONS=access-only` is the mitigation, and separate runtimes are the real fix.
 - **Hook decisions** may become attractive if the terminal turns out to show the dialog while a `PermissionRequest` hook is still running. That would allow structured answers with no keystrokes. Measure before relying on it.
 - **Recommendation:** offer "approve plan with auto-accept edits" and "always allow" on a phone too, behind the second confirmation. Leaving them off would force the user back to a desktop for the most common PM decision, and the confirmation names the mode or rule being granted.

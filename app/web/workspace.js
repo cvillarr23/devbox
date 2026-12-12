@@ -3,7 +3,6 @@
 // devboxWorkspaceModel.parseMarkdown, which keeps no raw HTML.
 (function () {
   const M = window.devboxWorkspaceModel;
-  const PEEK_RENEW = 10000;
   let prBadgeHook = null;
 
   window.devboxWorkspace = {
@@ -23,11 +22,13 @@
 
   let reviewId = null;  // the plan open full screen survives a re-render
   const isPhone = () => matchMedia('(max-width:700px)').matches;
-  let ctx, state = null, selected = null, mode = 'pm', stream = null, peekTimer = null, peekChild = null;
+  let ctx, state = null, selected = null, mode = 'pm', stream = null;
   const expanded = new Set();
-  let msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frame, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
+  let msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
-  let typingChild = null, typingHolder = null, typingTimer = null, typingFrame, typingBar;
+  let typingChild = null, typingHolder = null, typingTimer = null, typingBar;
+  const frames = new Map();  // child -> {iframe, overlay, loaded}: its terminal, loaded once (see syncFrames)
+  let frameOrder = [], warming = null;
   const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
   function start(options) {
@@ -43,9 +44,8 @@
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
     // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
-    new MutationObserver(() => { if (!ctx.panel.hidden && state) seenOpen = M.lastRemoteOpen(state); syncPeek(); rerender(); })
+    new MutationObserver(() => { if (!ctx.panel.hidden && state) seenOpen = M.lastRemoteOpen(state); syncFrames(); rerender(); })
       .observe(ctx.panel, {attributes: true, attributeFilter: ['hidden']});
-    document.addEventListener('visibilitychange', () => syncPeek());
     addEventListener('popstate', () => {
       const c = new URLSearchParams(location.search).get('child');
       select(c, false);
@@ -60,7 +60,7 @@
       stream.addEventListener(kind, (e) => {
         try { state = M.reduce(state, kind, JSON.parse(e.data)); } catch (err) { console.error(err); return; }
         if (kind === 'snapshot' && !seenOpen) seenOpen = M.lastRemoteOpen(state);  // pages opened before this one don't count
-        syncPeek();  // a ?child= selection made before the first snapshot starts its terminal here
+        syncFrames();  // a ?child= selection made before the first snapshot starts its terminal here
         rerender();
       });
     }
@@ -71,7 +71,7 @@
   function rerender() {
     if (queued || !state) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; render(); });
+    requestAnimationFrame(() => { queued = false; render(); syncFrames(); });
   }
 
   // --- selection -----------------------------------------------------------
@@ -90,7 +90,7 @@
     if (remember) setUrl(child);
     ctx.onMode && ctx.onMode(mode);
     render();
-    syncPeek();
+    syncFrames();
   }
   function showQueue() {
     if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
@@ -99,7 +99,7 @@
     setUrl(null);
     ctx.onMode && ctx.onMode(mode);
     render();
-    syncPeek();
+    syncFrames();
   }
 
   function showMessages(child) {
@@ -111,7 +111,7 @@
     setUrl(null);
     ctx.onMode && ctx.onMode(mode);
     render();
-    syncPeek();
+    syncFrames();
   }
 
   // --- rendering -----------------------------------------------------------
@@ -120,7 +120,7 @@
     if (selected && !M.selectable(state, selected)) {
       // The child ended (or never existed): fall back to the PM.
       selected = null;
-      if (mode === 'child') { mode = 'pm'; setUrl(null); ctx.onMode && ctx.onMode(mode); syncPeek(); }
+      if (mode === 'child') { mode = 'pm'; setUrl(null); ctx.onMode && ctx.onMode(mode); syncFrames(); }
     }
     renderRail();
     renderTabs();
@@ -280,7 +280,7 @@
       out.append(b);
     }
     const actions = el('div', undefined, 'ws-rail-actions');
-    actions.append(action('+ Shell', openShell), action('Adopt…', () => window.devboxMembership && devboxMembership.adopt(ctx.pm)), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncPeek(); }));
+    actions.append(action('+ Shell', openShell), action('Adopt…', () => window.devboxMembership && devboxMembership.adopt(ctx.pm)), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncFrames(); }));
     out.append(actions, mergePolicy());
     const open = M.lastRemoteOpen(state);
     const br = railButton(null, !!ctx.panel && !ctx.panel.hidden, () => (ctx.panel.hidden ? ctx.showBrowser() : ctx.hideBrowser()));
@@ -308,18 +308,19 @@
     queue = el('div', undefined, 'ws-queue');
     msgBox = el('div', undefined, 'ws-messages');
     termBox = el('div', undefined, 'ws-term');
-    frame = document.createElement('iframe');
-    frame.title = 'Read-only terminal';
-    frame.className = 'ws-frame';
     frameNote = el('div', '', 'muted ws-note');
-    frame.addEventListener('load', () => watchClicks());
-    typingBar = el('div', undefined, 'ws-typing-bar');
-    typingFrame = document.createElement('iframe');
-    typingFrame.title = 'Terminal';
-    typingFrame.className = 'ws-frame';
-    typingFrame.allow = 'clipboard-read; clipboard-write';
-    typingFrame.addEventListener('load', () => { if (typingChild) focusTyping(); });
-    termBox.append(frameNote, typingBar, frame, typingFrame);
+    typingBar = el('div', undefined, 'ws-typing-bar');  // always there, so the terminal keeps its size
+    readOnlyBar();
+    frameSlot = el('div', undefined, 'ws-frame-slot');  // where the selected child's frame is laid over
+    termBox.append(frameNote, typingBar, frameSlot);
+    frameHost = el('div', undefined, 'ws-frame-host');
+    frameHost.style.visibility = 'hidden';
+    pane.parentElement.append(frameHost);
+    const ro = new ResizeObserver(() => placeHost());
+    ro.observe(frameSlot);
+    ro.observe(pane);
+    pane.addEventListener('scroll', () => placeHost(), {passive: true});
+    addEventListener('resize', () => placeHost());
     linksBox = el('div', undefined, 'ws-links');
     shellBox = el('div', undefined, 'ws-shell');
     shellTitle = el('div', undefined, 'ws-title');
@@ -361,7 +362,7 @@
     full.href = M.terminalHref(n.name, ctx.pm, isPhone());
     const hide = el('button', ctx.prefs.get(hideKey(), false) ? 'Show terminal ▾' : 'Hide terminal ▴', 'btn');
     hide.type = 'button';
-    hide.onclick = () => { ctx.prefs.set(hideKey(), !ctx.prefs.get(hideKey(), false)); lastText = {}; render(); syncPeek(); };
+    hide.onclick = () => { ctx.prefs.set(hideKey(), !ctx.prefs.get(hideKey(), false)); lastText = {}; render(); syncFrames(); };
     const t = M.typing(n, typingChild === n.name);
     const type = el('button', 'Type here', 'btn');
     type.type = 'button';
@@ -388,8 +389,6 @@
     const target = focusPrompt && [...cards.children].find((k) => k.dataset.promptId === focusPrompt);
     if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); focusPrompt = null; }
     termBox.hidden = !!ctx.prefs.get(hideKey(), false) && typingChild !== n.name;
-    typingBar.hidden = typingFrame.hidden = typingChild !== n.name;
-    frame.hidden = typingChild === n.name;
     renderLinks(n);
   }
 
@@ -619,22 +618,13 @@
   }
 
   // --- Type here: the preview turns writable in place ----------------------------
-  // Clicking the read-only view (or Type here) swaps in the writable terminal and takes the child's
-  // user-typing lease (renewed every 10 s, released on stop). Opening it is audited. A click anywhere
-  // on the page outside the terminal stops typing; Esc goes to the agent. Prompt buttons stay off
-  // in every tab while the lease is held.
+  // Clicking the read-only view (or Type here) takes the child's user-typing lease and makes its
+  // cached frame writable, with no reload (see syncFrames). The lease is renewed every 10 s and
+  // released on stop. Opening it is audited. A click anywhere on the page outside the terminal
+  // stops typing; Esc goes to the agent. Prompt buttons stay off in every tab while the lease is held.
   async function lease(child, path = 'typing') {
     const r = await post('/api/sessions/' + encodeURIComponent(child) + '/' + path, {holder: typingHolder, via: ctx.pm});
     return r;
-  }
-
-  function watchClicks() {  // a click in the read-only view starts typing, like Type here
-    try {
-      const doc = frame.contentDocument;
-      if (!doc || doc.__wsClick) return;
-      doc.__wsClick = true;
-      doc.addEventListener('mousedown', () => { if (selected && M.typing(state.nodes[selected], false).canType) openTyping(selected); });
-    } catch {}
   }
 
   // Clicks inside the writable iframe never reach this document, so any mousedown here is outside it.
@@ -654,25 +644,31 @@
     }
     if (selected !== child) { await lease(child, 'typing/release').catch(() => {}); typingHolder = null; return; }
     typingChild = child;
-    const info = await (await fetch('/api/sessions/' + encodeURIComponent(child))).json().catch(() => ({}));
-    if (typingChild !== child) return;  // stopped while the lookup was in flight
     const node = state.nodes[child] || {};
     const stop = action('Stop typing', () => closeTyping());
+    typingBar.dataset.typing = '';
     typingBar.replaceChildren(el('strong', 'Typing into ' + (node.title || child) + ' · pane ' + ((node.agents && node.agents[0] && node.agents[0].pane) || '0')),
       el('span', 'Click outside the terminal to stop', 'muted'), stop);
-    typingFrame.src = '/s/' + (info.port - 7690) + '/';
     document.addEventListener('mousedown', onOutside, true);
     typingTimer = setInterval(async () => {
       const again = await lease(child).catch(() => ({ok: false}));
       if (!again.ok) closeTyping(true);  // the lease lapsed or another view took it
     }, 10000);
-    syncPeek();
     lastText = {};
     render();
+    syncFrames();
+  }
+
+  function readOnlyBar() {
+    delete typingBar.dataset.typing;
+    typingBar.replaceChildren(el('span', 'Read-only · click the terminal to type', 'muted'));
   }
 
   function focusTyping() {
-    try { typingFrame.contentWindow.focus(); } catch {}
+    const f = frames.get(typingChild);
+    if (!f) return;
+    f.iframe.focus();
+    try { f.iframe.contentWindow.focus(); } catch {}
   }
 
   async function closeTyping(lost) {
@@ -681,14 +677,16 @@
     clearInterval(typingTimer);
     typingTimer = null;
     document.removeEventListener('mousedown', onOutside, true);
-    typingFrame.removeAttribute('src');
-    typingBar.replaceChildren();
+    readOnlyBar();
+    const f = frames.get(child);
+    if (f && document.activeElement === f.iframe) f.iframe.blur();
     typingChild = null;
-    if (!lost) await lease(child, 'typing/release').catch(() => {});
-    typingHolder = null;
     lastText = {};
     render();
-    syncPeek();
+    syncFrames();  // inert again before the release goes out
+    const holder = typingHolder;
+    if (!lost) await lease(child, 'typing/release').catch(() => {});
+    if (typingHolder === holder) typingHolder = null;
   }
   // A page that goes away releases its lease; otherwise it lapses after 30 s.
   addEventListener('pagehide', () => {
@@ -696,42 +694,110 @@
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({holder: typingHolder}), keepalive: true});
   });
 
-  // --- read-only terminal --------------------------------------------------
-  // One listener at a time: the selected child's. A different child, a hidden terminal, a
-  // hidden tab or another view all stop renewing, and the server stops the idle listener.
-  function wantPeek() {
-    const node = state && state.nodes[selected];
-    return mode === 'child' && node && node.kind !== 'shell' && !typingChild && !(ctx.panel && !ctx.panel.hidden) &&
-      !ctx.prefs.get(hideKey(), false) && document.visibilityState === 'visible';
+  // --- child terminals ---------------------------------------------------
+  // Each child has one writable terminal frame (/s/N/), loaded once and kept connected: the PM's
+  // children are loaded ahead (up to M.FRAME_CAP), any other viewed child joins the cache, and
+  // the least recently viewed is dropped past the cap. A switch or a click-in never reloads.
+  // A frame is read-only on this side: until Type here takes the lease it is `inert` (no focus,
+  // keys or pointer) under an overlay whose click starts typing.
+  //
+  // Frames sit in frameHost, laid over frameSlot and never hidden with display:none: moving an
+  // iframe reloads it, and a terminal that loads or resizes with no layout box would send zellij
+  // a small size and shrink the child for its other viewers. While the slot is not shown the
+  // host keeps its last size, invisible.
+  function slotShown() {
+    return mode === 'child' && !!frameSlot.getClientRects().length && !(ctx.panel && !ctx.panel.hidden);
   }
 
-  async function renew(child) {
-    try {
-      const res = await fetch('/api/sessions/' + encodeURIComponent(child) + '/peek', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-      const data = await res.json().catch(() => ({}));
-      if (peekChild !== child) return;  // the selection moved on while this was in flight
-      if (!res.ok) { frameNote.textContent = 'Terminal unavailable: ' + (data.error || res.status); frame.removeAttribute('src'); return; }
-      frameNote.textContent = '';
-      if (frame.getAttribute('src') !== data.path) frame.src = data.path;
-      watchClicks();
-    } catch (e) {
-      if (peekChild === child) frameNote.textContent = 'Terminal unavailable: ' + e.message;
+  function placeHost() {
+    if (!frameHost) return;
+    if (!slotShown()) {
+      frameHost.style.visibility = 'hidden';
+      return;
     }
+    const box = frameHost.parentElement.getBoundingClientRect(), r = frameSlot.getBoundingClientRect(), p = pane.getBoundingClientRect();
+    Object.assign(frameHost.style, {left: (r.left - box.left) + 'px', top: (r.top - box.top) + 'px', width: r.width + 'px', height: r.height + 'px',
+      visibility: 'visible', clipPath: `inset(${Math.max(0, p.top - r.top)}px ${Math.max(0, r.right - p.right)}px ${Math.max(0, r.bottom - p.bottom)}px ${Math.max(0, p.left - r.left)}px)`});
   }
 
-  function syncPeek() {
-    if (!ctx) return;
-    const child = wantPeek() ? selected : null;
-    if (child === peekChild) return;
-    clearInterval(peekTimer);
-    peekTimer = null;
-    peekChild = child;
-    frame.removeAttribute('src');  // switching replaces the connection
-    frameNote.textContent = '';
-    if (!child) return;
-    renew(child);
-    peekTimer = setInterval(() => renew(child), PEEK_RENEW);
+  async function ensureFrame(child) {
+    if (frames.has(child)) return frames.get(child);
+    const f = {iframe: document.createElement('iframe'), overlay: el('div', undefined, 'ws-frame-overlay'), loaded: false};
+    frames.set(child, f);
+    f.iframe.title = 'Terminal: ' + child;
+    f.iframe.className = 'ws-frame';
+    f.iframe.allow = 'clipboard-read; clipboard-write';
+    f.iframe.inert = true;
+    f.iframe.style.visibility = f.overlay.style.visibility = 'hidden';
+    f.overlay.title = 'Click to type into this terminal';
+    f.overlay.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      if (selected === child && M.typing(state.nodes[child], false).canType) openTyping(child);
+    });
+    f.iframe.addEventListener('load', () => { f.loaded = true; if (typingChild === child) focusTyping(); });
+    frameHost.append(f.iframe, f.overlay);
+    const res = await fetch('/api/sessions/' + encodeURIComponent(child)).catch(() => null);
+    const info = res && res.ok ? await res.json().catch(() => ({})) : {};
+    if (frames.get(child) !== f) return null;  // dropped while the lookup was in flight
+    if (!info.port) {
+      f.failed = 'Terminal unavailable: ' + (info.error || (res ? res.status : 'offline'));  // retried once it reconnects
+      syncFrames();
+      return null;
+    }
+    f.iframe.src = '/s/' + (info.port - 7690) + '/';
+    return f;
+  }
+
+  function dropFrame(child) {
+    const f = frames.get(child);
+    if (!f) return;
+    frames.delete(child);
+    f.iframe.remove();  // closes its connection
+    f.overlay.remove();
+    frameOrder = frameOrder.filter((n) => n !== child);
+    if (warming === child) warming = null;
+  }
+
+  function syncFrames() {
+    if (!ctx || !state || !frameHost) return;
+    const pruned = M.framePrune(frameOrder, state);
+    frameOrder = pruned.order;
+    for (const n of pruned.evicted) dropFrame(n);
+    for (const n of [...frames.keys()]) if (!frameOrder.includes(n)) dropFrame(n);  // dropped before its lookup returned
+    const shown = slotShown();
+    if (mode === 'child' && M.frameKeep(state, selected)) {
+      const touched = M.frameTouch(frameOrder, selected);
+      frameOrder = touched.order;
+      for (const n of touched.evicted) dropFrame(n);
+      if (!frames.has(selected)) ensureFrame(selected);
+    }
+    const node = mode === 'child' && state.nodes[selected];
+    frameNote.textContent = !node || node.kind === 'shell' ? ''
+      : frames.has(selected) ? frames.get(selected).failed || ''
+      : 'Terminal unavailable: the session is ' + (node.connection || 'not connected') + '.';
+    for (const [name, f] of frames) {
+      const view = M.frameView(name, {selected, typingChild, shown});
+      f.iframe.style.visibility = view === 'hidden' ? 'hidden' : 'visible';
+      f.iframe.inert = view !== 'typing';
+      f.overlay.style.visibility = view === 'readonly' ? 'visible' : 'hidden';
+      if (view === 'typing' && !f.iframe.contains(document.activeElement) && document.activeElement !== f.iframe) focusTyping();
+    }
+    placeHost();
+    if (shown || frameHost.style.width) warm();
+  }
+
+  // Loads the PM's children ahead, one at a time, once the host has a size to load them at.
+  function warm() {
+    if (warming && frames.has(warming) && !frames.get(warming).loaded) return;
+    warming = null;
+    const next = M.framePrewarm(state, frameOrder)[0];
+    if (!next) return;
+    warming = next;
+    frameOrder = [next, ...frameOrder];  // loaded ahead, so the least recently viewed
+    ensureFrame(next).then((f) => {
+      if (!f) { warming = null; return; }
+      f.iframe.addEventListener('load', () => { if (warming === next) { warming = null; syncFrames(); } }, {once: true});
+    });
   }
 
   // --- prompt cards: answered through POST .../prompts/{id}/answer, with the doc's confirmation tiers ---
