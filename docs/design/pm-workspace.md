@@ -234,6 +234,7 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "prompts": [/* Prompt records above, one per waiting pane */],
   "unread": 1, "last_activity_at": 1764460100,
   "branch": "feat/invoice-retry",
+  "usage": {"context": 123456, "ttl": 300, "last_at": "2026-01-01T00:00:00Z"},  // null until a Claude agent has replied; see docs/usage.md
   "pr": {"ref": "acme/billing#41", "url": "…", "state": "OPEN", "draft": false,
          "review": "REVIEW_REQUIRED", "checks": "PENDING", "failed": [], "mergeable": "MERGEABLE",
          "issue": {"ref": "acme/billing#12", "url": "…"}, "updated_at": 1764460050,

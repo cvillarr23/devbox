@@ -20,6 +20,7 @@ import agent_process
 import devbox_store as store
 import spawn as child_session
 import messages
+import usage
 
 
 def relay_wait():
@@ -128,6 +129,9 @@ def _session_state(name, discovered):
     other process. `branch` is new with the `branch` feature; an older gateway ignores it."""
     status = store.session_status(name, discovered)
     state = {**status, 'unread': messages.unread_count(name), 'branch': store.session_branch(status)}
+    summary = usage.for_status(status)
+    if summary:  # new with the `usage` feature; absent until a Claude agent has replied
+        state['usage'] = summary
     messages.nudge_due(name, lambda: state)
     return state
 

@@ -13,7 +13,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   answer:  the `answer` operation types a user's answer into a pending prompt
 #   input:   the `input` operation types a user's line into an idle agent
 #   typing:  `snapshot` carries the gateway's user-typing lease (`typing`), so the helper's nudges wait
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing')
+#   usage:   snapshot states carry the Claude session's token usage (`usage`), read from its transcript
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

@@ -527,6 +527,7 @@ def record_agent_event(name, pane, agent, payload, pid):
             "session_id": payload.get("session_id", ""),
             "updated_at": now,
             "cwd": payload.get("cwd", "") if isinstance(payload.get("cwd", ""), str) else "",
+            "transcript_path": payload.get("transcript_path", "") if isinstance(payload.get("transcript_path", ""), str) else "",
         }
         _atomic_write(path, json.dumps(entry) + "\n")
         _write_resume(name, entry, payload)

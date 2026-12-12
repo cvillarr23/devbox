@@ -153,7 +153,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'work_item', 'todo', 'ended_at', 'kind', 'last_remote_open', 'links', 'typing'}
+                         'pr', 'work_item', 'todo', 'ended_at', 'kind', 'last_remote_open', 'links', 'typing', 'usage'}
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1
     assert node['agents'] == [{'pane': '0', 'agent': 'claude', 'state': 'waiting',
@@ -441,9 +441,9 @@ def test_previous_gateway_accepts_the_new_helper(monkeypatch):
     protocols 2 and 1 and knows no features) connects to this helper."""
     monkeypatch.setattr(remote.shutil, 'which', lambda tool: '/usr/bin/' + tool)
     hello = remote.rpc({'operation': 'hello'})
-    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing']
+    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage']
     monkeypatch.setattr(release, 'SUPPORTED_PROTOCOLS', frozenset({2, 1}))  # the previous release's
-    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing'}
+    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage'}
 
 
 def test_new_gateway_accepts_a_helper_without_features(monkeypatch):

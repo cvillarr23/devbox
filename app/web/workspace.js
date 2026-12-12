@@ -267,6 +267,8 @@
       sub.append(prSlot(n, 'rail'));
       const wi = workItemSlot(n);
       if (wi) sub.append(wi);
+      const uc = window.devboxUsage && window.devboxUsage.chip(n.usage);
+      if (uc) sub.append(uc);
       const when = M.ago(n.last_activity_at, now);
       if (when) sub.append(el('span', when));
       if (row.descendants && !row.open) sub.append(el('span', row.descendants + ' below: ' + row.aggregate));
