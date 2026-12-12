@@ -291,6 +291,37 @@ def run_bao_elevate(argv):
         return 1
 
 
+def ssh_elevated_parser():
+    parser = argparse.ArgumentParser(
+        prog='devbox ssh-elevated',
+        usage='devbox ssh-elevated [--reason TEXT] [--ttl 1h|8h] [--path KV_PATH] HOST [-- COMMAND...]',
+        description='ssh to HOST with a key read from OpenBao with the elevated token (see devbox bao-elevate)')
+    parser.add_argument('host', help='host alias, from the stored config or your ~/.ssh/config')
+    parser.add_argument('--reason', help='ask for an elevated token first; the approver sees it')
+    parser.add_argument('--ttl', help='requested lifetime with --reason, for example 1h or 8h (default 1h)')
+    parser.add_argument('--path', help='KV v2 path of the key (default: $DEVBOX_SSH_ELEVATED_PATH)')
+    parser.add_argument('--session', help='override automatic detection')
+    parser.add_argument('--timeout', type=int, default=180, help='seconds to wait for approval (default 180)')
+    return parser
+
+
+def run_ssh_elevated(argv):
+    import bao_elevate
+    import ssh_elevated
+    command = []
+    if '--' in argv:
+        i = argv.index('--')
+        argv, command = argv[:i], argv[i + 1:]
+    args = ssh_elevated_parser().parse_args(argv)
+    session = current_session(args.session)['session']
+    try:
+        return ssh_elevated.run(session, args.host, command, args.path, args.reason, args.ttl,
+                                sys.stderr, args.timeout)
+    except bao_elevate.ElevateError as exc:
+        print(f'devbox: {exc}', file=sys.stderr)
+        return 1
+
+
 AUTH_URL_RE = re.compile(r'https?://\S+')
 
 
@@ -477,6 +508,8 @@ def main():
         sys.exit(run_auth_relay(auth_relay_parser().parse_args(sys.argv[3:])))
     if command == 'devbox' and sys.argv[2:3] == ['bao-elevate']:
         sys.exit(run_bao_elevate(sys.argv[3:]))
+    if command == 'devbox' and sys.argv[2:3] == ['ssh-elevated']:
+        sys.exit(run_ssh_elevated(sys.argv[3:]))
     if command == 'devbox' and sys.argv[2:3] == ['migrate-sessions']:
         import migrate_sessions
         return migrate_sessions.run(sys.argv[3:])
