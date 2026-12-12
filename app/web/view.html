@@ -490,7 +490,7 @@ async function activateWorkspace() {
   document.getElementById('ws-toggle').classList.add('on');
   document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
   document.body.classList.add('ws');
-  devboxWorkspace.start({pm: NAME, prefs, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term,
+  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term,
     panel: document.getElementById('browser-panel'),
     showBrowser: () => document.getElementById('browser-toggle').click(),
     hideBrowser: () => document.getElementById('browser-hide').click(),
@@ -540,6 +540,8 @@ async function watchForChildren() {
     const mode = devboxClientMode.resolveMode(selector.value, coarse, width);
     if (mode === currentMode) return;
     currentMode = mode;
+    window.devboxCurrentMode = mode;
+    window.dispatchEvent(new Event('devbox:display'));
     document.getElementById('client-status').textContent = mode === 'mobile' ? 'Driftty' : 'Standard terminal';
     term.src = mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}` :
       `/s/${offset}/`;
