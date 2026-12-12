@@ -1,6 +1,6 @@
 ---
 name: devbox-bao-elevate
-description: Request short-lived, phone-approved elevated OpenBao access for the current devbox session (devbox bao-elevate). Use when a bao/vault command fails with permission denied on a secret outside your baseline, or the user asks for elevated or broader bao access.
+description: Request short-lived, phone-approved elevated OpenBao access for the current devbox session (devbox bao-elevate), and run privileged SSH commands with a key kept in OpenBao (devbox ssh-elevated). Use when a bao/vault command fails with permission denied on a secret outside your baseline, the user asks for elevated or broader bao access, or a command on an SSH host needs sudo/root that the mounted key's account doesn't have.
 ---
 
 # Elevated OpenBao access
@@ -17,3 +17,15 @@ devbox bao-elevate --revoke                               # when finished
 - The token goes to a session-local file, never `~/.vault-token`. Prefer `--exec`; otherwise use the printed `BAO_TOKEN=$(cat FILE)`. Never print or paste the token.
 - Revoke when done. `--paths` is shown to the approver but doesn't narrow the token.
 - "not configured" means `DEVBOX_BAO_BROKER_URL` is unset here; tell the user rather than working around it.
+
+## Privileged SSH
+
+The mounted SSH key logs in to an unprivileged account. For sudo/root on a host, run the one command through the key in OpenBao, never by asking for or copying the key:
+
+```bash
+devbox ssh-elevated --reason "why" HOST -- sudo systemctl restart foo   # elevates, then runs
+devbox ssh-elevated HOST -- sudo journalctl -u foo -n 50                # reuses a current elevation
+```
+
+- `HOST` is the privileged alias the user configured (for example `cvill-server-admin`). "not configured" means `DEVBOX_SSH_ELEVATED_PATH` is unset; tell the user.
+- The key exists only in a temp dir for that one ssh run. Don't try to read it, save it or forward through it.

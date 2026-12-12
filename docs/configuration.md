@@ -26,6 +26,7 @@
 | `DEVBOX_BAO_BROKER_URL` | unset | bao-broker API for `devbox bao-elevate`, for example `http://bao-broker-api.bao-broker.svc:8080`. Unset: the command says it isn't configured and does nothing ([Elevated OpenBao access](#elevated-openbao-access-devbox-bao-elevate)) |
 | `DEVBOX_BAO_K8S_ROLE` | unset | Kubernetes auth role for the baseline login |
 | `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for that login |
+| `DEVBOX_SSH_ELEVATED_PATH` | unset | KV v2 path of the privileged SSH key for `devbox ssh-elevated`, for example `secret/devbox-admin/ssh`. Unset: the command needs `--path` ([Privileged SSH](#privileged-ssh-devbox-ssh-elevated)) |
 | `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
 | `DEVBOX_CLAUDE_REMOTE_CONTROL` | `1` | `0`, `false`, `no` or `off` stops devbox from enabling Claude remote control at startup. Devbox sets `remoteControlAtStartup` in `~/.claude/settings.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a value you set is kept, and a pre-existing file is backed up to `settings.json.pre-devbox`. A symlinked `settings.json` (for example from a dotfiles installer) is never written through; see [Hooks and bootstrap](#hooks-and-bootstrap) |
 | `DEVBOX_CLAUDE_IN_CHROME` | `1` | `0`, `false`, `no` or `off` stops devbox from turning on Claude in Chrome. Devbox sets `claudeInChromeDefaultEnabled` in `~/.claude.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a choice made with `/chrome` is kept. A symlinked `~/.claude.json` is never written through. See [Claude in Chrome](host-chrome.md#devboxs-remote-chrome) |
@@ -61,6 +62,8 @@ services:
 ```
 
 Store only the credentials needed for the configured targets. SSH uses `BatchMode=yes`; password prompts are not supported. Populate `known_hosts` before connecting. Kubeconfig exec-auth plugins must also exist in the image.
+
+A mounted SSH key is readable by every session and agent in the container. Point it at an unprivileged account on the target (no sudo, not in `docker` or `admin`), which `scripts/setup-ssh-target.sh` creates on Linux and macOS, and keep any key that can become root out of the mount: see [Privileged SSH](#privileged-ssh-devbox-ssh-elevated).
 
 For Kubernetes, create a Secret separately and mount its kubeconfig at `$HOME/.kube/config` using an overlay. Do not commit the credential contents. A target role typically needs pod listing, `pods/exec`, and only the namespace(s) you intend to manage.
 
@@ -294,6 +297,61 @@ devbox bao-elevate --revoke                                  # revoke early and 
 4. The wrapping token is unwrapped against `BAO_ADDR` (falling back to `VAULT_ADDR`, `DEVBOX_BAO_ADDR`, then `http://openbao.openbao.svc:8200`) and written to `$DEVBOX_STATE_DIR/sessions/<session>/bao-token`, mode 0600. If the unwrap fails, the wrap was used or expired, so the command warns of possible interception and revokes.
 
 `--paths` is informational: the approver sees it, but the token gets the broker's fixed elevated policy.
+
+## Privileged SSH (`devbox ssh-elevated`)
+
+Two tiers keep root on an SSH target behind the same phone approval as `devbox bao-elevate`:
+
+- **Routine:** the mounted key logs in to an unprivileged account. Create it on the target with
+  `scripts/setup-ssh-target.sh` (run as root; Linux and macOS):
+
+  ```bash
+  sudo scripts/setup-ssh-target.sh --pubkey devbox.pub [--user devbox] [--group systemd-journal]
+  ```
+
+  It creates the user if needed: `useradd` with a locked password on Linux; a standard
+  (non-admin) account via `sysadminctl` on macOS, added to `com.apple.access_ssh` when Remote
+  Login is limited to some users. It writes the key as the account's only `authorized_keys`
+  line with `restrict,pty` (no port, agent or X11 forwarding), and refuses a user in `sudo`,
+  `wheel`, `admin`, `docker`, `lxd`, `libvirt` or `disk` unless `--allow-privileged`.
+  `--group` adds harmless extras, such as `systemd-journal` to read the journal on Linux.
+  Re-running replaces the key.
+- **Privileged:** the key for an account that can `sudo` lives only in OpenBao, at a KV v2 path
+  the session's baseline policy can't read and the broker's elevated policy can. It is never
+  mounted:
+
+  ```bash
+  devbox ssh-elevated --reason "restart docker" HOST -- sudo systemctl restart docker
+  devbox ssh-elevated HOST                       # interactive shell, reusing a current elevation
+  devbox ssh-elevated --path secret/x/ssh HOST -- id
+  ```
+
+  The key's fields are `id_ed25519` (private key), `known_hosts` (the target's host key) and
+  optional `config` (an OpenSSH config that defines `HOST`, for example
+  `Host box-admin` / `HostName 192.0.2.10` / `User admin`; without it `HOST` resolves through
+  your own `~/.ssh/config`). Store them with
+  `bao kv put secret/devbox-admin/ssh id_ed25519=@key known_hosts=@known_hosts config=@config`.
+  On the target, authorize the public key with `restrict,pty` too.
+
+How `ssh-elevated` runs:
+
+1. With `--reason` it first asks the broker for an elevated token, exactly as
+   `devbox bao-elevate --reason`, with the KV path as the request's `paths`. Without it, it uses
+   the session's current elevated token and fails if there is none.
+2. `bao kv get -format=json <path>` with that token (`--path`, else `DEVBOX_SSH_ELEVATED_PATH`).
+3. The fields go into a fresh `mkdtemp` directory (mode 0700, files 0600) under
+   `$XDG_RUNTIME_DIR` when it is writable, otherwise the system temp directory.
+4. `ssh -i <dir>/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=<dir>/known_hosts
+   -o StrictHostKeyChecking=yes -o BatchMode=yes -o ControlPath=none` with forwarding off
+   (`-F <dir>/config` when the secret has one; `-t` with no command). The token is not in
+   ssh's environment.
+5. When ssh exits, or on SIGINT, SIGTERM or SIGHUP, the files are overwritten and removed.
+   The exit code is ssh's.
+
+A session that holds an elevated token can still read the key while the token lasts, so keep
+`--ttl` short and `devbox bao-elevate --revoke` when finished. The key is only as gated as
+everything else the session can reach: a session that can read the cluster's Secrets or an
+unprivileged account that can become root bypasses it.
 
 ## Push notifications
 
