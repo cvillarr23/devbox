@@ -185,4 +185,5 @@ def test_setup_leaves_symlinked_settings_alone(tmp_path, monkeypatch):
 
 def test_zshenv_puts_go_bin_on_path(tmp_path):
     setup(tmp_path)
-    assert '$HOME/go/bin' in (tmp_path / '.zshenv').read_text()
+    zshenv = (tmp_path / '.zshenv').read_text()
+    assert '$HOME/go/bin' in zshenv and '$HOME/.local/bin' in zshenv  # user-installed tools (dotfiles)
