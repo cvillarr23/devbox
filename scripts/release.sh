@@ -166,15 +166,13 @@ main() {
   local branch=chore/release-$version pr sha
   git switch -c "$branch"
   bump_pins . "$old" "$version"
-  git commit -qam "Bump devbox release pins to $version
-
-Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+  git commit -qam "Bump devbox release pins to $version"
   git push -u origin "$branch"
   pr=$(gh pr create -R "$REPO" --base main --head "$branch" --title "Bump devbox release pins to $version" \
     --body "$(pr_body "$version" "$prev" "$range")" | tail -n1)
   log "opened $pr"
   wait_for_checks "$pr"
-  gh pr merge "$pr" -R "$REPO" --squash --delete-branch
+  gh pr merge "$pr" -R "$REPO" --squash --delete-branch --subject "Bump devbox release pins to $version (#${pr##*/})" --body "Release pins to $version."
   git switch main && git pull --quiet --ff-only origin main
   sha=$(gh pr view "$pr" -R "$REPO" --json mergeCommit --jq .mergeCommit.oid)
   [ "$sha" = "$(git rev-parse HEAD)" ] || die "merge commit $sha is not main's HEAD; tag it by hand"
