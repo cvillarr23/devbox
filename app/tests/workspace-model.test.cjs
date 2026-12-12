@@ -226,3 +226,15 @@ test('only the selected, shown frame is visible, and only the typing one is writ
   assert.equal(v('b'),'hidden');
   assert.equal(v('a',{shown:false}),'hidden');
 });
+
+test('prompt cards: auto follows the client mode, on and off force it',()=>{
+  assert.equal(M.cardsEnabled('auto','desktop'),false);
+  assert.equal(M.cardsEnabled('auto','mobile'),true);
+  assert.equal(M.cardsEnabled('on','desktop'),true);
+  assert.equal(M.cardsEnabled('off','mobile'),false);
+});
+test('prompt cards: an unknown or missing preference behaves as auto',()=>{
+  assert.equal(M.cardsEnabled(undefined,'mobile'),true);
+  assert.equal(M.cardsEnabled('bogus','desktop'),false);
+  assert.equal(M.cardsEnabled('auto',undefined),false);
+});

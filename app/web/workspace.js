@@ -31,6 +31,9 @@
   let frameOrder = [], warming = null;
   const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
+  // Cards off: the terminal is where a prompt gets answered, so it stays shown even when hidden by pref.
+  const cardsOn = () => M.cardsEnabled(ctx.prefs.get('promptCards', 'auto'), ctx.clientMode && ctx.clientMode());
+
   function start(options) {
     ctx = options;  // {pm, prefs, term, rail, pane, panel, showBrowser, hideBrowser, onMode}
     rail = ctx.rail;
@@ -41,6 +44,7 @@
     focusPrompt = q.get('prompt') || null;  // a push link: scroll to and mark this card once
     mode = selected ? 'child' : 'pm';
     buildPane();
+    addEventListener('devbox:display', () => { lastText = {}; rerender(); syncFrames(); });
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
     // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
@@ -161,9 +165,9 @@
 
   function sections(show) {
     header.hidden = !show.head;
-    cards.hidden = !show.cards;
+    cards.hidden = !show.cards || !cardsOn();
     linksBox.hidden = !show.links;
-    termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && !typingChild);
+    termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && !typingChild && cardsOn());
     queue.hidden = !show.queue;
     msgBox.hidden = !show.messages;
     if (!show.messages) stopMessagePoll();
@@ -383,12 +387,12 @@
     header.replaceChildren(h);
 
     const c = document.createDocumentFragment();
-    for (const p of n.prompts || []) c.append(renderCard(p, n));
-    if (!(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
+    if (cardsOn()) for (const p of n.prompts || []) c.append(renderCard(p, n));
+    if (cardsOn() && !(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
     cards.replaceChildren(c);
     const target = focusPrompt && [...cards.children].find((k) => k.dataset.promptId === focusPrompt);
     if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); focusPrompt = null; }
-    termBox.hidden = !!ctx.prefs.get(hideKey(), false) && typingChild !== n.name;
+    termBox.hidden = !!ctx.prefs.get(hideKey(), false) && typingChild !== n.name && cardsOn();
     renderLinks(n);
   }
 
