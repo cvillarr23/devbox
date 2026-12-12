@@ -1,0 +1,87 @@
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import release  # noqa: E402
+import usage  # noqa: E402
+
+FIXTURE = Path(__file__).parent / 'fixtures/usage/transcript.jsonl'
+
+
+def test_totals_match_hand_count(tmp_path):
+    path = tmp_path / 't.jsonl'
+    path.write_bytes(FIXTURE.read_bytes())
+    got = usage.summarize(str(path))
+    # m1 counted once (streamed duplicate), m2, m3
+    assert got['totals'] == {'input': 18, 'output': 550, 'read': 5000, 'write_5m': 3000, 'write_1h': 500}
+    # last turn: 3 input + 3000 read + 500 written
+    assert got['context'] == 3503
+    assert got['ttl'] == 3600
+    assert got['last_at'] == '2026-01-01T00:02:00.000Z'
+    sonnet = (15 * 3 + 500 * 15 + 2000 * .3 + 3000 * 3.75 - 0) / 1e6  # m1 + m2, hand-priced below
+    sonnet = (15 * 3.0 + 500 * 15.0 + 2000 * 0.3 + 3000 * 3.75) / 1e6
+    opus = (3 * 5.0 + 50 * 25.0 + 3000 * 0.5 + 500 * 10.0) / 1e6
+    assert got['cost'] == round(sonnet + opus, 4)
+    assert got['estimate'] is True
+
+
+def test_second_call_reads_only_new_bytes(tmp_path, monkeypatch):
+    path = tmp_path / 't.jsonl'
+    path.write_bytes(FIXTURE.read_bytes())
+    usage.summarize(str(path))
+    extra = json.dumps({'type': 'assistant', 'requestId': 'r9', 'timestamp': '2026-01-01T00:09:00Z', 'message': {
+        'id': 'm9', 'model': 'claude-haiku-4-5', 'usage': {'input_tokens': 1, 'output_tokens': 2}}}) + '\n'
+    with open(path, 'ab') as f:
+        f.write(extra.encode() + b'{"partial')  # an unfinished last line
+    reads = []
+    real_open = open
+
+    def spy(file, mode='r', *a, **kw):
+        f = real_open(file, mode, *a, **kw)
+        if str(file) == str(path):
+            real_read = f.read
+            f.read = lambda *x: reads.append(len(r := real_read(*x))) or r
+        return f
+    monkeypatch.setattr('builtins.open', spy)
+    got = usage.summarize(str(path))
+    assert reads == [len(extra) + len('{"partial')]
+    assert got['totals']['input'] == 19 and got['context'] == 1 and got['ttl'] is None
+    with real_open(path, 'ab') as f:
+        f.write(b'"}\n')  # the line completes without a type: ignored, offset advances
+    assert usage.summarize(str(path))['totals']['input'] == 19
+
+
+def test_truncated_file_is_reparsed(tmp_path):
+    path = tmp_path / 't.jsonl'
+    path.write_bytes(FIXTURE.read_bytes())
+    usage.summarize(str(path))
+    first = FIXTURE.read_bytes().splitlines(True)[:2]
+    path.write_bytes(b''.join(first))
+    assert usage.summarize(str(path))['totals']['output'] == 100
+
+
+def test_missing_or_empty_transcript(tmp_path):
+    assert usage.summarize(str(tmp_path / 'none.jsonl')) is None
+    empty = tmp_path / 'e.jsonl'
+    empty.write_text('{"type":"user"}\n')
+    assert usage.summarize(str(empty)) is None
+
+
+def test_unknown_model_has_no_cost(tmp_path):
+    path = tmp_path / 't.jsonl'
+    path.write_text(json.dumps({'type': 'assistant', 'message': {'id': 'x', 'model': 'mystery', 'usage': {'input_tokens': 5}}}) + '\n')
+    assert usage.summarize(str(path))['cost'] is None
+
+
+def test_transcript_path_and_status(tmp_path):
+    agent = {'agent': 'claude', 'session_id': 'abc', 'cwd': '/work/my.repo', 'updated_at': 1}
+    assert usage.transcript_path(agent, home='/h') == '/h/.claude/projects/-work-my-repo/abc.jsonl'
+    assert usage.transcript_path({**agent, 'transcript_path': '/x/y.jsonl'}) == '/x/y.jsonl'
+    assert usage.for_status({'agents': [{'agent': 'codex', 'session_id': 'c'}]}) is None
+
+
+def test_feature_announced_and_bundled():
+    import bootstrap
+    assert 'usage' in release.FEATURES
+    assert 'usage.py' in bootstrap.BUNDLE_APP_FILES

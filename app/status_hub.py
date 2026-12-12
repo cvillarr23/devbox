@@ -18,6 +18,7 @@ import devbox_store as store
 import events
 import message_router
 import messages
+import usage
 import work_items
 
 DEPTH = 2           # default subtree depth below the root
@@ -111,6 +112,9 @@ class StatusHub:
                     status = store.session_status(name, discovered)
                     status = {**status, 'unread': messages.unread_count(name),
                               'branch': store.session_branch(status, entry['cwd'])}
+                    summary = usage.for_status(status)
+                    if summary:
+                        status['usage'] = summary
                 else:
                     # A helper without the prompts and branch features sends neither: show none.
                     status = {'branch': '', **remote_states.get(name, UNAVAILABLE)}
@@ -269,6 +273,13 @@ def _labels(prompt):
     return {'choices': choices, 'options': options}
 
 
+def _usage_chip(usage):
+    """What the rail needs of a session's usage: context size, cache lifetime and the time of the last turn."""
+    if not isinstance(usage, dict):
+        return None
+    return {k: usage.get(k) for k in ('context', 'ttl', 'last_at')}
+
+
 def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, links=0):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
               for a in status.get('agents', [])]
@@ -279,6 +290,6 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'kind': meta.get('kind', ''), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
-            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'typing': bool(status.get('typing')),
+            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': _usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'last_remote_open': last_open, 'links': links,
             'pr': pr if isinstance(pr, dict) else None, 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'todo': None, 'ended_at': None}
