@@ -5,7 +5,7 @@ For each session with a Claude agent, devbox shows what the next reply will cost
 - **Context** is the input, cache-read and cache-creation tokens of the latest assistant turn: what the next reply re-sends.
 - **Cache warmth** compares the time since that turn with the cache lifetime the transcript recorded. Under half of it is *warm*, under all of it *cooling*, past it *cold*. A cold cache is re-read at full price, so a large cold session is the one to hand off (`devbox-handoff`) and `/clear` rather than continue. The lifetime is 1 hour when the turn wrote `ephemeral_1h_input_tokens`, 5 minutes when it wrote `ephemeral_5m_input_tokens`. When the transcript records neither, only the age shows.
 - **Totals** are input, output, cache-read and cache-write tokens over the whole transcript. A turn that Claude Code wrote several times (one line per content block) is counted once.
-- **Cost** is an *estimate*: the totals priced at a small table of API list prices per model family (`PRICES` in `app/usage.py`). It ignores plan discounts and price changes, and is empty for a model the table doesn't know. Update the table when prices change.
+- **Cost** is an *estimate*: the totals priced at a small table of API list prices per model (`PRICES` in `app/usage.py`, with its source and date; cache writes are 1.25x input for 5m and 2x for 1h). It ignores plan discounts and price changes, and is empty for a model the table doesn't know. Update the table when prices change.
 
 Where it shows: the **Usage** widget on the session page, and a context size plus warmth chip on each row of the PM workspace rail. The chip is recomputed from the last turn's time whenever the row redraws.
 

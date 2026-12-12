@@ -8,12 +8,26 @@ import json
 import os
 import re
 
-# API-equivalent list prices in USD per million tokens, matched by a substring of the model
-# id. An estimate: plans, discounts and price changes are not reflected. Unknown model: no cost.
+# API-equivalent list prices in USD per million tokens, matched by a substring of the model id
+# (first match wins, so specific ids come first). An estimate: plans, discounts and price changes
+# are not reflected, and a model not listed has no cost.
+# Source: the claude-api skill's model table and prompt-caching notes (table cached 2026-09-25),
+# checked 2026-12-12. Cache writes are 1.25x the input price for the 5-minute TTL and 2x for the
+# 1-hour TTL; cache reads are 0.1x, except 0.05x on Opus 5.5 and 0.025x on Fable 5.1.
+WRITE_5M, WRITE_1H = 1.25, 2.0
+
+
+def _price(inp, out, read):
+    return {'input': inp, 'output': out, 'read': read, 'write_5m': inp * WRITE_5M, 'write_1h': inp * WRITE_1H}
+
+
 PRICES = (
-    ('opus', {'input': 5.0, 'output': 25.0, 'read': 0.5, 'write_5m': 6.25, 'write_1h': 10.0}),
-    ('sonnet', {'input': 3.0, 'output': 15.0, 'read': 0.3, 'write_5m': 3.75, 'write_1h': 6.0}),
-    ('haiku', {'input': 1.0, 'output': 5.0, 'read': 0.1, 'write_5m': 1.25, 'write_1h': 2.0}),
+    ('opus-5-5', _price(4.0, 20.0, 0.20)),
+    ('fable-5', _price(10.0, 50.0, 0.25)),  # Fable 5.1; Fable 5 reads at 0.5, so its estimate is a little low
+    ('opus', _price(5.0, 25.0, 0.50)),  # Opus 5 and 4.x
+    ('sonnet-5', _price(2.0, 10.0, 0.20)),  # Sonnet 5 and 5.5
+    ('sonnet-4', _price(3.0, 15.0, 0.30)),
+    ('haiku-4-5', _price(1.0, 5.0, 0.10)),
 )
 TTL_5M, TTL_1H = 300, 3600
 

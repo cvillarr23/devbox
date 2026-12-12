@@ -19,9 +19,8 @@ def test_totals_match_hand_count(tmp_path):
     assert got['context'] == 3503
     assert got['ttl'] == 3600
     assert got['last_at'] == '2026-01-01T00:02:00.000Z'
-    sonnet = (15 * 3 + 500 * 15 + 2000 * .3 + 3000 * 3.75 - 0) / 1e6  # m1 + m2, hand-priced below
-    sonnet = (15 * 3.0 + 500 * 15.0 + 2000 * 0.3 + 3000 * 3.75) / 1e6
-    opus = (3 * 5.0 + 50 * 25.0 + 3000 * 0.5 + 500 * 10.0) / 1e6
+    sonnet = (15 * 2.0 + 500 * 10.0 + 2000 * 0.2 + 3000 * 2.5) / 1e6  # sonnet-5-5: m1 + m2
+    opus = (3 * 4.0 + 50 * 20.0 + 3000 * 0.2 + 500 * 8.0) / 1e6  # opus-5-5
     assert got['cost'] == round(sonnet + opus, 4)
     assert got['estimate'] is True
 
