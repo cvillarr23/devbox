@@ -359,6 +359,12 @@
     return typingChild === name ? 'typing' : 'readonly';
   }
 
+  // The terminal's height depends only on the pane's own height, never on the header, cards or links
+  // above it (those scroll the pane instead): a child switch or a note appearing must not refit the frames.
+  function frameSlotHeight(paneHeight, reserve = 96, min = 192) {
+    return Math.max(min, Math.round((paneHeight || 0) - reserve));
+  }
+
   // Prompt cards: ON/OFF force it; AUTO (and anything unknown) follows the client mode.
   function cardsEnabled(pref, clientMode) {
     if (pref === 'on') return true;
@@ -369,6 +375,6 @@
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, cardsEnabled, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, cardsEnabled, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

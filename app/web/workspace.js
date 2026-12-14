@@ -322,11 +322,11 @@
     frameHost = el('div', undefined, 'ws-frame-host');
     frameHost.style.visibility = 'hidden';
     pane.parentElement.append(frameHost);
-    const ro = new ResizeObserver(() => placeHost());
+    const ro = new ResizeObserver(() => { sizeSlot(); placeHost(); });
     ro.observe(frameSlot);
     ro.observe(pane);
     pane.addEventListener('scroll', () => placeHost(), {passive: true});
-    addEventListener('resize', () => placeHost());
+    addEventListener('resize', () => { sizeSlot(); placeHost(); });
     linksBox = el('div', undefined, 'ws-links');
     shellBox = el('div', undefined, 'ws-shell');
     shellTitle = el('div', undefined, 'ws-title');
@@ -385,7 +385,7 @@
       actions.append(detach);
     }
     h.append(title, bar, actions);
-    if (t.note) h.append(el('div', t.note, 'ws-note-typing'));
+    h.append(el('div', t.note || '', 'ws-note-typing'));  // always there, so the header keeps its height
     header.replaceChildren(h);
 
     const c = document.createDocumentFragment();
@@ -641,15 +641,10 @@
 
   async function openTyping(child) {
     if (typingChild) { focusTyping(); return; }
+    // Writable at once; the lease is taken in the background and rolled back if refused.
     typingHolder = 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random());
-    const r = await lease(child);
-    if (!r.ok) {
-      typingHolder = null;
-      alert(r.data && r.data.reason === 'user typing' ? 'Someone else is typing into ' + child + ' in another view.' : 'Could not start typing: ' + ((r.data && r.data.error) || 'failed'));
-      return;
-    }
-    if (selected !== child) { await lease(child, 'typing/release').catch(() => {}); typingHolder = null; return; }
     typingChild = child;
+    const holder = typingHolder;
     const node = state.nodes[child] || {};
     const stop = action('Stop typing', () => closeTyping());
     typingBar.dataset.typing = '';
@@ -658,11 +653,22 @@
     document.addEventListener('mousedown', onOutside, true);
     typingTimer = setInterval(async () => {
       const again = await lease(child).catch(() => ({ok: false}));
-      if (!again.ok) closeTyping(true);  // the lease lapsed or another view took it
+      if (!again.ok && typingChild === child && typingHolder === holder) closeTyping(true);  // the lease lapsed or another view took it
     }, 10000);
     lastText = {};
     render();
     syncFrames();
+    const r = await lease(child);
+    if (typingHolder !== holder) {  // stopped while the request was in flight: don't leave the lease it took
+      if (r.ok) post('/api/sessions/' + encodeURIComponent(child) + '/typing/release', {holder, via: ctx.pm}).catch(() => {});
+      return;
+    }
+    if (!r.ok) {
+      await closeTyping(true);
+      alert(r.data && r.data.reason === 'user typing' ? 'Someone else is typing into ' + child + ' in another view.' : 'Could not start typing: ' + ((r.data && r.data.error) || 'failed'));
+      return;
+    }
+    if (selected !== child) closeTyping();  // switched away meanwhile: release
   }
 
   function readOnlyBar() {
@@ -713,6 +719,11 @@
   // host keeps its last size, invisible.
   function slotShown() {
     return mode === 'child' && !!frameSlot.getClientRects().length && !(ctx.panel && !ctx.panel.hidden);
+  }
+
+  function sizeSlot() {
+    const h = pane.clientHeight;
+    if (h) frameSlot.style.setProperty('--ws-slot-h', M.frameSlotHeight(h) + 'px');
   }
 
   function placeHost() {

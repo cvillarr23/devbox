@@ -1,4 +1,5 @@
 """PM workspace user actions: spawn with a parent, scratch shells."""
+import asyncio
 import sys
 from pathlib import Path
 
@@ -208,3 +209,31 @@ async def test_merge_policy_is_set_only_from_the_dashboard_and_audited(client):
     [event] = events.read('pm', 'user_action')
     assert (event['action'], event['choice'], event['text'], event['actor'], event['result']) == (
         'merge_policy', 'merge-when-ready', 'was off', 'user', 'delivered')
+
+
+@pytest.mark.asyncio
+async def test_typing_route_does_not_block_the_event_loop_on_the_session_lock(client):
+    import threading
+    http, rt = client
+    rt.sessions['kid'] = {**rt.sessions['pm'], 'name': 'kid', 'port': 7691}
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with store._locked('kid'):
+            held.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert await asyncio.to_thread(held.wait, 5)
+    try:
+        req = asyncio.ensure_future(http.post('/api/sessions/kid/typing', json={'holder': 'a', 'via': 'pm'}, headers=http.origin))
+        ticks = 0
+        for _ in range(5):  # the loop keeps turning while the handler waits on the flock
+            await asyncio.sleep(0.02)
+            ticks += 1
+        assert ticks == 5 and not req.done()
+    finally:
+        release.set()
+        holder.join()
+    assert (await req).status == 200
