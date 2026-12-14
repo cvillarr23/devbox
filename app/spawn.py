@@ -17,6 +17,7 @@ import devbox_store as store
 import work_items
 import pane_input
 import prompt_templates
+import user_config
 
 ROOT = Path(__file__).resolve().parent
 AGENTS = ("claude", "codex")
@@ -341,6 +342,23 @@ def color_env(env):
     return env
 
 
+def chrome_device_env(env):
+    """Pin Claude in Chrome to the browser chosen in devbox config; a value already in env wins.
+
+    `DEVBOX_CHROME_DEVICE` or `[browser]` in config.toml: `paired_device`, else
+    `remote_device` / `local_device` following DEVBOX_OPEN_TARGET. Unset pins nothing.
+    """
+    if env.get("CLAUDE_CHROME_PAIRED_DEVICE_ID"):
+        return env
+    browser = user_config.section("browser")
+    target = env.get("DEVBOX_OPEN_TARGET", "auto")
+    device = env.get("DEVBOX_CHROME_DEVICE") or browser.get("paired_device") \
+        or (browser.get(target + "_device") if target in ("local", "remote") else None)
+    if isinstance(device, str) and device.strip():
+        env["CLAUDE_CHROME_PAIRED_DEVICE_ID"] = device.strip()
+    return env
+
+
 def zellij_config():
     bundled = ROOT / "zellij.kdl"  # remote helper bundle keeps config beside the code
     return str(bundled if bundled.is_file() else ROOT.parent / "config/zellij.kdl")
@@ -400,6 +418,7 @@ def restore_session(name, cwd):
            "BROWSER": str(ROOT / "bin/devbox-open")}
     env["PATH"] = str(ROOT / "bin") + ":" + env.get("PATH", "")
     color_env(env)
+    chrome_device_env(env)
     _create_detached(name, cwd, _reconnect_layout(name, default_layout()), env)
 
 
@@ -415,6 +434,7 @@ def start_agent(name, cwd, spec, prompt):
     env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
     env["PATH"] = str(ROOT / "bin") + ":" + env.get("PATH", "")
     color_env(env)
+    chrome_device_env(env)
     _create_detached(name, cwd, layout_file, env)
     if spec["agent"] == "claude":
         watch_trust(name, cwd)
