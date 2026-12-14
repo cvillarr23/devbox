@@ -4,6 +4,7 @@
   const panel = document.getElementById('browser-panel');
   const frame = document.getElementById('browser-frame');
   const error = document.getElementById('browser-error');
+  if(window.devboxBrowserClipboard) window.devboxBrowserClipboard.attach(frame);
   const pending = document.createElement('section');
   pending.className = 'widget';
   pending.innerHTML = '<h2>Links from agents</h2><div class="body"></div>';

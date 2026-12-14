@@ -179,6 +179,8 @@ Select the environment when creating a terminal session. Remote terminal process
 
 Chrome starts only when requested and has one persistent profile shared by this devbox's sessions. Use **Browser** to view it, **Back to terminal** to hide it, and **Stop shared browser** to release its processes.
 
+The Browser panel syncs text clipboards both ways without opening noVNC's side panel: copy in devbox's Chrome and paste anywhere in your browser, or copy in your browser and press Ctrl+V in devbox's Chrome. Your clipboard is read when the panel gains focus or the pointer enters it, so focus the panel before pasting. Clipboard text travels only over the VNC connection; it is not logged or stored. This needs a secure context (HTTPS or localhost) and works in desktop Chromium after allowing the clipboard prompt once. Firefox has no clipboard read, so it syncs devbox to your browser but not back; paste into noVNC's Clipboard side panel instead. Safari asks for permission on each read; the same side-panel fallback applies. Images and files are not synced.
+
 ```sh
 devbox-open --target remote https://example.com  # Chrome inside devbox
 devbox-open --target local https://example.com   # The user's viewing browser
