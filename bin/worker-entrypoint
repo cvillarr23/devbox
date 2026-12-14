@@ -3,6 +3,7 @@
 # image, then idle. Sessions are started later by a gateway over `kubectl exec`.
 set -eu
 mkdir -p "$HOME" "$DEVBOX_STATE_DIR" "${DEVBOX_WORKSPACE:-/workspace}"
+. "$(dirname "$0")/devbox-net-env"
 devbox-setup-home
 case "$(printf %s "${DEVBOX_CLAUDE_REMOTE_CONTROL:-1}" | tr '[:upper:]' '[:lower:]')" in
   0|false|no|off) remote_control=0 ;;

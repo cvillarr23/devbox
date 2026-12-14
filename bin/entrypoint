@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
 mkdir -p "$HOME" "$DEVBOX_STATE_DIR" "${DEVBOX_WORKSPACE:-/workspace}"
+. "$(dirname "$0")/devbox-net-env"
 devbox-setup-home
 exec python3 /opt/devbox/app/server.py
