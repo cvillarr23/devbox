@@ -14,7 +14,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   input:   the `input` operation types a user's line into an idle agent
 #   typing:  `snapshot` carries the gateway's user-typing lease (`typing`), so the helper's nudges wait
 #   usage:   snapshot states carry the Claude session's token usage (`usage`), read from its transcript
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage')
+#   bao-token: the `bao-token` operation writes the dashboard's OpenBao token to the target's ~/.vault-token, or looks it up
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

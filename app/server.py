@@ -530,17 +530,27 @@ async def _bao_callback(request, bao, state):
         # Raced with another tab using the same link.
         _log_callback(state, 'bao', 'unknown')
         return _relay_page(404, 'This OpenBao login was already used. Start it again from the dashboard.')
+    runtime, environment = request.app['runtime'], request.app['runtime'].bao_remote()
+    store_token = None
+    if environment:
+        async def store_token(token):
+            await runtime.bao_token(environment, {'action': 'write', 'token': token})
     try:
-        ttl = await bao.finish(request.app['client'], state, nonce, request.query)
+        ttl = await bao.finish(request.app['client'], state, nonce, request.query, store_token)
     except bao_login.BaoError as exc:
         _log_callback(state, 'bao', 'failed')
         return _relay_page(502, 'OpenBao login failed: ' + html.escape(str(exc)))
+    except (HelperTooOld, TargetOffline) as exc:
+        _log_callback(state, 'bao', 'write-failed')
+        return _relay_page(502, 'Signed in, but the token could not be delivered to %s: ' % html.escape(environment)
+                           + html.escape(str(exc)))
     except OSError as exc:
         _log_callback(state, 'bao', 'write-failed')
         return _relay_page(500, 'Signed in, but the token could not be saved: ' + html.escape(exc.strerror or type(exc).__name__))
     _log_callback(state, 'bao', 'claimed')
     expiry = f' It expires in {ttl // 60} min.' if isinstance(ttl, int) and ttl > 0 else ''
-    return _relay_page(200, 'Logged in to OpenBao. The token is in ~/.vault-token for every session.'
+    where = 'on ' + html.escape(environment) if environment else 'for every session'
+    return _relay_page(200, 'Logged in to OpenBao. The token is in ~/.vault-token %s.' % where
                        + expiry + ' You can close this tab.')
 
 
@@ -708,8 +718,14 @@ async def bao_status(request):
     bao = request.app['bao']
     if bao is None:
         return web.json_response({'enabled': False})
+    runtime = request.app['runtime']
+    environment = runtime.bao_remote()
     try:
+        if environment:
+            return web.json_response(await runtime.bao_token(environment, {'action': 'status', 'addr': bao.addr}))
         return web.json_response(await bao.status(request.app['client']))
+    except (HelperTooOld, TargetOffline, ValueError) as exc:
+        return web.json_response({'enabled': True, 'error': str(exc)})
     except bao_login.BaoError as exc:
         return web.json_response({'enabled': True, 'error': str(exc)})
 

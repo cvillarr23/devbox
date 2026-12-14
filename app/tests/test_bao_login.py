@@ -393,3 +393,102 @@ async def test_relay_state_replays_while_bao_is_configured(devbox, capsys):
     assert not any(c[0] == 'callback' for c in bao.calls)
     assert not (home / '.vault-token').exists()
     assert 'oidc-callback state=relays flow=relay outcome=replayed' in capsys.readouterr().out
+
+
+class WorkersHelper:
+    """A connected remote session's helper: the real rpc, run with the workers pod's home."""
+
+    def __init__(self, home, features=None):
+        import release
+        self.home, self.requests = home, []
+        self.features = frozenset(release.FEATURES if features is None else features)
+
+    def _rpc(self, request):
+        import remote
+        old = os.environ['HOME']
+        os.environ['HOME'] = str(self.home)
+        try:
+            return remote.rpc(request)
+        finally:
+            os.environ['HOME'] = old
+
+    async def call(self, request, timeout=15):
+        import asyncio
+        self.requests.append(request)
+        return await asyncio.to_thread(self._rpc, request)
+
+
+@pytest.fixture
+def workers(devbox, tmp_path):
+    """The two-pod layout: sessions run in a remote environment whose home is not the gateway's."""
+    client, app, bao, home = devbox
+    rt = app['runtime']
+    rt.targets = {'workers': {'type': 'kubernetes'}}
+    rt.default_environment = 'workers'
+    rt.sessions['child'] = {'name': 'child', 'environment': 'workers', 'connection': 'connected',
+                            'target': {'type': 'kubernetes'}}
+    workers_home = tmp_path / 'workers-home'
+    workers_home.mkdir()
+    helper = WorkersHelper(workers_home)
+    rt.remotes['child'] = helper
+    return client, bao, home, workers_home, helper
+
+
+@pytest.mark.asyncio
+async def test_remote_login_writes_the_token_where_sessions_run(workers, capsys):
+    client, bao, gateway_home, workers_home, helper = workers
+    response = await callback(client, await start_state(client))
+    text = await response.text()
+    assert response.status == 200 and 'on workers' in text
+    assert TOKEN not in text and CODE not in text
+    token_file = workers_home / '.vault-token'
+    assert token_file.read_text() == TOKEN
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+    assert [p.name for p in workers_home.iterdir()] == ['.vault-token']
+    assert list(gateway_home.iterdir()) == []
+    assert TOKEN not in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_remote_status_reflects_the_targets_token(workers):
+    client, bao, _, workers_home, _ = workers
+    assert await (await client.get('/api/bao')).json() == {'enabled': True, 'logged_in': False}
+    (workers_home / '.vault-token').write_text('stale')
+    assert (await (await client.get('/api/bao')).json())['logged_in'] is False
+    await callback(client, await start_state(client))
+    status = await (await client.get('/api/bao')).json()
+    assert status == {'enabled': True, 'logged_in': True, 'expires_in': 1500, 'display_name': 'oidc-me@example.com'}
+    assert TOKEN not in str(status)
+
+
+@pytest.mark.asyncio
+async def test_remote_login_with_an_old_helper_says_so(workers):
+    client, bao, gateway_home, workers_home, helper = workers
+    helper.features = frozenset({'prompts'})
+    response = await callback(client, await start_state(client))
+    text = await response.text()
+    assert response.status == 502 and 'update the target helper' in text
+    assert TOKEN not in text
+    assert not (workers_home / '.vault-token').exists() and list(gateway_home.iterdir()) == []
+    status = await (await client.get('/api/bao')).json()
+    assert 'update the target helper' in status['error']
+
+
+@pytest.mark.asyncio
+async def test_agents_cannot_queue_a_bao_token_write(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    import remote
+    queue = tmp_path / 'requests'
+    queue.mkdir()
+    ident = 'a' * 32
+    (queue / (ident + '.json')).write_text('{"operation": "bao-token", "action": "write", "token": "x"}')
+    remote.snapshot([], {})
+    assert 'Only the user' in (queue / (ident + '.response')).read_text()
+    assert not (tmp_path / '.vault-token').exists()
+
+
+def test_bao_token_feature_announced_and_bundled():
+    import bootstrap
+    import release
+    assert 'bao-token' in release.FEATURES
+    assert 'vault_token.py' in bootstrap.BUNDLE_APP_FILES
