@@ -128,6 +128,7 @@ class Runtime:
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts')
     USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
+    USER_ACTION_LABELS = {'answer': 'answer prompts', 'input': 'type input', 'bao-token': 'store the OpenBao token'}
 
     def __init__(self):
         self.targets = environments.load()
@@ -795,12 +796,43 @@ class Runtime:
             raise TargetOffline('target offline')
         if operation not in remote.features:
             raise HelperTooOld('The helper on this target cannot %s; update the target helper '
-                               '(devbox env bootstrap)' % ('answer prompts' if operation == 'answer' else 'type input'))
+                               '(devbox env bootstrap)' % self.USER_ACTION_LABELS.get(operation, operation))
         try:
             return await remote.call({'operation': operation, 'session': name, **args},
                                      timeout=self.USER_ACTION_TIMEOUT)
         except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
             raise TargetOffline('target offline: %s' % exc) from exc
+
+    def bao_remote(self):
+        """The environment the dashboard's OpenBao token belongs in, or None when sessions run on the gateway."""
+        name = self.default_environment
+        target = self.targets.get(name)
+        return None if target is None or target['type'] == 'local' else name
+
+    async def bao_token(self, environment, args):
+        """Run the `bao-token` operation on ENVIRONMENT's helper (write the token or look it up).
+
+        Reuses a connected session's helper there, else opens a short-lived one."""
+        remote = next((self.remotes[n] for n, e in self.sessions.items()
+                       if e.get('environment') == environment and e['connection'] == 'connected'
+                       and n in self.remotes), None)
+        own = remote is None
+        try:
+            if own:
+                remote = Remote(await environments.resolve(self.targets[environment]))
+                await remote.connect()
+            if 'bao-token' not in remote.features:
+                raise HelperTooOld('The helper on %s cannot store the OpenBao token; update the target helper '
+                                   '(devbox env bootstrap)' % environment)
+            return await remote.call({'operation': 'bao-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
+        except HelperTooOld:
+            raise
+        except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
+            raise TargetOffline('target offline: %s' % exc) from exc
+        finally:
+            if own and remote:
+                with contextlib.suppress(Exception):
+                    await remote.close()
 
     def _nudge_local(self):
         """Nudge idle local agents about urgent unread messages (the remote

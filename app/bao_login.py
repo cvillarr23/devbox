@@ -1,20 +1,20 @@
 """OpenBao OIDC login owned by devbox: the dashboard starts it, /oidc/callback finishes it.
 
-The token never leaves the server: it is written to ~/.vault-token (0600), the
-file `bao` reads in every session, and the browser only sees a status.
+The token never reaches the browser: it is written to ~/.vault-token (0600), the
+file `bao` reads in every session, on the host the sessions run on (the gateway,
+or a remote target through its helper), and the browser only sees a status.
 """
 import asyncio
 import os
 import re
 import secrets
-import tempfile
 import time
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
 
 from auth_relay import CALLBACK_PATH, Expired, Unknown
+from vault_token import read_token, summarize, write_token
 
 TTL_SECONDS = 300
 MAX_PENDING = 16
@@ -39,26 +39,6 @@ def from_env():
         if not _NAME.fullmatch(value) or '..' in value.split('/'):
             raise ValueError(f'{key} must be letters, digits, ".", "_", "-" and "/"')
     return BaoLogin(addr, role, mount)
-
-
-def token_path():
-    return Path.home() / '.vault-token'
-
-
-def write_token(token):
-    """Atomically replace ~/.vault-token, never readable by anyone but the owner."""
-    path = token_path()
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.vault-token.')
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, 'w') as f:
-            f.write(token)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
 
 
 def _errors(body):
@@ -120,8 +100,10 @@ class BaoLogin:
             raise Expired()
         return entry['nonce']
 
-    async def finish(self, client, state, nonce, query):
-        """Exchange the callback with OpenBao and store the token. Returns its TTL in seconds."""
+    async def finish(self, client, state, nonce, query, store=None):
+        """Exchange the callback with OpenBao and store the token. Returns its TTL in seconds.
+
+        STORE is an async callable taking the token; the default writes the local ~/.vault-token."""
         params = {'state': state, 'client_nonce': nonce}
         for key in ('code', 'error', 'error_description'):
             if query.get(key):
@@ -131,27 +113,22 @@ class BaoLogin:
         token = auth.get('client_token') if isinstance(auth, dict) else None
         if status != 200 or not isinstance(token, str) or not token:
             raise BaoError(f'OpenBao rejected the login ({status}: {_errors(body)})')
-        await asyncio.to_thread(write_token, token)
+        if store is None:
+            await asyncio.to_thread(write_token, token)
+        else:
+            await store(token)
         return auth.get('lease_duration')
 
     async def status(self, client):
         """Who ~/.vault-token belongs to and how long it lasts. Never includes the token."""
-        try:
-            token = (await asyncio.to_thread(token_path().read_text)).strip()
-        except FileNotFoundError:
-            token = ''
+        token = await asyncio.to_thread(read_token)
         if not token:
             return {'enabled': True, 'logged_in': False}
         status, body = await self._call(client, 'GET', 'auth/token/lookup-self', headers={'X-Vault-Token': token})
-        if status in (401, 403):
-            return {'enabled': True, 'logged_in': False}
-        if status != 200:
-            raise BaoError(f'OpenBao token lookup failed ({status})')
-        data = (body or {}).get('data') or {}
-        ttl = data.get('ttl')
-        return {'enabled': True, 'logged_in': True,
-                'expires_in': ttl if isinstance(ttl, int) and ttl > 0 else None,
-                'display_name': str(data.get('display_name') or '')[:120]}
+        try:
+            return summarize(status, body)
+        except ValueError as exc:
+            raise BaoError(str(exc)) from None
 
     def _purge(self):
         # Expired entries linger one more TTL so a late click reports "expired", not "unknown".
