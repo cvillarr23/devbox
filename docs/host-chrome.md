@@ -110,8 +110,27 @@ calls return "Browser extension is not connected" after about 10 seconds instead
 browser from the Browser panel and retry.
 
 If the same account also has the extension in your own Chrome, both browsers are connected. Pick one
-with `select_browser` or `switch_browser` in the session, or pin it with
-`CLAUDE_CHROME_PAIRED_DEVICE_ID`.
+with `select_browser` or `switch_browser` in the session, or set a default for every session
+([below](#choosing-the-browser)).
+
+### Choosing the browser
+
+Ask Claude to run `list_connected_browsers` and note the `deviceId` of the browser you want. Set it as
+`DEVBOX_CHROME_DEVICE`, or in `~/.config/devbox/config.toml`:
+
+```toml
+[browser]
+paired_device = "<deviceId>"   # every session
+# remote_device = "<id>"       # used when DEVBOX_OPEN_TARGET=remote
+# local_device = "<id>"        # used when DEVBOX_OPEN_TARGET=local
+```
+
+Devbox exports it as `CLAUDE_CHROME_PAIRED_DEVICE_ID` when it starts a session, so new sessions skip the
+pairing prompt. A value already set in the environment wins, and `select_browser` still switches inside a
+session. Remote targets read their own environment and `config.toml`.
+
+Pinning **your own Chrome** widens the trust boundary: sessions on every target can then act in your
+everyday profile, with its cookies and SSO, not just the devbox profile.
 
 ### Trust boundary
 

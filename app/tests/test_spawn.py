@@ -382,3 +382,17 @@ def test_default_environment_must_exist(tmp_path, monkeypatch):
         runtime.Runtime()
     monkeypatch.setenv('DEVBOX_DEFAULT_ENVIRONMENT', 'local')
     assert runtime.Runtime().default_environment == 'local'
+
+
+def test_chrome_device_env(monkeypatch, tmp_path):
+    config = tmp_path / 'config.toml'
+    monkeypatch.setenv('DEVBOX_CONFIG', str(config))
+    assert spawn.chrome_device_env({}) == {}
+    config.write_text('[browser]\nremote_device = "r1"\nlocal_device = "l1"\n')
+    assert spawn.chrome_device_env({'DEVBOX_OPEN_TARGET': 'remote'})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'r1'
+    assert spawn.chrome_device_env({'DEVBOX_OPEN_TARGET': 'local'})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'l1'
+    assert 'CLAUDE_CHROME_PAIRED_DEVICE_ID' not in spawn.chrome_device_env({'DEVBOX_OPEN_TARGET': 'auto'})
+    config.write_text('[browser]\npaired_device = "p1"\nremote_device = "r1"\n')
+    assert spawn.chrome_device_env({'DEVBOX_OPEN_TARGET': 'remote'})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'p1'
+    assert spawn.chrome_device_env({'DEVBOX_CHROME_DEVICE': ' e1 '})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'e1'
+    assert spawn.chrome_device_env({'CLAUDE_CHROME_PAIRED_DEVICE_ID': 'hand'})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'hand'
