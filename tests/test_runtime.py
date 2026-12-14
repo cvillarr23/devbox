@@ -761,3 +761,27 @@ async def test_kill_logs_child_ended_to_the_parent_with_state_and_pr(state, monk
     store_pr.clear()
     await rt.kill('kid2')
     assert events.read('pm', 'child_ended')[-1]['pr'] is None
+
+
+def test_environment_path_is_validated(tmp_path):
+    f = tmp_path / 'e.yaml'
+    for bad in ('"/opt/homebrew/bin"', '["relative/bin"]', '["/a:/b"]', '[1]'):
+        f.write_text('environments:\n  s:\n    type: ssh\n    host: h\n    path: %s\n' % bad)
+        with pytest.raises(ValueError, match='path'):
+            environments.load(str(f))
+    f.write_text('environments:\n  mac:\n    type: ssh\n    host: mac\n    path: [/opt/homebrew/bin, /usr/local/bin]\n')
+    assert environments.load(str(f))['mac']['path'] == ['/opt/homebrew/bin', '/usr/local/bin']
+
+
+def test_environment_path_prefixes_the_target_path(tmp_path):
+    import subprocess
+    odd = tmp_path / '$(touch pwned)'
+    odd.mkdir()
+    config = {'type': 'ssh', 'host': 'h', 'path': [str(odd), '/opt/homebrew/bin']}
+    out = subprocess.run(environments.with_path(config, ['sh', '-c', 'printf %s "$PATH"']),
+                         cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+    assert out.startswith(f'{odd}:/opt/homebrew/bin:')
+    assert not (tmp_path / 'pwned').exists()
+    assert environments.with_path({'type': 'ssh', 'host': 'h'}, ['true']) == ['true']
+    helper = environments.helper_command(config, 'rpc')
+    assert helper[-2:] == ['devbox', 'rpc'] and helper[4] == f'{odd}:/opt/homebrew/bin'

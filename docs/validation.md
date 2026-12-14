@@ -78,3 +78,20 @@ This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with
 - [ ] **Components:** `devbox-setup-home --dotfiles <checkout> --dotfiles-arg=--components=none` finishes and changes nothing. Without it, no dotfiles or Roo Coder are installed.
 - [ ] **Browser:** the **Browser** panel opens Chrome, and `devbox-open --target remote https://example.com` loads.
 - [ ] **Upgrade:** re-downloading the files at a newer tag, then `docker compose pull && docker compose up -d`, keeps every login.
+
+## Native Mac target
+
+`tests/mac_target_smoke.py` drives a session host over SSH the way the gateway does. It runs bootstrap and then the `hello` and `doctor` RPCs. It spawns a session whose agent is a fake `claude` (`exec -a claude sleep`) and waits for the snapshot to find it in pane 0 at the right cwd. It then kills the session, restores it without a client, and round-trips a port forward. CI runs it on an Apple Silicon `macos-latest` runner against the runner's own sshd, with `path` pointing at the runner's Python and Homebrew. It installs the helper and hooks into the target user's home, so run it only against a disposable account:
+
+```sh
+python tests/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
+```
+
+On a real Mac, with the gateway in Docker Desktop and the Mac set up as in [mac-target.md](mac-target.md), check by hand and record the results on #46:
+
+- `devbox env bootstrap mac` succeeds, and `devbox doctor` shows `platform.system: Darwin`, Zellij and Claude Code for the target.
+- A new session on **mac** opens a terminal whose shell runs on the Mac (`uname -s` prints `Darwin`), in the chosen folder.
+- `claude` in that session is already logged in. If it isn't, the Keychain fallback in mac-target.md fixes it.
+- A Claude session shows working, waiting and idle on its card, and devbox notes, messages and `devbox-open` reach the gateway.
+- A dev server on the Mac opens through the session's port forward.
+- After `docker compose restart`, the session reconnects and its Claude conversation resumes.

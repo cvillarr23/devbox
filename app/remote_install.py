@@ -1,5 +1,6 @@
 """Remote bootstrap entrypoint; receives the helper archive on stdin."""
 import base64,io,os,pathlib,shutil,sys,tarfile
+if sys.version_info<(3,10): raise SystemExit("python3 on the target is %d.%d; devbox needs 3.10 or newer (set the environment's path to put a newer one first)"%sys.version_info[:2])
 root=pathlib.Path.home()/".local/share/devbox"
 missing=[x for x in ("python3","zellij") if not shutil.which(x)]
 if missing: raise SystemExit("Install required dependencies first: "+", ".join(missing))

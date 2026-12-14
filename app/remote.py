@@ -181,6 +181,8 @@ def rpc(request):
         missing = [tool for tool in ('zellij', 'python3') if not shutil.which(tool)]
         if missing:
             raise ValueError('Missing dependencies: ' + ', '.join(missing))
+        if sys.version_info < (3, 10):
+            raise ValueError('python3 on the target is %d.%d; devbox needs 3.10 or newer' % sys.version_info[:2])
         import release
         return {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL, 'features': list(release.FEATURES)}
     if op == 'doctor':
