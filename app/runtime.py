@@ -32,8 +32,9 @@ ROOT = Path(__file__).resolve().parent
 def ttyd_client_options():
     """ttyd client options for every terminal page (ttyd's own and driftty).
 
-    No "leave site?" prompt: the session lives on in Zellij, so closing the tab loses nothing."""
-    return ['-t', 'disableLeaveAlert=true']
+    No "leave site?" prompt: the session lives on in Zellij, so closing the tab loses nothing.
+    No COLSxROWS overlay: it flashes on every refit, e.g. when a child is switched to."""
+    return ['-t', 'disableLeaveAlert=true', '-t', 'disableResizeOverlay=true']
 
 
 class Remote:

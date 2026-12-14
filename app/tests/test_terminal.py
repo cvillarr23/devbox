@@ -28,4 +28,9 @@ def test_a_remote_session_attaches_through_its_transport(tmp_path):
 
 def test_terminals_never_ask_before_leaving():
     args = runtime.ttyd_client_options()
-    assert args[args.index('-t') + 1] == 'disableLeaveAlert=true'
+    assert 'disableLeaveAlert=true' in args[1::2]
+
+
+def test_terminals_never_flash_the_resize_overlay():
+    args = runtime.ttyd_client_options()
+    assert args[::2] == ['-t'] * (len(args) // 2) and 'disableResizeOverlay=true' in args[1::2]

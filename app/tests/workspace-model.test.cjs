@@ -227,6 +227,13 @@ test('only the selected, shown frame is visible, and only the typing one is writ
   assert.equal(v('a',{shown:false}),'hidden');
 });
 
+test('the frame slot height follows the pane, not what sits above it',()=>{
+  assert.equal(M.frameSlotHeight(800),M.frameSlotHeight(800));
+  assert.equal(M.frameSlotHeight(800,100),700);
+  assert.equal(M.frameSlotHeight(50),192);
+  assert.equal(M.frameSlotHeight(undefined),192);
+});
+
 test('prompt cards: auto follows the client mode, on and off force it',()=>{
   assert.equal(M.cardsEnabled('auto','desktop'),false);
   assert.equal(M.cardsEnabled('auto','mobile'),true);
