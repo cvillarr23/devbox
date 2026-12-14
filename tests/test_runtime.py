@@ -5,7 +5,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from unittest.mock import AsyncMock
 
-from browser import Browser, validate_url
+from browser import Browser, resolve_target, validate_url
 import environments
 import runtime
 import server
@@ -95,6 +95,28 @@ async def test_ambiguous_pods_rejected(monkeypatch):
     monkeypatch.setattr(environments, 'run', AsyncMock(return_value=json.dumps({'items': [pod, pod]}).encode()))
     with pytest.raises(ValueError, match='found 2'):
         await environments.resolve({'type': 'kubernetes', 'context': 'c', 'namespace': 'n', 'selector': 'app=x', 'container': 'main'})
+
+
+@pytest.mark.parametrize('url,target', [
+    ('https://github.com/o/r/pull/1', 'local'),
+    ('https://docs.example.com/x', 'local'),
+    ('http://192.168.1.100:8080/', 'local'),
+    ('http://localhost:3000/', 'remote'),
+    ('http://127.0.0.1:8250/oidc/callback?code=x', 'remote'),
+    ('http://[::1]:5173/', 'remote'),
+    ('http://app.localhost:3000/', 'remote'),
+    ('http://ntfy.default.svc.cluster.local/', 'remote'),
+    ('http://openbao.openbao.svc:8200/', 'remote'),
+])
+def test_auto_target_keeps_container_urls_in_devbox_chrome(url, target):
+    assert resolve_target(url, 'auto') == target
+    assert resolve_target(url, 'local') == 'local' and resolve_target(url, 'remote') == 'remote'
+
+
+@pytest.mark.asyncio
+async def test_auto_queues_an_ordinary_link_for_the_viewer():
+    result = await Browser().open('one', 'https://example.com/path', 'auto')
+    assert result['status'] == 'pending' and result['target'] == 'local'
 
 
 @pytest.mark.asyncio

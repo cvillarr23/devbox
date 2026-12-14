@@ -6,7 +6,7 @@
 | `DEVBOX_STATE_DIR` | `/data` | Notes, runtime registry, and generated access token |
 | `DEVBOX_WORKSPACE` | `/workspace` | Session starting directory. A remote session with no directory starts in the target's `DEVBOX_WORKSPACE` when set, otherwise its home directory; restoring a remote session whose directory was removed starts in the nearest existing parent |
 | `DEVBOX_ENVIRONMENTS` | `/etc/devbox/environments.yaml` | Named target configuration |
-| `DEVBOX_OPEN_TARGET` | `remote` | Destination used by `BROWSER` and `xdg-open` |
+| `DEVBOX_OPEN_TARGET` | `auto` | Destination used by `BROWSER` and `xdg-open`: `auto` opens localhost and cluster-internal URLs (`*.svc`, `*.cluster.local`, `*.internal`) in devbox's Chrome and everything else in the viewer's browser; `local` or `remote` forces one |
 | `DEVBOX_AUTH_MODE` | `token` | `token` login, `proxy` for externally authenticated access, or `cloudflare-access` to verify the Cloudflare Access JWT |
 | `DEVBOX_ACCESS_TEAM_DOMAIN` | unset | `cloudflare-access` only, required: team domain, e.g. `myteam.cloudflareaccess.com` |
 | `DEVBOX_ACCESS_AUD` | unset | `cloudflare-access` only, required: Access application AUD tag; comma-separated to accept several applications |

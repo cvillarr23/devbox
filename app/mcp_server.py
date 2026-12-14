@@ -43,7 +43,7 @@ def notes_append(args):
 def open_url(args):
     import cli
     session = cli.current_session()['session']
-    return cli.open_url(session, _require_text(args, 'url'), args.get('target') or 'remote')
+    return cli.open_url(session, _require_text(args, 'url'), args.get('target') or 'auto')
 
 
 def msg_send(args):
@@ -122,8 +122,9 @@ def _tools():
          _schema({'text': _string('Text to append as a new line')}, ['text']), notes_append),
         ('open_url', 'Open a URL in the devbox viewer\'s browser or in devbox\'s remote Chrome.',
          _schema({'url': _string('http(s) URL to open'),
-                  'target': _string('remote (devbox Chrome, default) or local (the viewer\'s browser)',
-                                    enum=['remote', 'local'])}, ['url']), open_url),
+                  'target': _string('auto (default: localhost and cluster-internal URLs go to devbox '
+                                    'Chrome, everything else to the viewer\'s browser), local or remote',
+                                    enum=['auto', 'local', 'remote'])}, ['url']), open_url),
         ('msg_send', 'Send a message to another devbox session: parent, children, siblings, '
                      'SESSION or SESSION:PANE.',
          _schema({'to': _string('SESSION, SESSION:PANE, parent, children or siblings'),
