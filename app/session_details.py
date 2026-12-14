@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import devbox_store as store
+import proc_info
 
 def valid_gitdir(gitdir, common_dir):
     # A leftover .git directory is not enough. Linked worktrees keep HEAD
@@ -47,7 +48,7 @@ def details(name, meta, status, runtime):
         if isinstance(stamp, (int, float)):
             times.append(stamp)
         try:
-            cwd = os.readlink(os.path.join(store._proc_root(), str(agent['pid']), 'cwd'))
+            cwd = proc_info.cwd(agent['pid'])
         except (OSError, KeyError):
             cwd = agent.get('cwd', '')
         if cwd and os.path.isabs(cwd):

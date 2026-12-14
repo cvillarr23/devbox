@@ -14,7 +14,8 @@ layout {
             pane split_direction="horizontal" size="30%" {
                 pane
                 pane {
-                    command "htop"
+                    command "sh"
+                    args "-c" "command -v htop >/dev/null && exec htop || exec top"
                     start_suspended false
                 }
             }

@@ -8,10 +8,14 @@ Typing takes the session's typing lock (devbox_store.typing_lock), the same
 one a prompt answer holds for its whole claim, look and type sequence.
 """
 import contextlib
+import fcntl
 import os
+import pty
 import shutil
+import struct
 import subprocess
 import tempfile
+import termios
 import threading
 import time
 
@@ -38,13 +42,45 @@ def focused_panes(session):
     return [cols[1].rsplit("_", 1)[-1] for cols in rows if len(cols) >= 2]
 
 
+def _controlling_tty():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def _drain(fd):
+    try:
+        while os.read(fd, 65536):
+            pass
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def pty_client(argv, cwd=None, env=None):
+    """Run a terminal client on a throwaway pty, like `script -q /dev/null`
+    but without the flags that differ between util-linux and BSD `script`."""
+    master, slave = pty.openpty()
+    try:
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
+        client = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
+                                  preexec_fn=_controlling_tty)
+    except BaseException:
+        os.close(master)
+        raise
+    finally:
+        os.close(slave)
+    # Nobody reads the output, but a full pty buffer would stall the client.
+    threading.Thread(target=_drain, args=(master,), daemon=True).start()
+    return client
+
+
 def _attach_temporary_client(session):
-    """A detached session silently drops typed text; `script` gives the client a pty."""
+    """A detached session silently drops typed text; a pty client makes it attached."""
     # The remote helper runs without a terminal, so TERM may be unset; zellij won't start without one.
     env = {**os.environ, "TERM": os.environ.get("TERM") or "xterm-256color"}
     try:
-        client = subprocess.Popen(["script", "-qfc", "zellij attach " + session, "/dev/null"], env=env,
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        client = pty_client(["zellij", "attach", session], env=env)
     except OSError:
         return None
     for _ in range(20):
