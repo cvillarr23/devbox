@@ -515,7 +515,7 @@ def main():
         return migrate_sessions.run(sys.argv[3:])
     parser = argparse.ArgumentParser(prog=command)
     if command == 'devbox-open':
-        parser.add_argument('--target', choices=('local', 'remote'), default=os.environ.get('DEVBOX_OPEN_TARGET', 'remote'))
+        parser.add_argument('--target', choices=('local', 'remote', 'auto'), default=os.environ.get('DEVBOX_OPEN_TARGET', 'auto'))
         parser.add_argument('--session')
         parser.add_argument('url')
         args = parser.parse_args(sys.argv[2:])

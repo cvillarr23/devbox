@@ -732,7 +732,7 @@ class Runtime:
             report = await self.remotes[name].call({'operation': 'doctor'}) if name in self.remotes else {}
             return {**report, 'session': name, 'environment': self.sessions[name]['environment'], **self.status(name)}
         if operation == 'open':
-            return await self.browser.open(name, args['url'], args.get('target', os.environ.get('DEVBOX_OPEN_TARGET', 'remote')))
+            return await self.browser.open(name, args['url'], args.get('target', os.environ.get('DEVBOX_OPEN_TARGET', 'auto')))
         if operation == 'forward':
             return await self.forward(name, args['port'])
         if operation == 'auth-register':

@@ -17,6 +17,21 @@ def validate_url(url):
     return url
 
 
+# Hosts only devbox's own Chrome can reach: the container's loopback and cluster-internal names.
+_CONTAINER_HOSTS = ('localhost', '127.0.0.1', '::1', '0.0.0.0')
+_CONTAINER_SUFFIXES = ('.localhost', '.svc', '.cluster.local', '.internal')
+
+
+def resolve_target(url, target):
+    """`auto` sends container-only URLs to devbox's Chrome and everything else to the viewer."""
+    if target != 'auto':
+        return target
+    host = (urlsplit(url).hostname or '').lower()
+    if host in _CONTAINER_HOSTS or host.startswith('127.') or host.endswith(_CONTAINER_SUFFIXES):
+        return 'remote'
+    return 'local'
+
+
 def clear_foreign_lock(profile, host=None):
     """Drop Chrome's profile lock when it names another host.
 
@@ -119,8 +134,9 @@ class Browser:
 
     async def open(self, session, url, target):
         validate_url(url)
-        if target not in ('local', 'remote'):
-            raise ValueError('target must be local or remote')
+        if target not in ('local', 'remote', 'auto'):
+            raise ValueError('target must be local, remote or auto')
+        target = resolve_target(url, target)
         if target == 'remote':
             await self.start()
             proc = await asyncio.create_subprocess_exec(*self.chrome_command(), '--new-tab', url,
