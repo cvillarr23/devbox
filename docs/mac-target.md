@@ -23,7 +23,7 @@ browser ── gateway container (ttyd, dashboard)
 
 3. Choose the account sessions run as:
 
-   - **Your own account.** Sessions use your existing Claude Code login, settings and repositories. The SSH key you mount into the gateway can then do anything you can on the Mac, and every container session and agent can read it. That is about as much access as a native session already has, but keep the key out of any gateway that runs work you don't trust.
+   - **Your own account.** Sessions use your existing Claude Code login, settings, plugins, MCP servers and repositories. The SSH key you mount into the gateway can then do anything you can on the Mac, and every container session and agent can read it. That is about as much access as a native session already has, but keep the key out of any gateway that runs work you don't trust. See [Your own account](#your-own-account) for what bootstrap changes there.
    - **A dedicated account.** `sudo scripts/setup-ssh-target.sh` creates an unprivileged user, as for any other SSH target. Log in to Claude Code once as that user, for example with `sudo -iu <user> claude`.
 
 4. Authorize a key that belongs only to the gateway. `restrict` turns off SSH port forwarding and agent forwarding; devbox forwards ports through its helper instead. `pty` keeps terminals working:
@@ -70,6 +70,29 @@ docker compose exec devbox devbox doctor
 ```
 
 `doctor` reports the Mac with `platform.system: Darwin` and the Zellij and Claude Code versions found there. Choose **mac** as the environment for a new session, or set `DEVBOX_DEFAULT_ENVIRONMENT=mac` in `.env` to make it the default.
+
+## Your own account
+
+Bootstrap merges devbox's entries into your own Claude Code and Codex config. Back the files up before the first bootstrap:
+
+```sh
+cp -p ~/.claude.json ~/.claude.json.bak-devbox
+cp -p ~/.claude/settings.json ~/.claude/settings.json.bak-devbox
+```
+
+What bootstrap adds, and nothing else:
+
+- `~/.claude/settings.json`: one hook group per event whose command runs `~/.local/share/devbox/devbox-status`, the `devbox` marketplace and `enabledPlugins["devbox@devbox"]`, and `remoteControlAtStartup` if you haven't set it.
+- `~/.claude.json`: the `devbox` MCP server, and `claudeInChromeDefaultEnabled` if you haven't set it.
+- `~/.codex/hooks.json`, `~/.codex/config.toml` and `~/.codex/skills`: the same for Codex.
+
+Your own hooks, MCP servers, plugins and permissions stay as they are, and a second bootstrap changes nothing. The hooks and the MCP server run Homebrew's `python3` by absolute path, so Claude Code started from Terminal runs them too. They do nothing there: a hook records state only for an agent running in a devbox session. To keep Remote Control at startup or Claude in Chrome off without touching your settings, set `claude_remote_control: false` or `claude_in_chrome: false` on the `mac` environment.
+
+To take devbox's entries out again, run this on the Mac:
+
+```sh
+python3 ~/.local/share/devbox/bootstrap.py --remove
+```
 
 ## Claude Code login over SSH
 

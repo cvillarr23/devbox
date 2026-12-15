@@ -314,3 +314,99 @@ def test_install_mcp_chrome_opt_out_writes_nothing(tmp_path):
 def test_install_hooks_passes_chrome_choice(tmp_path):
     install_hooks(tmp_path / 'root', tmp_path, remote_control=True, chrome=False)
     assert 'claudeInChromeDefaultEnabled' not in json.loads((tmp_path / '.claude.json').read_text())
+
+
+def _own_account_home(tmp_path):
+    """A home with the user's own Claude and Codex setup, as on a Mac target."""
+    home = tmp_path / 'home'
+    (home / '.claude').mkdir(parents=True)
+    (home / '.codex').mkdir()
+    (home / '.claude/settings.json').write_text(json.dumps({
+        'permissions': {'allow': ['Bash(git status)']},
+        'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': 'say done'}]}]},
+        'enabledPlugins': {'mine@market': True},
+        'extraKnownMarketplaces': {'market': {'source': {'source': 'github', 'repo': 'me/market'}}},
+        'remoteControlAtStartup': False,
+    }, indent=4))
+    (home / '.claude.json').write_text(json.dumps({'mcpServers': {'jira': {'command': 'jira-mcp'}},
+                                                   'claudeInChromeDefaultEnabled': False}))
+    (home / '.codex/config.toml').write_text('model = "gpt"\n\n[mcp_servers.jira]\ncommand = "jira-mcp"\n')
+    return home
+
+
+def _snapshot(home):
+    return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in (
+        home / '.claude/settings.json', home / '.claude.json', home / '.codex/config.toml', home / '.codex/hooks.json')}
+
+
+def test_own_account_setup_survives_bootstrap(tmp_path):
+    home = _own_account_home(tmp_path)
+    install_hooks(make_bundle(tmp_path), home, remote_control=True, chrome=True, python='/opt/homebrew/bin/python3')
+    settings = json.loads((home / '.claude/settings.json').read_text())
+    assert settings['permissions'] == {'allow': ['Bash(git status)']}
+    assert settings['hooks']['Stop'][0] == {'hooks': [{'type': 'command', 'command': 'say done'}]}
+    assert settings['hooks']['Stop'][1]['hooks'][0]['command'].startswith('/opt/homebrew/bin/python3 ')
+    assert settings['enabledPlugins'] == {'mine@market': True, 'devbox@devbox': True}
+    assert settings['remoteControlAtStartup'] is False
+    claude = json.loads((home / '.claude.json').read_text())
+    assert claude['mcpServers']['jira'] == {'command': 'jira-mcp'} and claude['claudeInChromeDefaultEnabled'] is False
+    assert claude['mcpServers']['devbox']['command'] == '/opt/homebrew/bin/python3'
+    assert 'command = "/opt/homebrew/bin/python3"' in (home / '.codex/config.toml').read_text()
+
+
+def test_second_bootstrap_leaves_files_untouched(tmp_path):
+    home = _own_account_home(tmp_path)
+    base = make_bundle(tmp_path)
+    install_hooks(base, home, remote_control=True, python='/opt/homebrew/bin/python3')
+    before = _snapshot(home)
+    install_hooks(base, home, remote_control=True, python='/opt/homebrew/bin/python3')
+    assert _snapshot(home) == before
+
+
+def test_bootstrap_refreshes_its_own_mcp_interpreter(tmp_path):
+    home = _own_account_home(tmp_path)
+    base = make_bundle(tmp_path)
+    install_hooks(base, home)
+    install_hooks(base, home, python='/opt/homebrew/bin/python3')
+    assert json.loads((home / '.claude.json').read_text())['mcpServers']['devbox']['command'] == '/opt/homebrew/bin/python3'
+
+
+def test_remove_restores_the_users_own_setup(tmp_path):
+    from bootstrap import remove
+    home = _own_account_home(tmp_path)
+    original = {p: json.loads(p.read_text()) for p in (home / '.claude/settings.json', home / '.claude.json')}
+    codex = (home / '.codex/config.toml').read_text()
+    base = make_bundle(tmp_path)
+    install_hooks(base, home, remote_control=True, chrome=True)
+    (home / '.claude/skills').mkdir()
+    (home / '.claude/skills/devbox-msg').symlink_to(base / 'plugins/devbox/skills/devbox-msg')
+    remove(home)
+    assert {p: json.loads(p.read_text()) for p in original} == original
+    assert (home / '.codex/config.toml').read_text() == codex
+    assert 'devbox-status' not in (home / '.codex/hooks.json').read_text()
+    assert not list((home / '.codex/skills').iterdir()) and not list((home / '.claude/skills').iterdir())
+    assert remove(home) == []
+
+
+def test_remove_keeps_preferences_bootstrap_set(tmp_path):
+    from bootstrap import remove
+    home = tmp_path / 'home'
+    install_hooks(make_bundle(tmp_path), home, remote_control=True, chrome=True)
+    remove(home)
+    assert json.loads((home / '.claude/settings.json').read_text()) == {'remoteControlAtStartup': True}
+    assert json.loads((home / '.claude.json').read_text()) == {'mcpServers': {}, 'claudeInChromeDefaultEnabled': True,
+                                                               'hasCompletedClaudeInChromeOnboarding': True}
+
+
+@pytest.mark.parametrize('config,env,expected', [
+    ({}, {}, ['1', '1']),
+    ({'claude_remote_control': False, 'claude_in_chrome': False}, {}, ['0', '0']),
+    ({'claude_in_chrome': True}, {'DEVBOX_CLAUDE_IN_CHROME': '0', 'DEVBOX_CLAUDE_REMOTE_CONTROL': '0'}, ['0', '1']),
+])
+def test_install_flags_prefer_the_environment(monkeypatch, config, env, expected):
+    from bootstrap import install_flags
+    for key in ('DEVBOX_CLAUDE_IN_CHROME', 'DEVBOX_CLAUDE_REMOTE_CONTROL'):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert install_flags(config) == expected

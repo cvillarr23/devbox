@@ -93,6 +93,30 @@ class DevboxStatusCliTest(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "sessions")))
 
+    def claude_in_pane(self, pid):
+        """A fake process table holding one devbox claude in s1:3, working in the temp dir."""
+        proc = os.path.join(self.tmp.name, "proc")
+        d = os.path.join(proc, str(pid))
+        os.makedirs(d)
+        with open(os.path.join(d, "cmdline"), "wb") as f:
+            f.write(b"claude\0")
+        with open(os.path.join(d, "environ"), "wb") as f:
+            f.write(b"ZELLIJ_SESSION_NAME=s1\0ZELLIJ_PANE_ID=3\0")
+        with open(os.path.join(d, "stat"), "w") as f:
+            f.write("%d (claude) S 1 %s\n" % (pid, " ".join(["0"] * 17 + ["100"] + ["0"] * 5)))
+        os.symlink(self.tmp.name, os.path.join(d, "cwd"))
+        return {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.tmp.name, "DEVBOX_PROC_ROOT": proc}
+
+    def test_claude_outside_devbox_in_the_same_cwd_is_not_recorded(self):
+        env = self.claude_in_pane(os.getpid() + 100000)
+        self.hook({"hook_event_name": "UserPromptSubmit", "cwd": self.tmp.name}, env=env)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "sessions")))
+
+    def test_claude_found_by_process_is_recorded_when_it_runs_the_hook(self):
+        env = self.claude_in_pane(os.getpid())
+        self.hook({"hook_event_name": "UserPromptSubmit", "cwd": self.tmp.name}, env=env)
+        self.assertEqual(self.entry()["state"], "working")
+
     def test_garbage_input_still_exits_zero(self):
         for bad in ["not json", "", "[1,2]"]:
             r = self.hook(bad)
