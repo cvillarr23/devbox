@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import devbox_store as store
+import proc_info
 
 _lock = threading.Lock()
 _cache = (0, [])
@@ -104,9 +105,16 @@ def fetch(path):
         return records
 
 
+def _sockets(uid):
+    # Codex puts its daemon socket under /tmp on Linux and may use $TMPDIR
+    # (a per-user /var/folders path) on macOS.
+    roots = {Path('/tmp'), Path(os.environ.get('TMPDIR') or '/tmp')}
+    return [p for r in sorted(roots) for p in (r / f'codex-daemon-{uid}').glob('*')]
+
+
 def threads():
     global _cache
-    if os.environ.get('DEVBOX_PROC_ROOT', '/proc') != '/proc':
+    if proc_info.faked():
         return []
     with _lock:
         if time.monotonic() - _cache[0] < 2:
@@ -115,7 +123,7 @@ def threads():
             state = Path(store.state_dir()) / 'sessions'
             uid = state.stat().st_uid if state.exists() else os.getuid()
             configured = os.environ.get('DEVBOX_CODEX_SOCKET')
-            paths = [Path(configured)] if configured else list(Path(f'/tmp/codex-daemon-{uid}').glob('*'))
+            paths = [Path(configured)] if configured else _sockets(uid)
             sockets = [p for p in paths if stat.S_ISSOCK(p.stat().st_mode)]
             records = fetch(sockets[0]) if len(sockets) == 1 else []
         except (OSError, ValueError, KeyError, TypeError):

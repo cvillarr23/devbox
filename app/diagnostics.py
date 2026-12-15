@@ -5,10 +5,12 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parent
 MANAGED_SETTINGS = {'codex': Path('/etc/codex/requirements.toml'),
-                    'claude': Path('/etc/claude-code/managed-settings.json')}
+                    'claude': Path('/Library/Application Support/ClaudeCode/managed-settings.json'
+                                   if sys.platform == 'darwin' else '/etc/claude-code/managed-settings.json')}
 
 
 def _read(path):
@@ -132,11 +134,11 @@ def report():
                 sandbox['error'] = result.stderr.strip().splitlines()[0][:300] if result.stderr.strip() else 'Sandbox probe failed'
         except (OSError, subprocess.TimeoutExpired):
             sandbox['error'] = 'Sandbox probe failed or timed out'
-    return {'platform': {'machine': platform.machine()}, 'confinement': confinement(),
+    return {'platform': {'machine': platform.machine(), 'system': platform.system()}, 'confinement': confinement(),
             'sandbox': sandbox, 'tools': tools, 'agent_settings': agent_settings(), 'hook_permissions': {
         'helper_readable': os.access(ROOT / 'devbox-status', os.R_OK),
-        'codex_managed_readable': os.access('/etc/codex/requirements.toml', os.R_OK),
+        'codex_managed_readable': os.access(MANAGED_SETTINGS['codex'], os.R_OK),
         'codex_user_readable': os.access(Path.home() / '.codex/hooks.json', os.R_OK),
-        'claude_managed_readable': os.access('/etc/claude-code/managed-settings.json', os.R_OK),
+        'claude_managed_readable': os.access(MANAGED_SETTINGS['claude'], os.R_OK),
         'claude_user_readable': os.access(Path.home() / '.claude/settings.json', os.R_OK),
     }}

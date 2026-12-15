@@ -19,6 +19,7 @@ import urllib.parse
 import uuid
 import agent_process
 import codex_daemon
+import proc_info
 import prompt_templates
 import work_items
 
@@ -401,10 +402,6 @@ def _agents_dir(name):
     return os.path.join(session_dir(name), "agents")
 
 
-def _proc_root():
-    return os.environ.get("DEVBOX_PROC_ROOT", "/proc")
-
-
 def attached_pane(session_id):
     """(zellij session, pane) of the newest `claude attach <id>` client for
     this Claude session, else None.
@@ -415,26 +412,26 @@ def attached_pane(session_id):
     if not session_id:
         return None
     best = None
-    root = _proc_root()
-    for pid in os.listdir(root):
-        if not pid.isdigit():
-            continue
+    try:
+        pids = proc_info.pids()
+    except OSError:
+        return None
+    for pid in pids:
         try:
-            with open(os.path.join(root, pid, "cmdline"), "rb") as f:
-                argv = f.read().decode(errors="replace").split("\0")
-            if "claude" not in os.path.basename(argv[0]) or "attach" not in argv:
+            argv = proc_info.argv(pid)
+            if not argv or "claude" not in os.path.basename(argv[0]) or "attach" not in argv:
                 continue
             ident = next((a for a in argv[argv.index("attach") + 1:] if a and not a.startswith("-")), "")
             if len(ident) < 8 or not session_id.startswith(ident):
                 continue
-            with open(os.path.join(root, pid, "environ"), "rb") as f:
-                env = dict(kv.split("=", 1) for kv in f.read().decode(errors="replace").split("\0") if "=" in kv)
+            env = proc_info.environ(pid)
             session, pane = env.get("ZELLIJ_SESSION_NAME"), env.get("ZELLIJ_PANE_ID")
             if not (valid_name(session) and pane and PANE_RE.match(pane)):
                 continue
-            with open(os.path.join(root, pid, "stat")) as f:
-                raw = f.read()
-            start = int(raw[raw.rindex(")") + 2:].split()[19])
+            started = proc_info.start(pid)
+            if started is None:
+                continue
+            start = started[0]
         except (OSError, ValueError, IndexError):
             continue
         if best is None or start > best[0]:

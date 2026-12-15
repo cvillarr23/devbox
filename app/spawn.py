@@ -6,7 +6,6 @@ so the same checks and the same Zellij layout apply on both sides of the relay.
 import json
 import os
 import re
-import shlex
 import subprocess
 import threading
 import time
@@ -272,7 +271,8 @@ def layout(cwd, script):
             pane split_direction="horizontal" size="30%%" {
                 pane
                 pane {
-                    command "htop"
+                    command "sh"
+                    args "-c" "command -v htop >/dev/null && exec htop || exec top"
                     start_suspended false
                 }
             }
@@ -476,11 +476,8 @@ def _create_detached(name, cwd, layout_file, env):
     client, so a pty client creates the layout and is dropped once the session
     exists. The session and the agent in it keep running.
     """
-    command = shlex.join(["zellij", "--config", zellij_config(), "--new-session-with-layout",
-                          str(layout_file), "--session", name])
-    client = subprocess.Popen(["script", "-qfc", command, "/dev/null"], cwd=cwd, env=env,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, start_new_session=True)
+    client = pane_input.pty_client(["zellij", "--config", zellij_config(), "--new-session-with-layout",
+                                    str(layout_file), "--session", name], cwd=cwd, env=env)
     try:
         _wait_for_session(name, env)
     finally:

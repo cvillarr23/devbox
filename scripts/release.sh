@@ -47,10 +47,11 @@ bump_pins() {
   done
   for f in "${PIN_FILES[@]}"; do
     case $f in
-      */plugin.json) sed -i "s/^\( *\"version\": \"\)$oldre\"/\1$new\"/" "$root/$f" ;;
-      */kustomization.yaml) sed -i "s/^\( *newTag: \)$oldre\$/\1$new/" "$root/$f" ;;
-      *) sed -i "s#\(ghcr.io/cvillarr23/devbox:\)$oldre\$#\1$new#" "$root/$f" ;;
+      */plugin.json) sed -i.bak "s/^\( *\"version\": \"\)$oldre\"/\1$new\"/" "$root/$f" ;;
+      */kustomization.yaml) sed -i.bak "s/^\( *newTag: \)$oldre\$/\1$new/" "$root/$f" ;;
+      *) sed -i.bak "s#\(ghcr.io/cvillarr23/devbox:\)$oldre\$#\1$new#" "$root/$f" ;;
     esac
+    rm -f "$root/$f.bak"  # -i.bak: the one in-place form GNU and BSD sed share
   done
 }
 

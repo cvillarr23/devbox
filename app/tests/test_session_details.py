@@ -18,6 +18,7 @@ class DetailsTest(unittest.TestCase):
 
     def test_worktrees_share_repository(self):
         with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)  # macOS: /var is a link to /private/var
             # Reproduce an unrelated empty ancestor marker without relying on
             # the test runner's /tmp being dirty.
             Path(tmp, '.git').mkdir()
@@ -32,6 +33,7 @@ class DetailsTest(unittest.TestCase):
 
     def test_unborn_repository_and_nested_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)  # macOS: /var is a link to /private/var
             repo = Path(tmp, 'repo')
             self.git('init', repo)
             folder = repo / 'nested'
@@ -40,6 +42,7 @@ class DetailsTest(unittest.TestCase):
 
     def test_relative_gitdir_and_broken_markers(self):
         with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)  # macOS: /var is a link to /private/var
             root = Path(tmp)
             self.git('init', '--separate-git-dir', root / 'metadata', root / 'repo')
             marker = root / 'repo/.git'

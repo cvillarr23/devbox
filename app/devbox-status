@@ -23,18 +23,10 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import devbox_store as store  # noqa: E402
 import messages  # noqa: E402
 import agent_process  # noqa: E402
+import proc_info  # noqa: E402
 from current_session import detect, SessionDetectionError  # noqa: E402
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
-
-
-def _stat(pid):
-    """(comm, ppid) from /proc/<pid>/stat; comm may itself contain spaces."""
-    with open("/proc/%d/stat" % pid) as f:
-        raw = f.read()
-    comm = raw[raw.index("(") + 1:raw.rindex(")")]
-    ppid = int(raw[raw.rindex(")") + 2:].split()[1])
-    return comm, ppid
 
 
 def agent_pid():
@@ -42,7 +34,10 @@ def agent_pid():
     (Claude Code runs hooks via `sh -c`; Codex runs them directly)."""
     pid = os.getppid()
     for _ in range(8):
-        comm, ppid = _stat(pid)
+        try:
+            comm, ppid = proc_info.parent(pid)
+        except (OSError, ValueError, IndexError):
+            return pid
         if comm not in SHELLS or ppid <= 1:
             return pid
         pid = ppid
