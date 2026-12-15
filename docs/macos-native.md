@@ -82,3 +82,8 @@ Uninstall removes the LaunchAgent, the CLI links and devbox's entries in your ag
 - **Homebrew's zellij and ttyd** replace the image's pinned builds. Agent CLIs update themselves as usual; devbox does not pin them.
 - **No helper relay.** The CLIs set `DEVBOX_NATIVE=1`. If the gateway is stopped they say so, even when the Mac also has an SSH helper in `~/.local/share/devbox` for a Docker gateway.
 - **No shell setup.** devbox does not touch `~/.zshrc` or `~/.zshenv`; sessions use your shell.
+
+## Troubleshooting
+
+- **`cannot write ~/Library/LaunchAgents`**: something installed earlier with `sudo` left the folder owned by root. Run `sudo chown "$(id -un)" ~/Library/LaunchAgents` and install again. Change the folder only, not its contents: other installers' plists can stay root-owned, and launchd still loads them. The script checks this before it changes anything in `~/.claude`.
+- **The gateway does not answer**: `tail -n 100 ~/Library/Logs/devbox/gateway.log`, and `launchctl print gui/$(id -u)/io.github.cvillarr23.devbox` for its state and last exit code.
