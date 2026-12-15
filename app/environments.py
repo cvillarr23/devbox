@@ -42,8 +42,9 @@ def load(path=None):
             value = config.get(key)
             if not isinstance(value, str) or not value or value.startswith('-') or '\n' in value or '\0' in value:
                 raise ValueError(f'{name}: invalid {key}')
-        if not isinstance(config.get('auto_bootstrap', False), bool):
-            raise ValueError(f'{name}: auto_bootstrap must be true or false')
+        for key in ('auto_bootstrap', 'claude_remote_control', 'claude_in_chrome'):
+            if not isinstance(config.get(key, False), bool):
+                raise ValueError(f'{name}: {key} must be true or false')
         path = config.get('path', [])
         if (kind == 'local' and path) or not isinstance(path, list) or not all(
                 isinstance(d, str) and d.startswith('/') and not any(c in d for c in ':\n\0') for d in path):

@@ -495,13 +495,14 @@ def test_mismatch_without_auto_bootstrap_still_refuses_old_protocol(monkeypatch)
     assert boots == []
 
 
-def test_auto_bootstrap_must_be_boolean(tmp_path):
+@pytest.mark.parametrize('key', ['auto_bootstrap', 'claude_remote_control', 'claude_in_chrome'])
+def test_environment_flags_must_be_boolean(tmp_path, key):
     f = tmp_path / 'e.yaml'
-    f.write_text('environments:\n  s:\n    type: ssh\n    host: h\n    auto_bootstrap: "yes"\n')
-    with pytest.raises(ValueError, match='auto_bootstrap'):
+    f.write_text(f'environments:\n  s:\n    type: ssh\n    host: h\n    {key}: "yes"\n')
+    with pytest.raises(ValueError, match=key):
         environments.load(str(f))
-    f.write_text('environments:\n  s:\n    type: ssh\n    host: h\n    auto_bootstrap: true\n')
-    assert environments.load(str(f))['s']['auto_bootstrap'] is True
+    f.write_text(f'environments:\n  s:\n    type: ssh\n    host: h\n    {key}: true\n')
+    assert environments.load(str(f))['s'][key] is True
 
 
 class _DeadRemote:

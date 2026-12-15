@@ -66,7 +66,7 @@ def ensure_remote_control(path, enabled):
     content['remoteControlAtStartup'] = bool(enabled)
     path.parent.mkdir(parents=True, exist_ok=True)
     _backup_once(path)
-    path.write_text(json.dumps(content, indent=2) + '\n')
+    _write_atomic(path, json.dumps(content, indent=2) + '\n')
 
 
 def _managed_note(agent, path, target):
@@ -96,11 +96,17 @@ def _symlinked(path, hint):
     return True
 
 
-def install_mcp(root, home, chrome=None):
+def _ours(entry, script):
+    """A `devbox` MCP entry bootstrap wrote: it runs this bundle's server, so its interpreter may be refreshed."""
+    return isinstance(entry, dict) and entry.get('args') == [script]
+
+
+def install_mcp(root, home, chrome=None, python='python3'):
     """Register the devbox MCP server for Claude and Codex in the user's own config.
 
     Same rule as the hooks: other entries are never touched, and an existing
-    `devbox` entry is the user's to keep. Symlinked configs are skipped.
+    `devbox` entry is the user's to keep, unless it is the one bootstrap wrote
+    for this bundle. Symlinked configs are skipped.
     Managed config is not used because Claude treats managed-mcp.json as the
     only MCP source.
 
@@ -113,14 +119,15 @@ def install_mcp(root, home, chrome=None):
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     script = str(Path(root) / 'mcp_server.py')
-    entry = {'type': 'stdio', 'command': 'python3', 'args': [script], 'env': {}}
+    entry = {'type': 'stdio', 'command': python, 'args': [script], 'env': {}}
     claude = home / '.claude.json'
     if not _symlinked(claude, f'"mcpServers": {{"devbox": {json.dumps(entry)}}}'):
         try:
             content = json.loads(claude.read_text()) if claude.exists() else {}
             servers = content.setdefault('mcpServers', {})
-            changed = 'devbox' not in servers
-            servers.setdefault('devbox', entry)
+            changed = 'devbox' not in servers or (_ours(servers['devbox'], script) and servers['devbox'] != entry)
+            if changed:
+                servers['devbox'] = entry
             if chrome and 'claudeInChromeDefaultEnabled' not in content:
                 # The first-run notice would block a spawned session's prompt.
                 content.setdefault('hasCompletedClaudeInChromeOnboarding', True)
@@ -131,7 +138,7 @@ def install_mcp(root, home, chrome=None):
         except (ValueError, AttributeError):
             print(f'devbox: not registering MCP server, cannot parse {claude}', file=sys.stderr)
     codex = home / '.codex/config.toml'
-    table = f'[mcp_servers.devbox]\ncommand = "python3"\nargs = [{json.dumps(script)}]\n'
+    table = f'[mcp_servers.devbox]\ncommand = {json.dumps(python)}\nargs = [{json.dumps(script)}]\n'
     if not _symlinked(codex, table):
         text = codex.read_text() if codex.exists() else ''
         if not CODEX_MCP_TABLE.search(text):
@@ -171,7 +178,7 @@ def enable_plugin(path, base):
     if json.dumps(content, sort_keys=True) != before:
         path.parent.mkdir(parents=True, exist_ok=True)
         _backup_once(path)
-        path.write_text(json.dumps(content, indent=2) + '\n')
+        _write_atomic(path, json.dumps(content, indent=2) + '\n')
     return True
 
 
@@ -220,12 +227,17 @@ def _plugin_note(path):
     return f'devbox plugin not enabled: {path} is a symlink; add enabledPlugins "{PLUGIN_ID}" and the devbox marketplace there'
 
 
-def install_hooks(root, home, managed=False, remote_control=None, chrome=None):
-    """Install hooks; return notes for user settings left alone because they are symlinked."""
+def install_hooks(root, home, managed=False, remote_control=None, chrome=None, python='python3'):
+    """Install hooks; return notes for user settings left alone because they are symlinked.
+
+    `python` runs the hooks and the MCP server. On a target it is the absolute interpreter
+    bootstrap found on the environment's path: agents the user starts outside devbox (a
+    Terminal on a Mac) get a PATH whose python3 may be too old for the helper.
+    """
     home = Path(home)
     notes = []
     for agent in ('claude', 'codex'):
-        command = shlex.join(['python3', str(root / 'devbox-status'), 'hook', '--agent', agent])
+        command = shlex.join([python, str(root / 'devbox-status'), 'hook', '--agent', agent])
         if managed:
             if agent == 'codex':
                 path = Path('/etc/codex/requirements.toml')
@@ -248,6 +260,7 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None):
                     print(_plugin_note(path), file=sys.stderr)
                 continue
         content = json.loads(path.read_text()) if path.exists() else {}
+        before = json.dumps(content, sort_keys=True)
         if managed:
             content.setdefault('env', {})['DISABLE_AUTOUPDATER'] = '1'
         if managed and agent == 'claude':
@@ -256,14 +269,15 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None):
         hooks = content.setdefault('hooks', {})
         events = EVENTS if agent == 'codex' else EVENTS[:-1] + ['Notification']
         for event in events:
-            groups = [g for g in hooks.get(event, []) if not any('devbox-status' in h.get('command', '') for h in g.get('hooks', []))]
+            groups = [g for g in hooks.get(event, []) if not _devbox_group(g)]
             group = {'hooks': [{'type': 'command', 'command': command, 'timeout': 3 if event in ('SessionEnd', 'Interrupt') else 5}]}
             if event == 'Notification':
                 group['matcher'] = 'permission_prompt|elicitation_dialog'
             hooks[event] = groups + [group]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _backup_once(path)
-        path.write_text(json.dumps(content, indent=2) + '\n')
+        if json.dumps(content, sort_keys=True) != before:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _backup_once(path)
+            _write_atomic(path, json.dumps(content, indent=2) + '\n')
         if agent == 'claude' and not managed:
             if remote_control is not None:
                 ensure_remote_control(path, remote_control)
@@ -271,8 +285,93 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None):
                 print(_plugin_note(path), file=sys.stderr)
     install_skills(root, home)
     if not managed:
-        install_mcp(root, home, chrome)
+        install_mcp(root, home, chrome, python)
     return notes
+
+
+def _devbox_group(group):
+    return any('devbox-status' in h.get('command', '') for h in group.get('hooks', []))
+
+
+def _strip_hooks(content):
+    """Drop devbox's hook groups, and events left with none."""
+    hooks = content.get('hooks', {})
+    for event in list(hooks):
+        hooks[event] = [g for g in hooks[event] if not _devbox_group(g)]
+        if not hooks[event]:
+            del hooks[event]
+    if not hooks:
+        content.pop('hooks', None)
+
+
+def _strip_plugin(content):
+    content.get('enabledPlugins', {}).pop(PLUGIN_ID, None)
+    content.get('extraKnownMarketplaces', {}).pop(MARKETPLACE, None)
+    for key in ('enabledPlugins', 'extraKnownMarketplaces'):
+        if content.get(key) == {}:
+            del content[key]
+
+
+def _strip_mcp(content):
+    content.get('mcpServers', {}).pop('devbox', None)
+
+
+def _edit_json(path, *edits):
+    """Apply edits to a JSON file in place; skip a missing, symlinked or unparseable one."""
+    if not path.is_file() or managed_link(path):
+        return False
+    try:
+        content = json.loads(path.read_text())
+        before = json.dumps(content, sort_keys=True)
+        for edit in edits:
+            edit(content)
+    except (ValueError, AttributeError):
+        print(f'devbox: left {path} alone, cannot parse it', file=sys.stderr)
+        return False
+    if json.dumps(content, sort_keys=True) == before:
+        return False
+    _write_atomic(path, json.dumps(content, indent=2) + '\n')
+    return True
+
+
+def _strip_codex_mcp(path):
+    """Remove the [mcp_servers.devbox] table bootstrap appended, up to the next table."""
+    if not path.is_file() or path.is_symlink():
+        return False
+    text = path.read_text()
+    match = CODEX_MCP_TABLE.search(text)
+    if not match:
+        return False
+    end = re.compile(r'^\s*\[', re.M).search(text, match.end())
+    rest = text[end.start():] if end else ''
+    _write_atomic(path, text[:match.start()].rstrip('\n') + ('\n' if text[:match.start()].strip() else '') + rest)
+    return True
+
+
+def _remove_skill_links(home):
+    for agent in ('.claude', '.codex'):
+        for skill in SKILLS:
+            link = home / agent / 'skills' / skill
+            if _owned_link(link, plugin_base(ROOT)):
+                link.unlink()
+
+
+def remove(home):
+    """Undo bootstrap's user-level changes: hooks, the devbox MCP server, plugin and skill links.
+
+    remoteControlAtStartup and the Claude in Chrome keys stay: once written they read the
+    same as a choice the user made. Returns the files changed.
+    """
+    home = Path(home)
+    changed = [path for path, edits in (
+        (home / '.claude/settings.json', (_strip_hooks, _strip_plugin)),
+        (home / '.codex/hooks.json', (_strip_hooks,)),
+        (home / '.claude.json', (_strip_mcp,)),
+    ) if _edit_json(path, *edits)]
+    if _strip_codex_mcp(home / '.codex/config.toml'):
+        changed.append(home / '.codex/config.toml')
+    _remove_skill_links(home)
+    return changed
 
 
 BUNDLE_APP_FILES = ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox_store.py', 'agent_process.py', 'proc_info.py', 'codex_daemon.py', 'devbox-status', 'cli.py', 'current_session.py', 'spawn.py', 'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'prompt_answer.py', 'work_items.py', 'mcp_server.py', 'user_config.py', 'release.py', 'usage.py', 'vault_token.py')
@@ -311,11 +410,25 @@ def archive():
     return base64.b64encode(buf.getvalue()).decode()
 
 
+def install_flags(config):
+    """remote_install's argv flags: the environment's own choice, else the gateway's default."""
+    remote_control = config.get('claude_remote_control', remote_control_enabled())
+    chrome = config.get('claude_in_chrome', claude_in_chrome_enabled())
+    return ['1' if remote_control else '0', '1' if chrome else '0']
+
+
 async def bootstrap(config):
     from environments import run, transport, with_path
     payload = archive()
     # Fixed program; data is transferred on stdin, never interpolated in shell commands.
     program = (ROOT / 'remote_install.py').read_text()
-    return (await run(transport(config, with_path(config, ['python3', '-c', program, '1' if remote_control_enabled() else '0',
-                                                          '1' if claude_in_chrome_enabled() else '0'])),
+    return (await run(transport(config, with_path(config, ['python3', '-c', program, *install_flags(config)])),
                       payload.encode(), timeout=60)).decode()
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] != ['--remove']:
+        raise SystemExit('usage: bootstrap.py --remove   (undo devbox hooks, MCP server and plugin in your home)')
+    for path in remove(Path.home()):
+        print(f'removed devbox entries from {path}')
+    print('Kept remoteControlAtStartup and claudeInChromeDefaultEnabled; edit them in Claude Code if you want them off.')
