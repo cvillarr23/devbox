@@ -31,8 +31,8 @@ pbcopy < ~/Library/Application\ Support/devbox/data/access-token
 |---|---|
 | `--version X.Y.Z` | Install that release (default: the release this script was pinned at) |
 | `--from-checkout [DIR]` | Install from a checkout (default: the one the script is in) |
-| `--port N` | Gateway port (default 7680) |
-| `--workspace DIR` | Default folder for new sessions (default `$HOME`) |
+| `--port N` | Gateway port (default 7680; a re-run keeps the installed one) |
+| `--workspace DIR` | Default folder for new sessions (default `$HOME`; a re-run keeps the installed one) |
 | `--no-remote-control`, `--no-chrome` | Do not turn on `remoteControlAtStartup` or Claude in Chrome when you have not chosen yet |
 | `--uninstall [--purge]` | Remove devbox; see below |
 

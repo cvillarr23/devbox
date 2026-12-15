@@ -23,7 +23,7 @@ log() { echo "install-macos: $*" >&2; }
 
 usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
 
-version=$DEVBOX_VERSION checkout='' port=7680 workspace=$HOME action=install purge=0 flags=()
+version=$DEVBOX_VERSION checkout='' port='' workspace='' action=install purge=0 flags=()
 while [ $# -gt 0 ]; do
   case $1 in
     --version) version=${2#v}; shift ;;
@@ -40,6 +40,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# installed SETTING: a value the installed LaunchAgent has, so an upgrade keeps --port and --workspace.
+installed() {
+  /usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$PLIST" 2>/dev/null || true
+}
 
 check_mac() {
   [ "$(uname -s)" = Darwin ] || die "this installs devbox natively on macOS; on Linux use the Docker quickstart"
@@ -113,6 +118,8 @@ prune_releases() {
 
 install() {
   check_mac
+  port=${port:-$(installed DEVBOX_PORT)} workspace=${workspace:-$(installed DEVBOX_WORKSPACE)}
+  port=${port:-7680} workspace=${workspace:-$HOME}
   brew_deps
   mkdir -p "$PREFIX/releases"
   local name previous release
