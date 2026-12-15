@@ -134,6 +134,8 @@ Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent messa
    ```
 
    A missing or invalid file means the defaults.
+
+   A `local.toml` in the same directory (untracked, for this machine only) is read over it: a key set in both takes the `local.toml` value, and tables merge key by key. A missing or invalid `local.toml` changes nothing. This applies to every table of the user config, not only `[messages]`. Environment variables still win over both files.
 4. The defaults: `question`, `blocker`, `contract`, `review` and `github` are urgent. `update` and `done` are not, except that a session which has spawned children (a PM) also nudges on `done`.
 
 A message gets one pointer line per pane per batch, never one per message. An idle PM wakes within `nudge_after` + `batch_window` of a child's `done`. On a managed target the server resolves each message's urgency and the target stores it, but `nudge_after` and `batch_window` use the defaults there. The server also copies the session's `meta.json` (parent link, title, message settings) to the target when it connects, when it spawns a child and after every change, so the target's own copy matches the server's. If typing a nudge fails (no focusable pane, `zellij` unavailable), the message is nudged again after 30 seconds.
