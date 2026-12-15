@@ -39,6 +39,7 @@
 | `DEVBOX_NOTIFY_QUIET_HOURS` | unset | `HH:MM-HH:MM` in the server's local time zone, for example `23:00-07:00` (may span midnight). Nothing is sent in this window, and notifications that would have fired are dropped, not delayed |
 | `DEVBOX_SOCKET` | `/tmp/devbox-control.sock` | Private local CLI socket, mode 0600 |
 | `DEVBOX_CODEX_SOCKET` | autodetected | Optional existing local Codex daemon Unix socket |
+| `DEVBOX_CA_CERTS` | unset | Path inside the container to an extra PEM CA bundle, such as a corporate TLS-inspection root, which every tool a session runs then trusts ([Corporate proxy and CA bundle](#corporate-proxy-and-ca-bundle)). Startup fails if it is set but unreadable |
 
 `DEVBOX_HOST_PORT` and `DEVBOX_PROJECTS` are Compose substitutions, not application settings. `.env` is ignored by Git and excluded from image builds.
 
@@ -243,6 +244,50 @@ A PM session's page follows its children through one long-lived server-sent even
 In `proxy` authentication mode, protect the whole gateway, including `/s/`, `/browser/`, and `/api/`, with the upstream authentication layer. There is no token form: `/login` redirects to the dashboard (the [token port](#token-port), if set, keeps its own). For local trials, use the default token mode and port-forwarding.
 
 `cloudflare-access` mode removes the token form and verifies the Access JWT on every HTTP request and WebSocket upgrade, including `/s/`, `/browser/`, and `/api/`. The JWT comes from the `Cf-Access-Jwt-Assertion` header, falling back to the `CF_Authorization` cookie. Devbox checks the RS256 signature against the team's keys at `https://<team domain>/cdn-cgi/access/certs`, plus `aud`, `iss=https://<team domain>`, `exp` and `nbf` with 30 seconds of leeway. Keys are cached by `kid`; an unknown `kid` triggers a refetch, at most once every 30 seconds, and devbox rejects every request while it has no keys. Unlike `proxy` mode, a request that bypasses Access, such as one sent straight to the ClusterIP from another pod, gets `401`. `/healthz` stays open for probes. Startup fails if the team domain or AUD is missing. The pod must be able to reach the team domain over HTTPS.
+
+## Corporate proxy and CA bundle
+
+Behind a corporate proxy, set the usual variables in `.env` (Docker) or the pod's `env` (Kubernetes): `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, in either case. Mount the proxy's CA bundle into the container and point `DEVBOX_CA_CERTS` at it:
+
+```yaml
+# compose.override.yaml
+services:
+  devbox:
+    volumes:
+      - ~/certs/corp-root.pem:/etc/devbox/ca.pem:ro
+```
+
+```sh
+# .env
+HTTPS_PROXY=http://proxy.corp.example:3128
+HTTP_PROXY=http://proxy.corp.example:3128
+NO_PROXY=.corp.example
+DEVBOX_CA_CERTS=/etc/devbox/ca.pem
+```
+
+At each start, the entrypoint (and a workers pod's entrypoint) does the following before the server starts. Sessions inherit the result:
+
+- It copies each proxy variable to its other case, since curl reads only lower case and other tools only upper case.
+- It appends `localhost,127.0.0.1,::1` to `NO_PROXY`, because devbox calls itself over loopback.
+- It sets `NODE_USE_ENV_PROXY=1` so plain Node honours the proxy.
+- With `DEVBOX_CA_CERTS`, it writes `<state>/ca-bundle.pem`, the system bundle followed by your PEM, and points the following variables at it:
+  - `SSL_CERT_FILE` (OpenSSL, Python, Codex);
+  - `REQUESTS_CA_BUNDLE` (Python `requests`);
+  - `CURL_CA_BUNDLE`;
+  - `GIT_SSL_CAINFO`;
+  - `PIP_CERT`;
+  - `NPM_CONFIG_CAFILE`;
+  - `CODEX_CA_CERTIFICATE`.
+- `NODE_EXTRA_CA_CERTS` (Claude Code, Node) points at your PEM alone, since Node adds it to its built-in store.
+
+A variable you set yourself is never overridden. Claude Code and Codex read the proxy variables themselves. The CA needs no image rebuild, and nothing is written outside the state directory.
+
+Limits:
+
+- The in-container Chrome uses its own NSS store and does not trust the extra CA. Sites behind TLS inspection show a certificate warning there.
+- `docker compose exec` shells don't run the entrypoint, so they don't get these variables. Session terminals do.
+- Remote SSH and Kubernetes targets use their own environment.
+- Claude in Chrome needs `bridge.claudeusercontent.com:443` allowed by the proxy ([host Chrome](host-chrome.md)).
 
 ## Token port
 

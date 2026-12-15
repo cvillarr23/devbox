@@ -1,0 +1,39 @@
+# Sourced (`. devbox-net-env`) by the entrypoints: pass a corporate proxy and an
+# extra CA bundle through to every tool a session runs. Sessions inherit the
+# server's environment, so exporting here reaches claude, codex, npm, pip, git,
+# curl and node. Variables the user already set are never overridden.
+
+# Proxies: tools disagree on upper or lower case, so set both.
+for _name in HTTPS_PROXY HTTP_PROXY NO_PROXY; do
+  _lower=$(printf %s "$_name" | tr '[:upper:]' '[:lower:]')
+  eval "_upper_val=\${$_name:-}; _lower_val=\${$_lower:-}"
+  if [ -n "$_upper_val" ] && [ -z "$_lower_val" ]; then
+    export "$_lower=$_upper_val"
+  elif [ -z "$_upper_val" ] && [ -n "$_lower_val" ]; then
+    export "$_name=$_lower_val"
+  fi
+done
+if [ -n "${HTTPS_PROXY:-}${HTTP_PROXY:-}" ]; then
+  # Devbox calls itself over loopback (health checks, the CLI, hooks).
+  NO_PROXY="${NO_PROXY:+$NO_PROXY,}localhost,127.0.0.1,::1"
+  export NO_PROXY no_proxy="$NO_PROXY"
+  export NODE_USE_ENV_PROXY="${NODE_USE_ENV_PROXY:-1}"
+fi
+
+# Extra CA: the system bundle plus DEVBOX_CA_CERTS, for tools that replace the
+# system store rather than adding to it. Node adds to its own store instead.
+if [ -n "${DEVBOX_CA_CERTS:-}" ]; then
+  if [ ! -r "$DEVBOX_CA_CERTS" ]; then
+    echo "devbox: DEVBOX_CA_CERTS=$DEVBOX_CA_CERTS is not a readable file; mount the CA bundle there or unset it" >&2
+    exit 1
+  fi
+  _bundle="${DEVBOX_STATE_DIR:-/data}/ca-bundle.pem"
+  mkdir -p "$(dirname "$_bundle")"
+  { cat "${DEVBOX_SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"; echo; cat "$DEVBOX_CA_CERTS"; } > "$_bundle.tmp"
+  mv "$_bundle.tmp" "$_bundle"
+  for _name in SSL_CERT_FILE REQUESTS_CA_BUNDLE CURL_CA_BUNDLE GIT_SSL_CAINFO PIP_CERT NPM_CONFIG_CAFILE CODEX_CA_CERTIFICATE; do
+    eval "[ -n \"\${$_name:-}\" ] || export $_name=\"\$_bundle\""
+  done
+  export NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$DEVBOX_CA_CERTS}"
+fi
+unset _name _lower _upper_val _lower_val _bundle
