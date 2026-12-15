@@ -42,8 +42,12 @@ while [ $# -gt 0 ]; do
 done
 
 # installed SETTING: a value the installed LaunchAgent has, so an upgrade keeps --port and --workspace.
+# PlistBuddy prints its errors ("File Doesn't Exist, Will Create") on stdout, so use its output only on success.
 installed() {
-  /usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$PLIST" 2>/dev/null || true
+  local value
+  [ -f "$PLIST" ] || return 0
+  value=$(/usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$PLIST" 2>/dev/null) && printf %s "$value"
+  return 0
 }
 
 check_mac() {
