@@ -5,6 +5,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from unittest.mock import AsyncMock
 
+import browser
 from browser import Browser, resolve_target, validate_url
 import environments
 import runtime
@@ -108,9 +109,43 @@ async def test_ambiguous_pods_rejected(monkeypatch):
     ('http://ntfy.default.svc.cluster.local/', 'remote'),
     ('http://openbao.openbao.svc:8200/', 'remote'),
 ])
-def test_auto_target_keeps_container_urls_in_devbox_chrome(url, target):
+def test_auto_target_keeps_container_urls_in_devbox_chrome(url, target, monkeypatch):
+    monkeypatch.setattr(browser, 'panel_available', lambda: True)
     assert resolve_target(url, 'auto') == target
     assert resolve_target(url, 'local') == 'local' and resolve_target(url, 'remote') == 'remote'
+
+
+@pytest.mark.parametrize('target', ['auto', 'remote'])
+def test_without_the_panel_every_link_goes_to_the_viewer(target, monkeypatch):
+    monkeypatch.setenv('DEVBOX_BROWSER_PANEL', '0')
+    assert resolve_target('http://localhost:3000/', target) == 'local'
+    assert Browser().status() == {'running': False, 'available': False}
+
+
+@pytest.mark.asyncio
+async def test_without_the_panel_starting_it_explains_why(monkeypatch):
+    monkeypatch.setenv('DEVBOX_BROWSER_PANEL', '0')
+    with pytest.raises(RuntimeError, match='own browser'):
+        await Browser().start()
+
+
+@pytest.mark.asyncio
+async def test_a_native_mac_gateway_opens_links_with_macos_open(monkeypatch):
+    calls = []
+
+    async def fake_exec(*argv, **kwargs):
+        calls.append(argv)
+        proc = AsyncMock()
+        proc.wait.return_value = 0
+        return proc
+    monkeypatch.setenv('DEVBOX_BROWSER_PANEL', '0')
+    monkeypatch.setenv('DEVBOX_NATIVE', '1')
+    monkeypatch.setattr(browser.sys, 'platform', 'darwin')
+    monkeypatch.setattr(browser.asyncio, 'create_subprocess_exec', fake_exec)
+    b = Browser()
+    result = await b.open('one', 'http://localhost:3000/', 'auto')
+    assert result == {'status': 'opened', 'target': 'local'}
+    assert calls == [('open', 'http://localhost:3000/')] and not b.requests
 
 
 @pytest.mark.asyncio

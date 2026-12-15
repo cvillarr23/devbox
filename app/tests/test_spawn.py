@@ -396,3 +396,21 @@ def test_chrome_device_env(monkeypatch, tmp_path):
     assert spawn.chrome_device_env({'DEVBOX_OPEN_TARGET': 'remote'})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'p1'
     assert spawn.chrome_device_env({'DEVBOX_CHROME_DEVICE': ' e1 '})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'e1'
     assert spawn.chrome_device_env({'CLAUDE_CHROME_PAIRED_DEVICE_ID': 'hand'})['CLAUDE_CHROME_PAIRED_DEVICE_ID'] == 'hand'
+
+
+def test_a_client_that_ignores_sigterm_does_not_hang_the_spawn(monkeypatch):
+    """Homebrew's Zellij 0.46 client kept running after SIGTERM, and spawn waited on it forever."""
+    stubborn = []
+
+    def client(argv, cwd=None, env=None):
+        stubborn.append(subprocess.Popen(['sh', '-c', 'trap "" TERM; echo ready; while :; do sleep 1; done'],
+                                         stdout=subprocess.PIPE, text=True))
+        stubborn[0].stdout.readline()  # the trap is in place
+        return stubborn[0]
+    monkeypatch.setattr(spawn.pane_input, 'pty_client', client)
+    monkeypatch.setattr(spawn, '_wait_for_session', lambda name, env: None)
+    try:
+        spawn._create_detached('s', '/', 'layout.kdl', {})
+        assert stubborn[0].wait(timeout=2) is not None
+    finally:
+        stubborn[0].kill()

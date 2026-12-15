@@ -1,32 +1,58 @@
+import pytest
 import diagnostics
 
 
-def test_confinement_reads_apparmor_label_and_seccomp_mode(monkeypatch):
+@pytest.fixture
+def linux(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
+
+
+def test_confinement_reads_apparmor_label_and_seccomp_mode(monkeypatch, linux):
     files = {'/proc/self/attr/current': 'devbox-workspace (enforce)\n',
              '/proc/self/status': 'Name:\tpython3\nNoNewPrivs:\t1\nSeccomp:\t2\nSeccomp_filters:\t1\n'}
     monkeypatch.setattr(diagnostics, '_read', files.get)
     assert diagnostics.confinement() == {'apparmor': 'devbox-workspace (enforce)', 'seccomp': 2}
 
 
-def test_confinement_tolerates_missing_proc_files(monkeypatch):
+def test_confinement_tolerates_missing_proc_files(monkeypatch, linux):
     monkeypatch.setattr(diagnostics, '_read', lambda path: None)
     assert diagnostics.confinement() == {'apparmor': None, 'seccomp': None}
 
 
-def test_unconfined_label_has_trailing_nul_stripped(monkeypatch):
+def test_unconfined_label_has_trailing_nul_stripped(monkeypatch, linux):
     files = {'/proc/self/attr/current': 'unconfined\x00', '/proc/self/status': 'Seccomp:\t0\n'}
     monkeypatch.setattr(diagnostics, '_read', files.get)
     assert diagnostics.confinement() == {'apparmor': 'unconfined', 'seccomp': 0}
 
 
 def test_report_includes_platform_and_confinement(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
     monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
     report = diagnostics.report()
     assert report['platform']['machine']
     assert set(report['confinement']) == {'apparmor', 'seccomp'}
 
 
+def test_confinement_on_macos_names_seatbelt_not_linux_labels(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'darwin')
+    monkeypatch.setattr(diagnostics, '_read', lambda path: (_ for _ in ()).throw(AssertionError(path)))
+    assert diagnostics.confinement() == {'apparmor': None, 'seccomp': None, 'sandbox': 'seatbelt'}
+
+
+def test_macos_hints_are_homebrew_and_chrome_is_the_app_bundle(monkeypatch, tmp_path):
+    chrome = tmp_path / 'Google Chrome'
+    chrome.write_text('#!/bin/sh\necho Google Chrome 140\n')
+    chrome.chmod(0o755)
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'darwin')
+    monkeypatch.setattr(diagnostics, 'MAC_CHROME', chrome)
+    monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
+    tools = diagnostics.report()['tools']
+    assert tools['gh']['hint'] == 'brew install gh' and tools['zellij']['hint'] == 'brew install zellij'
+    assert tools['google-chrome']['available'] and tools['google-chrome']['version'] == 'Google Chrome 140'
+
+
 def test_report_lists_gh_with_hint_when_missing(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
     monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
     gh = diagnostics.report()['tools']['gh']
     assert gh['available'] is False

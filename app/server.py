@@ -811,8 +811,7 @@ async def doctor(request):
         {'name': n, 'connection': rt.status(n)['connection'], 'agents': [
             {k: a.get(k) for k in ('agent', 'pane', 'state', 'source', 'updated_at', 'pid', 'pid_start')}
             for a in rt.status(n)['agents']]} for n in rt.sessions],
-        'hooks': {agent: Path(path).exists() for agent, path in (
-            ('codex', '/etc/codex/requirements.toml'), ('claude', '/etc/claude-code/managed-settings.json'))}})
+        'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()}})
 
 
 async def lifecycle(app):
@@ -902,6 +901,12 @@ def _token_port():
     return int(value)
 
 
+def bind_host():
+    """TCP listen address. A container publishes its port, so all interfaces; a native
+    install sets 127.0.0.1 so the gateway is never reachable from the laptop's network."""
+    return os.environ.get('DEVBOX_BIND_HOST', '').strip() or '0.0.0.0'
+
+
 async def main():
     app = create_app()
     runner = web.AppRunner(app, access_log=None)
@@ -911,9 +916,10 @@ async def main():
     unix = web.UnixSite(runner, str(socket_path))
     await unix.start()
     socket_path.chmod(0o600)
-    await web.TCPSite(runner, '0.0.0.0', int(os.environ.get('DEVBOX_PORT', '7680'))).start()
+    host = bind_host()
+    await web.TCPSite(runner, host, int(os.environ.get('DEVBOX_PORT', '7680'))).start()
     if app['token_port'] is not None:
-        await web.TCPSite(runner, '0.0.0.0', app['token_port']).start()
+        await web.TCPSite(runner, host, app['token_port']).start()
     print('Devbox ready. Access token file: ' + os.environ.get('DEVBOX_TOKEN_FILE', str(Path(store.state_dir()) / 'access-token')), flush=True)
     if app['token_port'] is not None:
         print(f"Token-auth listener on port {app['token_port']}; keep it off public ingress.", flush=True)

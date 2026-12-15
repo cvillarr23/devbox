@@ -25,8 +25,11 @@ def confinement():
 
     The label is `unconfined` on a Linux host running the container without a profile,
     and None on Docker Desktop, whose kernel has no AppArmor and so no label file;
-    seccomp mode 2 means the custom filter is loaded.
+    seccomp mode 2 means the custom filter is loaded. macOS has neither: there Codex
+    confines its commands with Seatbelt.
     """
+    if sys.platform == 'darwin':
+        return {'apparmor': None, 'seccomp': None, 'sandbox': 'seatbelt'}
     apparmor = _read('/proc/self/attr/current')
     status = _read('/proc/self/status') or ''
     seccomp = next((line.split(':', 1)[1].strip() for line in status.splitlines()
@@ -35,9 +38,20 @@ def confinement():
             'seccomp': int(seccomp) if seccomp and seccomp.isdigit() else None}
 
 
-MISSING_HINTS = {'gh': 'Rebuild the image; the GitHub CLI is installed from the pinned GH_VERSION release.',
-                 'bao': 'Rebuild the image; the OpenBao CLI is installed from the pinned BAO_VERSION release.',
-                 'go': 'Rebuild the image; the Go toolchain is installed from the pinned GO_VERSION release.'}
+IMAGE_HINTS = {'gh': 'Rebuild the image; the GitHub CLI is installed from the pinned GH_VERSION release.',
+               'bao': 'Rebuild the image; the OpenBao CLI is installed from the pinned BAO_VERSION release.',
+               'go': 'Rebuild the image; the Go toolchain is installed from the pinned GO_VERSION release.'}
+BREW_HINTS = {'gh': 'brew install gh', 'bao': 'brew install openbao', 'go': 'brew install go',
+              'zellij': 'brew install zellij', 'ttyd': 'brew install ttyd'}
+MAC_CHROME = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+
+
+def _executable(name):
+    """Path of a tool on PATH; on macOS Chrome is an app bundle, not a command."""
+    found = shutil.which(name)
+    if not found and name == 'google-chrome' and sys.platform == 'darwin' and MAC_CHROME.is_file():
+        return str(MAC_CHROME)
+    return found
 
 
 def _hooks_present(path):
@@ -106,7 +120,7 @@ def report():
         ('kubectl', ['version', '--client', '-o', 'json']), ('gh', ['--version']), ('bao', ['version']),
         ('go', ['version']),
     ):
-        executable = shutil.which(name)
+        executable = _executable(name)
         entry = {'available': bool(executable)}
         if executable:
             try:
@@ -123,8 +137,9 @@ def report():
             if latest:
                 entry['latest'] = latest
                 entry['stale'] = latest not in entry['version'].split()
-        if not executable and name in MISSING_HINTS:
-            entry['hint'] = MISSING_HINTS[name]
+        hints = BREW_HINTS if sys.platform == 'darwin' else IMAGE_HINTS
+        if not executable and name in hints:
+            entry['hint'] = hints[name]
         tools[name] = entry
     sandbox = {'supported': False}
     if shutil.which('codex'):

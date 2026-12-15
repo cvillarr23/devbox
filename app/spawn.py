@@ -405,6 +405,17 @@ def default_layout():
     return bundled if bundled.is_file() else ROOT.parent / "config/layout.kdl"
 
 
+def bin_dir():
+    """The CLI shims sessions get on PATH: beside the code in the helper bundle and a native
+    install, the repo's bin/ in the image."""
+    bundled = ROOT / "bin"
+    return bundled if bundled.is_dir() else ROOT.parent / "bin"
+
+
+def devbox_open():
+    return str(bin_dir() / "devbox-open")
+
+
 def restore_session(name, cwd):
     """Recreate a stopped session without a client: resume layout if there is a record, else default.
 
@@ -415,8 +426,8 @@ def restore_session(name, cwd):
         return
     subprocess.run(["zellij", "delete-session", name], capture_output=True, text=True)
     env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh",
-           "BROWSER": str(ROOT / "bin/devbox-open")}
-    env["PATH"] = str(ROOT / "bin") + ":" + env.get("PATH", "")
+           "BROWSER": devbox_open()}
+    env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
     chrome_device_env(env)
     _create_detached(name, cwd, _reconnect_layout(name, default_layout()), env)
@@ -432,7 +443,7 @@ def start_agent(name, cwd, spec, prompt):
     layout_file = folder / "spawn-layout.kdl"
     layout_file.write_text(layout(cwd, agent_script(spec["agent"], spec["model"], spec["permission_mode"], str(prompt_file), spec.get("effort", ""))))
     env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
-    env["PATH"] = str(ROOT / "bin") + ":" + env.get("PATH", "")
+    env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
     chrome_device_env(env)
     _create_detached(name, cwd, layout_file, env)
@@ -474,15 +485,15 @@ def _create_detached(name, cwd, layout_file, env):
 
     `attach --create-background` can't take a layout and tab actions need a
     client, so a pty client creates the layout and is dropped once the session
-    exists. The session and the agent in it keep running.
+    exists. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
+    a Mac) can ignore SIGTERM, so it is killed if it has not gone after a few seconds.
     """
     client = pane_input.pty_client(["zellij", "--config", zellij_config(), "--new-session-with-layout",
                                     str(layout_file), "--session", name], cwd=cwd, env=env)
     try:
         _wait_for_session(name, env)
     finally:
-        client.terminate()
-        client.wait()
+        pane_input._detach(client)
 
 
 def _wait_for_session(name, env, timeout=10):
