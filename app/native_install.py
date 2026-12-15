@@ -142,7 +142,24 @@ def write_launch_agent(layout, port, workspace, login_path):
     layout.plist.write_bytes(plistlib.dumps(launch_agent(layout, port, workspace, login_path)))
 
 
+def _check_launch_agents(layout):
+    """Fail before anything in ~/.claude changes when launchd's folder can't take the plist.
+
+    A root-owned ~/Library/LaunchAgents (left by an installer run with sudo) or one an MDM
+    profile locks would otherwise stop the install half-way, hooks in and no gateway.
+    """
+    folder = layout.plist.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    blocked = folder if not os.access(folder, os.W_OK) else layout.plist if (
+        layout.plist.exists() and not os.access(layout.plist, os.W_OK)) else None
+    if blocked:
+        owner = blocked.owner() if hasattr(blocked, 'owner') else '?'
+        raise SystemExit(f'install-macos: cannot write {blocked} (owner {owner}). If it is root-owned, run: '
+                         f'sudo chown -R "$(id -un)" {shlex.quote(str(folder))}  and install again.')
+
+
 def install(layout, port, workspace, login_path, remote_control=True, chrome=True):
+    _check_launch_agents(layout)
     layout.data.mkdir(parents=True, exist_ok=True)
     layout.data.chmod(0o700)
     backup = back_up(layout)

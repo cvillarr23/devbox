@@ -127,3 +127,15 @@ def test_sessions_get_the_native_shims_that_outlive_an_upgrade(mac, monkeypatch)
     import spawn
     monkeypatch.setenv('DEVBOX_BIN_DIR', str(mac.bin))
     assert spawn.bin_dir() == mac.bin and spawn.devbox_open() == str(mac.bin / 'devbox-open')
+
+
+def test_a_locked_launch_agents_folder_stops_before_touching_claude(mac):
+    before = (mac.home / '.claude/settings.json').read_text()
+    mac.plist.parent.mkdir(parents=True)
+    mac.plist.parent.chmod(0o555)
+    try:
+        with pytest.raises(SystemExit, match='cannot write'):
+            run_install(mac)
+    finally:
+        mac.plist.parent.chmod(0o755)
+    assert (mac.home / '.claude/settings.json').read_text() == before and not mac.backups.exists()
