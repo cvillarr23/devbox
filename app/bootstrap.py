@@ -352,7 +352,7 @@ def _remove_skill_links(home):
     for agent in ('.claude', '.codex'):
         for skill in SKILLS:
             link = home / agent / 'skills' / skill
-            if _owned_link(link, ROOT):
+            if _owned_link(link, plugin_base(ROOT)):
                 link.unlink()
 
 
