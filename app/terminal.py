@@ -18,5 +18,5 @@ if entry['target']['type'] == 'local':
     args = spawn.terminal_command(name, '/opt/devbox/config/layout.kdl')
     os.execvp(args[0], args)
 else:
-    command = environments.transport(entry['target'], environments.helper_command('attach', entry['name'], entry['cwd']), tty=True)
+    command = environments.transport(entry['target'], environments.helper_command(entry['target'], 'attach', entry['name'], entry['cwd']), tty=True)
     os.execvp(command[0], command)

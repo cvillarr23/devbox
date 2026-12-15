@@ -45,6 +45,19 @@ jobs:
         env:
           TMPDIR: /tmp  # the default /var/folders/... path overflows macOS's 104-byte AF_UNIX limit
       - run: node --test app/tests/*.test.cjs
+      - name: Let the runner SSH to itself, as the gateway reaches a Mac target
+        run: |
+          sudo systemsetup -setremotelogin on || sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist
+          mkdir -p -m 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          chmod go-w ~ && chmod 700 ~/.ssh  # sshd StrictModes: the runner ships ~/.ssh as 777, which mkdir -p leaves alone
+          for i in $(seq 1 20); do ssh-keyscan -t ed25519 localhost >> ~/.ssh/known_hosts 2>/dev/null && break; sleep 1; done
+          ssh -o BatchMode=yes localhost true || { ls -ld ~ ~/.ssh ~/.ssh/authorized_keys; ssh -vv -o BatchMode=yes localhost true; exit 1; }
+          ssh -o BatchMode=yes localhost 'echo "non-interactive PATH: $PATH"; python3 --version'
+      - continue-on-error: true  # discovery times out on macOS: #260
+        run: python tests/mac_target_smoke.py --host localhost --path "$(dirname "$(command -v python3)")" --path "$(brew --prefix)/bin"
   image:
     needs: test
     strategy:

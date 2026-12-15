@@ -44,6 +44,10 @@ def load(path=None):
                 raise ValueError(f'{name}: invalid {key}')
         if not isinstance(config.get('auto_bootstrap', False), bool):
             raise ValueError(f'{name}: auto_bootstrap must be true or false')
+        path = config.get('path', [])
+        if (kind == 'local' and path) or not isinstance(path, list) or not all(
+                isinstance(d, str) and d.startswith('/') and not any(c in d for c in ':\n\0') for d in path):
+            raise ValueError(f'{name}: path must be a list of absolute directories on the target')
         result[name] = dict(config)
     return result
 
@@ -119,6 +123,16 @@ def transport(config, command, tty=False):
     return command
 
 
-def helper_command(*args):
+def with_path(config, command):
+    """Run command with the environment's `path` directories ahead of PATH on the target.
+
+    A non-interactive SSH login gets only the system PATH; on a Mac that misses Homebrew's
+    python3, zellij and agent CLIs. The directories are an argument, never shell text."""
+    if not config.get('path'):
+        return command
+    return ['sh', '-c', 'PATH="$1:$PATH"; export PATH; shift; exec "$@"', 'devbox', ':'.join(config['path']), *command]
+
+
+def helper_command(config, *args):
     # The fixed shell fragment expands HOME remotely, independent of remote cwd.
-    return ['sh', '-c', 'exec python3 "$HOME/.local/share/devbox/remote.py" "$@"', 'devbox', *args]
+    return with_path(config, ['sh', '-c', 'exec python3 "$HOME/.local/share/devbox/remote.py" "$@"', 'devbox', *args])

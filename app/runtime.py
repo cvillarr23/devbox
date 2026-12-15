@@ -46,7 +46,7 @@ class Remote:
 
     async def _open(self):
         self.proc = await asyncio.create_subprocess_exec(
-            *environments.transport(self.config, environments.helper_command('rpc')),
+            *environments.transport(self.config, environments.helper_command(self.config, 'rpc')),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, limit=2_000_000)
         return await self.call({'operation': 'hello'})
@@ -952,7 +952,7 @@ class Runtime:
                 proc = None
                 try:
                     proc = await asyncio.create_subprocess_exec(*environments.transport(entry['target'],
-                        environments.helper_command('forward', str(port))), stdin=asyncio.subprocess.PIPE,
+                        environments.helper_command(entry['target'], 'forward', str(port))), stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
                     async def pipe(source, dest):
                         while chunk := await source.read(65536):

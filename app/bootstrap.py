@@ -312,9 +312,10 @@ def archive():
 
 
 async def bootstrap(config):
-    from environments import run, transport
+    from environments import run, transport, with_path
     payload = archive()
     # Fixed program; data is transferred on stdin, never interpolated in shell commands.
     program = (ROOT / 'remote_install.py').read_text()
-    return (await run(transport(config, ['python3', '-c', program, '1' if remote_control_enabled() else '0',
-                                       '1' if claude_in_chrome_enabled() else '0']), payload.encode(), timeout=60)).decode()
+    return (await run(transport(config, with_path(config, ['python3', '-c', program, '1' if remote_control_enabled() else '0',
+                                                          '1' if claude_in_chrome_enabled() else '0'])),
+                      payload.encode(), timeout=60)).decode()
