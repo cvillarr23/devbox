@@ -27,6 +27,7 @@ jobs:
       - run: python scripts/check_skills.py
       - run: node --test app/tests/*.test.cjs
       - run: cp .env.example .env && docker compose config --quiet
+      - run: DEVBOX_PROJECTS=/tmp docker compose -f compose.work.yaml config --quiet
   # The helper bundle also runs natively on macOS, on a Mac reached as an SSH environment.
   test-macos:
     runs-on: macos-latest  # Apple Silicon
@@ -97,6 +98,28 @@ jobs:
       - run: python tests/worker_smoke.py
       - if: always()
         run: docker logs devbox-worker-ci && docker rm -f devbox-worker-ci
+      # Work-machine profile (#39): the work compose with the image built above, a
+      # CONNECT proxy and a fake CA, as on a corporate Mac. Docker Desktop has no
+      # AppArmor; this runner does, so it keeps the devbox-workspace profile.
+      - if: matrix.arch == 'arm64'
+        env:
+          WORK_CI_DIR: ${{ runner.temp }}/work-ci
+          DEVBOX_PROJECTS: ${{ runner.temp }}/work-projects
+          DEVBOX_HOST_PORT: '17680'
+          DEVBOX_APPARMOR_PROFILE: devbox-workspace
+        run: |
+          tests/work/make-certs.sh "$WORK_CI_DIR"
+          mkdir -p "$DEVBOX_PROJECTS" && chmod 777 "$DEVBOX_PROJECTS"
+          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml up -d --wait
+          python tests/container_smoke.py --container devbox-work-ci
+          python tests/work_check.py
+      - if: always() && matrix.arch == 'arm64'
+        env:
+          WORK_CI_DIR: ${{ runner.temp }}/work-ci
+          DEVBOX_PROJECTS: ${{ runner.temp }}/work-projects
+        run: |
+          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml logs || true
+          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml down -v || true
       # Push the tested build by digest; the manifest job publishes the tags
       # once every architecture has passed.
       - uses: docker/build-push-action@v6

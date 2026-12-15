@@ -52,3 +52,29 @@ kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - seed 
 kubectl -n devbox rollout restart deploy/devbox
 kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verify --cleanup < tests/msg_check.py
 ```
+
+## Fresh work Mac
+
+This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with a fresh Docker Desktop install, following only the README's [Work Mac](../README.md#work-mac-released-image-no-build) steps and [work-machine.md](work-machine.md). Use no personal credentials and no dotfiles. CI covers the same compose on `linux/arm64` with a fake proxy and CA (`tests/work_check.py`). What it can't cover is Docker Desktop itself (no AppArmor, file-sharing ownership), real logins and the corporate network. Post the results, `devbox doctor` output and Docker Desktop version on #46.
+
+- [ ] **Install:** the README commands download the three files at the release tag. `docker compose pull` fetches the arm64 image, with no build, and `docker compose up -d` turns healthy (`docker compose ps`).
+- [ ] **Doctor:** `docker compose exec devbox devbox doctor` shows the following, and every tool is `ok`:
+  - `platform.machine: aarch64`
+  - `confinement.apparmor: unconfined`
+  - `confinement.seccomp: 2`
+  - `sandbox.supported: true`
+- [ ] **Dashboard:** it opens at <http://localhost:7680> with the access token, and a new session's terminal starts Zsh in `/workspace`.
+- [ ] **Claude:** `claude` logs in with the work account through the paste-code flow and runs a prompt in a work repo.
+- [ ] **Codex:** `codex login --device-auth` logs in (or, if device codes are off, the `localhost:1455` callback is pasted with `curl`). `codex` runs a prompt and a sandboxed command.
+- [ ] **gh:** `gh auth login --web` logs in through the device flow. After `gh auth setup-git`, a branch is pushed and a draft PR is opened on a work repo, then closed.
+- [ ] **Projects mount:** from a devbox terminal, `touch /workspace/devbox-check` succeeds. Editing a file you own on the Mac works, and new files show as owned by you on the Mac.
+- [ ] **Persistence:** after `docker compose down && docker compose up -d`, the sessions are restored and claude, codex and gh are still logged in, with no new login. `docker volume ls` lists `devbox-work_claude`, `devbox-work_codex`, `devbox-work_gh`, `devbox-work_home` and `devbox-work_state`, and no `devbox_*` volume was touched.
+- [ ] **Proxy and CA** (if the network has them): with `HTTPS_PROXY`, `NO_PROXY` and `DEVBOX_CA_CERTS` set as in work-machine.md, these succeed in a session terminal with no certificate errors:
+  - `curl -I https://registry.npmjs.org`
+  - `npm view left-pad version`
+  - `/opt/venv/bin/pip download --no-deps -d /tmp requests`
+  - `git ls-remote https://github.com/cvillarr23/devbox`
+  - `claude` and `codex` prompts
+- [ ] **Components:** `devbox-setup-home --dotfiles <checkout> --dotfiles-arg=--components=none` finishes and changes nothing. Without it, no dotfiles or Roo Coder are installed.
+- [ ] **Browser:** the **Browser** panel opens Chrome, and `devbox-open --target remote https://example.com` loads.
+- [ ] **Upgrade:** re-downloading the files at a newer tag, then `docker compose pull && docker compose up -d`, keeps every login.

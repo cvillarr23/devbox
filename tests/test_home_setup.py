@@ -89,6 +89,15 @@ def test_installer_runs_in_checkout_with_forwarded_args(tmp_path, monkeypatch):
     assert (tmp_path / 'installer-ran').read_text() == f'{repo.resolve()}|--no-roo plugins=a,b\n'
 
 
+@pytest.mark.parametrize('arg', ['--components=none', '--components=git,shell', '--no-roo-coder'])
+def test_component_selection_reaches_installer_unchanged(tmp_path, monkeypatch, arg):
+    """docs/work-machine.md: the dotfiles installer's --components and --no-NAME pass through as given."""
+    repo = tmp_path / 'dev/dotfiles'
+    make_dotfiles(repo)
+    run_main(monkeypatch, tmp_path, '--dotfiles', str(repo), f'--dotfiles-arg={arg}')
+    assert (tmp_path / 'installer-ran').read_text() == f'{repo.resolve()}|{arg}\n'
+
+
 def test_custom_installer_path_is_relative_to_checkout(tmp_path, monkeypatch):
     repo = tmp_path / 'dotfiles'
     make_dotfiles(repo)
