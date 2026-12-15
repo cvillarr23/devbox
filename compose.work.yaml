@@ -1,0 +1,42 @@
+# Work-machine profile: the released image, no build context, and logins kept in
+# this project's own volumes. See docs/work-machine.md. Download it next to
+# config/seccomp-docker.json and save it as compose.yaml (README "Work Mac").
+name: devbox-work
+services:
+  devbox:
+    image: ghcr.io/cvillarr23/devbox:0.2.9
+    ports:
+      - "127.0.0.1:${DEVBOX_HOST_PORT:-7680}:7680"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DEVBOX_OPEN_TARGET: ${DEVBOX_OPEN_TARGET:-remote}
+    volumes:
+      - home:/home/devbox
+      # Logins, each in its own volume: wipe or back up one without the others.
+      - claude:/home/devbox/.claude
+      - codex:/home/devbox/.codex
+      - gh:/home/devbox/.config/gh
+      - state:/data
+      - ${DEVBOX_PROJECTS:?set DEVBOX_PROJECTS in .env to the directory holding your work repos}:/workspace
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./config/seccomp-docker.json
+      # Docker Desktop's VM has no AppArmor; Linux hosts with the profile installed can set devbox-workspace.
+      - apparmor=${DEVBOX_APPARMOR_PROFILE:-unconfined}
+    shm_size: 1gb
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "--fail", "http://127.0.0.1:7680/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+volumes:
+  home:
+  claude:
+  codex:
+  gh:
+  state:

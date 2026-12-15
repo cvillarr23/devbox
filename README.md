@@ -68,6 +68,36 @@ docker compose exec devbox devbox doctor
 
 The in-container Chrome (Google Chrome for Linux arm64) works through the **Browser** panel as on Linux. It is a separate profile from your Mac's Chrome.
 
+### Work Mac (released image, no build)
+
+On a work laptop, use the work profile. It pulls a pinned release instead of building one, and keeps the work logins for claude, codex and gh in their own volumes. No clone, personal credentials or dotfiles are needed:
+
+```sh
+mkdir -p ~/devbox-work/config ~/work && cd ~/devbox-work
+TAG=$(curl -fsSL https://api.github.com/repos/cvillarr23/devbox/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+BASE=https://raw.githubusercontent.com/cvillarr23/devbox/$TAG
+curl -fsSLo compose.yaml "$BASE/compose.work.yaml"
+curl -fsSLo config/seccomp-docker.json "$BASE/config/seccomp-docker.json"
+curl -fsSLo .env "$BASE/.env.work.example"
+sed -i '' "s|^DEVBOX_PROJECTS=.*|DEVBOX_PROJECTS=$HOME/work|" .env
+docker compose pull && docker compose up -d
+docker compose exec devbox sh -c 'cat /data/access-token; printf "\n"'
+```
+
+Open <http://localhost:7680>, enter the token, create a session and log in from its terminal:
+
+- `claude`: open the printed URL on the Mac and paste the code back.
+- `codex login --device-auth`
+- `gh auth login --web`
+
+Put work repos under `~/work`. [docs/work-machine.md](docs/work-machine.md) covers more:
+
+- a `compose.override.yaml` for SSH keys, kubeconfig and more project mounts;
+- a corporate proxy and CA bundle;
+- Claude on Bedrock or Vertex;
+- choosing components;
+- upgrading.
+
 ## Kubernetes quickstart
 
 ```sh

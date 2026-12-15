@@ -12,3 +12,4 @@ credentials/
 compose.override.yaml
 .env.*
 !.env.example
+!.env.work.example

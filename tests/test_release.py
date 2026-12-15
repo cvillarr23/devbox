@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'release.sh'
 PINS = ['compose.yaml', 'deploy/kubernetes/deployment.yaml',
         'deploy/kubernetes-workers/kustomization.yaml',
-        'deploy/kubernetes/kustomization.yaml', 'plugins/devbox/.claude-plugin/plugin.json']
+        'deploy/kubernetes/kustomization.yaml', 'plugins/devbox/.claude-plugin/plugin.json', 'compose.work.yaml']
 
 
 def sh(code, cwd=None):
@@ -50,6 +50,7 @@ def test_bump_pins_rewrites_every_pin(tmp_path):
     assert 'devbox:9.8.7\n' in (tmp_path / PINS[1]).read_text()
     assert 'newTag: 9.8.7\n' in (tmp_path / PINS[2]).read_text()
     assert 'newTag: 9.8.7\n' in (tmp_path / PINS[3]).read_text()
+    assert 'devbox:9.8.7\n' in (tmp_path / PINS[5]).read_text()
     for f in PINS:  # nothing but the version changed
         before = (ROOT / f).read_text().replace(old, '9.8.7')
         assert (tmp_path / f).read_text() == before
