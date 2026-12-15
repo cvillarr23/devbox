@@ -485,15 +485,15 @@ def _create_detached(name, cwd, layout_file, env):
 
     `attach --create-background` can't take a layout and tab actions need a
     client, so a pty client creates the layout and is dropped once the session
-    exists. The session and the agent in it keep running.
+    exists. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
+    a Mac) can ignore SIGTERM, so it is killed if it has not gone after a few seconds.
     """
     client = pane_input.pty_client(["zellij", "--config", zellij_config(), "--new-session-with-layout",
                                     str(layout_file), "--session", name], cwd=cwd, env=env)
     try:
         _wait_for_session(name, env)
     finally:
-        client.terminate()
-        client.wait()
+        pane_input._detach(client)
 
 
 def _wait_for_session(name, env, timeout=10):
