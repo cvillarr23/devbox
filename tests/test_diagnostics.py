@@ -1,19 +1,25 @@
+import pytest
 import diagnostics
 
 
-def test_confinement_reads_apparmor_label_and_seccomp_mode(monkeypatch):
+@pytest.fixture
+def linux(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
+
+
+def test_confinement_reads_apparmor_label_and_seccomp_mode(monkeypatch, linux):
     files = {'/proc/self/attr/current': 'devbox-workspace (enforce)\n',
              '/proc/self/status': 'Name:\tpython3\nNoNewPrivs:\t1\nSeccomp:\t2\nSeccomp_filters:\t1\n'}
     monkeypatch.setattr(diagnostics, '_read', files.get)
     assert diagnostics.confinement() == {'apparmor': 'devbox-workspace (enforce)', 'seccomp': 2}
 
 
-def test_confinement_tolerates_missing_proc_files(monkeypatch):
+def test_confinement_tolerates_missing_proc_files(monkeypatch, linux):
     monkeypatch.setattr(diagnostics, '_read', lambda path: None)
     assert diagnostics.confinement() == {'apparmor': None, 'seccomp': None}
 
 
-def test_unconfined_label_has_trailing_nul_stripped(monkeypatch):
+def test_unconfined_label_has_trailing_nul_stripped(monkeypatch, linux):
     files = {'/proc/self/attr/current': 'unconfined\x00', '/proc/self/status': 'Seccomp:\t0\n'}
     monkeypatch.setattr(diagnostics, '_read', files.get)
     assert diagnostics.confinement() == {'apparmor': 'unconfined', 'seccomp': 0}
