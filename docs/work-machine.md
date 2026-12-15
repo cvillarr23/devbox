@@ -26,7 +26,8 @@ Install Docker Desktop for Apple Silicon. Then:
 ```sh
 mkdir -p ~/devbox-work/config && cd ~/devbox-work
 # The newest release; pin a specific one by setting TAG=v0.x.y instead.
-TAG=$(curl -fsSL https://api.github.com/repos/cvillarr23/devbox/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+TAG=$(curl -fsSL https://api.github.com/repos/cvillarr23/devbox/releases/latest \
+  | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
 BASE=https://raw.githubusercontent.com/cvillarr23/devbox/$TAG
 curl -fsSLo compose.yaml "$BASE/compose.work.yaml"
 curl -fsSLo config/seccomp-docker.json "$BASE/config/seccomp-docker.json"
@@ -38,11 +39,11 @@ docker compose up -d
 docker compose exec devbox sh -c 'cat /data/access-token; printf "\n"'
 ```
 
-Open <http://localhost:7680> and enter the token. `docker compose exec devbox devbox doctor` should report:
+Open <http://localhost:7680> and enter the token. The browser stays signed in for a year (`DEVBOX_LOGIN_DAYS` in `.env`); print the token again with the same `cat` if you need it. `docker compose exec devbox devbox doctor` should report:
 
 - `platform.machine: aarch64`
 - `confinement.seccomp: 2`
-- `confinement.apparmor: unconfined`
+- `confinement.apparmor: null`: Docker Desktop's kernel has no AppArmor, so there is no label to read
 - `sandbox.supported: true`
 
 Put work repos under `~/work`; they appear at `/workspace`. Docker Desktop shares `/Users` by default and maps file ownership, so the container's UID 1000 can write files you own. If a personal devbox already uses port 7680, set `DEVBOX_HOST_PORT` in `.env`.

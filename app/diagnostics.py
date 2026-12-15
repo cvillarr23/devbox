@@ -23,7 +23,8 @@ def _read(path):
 def confinement():
     """AppArmor label and seccomp mode of this process, as the kernel reports them.
 
-    Docker Desktop's VM has no AppArmor, so the label reads `unconfined` there;
+    The label is `unconfined` on a Linux host running the container without a profile,
+    and None on Docker Desktop, whose kernel has no AppArmor and so no label file;
     seccomp mode 2 means the custom filter is loaded.
     """
     apparmor = _read('/proc/self/attr/current')

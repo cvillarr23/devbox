@@ -60,7 +60,7 @@ This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with
 - [ ] **Install:** the README commands download the three files at the release tag. `docker compose pull` fetches the arm64 image, with no build, and `docker compose up -d` turns healthy (`docker compose ps`).
 - [ ] **Doctor:** `docker compose exec devbox devbox doctor` shows the following, and every tool is `ok`:
   - `platform.machine: aarch64`
-  - `confinement.apparmor: unconfined`
+  - `confinement.apparmor: null` (no AppArmor in Docker Desktop's kernel)
   - `confinement.seccomp: 2`
   - `sandbox.supported: true`
 - [ ] **Dashboard:** it opens at <http://localhost:7680> with the access token, and a new session's terminal starts Zsh in `/workspace`.

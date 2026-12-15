@@ -64,7 +64,7 @@ docker compose up -d --build
 docker compose exec devbox devbox doctor
 ```
 
-`devbox doctor` should report `platform.machine: aarch64`, `confinement.seccomp: 2`, `confinement.apparmor: unconfined` and `sandbox.supported: true`. Docker Desktop's file sharing maps ownership of bind-mounted files, so the container's UID 1000 can write files you own in the projects directory.
+`devbox doctor` should report `platform.machine: aarch64`, `confinement.seccomp: 2`, `confinement.apparmor: null` (the VM's kernel has no AppArmor, so there is no label to read) and `sandbox.supported: true`. Docker Desktop's file sharing maps ownership of bind-mounted files, so the container's UID 1000 can write files you own in the projects directory.
 
 The in-container Chrome (Google Chrome for Linux arm64) works through the **Browser** panel as on Linux. It is a separate profile from your Mac's Chrome.
 
@@ -74,7 +74,8 @@ On a work laptop, use the work profile. It pulls a pinned release instead of bui
 
 ```sh
 mkdir -p ~/devbox-work/config ~/work && cd ~/devbox-work
-TAG=$(curl -fsSL https://api.github.com/repos/cvillarr23/devbox/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+TAG=$(curl -fsSL https://api.github.com/repos/cvillarr23/devbox/releases/latest \
+  | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
 BASE=https://raw.githubusercontent.com/cvillarr23/devbox/$TAG
 curl -fsSLo compose.yaml "$BASE/compose.work.yaml"
 curl -fsSLo config/seccomp-docker.json "$BASE/config/seccomp-docker.json"

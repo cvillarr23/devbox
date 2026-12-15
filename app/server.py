@@ -137,8 +137,17 @@ async def login(request):
         raise web.HTTPUnauthorized()
     response = web.json_response({'ok': True})
     response.set_cookie(COOKIE, token, httponly=True, samesite='Strict',
-                        secure=_cookie_secure(request))
+                        secure=_cookie_secure(request), max_age=_login_max_age())
     return response
+
+
+def _login_max_age():
+    """DEVBOX_LOGIN_DAYS in seconds, or None for a cookie the browser drops when it quits.
+
+    The cookie holds the token itself, so a long-lived one stays valid until the token changes.
+    """
+    days = os.environ.get('DEVBOX_LOGIN_DAYS', '')
+    return int(days) * 86400 if days.isdigit() and int(days) > 0 else None
 
 
 def _cookie_secure(request):
