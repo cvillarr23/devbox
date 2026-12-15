@@ -119,7 +119,7 @@ def _path_entries(login_path, layout):
     return os.pathsep.join(dict.fromkeys(e for e in entries if e))
 
 
-def launch_agent(layout, port, workspace, login_path):
+def launch_agent(layout, port, workspace, login_path, public_url=''):
     """The LaunchAgent plist: start at login, restart on a crash, log to ~/Library/Logs/devbox.
 
     Ending the job ends its process group, the ttyd terminals; Zellij servers run in their
@@ -129,17 +129,21 @@ def launch_agent(layout, port, workspace, login_path):
            'DEVBOX_BIND_HOST': '127.0.0.1', 'DEVBOX_PORT': str(port), 'DEVBOX_WORKSPACE': str(workspace),
            'DEVBOX_ENVIRONMENTS': str(layout.environments), 'DEVBOX_BROWSER_PANEL': '0',
            'DEVBOX_OPEN_TARGET': 'local', 'BROWSER': str(layout.bin / 'devbox-open'),
-           'SHELL': os.environ.get('SHELL') or '/bin/zsh', 'LANG': os.environ.get('LANG') or 'en_US.UTF-8'}
+           'SHELL': os.environ.get('SHELL') or '/bin/zsh', 'LANG': os.environ.get('LANG') or 'en_US.UTF-8',
+           'DEVBOX_LOGIN_DAYS': '365'}
+    if public_url:
+        # Caddy ends TLS for the friendly hostname and sends X-Forwarded-Proto, so the cookie is Secure there.
+        env.update(DEVBOX_PUBLIC_URL=public_url, DEVBOX_TRUST_PROXY='1')
     return {'Label': LABEL, 'ProgramArguments': [str(layout.python), str(layout.app / 'server.py')],
             'EnvironmentVariables': env, 'WorkingDirectory': str(layout.home), 'RunAtLoad': True,
             'KeepAlive': True, 'ThrottleInterval': 5, 'ProcessType': 'Interactive',
             'StandardOutPath': str(layout.logs / 'gateway.log'), 'StandardErrorPath': str(layout.logs / 'gateway.log')}
 
 
-def write_launch_agent(layout, port, workspace, login_path):
+def write_launch_agent(layout, port, workspace, login_path, public_url=''):
     layout.logs.mkdir(parents=True, exist_ok=True)
     layout.plist.parent.mkdir(parents=True, exist_ok=True)
-    layout.plist.write_bytes(plistlib.dumps(launch_agent(layout, port, workspace, login_path)))
+    layout.plist.write_bytes(plistlib.dumps(launch_agent(layout, port, workspace, login_path, public_url)))
 
 
 def _check_launch_agents(layout):
@@ -159,7 +163,7 @@ def _check_launch_agents(layout):
                          f'sudo chown "$(id -un)" {shlex.quote(str(blocked))}  and install again.')
 
 
-def install(layout, port, workspace, login_path, remote_control=True, chrome=True):
+def install(layout, port, workspace, login_path, remote_control=True, chrome=True, public_url=''):
     _check_launch_agents(layout)
     layout.data.mkdir(parents=True, exist_ok=True)
     layout.data.chmod(0o700)
@@ -168,7 +172,7 @@ def install(layout, port, workspace, login_path, remote_control=True, chrome=Tru
     skipped = link_clis(layout)
     notes = bootstrap.install_hooks(layout.app, layout.home, remote_control=remote_control, chrome=chrome,
                                     python=str(layout.python))
-    write_launch_agent(layout, port, workspace, login_path)
+    write_launch_agent(layout, port, workspace, login_path, public_url)
     if backup:
         print(f'Backed up your agent settings to {backup}')
     for link in skipped:
@@ -195,11 +199,12 @@ def main(argv=None):
     parser.add_argument('--login-path', default=os.environ.get('PATH', ''))
     parser.add_argument('--no-remote-control', action='store_true')
     parser.add_argument('--no-chrome', action='store_true')
+    parser.add_argument('--public-url', default='', help='https://NAME when Caddy serves a friendly hostname')
     args = parser.parse_args(argv)
     layout = Layout(args.prefix)
     if args.action == 'install':
         install(layout, args.port, args.workspace, args.login_path,
-                remote_control=not args.no_remote_control, chrome=not args.no_chrome)
+                remote_control=not args.no_remote_control, chrome=not args.no_chrome, public_url=args.public_url)
     else:
         uninstall(layout)
 

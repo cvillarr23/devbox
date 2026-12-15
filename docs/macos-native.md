@@ -33,6 +33,7 @@ pbcopy < ~/Library/Application\ Support/devbox/data/access-token
 | `--from-checkout [DIR]` | Install from a checkout (default: the one the script is in) |
 | `--port N` | Gateway port (default 7680; a re-run keeps the installed one) |
 | `--workspace DIR` | Default folder for new sessions (default `$HOME`; a re-run keeps the installed one) |
+| `--hostname NAME`, `--no-hostname` | Also serve devbox on `https://NAME/` ([Friendly URL](#friendly-url)); a re-run keeps it until `--no-hostname` |
 | `--no-remote-control`, `--no-chrome` | Do not turn on `remoteControlAtStartup` or Claude in Chrome when you have not chosen yet |
 | `--uninstall [--purge]` | Remove devbox; see below |
 
@@ -47,6 +48,28 @@ tail -f ~/Library/Logs/devbox/gateway.log                          # log
 ```
 
 The gateway's `PATH` is devbox's shims, `~/.local/bin`, Homebrew, and your login shell's `PATH` as it was at install time. If you install a tool somewhere new, run the script again.
+
+## Friendly URL
+
+`--hostname devbox.mac` serves devbox on `https://devbox.mac/` as well as on `http://127.0.0.1:7680`. It's HTTPS because only a secure context may use the clipboard, so clipboard sync breaks on a plain `http://devbox.mac`. Setting it up asks for your password, for `sudo`, and:
+
+1. Adds `127.0.0.1 NAME` and `::1 NAME` to `/etc/hosts` in one marked block, then flushes the DNS cache.
+2. Runs `brew install caddy nss`, writes `$(brew --prefix)/etc/devbox.caddy` (`bind 127.0.0.1 ::1`, `tls internal`, `reverse_proxy` to the gateway) and adds an `import` of that file to your Caddyfile. Your own sites in it stay as they are.
+3. Restarts Caddy with `brew services` and runs `caddy trust`. That adds Caddy's local root CA to your keychain, and to Firefox through `nss`.
+4. Checks that `https://NAME/healthz` reaches devbox itself, not a Caddy error page.
+
+The gateway then sets `DEVBOX_PUBLIC_URL=https://NAME` for session links, and `DEVBOX_TRUST_PROXY=1`, so the login cookie is `Secure` behind Caddy. Logins last 365 days (`DEVBOX_LOGIN_DAYS`) with or without a hostname.
+
+If Firefox still warns about the certificate, set `security.enterprise_roots.enabled` to `true` in `about:config`, or import `~/Library/Application Support/Caddy/pki/authorities/local/root.crt` under Settings → Certificates → Authorities.
+
+`--uninstall` and `--no-hostname` remove the hosts block, the site file and the `import`. Caddy and its trusted CA stay; remove them with `caddy untrust && brew services stop caddy && brew uninstall caddy nss`.
+
+**A 503 or a blank page on `https://NAME/`:** work down this list.
+
+1. `curl -s http://127.0.0.1:7680/healthz` (use your `--port`). `{"ok": true}` means the gateway is fine and the problem is Caddy or the name. No answer means the gateway is down: see 3.
+2. `curl -sI https://NAME/healthz`. A `Server: Caddy` header with a 502 or 503 means Caddy can't reach the gateway; check that the port in `$(brew --prefix)/etc/devbox.caddy` matches the gateway's. A JSON body means it works, and the problem is the browser (cache, or the certificate).
+3. `tail -n 50 ~/Library/Logs/devbox/gateway.log`. `address already in use` means another devbox, often Docker Desktop's, has the port: re-run with `--port`.
+4. `launchctl print gui/$(id -u)/io.github.cvillarr23.devbox | grep -E 'state|last exit|runs'` shows whether launchd is running it, crash-looping or never started it.
 
 ## Upgrade
 

@@ -2,12 +2,13 @@
 # Install, upgrade or remove devbox natively on an Apple Silicon Mac: no Docker, no SSH.
 #
 #   scripts/install-macos.sh [--version X.Y.Z | --from-checkout [DIR]] [--port N] [--workspace DIR]
-#                            [--no-remote-control] [--no-chrome]
+#                            [--hostname NAME | --no-hostname] [--no-remote-control] [--no-chrome]
 #   scripts/install-macos.sh --uninstall [--purge]
 #
 # The gateway runs as you under launchd, on http://127.0.0.1:7680, and its sessions run your own
 # claude and codex with your settings, plugins and MCP servers plus devbox's hooks and MCP server.
-# Running it again upgrades in place and keeps sessions, logins and the access token.
+# --hostname devbox.mac also serves it on https://devbox.mac/ through Caddy (asks for sudo).
+# Running it again upgrades in place and keeps sessions, logins, the access token and settings.
 # See docs/macos-native.md.
 set -euo pipefail
 
@@ -17,13 +18,17 @@ PREFIX="$HOME/Library/Application Support/devbox"
 LABEL=io.github.cvillarr23.devbox
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/devbox/gateway.log"
+HOSTS=${DEVBOX_HOSTS_FILE:-/etc/hosts}
+HOSTS_BEGIN='# >>> devbox (install-macos.sh) >>>'
+HOSTS_END='# <<< devbox <<<'
+CADDY_ROOT="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
 
 die() { echo "install-macos: $*" >&2; exit 1; }
 log() { echo "install-macos: $*" >&2; }
 
-usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
 
-version=$DEVBOX_VERSION checkout='' port='' workspace='' action=install purge=0 flags=()
+version=$DEVBOX_VERSION checkout='' port='' workspace='' hostname='' action=install purge=0 flags=()
 while [ $# -gt 0 ]; do
   case $1 in
     --version) version=${2#v}; shift ;;
@@ -32,6 +37,8 @@ while [ $# -gt 0 ]; do
       else checkout=$(cd "$(dirname "$0")/.." && pwd); fi ;;
     --port) port=$2; shift ;;
     --workspace) workspace=$2; shift ;;
+    --hostname) hostname=$2; shift ;;
+    --no-hostname) hostname=none ;;
     --no-remote-control|--no-chrome) flags+=("$1") ;;
     --uninstall) action=uninstall ;;
     --purge) purge=1 ;;
@@ -123,10 +130,85 @@ prune_releases() {
   done
 }
 
+# Friendly URL: /etc/hosts names the Mac's loopback, Caddy serves it over HTTPS with its own local CA.
+# HTTPS rather than http://NAME because only a secure context may use the clipboard API.
+
+valid_hostname() {
+  [[ $1 =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] && [ "$1" != localhost ]
+}
+
+caddy_files() {
+  CADDYFILE="$(brew --prefix)/etc/Caddyfile" CADDY_SITE="$(brew --prefix)/etc/devbox.caddy"
+}
+
+# set_hosts [NAME]: devbox's marked block in /etc/hosts names NAME, or is removed without NAME.
+set_hosts() {
+  local tmp
+  tmp=$(mktemp)
+  sed "/^$HOSTS_BEGIN\$/,/^$HOSTS_END\$/d" "$HOSTS" > "$tmp"
+  if [ -n "${1:-}" ]; then printf '%s\n127.0.0.1 %s\n::1 %s\n%s\n' "$HOSTS_BEGIN" "$1" "$1" "$HOSTS_END" >> "$tmp"; fi
+  if ! cmp -s "$tmp" "$HOSTS"; then
+    log "updating $HOSTS (sudo)"
+    sudo cp "$tmp" "$HOSTS"  # cp keeps the file's owner and mode
+    sudo dscacheutil -flushcache
+    sudo killall -HUP mDNSResponder || true
+  fi
+  rm -f "$tmp"
+}
+
+# set_caddy_site [NAME PORT]: a devbox-owned site file the user's Caddyfile imports, or neither.
+set_caddy_site() {
+  local import
+  caddy_files
+  import="import $CADDY_SITE"
+  if [ $# -gt 0 ]; then
+    printf '# Written by devbox scripts/install-macos.sh; --uninstall removes it.\n%s {\n\tbind 127.0.0.1 ::1\n\ttls internal\n\treverse_proxy 127.0.0.1:%s\n}\n' \
+      "$1" "$2" > "$CADDY_SITE"
+    touch "$CADDYFILE"
+    grep -qxF "$import" "$CADDYFILE" || printf '\n%s\n' "$import" >> "$CADDYFILE"
+  elif [ -f "$CADDY_SITE" ]; then
+    rm -f "$CADDY_SITE"
+    if [ -f "$CADDYFILE" ]; then
+      grep -vxF "$import" "$CADDYFILE" > "$CADDYFILE.devbox-tmp" || true
+      mv "$CADDYFILE.devbox-tmp" "$CADDYFILE"
+    fi
+    brew services restart caddy >/dev/null 2>&1 || true
+  fi
+}
+
+# check_hostname: devbox's own /healthz answers through Caddy, not a Caddy error page.
+check_hostname() {
+  local i
+  for i in $(seq 1 40); do
+    curl -fsS --cacert "$CADDY_ROOT" "https://$hostname/healthz" 2>/dev/null | grep -q '"ok": true' && return
+    sleep 0.5
+  done
+  curl -sS -D - -o /dev/null --cacert "$CADDY_ROOT" "https://$hostname/healthz" >&2 || true
+  die "https://$hostname/ does not reach devbox; see \"Friendly URL\" in docs/macos-native.md"
+}
+
+setup_hostname() {
+  local missing=() f i
+  for f in caddy nss; do brew list --formula "$f" >/dev/null 2>&1 || missing+=("$f"); done
+  if [ ${#missing[@]} -gt 0 ]; then log "brew install ${missing[*]}"; brew install "${missing[@]}"; fi
+  set_hosts "$hostname"
+  set_caddy_site "$hostname" "$port"
+  caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1 \
+    || die "$CADDYFILE does not validate with devbox's site; run: caddy validate --config $CADDYFILE"
+  brew services restart caddy >/dev/null
+  for i in $(seq 1 40); do [ -f "$CADDY_ROOT" ] && break; sleep 0.5; done
+  log "trusting Caddy's local CA in your keychain and Firefox (sudo)"
+  caddy trust || die "caddy trust failed; see \"Friendly URL\" in docs/macos-native.md"
+  check_hostname
+}
+
 install() {
   check_mac
   port=${port:-$(installed DEVBOX_PORT)} workspace=${workspace:-$(installed DEVBOX_WORKSPACE)}
   port=${port:-7680} workspace=${workspace:-$HOME}
+  hostname=${hostname:-$(installed DEVBOX_PUBLIC_URL)} hostname=${hostname#https://} hostname=${hostname%/}
+  [ "$hostname" != none ] || hostname=''
+  [ -z "$hostname" ] || valid_hostname "$hostname" || die "--hostname wants a lower-case DNS name like devbox.mac"
   brew_deps
   mkdir -p "$PREFIX/releases"
   local name previous release
@@ -142,12 +224,19 @@ install() {
   ln -sfn "releases/$name" "$PREFIX/current.tmp" && mv -fh "$PREFIX/current.tmp" "$PREFIX/current"
   ensure_venv "$release"
   "$PREFIX/venv/bin/python3" "$PREFIX/current/app/native_install.py" install --prefix "$PREFIX" --port "$port" \
-    --workspace "$workspace" --login-path "$(login_path)" ${flags[@]+"${flags[@]}"}
+    --workspace "$workspace" --login-path "$(login_path)" ${hostname:+--public-url "https://$hostname"} \
+    ${flags[@]+"${flags[@]}"}
   start_gateway
   wait_healthy
+  if [ -n "$hostname" ]; then setup_hostname; else set_hosts; set_caddy_site; fi
   [ -z "$previous" ] || prune_releases "$release" "$PREFIX/$previous"
   echo
   echo "devbox is running: http://127.0.0.1:$port"
+  if [ -n "$hostname" ]; then
+    echo "                   https://$hostname/"
+    echo "Firefox: if it warns about the certificate, set security.enterprise_roots.enabled=true in about:config,"
+    echo "or import $CADDY_ROOT under Settings > Certificates > Authorities."
+  fi
   echo "Access token: $PREFIX/data/access-token  (pbcopy < \"$PREFIX/data/access-token\")"
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "Add ~/.local/bin to your PATH for the devbox CLIs." ;; esac
 }
@@ -161,6 +250,15 @@ uninstall() {
     rm -f "$PLIST"
   fi
   rm -rf "$PREFIX/releases" "$PREFIX/current" "$PREFIX/venv" "$PREFIX/bin" "$PREFIX/control.sock"
+  if grep -qxF "$HOSTS_BEGIN" "$HOSTS"; then set_hosts; fi
+  if command -v brew >/dev/null; then
+    caddy_files
+    if [ -f "$CADDY_SITE" ]; then
+      set_caddy_site
+      echo "Removed the friendly hostname. Caddy and its trusted CA stay; to remove them:"
+      echo "  caddy untrust && brew services stop caddy && brew uninstall caddy nss"
+    fi
+  fi
   if [ "$purge" = 1 ]; then
     rm -rf "$PREFIX" "$HOME/Library/Logs/devbox"
     echo "Removed devbox, its data and logs."
@@ -169,4 +267,5 @@ uninstall() {
   fi
 }
 
-"$action"
+# Sourced by tests for its functions; run as a script it acts.
+[ "${BASH_SOURCE[0]}" != "$0" ] || "$action"

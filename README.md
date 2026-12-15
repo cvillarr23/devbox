@@ -110,7 +110,7 @@ curl -fsSL https://raw.githubusercontent.com/cvillarr23/devbox/main/scripts/inst
 pbcopy < ~/Library/Application\ Support/devbox/data/access-token   # then open http://127.0.0.1:7680
 ```
 
-The Browser panel and the container's confinement are not available natively. See [Native macOS install](docs/macos-native.md).
+Add `--hostname devbox.mac` to also serve it on `https://devbox.mac/` through Caddy. The Browser panel and the container's confinement are not available natively. See [Native macOS install](docs/macos-native.md).
 
 ## Kubernetes quickstart
 

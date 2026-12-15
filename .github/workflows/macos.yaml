@@ -63,7 +63,7 @@ jobs:
           printf '#!/bin/bash\nexec -a claude sleep 600\n' > ~/.local/bin/claude
           chmod +x ~/.local/bin/claude
           mkdir -p "$RUNNER_TEMP/before" && cp ~/.claude/settings.json ~/.claude.json "$RUNNER_TEMP/before/"
-      - run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome
+      - run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome --hostname devbox.ci
       - name: Spawn a claude session and find it
         run: |
           "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" spawn
@@ -81,12 +81,16 @@ jobs:
           python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); assert a==b, (a,b)' "$RUNNER_TEMP/before/.claude.json" ~/.claude.json
           ! launchctl list io.github.cvillarr23.devbox
           test ! -e ~/.local/bin/devbox
+          ! grep -q devbox.ci /etc/hosts
+          test ! -e "$(brew --prefix)/etc/devbox.caddy"
       - name: Diagnose a failure
         if: failure()
         run: |
           tail -n 200 ~/Library/Logs/devbox/gateway.log || true
           ps -axo pid,ppid,pgid,stat,etime,command | grep -E 'devbox|zellij|ttyd|claude|sleep' | grep -v grep || true
           zellij list-sessions || true
+          curl -sS -D - -o /dev/null https://devbox.ci/healthz --cacert "$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt" || true
+          cat "$(brew --prefix)/etc/Caddyfile" /etc/hosts || true
           env | sort | grep -E '^(TMPDIR|TERM|SHELL|PATH)=' || true
           pid=$(launchctl list io.github.cvillarr23.devbox 2>/dev/null | sed -n 's/.*"PID" = \([0-9]*\);/\1/p')
           if [ -n "$pid" ]; then
