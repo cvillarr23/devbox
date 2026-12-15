@@ -348,16 +348,19 @@ def _strip_codex_mcp(path):
     return True
 
 
-def _remove_skill_links(home):
+def _remove_skill_links(home, root):
     for agent in ('.claude', '.codex'):
         for skill in SKILLS:
             link = home / agent / 'skills' / skill
-            if _owned_link(link, plugin_base(ROOT)):
+            if _owned_link(link, plugin_base(root)):
                 link.unlink()
 
 
-def remove(home):
+def remove(home, root=ROOT):
     """Undo bootstrap's user-level changes: hooks, the devbox MCP server, plugin and skill links.
+
+    `root` is the path install_hooks was given; a native install passes its unresolved
+    PREFIX/current/app, which is what its skill links point through.
 
     remoteControlAtStartup and the Claude in Chrome keys stay: once written they read the
     same as a choice the user made. Returns the files changed.
@@ -370,7 +373,7 @@ def remove(home):
     ) if _edit_json(path, *edits)]
     if _strip_codex_mcp(home / '.codex/config.toml'):
         changed.append(home / '.codex/config.toml')
-    _remove_skill_links(home)
+    _remove_skill_links(home, root)
     return changed
 
 

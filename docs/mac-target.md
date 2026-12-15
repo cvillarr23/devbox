@@ -2,6 +2,8 @@
 
 The gateway runs in Docker Desktop as usual ([README](../README.md#macos-apple-silicon-docker-desktop)), and the Mac itself is an `ssh` environment. Sessions created on it run natively on macOS: Zellij and the agent run on the Mac, with the Claude Code (and Codex) installed and logged in there. The browser terminal, status, notes, messages and port forwards work as on any [remote environment](../README.md#environments).
 
+To run the gateway on the Mac too, with no Docker or SSH, use the [native install](macos-native.md) instead.
+
 ```
 browser ── gateway container (ttyd, dashboard)
               │  ssh host.docker.internal

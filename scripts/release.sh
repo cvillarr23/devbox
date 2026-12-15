@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO=${RELEASE_REPO:-cvillarr23/devbox}
-PIN_FILES=(compose.yaml compose.work.yaml deploy/kubernetes/deployment.yaml deploy/kubernetes-workers/kustomization.yaml deploy/kubernetes/kustomization.yaml plugins/devbox/.claude-plugin/plugin.json)
+PIN_FILES=(compose.yaml compose.work.yaml deploy/kubernetes/deployment.yaml deploy/kubernetes-workers/kustomization.yaml deploy/kubernetes/kustomization.yaml plugins/devbox/.claude-plugin/plugin.json scripts/install-macos.sh)
 
 die() { echo "release: $*" >&2; exit 1; }
 log() { echo "release: $*" >&2; }
@@ -41,6 +41,7 @@ bump_pins() {
     case $f in
       */plugin.json) n=$(grep -c "^ *\"version\": \"$oldre\"" "$root/$f" || true) ;;
       */kustomization.yaml) n=$(grep -c "^ *newTag: $oldre\$" "$root/$f" || true) ;;
+      */install-macos.sh) n=$(grep -c "^DEVBOX_VERSION=$oldre\$" "$root/$f" || true) ;;
       *) n=$(grep -c "ghcr.io/cvillarr23/devbox:$oldre\$" "$root/$f" || true) ;;
     esac
     [ "$n" = 1 ] || die "$f: expected exactly one pin at $old, found $n"
@@ -49,6 +50,7 @@ bump_pins() {
     case $f in
       */plugin.json) sed -i.bak "s/^\( *\"version\": \"\)$oldre\"/\1$new\"/" "$root/$f" ;;
       */kustomization.yaml) sed -i.bak "s/^\( *newTag: \)$oldre\$/\1$new/" "$root/$f" ;;
+      */install-macos.sh) sed -i.bak "s/^DEVBOX_VERSION=$oldre\$/DEVBOX_VERSION=$new/" "$root/$f" ;;
       *) sed -i.bak "s#\(ghcr.io/cvillarr23/devbox:\)$oldre\$#\1$new#" "$root/$f" ;;
     esac
     rm -f "$root/$f.bak"  # -i.bak: the one in-place form GNU and BSD sed share

@@ -8,6 +8,7 @@ on:
       - 'app/**'
       - 'tests/**'
       - 'requirements*.txt'
+      - 'scripts/install-macos.sh'
       - '.github/workflows/macos.yaml'
   workflow_dispatch:
 permissions:
@@ -45,3 +46,40 @@ jobs:
           ssh -o BatchMode=yes localhost 'echo "non-interactive PATH: $PATH"; python3 --version'
       - continue-on-error: true  # discovery times out on macOS: #260
         run: python tests/mac_target_smoke.py --host localhost --path "$(dirname "$(command -v python3)")" --path "$(brew --prefix)/bin"
+  native-install:
+    # scripts/install-macos.sh as a user runs it: Homebrew deps, launchd gateway, the user's own
+    # ~/.claude merged with devbox's and restored by --uninstall (#287).
+    runs-on: macos-latest  # Apple Silicon
+    timeout-minutes: 30
+    env:
+      SMOKE: ${{ github.workspace }}/tests/native_smoke.py
+    steps:
+      - uses: actions/checkout@v4
+      - name: A user's own Claude setup and a fake claude on PATH
+        run: |
+          mkdir -p ~/.claude ~/.local/bin
+          echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]},"permissions":{"allow":["Bash(ls)"]}}' > ~/.claude/settings.json
+          echo '{"mcpServers":{"mine":{"command":"mine"}},"numStartups":3}' > ~/.claude.json
+          printf '#!/bin/bash\nexec -a claude sleep 600\n' > ~/.local/bin/claude
+          chmod +x ~/.local/bin/claude
+          mkdir -p "$RUNNER_TEMP/before" && cp ~/.claude/settings.json ~/.claude.json "$RUNNER_TEMP/before/"
+      - run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome
+      - name: Spawn a claude session and find it
+        run: |
+          "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" spawn
+      - name: Upgrade in place keeps the session
+        run: |
+          scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome
+          "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" survives
+      - name: launchd restarts a crashed gateway
+        run: |
+          "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" crash
+      - name: Uninstall leaves the user's setup as it was
+        run: |
+          scripts/install-macos.sh --uninstall
+          python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); assert a==b, (a,b)' "$RUNNER_TEMP/before/settings.json" ~/.claude/settings.json
+          python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); assert a==b, (a,b)' "$RUNNER_TEMP/before/.claude.json" ~/.claude.json
+          ! launchctl list io.github.cvillarr23.devbox
+          test ! -e ~/.local/bin/devbox
+      - if: failure()
+        run: tail -n 200 ~/Library/Logs/devbox/gateway.log || true
