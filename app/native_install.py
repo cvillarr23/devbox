@@ -154,8 +154,9 @@ def _check_launch_agents(layout):
         layout.plist.exists() and not os.access(layout.plist, os.W_OK)) else None
     if blocked:
         owner = blocked.owner() if hasattr(blocked, 'owner') else '?'
+        # The folder only: plists other installers left there stay theirs, and launchd accepts root-owned ones.
         raise SystemExit(f'install-macos: cannot write {blocked} (owner {owner}). If it is root-owned, run: '
-                         f'sudo chown -R "$(id -un)" {shlex.quote(str(folder))}  and install again.')
+                         f'sudo chown "$(id -un)" {shlex.quote(str(blocked))}  and install again.')
 
 
 def install(layout, port, workspace, login_path, remote_control=True, chrome=True):
