@@ -93,9 +93,12 @@ stop_gateway() {
 }
 
 # A GUI login has the gui domain (and the Keychain claude logs in with); a plain SSH login only user.
+# A freshly bootstrapped agent was seen loaded but never started by RunAtLoad, so kickstart it.
 start_gateway() {
-  launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || launchctl bootstrap "user/$(id -u)" "$PLIST" \
+  local domain="gui/$(id -u)"
+  launchctl bootstrap "$domain" "$PLIST" 2>/dev/null || { domain="user/$(id -u)"; launchctl bootstrap "$domain" "$PLIST"; } \
     || die "launchctl could not load $PLIST"
+  launchctl kickstart "$domain/$LABEL" >/dev/null || die "launchctl could not start $LABEL"
 }
 
 wait_healthy() {
