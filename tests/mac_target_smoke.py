@@ -60,6 +60,34 @@ def live(config):
     return NAME in out.split()
 
 
+PROBE = """
+import os, subprocess, sys
+sys.path.insert(0, os.path.expanduser('~/.local/share/devbox'))
+import proc_info as P
+print(subprocess.run(['zellij', 'list-sessions', '-n'], capture_output=True, text=True).stdout)
+print(subprocess.run(['ps', '-axo', 'pid,ppid,stat,command'], capture_output=True, text=True).stdout)
+for pid in P.pids():
+    try:
+        args = P.argv(pid)
+    except Exception as exc:
+        continue
+    if args and ('claude' in args[0] or 'zellij' in args[0]):
+        try:
+            env = {k: v for k, v in P.environ(pid).items() if k.startswith(('ZELLIJ', 'DEVBOX'))}
+            print(pid, P.parent(pid), args, P.cwd(pid), env)
+        except Exception as exc:
+            print(pid, args, 'error:', repr(exc))
+"""
+
+
+def diagnose(config, helper):
+    """What the target sees when discovery fails: the snapshot, Zellij's sessions and the process table."""
+    print('snapshot:', helper('snapshot', sessions=[NAME], responses={}))
+    out = subprocess.run(environments.transport(config, environments.with_path(config, ['python3', '-c', PROBE])),
+                         capture_output=True, text=True)
+    print(out.stdout, out.stderr)
+
+
 def echo_server():
     server = socket.create_server(('127.0.0.1', 0))
 
@@ -102,7 +130,11 @@ def main():
         def agent():
             states = helper('snapshot', sessions=[NAME], responses={})['states']
             return next((a for a in states[NAME]['agents'] if a.get('agent') == 'claude'), None)
-        found = until('the spawned agent in a snapshot', agent)
+        try:
+            found = until('the spawned agent in a snapshot', agent)
+        except SystemExit:
+            diagnose(config, helper)
+            raise
         assert found['pane'] == '0' and os.path.realpath(found['cwd']) == str(repo), found
         print('agent discovered:', {k: found[k] for k in ('pid', 'pane', 'cwd', 'state')})
 
