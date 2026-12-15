@@ -23,8 +23,12 @@ def use_relay_without_socket():
 
     That is a workers pod: commands run there by absolute path (/opt/devbox/bin/devbox,
     the image's MCP server) lack the helper shims' DEVBOX_REMOTE=1. Wherever a server
-    listens on the socket (single pod, local), nothing changes.
+    listens on the socket (single pod, local), nothing changes. A native Mac gateway sets
+    DEVBOX_NATIVE=1: a helper there belongs to a gateway reaching the Mac over SSH, and a
+    stopped native gateway should say so rather than relay to that one.
     """
+    if os.environ.get('DEVBOX_NATIVE') == '1':
+        return
     if os.environ.get('DEVBOX_REMOTE') != '1' and not socket_listening() and HELPER.is_file():
         os.environ['DEVBOX_REMOTE'] = '1'
 

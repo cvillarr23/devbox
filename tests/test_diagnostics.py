@@ -20,13 +20,33 @@ def test_unconfined_label_has_trailing_nul_stripped(monkeypatch):
 
 
 def test_report_includes_platform_and_confinement(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
     monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
     report = diagnostics.report()
     assert report['platform']['machine']
     assert set(report['confinement']) == {'apparmor', 'seccomp'}
 
 
+def test_confinement_on_macos_names_seatbelt_not_linux_labels(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'darwin')
+    monkeypatch.setattr(diagnostics, '_read', lambda path: (_ for _ in ()).throw(AssertionError(path)))
+    assert diagnostics.confinement() == {'apparmor': None, 'seccomp': None, 'sandbox': 'seatbelt'}
+
+
+def test_macos_hints_are_homebrew_and_chrome_is_the_app_bundle(monkeypatch, tmp_path):
+    chrome = tmp_path / 'Google Chrome'
+    chrome.write_text('#!/bin/sh\necho Google Chrome 140\n')
+    chrome.chmod(0o755)
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'darwin')
+    monkeypatch.setattr(diagnostics, 'MAC_CHROME', chrome)
+    monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
+    tools = diagnostics.report()['tools']
+    assert tools['gh']['hint'] == 'brew install gh' and tools['zellij']['hint'] == 'brew install zellij'
+    assert tools['google-chrome']['available'] and tools['google-chrome']['version'] == 'Google Chrome 140'
+
+
 def test_report_lists_gh_with_hint_when_missing(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
     monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
     gh = diagnostics.report()['tools']['gh']
     assert gh['available'] is False

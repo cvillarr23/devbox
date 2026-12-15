@@ -1,7 +1,9 @@
 """On-demand browser processes and acknowledged local-viewer link requests."""
 import asyncio
 import os
+import shutil
 import socket
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -22,8 +24,23 @@ _CONTAINER_HOSTS = ('localhost', '127.0.0.1', '::1', '0.0.0.0')
 _CONTAINER_SUFFIXES = ('.localhost', '.svc', '.cluster.local', '.internal')
 
 
+def panel_available():
+    """Whether devbox's own Chrome (Xvfb + noVNC) can run here; never on a native Mac install."""
+    return os.environ.get('DEVBOX_BROWSER_PANEL', '1') != '0' and bool(shutil.which('Xvfb'))
+
+
+def opens_on_host():
+    """A native macOS gateway runs on the viewer's machine, so links open in its browser directly."""
+    return sys.platform == 'darwin' and os.environ.get('DEVBOX_NATIVE') == '1'
+
+
 def resolve_target(url, target):
-    """`auto` sends container-only URLs to devbox's Chrome and everything else to the viewer."""
+    """`auto` sends container-only URLs to devbox's Chrome and everything else to the viewer.
+
+    Without the panel every link goes to the viewer: the gateway's loopback is then the viewer's.
+    """
+    if not panel_available():
+        return 'local'
     if target != 'auto':
         return target
     host = (urlsplit(url).hostname or '').lower()
@@ -90,6 +107,8 @@ class Browser:
         return ['x11vnc', '-display', ':99', '-localhost', '-rfbport', '5900', '-forever', '-shared', '-nopw']
 
     async def start(self):
+        if not panel_available():
+            raise RuntimeError('The Browser panel is off here: links open in your own browser')
         async with self.lock:
             if self.processes and all(p.returncode is None for p in self.processes):
                 return
@@ -130,7 +149,8 @@ class Browser:
             await self._stop()
 
     def status(self):
-        return {'running': bool(self.processes) and all(p.returncode is None for p in self.processes)}
+        return {'running': bool(self.processes) and all(p.returncode is None for p in self.processes),
+                'available': panel_available()}
 
     async def open(self, session, url, target):
         validate_url(url)
@@ -146,6 +166,8 @@ class Browser:
                 raise RuntimeError('Chrome could not open the URL')
             self.last_open[session] = time.time()
             return {'status': 'opened', 'target': target}
+        if opens_on_host():
+            return await self._open_on_host(url)
         now = time.time()
         self.requests = {k: v for k, v in self.requests.items() if now - v['created_at'] < 3600}
         if len(self.requests) >= 500:
@@ -156,6 +178,14 @@ class Browser:
         self.requests[ident] = request
         return {'id': ident, 'status': 'pending', 'target': target,
                 'message': 'Queued for the session viewer; opening requires browser acknowledgment'}
+
+    @staticmethod
+    async def _open_on_host(url):
+        proc = await asyncio.create_subprocess_exec('open', url, stdout=asyncio.subprocess.DEVNULL,
+                                                    stderr=asyncio.subprocess.DEVNULL)
+        if await asyncio.wait_for(proc.wait(), 10):
+            raise RuntimeError('macOS could not open the URL')
+        return {'status': 'opened', 'target': 'local'}
 
     def pending(self, session, viewer, active):
         now = time.time()

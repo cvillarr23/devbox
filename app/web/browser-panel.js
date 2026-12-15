@@ -49,6 +49,8 @@
       const active=document.visibilityState==='visible' && document.hasFocus();
       const r=await api(`/links?viewer=${viewer}&active=${active?1:0}`);
       if(!r.ok)return;
+      // A native Mac gateway has no Xvfb: links open in the viewer's own browser instead.
+      document.getElementById('browser-toggle').hidden = r.data.browser.available === false;
       if(r.data.last_remote_open>lastRemote){lastRemote=r.data.last_remote_open;await show(false);}
       rows.replaceChildren();
       for(const item of r.data.links){

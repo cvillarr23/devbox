@@ -126,6 +126,13 @@ def test_a_dead_socket_file_falls_back_to_the_relay(state, tmp_path, monkeypatch
     assert os.environ['DEVBOX_REMOTE'] == '1'
 
 
+def test_a_native_mac_gateway_never_relays_to_a_helper(state, tmp_path, monkeypatch):
+    workers_pod(tmp_path, monkeypatch)
+    monkeypatch.setenv('DEVBOX_NATIVE', '1')
+    cli.use_relay_without_socket()
+    assert os.environ['DEVBOX_REMOTE'] == ''
+
+
 def test_no_socket_and_no_helper_is_a_clear_error(state, tmp_path, monkeypatch):
     workers_pod(tmp_path, monkeypatch, helper=False)
     cli.use_relay_without_socket()

@@ -303,3 +303,12 @@ def test_invalid_token_port_fails_startup(tmp_path, monkeypatch, value, error):
     monkeypatch.setenv('DEVBOX_TOKEN_PORT', value)
     with pytest.raises(ValueError, match=error):
         server.create_app(runtime.Runtime())
+
+
+@pytest.mark.parametrize('value,host', [(None, '0.0.0.0'), ('', '0.0.0.0'), ('127.0.0.1', '127.0.0.1')])
+def test_listeners_bind_all_interfaces_unless_a_native_install_says_loopback(value, host, monkeypatch):
+    if value is None:
+        monkeypatch.delenv('DEVBOX_BIND_HOST', raising=False)
+    else:
+        monkeypatch.setenv('DEVBOX_BIND_HOST', value)
+    assert server.bind_host() == host
