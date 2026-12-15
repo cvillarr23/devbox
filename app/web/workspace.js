@@ -27,6 +27,7 @@
   let msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
   let typingChild = null, typingHolder = null, typingTimer = null, typingBar;
+  let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
   const frames = new Map();  // child -> {iframe, overlay, loaded}: its terminal, loaded once (see syncFrames)
   let frameOrder = [], warming = null;
   const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
@@ -322,11 +323,17 @@
     frameHost = el('div', undefined, 'ws-frame-host');
     frameHost.style.visibility = 'hidden';
     pane.parentElement.append(frameHost);
+    maxBar = el('div', undefined, 'ws-max-bar');
+    maxBar.dataset.typingKeep = '';  // clicking it is not a click outside the terminal
+    maxBar.hidden = true;
+    pane.parentElement.append(maxBar);
+    document.addEventListener('keydown', onMaxKey);
     const ro = new ResizeObserver(() => { sizeSlot(); placeHost(); });
     ro.observe(frameSlot);
     ro.observe(pane);
+    ro.observe(pane.parentElement);
     pane.addEventListener('scroll', () => placeHost(), {passive: true});
-    addEventListener('resize', () => { sizeSlot(); placeHost(); });
+    addEventListener('resize', () => { syncMax(); sizeSlot(); placeHost(); });
     linksBox = el('div', undefined, 'ws-links');
     shellBox = el('div', undefined, 'ws-shell');
     shellTitle = el('div', undefined, 'ws-title');
@@ -378,6 +385,12 @@
     type.dataset.typingKeep = '';  // pressing it while typing is not a click outside
     const msg = action('Message', () => showMessages(n.name));
     actions.append(type, full, hide, msg);
+    if (!isPhone()) {
+      const max = action('Maximize ⤢', () => setMaximized(true));
+      max.classList.add('ws-max-btn');
+      max.dataset.typingKeep = '';  // pressing it while typing keeps the lease
+      actions.insertBefore(max, hide);
+    }
     if (window.devboxMembership && n.kind !== 'shell') {
       const detach = el('button', 'Detach', 'btn');
       detach.type = 'button';
@@ -718,7 +731,45 @@
   // a small size and shrink the child for its other viewers. While the slot is not shown the
   // host keeps its last size, invisible.
   function slotShown() {
-    return mode === 'child' && !!frameSlot.getClientRects().length && !(ctx.panel && !ctx.panel.hidden);
+    return mode === 'child' && (maxShown() || !!frameSlot.getClientRects().length) && !(ctx.panel && !ctx.panel.hidden);
+  }
+
+  // --- maximize: the host is laid over the whole area below the top bar instead of over the slot.
+  // The pane, the rail and the PM's terminal keep their layout boxes (the pane is only made
+  // invisible), so nothing resizes but the frame and a restore returns the exact layout.
+  const maxWanted = () => M.maxActive(maximized, mode, state && state.nodes[selected], isPhone());
+  const maxShown = () => maxWanted() && !(ctx.panel && !ctx.panel.hidden);
+
+  function setMaximized(on) {
+    maximized = on;
+    lastText = {};
+    render();
+    syncFrames();
+  }
+
+  function syncMax() {
+    if (mode !== 'child') maximized = false;
+    const on = maxShown();
+    document.body.classList.toggle('ws-max', on);
+    maxBar.hidden = !on;
+    if (on) renderMaxBar();
+  }
+
+  function renderMaxBar() {
+    const restore = action('Restore ⤡', () => setMaximized(false));
+    const parts = [restore];
+    if (typingChild) parts.unshift(el('span', 'Typing into ' + typingChild, 'muted'), action('Stop typing', () => closeTyping()));
+    maxBar.replaceChildren(...parts);
+  }
+
+  // Esc restores unless it is on its way to the agent: key events in the terminal frame never reach
+  // this document, and a dialog or a text field that is open gets its own Esc.
+  function onMaxKey(e) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !maxShown()) return;
+    const a = document.activeElement;
+    if (a && (a.tagName === 'IFRAME' || a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    if (document.querySelector('.ws-modal')) return;
+    setMaximized(false);
   }
 
   function sizeSlot() {
@@ -726,13 +777,20 @@
     if (h) frameSlot.style.setProperty('--ws-slot-h', M.frameSlotHeight(h) + 'px');
   }
 
+  const px = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v + 'px']));
+
   function placeHost() {
     if (!frameHost) return;
     if (!slotShown()) {
       frameHost.style.visibility = 'hidden';
       return;
     }
-    const box = frameHost.parentElement.getBoundingClientRect(), r = frameSlot.getBoundingClientRect(), p = pane.getBoundingClientRect();
+    const box = frameHost.parentElement.getBoundingClientRect();
+    if (maxShown()) {
+      Object.assign(frameHost.style, {...px(M.maxHostBox(box)), visibility: 'visible', clipPath: 'none'});
+      return;
+    }
+    const r = frameSlot.getBoundingClientRect(), p = pane.getBoundingClientRect();
     Object.assign(frameHost.style, {left: (r.left - box.left) + 'px', top: (r.top - box.top) + 'px', width: r.width + 'px', height: r.height + 'px',
       visibility: 'visible', clipPath: `inset(${Math.max(0, p.top - r.top)}px ${Math.max(0, r.right - p.right)}px ${Math.max(0, r.bottom - p.bottom)}px ${Math.max(0, p.left - r.left)}px)`});
   }
@@ -777,6 +835,7 @@
 
   function syncFrames() {
     if (!ctx || !state || !frameHost) return;
+    syncMax();
     const pruned = M.framePrune(frameOrder, state);
     frameOrder = pruned.order;
     for (const n of pruned.evicted) dropFrame(n);

@@ -109,6 +109,8 @@ Each child's terminal is loaded once and stays connected, like the PM's own, so 
 
 **Open full terminal** stays for longer work (resize, scrollback, the child's own sidebar).
 
+**Maximize ⤢** (desktop only) makes the child's terminal fill the window below the top bar, without leaving the workspace. The frame host is laid over the whole area instead of over the slot, so the iframe is resized in place: no reload, scrollback intact. The rail and the pane are hidden (the pane with `visibility:hidden`, so layout and the PM's terminal keep their sizes). A floating **Restore** control (with **Stop typing** while the lease is held) and Esc, when focus is outside the terminal, bring the layout back. Switching children stays maximized; leaving child mode does not. The state is per page and not saved.
+
 **Open full terminal** navigates to `/view/<child>?from=<pm>`. That page shows a "← Back to <pm>" chip in its toolbar, which returns to `/view/<pm>?child=<child>` with the same child selected. The browser's back button does the same. The existing right-hand sidebar (notes, agents, settings) stays and always belongs to the PM.
 
 The dashboard groups session cards by parent. A PM card shows a child count and an aggregate state. A child whose parent has ended is marked "parent ended" and gets an **Adopt** action.
