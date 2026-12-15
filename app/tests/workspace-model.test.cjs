@@ -234,6 +234,19 @@ test('the frame slot height follows the pane, not what sits above it',()=>{
   assert.equal(M.frameSlotHeight(undefined),192);
 });
 
+test('maximized, the host fills its parent and the mode decides when it holds',()=>{
+  assert.deepEqual(M.maxHostBox({width:1200,height:700}),{left:0,top:0,width:1200,height:700});
+  assert.deepEqual(M.maxHostBox({width:-5,height:undefined}),{left:0,top:0,width:0,height:0});
+  assert.deepEqual(M.maxHostBox(null),{left:0,top:0,width:0,height:0});
+  const child={kind:'session'};
+  assert.equal(M.maxActive(true,'child',child,false),true);
+  assert.equal(M.maxActive(false,'child',child,false),false);
+  assert.equal(M.maxActive(true,'messages',child,false),false,'leaving child mode un-maximizes');
+  assert.equal(M.maxActive(true,'child',child,true),false,'not on a phone');
+  assert.equal(M.maxActive(true,'child',{kind:'shell'},false),false,'a shell has no frame');
+  assert.equal(M.maxActive(true,'child',undefined,false),false);
+});
+
 test('prompt cards: auto follows the client mode, on and off force it',()=>{
   assert.equal(M.cardsEnabled('auto','desktop'),false);
   assert.equal(M.cardsEnabled('auto','mobile'),true);

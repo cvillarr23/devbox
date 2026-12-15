@@ -365,6 +365,17 @@
     return Math.max(min, Math.round((paneHeight || 0) - reserve));
   }
 
+  // Maximized, the frame host covers its whole offset parent (the area below the top bar) in place of the slot.
+  function maxHostBox(parent) {
+    const w = (parent && parent.width) || 0, h = (parent && parent.height) || 0;
+    return {left: 0, top: 0, width: Math.max(0, w), height: Math.max(0, h)};
+  }
+
+  // Maximize holds only while a real child terminal is on screen on a desktop layout.
+  function maxActive(want, mode, node, phone) {
+    return !!want && mode === 'child' && !phone && !!node && node.kind !== 'shell';
+  }
+
   // Prompt cards: ON/OFF force it; AUTO (and anything unknown) follows the client mode.
   function cardsEnabled(pref, clientMode) {
     if (pref === 'on') return true;
@@ -375,6 +386,6 @@
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, cardsEnabled, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);
