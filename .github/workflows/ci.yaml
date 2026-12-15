@@ -41,6 +41,8 @@ jobs:
       - run: brew install zellij
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest app/tests tests -q
+        env:
+          TMPDIR: /tmp  # the default /var/folders/... path overflows macOS's 104-byte AF_UNIX limit
       - run: node --test app/tests/*.test.cjs
   image:
     needs: test
