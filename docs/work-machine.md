@@ -39,7 +39,7 @@ docker compose up -d
 docker compose exec devbox sh -c 'cat /data/access-token; printf "\n"'
 ```
 
-Open <http://localhost:7680> and enter the token. `docker compose exec devbox devbox doctor` should report:
+Open <http://localhost:7680> and enter the token. The browser stays signed in for a year (`DEVBOX_LOGIN_DAYS` in `.env`); print the token again with the same `cat` if you need it. `docker compose exec devbox devbox doctor` should report:
 
 - `platform.machine: aarch64`
 - `confinement.seccomp: 2`

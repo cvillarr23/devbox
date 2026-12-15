@@ -56,3 +56,22 @@ def test_devbox_session_json_view_url(monkeypatch, capsys):
 def test_state_dir_default(monkeypatch):
     monkeypatch.delenv('DEVBOX_STATE_DIR', raising=False)
     assert store.state_dir() == '/data'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('days, max_age', [
+    (None, None),
+    ('', None),
+    ('0', None),
+    ('abc', None),
+    ('30', '2592000'),
+    ('365', '31536000'),
+])
+async def test_login_days_sets_cookie_max_age(dashboard, monkeypatch, days, max_age):  # noqa: F811
+    client, _ = dashboard
+    if days is None:
+        monkeypatch.delenv('DEVBOX_LOGIN_DAYS', raising=False)
+    else:
+        monkeypatch.setenv('DEVBOX_LOGIN_DAYS', days)
+    response = await client.post('/login', json={'token': client.server.app['token']})
+    assert response.cookies['devbox_session']['max-age'] == (max_age or '')
