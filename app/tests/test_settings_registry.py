@@ -197,3 +197,16 @@ async def test_patch_needs_origin_and_access_when_access_only(dashboard, home):
     assert (await patch(client, {"messages.nudge_after": 1})).status == 403
     assert (await client.get("/api/settings")).status == 200
     assert not (home / "local.toml").exists()
+
+
+def test_another_section_is_just_more_entries(home, monkeypatch):
+    extra = (settings_registry.Setting("updates.mode", "choice", "notify", "Updates", "live", "x",
+                                       choices=("off", "notify", "auto")),
+             settings_registry.Setting("updates.notify_pms", "bool", True, "Updates", "live", "x"))
+    monkeypatch.setattr(settings_registry, "SETTINGS", settings_registry.SETTINGS + extra)
+    monkeypatch.setattr(settings_registry, "BY_KEY", {s.key: s for s in settings_registry.SETTINGS})
+    assert [s["name"] for s in settings_registry.describe()][-1] == "Updates"
+    settings_registry.update({"updates.mode": "auto", "updates.notify_pms": False})
+    assert user_config.section("updates") == {"mode": "auto", "notify_pms": False}
+    with pytest.raises(ValueError):
+        settings_registry.update({"updates.notify_pms": "yes"})

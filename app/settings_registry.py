@@ -16,9 +16,9 @@ MESSAGE_KINDS = ('question', 'blocker', 'contract', 'review', 'github', 'update'
 @dataclass(frozen=True)
 class Setting:
     key: str            # "table.name", also the key in local.toml
-    type: str           # str | int | choice | kinds
+    type: str           # str | int | bool | choice | kinds
     default: object     # a value, or a callable taking env for a default that depends on the install
-    section: str        # General | Messages
+    section: str        # any name; a new one appears in the API and page by itself
     apply: str          # live, or restart when a running gateway can't pick it up
     description: str
     env: str = None
@@ -66,6 +66,11 @@ def coerce(setting, raw):
         if isinstance(number, bool) or not isinstance(number, int) or number < setting.minimum:
             raise ValueError('%s must be a whole number of at least %d' % (setting.key, setting.minimum))
         return number
+    if setting.type == 'bool':
+        flag = {'true': True, 'false': False}.get(raw.strip().lower()) if isinstance(raw, str) else raw
+        if not isinstance(flag, bool):
+            raise ValueError('%s must be true or false' % setting.key)
+        return flag
     if setting.type == 'kinds':
         items = [part.strip() for part in raw.split(',') if part.strip()] if isinstance(raw, str) else raw
         if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
