@@ -7,6 +7,8 @@ import html
 import json
 import os
 import secrets
+import signal
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,6 +25,7 @@ import message_router
 import messages
 import diagnostics
 import prompt_answer
+import release
 import report
 import session_details
 import settings_registry
@@ -138,6 +141,10 @@ async def login(request):
     token = request.app['token'] if 'token' in (_policy(request), request.app['auth']) else ''
     if not isinstance(data.get('token'), str) or not secrets.compare_digest(data['token'], token):
         raise web.HTTPUnauthorized()
+    return _signed_in(request, token)
+
+
+def _signed_in(request, token):
     response = web.json_response({'ok': True})
     response.set_cookie(COOKIE, token, httponly=True, samesite='Strict',
                         secure=_cookie_secure(request), max_age=_login_max_age())
@@ -891,6 +898,59 @@ async def settings(request):
     return web.json_response({'sections': settings_registry.describe(), 'restart_required': restart})
 
 
+async def settings_about(request):
+    """GET /api/settings/about: what the Security and About sections show, none of it secret."""
+    return web.json_response({'version': release.version(), 'install': _install_type(), 'auth_mode': request.app['auth'],
+                              'user_actions': request.app['user_actions'], 'token_port': request.app['token_port'] is not None,
+                              'logs': _log_hint(), 'token_login': bool(request.app['token'])})
+
+
+def _install_type():
+    if os.environ.get('DEVBOX_NATIVE'):
+        return 'native'
+    return 'kubernetes' if os.environ.get('KUBERNETES_SERVICE_HOST') else 'container'
+
+
+def _log_hint():
+    """Where this install's gateway log is, as a path or the command that shows it."""
+    if os.environ.get('DEVBOX_NATIVE'):
+        return str(Path.home() / 'Library/Logs/devbox/gateway.log')
+    return 'kubectl logs deploy/devbox' if os.environ.get('KUBERNETES_SERVICE_HOST') else 'docker compose logs devbox'
+
+
+async def restart_gateway(request):
+    """POST /api/settings/restart: end the process cleanly. launchd (KeepAlive) and the container
+    restart policy start it again; running sessions live in Zellij and are reattached."""
+    _user_action(request)
+    print('Gateway restart requested via %s' % _policy(request), flush=True)
+    asyncio.get_running_loop().call_later(1, os.kill, os.getpid(), signal.SIGTERM)
+    return web.json_response({'restarting': True})
+
+
+async def rotate_token(request):
+    """POST /api/settings/rotate-token: a new access token. Every other signed-in browser must sign in again;
+    this one gets the new cookie. The token itself is never returned: it is in the token file."""
+    _user_action(request)
+    if not request.app['token']:
+        raise ValueError('This gateway does not use an access token')
+    token = secrets.token_urlsafe(32)
+    await asyncio.to_thread(_write_token, request.app['token_file'], token)
+    request.app['token'] = token
+    print('Access token rotated via %s' % _policy(request), flush=True)
+    return _signed_in(request, token)
+
+
+def _write_token(file, token):
+    fd, temp = tempfile.mkstemp(dir=file.parent, prefix='.access-token.')
+    try:
+        with os.fdopen(fd, 'w') as out:
+            out.write(token)
+        os.replace(temp, file)
+    except BaseException:
+        os.unlink(temp)
+        raise
+
+
 async def lifecycle(app):
     app['client'] = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=10))
     task = asyncio.create_task(app['runtime'].poll())
@@ -921,6 +981,7 @@ def create_app(runtime=None):
     if app['user_actions'] not in USER_ACTION_POLICIES:
         raise ValueError('DEVBOX_USER_ACTIONS must be all or access-only')
     app['token_port'] = _token_port()
+    app['token_file'] = token_file
     app['bao'] = bao_login.from_env()
     if auth == 'cloudflare-access':
         app['access'] = access_auth.CloudflareAccess.from_env()
@@ -961,10 +1022,14 @@ def create_app(runtime=None):
     app.router.add_get('/api/environments', targets)
     app.router.add_post('/api/environments/{name}/bootstrap', targets)
     app.router.add_get('/api/doctor', doctor)
+    app.router.add_get('/settings', lambda _: page('settings.html'))
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)
     app.router.add_post('/api/updates/apply', update_apply)
     app.router.add_post('/api/report', report_preview)
+    app.router.add_get('/api/settings/about', settings_about)
+    app.router.add_post('/api/settings/restart', restart_gateway)
+    app.router.add_post('/api/settings/rotate-token', rotate_token)
     app.router.add_get('/api/bao', bao_status)
     app.router.add_post('/api/bao/login', bao_start)
     return app

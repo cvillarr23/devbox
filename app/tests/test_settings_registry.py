@@ -1,3 +1,6 @@
+import asyncio
+import os
+import signal
 import sys
 from pathlib import Path
 
@@ -205,7 +208,7 @@ def test_another_section_is_just_more_entries(home):
     settings_registry.update({"updates.mode": "auto", "updates.notify_pms": False})
     assert user_config.section("updates") == {"mode": "auto", "notify_pms": False}
     with pytest.raises(ValueError):
-        settings_registry.update({"updates.notify_pms": "yes"})
+        settings_registry.update({"updates.notify_pms": "maybe"})
 
 
 @pytest.mark.parametrize("key,good,bad", [
@@ -231,3 +234,77 @@ def test_an_update_setting_from_env_is_read_only(home, monkeypatch):
         "key": "updates.mode", "value": "off", "source": "env", "env": "DEVBOX_UPDATES_MODE", "read_only": True}
     with pytest.raises(ValueError):
         settings_registry.update({"updates.mode": "auto"})
+
+
+@pytest.mark.asyncio
+async def test_settings_page_and_about(dashboard, monkeypatch):
+    client, app = dashboard
+    r = await client.get("/settings")
+    text = await r.text()
+    assert r.status == 200 and 'id="sections"' in text and "settings.js" in text
+    assert (await client.get("/api/settings/about")).status == 200
+    monkeypatch.setenv("DEVBOX_NATIVE", "1")
+    r = await client.get("/api/settings/about")
+    about = await r.json()
+    assert about["install"] == "native" and about["auth_mode"] == "token" and about["token_login"] is True
+    assert about["user_actions"] == "all" and "gateway.log" in about["logs"]
+    assert app["token"] not in await r.text() and app["token"] not in await (await client.get("/api/settings")).text()
+
+
+@pytest.mark.asyncio
+async def test_restart_is_a_dashboard_user_action_that_ends_the_process(dashboard, monkeypatch):
+    client, app = dashboard
+    killed = []
+    monkeypatch.setattr(server.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    r = await client.post("/api/settings/restart", json={})
+    assert r.status == 403 and killed == []
+    r = await client.post("/api/settings/restart", json={}, headers={"Origin": client.origin})
+    assert r.status == 200 and await r.json() == {"restarting": True}
+    await asyncio.sleep(1.2)
+    assert killed == [(os.getpid(), signal.SIGTERM)]
+    app["user_actions"] = "access-only"
+    assert (await client.post("/api/settings/restart", json={}, headers={"Origin": client.origin})).status == 403
+
+
+@pytest.mark.asyncio
+async def test_rotate_token_replaces_the_file_and_signs_this_browser_in(dashboard):
+    client, app = dashboard
+    old = app["token"]
+    r = await client.post("/api/settings/rotate-token", json={}, headers={"Origin": client.origin})
+    assert r.status == 200
+    new = app["token"]
+    assert new != old and len(new) >= 24 and app["token_file"].read_text() == new
+    assert app["token_file"].stat().st_mode & 0o777 == 0o600
+    assert new not in await r.text()
+    assert r.cookies[server.COOKIE].value == new
+    client.session.cookie_jar.clear()  # without the cookie this browser just received, the old token is dead
+    r = await client.get("/api/settings", headers={"Authorization": "Bearer " + old})
+    assert r.status == 401
+    assert (await client.get("/api/settings", headers={"Authorization": "Bearer " + new})).status == 200
+
+
+@pytest.mark.asyncio
+async def test_agents_cannot_rotate_the_token_or_restart(dashboard):
+    client, app = dashboard
+    site = web.UnixSite(client.server.runner, app["socket"])
+    await site.start()
+    old = app["token"]
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=app["socket"])) as unix:
+            for path in ("/api/settings/rotate-token", "/api/settings/restart"):
+                async with unix.post("http://devbox" + path, json={}, headers={"Origin": "http://devbox"}) as r:
+                    assert r.status == 403
+    finally:
+        await site.stop()
+    assert app["token"] == old
+
+
+def test_agent_toggles_follow_the_registry(home, monkeypatch):
+    import bootstrap
+    assert bootstrap.remote_control_enabled() is True and bootstrap.claude_in_chrome_enabled() is True
+    (home / "local.toml").write_text("[agents]\nclaude_remote_control = false\n")
+    assert bootstrap.remote_control_enabled() is False
+    monkeypatch.setenv("DEVBOX_CLAUDE_REMOTE_CONTROL", "1")
+    assert bootstrap.remote_control_enabled() is True
+    monkeypatch.setenv("DEVBOX_CLAUDE_IN_CHROME", "off")
+    assert bootstrap.claude_in_chrome_enabled() is False

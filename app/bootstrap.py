@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import release
+import settings_registry
 
 
 ROOT = Path(__file__).resolve().parent
@@ -30,13 +31,11 @@ EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
 
 
 def remote_control_enabled(env=None):
-    value = (os.environ if env is None else env).get('DEVBOX_CLAUDE_REMOTE_CONTROL', '1')
-    return value.strip().lower() not in ('0', 'false', 'no', 'off')
+    return settings_registry.get('agents.claude_remote_control', env)
 
 
 def claude_in_chrome_enabled(env=None):
-    value = (os.environ if env is None else env).get('DEVBOX_CLAUDE_IN_CHROME', '1')
-    return value.strip().lower() not in ('0', 'false', 'no', 'off')
+    return settings_registry.get('agents.claude_in_chrome', env)
 
 
 def _backup_once(path):
