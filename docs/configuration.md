@@ -156,6 +156,25 @@ Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent messa
 
 A message gets one pointer line per pane per batch, never one per message. An idle PM wakes within `nudge_after` + `batch_window` of a child's `done`. On a managed target the server resolves each message's urgency and the target stores it, but `nudge_after` and `batch_window` use the defaults there. The server also copies the session's `meta.json` (parent link, title, message settings) to the target when it connects, when it spawns a child and after every change, so the target's own copy matches the server's. If typing a nudge fails (no focusable pane, `zellij` unavailable), the message is nudged again after 30 seconds.
 
+
+## Jira work items
+
+A session's work item can be a Jira issue as well as a GitHub issue. Jira is off until the user config (`$DEVBOX_CONFIG` or `~/.config/devbox/config.toml`, with `local.toml` over it) has a base URL; without it nothing below changes and no Jira call is made:
+
+```toml
+[jira]
+base_url = "https://example.atlassian.net"   # links are <base_url>/browse/<KEY>
+email = "you@example.com"                    # the Atlassian account the API token belongs to
+# token_file = "~/.config/devbox/jira-token" # default: jira-token next to the config file
+# api_url = "https://api.atlassian.com/ex/jira/<cloudId>"  # for a scoped token; default base_url
+```
+
+Put an Atlassian API token, and nothing else, in the token file (`chmod 600`). `DEVBOX_JIRA_TOKEN_FILE` overrides its path.
+
+- `devbox spawn --issue ACME-123` stores a Jira item (it works without the config too; the link appears once `base_url` is set).
+- Otherwise a key like `ACME-123` is read from the PR title, then from the branch (`feat/ACME-123-foo`, `ACME-123-foo`). A GitHub closing reference in the PR, or a GitHub issue number at the start of the branch, still wins.
+- Titles and states come from a read-only lookup, `GET <api_url>/rest/api/3/issue/<KEY>?fields=summary,status`, made on the PR watcher's once-a-minute cycle and cached for 5 minutes. Building the session tree never calls Jira, so a slow or unreachable Jira only leaves titles blank. A missing token, a refused login (401/403), an unknown key (404) or a network error is logged once and otherwise ignored; the token is never logged.
+
 ## The PM digest
 
 A PM hears about its children from devbox code instead of running `gh` or reading every child's inbox. The PR watcher, the status hub and the runtime write these events to the PM's event log (`devbox events`):

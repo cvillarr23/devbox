@@ -18,6 +18,7 @@ import environments
 import events
 import message_router
 import messages
+import work_items
 
 CYCLE_TICKS = 60
 MERGED_WINDOW = 24 * 3600
@@ -105,7 +106,7 @@ def summary(pr):
         issue = {"ref": "%s#%d" % (closing["repository"]["nameWithOwner"], closing["number"]), "url": closing["url"],
                  "title": closing.get("title") or "", "state": closing.get("state") or ""}
     return {"ref": "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"]), "url": pr["url"],
-            "state": state, "draft": bool(pr.get("isDraft")), "review": review, "checks": checks,
+            "title": pr.get("title") or "", "state": state, "draft": bool(pr.get("isDraft")), "review": review, "checks": checks,
             "failed": failed, "mergeable": mergeable, "issue": issue, "updated_at": _epoch(pr.get("updatedAt")),
             "lifecycle": lifecycle(state, bool(pr.get("isDraft")), review, checks, mergeable)}
 
@@ -298,7 +299,14 @@ async def _apply_policy(rt, pr, state, seen, session):
 
 
 async def cycle(rt):
-    """One watcher pass over the user's recent PRs."""
+    """One watcher pass over the user's recent PRs, then the work items' cached titles and states."""
+    try:
+        await _cycle(rt)
+    finally:
+        await work_items.refresh()
+
+
+async def _cycle(rt):
     global _warned
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - MERGED_WINDOW))
     query = "is:pr author:@me sort:updated-desc (is:open OR closed:>=%s)" % since  # closed: merged or not

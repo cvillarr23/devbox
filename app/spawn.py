@@ -54,13 +54,10 @@ def _issue(issue):
     """The work item a spawned session starts with, or None."""
     if not issue:
         return None
-    key = work_items.PROVIDERS["github"].parse_key(str(issue))
-    if not key:
-        raise ValueError("--issue must look like 12 or owner/repo#12")
-    number = key.rsplit("#", 1)[1]
-    repo = key.split("#")[0]
-    url = "https://github.com/%s/issues/%s" % (repo, number) if repo else ""
-    return work_items.item("github", key, url=url)
+    found = work_items.parse_issue(issue)
+    if not found:
+        raise ValueError("--issue must look like 12, owner/repo#12 or a Jira key like ACME-123")
+    return found
 
 
 def _model(agent, model):
