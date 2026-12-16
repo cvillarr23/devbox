@@ -368,6 +368,18 @@ def zellij_config():
     return str(bundled if bundled.is_file() else ROOT.parent / "config/zellij.kdl")
 
 
+def zellij_command():
+    """`zellij` with devbox's config, and the config dir named explicitly.
+
+    In a home without ~/.config/zellij/config.kdl (a fresh Homebrew install, a CI runner),
+    Zellij 0.46 ignores --new-session-with-layout and starts its default single-shell layout,
+    so a spawned agent never starts. Naming the config dir, even one that doesn't exist,
+    avoids that. It is the dir Zellij would use anyway, so the user's themes and layouts stay.
+    """
+    config_dir = os.environ.get("ZELLIJ_CONFIG_DIR") or os.path.expanduser("~/.config/zellij")
+    return ["zellij", "--config", zellij_config(), "--config-dir", config_dir]
+
+
 def live_sessions(env=None):
     """Names of running Zellij sessions; EXITED (resurrectable) ones are left out."""
     listed = subprocess.run(["zellij", "list-sessions", "-n"], env=env,
@@ -384,7 +396,7 @@ def terminal_command(name, layout_file):
     one keypress away from running again. Deleting that copy keeps Reconnect a new
     terminal that never replays shell commands.
     """
-    command = ["zellij", "--config", zellij_config()]
+    command = zellij_command()
     if name in live_sessions():
         return command + ["attach", name]
     subprocess.run(["zellij", "delete-session", name], capture_output=True, text=True)
@@ -496,8 +508,8 @@ def _create_detached(name, cwd, layout_file, env):
     exists. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
     a Mac) can ignore SIGTERM, so it is killed if it has not gone after a few seconds.
     """
-    client = pane_input.pty_client(["zellij", "--config", zellij_config(), "--new-session-with-layout",
-                                    str(layout_file), "--session", name], cwd=cwd, env=env)
+    client = pane_input.pty_client(zellij_command() + ["--new-session-with-layout", str(layout_file), "--session", name],
+                                   cwd=cwd, env=env)
     try:
         _wait_for_session(name, env)
     finally:

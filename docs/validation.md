@@ -81,13 +81,22 @@ This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with
 
 ## Native Mac target
 
-`tests/mac_target_smoke.py` drives a session host over SSH the way the gateway does. It runs bootstrap and then the `hello` and `doctor` RPCs. It spawns a session whose agent is a fake `claude` (`exec -a claude sleep`) and waits for the snapshot to find it in pane 0 at the right cwd. It then kills the session, restores it without a client, and round-trips a port forward. CI runs it on an Apple Silicon `macos-latest` runner against the runner's own sshd, with `path` pointing at the runner's Python and Homebrew. It installs the helper and hooks into the target user's home, so run it only against a disposable account:
+`tests/mac_target_smoke.py` drives a session host over SSH the way the gateway does. It runs bootstrap and then the `hello` and `doctor` RPCs. It spawns a session whose agent is a fake `claude` (`exec -a claude sleep`) and waits for the snapshot to find it in pane 0 at the right cwd. It then kills the session, restores it without a client, and round-trips a port forward to an echo server on the target. Its fake agent, repo and echo server live in a temp directory on the target, which it removes afterwards. CI runs it on an Apple Silicon `macos-latest` runner against the runner's own sshd, with `path` pointing at the runner's Python and Homebrew:
 
 ```sh
 python tests/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
 ```
 
-On a real Mac, with the gateway in Docker Desktop and the Mac set up as in [mac-target.md](mac-target.md), check by hand and record the results on #46:
+It installs the helper and hooks into the target user's home, as `devbox env bootstrap` does, and creates and kills only its own `mac-smoke` session. Against your own account, back up the files first as in [Your own account](mac-target.md#your-own-account). To run a checkout's smoke test from a Docker Desktop gateway against the Mac:
+
+```sh
+docker compose exec devbox sh -c 'git clone -q https://github.com/cvillarr23/devbox /tmp/devbox-src &&
+  python3 /tmp/devbox-src/tests/mac_target_smoke.py --host mac --path /opt/homebrew/bin'
+```
+
+The smoke test installs the checkout's helper. With `auto_bootstrap: true`, the gateway puts its own back on the next connect.
+
+On a real Mac, with the gateway in Docker Desktop and the Mac set up as in [mac-target.md](mac-target.md), check by hand and record the results on #286:
 
 - `devbox env bootstrap mac` succeeds, and `devbox doctor` shows `platform.system: Darwin`, Zellij and Claude Code for the target.
 - A new session on **mac** opens a terminal whose shell runs on the Mac (`uname -s` prints `Darwin`), in the chosen folder.

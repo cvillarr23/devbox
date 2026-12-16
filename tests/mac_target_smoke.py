@@ -1,19 +1,17 @@
 """Drive a native session host over SSH exactly as the gateway does: bootstrap, rpc, forward.
 
-CI runs it on a macos-latest runner against its own sshd (docs/mac-target.md). It installs the
-helper and the agent hooks into the target user's home, so point it at a disposable account.
+CI runs it on a macos-latest runner against its own sshd (docs/mac-target.md). From a gateway,
+point it at the Mac's ssh host. Its fake claude, repo and echo server live in a temp directory on
+the target, and it creates and kills only its own `mac-smoke` session. It installs the helper and
+the agent hooks into the target user's home, as `devbox env bootstrap` does.
 
     python tests/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
 """
 import argparse
 import asyncio
 import json
-import os
-import socket
 import subprocess
 import sys
-import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -88,16 +86,36 @@ def diagnose(config, helper):
     print(out.stdout, out.stderr)
 
 
-def echo_server():
-    server = socket.create_server(('127.0.0.1', 0))
+# Makes the scratch directory on the target and prints its physical path.
+SCRATCH = 'd=$(mktemp -d /tmp/devbox-mac-smoke.XXXXXX) && mkdir "$d/bin" "$d/repo" && cd "$d" && pwd -P'
+# Writes stdin to the fake claude in the scratch directory given as $1.
+WRITE_CLAUDE = 'cat > "$1/bin/claude" && chmod 755 "$1/bin/claude"'
+ECHO = """
+import socket, sys
+server = socket.create_server(('127.0.0.1', 0))
+print(server.getsockname()[1], flush=True)
+conn, _ = server.accept()
+while data := conn.recv(65536):
+    conn.sendall(data)
+"""
 
-    def serve():
-        conn, _ = server.accept()
-        with conn:
-            while data := conn.recv(65536):
-                conn.sendall(data)
-    threading.Thread(target=serve, daemon=True).start()
-    return server.getsockname()[1]
+
+def on_target(config, command, **kwargs):
+    return subprocess.run(environments.transport(config, command), capture_output=True, check=True, **kwargs)
+
+
+def scratch(config):
+    """A temp directory on the target holding bin/claude (the fake agent) and repo/."""
+    work = on_target(config, ['sh', '-c', SCRATCH], text=True).stdout.strip()
+    on_target(config, ['sh', '-c', WRITE_CLAUDE, 'sh', work], input=FAKE_CLAUDE.encode())
+    return work
+
+
+def echo_server(config):
+    """An echo server on the target's loopback, for one connection; returns (process, port)."""
+    proc = subprocess.Popen(environments.transport(config, environments.with_path(config, ['python3', '-c', ECHO])),
+                            stdout=subprocess.PIPE, text=True)
+    return proc, int(proc.stdout.readline())
 
 
 def main():
@@ -106,15 +124,18 @@ def main():
     parser.add_argument('--path', action='append', default=[], help='directory ahead of PATH on the target')
     args = parser.parse_args()
 
-    work = Path(tempfile.mkdtemp(prefix='devbox-mac-smoke-')).resolve()
-    fake_bin = work / 'bin'
-    fake_bin.mkdir()
-    (fake_bin / 'claude').write_text(FAKE_CLAUDE)
-    (fake_bin / 'claude').chmod(0o755)
-    repo = work / 'repo'
-    repo.mkdir()
-    config = {'type': 'ssh', 'host': args.host, 'path': [str(fake_bin), *args.path]}
+    config = {'type': 'ssh', 'host': args.host, 'path': args.path}
+    work = scratch(config)
+    repo = f'{work}/repo'
+    config['path'] = [f'{work}/bin', *args.path]
+    try:
+        run(config, repo)
+    finally:
+        on_target(config, ['rm', '-rf', work])
+    print('mac target smoke: ok')
 
+
+def run(config, repo):
     print(asyncio.run(bootstrap.bootstrap(config)).strip())
     helper = Helper(config)
     try:
@@ -135,7 +156,7 @@ def main():
         except SystemExit:
             diagnose(config, helper)
             raise
-        assert found['pane'] == '0' and os.path.realpath(found['cwd']) == str(repo), found
+        assert found['pane'] == '0' and found['cwd'] == repo, found
         print('agent discovered:', {k: found[k] for k in ('pid', 'pane', 'cwd', 'state')})
 
         helper('kill', session=NAME)
@@ -144,9 +165,12 @@ def main():
         until('the restored session', lambda: live(config))
         print('session restored without a client')
 
-        port = echo_server()
-        forwarded = subprocess.run(environments.transport(config, environments.helper_command(config, 'forward', str(port))),
-                                   input=b'ping\n', capture_output=True, timeout=30)
+        server, port = echo_server(config)
+        try:
+            forwarded = subprocess.run(environments.transport(config, environments.helper_command(config, 'forward', str(port))),
+                                       input=b'ping\n', capture_output=True, timeout=30)
+        finally:
+            server.kill()
         assert forwarded.stdout == b'ping\n', forwarded
         print('forward round-trips')
     finally:
@@ -154,7 +178,6 @@ def main():
             helper('kill', session=NAME)
         finally:
             helper.close()
-    print('mac target smoke: ok')
 
 
 if __name__ == '__main__':
