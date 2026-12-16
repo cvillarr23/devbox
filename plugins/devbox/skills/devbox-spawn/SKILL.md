@@ -18,7 +18,7 @@ devbox spawn --environment server --prompt "..." --json    # managed environment
 
 Flags: `--name`, `--environment` (default: yours), `--cwd DIR` or `--worktree BRANCH` (not both; the worktree is a sibling of the repo you run it from and needs the same environment as you), `--agent claude|codex`, `--model` (claude: `opus|sonnet|haiku`; codex: any model name), `--effort LEVEL` (claude: `low|medium|high|xhigh|max`; codex: `minimal|low|medium|high|xhigh`; unset keeps the CLI default; a restart resumes at the same effort), `--permission-mode plan|auto` (claude only), `--prompt TEXT|-`, `--json`.
 
-The parent link is taken from your detected session, never from an argument. Without a detected session the child is top-level. A parent can have `DEVBOX_SPAWN_LIMIT` live children (default 5, `0` = unlimited); past that spawn refuses, so end or reuse a child first.
+The parent link is taken from your detected session, never from an argument. Without a detected session the child is top-level. A parent can have a limited number of live children: `DEVBOX_SPAWN_LIMIT`, else `[spawn] limit` in `~/.config/devbox/config.toml` (default 5, `0` = unlimited); past that spawn refuses, so end or reuse a child first.
 
 ## When to spawn
 - The work splits into pieces that don't touch the same files and don't wait on each other.
