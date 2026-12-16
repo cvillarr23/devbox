@@ -84,7 +84,7 @@ An upgrade needs no sudo when the hostname is unchanged: the hosts file is only 
 
 ### Verified releases
 
-From v0.3.0 each release carries `devbox-X.Y.Z.tar.gz`, `SHA256SUMS` and `SHA256SUMS.minisig`. The script checks the minisign signature on `SHA256SUMS` against the public key pinned in the script, then the tarball's checksum, and only then unpacks it. A mismatch is always refused. Older releases have no signed checksums: the script installs them from GitHub's source archive with a warning, or refuses them with `--require-verified`. To check a release by hand:
+From v0.3.0 each release carries `devbox-X.Y.Z.tar.gz`, `SHA256SUMS` and `SHA256SUMS.minisig`. The script checks the minisign signature on `SHA256SUMS` against the public key pinned in the script, then the tarball's checksum, and only then unpacks it. A mismatch is always refused. `DEVBOX_MINISIGN_PUBKEY` can stand in for the pinned key in a run by hand (for testing), but never in an `--unattended` or `--require-verified` run, which is what the auto-update uses. Older releases have no signed checksums: the script installs them from GitHub's source archive with a warning, or refuses them with `--require-verified`. To check a release by hand:
 
 ```sh
 minisign -Vm SHA256SUMS -P RWReS++blkdCYO7fAu2/0kx7zG+U4STd0Bs91LoGhEe6o9Bfr4A+aV08

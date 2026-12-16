@@ -100,16 +100,20 @@ jobs:
           brew install minisign
           current() { readlink "$HOME/Library/Application Support/devbox/current"; }
           minisign -G -E -W -p "$RUNNER_TEMP/ci.pub" -s "$RUNNER_TEMP/ci.key"
-          export DEVBOX_MINISIGN_PUBKEY=$(sed -n 2p "$RUNNER_TEMP/ci.pub")
+          # An unattended run trusts only the key pinned in the script, so pin the test key in a copy.
+          sed "s|^MINISIGN_PUBKEY=.*|MINISIGN_PUBKEY=$(sed -n 2p "$RUNNER_TEMP/ci.pub")|" scripts/install-macos.sh > scripts/install-macos-ci.sh
+          chmod +x scripts/install-macos-ci.sh
           for v in 9.9.8 9.9.9; do
             scripts/release-assets.sh "$v" HEAD "$RUNNER_TEMP/releases/v$v"
             minisign -S -s "$RUNNER_TEMP/ci.key" -x "$RUNNER_TEMP/releases/v$v/SHA256SUMS.minisig" -m "$RUNNER_TEMP/releases/v$v/SHA256SUMS"
           done
           echo tampered >> "$RUNNER_TEMP/releases/v9.9.8/devbox-9.9.8.tar.gz"
           before=$(current)
-          ! scripts/install-macos.sh --version 9.9.8 --unattended --require-verified
+          ! scripts/install-macos-ci.sh --version 9.9.8 --unattended --require-verified
           [ "$(current)" = "$before" ]
-          scripts/install-macos.sh --version 9.9.9 --unattended --require-verified --status-file "$RUNNER_TEMP/update.json"
+          ! scripts/install-macos.sh --version 9.9.9 --unattended --require-verified  # the real key did not sign it
+          [ "$(current)" = "$before" ]
+          scripts/install-macos-ci.sh --version 9.9.9 --unattended --require-verified --status-file "$RUNNER_TEMP/update.json"
           [ "$(current)" = releases/v9.9.9 ]
           grep -q '"state": "ok"' "$RUNNER_TEMP/update.json"
           curl -fsS http://127.0.0.1:7680/healthz

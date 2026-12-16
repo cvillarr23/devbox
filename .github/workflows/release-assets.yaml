@@ -32,6 +32,6 @@ jobs:
           key=$(mktemp); trap 'rm -f "$key"' EXIT
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
           minisign -S -s "$key" -x dist/SHA256SUMS.minisig -m dist/SHA256SUMS -t "devbox $TAG"
-          pubkey=$(sed -n 's/^MINISIGN_PUBKEY=${DEVBOX_MINISIGN_PUBKEY:-\(.*\)}$/\1/p' scripts/install-macos.sh)
+          pubkey=$(sed -n 's/^MINISIGN_PUBKEY=//p' scripts/install-macos.sh)
           minisign -V -P "$pubkey" -x dist/SHA256SUMS.minisig -m dist/SHA256SUMS
       - run: gh release upload "$TAG" dist/* --clobber

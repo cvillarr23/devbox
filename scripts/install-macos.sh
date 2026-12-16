@@ -28,7 +28,7 @@ CADDY_PKI="$HOME/Library/Application Support/Caddy/pki/authorities/local"
 CADDY_ROOT="$CADDY_PKI/root.crt"
 RELEASE_BASE=${DEVBOX_RELEASE_BASE:-https://github.com/$REPO/releases/download}
 # The key scripts/release.sh's CI signs each release's SHA256SUMS with (.github/workflows/release-assets.yaml).
-MINISIGN_PUBKEY=${DEVBOX_MINISIGN_PUBKEY:-RWReS++blkdCYO7fAu2/0kx7zG+U4STd0Bs91LoGhEe6o9Bfr4A+aV08}
+MINISIGN_PUBKEY=RWReS++blkdCYO7fAu2/0kx7zG+U4STd0Bs91LoGhEe6o9Bfr4A+aV08
 
 # die MESSAGE: stop, recording the failure for --status-file (status is defined below).
 die() { echo "install-macos: $*" >&2; [ -z "$status_file" ] || status failed "$*"; exit 1; }
@@ -116,10 +116,20 @@ download() {
   case $code in 200) return 0 ;; 404) return 2 ;; *) return 1 ;; esac
 }
 
+# trusted_key: the pinned key. DEVBOX_MINISIGN_PUBKEY replaces it only for a run by hand or a test:
+# an unattended or --require-verified run (the auto-update) never lets its environment swap the trust anchor.
+trusted_key() {
+  if [ "$unattended" = 0 ] && [ "$require_verified" = 0 ] && [ -n "${DEVBOX_MINISIGN_PUBKEY:-}" ]; then
+    echo "$DEVBOX_MINISIGN_PUBKEY"
+  else
+    echo "$MINISIGN_PUBKEY"
+  fi
+}
+
 # verify_release DIR: DIR's SHA256SUMS carries the release key's signature and lists its tarball's hash.
 verify_release() {
   local dir=$1 tarball=devbox-$version.tar.gz
-  minisign -Vq -P "$MINISIGN_PUBKEY" -m "$dir/SHA256SUMS" -x "$dir/SHA256SUMS.minisig" >/dev/null 2>&1 \
+  minisign -Vq -P "$(trusted_key)" -m "$dir/SHA256SUMS" -x "$dir/SHA256SUMS.minisig" >/dev/null 2>&1 \
     || die "v$version: SHA256SUMS is not signed by devbox's release key; refusing it"
   grep -q "  $tarball\$" "$dir/SHA256SUMS" || die "v$version: SHA256SUMS does not list $tarball"
   (cd "$dir" && grep "  $tarball\$" SHA256SUMS | shasum -a 256 -c - >/dev/null 2>&1) \

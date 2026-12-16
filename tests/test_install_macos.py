@@ -130,6 +130,13 @@ def test_a_tarball_that_does_not_match_its_checksum_is_refused(release, tmp_path
 
 
 @needs_minisign
+@pytest.mark.parametrize('flag', ['require_verified', 'unattended'])
+def test_an_unattended_or_required_verification_ignores_a_key_from_the_environment(release, tmp_path, flag):
+    result = run(f'version=9.9.9; {flag}=1; fetch_release {tmp_path}/out', tmp_path, **release.env)
+    assert result.returncode == 1 and 'not signed by devbox' in result.stderr
+
+
+@needs_minisign
 def test_checksums_signed_by_another_key_are_refused(release, tmp_path):
     sign(tmp_path / 'other', release.assets / 'SHA256SUMS')
     result = run(f'version=9.9.9; fetch_release {tmp_path}/out', tmp_path, **release.env)
