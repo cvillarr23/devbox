@@ -125,6 +125,64 @@ def run_doctor(args):
     return {**diagnostics.report(), 'session': None}
 
 
+def report_doctor():
+    """Doctor data for the report, from the server when it answers, else this machine's own checks."""
+    import diagnostics
+    try:
+        return {'reachable': True, 'data': run_doctor(argparse.Namespace(session=None))}
+    except (RuntimeError, OSError):
+        return {'reachable': False, 'data': diagnostics.report()}
+
+
+def copy_to_clipboard(text):
+    """Put TEXT on the clipboard: pbcopy on a Mac, else OSC 52 through the terminal. False if neither worked."""
+    if sys.platform == 'darwin':
+        try:
+            subprocess.run(['pbcopy'], input=text.encode(), check=True, timeout=5)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            return False
+    import clipboard
+    return len(text.encode()) <= clipboard.MAX_BYTES and clipboard.write_tty(clipboard.osc52(text.encode()))
+
+
+def _confirmed(args):
+    if args.yes:
+        return True
+    if not sys.stdin.isatty():
+        raise ValueError('--issue asks for confirmation; run it in a terminal or pass --yes')
+    return input('Open this as a public GitHub issue in your browser? [y/N] ').strip().lower() in ('y', 'yes')
+
+
+def file_issue(args, sections):
+    """Show the exact issue body, ask, then open the prefilled issue in the user's own browser."""
+    import report
+    selected = [s['id'] for s in sections if s['id'] not in args.skip]
+    url, body, full = report.issue(sections, args.title or 'devbox report', selected)
+    print(body)
+    if not _confirmed(args):
+        print('Cancelled; nothing was opened.', file=sys.stderr)
+        return 1
+    if full is not None:
+        print('The report is too long for a link: the issue carries a summary, '
+              + ('the full report is on your clipboard; paste it below.' if copy_to_clipboard(full)
+                 else 'and no clipboard was available; paste the report above into the issue.'), file=sys.stderr)
+    try:
+        open_url(current_session(args.session)['session'], url, 'local')
+    except (ValueError, RuntimeError, OSError):
+        print(f'Open this link in your browser:\n{url}', file=sys.stderr)
+    return 0
+
+
+def run_report(args):
+    import report
+    sections = report.build(report_doctor(), parse_duration(args.since) if args.since else None, args.names)
+    if args.issue:
+        return file_issue(args, sections)
+    print(report.render(sections, [s['id'] for s in sections if s['id'] not in args.skip], fence=True))
+    return 0
+
+
 def with_view_url(result):
     import devbox_store
     view_url = devbox_store.public_view_url(result['session'])
@@ -554,6 +612,16 @@ def main():
     else:
         sub = parser.add_subparsers(dest='command', required=True)
         sub.add_parser('doctor').add_argument('--session', help='override automatic detection')
+        report = sub.add_parser('report', help='redacted diagnostics to paste into a chat or a GitHub issue')
+        report.add_argument('--since', metavar='DUR', help='only errors newer than DUR (30m, 2h)')
+        report.add_argument('--issue', action='store_true', help='open a prefilled public GitHub issue in your browser')
+        report.add_argument('--title', help='issue title (with --issue)')
+        report.add_argument('--yes', action='store_true', help='with --issue, skip the confirmation')
+        report.add_argument('--names', action='store_true', help='show real session names instead of session-N')
+        report.add_argument('--no-sessions', dest='skip', action='append_const', const='sessions')
+        report.add_argument('--no-errors', dest='skip', action='append_const', const='errors')
+        report.add_argument('--session', help='override automatic detection (used to open the browser)')
+        report.set_defaults(skip=[])
         env = sub.add_parser('env').add_subparsers(dest='action', required=True)
         env.add_parser('list')
         env.add_parser('bootstrap').add_argument('name')
@@ -600,6 +668,8 @@ def main():
         args = parser.parse_args(sys.argv[2:])
         if args.command == 'wait':
             sys.exit(run_wait(args))
+        if args.command == 'report':
+            sys.exit(run_report(args))
         if args.command == 'spawn':
             return run_spawn(args)
         if args.command == 'kill':

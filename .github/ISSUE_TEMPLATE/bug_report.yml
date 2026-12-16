@@ -1,0 +1,41 @@
+name: Bug report
+description: Something in devbox does not work. Run `devbox report --issue` to fill this in.
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public: everything below is visible to everyone and stays in the edit history.
+        Read the diagnostics block before you submit. `devbox report` removes secrets, emails and home paths, but it cannot spot everything.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install type
+      options:
+        - Native Mac
+        - Docker Desktop
+        - Docker (Linux host)
+        - Kubernetes
+        - ssh target
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: devbox report
+      description: Paste the output of `devbox report`, or leave the prefilled text.
+      render: text

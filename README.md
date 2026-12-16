@@ -112,6 +112,10 @@ pbcopy < ~/Library/Application\ Support/devbox/data/access-token   # then open h
 
 Add `--hostname devbox.mac` to also serve it on `https://devbox.mac/` through Caddy. The Browser panel and the container's confinement are not available natively. See [Native macOS install](docs/macos-native.md).
 
+### Reporting a problem
+
+`devbox report` prints a redacted diagnostics block (versions, `doctor`, environment shape, session states and recent errors) to paste into a chat or an issue. It removes secrets, emails and home paths; prompts and transcripts are never included. In the container run `docker compose exec devbox devbox report`. `devbox report --issue` shows the exact text, asks to confirm, then opens a prefilled issue on this public repository in your own browser, with no `gh` and no token. If the report is too long for a link, the issue carries a summary and the full report goes to your clipboard. Read the text before you confirm: the issue is public.
+
 ## Kubernetes quickstart
 
 ```sh

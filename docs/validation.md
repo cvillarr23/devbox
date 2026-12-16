@@ -55,7 +55,7 @@ kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verif
 
 ## Fresh work Mac
 
-This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with a fresh Docker Desktop install, following only the README's [Work Mac](../README.md#work-mac-released-image-no-build) steps and [work-machine.md](work-machine.md). Use no personal credentials and no dotfiles. CI covers the same compose on `linux/arm64` with a fake proxy and CA (`tests/work_check.py`). What it can't cover is Docker Desktop itself (no AppArmor, file-sharing ownership), real logins and the corporate network. Post the results, `devbox doctor` output and Docker Desktop version on #46.
+This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with a fresh Docker Desktop install, following only the README's [Work Mac](../README.md#work-mac-released-image-no-build) steps and [work-machine.md](work-machine.md). Use no personal credentials and no dotfiles. CI covers the same compose on `linux/arm64` with a fake proxy and CA (`tests/work_check.py`). What it can't cover is Docker Desktop itself (no AppArmor, file-sharing ownership), real logins and the corporate network. Post the results, `devbox report` output (secrets, emails and home paths are redacted) and Docker Desktop version on #46.
 
 - [ ] **Install:** the README commands download the three files at the release tag. `docker compose pull` fetches the arm64 image, with no build, and `docker compose up -d` turns healthy (`docker compose ps`).
 - [ ] **Doctor:** `docker compose exec devbox devbox doctor` shows the following, and every tool is `ok`:
