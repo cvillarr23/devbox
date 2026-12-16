@@ -414,3 +414,20 @@ def test_a_client_that_ignores_sigterm_does_not_hang_the_spawn(monkeypatch):
         assert stubborn[0].wait(timeout=2) is not None
     finally:
         stubborn[0].kill()
+
+
+def test_sessions_are_created_with_an_explicit_config_dir(monkeypatch):
+    """Zellij 0.46 ignores the layout in a home with no zellij config unless --config-dir is given."""
+    seen = []
+    monkeypatch.setattr(spawn.pane_input, 'pty_client', lambda argv, cwd=None, env=None: seen.append(argv) or object())
+    monkeypatch.setattr(spawn.pane_input, '_detach', lambda client: None)
+    monkeypatch.setattr(spawn, '_wait_for_session', lambda name, env: None)
+    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None: [])
+    monkeypatch.setattr(spawn.subprocess, 'run', lambda *a, **k: None)
+    monkeypatch.delenv('ZELLIJ_CONFIG_DIR', raising=False)
+    monkeypatch.setenv('HOME', '/home/u')
+    spawn._create_detached('s', '/', 'layout.kdl', {})
+    assert seen[0][:5] == ['zellij', '--config', spawn.zellij_config(), '--config-dir', '/home/u/.config/zellij']
+    assert seen[0][5:] == ['--new-session-with-layout', 'layout.kdl', '--session', 's']
+    monkeypatch.setenv('ZELLIJ_CONFIG_DIR', '/etc/zj')
+    assert spawn.terminal_command('s', '/layout.kdl')[3:5] == ['--config-dir', '/etc/zj']

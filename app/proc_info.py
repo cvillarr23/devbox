@@ -99,12 +99,23 @@ def _pidinfo(pid, flavor, size):
     return buf.raw
 
 
+_argmax = None
+
+
+def _arg_max():
+    """KERN_ARGMAX, read once: it is fixed at boot, and _procargs runs for every process on every snapshot."""
+    global _argmax
+    if _argmax is None:
+        import struct
+        _argmax = struct.unpack("i", _sysctl([1, 8], 4))[0]  # CTL_KERN, KERN_ARGMAX
+    return _argmax
+
+
 def _procargs(pid):
     """(argv, environment strings) from KERN_PROCARGS2: argc, the exec path,
     NUL padding, then argv and environ as NUL-terminated strings."""
     import struct
-    argmax = struct.unpack("i", _sysctl([1, 8], 4))[0]  # CTL_KERN, KERN_ARGMAX
-    raw = _sysctl([1, 49, pid], argmax)  # CTL_KERN, KERN_PROCARGS2
+    raw = _sysctl([1, 49, pid], _arg_max())  # CTL_KERN, KERN_PROCARGS2
     argc = struct.unpack("i", raw[:4])[0]
     end = raw.index(b"\0", 4)
     while end < len(raw) and raw[end:end + 1] == b"\0":

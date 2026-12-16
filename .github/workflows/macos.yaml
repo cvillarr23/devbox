@@ -44,8 +44,7 @@ jobs:
           for i in $(seq 1 20); do ssh-keyscan -t ed25519 localhost >> ~/.ssh/known_hosts 2>/dev/null && break; sleep 1; done
           ssh -o BatchMode=yes localhost true || { ls -ld ~ ~/.ssh ~/.ssh/authorized_keys; ssh -vv -o BatchMode=yes localhost true; exit 1; }
           ssh -o BatchMode=yes localhost 'echo "non-interactive PATH: $PATH"; python3 --version'
-      - continue-on-error: true  # discovery times out on macOS: #260
-        run: python tests/mac_target_smoke.py --host localhost --path "$(dirname "$(command -v python3)")" --path "$(brew --prefix)/bin"
+      - run: python tests/mac_target_smoke.py --host localhost --path "$(dirname "$(command -v python3)")" --path "$(brew --prefix)/bin"
   native-install:
     # scripts/install-macos.sh as a user runs it: Homebrew deps, launchd gateway, the user's own
     # ~/.claude merged with devbox's and restored by --uninstall (#287).
