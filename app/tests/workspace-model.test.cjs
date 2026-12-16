@@ -234,6 +234,21 @@ test('the frame slot height follows the pane, not what sits above it',()=>{
   assert.equal(M.frameSlotHeight(undefined),192);
 });
 
+test('the slot reserve covers the chrome above the terminal, grows only, and restarts with the pane height',()=>{
+  // Header 110 + typing bar 38 + note 20 = 168 above the slot, plus 40 of cards that scroll instead, plus 8 padding.
+  let r = M.slotReserve(800, 208, 40, 8, null);
+  assert.deepEqual(r, {height:800, reserve:176});
+  assert.equal(M.frameSlotHeight(800, r.reserve), 624);  // the whole terminal fits: 176 + 624 = 800
+  r = M.slotReserve(800, 150, 0, 8, r);                  // a shorter header on the next child: no refit
+  assert.equal(r.reserve, 176);
+  r = M.slotReserve(800, 260, 0, 8, r);                  // a taller one grows it
+  assert.equal(r.reserve, 268);
+  r = M.slotReserve(700, 150, 0, 8, r);                  // a new pane height starts over
+  assert.deepEqual(r, {height:700, reserve:158});
+  assert.equal(M.slotReserve(800, 10, 0, 0, null).reserve, 96);  // never below the old fixed reserve
+  assert.equal(M.slotReserve(800, 100.2, 0, 0, null).reserve, 101);
+});
+
 test('maximized, the host fills its parent and the mode decides when it holds',()=>{
   assert.deepEqual(M.maxHostBox({width:1200,height:700}),{left:0,top:0,width:1200,height:700});
   assert.deepEqual(M.maxHostBox({width:-5,height:undefined}),{left:0,top:0,width:0,height:0});
