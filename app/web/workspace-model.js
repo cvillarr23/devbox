@@ -359,10 +359,20 @@
     return typingChild === name ? 'typing' : 'readonly';
   }
 
-  // The terminal's height depends only on the pane's own height, never on the header, cards or links
-  // above it (those scroll the pane instead): a child switch or a note appearing must not refit the frames.
+  // The terminal's height is the pane's height less a reserve for the fixed chrome above it (header,
+  // typing bar, note). Cards, links, queued and messages scroll the pane instead, so they never refit it.
   function frameSlotHeight(paneHeight, reserve = 96, min = 192) {
     return Math.max(min, Math.round((paneHeight || 0) - reserve));
+  }
+
+  // The reserve, from a measurement: ABOVE is the slot's offset from the top of the pane's content,
+  // SCROLLING the height of the boxes that scroll instead, PADDING the pane's bottom padding. It only
+  // grows while the pane keeps its height (PREV is {height, reserve} from the last call), so a shorter
+  // header on the next child does not refit every frame; a new pane height starts over.
+  function slotReserve(paneHeight, above, scrolling, padding, prev, min = 96) {
+    const measured = Math.ceil((above || 0) - (scrolling || 0) + (padding || 0));
+    const kept = prev && prev.height === paneHeight ? prev.reserve : 0;
+    return {height: paneHeight, reserve: Math.max(min, kept, measured)};
   }
 
   // Maximized, the frame host covers its whole offset parent (the area below the top bar) in place of the slot.
@@ -386,6 +396,6 @@
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -332,6 +332,8 @@
     ro.observe(frameSlot);
     ro.observe(pane);
     ro.observe(pane.parentElement);
+    ro.observe(header);  // a taller header (wrapped title, badges) grows the reserve
+    ro.observe(frameNote);
     pane.addEventListener('scroll', () => placeHost(), {passive: true});
     addEventListener('resize', () => { syncMax(); sizeSlot(); placeHost(); });
     linksBox = el('div', undefined, 'ws-links');
@@ -772,9 +774,17 @@
     setMaximized(false);
   }
 
+  let slotSized = null;  // {height, reserve} of the pane the slot was last sized for
+
   function sizeSlot() {
     const h = pane.clientHeight;
-    if (h) frameSlot.style.setProperty('--ws-slot-h', M.frameSlotHeight(h) + 'px');
+    if (!h) return;
+    if (frameSlot.getClientRects().length) {
+      const above = frameSlot.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+      const scrolling = [linksBox, cards, queue, msgBox].reduce((sum, box) => sum + (box && box.getClientRects().length ? box.getBoundingClientRect().height : 0), 0);
+      slotSized = M.slotReserve(h, above, scrolling, parseFloat(getComputedStyle(pane).paddingBottom) || 0, slotSized);
+    }
+    frameSlot.style.setProperty('--ws-slot-h', M.frameSlotHeight(h, slotSized ? slotSized.reserve : undefined) + 'px');
   }
 
   const px = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v + 'px']));
