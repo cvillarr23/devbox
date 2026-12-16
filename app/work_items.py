@@ -1,14 +1,29 @@
 """One provider-neutral work item per session: {provider, key, title, state, url}.
 
 An explicit item (spawn --issue, adopt, the UI) is stored in meta.json. Otherwise the item comes from the
-PR watcher's closing reference, then from the branch name. Nothing here calls out: titles and states
-arrive with the watcher's existing query. A tracker other than GitHub is one more Provider in PROVIDERS."""
+PR watcher's closing reference, then from the branch name. GitHub titles and states arrive with the
+watcher's existing query. Jira is the second provider, on only when `[jira] base_url` is configured: keys
+like ACME-123 come from `spawn --issue`, the PR title or the branch, and titles and states come from a
+read-only lookup by key that the watcher's cycle refreshes (refresh()), so building a tree never calls out.
+A tracker other than these is one more Provider in PROVIDERS."""
+import asyncio
+import base64
+import json
+import os
 import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import user_config
 
 FIELDS = ("provider", "key", "title", "state", "url")
 MAX_LEN = {"provider": 32, "key": 128, "title": 300, "state": 32, "url": 2048}
 ISSUE_RE = re.compile(r"^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?(\d+)$")
 BRANCH_RE = re.compile(r"^(?:[A-Za-z0-9_.-]+/)?(\d+)(?:[-_/]|$)")
+JIRA_KEY_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]+-\d+)(?![A-Za-z0-9])")
 
 
 def item(provider, key, title="", state="", url=""):
@@ -50,7 +65,144 @@ class GithubProvider:
         return item(self.name, issue["ref"], issue.get("title") or "", (issue.get("state") or "").lower(), issue.get("url") or "")
 
 
-PROVIDERS = {p.name: p for p in (GithubProvider(),)}
+class JiraProvider:
+    """Jira issues by key. Off (no keys parsed, nothing fetched) until `[jira] base_url` is set, so a
+    GitHub-only setup sees no change and a branch like `utf-8-fix` never becomes a work item."""
+    name = "jira"
+    FRESH = 300       # seconds a fetched title and state stay fresh
+    FORGET = 3600     # a key no tree has shown for this long is no longer refreshed
+    MAX_KEYS = 50     # keys looked up in one cycle
+    TIMEOUT = 10
+
+    def __init__(self):
+        self.cache = {}    # key -> {"title", "state", "at"}
+        self.wanted = {}   # key -> when a tree last showed it
+        self._warned = set()
+
+    @staticmethod
+    def config():
+        section = user_config.section("jira")
+        base = section.get("base_url")
+        base = base.rstrip("/") if isinstance(base, str) and re.match(r"^https?://", base) else ""
+        api = section.get("api_url")
+        api = api.rstrip("/") if isinstance(api, str) and re.match(r"^https?://", api) else base
+        email = section.get("email") if isinstance(section.get("email"), str) else ""
+        token_file = os.environ.get("DEVBOX_JIRA_TOKEN_FILE") or section.get("token_file") or ""
+        if not isinstance(token_file, str) or not token_file:
+            token_file = str(user_config.path().with_name("jira-token"))
+        return {"base_url": base, "api_url": api, "email": email, "token_file": os.path.expanduser(token_file)}
+
+    def enabled(self):
+        return bool(self.config()["base_url"])
+
+    def url(self, key):
+        base = self.config()["base_url"]
+        return "%s/browse/%s" % (base, key) if base else ""
+
+    def parse_key(self, text):
+        """`ACME-123` (any case) -> `ACME-123`, else None. Works without config, for `spawn --issue`."""
+        text = (text or "").strip().upper()
+        return text if JIRA_KEY_RE.fullmatch(text) else None
+
+    def _find(self, text):
+        found = JIRA_KEY_RE.search(text or "") if self.enabled() else None
+        return item(self.name, found.group(1), url=self.url(found.group(1))) if found else None
+
+    def parse_branch(self, branch):
+        return self._find(branch)
+
+    def from_pr(self, pr):
+        return self._find((pr or {}).get("title"))
+
+    def enrich(self, work_item):
+        """WORK_ITEM with the cached title and state, and a URL if it had none. Marks the key wanted,
+        so the next refresh() looks it up. Never calls out."""
+        key = work_item["key"]
+        self.wanted[key] = time.time()
+        cached = self.cache.get(key) or {}
+        filled = {"title": cached.get("title", ""), "state": cached.get("state", ""), "url": self.url(key)}
+        return {**work_item, **{k: v for k, v in filled.items() if v and not work_item.get(k)}}
+
+    def _warn(self, what, message):
+        if what not in self._warned:
+            self._warned.add(what)
+            print("work_items: jira: %s" % message, file=sys.stderr)
+
+    def _token(self, path):
+        try:
+            return Path(path).read_text().strip()
+        except OSError:
+            return ""
+
+    def fetch(self, key, config, token):
+        """(title, state) of KEY, or None when Jira has no such issue. Raises on any other failure."""
+        url = "%s/rest/api/3/issue/%s?fields=summary,status" % (config["api_url"], key)
+        auth = base64.b64encode(("%s:%s" % (config["email"], token)).encode()).decode()
+        request = urllib.request.Request(url, headers={"Authorization": "Basic " + auth, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.TIMEOUT) as response:
+                fields = json.loads(response.read().decode()).get("fields") or {}
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+        status = fields.get("status") if isinstance(fields.get("status"), dict) else {}
+        return str(fields.get("summary") or "")[:MAX_LEN["title"]], str(status.get("name") or "").lower()[:MAX_LEN["state"]]
+
+    def refresh_now(self):
+        """Look up the wanted keys whose cache is stale. Blocking; refresh() runs it off the event loop.
+        Fails quietly: one log line per kind of problem, never the token."""
+        now = time.time()
+        self.wanted = {k: t for k, t in list(self.wanted.items()) if now - t < self.FORGET}
+        stale = [k for k in list(self.wanted) if now - (self.cache.get(k) or {}).get("at", 0) >= self.FRESH][:self.MAX_KEYS]
+        config = self.config()
+        if not stale or not config["base_url"]:
+            return
+        if not config["api_url"].startswith("https://"):
+            # The lookup sends the API token as Basic auth, so never over plain HTTP.
+            self._warn("config", "[jira] api_url (or base_url) must be https:// to look up titles and states")
+            return
+        token = self._token(config["token_file"])
+        if not (config["email"] and token):
+            self._warn("config", "set [jira] email and put an API token in %s to show titles and states" % config["token_file"])
+            return
+        for key in stale:
+            try:
+                found = self.fetch(key, config, token)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403):
+                    self._warn("auth", "lookup refused (HTTP %d): check [jira] email and the token" % exc.code)
+                    return
+                self._warn("http-%d" % exc.code, "lookup of %s failed: HTTP %d" % (key, exc.code))
+                continue
+            except (OSError, ValueError) as exc:
+                self._warn("network", "lookup failed: %s" % exc.__class__.__name__)
+                return
+            if found is None:
+                self._warn("missing-" + key, "no issue %s (or no access to it)" % key)
+                found = ("", "")
+            self.cache[key] = {"title": found[0], "state": found[1], "at": now}
+
+
+PROVIDERS = {p.name: p for p in (GithubProvider(), JiraProvider())}
+
+
+async def refresh():
+    """Refresh every provider's cached titles and states. Called on the PR watcher's cycle."""
+    for provider in PROVIDERS.values():
+        if hasattr(provider, "refresh_now"):
+            await asyncio.to_thread(provider.refresh_now)
+
+
+def parse_issue(text):
+    """`spawn --issue` TEXT -> a work item: a GitHub issue (`12`, `owner/repo#12`) or a Jira key."""
+    key = PROVIDERS["github"].parse_key(str(text))
+    if key:
+        number = key.rsplit("#", 1)[1]
+        repo = key.split("#")[0]
+        return item("github", key, url="https://github.com/%s/issues/%s" % (repo, number) if repo else "")
+    key = PROVIDERS["jira"].parse_key(str(text))
+    return item("jira", key, url=PROVIDERS["jira"].url(key)) if key else None
 
 
 def _number(work_item):
@@ -58,12 +210,25 @@ def _number(work_item):
     return found.group(1) if found else None
 
 
+def _same(a, b):
+    """Whether two items of one provider name the same issue: equal keys, or a GitHub number that matches."""
+    return a["key"] == b["key"] or (_number(a) is not None and _number(a) == _number(b))
+
+
 def resolve(stored, pr, branch):
-    """The work item of a session: its stored one, else the PR's closing reference, else the branch's.
+    """The work item of a session, filled in by its provider when it has a cache (enrich)."""
+    found = _resolve(stored, pr, branch)
+    provider = PROVIDERS.get(found["provider"]) if found else None
+    return provider.enrich(found) if hasattr(provider, "enrich") else found
+
+
+def _resolve(stored, pr, branch):
+    """Its stored item, else one linked from the PR (GitHub's closing reference, then a Jira key in the
+    title), else one from the branch (a GitHub number, then a Jira key).
     A stored GitHub item for the same issue as the PR's is filled in from the PR's richer data."""
     stored = stored if isinstance(stored, dict) and stored.get("key") else None
     linked = next((i for p in PROVIDERS.values() if hasattr(p, "from_pr") for i in [p.from_pr(pr)] if i), None)
-    if stored and linked and stored["provider"] == linked["provider"] and _number(stored) == _number(linked):
+    if stored and linked and stored["provider"] == linked["provider"] and _same(stored, linked):
         return {**stored, **{k: v for k, v in linked.items() if v}}
     if stored:
         return stored
