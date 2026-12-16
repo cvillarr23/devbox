@@ -170,3 +170,65 @@ def test_events_on_a_remote_target_go_through_the_relay(state, monkeypatch, caps
     cli.main()
     assert seen == [('events', {'type': 'child_ended', 'limit': 100})]
     assert json.loads(capsys.readouterr().out) == {'type': 'child_ended'}
+
+
+def run_report(monkeypatch, capsys, *argv, down=False):
+    for var in DETECTION_VARS:
+        monkeypatch.delenv(var, raising=False)
+    doctor = {'platform': {'system': 'Linux', 'machine': 'x86_64'}, 'confinement': {}, 'sandbox': {'supported': False},
+              'tools': {}, 'agent_settings': {}}
+    if down:
+        monkeypatch.setattr(cli, 'run_doctor', lambda args: (_ for _ in ()).throw(RuntimeError('no server')))
+    else:
+        monkeypatch.setattr(cli, 'run_doctor', lambda args: doctor)
+    monkeypatch.setattr(diagnostics, 'report', lambda: doctor)
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'report', *argv])
+    with pytest.raises(SystemExit) as stop:
+        cli.main()
+    return stop.value.code, capsys.readouterr()
+
+
+def test_report_prints_a_fenced_redacted_block(state, monkeypatch, capsys):
+    monkeypatch.setenv('DEVBOX_IMAGE', 'ghcr.io/x:sk-' + 'ant-api03-SECRETSECRET')
+    code, out = run_report(monkeypatch, capsys)
+    assert code == 0 and out.out.startswith('```\n## devbox') and out.out.rstrip().endswith('```')
+    assert 'SECRETSECRET' not in out.out
+
+
+def test_report_works_with_the_server_down(state, monkeypatch, capsys):
+    code, out = run_report(monkeypatch, capsys, '--no-errors', down=True)
+    assert code == 0 and 'server unreachable' in out.out and '## recent errors' not in out.out
+
+
+def test_report_issue_opens_the_prefilled_link_in_the_local_browser(state, monkeypatch, capsys):
+    opened = []
+    monkeypatch.setattr(cli, 'open_url', lambda session, url, target: opened.append((session, url, target)))
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'dev'})
+    code, out = run_report(monkeypatch, capsys, '--issue', '--yes', '--title', 'it broke')
+    assert code == 0 and opened[0][0] == 'dev' and opened[0][2] == 'local'
+    assert opened[0][1].startswith('https://github.com/cvillarr23/devbox/issues/new?template=bug_report.yml&title=it+broke')
+    assert '## devbox' in out.out
+
+
+def test_report_issue_without_confirmation_opens_nothing(state, monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'open_url', lambda *a: pytest.fail('opened'))
+    monkeypatch.setattr('sys.stdin', io.StringIO(''))
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'report', '--issue'])
+    with pytest.raises(ValueError, match='--yes'):
+        run_report(monkeypatch, capsys, '--issue')
+
+
+def test_report_issue_declined_opens_nothing(state, monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'open_url', lambda *a: pytest.fail('opened'))
+    monkeypatch.setattr(cli, '_confirmed', lambda args: False)
+    code, out = run_report(monkeypatch, capsys, '--issue')
+    assert code == 1 and 'nothing was opened' in out.err
+
+
+def test_report_issue_prints_the_link_when_the_browser_cannot_be_reached(state, monkeypatch, capsys):
+    def fail(*args):
+        raise RuntimeError('no server')
+    monkeypatch.setattr(cli, 'open_url', fail)
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'dev'})
+    code, out = run_report(monkeypatch, capsys, '--issue', '--yes')
+    assert code == 0 and 'Open this link in your browser:\nhttps://github.com/' in out.err

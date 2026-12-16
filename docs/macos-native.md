@@ -116,3 +116,4 @@ You can also run the Docker Desktop devbox and reach this Mac from it as an SSH 
 
 - **`cannot write ~/Library/LaunchAgents`**: something installed earlier with `sudo` left the folder owned by root. Run `sudo chown "$(id -un)" ~/Library/LaunchAgents` and install again. Change the folder only, not its contents: other installers' plists can stay root-owned, and launchd still loads them. The script checks this before it changes anything in `~/.claude`.
 - **The gateway does not answer**: `tail -n 100 ~/Library/Logs/devbox/gateway.log`, and `launchctl print gui/$(id -u)/io.github.cvillarr23.devbox` for its state and last exit code.
+- **Something else is wrong**: run `devbox report` and paste the output. It works with the gateway stopped (it then reports what this Mac can), and includes the newest errors from `gateway.log`. `devbox report --issue` opens a prefilled issue in your browser after you confirm the text.
