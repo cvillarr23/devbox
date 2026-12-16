@@ -134,7 +134,7 @@ def _path_entries(login_path, layout):
     return os.pathsep.join(dict.fromkeys(e for e in entries if e))
 
 
-def launch_agent(layout, port, workspace, login_path, public_url=''):
+def launch_agent(layout, port, workspace, login_path, public_url='', install_flags=()):
     """The LaunchAgent plist: start at login, restart on a crash, log to ~/Library/Logs/devbox.
 
     Ending the job ends its process group, the ttyd terminals; Zellij servers run in their
@@ -148,16 +148,20 @@ def launch_agent(layout, port, workspace, login_path, public_url=''):
     if public_url:
         # Caddy ends TLS for the friendly hostname and sends X-Forwarded-Proto, so the cookie is Secure there.
         env.update(DEVBOX_PUBLIC_URL=public_url, DEVBOX_TRUST_PROXY='1')
+    if install_flags:
+        # install-macos.sh reads them back, so an upgrade or auto-update keeps --no-remote-control and --no-chrome.
+        env['DEVBOX_INSTALL_FLAGS'] = ' '.join(install_flags)
     return {'Label': LABEL, 'ProgramArguments': [str(layout.python), str(layout.app / 'server.py')],
             'EnvironmentVariables': env, 'WorkingDirectory': str(layout.home), 'RunAtLoad': True,
             'KeepAlive': True, 'ThrottleInterval': 5, 'ProcessType': 'Interactive',
             'StandardOutPath': str(layout.logs / 'gateway.log'), 'StandardErrorPath': str(layout.logs / 'gateway.log')}
 
 
-def write_launch_agent(layout, port, workspace, login_path, public_url=''):
+def write_launch_agent(layout, port, workspace, login_path, public_url='', install_flags=()):
     layout.logs.mkdir(parents=True, exist_ok=True)
     layout.plist.parent.mkdir(parents=True, exist_ok=True)
-    layout.plist.write_bytes(plistlib.dumps(launch_agent(layout, port, workspace, login_path, public_url)))
+    layout.plist.write_bytes(plistlib.dumps(launch_agent(layout, port, workspace, login_path, public_url,
+                                                                 install_flags)))
 
 
 def _check_launch_agents(layout):
@@ -186,7 +190,8 @@ def install(layout, port, workspace, login_path, remote_control=True, chrome=Tru
     skipped = link_clis(layout)
     notes = bootstrap.install_hooks(layout.app, layout.home, remote_control=remote_control, chrome=chrome,
                                     python=str(layout.python), kind='native')
-    write_launch_agent(layout, port, workspace, login_path, public_url)
+    install_flags = [flag for flag, on in (('--no-remote-control', remote_control), ('--no-chrome', chrome)) if not on]
+    write_launch_agent(layout, port, workspace, login_path, public_url, install_flags)
     if backup:
         print(f'Backed up your agent settings to {backup}')
     for link in skipped:

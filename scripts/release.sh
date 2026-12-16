@@ -108,6 +108,25 @@ pr_body() {
   echo "Opened by \`scripts/release.sh\`. Merging this PR tags the merge commit v$version."
 }
 
+# release_assets_missing VERSION ASSET...: the names of ASSETs v VERSION's release does not have yet.
+release_assets_missing() {
+  local version=$1 have asset; shift
+  have=$(gh release view "v$version" -R "$REPO" --json assets --jq '.assets[].name' 2>/dev/null || true)
+  for asset in "$@"; do grep -qxF "$asset" <<<"$have" || echo "$asset"; done
+}
+
+# wait_for_assets VERSION: block until release-assets.yaml has uploaded the signed assets the native
+# installer needs; without them an auto-update refuses the release.
+wait_for_assets() {
+  local version=$1 i missing
+  for i in $(seq 1 40); do
+    missing=$(release_assets_missing "$version" "devbox-$version.tar.gz" SHA256SUMS SHA256SUMS.minisig)
+    [ -n "$missing" ] || { log "v$version has its signed assets"; return; }
+    sleep 15
+  done
+  die "v$version is missing $(echo $missing); check the Release assets workflow and re-run it for v$version"
+}
+
 # check_main_ready: refuse unless this is a clean main equal to origin/main with green CI.
 check_main_ready() {
   local branch sha conclusion
@@ -182,6 +201,7 @@ main() {
   release_notes "$version" "$prev" "$range" > "$tmp/notes.md"
   gh release create "v$version" -R "$REPO" --target "$sha" --title "v$version" --notes-file "$tmp/notes.md"
   log "released v$version at ${sha:0:7}; the tag push publishes the $version image"
+  wait_for_assets "$version"
   gate_checklist
 }
 

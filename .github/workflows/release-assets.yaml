@@ -1,0 +1,37 @@
+name: Release assets
+# Every release gets devbox-VERSION.tar.gz, SHA256SUMS and SHA256SUMS.minisig, the signature the
+# native installer (and its auto-update) checks before it unpacks anything. Re-run it for a tag
+# from the Actions tab if a release is missing them.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.3.0
+        required: true
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -q && sudo apt-get install -yq minisign
+      - run: scripts/release-assets.sh "$TAG" "$TAG" dist
+      - name: Sign SHA256SUMS and check it against the key the installer pins
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          [ -n "$MINISIGN_SECRET_KEY" ] || { echo "::error::the MINISIGN_SECRET_KEY secret is not set"; exit 1; }
+          key=$(mktemp); trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
+          minisign -S -s "$key" -x dist/SHA256SUMS.minisig -m dist/SHA256SUMS -t "devbox $TAG"
+          pubkey=$(sed -n 's/^MINISIGN_PUBKEY=//p' scripts/install-macos.sh)
+          minisign -V -P "$pubkey" -x dist/SHA256SUMS.minisig -m dist/SHA256SUMS
+      - run: gh release upload "$TAG" dist/* --clobber

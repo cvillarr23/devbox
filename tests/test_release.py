@@ -80,3 +80,24 @@ def test_release_prs_from_commit_subjects(tmp_path):
             git('tag', 'v0.0.1')
     r = sh('release_prs v0.0.1..HEAD', cwd=tmp_path)
     assert r.stdout.splitlines() == ['- Add bao-elevate (#134)', '- Fix thing (#140)']
+
+
+def test_release_assets_missing_names_only_what_the_release_lacks(tmp_path):
+    gh = tmp_path / 'gh'
+    gh.write_text('#!/bin/sh\nprintf "SHA256SUMS\\ndevbox-1.2.3.tar.gz\\n"\n')
+    gh.chmod(0o755)
+    r = subprocess.run(['bash', '-c', f'source {SCRIPT}; release_assets_missing 1.2.3 devbox-1.2.3.tar.gz SHA256SUMS '
+                        'SHA256SUMS.minisig'], env={'PATH': f'{tmp_path}:/usr/bin:/bin'}, capture_output=True, text=True)
+    assert r.stdout.split() == ['SHA256SUMS.minisig']
+
+
+def test_release_assets_are_a_tarball_of_the_ref_and_its_checksum(tmp_path):
+    r = subprocess.run([ROOT / 'scripts/release-assets.sh', '9.9.9', 'HEAD', tmp_path], cwd=ROOT,
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['SHA256SUMS', 'devbox-9.9.9.tar.gz']
+    assert (tmp_path / 'SHA256SUMS').read_text().endswith('  devbox-9.9.9.tar.gz\n')
+    check = subprocess.run(['shasum', '-a', '256', '-c', 'SHA256SUMS'], cwd=tmp_path, capture_output=True)
+    assert check.returncode == 0
+    names = subprocess.run(['tar', '-tzf', tmp_path / 'devbox-9.9.9.tar.gz'], capture_output=True, text=True).stdout
+    assert 'devbox-9.9.9/scripts/install-macos.sh' in names.split()

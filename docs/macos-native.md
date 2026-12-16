@@ -14,12 +14,12 @@ curl -fsSL https://raw.githubusercontent.com/cvillarr23/devbox/main/scripts/inst
 
 From a checkout, run `scripts/install-macos.sh --from-checkout`. Releases older than the first one that ships native support are refused with a message; until that release, install from a checkout. The script:
 
-1. Installs `python`, `zellij` and `ttyd` with Homebrew if they are missing.
-2. Unpacks the pinned release, or `--version X.Y.Z`, and builds a Python venv for it.
+1. Installs `python`, `zellij`, `ttyd` and (for a release) `minisign` with Homebrew if they are missing.
+2. Downloads the pinned release, or `--version X.Y.Z`, checks it ([Verified releases](#verified-releases)), unpacks it and builds a Python venv for it.
 3. Backs up `~/.claude.json`, `~/.claude/settings.json` and the Codex config to `backups/`, keeping the newest 5 sets.
 4. Merges devbox's hooks, MCP server and plugin into your agent settings. It applies the same rules as `devbox env bootstrap` ([Mac target: own account](mac-target.md)): your hooks, MCP servers, plugins and permissions stay; a symlinked (dotfiles) file is left alone; a second run changes nothing.
 5. Links `devbox`, `devbox-msg`, `devbox-notes`, `devbox-open` and `devbox-session` into `~/.local/bin`. A file of yours already there is left alone.
-6. Loads the LaunchAgent and waits for the gateway.
+6. Loads the LaunchAgent and waits up to 60 seconds for the gateway. If an upgrade's gateway does not answer, it rolls back ([Upgrade](#upgrade)).
 
 Then open http://127.0.0.1:7680 and log in with the token:
 
@@ -34,7 +34,10 @@ pbcopy < ~/Library/Application\ Support/devbox/data/access-token
 | `--port N` | Gateway port (default 7680; a re-run keeps the installed one) |
 | `--workspace DIR` | Default folder for new sessions (default `$HOME`; a re-run keeps the installed one) |
 | `--hostname NAME`, `--no-hostname` | Also serve devbox on `https://NAME/` ([Friendly URL](#friendly-url)); a re-run keeps it until `--no-hostname` |
-| `--no-remote-control`, `--no-chrome` | Do not turn on `remoteControlAtStartup` or Claude in Chrome when you have not chosen yet |
+| `--no-remote-control`, `--no-chrome` | Do not turn on `remoteControlAtStartup` or Claude in Chrome when you have not chosen yet; a re-run keeps them until `--remote-control` or `--chrome` |
+| `--require-verified` | Refuse a release without signed checksums instead of installing it with a warning |
+| `--unattended` | Never prompt: fail instead of asking for sudo (the hosts file or `caddy trust`) |
+| `--status-file FILE` | Write the outcome as JSON (`state`: `running`, `ok`, `rolled_back` or `failed`) |
 | `--uninstall [--purge]` | Remove devbox; see below |
 
 ## Running as a service
@@ -73,7 +76,20 @@ If Firefox still warns about the certificate, set `security.enterprise_roots.ena
 
 ## Upgrade
 
-Run the same command, with `--version` for a specific release. Sessions, logins and the access token are kept, because they live in `data/`. Agents keep running: launchd stops the gateway and its terminals, but each session's Zellij server runs in its own process session and is reattached when the gateway starts again.
+Run the same command, with `--version` for a specific release. Sessions, logins and the access token are kept, because they live in `data/`. Agents keep running: launchd stops the gateway and its terminals, but each session's Zellij server runs in its own process session and is reattached when the gateway starts again. The port, workspace, hostname and `--no-remote-control`/`--no-chrome` are kept too.
+
+If the new release's gateway does not answer `/healthz` within 60 seconds, the script points `current` back at the release before it, starts that one again, deletes the failed release and exits with status 3. The gateway log has the failed start. A first install has nothing to roll back to, so it just fails.
+
+An upgrade needs no sudo when the hostname is unchanged: the hosts file is only written, and Caddy only restarted and trusted, when something changed.
+
+### Verified releases
+
+From v0.3.0 each release carries `devbox-X.Y.Z.tar.gz`, `SHA256SUMS` and `SHA256SUMS.minisig`. The script checks the minisign signature on `SHA256SUMS` against the public key pinned in the script, then the tarball's checksum, and only then unpacks it. A mismatch is always refused. `DEVBOX_MINISIGN_PUBKEY` can stand in for the pinned key in a run by hand (for testing), but never in an `--unattended` or `--require-verified` run, which is what the auto-update uses. Older releases have no signed checksums: the script installs them from GitHub's source archive with a warning, or refuses them with `--require-verified`. To check a release by hand:
+
+```sh
+minisign -Vm SHA256SUMS -P RWReS++blkdCYO7fAu2/0kx7zG+U4STd0Bs91LoGhEe6o9Bfr4A+aV08
+shasum -a 256 -c SHA256SUMS
+```
 
 ## Uninstall
 
