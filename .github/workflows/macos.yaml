@@ -93,6 +93,38 @@ jobs:
           assert stop == [f"/bin/sh {home}/.config/devbox/agent-entry devbox-status hook --agent claude"], stop
           EOF
           curl -fsS http://127.0.0.1:7680/healthz
+      - name: A signed release installs unattended; a tampered one is refused
+        env:
+          DEVBOX_RELEASE_BASE: file://${{ runner.temp }}/releases
+        run: |
+          brew install minisign
+          current() { readlink "$HOME/Library/Application Support/devbox/current"; }
+          minisign -G -E -W -p "$RUNNER_TEMP/ci.pub" -s "$RUNNER_TEMP/ci.key"
+          export DEVBOX_MINISIGN_PUBKEY=$(sed -n 2p "$RUNNER_TEMP/ci.pub")
+          for v in 9.9.8 9.9.9; do
+            scripts/release-assets.sh "$v" HEAD "$RUNNER_TEMP/releases/v$v"
+            minisign -S -s "$RUNNER_TEMP/ci.key" -x "$RUNNER_TEMP/releases/v$v/SHA256SUMS.minisig" -m "$RUNNER_TEMP/releases/v$v/SHA256SUMS"
+          done
+          echo tampered >> "$RUNNER_TEMP/releases/v9.9.8/devbox-9.9.8.tar.gz"
+          before=$(current)
+          ! scripts/install-macos.sh --version 9.9.8 --unattended --require-verified
+          [ "$(current)" = "$before" ]
+          scripts/install-macos.sh --version 9.9.9 --unattended --require-verified --status-file "$RUNNER_TEMP/update.json"
+          [ "$(current)" = releases/v9.9.9 ]
+          grep -q '"state": "ok"' "$RUNNER_TEMP/update.json"
+          curl -fsS http://127.0.0.1:7680/healthz
+      - name: A release whose gateway does not start is rolled back
+        run: |
+          current() { readlink "$HOME/Library/Application Support/devbox/current"; }
+          broken="$RUNNER_TEMP/broken"
+          rsync -a --exclude .git ./ "$broken/"
+          { echo 'raise SystemExit("deliberately broken")'; cat app/server.py; } > "$broken/app/server.py"
+          before=$(current)
+          rc=0; scripts/install-macos.sh --from-checkout "$broken" --status-file "$RUNNER_TEMP/rollback.json" || rc=$?
+          [ "$rc" = 3 ]
+          [ "$(current)" = "$before" ]
+          grep -q '"state": "rolled_back"' "$RUNNER_TEMP/rollback.json"
+          curl -fsS http://127.0.0.1:7680/healthz
       - name: Friendly hostname through Caddy
         # Last before uninstall: a re-run keeps the hostname, so a Caddy failure here would fail the steps above too.
         continue-on-error: true

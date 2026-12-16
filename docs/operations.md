@@ -201,6 +201,16 @@ Every upgrade or rollback replaces the pod (`Recreate`):
 
 `scripts/release.sh VERSION [--dry-run]` cuts a release: it opens the pin bump PR (`compose.yaml`, `deploy/kubernetes/deployment.yaml`, `kustomization.yaml` and `deploy/kubernetes-workers/kustomization.yaml`, the plugin manifest version), waits for its CI, squash-merges it, creates the `vVERSION` tag on the merge commit and creates the GitHub release. The release body is a one-line summary plus the commit subjects since the previous tag; edit it on GitHub afterwards. The pushed tag makes CI publish the `VERSION` image.
 
+Publishing the release starts `.github/workflows/release-assets.yaml`. It builds `devbox-VERSION.tar.gz` and `SHA256SUMS` with `scripts/release-assets.sh`, signs `SHA256SUMS` with minisign into `SHA256SUMS.minisig`, checks that signature against the public key pinned in `scripts/install-macos.sh`, and uploads all three to the release. `release.sh` waits for them and fails if they don't appear; re-run the workflow for the tag from the Actions tab (it takes a `tag` input). The native installer refuses a release whose signature or checksum doesn't match, and its auto-update never installs one without them.
+
+The signing key is an Ed25519 minisign key with no password. The private key is the `MINISIGN_SECRET_KEY` Actions secret, with a backup in OpenBao at `secret/devbox/release-signing` (`minisign_secret_key`, `minisign_public_key`). To recover the secret, run `bao kv get -mount=secret -field=minisign_secret_key devbox/release-signing | gh secret set MINISIGN_SECRET_KEY`. To rotate it:
+
+1. Run `minisign -G -E -W -p devbox-release.pub -s devbox-release.key`. Omit `-E` on minisign 0.11, which only makes Ed25519 keys.
+2. Replace `MINISIGN_PUBKEY` in `scripts/install-macos.sh` and the key in `docs/macos-native.md`, and cut a release still signed with the old key.
+3. Then set the new private key as the secret and in OpenBao, and delete the local copy.
+
+An auto-update runs the installed release's installer, which trusts only the key it pins. The release in step 2 carries the new key to every install while they still trust the old one. If the old key is lost or leaked, installs have to be upgraded by hand once, with an installer that pins the new key.
+
 It refuses unless you are on a clean `main` equal to `origin/main` whose CI run succeeded, VERSION is newer than the current pin, and the tag does not exist. It needs `gh` logged in with push and merge rights. `--dry-run` runs the same checks and prints the pin diff, PR body and release notes without changing anything. The script ends by printing the release gate below; the PR body carries it as a checklist. It does not run the gate, so do that before rolling the release out.
 
 ## Release gate

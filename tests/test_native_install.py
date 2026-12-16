@@ -182,3 +182,9 @@ def test_launch_agent_keeps_logins_and_trusts_caddy_only_with_a_hostname(mac):
     assert env['DEVBOX_NATIVE'] == '1' and 'DEVBOX_LOGIN_DAYS' not in env and 'DEVBOX_OPEN_TARGET' not in env
     env = native_install.launch_agent(mac, 7680, mac.home, '', 'https://devbox.mac')['EnvironmentVariables']
     assert env['DEVBOX_PUBLIC_URL'] == 'https://devbox.mac' and env['DEVBOX_TRUST_PROXY'] == '1'
+
+
+def test_launch_agent_remembers_the_install_flags_for_an_upgrade(mac):
+    assert 'DEVBOX_INSTALL_FLAGS' not in native_install.launch_agent(mac, 7680, mac.home, '')['EnvironmentVariables']
+    env = native_install.launch_agent(mac, 7680, mac.home, '', install_flags=['--no-remote-control', '--no-chrome'])
+    assert env['EnvironmentVariables']['DEVBOX_INSTALL_FLAGS'] == '--no-remote-control --no-chrome'
