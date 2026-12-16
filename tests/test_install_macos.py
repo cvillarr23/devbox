@@ -54,3 +54,20 @@ def test_hostname_must_be_a_plain_dns_name(name, ok, tmp_path):
     result = subprocess.run(['bash', '-c', f'name=$1; set --; source {SCRIPT}; valid_hostname "$name"', 'sh', name],
                             capture_output=True)
     assert (result.returncode == 0) is ok
+
+
+def test_caddy_ca_is_ready_only_with_root_and_intermediate_keys(mac):
+    pki = mac / 'Library/Application Support/Caddy/pki/authorities/local'
+    pki.mkdir(parents=True)
+    for name in ('root.crt', 'root.key', 'intermediate.crt'):
+        (pki / name).write_text('x')
+    assert sh('caddy_ca_ready && echo ready || echo waiting', mac).stdout.strip() == 'waiting'
+    (pki / 'intermediate.key').write_text('x')
+    assert sh('caddy_ca_ready && echo ready || echo waiting', mac).stdout.strip() == 'ready'
+
+
+def test_caddy_trust_is_retried_and_skipped_in_ci(mac):
+    retry = 'sleep() { :; }; n=0; caddy() { n=$((n+1)); [ $n -ge 3 ]; }; trust_caddy_ca; echo $n'
+    assert sh(retry, mac).stdout.strip() == '3'
+    skip = 'caddy() { echo ran; }; CI=true trust_caddy_ca'
+    assert 'ran' not in sh(skip, mac).stdout
