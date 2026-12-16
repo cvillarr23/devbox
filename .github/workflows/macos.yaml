@@ -64,7 +64,7 @@ jobs:
           printf '#!/bin/bash\nexec -a claude sleep 600\n' > ~/.local/bin/claude
           chmod +x ~/.local/bin/claude
           mkdir -p "$RUNNER_TEMP/before" && cp ~/.claude/settings.json ~/.claude.json "$RUNNER_TEMP/before/"
-      - run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome --hostname devbox.ci
+      - run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome
       - name: Spawn a claude session and find it
         run: |
           "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" spawn
@@ -90,6 +90,10 @@ jobs:
           assert stop == [f"/bin/sh {home}/.config/devbox/agent-entry devbox-status hook --agent claude"], stop
           EOF
           "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" survives
+      - name: Friendly hostname through Caddy
+        # Last before uninstall: a re-run keeps the hostname, so a Caddy failure here would fail the steps above too.
+        continue-on-error: true
+        run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome --hostname devbox.ci
       - name: Uninstall leaves the helper working, and removing it too leaves the user's setup as it was
         run: |
           scripts/install-macos.sh --uninstall
