@@ -177,6 +177,8 @@ def test_a_locked_launch_agents_folder_stops_before_touching_claude(mac):
 
 def test_launch_agent_keeps_logins_and_trusts_caddy_only_with_a_hostname(mac):
     env = native_install.launch_agent(mac, 7680, mac.home, '')['EnvironmentVariables']
-    assert env['DEVBOX_LOGIN_DAYS'] == '365' and 'DEVBOX_TRUST_PROXY' not in env and 'DEVBOX_PUBLIC_URL' not in env
+    assert 'DEVBOX_TRUST_PROXY' not in env and 'DEVBOX_PUBLIC_URL' not in env
+    # logins and the open target are registry defaults on native, so the Settings page can change them
+    assert env['DEVBOX_NATIVE'] == '1' and 'DEVBOX_LOGIN_DAYS' not in env and 'DEVBOX_OPEN_TARGET' not in env
     env = native_install.launch_agent(mac, 7680, mac.home, '', 'https://devbox.mac')['EnvironmentVariables']
     assert env['DEVBOX_PUBLIC_URL'] == 'https://devbox.mac' and env['DEVBOX_TRUST_PROXY'] == '1'

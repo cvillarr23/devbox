@@ -378,7 +378,7 @@ def test_default_environment_must_exist(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
     monkeypatch.setenv('DEVBOX_DEFAULT_ENVIRONMENT', 'nope')
-    with pytest.raises(ValueError, match='DEVBOX_DEFAULT_ENVIRONMENT=nope'):
+    with pytest.raises(ValueError, match='default environment nope'):
         runtime.Runtime()
     monkeypatch.setenv('DEVBOX_DEFAULT_ENVIRONMENT', 'local')
     assert runtime.Runtime().default_environment == 'local'

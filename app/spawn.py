@@ -16,6 +16,7 @@ import devbox_store as store
 import work_items
 import pane_input
 import prompt_templates
+import settings_registry
 import user_config
 
 ROOT = Path(__file__).resolve().parent
@@ -339,6 +340,12 @@ def color_env(env):
     return env
 
 
+def open_target_env(env):
+    """Hand the session the effective DEVBOX_OPEN_TARGET, which may come from local.toml; one already in env wins."""
+    env.setdefault("DEVBOX_OPEN_TARGET", settings_registry.get("general.open_target", env))
+    return env
+
+
 def chrome_device_env(env):
     """Pin Claude in Chrome to the browser chosen in devbox config; a value already in env wins.
 
@@ -428,6 +435,7 @@ def restore_session(name, cwd):
            "BROWSER": devbox_open()}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
+    open_target_env(env)
     chrome_device_env(env)
     _create_detached(name, cwd, _reconnect_layout(name, default_layout()), env)
 
@@ -444,6 +452,7 @@ def start_agent(name, cwd, spec, prompt):
     env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
+    open_target_env(env)
     chrome_device_env(env)
     _create_detached(name, cwd, layout_file, env)
     if spec["agent"] == "claude":
