@@ -1,6 +1,6 @@
 # Devbox
 
-Devbox is a self-hosted development environment with browser terminals, Claude Code and Codex status, session notes, messaging between agent sessions, and on-demand Chrome through web VNC. It runs on Docker or Kubernetes and works on the local container or on managed SSH and Kubernetes targets.
+Devbox is a self-hosted development environment with browser terminals, Claude Code and Codex status, session notes, messaging between agent sessions, and on-demand Chrome through web VNC. It runs on Docker, Kubernetes or natively on a Mac, and works on the local container or on managed SSH and Kubernetes targets.
 
 Each installation serves one trusted user. To give several people an environment, deploy one instance each.
 
@@ -100,6 +100,17 @@ Put work repos under `~/work`. [docs/work-machine.md](docs/work-machine.md) cove
 - upgrading.
 
 To run sessions natively on the Mac instead, with the Claude Code installed there, add the Mac as an SSH environment: see [Mac target](docs/mac-target.md).
+
+### Native install (no Docker)
+
+The whole of devbox can also run natively on an Apple Silicon Mac, with no Docker and no SSH. The gateway runs as you under launchd on `127.0.0.1:7680`, and sessions run your own Claude Code and Codex with your settings and MCP servers. One script installs, upgrades and uninstalls it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cvillarr23/devbox/main/scripts/install-macos.sh | bash
+pbcopy < ~/Library/Application\ Support/devbox/data/access-token   # then open http://127.0.0.1:7680
+```
+
+Add `--hostname devbox.mac` to also serve it on `https://devbox.mac/` through Caddy. The Browser panel and the container's confinement are not available natively. See [Native macOS install](docs/macos-native.md).
 
 ## Kubernetes quickstart
 

@@ -19,6 +19,7 @@
 | `DEVBOX_LOGIN_DAYS` | unset | Days the dashboard login cookie lasts. Unset or `0`: until the browser quits. The cookie holds the access token, so it stays valid until the token changes |
 | `DEVBOX_CHROME_SANDBOX` | `0` | Set `1` when the runtime permits Chrome's sandbox namespaces |
 | `DEVBOX_BROWSER_PANEL` | `1` | Set `0` to turn off the Browser panel (devbox's own Chrome). It is also off when `Xvfb` is missing. Without it the button is hidden and every link opens in the viewer's browser |
+| `DEVBOX_BIN_DIR` | unset | Directory of CLI shims put first on every session's `PATH`, instead of the one beside the code. Set by the native macOS install so shims outlive an upgrade |
 | `DEVBOX_NATIVE` | unset | Set by the native macOS install: links open with macOS `open`, and the CLI never falls back to an SSH helper relay |
 | `DEVBOX_CHROME` | `google-chrome` | Browser executable for a derived image, such as `chromium` on arm64 ([host Chrome](host-chrome.md)) |
 | `DEVBOX_SPAWN_LIMIT` | `5` | Most live child sessions one parent may `devbox spawn`; `0` disables the limit |

@@ -1,0 +1,148 @@
+"""native_install: the Python half of scripts/install-macos.sh, run against a fake home."""
+import json
+import os
+import plistlib
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import native_install
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def mac(tmp_path):
+    """A prefix whose current/ points at this checkout, as install-macos.sh --from-checkout leaves it,
+    and a home holding the user's own hook and MCP server."""
+    home = tmp_path / 'Users/me'
+    prefix = home / 'Library/Application Support/devbox'
+    (prefix / 'releases').mkdir(parents=True)
+    os.symlink(ROOT, prefix / 'releases/checkout')
+    os.symlink('releases/checkout', prefix / 'current')
+    (home / '.claude').mkdir(parents=True)
+    (home / '.claude/settings.json').write_text(json.dumps(
+        {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': 'say done'}]}]}, 'permissions': {'allow': ['Bash(ls)']}}))
+    (home / '.claude.json').write_text(json.dumps({'mcpServers': {'mine': {'command': 'mine'}}, 'numStartups': 3}))
+    return native_install.Layout(prefix, home)
+
+
+def run_install(layout, **kw):
+    native_install.install(layout, 7680, layout.home / 'src', '/opt/homebrew/bin:/usr/bin', **kw)
+
+
+def test_install_merges_devbox_into_the_users_own_settings(mac):
+    run_install(mac)
+    settings = json.loads((mac.home / '.claude/settings.json').read_text())
+    stop = [h['command'] for g in settings['hooks']['Stop'] for h in g['hooks']]
+    assert stop[0] == 'say done' and 'devbox-status' in stop[1]
+    assert str(mac.python) in stop[1] and 'current/app/devbox-status' in stop[1]
+    assert settings['permissions'] == {'allow': ['Bash(ls)']}
+    claude = json.loads((mac.home / '.claude.json').read_text())
+    assert claude['mcpServers']['mine'] == {'command': 'mine'} and claude['numStartups'] == 3
+    assert claude['mcpServers']['devbox']['command'] == str(mac.python)
+    assert claude['mcpServers']['devbox']['args'] == [str(mac.app / 'mcp_server.py')]
+
+
+def test_install_backs_up_settings_and_a_second_run_changes_nothing(mac):
+    before = (mac.home / '.claude/settings.json').read_text()
+    run_install(mac)
+    backups = list(mac.backups.iterdir())
+    assert len(backups) == 1 and (backups[0] / '.claude/settings.json').read_text() == before
+    first = {p: p.read_bytes() for p in (mac.home / '.claude/settings.json', mac.home / '.claude.json')}
+    run_install(mac)
+    assert {p: p.read_bytes() for p in first} == first
+
+
+def test_backups_keep_only_the_newest_sets(mac):
+    for i in range(native_install.KEEP_BACKUPS + 2):
+        native_install.back_up(mac, f'2026010{i}')
+    assert sorted(p.name for p in mac.backups.iterdir())[0] == '20260102'
+    assert len(list(mac.backups.iterdir())) == native_install.KEEP_BACKUPS
+
+
+def test_shims_find_the_native_gateway_and_never_relay(mac):
+    run_install(mac)
+    text = (mac.bin / 'devbox-msg').read_text()
+    assert 'export DEVBOX_NATIVE=1' in text and 'DEVBOX_SOCKET=' in text
+    assert "'" + str(mac.app / 'cli.py') + "' devbox-msg" in text
+    assert os.readlink(mac.local_bin / 'devbox') == str(mac.bin / 'devbox')
+
+
+def test_shims_run_the_cli(mac):
+    native_install.write_shims(mac, '')
+    mac.python.parent.mkdir(parents=True)
+    mac.python.symlink_to(Path(os.sys.executable))
+    out = subprocess.run([mac.bin / 'devbox', '--help'], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+
+
+def test_a_users_own_file_on_path_is_left_alone(mac):
+    mac.local_bin.mkdir(parents=True)
+    (mac.local_bin / 'devbox').write_text('#!/bin/sh\necho mine\n')
+    run_install(mac)
+    assert (mac.local_bin / 'devbox').read_text() == '#!/bin/sh\necho mine\n'
+    native_install.uninstall(mac)
+    assert (mac.local_bin / 'devbox').read_text() == '#!/bin/sh\necho mine\n'
+
+
+def test_codex_shim_wraps_the_real_codex_not_itself(mac, tmp_path):
+    real = tmp_path / 'brew'
+    real.mkdir()
+    (real / 'codex').write_text('#!/bin/sh\n')
+    (real / 'codex').chmod(0o755)
+    native_install.write_shims(mac, f'{mac.bin}:{real}')
+    native_install.write_shims(mac, f'{mac.bin}:{real}')
+    assert str(real / 'codex') in (mac.bin / 'codex').read_text()
+
+
+def test_launch_agent_binds_loopback_and_finds_homebrew_and_the_login_path(mac):
+    run_install(mac)
+    agent = plistlib.loads(mac.plist.read_bytes())
+    env = agent['EnvironmentVariables']
+    assert agent['Label'] == native_install.LABEL and agent['KeepAlive'] and agent['RunAtLoad']
+    assert agent['ProgramArguments'] == [str(mac.python), str(mac.app / 'server.py')]
+    assert env['DEVBOX_BIND_HOST'] == '127.0.0.1' and env['DEVBOX_BROWSER_PANEL'] == '0'
+    assert env['DEVBOX_STATE_DIR'] == str(mac.data) and env['DEVBOX_WORKSPACE'] == str(mac.home / 'src')
+    path = env['PATH'].split(':')
+    assert path[:2] == [str(mac.bin), str(mac.local_bin)] and '/opt/homebrew/bin' in path
+    assert path.count('/usr/bin') == 1
+    assert agent['StandardOutPath'].startswith(str(mac.home / 'Library/Logs/devbox'))
+
+
+def test_uninstall_leaves_the_users_setup_as_it_was(mac):
+    settings = (mac.home / '.claude/settings.json').read_text()
+    claude = json.loads((mac.home / '.claude.json').read_text())
+    run_install(mac, remote_control=None, chrome=False)
+    assert (mac.home / '.codex/skills/devbox-msg').is_symlink()
+    native_install.uninstall(mac)
+    assert json.loads((mac.home / '.claude/settings.json').read_text()) == json.loads(settings)
+    assert json.loads((mac.home / '.claude.json').read_text()) == claude
+    assert not (mac.home / '.codex/skills/devbox-msg').is_symlink()
+    assert not (mac.local_bin / 'devbox').exists() and not mac.plist.exists()
+
+
+def test_sessions_get_the_native_shims_that_outlive_an_upgrade(mac, monkeypatch):
+    import spawn
+    monkeypatch.setenv('DEVBOX_BIN_DIR', str(mac.bin))
+    assert spawn.bin_dir() == mac.bin and spawn.devbox_open() == str(mac.bin / 'devbox-open')
+
+
+def test_a_locked_launch_agents_folder_stops_before_touching_claude(mac):
+    before = (mac.home / '.claude/settings.json').read_text()
+    mac.plist.parent.mkdir(parents=True)
+    mac.plist.parent.chmod(0o555)
+    try:
+        with pytest.raises(SystemExit, match='cannot write'):
+            run_install(mac)
+    finally:
+        mac.plist.parent.chmod(0o755)
+    assert (mac.home / '.claude/settings.json').read_text() == before and not mac.backups.exists()
+
+
+def test_launch_agent_keeps_logins_and_trusts_caddy_only_with_a_hostname(mac):
+    env = native_install.launch_agent(mac, 7680, mac.home, '')['EnvironmentVariables']
+    assert env['DEVBOX_LOGIN_DAYS'] == '365' and 'DEVBOX_TRUST_PROXY' not in env and 'DEVBOX_PUBLIC_URL' not in env
+    env = native_install.launch_agent(mac, 7680, mac.home, '', 'https://devbox.mac')['EnvironmentVariables']
+    assert env['DEVBOX_PUBLIC_URL'] == 'https://devbox.mac' and env['DEVBOX_TRUST_PROXY'] == '1'

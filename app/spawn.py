@@ -406,8 +406,10 @@ def default_layout():
 
 
 def bin_dir():
-    """The CLI shims sessions get on PATH: beside the code in the helper bundle and a native
-    install, the repo's bin/ in the image."""
+    """The CLI shims sessions get on PATH: DEVBOX_BIN_DIR (a native install's, which outlives
+    an upgrade), beside the code in the helper bundle, the repo's bin/ in the image."""
+    if os.environ.get("DEVBOX_BIN_DIR"):
+        return Path(os.environ["DEVBOX_BIN_DIR"])
     bundled = ROOT / "bin"
     return bundled if bundled.is_dir() else ROOT.parent / "bin"
 
