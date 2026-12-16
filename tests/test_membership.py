@@ -102,6 +102,33 @@ async def test_adopt_refuses_self_cycles_shells_and_the_spawn_limit(state, monke
 
 
 @pytest.mark.asyncio
+async def test_spawn_limit_comes_from_user_config_when_the_env_var_is_unset(state, monkeypatch, tmp_path):
+    rt = _runtime(state, 'pm', 'a', 'b')
+    monkeypatch.delenv('DEVBOX_SPAWN_LIMIT', raising=False)
+    config = tmp_path / 'config.toml'
+    config.write_text('[spawn]\nlimit = 1\n')
+    monkeypatch.setenv('DEVBOX_CONFIG', str(config))
+    await rt.adopt('a', 'pm')
+    with pytest.raises(ValueError, match='already has 1 child'):
+        await rt.adopt('b', 'pm')
+    config.write_text('[spawn]\nlimit = 0\n')  # 0 = unlimited, re-read without a restart
+    await rt.adopt('b', 'pm')
+
+
+@pytest.mark.asyncio
+async def test_the_env_var_beats_the_config_and_bad_config_values_mean_the_default(state, monkeypatch, tmp_path):
+    config = tmp_path / 'config.toml'
+    monkeypatch.setenv('DEVBOX_CONFIG', str(config))
+    config.write_text('[spawn]\nlimit = 1\n')
+    monkeypatch.setenv('DEVBOX_SPAWN_LIMIT', '3')
+    assert runtime.spawn_limit() == 3
+    monkeypatch.delenv('DEVBOX_SPAWN_LIMIT')
+    for bad in ('"ten"', '-2', 'true', '2.5'):
+        config.write_text('[spawn]\nlimit = %s\n' % bad)
+        assert runtime.spawn_limit() == 5, bad
+
+
+@pytest.mark.asyncio
 async def test_self_adopt_and_detach_over_the_agent_operation(state):
     rt = _runtime(state, 'pm', 'kid')
     assert (await rt.operation('kid', 'membership', {'action': 'adopt', 'parent': 'pm'}))['parent'] == 'pm'

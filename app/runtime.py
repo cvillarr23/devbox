@@ -24,6 +24,7 @@ import release
 import pr_watcher
 import prompt_answer
 import status_hub
+import user_config
 from browser import Browser
 
 ROOT = Path(__file__).resolve().parent
@@ -35,6 +36,22 @@ def ttyd_client_options():
     No "leave site?" prompt: the session lives on in Zellij, so closing the tab loses nothing.
     No COLSxROWS overlay: it flashes on every refit, e.g. when a child is switched to."""
     return ['-t', 'disableLeaveAlert=true', '-t', 'disableResizeOverlay=true']
+
+
+
+DEFAULT_SPAWN_LIMIT = 5
+
+
+def spawn_limit():
+    """Live children one parent may have: DEVBOX_SPAWN_LIMIT, else `[spawn] limit` in the user
+    config (re-read on change, so no restart), else 5. 0 means no limit; a bad config value is ignored."""
+    env = os.environ.get('DEVBOX_SPAWN_LIMIT', '').strip()
+    if env:
+        return int(env)
+    value = user_config.section('spawn').get('limit')
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return DEFAULT_SPAWN_LIMIT
 
 
 class Remote:
@@ -682,10 +699,11 @@ class Runtime:
         return parent + (':' + str(pane) if str(pane or '').isdigit() else '')
 
     def _check_spawn_limit(self, parent):
-        limit = int(os.environ.get('DEVBOX_SPAWN_LIMIT', '5'))
+        limit = spawn_limit()
         live = [c for c in store.children(parent) if c in self.sessions] if parent else []
         if parent and limit > 0 and len(live) >= limit:
-            raise ValueError('%s already has %d child sessions (DEVBOX_SPAWN_LIMIT=%d); end one first' % (parent, len(live), limit))
+            raise ValueError('%s already has %d child sessions (limit %d, from DEVBOX_SPAWN_LIMIT or [spawn] limit in the devbox config); '
+                             'end one first' % (parent, len(live), limit))
 
     def _default_environment(self, parent):
         return self.sessions[parent]['environment'] if parent in self.sessions else self.default_environment
