@@ -181,6 +181,7 @@ class Runtime:
         self._relay_tasks = {}  # request id -> task running that relayed request
         self.forwards = {}
         self.lock = asyncio.Lock()
+        self.spawning = 0  # spawns under way; the auto-update waits for them
         self.browser = Browser()
         self.notifier = notify.Notifier()
         self.hub = status_hub.StatusHub(self)
@@ -661,6 +662,7 @@ class Runtime:
         if name in self.sessions:
             raise ValueError('Session already exists')
         worktree = None
+        self.spawning += 1
         try:
             cwd, worktree = await self._spawn_cwd(parent, spec, args.get('origin_cwd', ''))
             await self.ensure(name, spec['environment'], cwd)
@@ -674,6 +676,8 @@ class Runtime:
         except BaseException:
             await self._discard_spawn(name, parent, worktree)
             raise
+        finally:
+            self.spawning -= 1
         result = {'name': name, 'url': self._session_url(name), 'parent': link,
                   'cwd': self.sessions[name]['cwd'], 'environment': spec['environment']}
         warning = await self._agent_warning(name, spec)

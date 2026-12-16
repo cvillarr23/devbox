@@ -825,6 +825,28 @@ async def updates_status(request):
     return web.json_response(updates.summary(request.app['runtime']))
 
 
+async def update_apply(request):
+    """POST /api/updates/apply: Update now. Dashboard only. It waits for a safe moment like auto mode
+    (409 busy with the reason) unless {"force": true}, and installs a release without signed
+    checksums only with {"unverified": true} (409 unverified otherwise)."""
+    _user_action(request)
+    body = await request.json() if request.can_read_body else {}
+    if not isinstance(body, dict):
+        raise ValueError('Body must be a JSON object')
+    rt = request.app['runtime']
+    offer = updates.available(updates.load_state(), settings_registry.get('updates.channel'))
+    if not offer:
+        raise ValueError('No update is available')
+    if not offer.get('verified') and body.get('unverified') is not True:
+        return web.json_response({'error': 'unverified', 'version': offer['version']}, status=409)
+    safe, reason = updates.safe_moment(rt)
+    if not safe and body.get('force') is not True:
+        return web.json_response({'error': 'busy', 'reason': reason}, status=409)
+    await asyncio.to_thread(updates.apply, offer['version'], offer.get('verified'))
+    print('Update to v%s started via %s' % (offer['version'], _policy(request)), flush=True)
+    return web.json_response({'started': offer['version']}, status=202)
+
+
 async def settings(request):
     """GET /api/settings: every gateway-wide setting with its value and source.
     PATCH: set or reset (null) settings in local.toml; dashboard only, never an agent."""
@@ -911,6 +933,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/doctor', doctor)
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)
+    app.router.add_post('/api/updates/apply', update_apply)
     app.router.add_get('/api/bao', bao_status)
     app.router.add_post('/api/bao/login', bao_start)
     return app

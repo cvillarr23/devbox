@@ -57,3 +57,38 @@ test('render shows the title, commands and notes, and Later hides this version',
   U.render(box,null);
   assert.equal(box.hidden,true);
 });
+
+test('a native install gets Update now instead of commands, and a failed update stays shown',()=>{
+  const native=U.describe(summary({kind:'native',safe:{ok:false,reason:'pm is working'},
+    instructions:{text:'Update now runs the installer',commands:['scripts/install-macos.sh --version 0.3.1']}}));
+  assert.equal(native.canUpdate,true);
+  assert.deepEqual(native.groups,[]);
+  assert.equal(native.safe,'pm is working');
+  const rolled=U.describe({available:false,last_result:{state:'rolled_back',from:'v0.3.0',to:'v0.3.1',error:'no /healthz'}});
+  assert.match(rolled.result,/did not start, so devbox went back to v0\.3\.0: no \/healthz/);
+  assert.equal(U.describe({available:false,last_result:{state:'ok',from:'v0.3.0',to:'v0.3.1'}}),null);
+  assert.equal(U.describe(summary({running:true})).title,'Updating devbox…');
+});
+
+test('Update now asks again when busy, then forces',async()=>{
+  const root=fakeRoot(),box=root.make('section'),posts=[];
+  const answers=[[409,{error:'busy',reason:'pm is working'}],[202,{started:'0.3.1'}]];
+  Object.assign(globalThis,{document:root.document,localStorage:root.localStorage,
+    fetch:async(url,opts)=>{posts.push([url,JSON.parse(opts.body)]);const [status,body]=answers.shift();return {status,ok:status<300,json:async()=>body};}});
+  U.render(box,U.describe(summary({kind:'native',instructions:{text:'x',commands:[]}})));
+  const row=box.children.find(c=>c.className==='update-commands');
+  const [now,status]=row.children;
+  await now.onclick();
+  assert.match(status.textContent,/^Not now: pm is working\./);
+  await status.children[0].onclick();
+  assert.deepEqual(posts,[['/api/updates/apply',{}],['/api/updates/apply',{force:true}]]);
+  assert.match(status.textContent,/^Updating/);
+});
+
+test('Settings > Updates lists this release, the latest, helpers and the last update',()=>{
+  const S=require('../web/settings-updates.js');
+  const rows=S.rows({current:'0.3.0',kind:'native',latest:{version:'0.3.1'},checked_at:null,error:'GitHub answered 403',
+    helpers:{mac:'0.2.10'},last_result:{to:'v0.3.0',state:'rolled_back'}});
+  assert.deepEqual(rows,[['This devbox','v0.3.0 (native)'],['Latest release','v0.3.1'],['Last check','not yet (GitHub answered 403)'],
+    ['Helper on mac','v0.2.10'],['Last update','v0.3.0: rolled back']]);
+});

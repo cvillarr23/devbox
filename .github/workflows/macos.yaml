@@ -128,6 +128,28 @@ jobs:
           [ "$(current)" = "$before" ]
           grep -q '"state": "rolled_back"' "$RUNNER_TEMP/rollback.json"
           curl -fsS http://127.0.0.1:7680/healthz
+      - name: Update now from the gateway installs a signed release in a detached installer
+        # The installer outlives the gateway it restarts only because it runs in its own session.
+        run: |
+          prefix="$HOME/Library/Application Support/devbox"
+          releases="$RUNNER_TEMP/releases"
+          pubkey=$(sed -n 2p "$RUNNER_TEMP/ci.pub")
+          scripts/release-assets.sh 9.9.10 HEAD "$releases/v9.9.10"
+          minisign -S -s "$RUNNER_TEMP/ci.key" -x "$releases/v9.9.10/SHA256SUMS.minisig" -m "$releases/v9.9.10/SHA256SUMS"
+          # The gateway's installer inherits the gateway's environment, so give launchd the test release and key.
+          launchctl setenv DEVBOX_RELEASE_BASE "file://$releases"
+          launchctl setenv DEVBOX_MINISIGN_PUBKEY "$pubkey"
+          launchctl kickstart -k "gui/$(id -u)/io.github.cvillarr23.devbox" || launchctl kickstart -k "user/$(id -u)/io.github.cvillarr23.devbox"
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:7680/healthz && break; sleep 1; done
+          python3 -c 'import json, sys, time; json.dump({"url": "https://api.github.com/repos/cvillarr23/devbox/releases/latest", "checked_at": time.time(), "latest": {"version": "9.9.10", "verified": True, "prerelease": False, "notes": ""}}, open(sys.argv[1], "w"))' "$prefix/data/updates.json"
+          curl -fsS -X POST -H "Authorization: Bearer $(cat "$prefix/data/access-token")" -H 'Origin: http://127.0.0.1:7680' \
+            -H 'Content-Type: application/json' -d '{"force": true}' http://127.0.0.1:7680/api/updates/apply
+          for i in $(seq 240); do grep -qE '"state": "(ok|failed|rolled_back)"' "$prefix/data/update-status.json" && break; sleep 1; done
+          cat "$prefix/data/update-status.json"
+          launchctl unsetenv DEVBOX_RELEASE_BASE; launchctl unsetenv DEVBOX_MINISIGN_PUBKEY
+          grep -q '"state": "ok"' "$prefix/data/update-status.json"
+          [ "$(readlink "$prefix/current")" = releases/v9.9.10 ]
+          curl -fsS http://127.0.0.1:7680/healthz
       - name: Friendly hostname through Caddy
         # Last before uninstall: a re-run keeps the hostname, so a Caddy failure here would fail the steps above too.
         continue-on-error: true

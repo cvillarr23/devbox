@@ -110,6 +110,47 @@ def doctor_session(explicit):
         return None
 
 
+def run_update(args):
+    """devbox update: Update now from a terminal, through the gateway's check and idle gate.
+
+    A native install runs its installer here in the foreground (it may ask for sudo), which
+    verifies the release and rolls back one that does not start. Other installs print what to run.
+    """
+    info = request('/api/updates?refresh=1')
+    latest = info.get('latest') or {}
+    if not info.get('available'):
+        print('devbox %s is up to date%s' % (info['current'], ' (%s)' % info['error'] if info.get('error') else ''))
+        return 0
+    print('devbox %s is available; this is %s. %s' % (latest['version'], info['current'], latest.get('url', '')))
+    if args.check:
+        return 0
+    how = info.get('instructions') or {}
+    if info['kind'] != 'native':
+        print(how.get('text', ''))
+        for command in how.get('commands', []):
+            print('  ' + command)
+        return 0
+    if not info['safe']['ok'] and not args.force:
+        print('Not now: %s. --force updates anyway.' % info['safe']['reason'], file=sys.stderr)
+        return 1
+    if not latest.get('verified') and not args.allow_unverified:
+        raise ValueError('%s has no signed checksums; --allow-unverified installs it anyway' % latest['version'])
+    if not args.yes and input('Install devbox %s now? [y/N] ' % latest['version']).strip().lower() not in ('y', 'yes'):
+        return 1
+    return _run_installer(latest['version'], latest.get('verified'))
+
+
+def _run_installer(version, verified):
+    """The installed release's installer for VERSION, reporting to the file the gateway reads after its restart."""
+    installer = Path(__file__).resolve().parent.parent / 'scripts/install-macos.sh'
+    status = Path(os.environ.get('DEVBOX_STATE_DIR', '/data')) / 'update-status.json'
+    command = ['/bin/bash', str(installer), '--version', version, '--status-file', str(status)]
+    code = subprocess.run(command + (['--require-verified'] if verified else [])).returncode
+    if code == 3:
+        print('devbox %s did not start, so the previous release is back; see the gateway log' % version, file=sys.stderr)
+    return code
+
+
 def run_doctor(args):
     """Remote targets go through the relay when a session is known, else report the target itself.
 
@@ -624,6 +665,11 @@ def main():
         report.add_argument('--no-errors', dest='skip', action='append_const', const='errors')
         report.add_argument('--session', help='override automatic detection (used to open the browser)')
         report.set_defaults(skip=[])
+        update = sub.add_parser('update', help='check for a new devbox release and install it (native macOS)')
+        update.add_argument('--check', action='store_true', help='only say whether a release is available')
+        update.add_argument('--yes', action='store_true', help='install without asking')
+        update.add_argument('--force', action='store_true', help='install even while an agent is working')
+        update.add_argument('--allow-unverified', action='store_true', help='install a release without signed checksums')
         env = sub.add_parser('env').add_subparsers(dest='action', required=True)
         env.add_parser('list')
         env.add_parser('bootstrap').add_argument('name')
@@ -669,6 +715,8 @@ def main():
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
         wait.add_argument('--timeout', metavar='DUR', help='give up after DUR (90, 90s, 5m, 2h); default: wait forever')
         args = parser.parse_args(sys.argv[2:])
+        if args.command == 'update':
+            sys.exit(run_update(args))
         if args.command == 'wait':
             sys.exit(run_wait(args))
         if args.command == 'report':

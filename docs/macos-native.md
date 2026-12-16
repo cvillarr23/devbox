@@ -82,6 +82,16 @@ If the new release's gateway does not answer `/healthz` within 60 seconds, the s
 
 An upgrade needs no sudo when the hostname is unchanged: the hosts file is only written, and Caddy only restarted and trusted, when something changed.
 
+### Updating from devbox
+
+devbox checks for new releases itself ([Updates](configuration.md#updates)) and shows a banner on the dashboard when one is out. **Update now** in the banner, under Settings → Updates or `devbox update` installs it the same way:
+
+1. It waits until nothing would be interrupted: no agent is working or waiting on a prompt, nobody is typing into a session and no session is starting. Update now tells you what it is waiting for and offers to update anyway; `devbox update --force` does the same.
+2. It runs this release's `scripts/install-macos.sh --version X.Y.Z`. From the dashboard that runs detached with `--unattended --require-verified`, in its own process session so it outlives the gateway it restarts. `devbox update` runs it in your terminal, where it can ask for sudo.
+3. The installer verifies the release, swaps it in and restarts the gateway, or rolls back as above. Its outcome goes to `data/update-status.json`, and the restarted gateway logs it, shows it on the dashboard and, with `updates.notify_pms`, sends an `update` message to each top-level PM session.
+
+With `updates.mode = "auto"`, devbox does this by itself after the check that finds a release, at the next safe moment, and inside `updates.window` (for example `02:00-05:00`) when one is set. It only installs a release with signed checksums, never one that already failed to start, and never needs sudo: if the hosts file or Caddy would need it, the update fails and asks you to run the installer by hand. A release without signed checksums is only installed by hand, after a warning (`devbox update --allow-unverified`).
+
 ### Verified releases
 
 From v0.3.0 each release carries `devbox-X.Y.Z.tar.gz`, `SHA256SUMS` and `SHA256SUMS.minisig`. The script checks the minisign signature on `SHA256SUMS` against the public key pinned in the script, then the tarball's checksum, and only then unpacks it. A mismatch is always refused. `DEVBOX_MINISIGN_PUBKEY` can stand in for the pinned key in a run by hand (for testing), but never in an `--unattended` or `--require-verified` run, which is what the auto-update uses. Older releases have no signed checksums: the script installs them from GitHub's source archive with a warning, or refuses them with `--require-verified`. To check a release by hand:

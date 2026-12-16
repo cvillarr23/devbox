@@ -282,6 +282,10 @@ The gateway asks GitHub for the latest devbox release (`GET https://api.github.c
 | Docker Compose (`docker`) | The commands to pull the new release; the container never replaces its own image |
 | Kubernetes (`kubernetes`) | Nothing to run: Argo CD and its Image Updater manage the release |
 
+On a native install, **Update now** (`POST /api/updates/apply`, a dashboard-only user action) and `devbox update` install the release, and `auto` mode installs it by itself at a safe moment inside `updates.window`; see [macOS: Updating from devbox](macos-native.md#updating-from-devbox). The apply route answers `409 {"error": "busy", "reason"}` while an agent is working or waiting, someone is typing or a session is starting, unless the body has `"force": true`, and `409 {"error": "unverified"}` for a release without signed checksums unless it has `"unverified": true`. `GET /api/updates` also reports `safe` (`{ok, reason}`), `running` and `last_result`, the outcome of the last update. `updates.notify_pms` sends that outcome as an `update` message to each top-level PM session.
+
+`devbox update [--check] [--yes] [--force] [--allow-unverified]` asks for a fresh check, prints what is available and, on a native install, runs the installer after asking (`--yes` skips the question). On Docker and Kubernetes it prints the instructions.
+
 `helpers` lists the release each connected SSH or remote helper reported. With `auto_bootstrap` they follow the gateway's release on their own (see [Hooks and bootstrap](#hooks-and-bootstrap)). `off` stops the checks.
 
 ## Acting as the user
