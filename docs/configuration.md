@@ -5,9 +5,9 @@
 | `DEVBOX_PORT` | `7680` | Container HTTP port |
 | `DEVBOX_BIND_HOST` | `0.0.0.0` | Address the HTTP listeners bind. The native macOS install sets `127.0.0.1` ([native macOS](macos-native.md)) |
 | `DEVBOX_STATE_DIR` | `/data` | Notes, runtime registry, and generated access token |
-| `DEVBOX_WORKSPACE` | `/workspace` | Session starting directory. A remote session with no directory starts in the target's `DEVBOX_WORKSPACE` when set, otherwise its home directory; restoring a remote session whose directory was removed starts in the nearest existing parent |
+| `DEVBOX_WORKSPACE` | `/workspace` | Setting `general.workspace`. Session starting directory. A remote session with no directory starts in the target's `DEVBOX_WORKSPACE` when set, otherwise its home directory; restoring a remote session whose directory was removed starts in the nearest existing parent |
 | `DEVBOX_ENVIRONMENTS` | `/etc/devbox/environments.yaml` | Named target configuration |
-| `DEVBOX_OPEN_TARGET` | `auto` | Destination used by `BROWSER` and `xdg-open`: `auto` opens localhost and cluster-internal URLs (`*.svc`, `*.cluster.local`, `*.internal`) in devbox's Chrome and everything else in the viewer's browser; `local` or `remote` forces one |
+| `DEVBOX_OPEN_TARGET` | `auto` (`local` on the native macOS install) | Setting `general.open_target`. Destination used by `BROWSER` and `xdg-open`: `auto` opens localhost and cluster-internal URLs (`*.svc`, `*.cluster.local`, `*.internal`) in devbox's Chrome and everything else in the viewer's browser; `local` or `remote` forces one |
 | `DEVBOX_AUTH_MODE` | `token` | `token` login, `proxy` for externally authenticated access, or `cloudflare-access` to verify the Cloudflare Access JWT |
 | `DEVBOX_ACCESS_TEAM_DOMAIN` | unset | `cloudflare-access` only, required: team domain, e.g. `myteam.cloudflareaccess.com` |
 | `DEVBOX_ACCESS_AUD` | unset | `cloudflare-access` only, required: Access application AUD tag; comma-separated to accept several applications |
@@ -16,14 +16,14 @@
 | `DEVBOX_TOKEN_PORT` | unset | Optional second HTTP listener that always uses token auth, whatever `DEVBOX_AUTH_MODE` is. For a private fallback ingress only; never expose it publicly ([token port](#token-port)) |
 | `DEVBOX_USER_ACTIONS` | `all` | Where the dashboard may act as the user (answer an agent's prompt, type a line into an idle agent). `all`: on every HTTP listener. `access-only`: only through Cloudflare Access or the auth proxy; the token listener can still view but not act. Recommended with Access ([acting as the user](#acting-as-the-user)) |
 | `DEVBOX_SECURE_COOKIE` | unset | Set `1` when HTTPS terminates at a reverse proxy |
-| `DEVBOX_LOGIN_DAYS` | unset | Days the dashboard login cookie lasts. Unset or `0`: until the browser quits. The cookie holds the access token, so it stays valid until the token changes |
+| `DEVBOX_LOGIN_DAYS` | unset (`365` on the native macOS install) | Setting `general.login_days`. Days the dashboard login cookie lasts. Unset or `0`: until the browser quits. The cookie holds the access token, so it stays valid until the token changes |
 | `DEVBOX_CHROME_SANDBOX` | `0` | Set `1` when the runtime permits Chrome's sandbox namespaces |
 | `DEVBOX_BROWSER_PANEL` | `1` | Set `0` to turn off the Browser panel (devbox's own Chrome). It is also off when `Xvfb` is missing. Without it the button is hidden and every link opens in the viewer's browser |
 | `DEVBOX_BIN_DIR` | unset | Directory of CLI shims put first on every session's `PATH`, instead of the one beside the code. Set by the native macOS install so shims outlive an upgrade |
 | `DEVBOX_NATIVE` | unset | Set by the native macOS install: links open with macOS `open`, and the CLI never falls back to an SSH helper relay |
 | `DEVBOX_CHROME` | `google-chrome` | Browser executable for a derived image, such as `chromium` on arm64 ([host Chrome](host-chrome.md)) |
 | `DEVBOX_SPAWN_LIMIT` | `5` | Most live child sessions one parent may have (spawned or adopted); `0` disables the limit. When unset, `[spawn] limit` in the user config applies (see below), which survives a native upgrade because the installer rewrites the LaunchAgent's environment |
-| `DEVBOX_DEFAULT_ENVIRONMENT` | unset (`local`) | Environment from `environments.yaml` used by sessions created in the dashboard and by top-level `devbox spawn`; it is preselected in the new-session form. Child sessions still default to their parent's environment, and `local` stays selectable. The server refuses to start if the name isn't configured |
+| `DEVBOX_DEFAULT_ENVIRONMENT` | unset (`local`) | Setting `general.default_environment`. Environment from `environments.yaml` used by sessions created in the dashboard and by top-level `devbox spawn`; it is preselected in the new-session form. Child sessions still default to their parent's environment, and `local` stays selectable. The server refuses to start if the name isn't configured |
 | `DEVBOX_PUBLIC_URL` | unset (`devbox spawn` prints `http://localhost:$DEVBOX_PORT`) | Public origin, for example `https://devbox.example.com`. Sets `publicHost` in the dashboard config and adds an absolute `view_url` to each session in the API and to `devbox-session --json`; `devbox spawn` prints it too |
 | `DEVBOX_BAO_ADDR` | unset | OpenBao address the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** button ([OpenBao login](#openbao-login-from-the-dashboard)); unset hides it and changes nothing else |
 | `DEVBOX_BAO_ROLE` | `admin` | OIDC role for the dashboard login |
@@ -248,6 +248,22 @@ The OIDC role and the OAuth client must allow `<DEVBOX_PUBLIC_URL>/oidc/callback
 Security: the start route is refused on the Unix socket (which agents and the `devbox` CLI use) and needs an `Origin` header matching the host, a JSON body and the listener's normal auth (Access JWT, or the token on `DEVBOX_TOKEN_PORT`). The callback needs the same auth as the rest of the app, so only the signed-in user's browser completes it. `~/.vault-token` carries the same trust as running `bao login` in a terminal: every session and agent running as that Unix user in the pod can read it.
 
 Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback state=<first 6 chars> flow=bao|relay outcome=<claimed|replayed|unknown|expired|disconnected|failed|write-failed>`. Codes, nonces, tokens and full states are never logged.
+
+## Settings page
+
+`/settings` in the dashboard (`GET`/`PATCH /api/settings`) shows the gateway-wide settings below with each value's source, and saves changes to `local.toml` next to the user config, never to `config.toml`. A value is resolved as environment variable, then `local.toml`, then `config.toml`, then the default. One set by an environment variable is read-only on the page, which names the variable. A wrong-typed value in a file is ignored and the next layer shows through. The page writes with a small TOML writer: other keys stay, hand-written comments in `local.toml` do not, and a `local.toml` that doesn't parse is left untouched and the save is refused. Saving is a dashboard-only user action like the others in [Acting as the user](#acting-as-the-user): an agent on the control socket can read settings but not change them.
+
+| Setting | Key in `local.toml` | Environment variable | Takes effect |
+| --- | --- | --- | --- |
+| Default environment | `general.default_environment` | `DEVBOX_DEFAULT_ENVIRONMENT` | After a gateway restart |
+| Default workspace | `general.workspace` | `DEVBOX_WORKSPACE` | At once |
+| Open target | `general.open_target` | `DEVBOX_OPEN_TARGET` | Sessions started afterwards |
+| Login days | `general.login_days` | `DEVBOX_LOGIN_DAYS` | Next login |
+| Nudge kinds | `messages.nudge` | none | At once |
+| Nudge delay | `messages.nudge_after` | none | At once |
+| Batch window | `messages.batch_window` | none | At once |
+
+The native macOS install no longer exports `DEVBOX_OPEN_TARGET` or `DEVBOX_LOGIN_DAYS`; their defaults there are `local` and `365`, so the page can change them. A Mac installed earlier keeps the exported values, which show as set by the environment until the install is upgraded and the launchd job reloaded.
 
 ## Acting as the user
 

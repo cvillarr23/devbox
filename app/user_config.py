@@ -4,8 +4,10 @@ with a machine-local local.toml in the same directory over it.
 Only the devbox server reads it. A missing or broken file means defaults,
 never an error, so a typo can't stop message delivery.
 """
+import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -54,17 +56,102 @@ def _overlay(base, top):
     return merged
 
 
-def load():
-    """config.toml with local.toml over it, re-read when either file changes."""
+def _layers():
+    """(config.toml, local.toml) as parsed tables, re-read when either file changes."""
     if tomllib is None:
-        return {}
+        return {}, {}
     files = (path(), local_path())
     key = tuple((file, _stamp(file)) for file in files)
     if _cache.get("key") != key:
-        _cache.update(key=key, data=_overlay(_parse(files[0]), _parse(files[1])))
-    return _cache["data"]
+        layers = _parse(files[0]), _parse(files[1])
+        _cache.update(key=key, layers=layers, data=_overlay(*layers))
+    return _cache["layers"]
+
+
+def load():
+    """config.toml with local.toml over it, re-read when either file changes."""
+    _layers()
+    return _cache.get("data", {})
+
+
+def lookup(table, key):
+    """(value, file name) for each file that sets the key, local.toml first."""
+    for name, layer in zip(("local.toml", "config.toml"), reversed(_layers())):
+        value = layer.get(table)
+        if isinstance(value, dict) and key in value:
+            yield value[key], name
 
 
 def section(name):
     value = load().get(name)
     return value if isinstance(value, dict) else {}
+
+
+def write_local(changes):
+    """Set or remove keys in local.toml. CHANGES maps table -> {key: value, or None to remove}.
+
+    Refuses to touch a local.toml it can't parse or can't write back whole, so a hand-edited
+    file is never clobbered. Replaced atomically, mode 0600.
+    """
+    file = local_path()
+    current = _parse_strict(file)
+    for table, keys in changes.items():
+        merged = dict(current.get(table) or {})
+        for key, value in keys.items():
+            if value is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = value
+        if merged:
+            current[table] = merged
+        else:
+            current.pop(table, None)
+    text = _dumps(current)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=file.parent, prefix=".local.toml.")
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(text)
+        os.replace(temp, file)
+    except BaseException:
+        os.unlink(temp)
+        raise
+
+
+def _parse_strict(file):
+    if tomllib is None:
+        raise ValueError("TOML is not supported on this Python")
+    if _stamp(file) is None:
+        return {}
+    try:
+        return tomllib.loads(file.read_text())
+    except (OSError, ValueError) as exc:
+        raise ValueError("%s is not valid TOML, fix or remove it first: %s" % (file, exc))
+
+
+def _dumps(data):
+    """Top-level scalars, then one `[table]` per table of scalars and string lists."""
+    lines = ["%s = %s" % (key, _value(value)) for key, value in data.items() if not isinstance(value, dict)]
+    for name, table in data.items():
+        if isinstance(table, dict):
+            lines += ["", "[%s]" % _key(name)] + ["%s = %s" % (_key(key), _value(value)) for key, value in table.items()]
+    return "\n".join(lines).lstrip("\n") + "\n"
+
+
+def _key(key):
+    return key if key.replace("_", "").replace("-", "").isalnum() else json.dumps(key)
+
+
+def _value(value):
+    """A TOML literal, or a ValueError for a shape this writer doesn't cover (nested tables, floats of inf)."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float) and value == value and abs(value) != float("inf"):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return "[" + ", ".join(json.dumps(item) for item in value) + "]"
+    raise ValueError("local.toml holds a value devbox can't rewrite safely: %r" % (value,))

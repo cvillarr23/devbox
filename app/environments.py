@@ -9,15 +9,18 @@ from pathlib import Path
 
 import yaml
 
+import settings_registry
+
 NAME = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 HELPER = '.local/share/devbox/remote.py'
 
 
 def default_name(targets):
-    """The environment for new top-level sessions: DEVBOX_DEFAULT_ENVIRONMENT, else local."""
-    name = os.environ.get('DEVBOX_DEFAULT_ENVIRONMENT', '').strip() or 'local'
+    """The environment for new top-level sessions: the general.default_environment setting
+    (DEVBOX_DEFAULT_ENVIRONMENT, else local.toml), else local."""
+    name = settings_registry.get('general.default_environment') or 'local'
     if name not in targets:
-        raise ValueError('DEVBOX_DEFAULT_ENVIRONMENT=%s is not in the environments file (have: %s)' % (name, ', '.join(targets)))
+        raise ValueError('default environment %s (DEVBOX_DEFAULT_ENVIRONMENT or general.default_environment) is not in the environments file (have: %s)' % (name, ', '.join(targets)))
     return name
 
 

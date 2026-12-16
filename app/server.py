@@ -24,6 +24,7 @@ import messages
 import diagnostics
 import prompt_answer
 import session_details
+import settings_registry
 import status_hub
 from runtime import HelperTooOld, Runtime, TargetOffline
 
@@ -142,12 +143,12 @@ async def login(request):
 
 
 def _login_max_age():
-    """DEVBOX_LOGIN_DAYS in seconds, or None for a cookie the browser drops when it quits.
+    """The general.login_days setting (DEVBOX_LOGIN_DAYS) in seconds, or None for a cookie the browser drops when it quits.
 
     The cookie holds the token itself, so a long-lived one stays valid until the token changes.
     """
-    days = os.environ.get('DEVBOX_LOGIN_DAYS', '')
-    return int(days) * 86400 if days.isdigit() and int(days) > 0 else None
+    days = settings_registry.get('general.login_days')
+    return days * 86400 if days > 0 else None
 
 
 def _cookie_secure(request):
@@ -814,6 +815,20 @@ async def doctor(request):
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()}})
 
 
+async def settings(request):
+    """GET /api/settings: every gateway-wide setting with its value and source.
+    PATCH: set or reset (null) settings in local.toml; dashboard only, never an agent."""
+    if request.method == 'GET':
+        return web.json_response({'sections': settings_registry.describe()})
+    _user_action(request)
+    changes = await request.json()
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError('Body must be a JSON object of settings')
+    restart = await asyncio.to_thread(settings_registry.update, changes)
+    print('Settings changed via %s: %s' % (_policy(request), ', '.join(sorted(changes))), flush=True)
+    return web.json_response({'sections': settings_registry.describe(), 'restart_required': restart})
+
+
 async def lifecycle(app):
     app['client'] = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=10))
     task = asyncio.create_task(app['runtime'].poll())
@@ -884,6 +899,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/environments', targets)
     app.router.add_post('/api/environments/{name}/bootstrap', targets)
     app.router.add_get('/api/doctor', doctor)
+    app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/bao', bao_status)
     app.router.add_post('/api/bao/login', bao_start)
     return app

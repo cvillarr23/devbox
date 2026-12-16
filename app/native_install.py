@@ -143,9 +143,8 @@ def launch_agent(layout, port, workspace, login_path, public_url=''):
     env = {**cli_env(layout), 'PATH': _path_entries(login_path, layout), 'HOME': str(layout.home),
            'DEVBOX_BIND_HOST': '127.0.0.1', 'DEVBOX_PORT': str(port), 'DEVBOX_WORKSPACE': str(workspace),
            'DEVBOX_ENVIRONMENTS': str(layout.environments), 'DEVBOX_BROWSER_PANEL': '0',
-           'DEVBOX_OPEN_TARGET': 'local', 'BROWSER': str(layout.bin / 'devbox-open'),
-           'SHELL': os.environ.get('SHELL') or '/bin/zsh', 'LANG': os.environ.get('LANG') or 'en_US.UTF-8',
-           'DEVBOX_LOGIN_DAYS': '365'}
+           'BROWSER': str(layout.bin / 'devbox-open'),
+           'SHELL': os.environ.get('SHELL') or '/bin/zsh', 'LANG': os.environ.get('LANG') or 'en_US.UTF-8'}
     if public_url:
         # Caddy ends TLS for the friendly hostname and sends X-Forwarded-Proto, so the cookie is Secure there.
         env.update(DEVBOX_PUBLIC_URL=public_url, DEVBOX_TRUST_PROXY='1')

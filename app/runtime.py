@@ -21,6 +21,7 @@ import message_router
 import messages
 import notify
 import release
+import settings_registry
 import pr_watcher
 import prompt_answer
 import status_hub
@@ -198,7 +199,7 @@ class Runtime:
                 raise ValueError('Disconnect the existing terminal before reconnecting')
             config = await environments.resolve(self.targets[target])
             if config['type'] == 'local':
-                cwd = cwd or os.environ.get('DEVBOX_WORKSPACE', '/workspace')
+                cwd = cwd or settings_registry.get('general.workspace')
                 if not os.path.isabs(cwd) or not os.path.isdir(cwd):
                     raise ValueError('Working directory does not exist')
                 await asyncio.to_thread(child_session.trust_under_roots, cwd)
@@ -752,7 +753,7 @@ class Runtime:
             report = await self.remotes[name].call({'operation': 'doctor'}) if name in self.remotes else {}
             return {**report, 'session': name, 'environment': self.sessions[name]['environment'], **self.status(name)}
         if operation == 'open':
-            return await self.browser.open(name, args['url'], args.get('target', os.environ.get('DEVBOX_OPEN_TARGET', 'auto')))
+            return await self.browser.open(name, args['url'], args.get('target', settings_registry.get('general.open_target')))
         if operation == 'forward':
             return await self.forward(name, args['port'])
         if operation == 'auth-register':
