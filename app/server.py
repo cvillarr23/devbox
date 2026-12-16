@@ -23,6 +23,7 @@ import message_router
 import messages
 import diagnostics
 import prompt_answer
+import report
 import session_details
 import settings_registry
 import status_hub
@@ -806,15 +807,44 @@ async def targets(request):
     return web.json_response({'message': await bootstrap.bootstrap(config)})
 
 
-async def doctor(request):
-    rt = request.app['runtime']
-    report = await asyncio.to_thread(diagnostics.report)
-    return web.json_response({**report, 'environments': list(rt.targets), 'sessions': [
+async def _doctor_data(rt):
+    data = await asyncio.to_thread(diagnostics.report)
+    return {**data, 'environments': list(rt.targets), 'sessions': [
         {'name': n, 'connection': rt.status(n)['connection'], 'agents': [
             {k: a.get(k) for k in ('agent', 'pane', 'state', 'source', 'updated_at', 'pid', 'pid_start')}
             for a in rt.status(n)['agents']]} for n in rt.sessions],
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
-        'update': updates.doctor(rt)})
+        'update': updates.doctor(rt)}
+
+
+async def doctor(request):
+    return web.json_response(await _doctor_data(request.app['runtime']))
+
+
+REPORT_DEFAULT_SECTIONS = ('version', 'doctor', 'environment')
+
+
+async def report_preview(request):
+    """POST /api/report: the redacted report for the chosen sections and the prefilled issue link.
+
+    The dashboard shows `body` exactly as the browser will send it; `full` is set when the link
+    carries a summary and the full text belongs on the clipboard.
+    """
+    _dashboard_only(request)
+    try:
+        data = await request.json()
+    except ValueError:
+        raise ValueError('Invalid JSON') from None
+    session = data.get('session')
+    if session is not None and session not in request.app['runtime'].sessions:
+        raise ValueError('Unknown session')
+    selected = [i for i in data.get('sections', REPORT_DEFAULT_SECTIONS) if i in report.SECTIONS]
+    doctor_info = {'reachable': True, 'data': await _doctor_data(request.app['runtime'])}
+    sections = await asyncio.to_thread(report.build, doctor_info, None, bool(data.get('names')), session)
+    url, body, full = report.issue(sections, str(data.get('title') or 'devbox report')[:200], selected)
+    return web.json_response({'sections': [{'id': s['id'], 'title': s['title'], 'lines': len(s['lines'])} for s in sections],
+                              'selected': selected, 'body': body, 'url': url, 'full': full},
+                             headers={'Cache-Control': 'no-store'})
 
 
 async def updates_status(request):
@@ -934,6 +964,7 @@ def create_app(runtime=None):
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)
     app.router.add_post('/api/updates/apply', update_apply)
+    app.router.add_post('/api/report', report_preview)
     app.router.add_get('/api/bao', bao_status)
     app.router.add_post('/api/bao/login', bao_start)
     return app
