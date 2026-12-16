@@ -584,6 +584,7 @@ def main():
         adopt.add_argument('--parent', metavar='PM', help='link the calling session under PM')
         detach = sub.add_parser('detach', help='leave your parent, or detach one of your children')
         detach.add_argument('child', nargs='?', metavar='CHILD')
+        detach.set_defaults(parent=None)  # run_membership reads args.parent for both commands
         for membership in (adopt, detach):
             membership.add_argument('--session', help='override automatic detection')
         events = sub.add_parser('events', help="show this session's event log (newest last)")
