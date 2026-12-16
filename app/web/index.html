@@ -16,12 +16,18 @@ a{color:#92c5ff}button,input,select{font:inherit;min-height:44px;border:1px soli
 dl{display:grid;grid-template-columns:6.2rem minmax(0,1fr);gap:.45rem .6rem;font-size:.85rem}dt{color:var(--muted)}dd{margin:0;white-space:pre-line}time{display:block}.relative{display:block;color:var(--muted);font-size:.78rem}
 .card footer{display:flex;align-items:center;flex-wrap:wrap;gap:.8rem;border-top:1px solid var(--border);padding-top:.7rem;margin-top:1rem;font-size:.85rem}.card footer a{padding:.5rem 0}.danger{margin-left:auto;color:#ffb4b4}
 form{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}input{flex:1;min-width:10rem}#error{color:#ffb4b4}details{margin-top:1.5rem}summary{cursor:pointer;padding:.5rem 0}
+#update{background:var(--panel);border:1px solid var(--border);border-left:4px solid #99caff;border-radius:12px;padding:.8rem 1rem;margin:1rem 0}
+.update-head{display:flex;flex-wrap:wrap;gap:.8rem;align-items:center}.update-head button{margin-left:auto;min-height:36px}
+.update-commands{display:flex;flex-wrap:wrap;gap:.5rem;align-items:start;margin-top:.6rem}.update-commands .muted{flex-basis:100%;font-size:.85rem}
+.update-commands pre{flex:1;min-width:0;margin:0;padding:.5rem;background:var(--bg);border-radius:8px;overflow-x:auto;font-size:.8rem}
+.update-warning{color:#ffd18a;margin-top:.4rem}.update-notes{white-space:pre-wrap;font-size:.85rem}
 @media(max-width:500px){body{margin:1rem auto}.toolbar label{flex:1;min-width:110px}}
 </style>
 </head>
 <body>
 <h1>Dev Workspace Sessions</h1>
 <div id="bao" class="toolbar" hidden><button type="button" id="bao-login">Log in to OpenBao</button><span class="muted" id="bao-status" aria-live="polite" style="align-self:center"></span></div>
+<section id="update" aria-live="polite" hidden></section>
 <p class="muted" id="count" aria-live="polite">Loading sessions…</p>
 <div class="toolbar" aria-label="Session organization">
 <label>Sort by<select id="sort"><option value="last_activity_at">Last activity</option><option value="started_at">Start time</option><option value="name">Name</option><option value="agent">AI agent</option><option value="folder">Working folder</option><option value="repo">Repository</option></select></label>
@@ -39,6 +45,7 @@ form{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}input{flex:1;min-widt
 <p id="error" role="alert"></p>
 <script src="/static/session-cards.js"></script>
 <script src="/static/membership.js"></script>
+<script src="/static/update-banner.js"></script>
 <script>
 const C = __DEVBOX_CONFIG__;
 if (C.bao) {

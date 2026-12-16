@@ -1,0 +1,205 @@
+"""The update checker: is a newer devbox release out, and what can this install do about it.
+
+Once per updates.check_every the gateway asks GitHub for the latest release, with the previous
+answer's ETag so an unchanged answer is free. Nothing about the install is sent. The answer is
+kept in <state>/updates.json and served by GET /api/updates, the dashboard banner and doctor.
+"""
+import asyncio
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+import aiohttp
+
+import devbox_store as store
+import release
+import settings_registry
+
+API = 'https://api.github.com/repos/cvillarr23/devbox'
+CYCLE_TICKS = 60  # Runtime.poll ticks between due checks; the interval itself is updates.check_every
+REFRESH_GAP = 60  # seconds a forced check (?refresh=1, devbox update --check) waits after the last one
+NOTES_LIMIT = 20000
+VERSION = re.compile(r'v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?')
+WORK_FILES = 'https://raw.githubusercontent.com/cvillarr23/devbox/v%s'
+
+
+def parse_version(text):
+    """A sort key for "X.Y.Z" or "X.Y.Z-pre", with a pre-release before its release; None if it isn't one."""
+    match = VERSION.fullmatch(text or '')
+    if not match:
+        return None
+    pre = match[4]
+    tail = (1,) if pre is None else (0, *((0, int(p), '') if p.isdigit() else (1, 0, p) for p in pre.split('.')))
+    return (int(match[1]), int(match[2]), int(match[3]), tail)
+
+
+def newer(candidate, current):
+    a, b = parse_version(candidate), parse_version(current)
+    return bool(a and b and a > b)
+
+
+def install_kind(env=None):
+    """native (the macOS installer), kubernetes or docker: what an update has to go through."""
+    env = os.environ if env is None else env
+    if env.get('DEVBOX_NATIVE'):
+        return 'native'
+    return 'kubernetes' if env.get('KUBERNETES_SERVICE_HOST') else 'docker'
+
+
+def release_info(raw):
+    """The fields devbox shows of one GitHub release."""
+    assets = {asset.get('name') for asset in raw.get('assets') or ()}
+    return {'version': (raw.get('tag_name') or '').lstrip('v'), 'notes': (raw.get('body') or '')[:NOTES_LIMIT],
+            'url': raw.get('html_url') or '', 'prerelease': bool(raw.get('prerelease')),
+            'published_at': raw.get('published_at'),
+            'verified': {'SHA256SUMS', 'SHA256SUMS.minisig'} <= assets}
+
+
+def pick_release(releases, channel):
+    """The newest release CHANNEL offers: never a draft, a pre-release only on the pre-release channel."""
+    offered = [r for r in releases if not r.get('draft') and parse_version(r.get('tag_name'))
+               and (channel == 'pre-release' or not r.get('prerelease'))]
+    return max(offered, key=lambda r: parse_version(r['tag_name']), default=None)
+
+
+def releases_url(channel):
+    return API + ('/releases?per_page=20' if channel == 'pre-release' else '/releases/latest')
+
+
+def state_path():
+    return Path(store.state_dir()) / 'updates.json'
+
+
+def load_state():
+    try:
+        state = json.loads(state_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def save_state(state):
+    path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(state, indent=2))
+    tmp.replace(path)
+
+
+async def fetch(url, headers):
+    """(status, etag, JSON body or None) of one GET. trust_env: HTTPS_PROXY and the CA bundle apply."""
+    timeout = aiohttp.ClientTimeout(total=20)
+    async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
+        async with session.get(url, headers=headers) as response:
+            body = await response.json(content_type=None) if response.status == 200 else None
+            return response.status, response.headers.get('ETag'), body
+
+
+async def check(state, channel, now=None, get=None):
+    """STATE after asking GitHub once (through GET, default fetch); a 304 keeps the release the last answer named."""
+    now = time.time() if now is None else now
+    get = get or fetch
+    url = releases_url(channel)
+    headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'devbox/%s' % release.version()}
+    if state.get('url') == url and state.get('etag'):
+        headers['If-None-Match'] = state['etag']
+    try:
+        status, etag, body = await get(url, headers)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+        return {**state, 'checked_at': now, 'error': 'cannot reach GitHub (%s)' % type(exc).__name__}
+    if status == 304:
+        return {**state, 'checked_at': now, 'error': None}
+    if status not in (200, 404):  # 404: the repository has no release yet
+        return {**state, 'checked_at': now, 'error': 'GitHub answered %d' % status}
+    picked = pick_release(body if isinstance(body, list) else [body] if body else [], channel)
+    return {'url': url, 'etag': etag, 'checked_at': now, 'error': None,
+            'latest': release_info(picked) if picked else None, 'last_result': state.get('last_result')}
+
+
+def due(state, channel, now):
+    """True when check_every has passed since the last check, or the channel changed since."""
+    every = settings_registry.parse_duration(settings_registry.get('updates.check_every'))
+    return state.get('url') != releases_url(channel) or now - (state.get('checked_at') or 0) >= every
+
+
+async def refresh(force=False):
+    """Check now when due (or FORCEd, at most once a REFRESH_GAP) and keep the answer; the new state."""
+    state, now = load_state(), time.time()
+    channel = settings_registry.get('updates.channel')
+    if force and now - (state.get('checked_at') or 0) < REFRESH_GAP and state.get('url') == releases_url(channel):
+        return state
+    if not force and not due(state, channel, now):
+        return state
+    new = await check(state, channel, now)
+    if new.get('error') and new['error'] != state.get('error'):
+        print('updates: %s' % new['error'], file=sys.stderr, flush=True)
+    await asyncio.to_thread(save_state, new)
+    return new
+
+
+async def cycle(rt):
+    """Runtime.poll's update job: check when due unless updates.mode is off."""
+    if settings_registry.get('updates.mode') != 'off':
+        await refresh()
+
+
+def available(state, channel, current=None):
+    """The release to offer, or None: newer than this one and still on the chosen channel."""
+    latest = state.get('latest')
+    current = release.version() if current is None else current
+    if not latest or (latest.get('prerelease') and channel != 'pre-release'):
+        return None
+    return latest if newer(latest.get('version'), current) else None
+
+
+def instructions(kind, version):
+    """What the user does to update this kind of install to VERSION."""
+    if kind == 'native':
+        return {'text': 'Update now runs the installer for v%s and restarts devbox; sessions keep running.' % version,
+                'commands': ['scripts/install-macos.sh --version %s' % version]}
+    if kind == 'kubernetes':
+        return {'text': 'Managed by Argo CD: its Image Updater rolls out v%s. Nothing to run here.' % version,
+                'commands': []}
+    base = WORK_FILES % version
+    return {'text': 'The container cannot replace its own image. From the folder with compose.yaml:',
+            'commands': ['docker compose pull && docker compose up -d'],
+            'work_profile': ['curl -fsSLo compose.yaml %s/compose.work.yaml' % base,
+                             'curl -fsSLo config/seccomp-docker.json %s/config/seccomp-docker.json' % base,
+                             'curl -fsSLo .env.work.example %s/.env.work.example  # compare with your .env' % base,
+                             'docker compose pull && docker compose up -d'],
+            'checkout': ['git fetch --tags && git checkout v%s' % version,
+                         'docker compose pull && docker compose up -d']}
+
+
+def helpers(rt):
+    """{environment: release} each connected remote helper reported in its hello."""
+    found = {}
+    for name, remote in list(rt.remotes.items()):
+        environment = (rt.sessions.get(name) or {}).get('environment')
+        if environment and getattr(remote, 'version', None):
+            found[environment] = remote.version
+    return found
+
+
+def summary(rt, state=None, env=None):
+    """GET /api/updates: this release, the newest one offered and how to get it."""
+    state = load_state() if state is None else state
+    channel = settings_registry.get('updates.channel')
+    kind = install_kind(env)
+    offer = available(state, channel)
+    return {'current': release.version(), 'latest': state.get('latest'), 'available': offer is not None,
+            'kind': kind, 'mode': settings_registry.get('updates.mode'), 'channel': channel,
+            'checked_at': state.get('checked_at'), 'error': state.get('error'),
+            'instructions': instructions(kind, offer['version']) if offer else None,
+            'helpers': helpers(rt), 'last_result': state.get('last_result')}
+
+
+def doctor(rt):
+    """The doctor line: versions and whether an update waits, without the notes."""
+    info = summary(rt)
+    return {'current': info['current'], 'latest': (info['latest'] or {}).get('version'),
+            'available': info['available'], 'kind': info['kind'], 'mode': info['mode'],
+            'checked_at': info['checked_at'], 'error': info['error'], 'helpers': info['helpers']}

@@ -26,6 +26,7 @@ import prompt_answer
 import session_details
 import settings_registry
 import status_hub
+import updates
 from runtime import HelperTooOld, Runtime, TargetOffline
 
 ROOT = Path(__file__).resolve().parent
@@ -812,7 +813,16 @@ async def doctor(request):
         {'name': n, 'connection': rt.status(n)['connection'], 'agents': [
             {k: a.get(k) for k in ('agent', 'pane', 'state', 'source', 'updated_at', 'pid', 'pid_start')}
             for a in rt.status(n)['agents']]} for n in rt.sessions],
-        'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()}})
+        'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
+        'update': updates.doctor(rt)})
+
+
+async def updates_status(request):
+    """GET /api/updates: this release, the newest one offered and how to install it.
+    ?refresh=1 asks GitHub now (at most once a minute) instead of waiting for the next check."""
+    if request.query.get('refresh') == '1':
+        await updates.refresh(force=True)
+    return web.json_response(updates.summary(request.app['runtime']))
 
 
 async def settings(request):
@@ -900,6 +910,7 @@ def create_app(runtime=None):
     app.router.add_post('/api/environments/{name}/bootstrap', targets)
     app.router.add_get('/api/doctor', doctor)
     app.router.add_route('*', '/api/settings', settings)
+    app.router.add_get('/api/updates', updates_status)
     app.router.add_get('/api/bao', bao_status)
     app.router.add_post('/api/bao/login', bao_start)
     return app
