@@ -21,7 +21,8 @@ LOG="$HOME/Library/Logs/devbox/gateway.log"
 HOSTS=${DEVBOX_HOSTS_FILE:-/etc/hosts}
 HOSTS_BEGIN='# >>> devbox (install-macos.sh) >>>'
 HOSTS_END='# <<< devbox <<<'
-CADDY_ROOT="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
+CADDY_PKI="$HOME/Library/Application Support/Caddy/pki/authorities/local"
+CADDY_ROOT="$CADDY_PKI/root.crt"
 
 die() { echo "install-macos: $*" >&2; exit 1; }
 log() { echo "install-macos: $*" >&2; }
@@ -176,19 +177,60 @@ set_caddy_site() {
   fi
 }
 
+# caddy_ca_ready: Caddy writes the root and intermediate keys separately, so root.crt alone is not the whole CA.
+caddy_ca_ready() {
+  local f
+  for f in root.crt root.key intermediate.crt intermediate.key; do [ -s "$CADDY_PKI/$f" ] || return 1; done
+}
+
+wait_for_caddy_ca() {
+  local i
+  for i in $(seq 1 120); do caddy_ca_ready && return; sleep 0.5; done
+  die "Caddy did not write its local CA under $CADDY_PKI; see \"Friendly URL\" in docs/macos-native.md"
+}
+
+# trust_caddy_ca: caddy trust can still lose a race with Caddy, so retry with a growing pause.
+# A CI runner has no keychain prompt to answer; check_hostname there trusts Caddy's root with --cacert instead.
+trust_caddy_ca() {
+  local i
+  if [ -n "${CI:-}" ]; then log "CI: skipping caddy trust; the check uses --cacert with Caddy's root"; return; fi
+  log "trusting Caddy's local CA in your keychain and Firefox (sudo)"
+  for i in 1 2 3 4 5; do
+    caddy trust && return
+    log "caddy trust failed (attempt $i of 5); retrying"
+    sleep "$((i * 2))"
+  done
+  die "caddy trust failed; see \"Friendly URL\" in docs/macos-native.md"
+}
+
+# hostname_diagnostics: what a reader needs to see why https://NAME/ does not reach devbox.
+hostname_diagnostics() {
+  {
+    echo "--- curl -v https://$hostname/healthz"
+    curl -v --cacert "$CADDY_ROOT" "https://$hostname/healthz" 2>&1 || true
+    echo "--- certificate Caddy serves"
+    openssl s_client -connect 127.0.0.1:443 -servername "$hostname" </dev/null 2>&1 | head -n 40 || true
+    echo "--- $HOSTS devbox block"
+    sed -n "/^$HOSTS_BEGIN\$/,/^$HOSTS_END\$/p" "$HOSTS"
+    echo "--- Caddy log"
+    tail -n 50 "$(brew --prefix)"/var/log/caddy.log "$(brew --prefix)"/var/log/caddy*.log 2>/dev/null || echo "(no Caddy log found)"
+  } >&2
+}
+
 # check_hostname: devbox's own /healthz answers through Caddy, not a Caddy error page.
+# Caddy issues the site certificate after it starts, so poll with a growing pause for about 30s.
 check_hostname() {
   local i
-  for i in $(seq 1 40); do
+  for i in $(seq 1 15); do
     curl -fsS --cacert "$CADDY_ROOT" "https://$hostname/healthz" 2>/dev/null | grep -q '"ok": true' && return
-    sleep 0.5
+    sleep "$(( i < 5 ? 1 : 3 ))"
   done
-  curl -sS -D - -o /dev/null --cacert "$CADDY_ROOT" "https://$hostname/healthz" >&2 || true
+  hostname_diagnostics
   die "https://$hostname/ does not reach devbox; see \"Friendly URL\" in docs/macos-native.md"
 }
 
 setup_hostname() {
-  local missing=() f i
+  local missing=() f
   for f in caddy nss; do brew list --formula "$f" >/dev/null 2>&1 || missing+=("$f"); done
   if [ ${#missing[@]} -gt 0 ]; then log "brew install ${missing[*]}"; brew install "${missing[@]}"; fi
   set_hosts "$hostname"
@@ -196,9 +238,8 @@ setup_hostname() {
   caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1 \
     || die "$CADDYFILE does not validate with devbox's site; run: caddy validate --config $CADDYFILE"
   brew services restart caddy >/dev/null
-  for i in $(seq 1 40); do [ -f "$CADDY_ROOT" ] && break; sleep 0.5; done
-  log "trusting Caddy's local CA in your keychain and Firefox (sudo)"
-  caddy trust || die "caddy trust failed; see \"Friendly URL\" in docs/macos-native.md"
+  wait_for_caddy_ca
+  trust_caddy_ca
   check_hostname
 }
 
