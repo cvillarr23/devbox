@@ -47,6 +47,26 @@ def run_kill(monkeypatch, capsys, *argv, answer='y'):
     return seen, capsys.readouterr().out
 
 
+def run_membership_cli(monkeypatch, capsys, *argv):
+    seen = []
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'pm', 'pane': '1'})
+    monkeypatch.setattr(cli, 'invoke', lambda s, op, args: seen.append((s, op, args)) or {'child': args['session'] or 'pm', 'parent': ''})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', *argv])
+    cli.main()
+    return seen, capsys.readouterr().out
+
+
+def test_detach_child_does_not_crash_and_sends_no_parent(monkeypatch, capsys):
+    seen, out = run_membership_cli(monkeypatch, capsys, 'detach', 'kid')
+    assert seen == [('pm', 'membership', {'action': 'detach', 'session': 'kid'})]
+    assert 'kid is detached' in out
+
+
+def test_detach_self_does_not_crash(monkeypatch, capsys):
+    seen, _ = run_membership_cli(monkeypatch, capsys, 'detach')
+    assert seen == [('pm', 'membership', {'action': 'detach', 'session': ''})]
+
+
 def test_kill_names_invokes_runtime_kill(monkeypatch, capsys):
     seen, out = run_kill(monkeypatch, capsys, 'a', 'b')
     assert seen == [('pm', 'kill', {'names': ['a', 'b'], 'self': False, 'children': False})]
