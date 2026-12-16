@@ -9,6 +9,7 @@ import re
 import shlex
 import sys
 import tarfile
+import time
 from pathlib import Path
 
 import release
@@ -18,6 +19,12 @@ ROOT = Path(__file__).resolve().parent
 SKILLS = ('devbox-notes', 'devbox-browser', 'devbox-spawn', 'devbox-msg')
 MARKETPLACE = 'devbox'
 PLUGIN_ID = 'devbox@devbox'
+INSTALLS = '.config/devbox/installs.json'
+AGENT_ENTRY = '.config/devbox/agent-entry'
+# Codex hands a stdio MCP server only a few variables (HOME, PATH, ...) unless told to forward more.
+CODEX_MCP_ENV = ('DEVBOX_APP_DIR', 'DEVBOX_PYTHON', 'DEVBOX_BIN_DIR', 'DEVBOX_STATE_DIR', 'DEVBOX_SOCKET',
+                 'DEVBOX_NATIVE', 'DEVBOX_SESSION', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_PANE_ID')
+BUNDLE_MARKERS = ('/.local/share/devbox/', '/Library/Application Support/devbox/', '/opt/devbox/')
 EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
           'PermissionRequest', 'Stop', 'SessionEnd', 'Interrupt']
 
@@ -96,19 +103,119 @@ def _symlinked(path, hint):
     return True
 
 
-def _ours(entry, script):
-    """A `devbox` MCP entry bootstrap wrote: it runs this bundle's server, so its interpreter may be refreshed."""
-    return isinstance(entry, dict) and entry.get('args') == [script]
+def installs(home):
+    """The devbox installs registered on this account, by app root, whose code is still there.
+
+    A native install and an SSH helper can share one account; each registers here so that
+    removing one leaves the other's hooks and MCP server in place.
+    """
+    try:
+        found = json.loads((Path(home) / INSTALLS).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {root: info for root, info in found.items()
+            if isinstance(info, dict) and (Path(root) / 'devbox-status').is_file()}
+
+
+def _save_installs(home, found):
+    path = Path(home) / INSTALLS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic(path, json.dumps(found, indent=2, sort_keys=True) + '\n')
+
+
+def _same_root(a, b):
+    return str(a) == str(b) or Path(a).resolve() == Path(b).resolve()
+
+
+def register(home, root, python, kind):
+    """Record this install and return every registered one."""
+    found = {r: info for r, info in installs(home).items() if not _same_root(r, root)}
+    found[str(root)] = {'python': python, 'plugin_base': str(plugin_base(root)), 'kind': kind, 'at': time.time()}
+    _save_installs(home, found)
+    return found
+
+
+def _unregister(home, root):
+    """Drop this install from the registry and return the ones left."""
+    found = {r: info for r, info in installs(home).items() if not _same_root(r, root)}
+    if found:
+        _save_installs(home, found)
+    else:
+        (Path(home) / INSTALLS).unlink(missing_ok=True)
+    return found
+
+
+def default_install(found):
+    """(root, info) of the install a session no gateway started uses: the native one, else the newest."""
+    return max(found.items(), key=lambda item: (item[1].get('kind') == 'native', item[1].get('at', 0)))
+
+
+def agent_entry(home):
+    return Path(home) / AGENT_ENTRY
+
+
+def write_agent_entry(home, found):
+    """The one command devbox's user hooks and MCP server run, whichever install wrote them.
+
+    A gateway puts DEVBOX_APP_DIR and DEVBOX_PYTHON in the sessions it starts, so a session
+    runs the code of the gateway that started it. Anything else (a Terminal claude, a session
+    from before this entry existed) runs the default install's, which does nothing outside devbox.
+    """
+    root, info = default_install(found)
+    text = ('#!/bin/sh\n'
+            '# Written by devbox bootstrap from installs.json; runs TOOL from the devbox install that started this session.\n'
+            'tool=$1; shift\n'
+            'if [ -n "${DEVBOX_APP_DIR:-}" ] && [ -f "$DEVBOX_APP_DIR/$tool" ]; then\n'
+            '  exec "${DEVBOX_PYTHON:-python3}" "$DEVBOX_APP_DIR/$tool" "$@"\n'
+            'fi\n'
+            f'exec {shlex.quote(info["python"])} {shlex.quote(root)}/"$tool" "$@"\n')
+    path = agent_entry(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file() or path.read_text() != text:
+        _write_atomic(path, text)
+    path.chmod(0o755)
+
+
+def _legacy_server(script):
+    """An MCP server path an older bootstrap registered directly, before the shared entry."""
+    return isinstance(script, str) and script.endswith('/mcp_server.py') and any(m in script for m in BUNDLE_MARKERS)
+
+
+def _ours(entry, script, home):
+    """A `devbox` MCP entry bootstrap wrote: the shared entry, this bundle's server, or an older install's."""
+    if not isinstance(entry, dict):
+        return False
+    args = entry.get('args') or []
+    return args[:1] == [str(agent_entry(home))] or args == [script] or (len(args) == 1 and _legacy_server(args[0]))
+
+
+def _codex_table(text):
+    """(start, end) of the [mcp_servers.devbox] tables in config.toml, or None."""
+    match = CODEX_MCP_TABLE.search(text)
+    if not match:
+        return None
+    end = re.compile(r'^\s*\[(?!mcp_servers\.("devbox"|devbox)[.\]])', re.M).search(text, match.end())
+    return match.start(), end.start() if end else len(text)
+
+
+def _codex_ours(table, home):
+    return str(agent_entry(home)) in table or any(_legacy_server(s) for s in re.findall(r'"([^"]*mcp_server\.py)"', table))
 
 
 def install_mcp(root, home, chrome=None, python='python3'):
     """Register the devbox MCP server for Claude and Codex in the user's own config.
 
     Same rule as the hooks: other entries are never touched, and an existing
-    `devbox` entry is the user's to keep, unless it is the one bootstrap wrote
-    for this bundle. Symlinked configs are skipped.
+    `devbox` entry is the user's to keep, unless bootstrap wrote it (for any install).
+    Symlinked configs are skipped.
     Managed config is not used because Claude treats managed-mcp.json as the
     only MCP source.
+
+    The entry runs the shared agent entry, which starts the server of the install
+    that started the session; `root` and `python` only identify this bundle's
+    older entries.
 
     With `chrome` (default: DEVBOX_CLAUDE_IN_CHROME), Claude in Chrome is turned on
     for Claude unless the user already chose with /chrome. Claude only auto-enables
@@ -119,13 +226,14 @@ def install_mcp(root, home, chrome=None, python='python3'):
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     script = str(Path(root) / 'mcp_server.py')
-    entry = {'type': 'stdio', 'command': python, 'args': [script], 'env': {}}
+    entry_path = str(agent_entry(home))
+    entry = {'type': 'stdio', 'command': '/bin/sh', 'args': [entry_path, 'mcp_server.py'], 'env': {}}
     claude = home / '.claude.json'
     if not _symlinked(claude, f'"mcpServers": {{"devbox": {json.dumps(entry)}}}'):
         try:
             content = json.loads(claude.read_text()) if claude.exists() else {}
             servers = content.setdefault('mcpServers', {})
-            changed = 'devbox' not in servers or (_ours(servers['devbox'], script) and servers['devbox'] != entry)
+            changed = 'devbox' not in servers or (_ours(servers['devbox'], script, home) and servers['devbox'] != entry)
             if changed:
                 servers['devbox'] = entry
             if chrome and 'claudeInChromeDefaultEnabled' not in content:
@@ -138,13 +246,26 @@ def install_mcp(root, home, chrome=None, python='python3'):
         except (ValueError, AttributeError):
             print(f'devbox: not registering MCP server, cannot parse {claude}', file=sys.stderr)
     codex = home / '.codex/config.toml'
-    table = f'[mcp_servers.devbox]\ncommand = {json.dumps(python)}\nargs = [{json.dumps(script)}]\n'
+    table = (f'[mcp_servers.devbox]\ncommand = "/bin/sh"\nargs = [{json.dumps(entry_path)}, "mcp_server.py"]\n'
+             f'env_vars = [{", ".join(json.dumps(v) for v in CODEX_MCP_ENV)}]\n')
     if not _symlinked(codex, table):
         text = codex.read_text() if codex.exists() else ''
-        if not CODEX_MCP_TABLE.search(text):
-            codex.parent.mkdir(parents=True, exist_ok=True)
-            _backup_once(codex)
-            _write_atomic(codex, text + ('\n' if text and not text.endswith('\n\n') else '') + table)
+        _install_codex_table(codex, text, table, home)
+
+
+def _install_codex_table(codex, text, table, home):
+    """Append the devbox table, or replace one bootstrap wrote; a table of the user's stays."""
+    span = _codex_table(text)
+    if span and (text[span[0]:span[1]].strip() == table.strip() or not _codex_ours(text[span[0]:span[1]], home)):
+        return
+    if span:
+        rest = text[span[1]:]
+        text = text[:span[0]] + table + ('\n' + rest.lstrip('\n') if rest.strip() else '')
+    else:
+        text += ('\n' if text and not text.endswith('\n\n') else '') + table
+    codex.parent.mkdir(parents=True, exist_ok=True)
+    _backup_once(codex)
+    _write_atomic(codex, text)
 
 
 def plugin_base(root):
@@ -227,17 +348,22 @@ def _plugin_note(path):
     return f'devbox plugin not enabled: {path} is a symlink; add enabledPlugins "{PLUGIN_ID}" and the devbox marketplace there'
 
 
-def install_hooks(root, home, managed=False, remote_control=None, chrome=None, python='python3'):
+def install_hooks(root, home, managed=False, remote_control=None, chrome=None, python='python3', kind='helper'):
     """Install hooks; return notes for user settings left alone because they are symlinked.
 
     `python` runs the hooks and the MCP server. On a target it is the absolute interpreter
     bootstrap found on the environment's path: agents the user starts outside devbox (a
     Terminal on a Mac) get a PATH whose python3 may be too old for the helper.
+
+    User hooks run the shared agent entry, so a native install and an SSH helper (`kind`)
+    on one account write the same hooks and each session reports to its own gateway.
     """
     home = Path(home)
     notes = []
+    if not managed:
+        write_agent_entry(home, register(home, root, python, kind))
     for agent in ('claude', 'codex'):
-        command = shlex.join([python, str(root / 'devbox-status'), 'hook', '--agent', agent])
+        command = _hook_command(root, home, managed, python, agent)
         if managed:
             if agent == 'codex':
                 path = Path('/etc/codex/requirements.toml')
@@ -289,6 +415,13 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None, p
     return notes
 
 
+def _hook_command(root, home, managed, python, agent):
+    """The image's managed hooks run its own code; user hooks run the shared agent entry."""
+    if managed:
+        return shlex.join([python, str(Path(root) / 'devbox-status'), 'hook', '--agent', agent])
+    return shlex.join(['/bin/sh', str(agent_entry(home)), 'devbox-status', 'hook', '--agent', agent])
+
+
 def _devbox_group(group):
     return any('devbox-status' in h.get('command', '') for h in group.get('hooks', []))
 
@@ -335,16 +468,15 @@ def _edit_json(path, *edits):
 
 
 def _strip_codex_mcp(path):
-    """Remove the [mcp_servers.devbox] table bootstrap appended, up to the next table."""
+    """Remove the [mcp_servers.devbox] table bootstrap appended and its subtables, up to the next table."""
     if not path.is_file() or path.is_symlink():
         return False
     text = path.read_text()
-    match = CODEX_MCP_TABLE.search(text)
-    if not match:
+    span = _codex_table(text)
+    if not span:
         return False
-    end = re.compile(r'^\s*\[', re.M).search(text, match.end())
-    rest = text[end.start():] if end else ''
-    _write_atomic(path, text[:match.start()].rstrip('\n') + ('\n' if text[:match.start()].strip() else '') + rest)
+    head, rest = text[:span[0]], text[span[1]:]
+    _write_atomic(path, head.rstrip('\n') + ('\n' if head.strip() else '') + rest)
     return True
 
 
@@ -360,12 +492,19 @@ def remove(home, root=ROOT):
     """Undo bootstrap's user-level changes: hooks, the devbox MCP server, plugin and skill links.
 
     `root` is the path install_hooks was given; a native install passes its unresolved
-    PREFIX/current/app, which is what its skill links point through.
+    PREFIX/current/app, which is what its skill links point through. While another install
+    is still registered, only this one's skill links go and the shared entries are handed
+    over to the other; see remaining().
 
     remoteControlAtStartup and the Claude in Chrome keys stay: once written they read the
     same as a choice the user made. Returns the files changed.
     """
     home = Path(home)
+    left = _unregister(home, root)
+    if left:
+        _hand_over(home, root, left)
+        return []
+    agent_entry(home).unlink(missing_ok=True)
     changed = [path for path, edits in (
         (home / '.claude/settings.json', (_strip_hooks, _strip_plugin)),
         (home / '.codex/hooks.json', (_strip_hooks,)),
@@ -375,6 +514,22 @@ def remove(home, root=ROOT):
         changed.append(home / '.codex/config.toml')
     _remove_skill_links(home, root)
     return changed
+
+
+def _hand_over(home, root, left):
+    """Point the shared entry, the plugin marketplace and skill links at an install that stays."""
+    write_agent_entry(home, left)
+    survivor, info = default_install(left)
+    _remove_skill_links(home, root)
+    settings = home / '.claude/settings.json'
+    if settings.is_file():
+        enable_plugin(settings, Path(info['plugin_base']))
+    install_skills(Path(survivor), home)
+
+
+def remaining(home):
+    """App roots of the installs still registered, for an uninstall to name."""
+    return sorted(installs(home))
 
 
 BUNDLE_APP_FILES = ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox_store.py', 'agent_process.py', 'proc_info.py', 'codex_daemon.py', 'devbox-status', 'cli.py', 'current_session.py', 'spawn.py', 'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'prompt_answer.py', 'work_items.py', 'mcp_server.py', 'user_config.py', 'release.py', 'usage.py', 'vault_token.py')
@@ -434,4 +589,6 @@ if __name__ == '__main__':
         raise SystemExit('usage: bootstrap.py --remove   (undo devbox hooks, MCP server and plugin in your home)')
     for path in remove(Path.home()):
         print(f'removed devbox entries from {path}')
+    for other in remaining(Path.home()):
+        print(f'Kept devbox hooks and MCP server for the install at {other}.')
     print('Kept remoteControlAtStartup and claudeInChromeDefaultEnabled; edit them in Claude Code if you want them off.')

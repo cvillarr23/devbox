@@ -352,3 +352,16 @@ def test_relay_wait_is_configurable(monkeypatch):
     assert remote.relay_wait() == 300
     monkeypatch.setenv('DEVBOX_RELAY_WAIT', 'soon')
     assert remote.relay_wait() == 120
+
+
+def test_helper_sessions_name_the_helper_as_their_install(monkeypatch):
+    """The shared agent entry and the native CLI shims send these sessions to this helper."""
+    env = remote.owner_env()
+    assert env['DEVBOX_APP_DIR'] == str(remote.ROOT) and env['DEVBOX_PYTHON'] == sys.executable
+    assert env['DEVBOX_BIN_DIR'] == str(remote.ROOT / 'bin')
+    monkeypatch.setattr(sys, 'argv', ['remote.py', 'nothing'])
+    for key in env:
+        monkeypatch.setenv(key, 'a native install')  # recorded, so the test leaves os.environ as it was
+    with pytest.raises(ValueError):
+        remote.main()
+    assert {key: os.environ[key] for key in env} == env

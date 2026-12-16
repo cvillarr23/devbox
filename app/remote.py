@@ -253,7 +253,14 @@ def rpc(request):
     raise ValueError('Unknown remote operation')
 
 
+def owner_env():
+    """What sessions this helper starts carry, so the shared agent entry and the CLIs reach this
+    helper and not a native install on the same account."""
+    return {'DEVBOX_APP_DIR': str(ROOT), 'DEVBOX_PYTHON': sys.executable, 'DEVBOX_BIN_DIR': str(ROOT / 'bin')}
+
+
 def main():
+    os.environ.update(owner_env())
     command = sys.argv[1]
     if command == 'rpc':
         for line in sys.stdin:

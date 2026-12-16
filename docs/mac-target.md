@@ -84,17 +84,31 @@ cp -p ~/.claude/settings.json ~/.claude/settings.json.bak-devbox
 
 What bootstrap adds, and nothing else:
 
-- `~/.claude/settings.json`: one hook group per event whose command runs `~/.local/share/devbox/devbox-status`, the `devbox` marketplace and `enabledPlugins["devbox@devbox"]`, and `remoteControlAtStartup` if you haven't set it.
+- `~/.claude/settings.json`: one hook group per event whose command runs `~/.config/devbox/agent-entry devbox-status`, the `devbox` marketplace and `enabledPlugins["devbox@devbox"]`, and `remoteControlAtStartup` if you haven't set it.
 - `~/.claude.json`: the `devbox` MCP server, and `claudeInChromeDefaultEnabled` if you haven't set it.
 - `~/.codex/hooks.json`, `~/.codex/config.toml` and `~/.codex/skills`: the same for Codex.
+- `~/.config/devbox/agent-entry` and `~/.config/devbox/installs.json`: see [Beside a native install](#beside-a-native-install).
 
-Your own hooks, MCP servers, plugins and permissions stay as they are, and a second bootstrap changes nothing. The hooks and the MCP server run Homebrew's `python3` by absolute path, so Claude Code started from Terminal runs them too. They do nothing there: a hook records state only for an agent running in a devbox session. To keep Remote Control at startup or Claude in Chrome off without touching your settings, set `claude_remote_control: false` or `claude_in_chrome: false` on the `mac` environment.
+Your own hooks, MCP servers, plugins and permissions stay as they are, and a second bootstrap changes nothing. The hooks and the MCP server run Homebrew's `python3` by absolute path (it's written into `agent-entry`), so Claude Code started from Terminal runs them too. They do nothing there: a hook records state only for an agent running in a devbox session. To keep Remote Control at startup or Claude in Chrome off without touching your settings, set `claude_remote_control: false` or `claude_in_chrome: false` on the `mac` environment.
 
 To take devbox's entries out again, run this on the Mac:
 
 ```sh
 python3 ~/.local/share/devbox/bootstrap.py --remove
 ```
+
+## Beside a native install
+
+The Mac can run the [native install](macos-native.md) and be the Docker gateway's SSH target on the same account, for example native on 7681 and Docker Desktop on 7680. The native install stays the default. Bootstrap the helper and install natively in either order, as often as you like:
+
+- **One set of entries.** Both installs write the same hooks and the same `devbox` MCP server. These run `/bin/sh ~/.config/devbox/agent-entry`, and each install records itself in `~/.config/devbox/installs.json`.
+- **Each session reports to its own gateway.** A gateway puts `DEVBOX_APP_DIR`, `DEVBOX_PYTHON` and `DEVBOX_BIN_DIR` in the sessions it starts. `agent-entry` runs that install's hooks and MCP server, so status, prompts, notes and messages reach the dashboard that started the session.
+- **A Terminal claude** carries none of these variables, so `agent-entry` runs the native install's hooks, which do nothing outside devbox.
+- **CLIs.** `~/.local/bin` links to the native install's CLIs. Sessions the helper starts have the helper's CLIs first on `PATH`. If one of them still runs a native CLI, the CLI hands over to `$DEVBOX_BIN_DIR`.
+- **Codex** forwards these variables to the MCP server through `env_vars` in its `[mcp_servers.devbox]` table.
+- **Uninstall.** Removing one install leaves the other working. `bootstrap.py --remove` or `install-macos.sh --uninstall` unregisters only its own install, and points `agent-entry`, the marketplace and the Codex skill links at the one that stays. Only when the last install goes are devbox's entries removed.
+
+Sessions started before you upgrade either install lack these variables, so they run the default install's hooks until they restart.
 
 ## Claude Code login over SSH
 

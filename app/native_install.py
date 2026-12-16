@@ -41,9 +41,13 @@ class Layout:
 
 
 def cli_env(layout):
-    """What every devbox process on this Mac needs to find the native gateway."""
+    """What every devbox process on this Mac needs to find the native gateway.
+
+    DEVBOX_APP_DIR and DEVBOX_PYTHON tell the shared agent entry that the native install
+    started a session, when an SSH helper on the same account also has hooks installed.
+    """
     return {'DEVBOX_NATIVE': '1', 'DEVBOX_STATE_DIR': str(layout.data), 'DEVBOX_SOCKET': str(layout.socket),
-            'DEVBOX_BIN_DIR': str(layout.bin)}
+            'DEVBOX_BIN_DIR': str(layout.bin), 'DEVBOX_APP_DIR': str(layout.app), 'DEVBOX_PYTHON': str(layout.python)}
 
 
 def _write_script(path, text):
@@ -62,7 +66,7 @@ def write_shims(layout, path):
     layout.bin.mkdir(parents=True, exist_ok=True)
     exports = ''.join(f'export {k}={shlex.quote(v)}\n' for k, v in cli_env(layout).items())
     for name in CLIS:
-        _write_script(layout.bin / name, '#!/bin/sh\n' + exports + 'exec ' + shlex.join(
+        _write_script(layout.bin / name, '#!/bin/sh\n' + _hand_off(layout, name) + exports + 'exec ' + shlex.join(
             [str(layout.python), str(layout.app / 'cli.py'), name]) + ' "$@"\n')
     codex = _real_codex(layout, path)
     if codex:
@@ -70,6 +74,17 @@ def write_shims(layout, path):
         exe = shlex.quote(codex)
         _write_script(layout.bin / 'codex', '#!/bin/sh\nfor arg in "$@"; do\n'
                       f'  if [ "$arg" = --no-daemon ]; then exec {exe} "$@"; fi\ndone\nexec {exe} --no-daemon "$@"\n')
+
+
+def _hand_off(layout, name):
+    """Shell lines running the CLI of the gateway that started this session, when that is not this one.
+
+    ~/.local/bin links to these shims, so a session an SSH helper started on this account
+    could reach them; it must talk to its own gateway.
+    """
+    own = shlex.quote(str(layout.bin))
+    return (f'if [ -n "${{DEVBOX_BIN_DIR:-}}" ] && [ "$DEVBOX_BIN_DIR" != {own} ] && [ -x "$DEVBOX_BIN_DIR/{name}" ]; then\n'
+            f'  exec "$DEVBOX_BIN_DIR/{name}" "$@"\nfi\n')
 
 
 def _ours(link, layout):
@@ -171,7 +186,7 @@ def install(layout, port, workspace, login_path, remote_control=True, chrome=Tru
     write_shims(layout, login_path)
     skipped = link_clis(layout)
     notes = bootstrap.install_hooks(layout.app, layout.home, remote_control=remote_control, chrome=chrome,
-                                    python=str(layout.python))
+                                    python=str(layout.python), kind='native')
     write_launch_agent(layout, port, workspace, login_path, public_url)
     if backup:
         print(f'Backed up your agent settings to {backup}')
@@ -187,6 +202,8 @@ def uninstall(layout):
     unlink_clis(layout)
     for path in bootstrap.remove(layout.home, layout.app):
         print(f'Removed devbox entries from {path}')
+    for other in bootstrap.remaining(layout.home):
+        print(f'Kept devbox hooks and MCP server for the install at {other}')
     layout.plist.unlink(missing_ok=True)
 
 
