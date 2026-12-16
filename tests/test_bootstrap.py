@@ -1,8 +1,11 @@
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 
-from bootstrap import claude_in_chrome_enabled, ensure_remote_control, install_hooks, install_mcp, remote_control_enabled
+from bootstrap import claude_in_chrome_enabled, ensure_remote_control, install_hooks, install_mcp, plugin_base, remote_control_enabled
 
 
 @pytest.mark.parametrize('value,expected', [(None, True), ('1', True), ('yes', True), ('0', False), ('false', False), ('OFF', False), (' no ', False)])
@@ -109,8 +112,9 @@ def test_install_mcp_registers_both_agents(tmp_path):
     from bootstrap import install_mcp
     install_mcp(tmp_path / 'app', tmp_path)
     server = json.loads((tmp_path / '.claude.json').read_text())['mcpServers']['devbox']
-    assert server['command'] == 'python3' and server['args'] == [str(tmp_path / 'app/mcp_server.py')]
-    assert '[mcp_servers.devbox]' in (tmp_path / '.codex/config.toml').read_text()
+    assert server['command'] == '/bin/sh' and server['args'] == [str(tmp_path / '.config/devbox/agent-entry'), 'mcp_server.py']
+    codex = (tmp_path / '.codex/config.toml').read_text()
+    assert '[mcp_servers.devbox]' in codex and '"DEVBOX_APP_DIR"' in codex
 
 
 def test_install_mcp_keeps_existing_registrations(tmp_path):
@@ -199,6 +203,7 @@ def test_marketplace_contract():
 def make_bundle(tmp_path):
     base = tmp_path / '.local/share/devbox'
     (base / '.claude-plugin').mkdir(parents=True)
+    (base / 'devbox-status').write_text('')
     for s in ('devbox-notes', 'devbox-browser', 'devbox-spawn', 'devbox-msg'):
         (base / 'plugins/devbox/skills' / s).mkdir(parents=True)
     return base
@@ -345,13 +350,15 @@ def test_own_account_setup_survives_bootstrap(tmp_path):
     settings = json.loads((home / '.claude/settings.json').read_text())
     assert settings['permissions'] == {'allow': ['Bash(git status)']}
     assert settings['hooks']['Stop'][0] == {'hooks': [{'type': 'command', 'command': 'say done'}]}
-    assert settings['hooks']['Stop'][1]['hooks'][0]['command'].startswith('/opt/homebrew/bin/python3 ')
+    entry = home / '.config/devbox/agent-entry'
+    assert settings['hooks']['Stop'][1]['hooks'][0]['command'] == f'/bin/sh {entry} devbox-status hook --agent claude'
+    assert '/opt/homebrew/bin/python3' in entry.read_text()
     assert settings['enabledPlugins'] == {'mine@market': True, 'devbox@devbox': True}
     assert settings['remoteControlAtStartup'] is False
     claude = json.loads((home / '.claude.json').read_text())
     assert claude['mcpServers']['jira'] == {'command': 'jira-mcp'} and claude['claudeInChromeDefaultEnabled'] is False
-    assert claude['mcpServers']['devbox']['command'] == '/opt/homebrew/bin/python3'
-    assert 'command = "/opt/homebrew/bin/python3"' in (home / '.codex/config.toml').read_text()
+    assert claude['mcpServers']['devbox']['args'] == [str(entry), 'mcp_server.py']
+    assert f'args = ["{entry}", "mcp_server.py"]' in (home / '.codex/config.toml').read_text()
 
 
 def test_second_bootstrap_leaves_files_untouched(tmp_path):
@@ -363,12 +370,12 @@ def test_second_bootstrap_leaves_files_untouched(tmp_path):
     assert _snapshot(home) == before
 
 
-def test_bootstrap_refreshes_its_own_mcp_interpreter(tmp_path):
+def test_bootstrap_refreshes_its_own_interpreter(tmp_path):
     home = _own_account_home(tmp_path)
     base = make_bundle(tmp_path)
     install_hooks(base, home)
     install_hooks(base, home, python='/opt/homebrew/bin/python3')
-    assert json.loads((home / '.claude.json').read_text())['mcpServers']['devbox']['command'] == '/opt/homebrew/bin/python3'
+    assert "exec /opt/homebrew/bin/python3 " in (home / '.config/devbox/agent-entry').read_text()
 
 
 def test_remove_restores_the_users_own_setup(tmp_path):
@@ -380,19 +387,21 @@ def test_remove_restores_the_users_own_setup(tmp_path):
     install_hooks(base, home, remote_control=True, chrome=True)
     (home / '.claude/skills').mkdir()
     (home / '.claude/skills/devbox-msg').symlink_to(base / 'plugins/devbox/skills/devbox-msg')
-    remove(home)
+    remove(home, base)
     assert {p: json.loads(p.read_text()) for p in original} == original
     assert (home / '.codex/config.toml').read_text() == codex
     assert 'devbox-status' not in (home / '.codex/hooks.json').read_text()
     assert not list((home / '.codex/skills').iterdir()) and not list((home / '.claude/skills').iterdir())
-    assert remove(home) == []
+    assert remove(home, base) == []
+    assert not (home / '.config/devbox/agent-entry').exists() and not (home / '.config/devbox/installs.json').exists()
 
 
 def test_remove_keeps_preferences_bootstrap_set(tmp_path):
     from bootstrap import remove
     home = tmp_path / 'home'
-    install_hooks(make_bundle(tmp_path), home, remote_control=True, chrome=True)
-    remove(home)
+    base = make_bundle(tmp_path)
+    install_hooks(base, home, remote_control=True, chrome=True)
+    remove(home, base)
     assert json.loads((home / '.claude/settings.json').read_text()) == {'remoteControlAtStartup': True}
     assert json.loads((home / '.claude.json').read_text()) == {'mcpServers': {}, 'claudeInChromeDefaultEnabled': True,
                                                                'hasCompletedClaudeInChromeOnboarding': True}
@@ -410,3 +419,109 @@ def test_install_flags_prefer_the_environment(monkeypatch, config, env, expected
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     assert install_flags(config) == expected
+
+
+def _native_bundle(home):
+    """A native install's app, as PREFIX/current/app with the plugin beside it."""
+    base = home / 'Library/Application Support/devbox/current'
+    (base / 'app').mkdir(parents=True)
+    (base / 'app/devbox-status').write_text('')
+    (base / '.claude-plugin').mkdir()
+    for s in ('devbox-notes', 'devbox-browser', 'devbox-spawn', 'devbox-msg'):
+        (base / 'plugins/devbox/skills' / s).mkdir(parents=True)
+    return base / 'app'
+
+
+def _install(name, home, helper, native):
+    if name == 'native':
+        install_hooks(native, home, python='/venv/bin/python3', kind='native')
+    else:
+        install_hooks(helper, home, python='/opt/homebrew/bin/python3', kind='helper')
+
+
+def _devbox_hooks(home):
+    hooks = json.loads((home / '.claude/settings.json').read_text())['hooks']
+    return {event: [h['command'] for g in groups for h in g['hooks'] if 'devbox-status' in h['command']]
+            for event, groups in hooks.items()}
+
+
+@pytest.mark.parametrize('order', [('native', 'helper', 'native'), ('helper', 'native', 'helper')])
+def test_installs_in_either_order_share_one_entry(tmp_path, order):
+    from bootstrap import installs
+    home = _own_account_home(tmp_path)
+    helper, native = make_bundle(home), _native_bundle(home)
+    for name in order:
+        _install(name, home, helper, native)
+    entry = home / '.config/devbox/agent-entry'
+    assert set(installs(home)) == {str(helper), str(native)}
+    assert all(commands == [f'/bin/sh {entry} devbox-status hook --agent claude']
+               for commands in _devbox_hooks(home).values())
+    assert json.loads((home / '.claude.json').read_text())['mcpServers']['devbox']['args'] == [str(entry), 'mcp_server.py']
+    assert (home / '.codex/config.toml').read_text().count('[mcp_servers.devbox]') == 1
+    # The native install is the default for sessions no gateway started, whichever ran last.
+    assert entry.read_text().endswith(f"exec /venv/bin/python3 '{native}'/\"$tool\" \"$@\"\n")
+
+
+@pytest.mark.parametrize('first,second', [('native', 'helper'), ('helper', 'native')])
+def test_removing_one_install_leaves_the_other_working(tmp_path, first, second):
+    from bootstrap import remove
+    home = _own_account_home(tmp_path)
+    original = {p: json.loads(p.read_text()) for p in (home / '.claude/settings.json', home / '.claude.json')}
+    codex = (home / '.codex/config.toml').read_text()
+    roots = {'helper': make_bundle(home), 'native': _native_bundle(home)}
+    for name in ('native', 'helper'):
+        _install(name, home, roots['helper'], roots['native'])
+    remove(home, roots[first])
+    entry = home / '.config/devbox/agent-entry'
+    survivor = roots[second]
+    assert all(commands == [f'/bin/sh {entry} devbox-status hook --agent claude']
+               for commands in _devbox_hooks(home).values())
+    assert 'devbox' in json.loads((home / '.claude.json').read_text())['mcpServers']
+    assert '[mcp_servers.devbox]' in (home / '.codex/config.toml').read_text()
+    assert str(survivor) in entry.read_text() and str(roots[first]) not in entry.read_text()
+    marketplace = json.loads((home / '.claude/settings.json').read_text())['extraKnownMarketplaces']['devbox']
+    assert marketplace['source']['path'] == str(plugin_base(survivor))
+    assert {os.readlink(link) for link in (home / '.codex/skills').iterdir()} == {
+        str(plugin_base(survivor) / 'plugins/devbox/skills' / link.name) for link in (home / '.codex/skills').iterdir()}
+    remove(home, survivor)
+    assert {p: json.loads(p.read_text()) for p in original} == original
+    assert (home / '.codex/config.toml').read_text() == codex
+    assert not entry.exists()
+
+
+def test_agent_entry_runs_the_code_of_the_install_that_started_the_session(tmp_path):
+    home = tmp_path / 'home'
+    helper, native = make_bundle(tmp_path), _native_bundle(tmp_path)
+    for root, name in ((helper, 'helper'), (native, 'native')):
+        (root / 'devbox-status').write_text(f'import sys; print({name!r}, *sys.argv[1:])\n')
+        install_hooks(root, home, python=sys.executable, kind=name)
+    entry = home / '.config/devbox/agent-entry'
+    env = {k: v for k, v in os.environ.items() if not k.startswith('DEVBOX_')}
+
+    def run(**extra):
+        return subprocess.run(['/bin/sh', str(entry), 'devbox-status', 'hook', '--agent', 'claude'],
+                              env={**env, **extra}, capture_output=True, text=True, check=True).stdout
+
+    assert run(DEVBOX_APP_DIR=str(helper), DEVBOX_PYTHON=sys.executable) == 'helper hook --agent claude\n'
+    assert run() == 'native hook --agent claude\n'
+    assert run(DEVBOX_APP_DIR=str(tmp_path / 'gone')) == 'native hook --agent claude\n'
+
+
+def test_entries_an_older_install_wrote_move_to_the_shared_entry(tmp_path):
+    home = _own_account_home(tmp_path)
+    old = '/Users/me/Library/Application Support/devbox/current/app'
+    settings = json.loads((home / '.claude/settings.json').read_text())
+    settings['hooks']['Stop'].append({'hooks': [{'type': 'command', 'command': f"python3 '{old}/devbox-status' hook --agent claude"}]})
+    (home / '.claude/settings.json').write_text(json.dumps(settings))
+    claude = json.loads((home / '.claude.json').read_text())
+    claude['mcpServers']['devbox'] = {'type': 'stdio', 'command': 'python3', 'args': [f'{old}/mcp_server.py'], 'env': {}}
+    (home / '.claude.json').write_text(json.dumps(claude))
+    (home / '.codex/config.toml').write_text(
+        f'[mcp_servers.devbox]\ncommand = "python3"\nargs = ["{old}/mcp_server.py"]\n\n[mcp_servers.jira]\ncommand = "jira-mcp"\n')
+    install_hooks(make_bundle(tmp_path), home)
+    entry = home / '.config/devbox/agent-entry'
+    assert _devbox_hooks(home)['Stop'] == [f'/bin/sh {entry} devbox-status hook --agent claude']
+    assert json.loads((home / '.claude.json').read_text())['mcpServers']['devbox']['args'] == [str(entry), 'mcp_server.py']
+    codex = (home / '.codex/config.toml').read_text()
+    assert old not in codex and codex.count('[mcp_servers.devbox]') == 1
+    assert codex.endswith('\n[mcp_servers.jira]\ncommand = "jira-mcp"\n')

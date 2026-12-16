@@ -82,19 +82,21 @@ scripts/install-macos.sh --uninstall          # keep data/ and backups/
 scripts/install-macos.sh --uninstall --purge  # remove those too
 ```
 
-Uninstall removes the LaunchAgent, the CLI links and devbox's entries in your agent settings: its hook groups, MCP server, plugin, marketplace and skill links. Everything else in `~/.claude` stays as it was. `remoteControlAtStartup` and the Claude in Chrome keys stay too, because once written they read the same as a choice you made. Change them in Claude Code if you want them off.
+Uninstall removes the LaunchAgent, the CLI links and devbox's entries in your agent settings: its hook groups, MCP server, plugin, marketplace and skill links. If a Docker gateway's SSH helper is also bootstrapped on this account, those entries stay and now serve the helper; see [Beside the Docker gateway](#beside-the-docker-gateway). Everything else in `~/.claude` stays as it was. `remoteControlAtStartup` and the Claude in Chrome keys stay too, because once written they read the same as a choice you made. Change them in Claude Code if you want them off.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `~/Library/Application Support/devbox/releases/` | The installed release and the one before it |
-| `…/current` | Link to the active release; hooks and the MCP entry point through it |
+| `…/current` | Link to the active release; `agent-entry` runs the hooks and MCP server through it |
 | `…/venv/` | Python environment, rebuilt when `requirements.txt` changes |
 | `…/bin/` | CLI shims; sessions get this directory on `PATH` |
 | `…/data/` | `DEVBOX_STATE_DIR`: access token, sessions, notes, messages |
 | `…/backups/` | Agent settings as they were before each install |
 | `~/.config/devbox/environments.yaml` | Optional extra environments (SSH, Kubernetes) |
+| `~/.config/devbox/agent-entry` | What devbox's hooks and MCP server run; picks the install that started the session |
+| `~/.config/devbox/installs.json` | The devbox installs on this account (native, SSH helper) |
 | `~/Library/Logs/devbox/gateway.log` | Gateway log |
 
 ## What differs from the container
@@ -105,6 +107,10 @@ Uninstall removes the LaunchAgent, the CLI links and devbox's entries in your ag
 - **Homebrew's zellij and ttyd** replace the image's pinned builds. Agent CLIs update themselves as usual; devbox does not pin them.
 - **No helper relay.** The CLIs set `DEVBOX_NATIVE=1`. If the gateway is stopped they say so, even when the Mac also has an SSH helper in `~/.local/share/devbox` for a Docker gateway.
 - **No shell setup.** devbox does not touch `~/.zshrc` or `~/.zshenv`; sessions use your shell.
+
+## Beside the Docker gateway
+
+You can also run the Docker Desktop devbox and reach this Mac from it as an SSH environment ([Mac target](mac-target.md)), for example with the native install on `--port 7681` and Docker on 7680. Install natively and bootstrap the helper in either order. The hooks and MCP server go through `~/.config/devbox/agent-entry`, which runs the code of whichever gateway started the session. So a session reports status, prompts, notes and messages to its own dashboard. A claude started from Terminal uses the native install. `~/.local/bin` keeps the native CLIs. Uninstalling either install leaves the other's sessions working. [Mac target: beside a native install](mac-target.md#beside-a-native-install) has the details.
 
 ## Troubleshooting
 

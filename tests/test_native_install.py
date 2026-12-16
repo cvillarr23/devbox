@@ -2,6 +2,7 @@
 import json
 import os
 import plistlib
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -37,12 +38,13 @@ def test_install_merges_devbox_into_the_users_own_settings(mac):
     settings = json.loads((mac.home / '.claude/settings.json').read_text())
     stop = [h['command'] for g in settings['hooks']['Stop'] for h in g['hooks']]
     assert stop[0] == 'say done' and 'devbox-status' in stop[1]
-    assert str(mac.python) in stop[1] and 'current/app/devbox-status' in stop[1]
+    entry = mac.home / '.config/devbox/agent-entry'
+    assert stop[1] == f'/bin/sh {shlex.quote(str(entry))} devbox-status hook --agent claude'
+    assert str(mac.python) in entry.read_text() and 'current/app' in entry.read_text()
     assert settings['permissions'] == {'allow': ['Bash(ls)']}
     claude = json.loads((mac.home / '.claude.json').read_text())
     assert claude['mcpServers']['mine'] == {'command': 'mine'} and claude['numStartups'] == 3
-    assert claude['mcpServers']['devbox']['command'] == str(mac.python)
-    assert claude['mcpServers']['devbox']['args'] == [str(mac.app / 'mcp_server.py')]
+    assert claude['mcpServers']['devbox']['args'] == [str(entry), 'mcp_server.py']
 
 
 def test_install_backs_up_settings_and_a_second_run_changes_nothing(mac):
@@ -121,6 +123,38 @@ def test_uninstall_leaves_the_users_setup_as_it_was(mac):
     assert json.loads((mac.home / '.claude.json').read_text()) == claude
     assert not (mac.home / '.codex/skills/devbox-msg').is_symlink()
     assert not (mac.local_bin / 'devbox').exists() and not mac.plist.exists()
+
+
+def test_a_helper_session_reaches_its_own_cli_through_the_native_shim(mac, tmp_path):
+    native_install.write_shims(mac, '')
+    helper = tmp_path / 'helper-bin'
+    helper.mkdir()
+    (helper / 'devbox-msg').write_text('#!/bin/sh\necho helper "$@"\n')
+    (helper / 'devbox-msg').chmod(0o755)
+    env = {'PATH': os.environ['PATH'], 'DEVBOX_BIN_DIR': str(helper)}
+    out = subprocess.run([mac.bin / 'devbox-msg', 'who'], env=env, capture_output=True, text=True)
+    assert out.stdout == 'helper who\n'
+
+
+def test_uninstall_keeps_a_helper_on_the_same_account(mac):
+    """The Docker gateway's SSH helper and the native install on one Mac account."""
+    import bootstrap
+    settings = json.loads((mac.home / '.claude/settings.json').read_text())
+    helper = mac.home / '.local/share/devbox'
+    (helper / '.claude-plugin').mkdir(parents=True)
+    (helper / 'devbox-status').write_text('')
+    for skill in bootstrap.SKILLS:
+        (helper / 'plugins/devbox/skills' / skill).mkdir(parents=True)
+    bootstrap.install_hooks(helper, mac.home, python='/opt/homebrew/bin/python3', kind='helper')
+    run_install(mac, remote_control=None)
+    native_install.uninstall(mac)
+    entry = mac.home / '.config/devbox/agent-entry'
+    after = json.loads((mac.home / '.claude/settings.json').read_text())
+    assert any('agent-entry devbox-status' in h['command'] for g in after['hooks']['Stop'] for h in g['hooks'])
+    assert 'devbox' in json.loads((mac.home / '.claude.json').read_text())['mcpServers']
+    assert str(helper) in entry.read_text() and str(mac.app) not in entry.read_text()
+    bootstrap.remove(mac.home, helper)
+    assert json.loads((mac.home / '.claude/settings.json').read_text()) == settings
 
 
 def test_sessions_get_the_native_shims_that_outlive_an_upgrade(mac, monkeypatch):
