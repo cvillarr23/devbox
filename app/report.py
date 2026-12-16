@@ -88,12 +88,15 @@ def session_aliases(names, real_names):
     return {name: name if real_names else f'session-{i}' for i, name in enumerate(sorted(names), 1)}
 
 
-def _session_entries(doctor):
-    """(name, agents, connection) per session; the saved runtime state stands in for a server that is down."""
+def _session_entries(doctor, only=None):
+    """(name, agents, connection) per session, or just session ONLY; the saved runtime state stands in
+    for a server that is down."""
     if doctor['reachable']:
-        return [(s['name'], ' '.join(sorted({a['agent'] or '?' for a in s['agents']})) or 'none',
-                 s['connection']) for s in doctor['data'].get('sessions', [])]
-    return [(name, 'unknown', 'unknown') for name in _saved_sessions()]
+        entries = [(s['name'], ' '.join(sorted({a['agent'] or '?' for a in s['agents']})) or 'none',
+                    s['connection']) for s in doctor['data'].get('sessions', [])]
+    else:
+        entries = [(name, 'unknown', 'unknown') for name in _saved_sessions()]
+    return [e for e in entries if only in (None, e[0])]
 
 
 def _saved_sessions():
@@ -111,8 +114,8 @@ def _agent_states(doctor, name):
     return 'unknown'
 
 
-def sessions_section(doctor, real_names=False):
-    entries = _session_entries(doctor)
+def sessions_section(doctor, real_names=False, only=None):
+    entries = _session_entries(doctor, only)
     alias = session_aliases([e[0] for e in entries], real_names)
     lines = [f'{alias[name]} agent {agents} state {_agent_states(doctor, name)} connection {connection}'
              for name, agents, connection in entries]
@@ -155,23 +158,23 @@ def _session_errors(name, alias, cutoff):
     return found
 
 
-def errors_section(doctor, since=None, real_names=False):
+def errors_section(doctor, since=None, real_names=False, only=None):
     cutoff = time.time() - since if since else 0
-    names = [e[0] for e in _session_entries(doctor)]
+    names = [e[0] for e in _session_entries(doctor, only)]
     alias = session_aliases(names, real_names)
     lines = [line for name in names for line in _session_errors(name, alias[name], cutoff)]
     lines += _log_errors(ERROR_LINES)
     return [redact(line, mask_urls=True)[:ERROR_TEXT] for line in _clip(lines, ERROR_LINES)] or ['none']
 
 
-def build(doctor, since=None, real_names=False):
-    """The report as ordered {id, title, lines} sections.
+def build(doctor, since=None, real_names=False, only=None):
+    """The report as ordered {id, title, lines} sections; ONLY limits sessions and errors to one session.
 
     DOCTOR is {'reachable': bool, 'data': doctor JSON}; see cli.report_doctor.
     """
     builders = {'version': version_section, 'doctor': doctor_section, 'environment': environment_section,
-                'sessions': lambda d: sessions_section(d, real_names),
-                'errors': lambda d: errors_section(d, since, real_names)}
+                'sessions': lambda d: sessions_section(d, real_names, only),
+                'errors': lambda d: errors_section(d, since, real_names, only)}
     return [{'id': name, 'title': TITLES[name], 'lines': builders[name](doctor)} for name in SECTIONS]
 
 
