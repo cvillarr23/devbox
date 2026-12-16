@@ -163,7 +163,9 @@ set_caddy_site() {
   caddy_files
   import="import $CADDY_SITE"
   if [ $# -gt 0 ]; then
-    printf '# Written by devbox scripts/install-macos.sh; --uninstall removes it.\n%s {\n\tbind 127.0.0.1 ::1\n\ttls internal\n\treverse_proxy 127.0.0.1:%s\n}\n' \
+    # No `bind`: macOS lets a non-root process listen below 1024 only on all addresses, so binding
+    # 127.0.0.1:443 is refused. Caddy listens everywhere and drops every client but this Mac.
+    printf '# Written by devbox scripts/install-macos.sh; --uninstall removes it.\n%s {\n\ttls internal\n\t@remote not remote_ip 127.0.0.1/8 ::1\n\tabort @remote\n\treverse_proxy 127.0.0.1:%s\n}\n' \
       "$1" "$2" > "$CADDY_SITE"
     touch "$CADDYFILE"
     grep -qxF "$import" "$CADDYFILE" || printf '\n%s\n' "$import" >> "$CADDYFILE"

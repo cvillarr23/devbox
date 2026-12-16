@@ -39,7 +39,9 @@ def test_caddy_site_is_imported_into_the_users_caddyfile_and_removed(mac):
     caddyfile.write_text('mine.test {\n\trespond "hi"\n}\n')
     sh('set_caddy_site devbox.mac 7681; set_caddy_site devbox.mac 7681', mac)
     site = (mac / 'brew/etc/devbox.caddy').read_text()
-    assert 'devbox.mac {' in site and 'bind 127.0.0.1 ::1' in site and 'tls internal' in site
+    assert 'devbox.mac {' in site and 'tls internal' in site
+    # macOS refuses a non-root bind of 127.0.0.1:443, so no `bind`; only loopback clients get through.
+    assert 'bind ' not in site and '@remote not remote_ip 127.0.0.1/8 ::1' in site and 'abort @remote' in site
     assert 'reverse_proxy 127.0.0.1:7681' in site
     assert caddyfile.read_text().count(f'import {mac}/brew/etc/devbox.caddy') == 1
     assert caddyfile.read_text().startswith('mine.test {')

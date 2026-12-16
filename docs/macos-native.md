@@ -54,7 +54,7 @@ The gateway's `PATH` is devbox's shims, `~/.local/bin`, Homebrew, and your login
 `--hostname devbox.mac` serves devbox on `https://devbox.mac/` as well as on `http://127.0.0.1:7680`. It's HTTPS because only a secure context may use the clipboard, so clipboard sync breaks on a plain `http://devbox.mac`. Setting it up asks for your password, for `sudo`, and:
 
 1. Adds `127.0.0.1 NAME` and `::1 NAME` to `/etc/hosts` in one marked block, then flushes the DNS cache.
-2. Runs `brew install caddy nss`, writes `$(brew --prefix)/etc/devbox.caddy` (`bind 127.0.0.1 ::1`, `tls internal`, `reverse_proxy` to the gateway) and adds an `import` of that file to your Caddyfile. Your own sites in it stay as they are.
+2. Runs `brew install caddy nss`, writes `$(brew --prefix)/etc/devbox.caddy` (`tls internal`, `reverse_proxy` to the gateway, and an `abort` for every client that isn't this Mac). Caddy listens on all addresses, because macOS lets a normal user bind port 443 only that way; other machines are dropped before they reach devbox. If the macOS firewall asks whether Caddy may accept incoming connections, you can deny it and adds an `import` of that file to your Caddyfile. Your own sites in it stay as they are.
 3. Restarts Caddy with `brew services` and runs `caddy trust`. That adds Caddy's local root CA to your keychain, and to Firefox through `nss`.
 4. Checks that `https://NAME/healthz` reaches devbox itself, not a Caddy error page.
 
