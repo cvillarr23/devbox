@@ -14,6 +14,10 @@ import user_config
 MESSAGE_KINDS = ('question', 'blocker', 'contract', 'review', 'github', 'update', 'done')
 
 
+# What a bool may be written as in an env var; the Claude toggles have always taken 0/false/no/off.
+TRUTH = {'1': True, 'true': True, 'yes': True, 'on': True, '0': False, 'false': False, 'no': False, 'off': False}
+
+
 @dataclass(frozen=True)
 class Setting:
     key: str            # "table.name", also the key in local.toml
@@ -74,8 +78,14 @@ SETTINGS = (
     Setting('general.login_days', 'int', _native_default(365, 0), 'General', 'live',
             'Days the dashboard login cookie lasts; 0 until the browser quits. Takes effect at the next login.',
             env='DEVBOX_LOGIN_DAYS'),
+    Setting('agents.claude_remote_control', 'bool', True, 'Agents', 'restart',
+            'Turn on Claude remote control in the local home at each start, only when its key is absent. '
+            'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_REMOTE_CONTROL'),
+    Setting('agents.claude_in_chrome', 'bool', True, 'Agents', 'restart',
+            'Turn on Claude in Chrome in the local home at each start, only when its key is absent. '
+            'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_IN_CHROME'),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
-            'Message kinds that interrupt the receiver. Unset uses the built-in set.'),
+            'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',
             'Seconds an urgent message waits before the nudge.'),
     Setting('messages.batch_window', 'int', 10, 'Messages', 'live',
@@ -107,7 +117,7 @@ def coerce(setting, raw):
             raise ValueError('%s must be a whole number of at least %d' % (setting.key, setting.minimum))
         return number
     if setting.type == 'bool':
-        flag = {'true': True, 'false': False}.get(raw.strip().lower()) if isinstance(raw, str) else raw
+        flag = TRUTH.get(raw.strip().lower()) if isinstance(raw, str) else raw
         if not isinstance(flag, bool):
             raise ValueError('%s must be true or false' % setting.key)
         return flag
