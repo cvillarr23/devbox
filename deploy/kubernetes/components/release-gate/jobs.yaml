@@ -1,0 +1,95 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: release-gate-snapshot
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: devbox-release-gate
+    spec:
+      serviceAccountName: devbox-release-gate
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gate
+          image: devbox-workers
+          workingDir: /opt/devbox/app
+          command: [/opt/venv/bin/python, -m, release_gate, snapshot]
+          env:
+            - name: RELEASE_GATE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: release-gate-check
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0
+  # The check waits up to 10 minutes for the sessions, then up to 30 for the release to be
+  # published before it opens the trial PR.
+  activeDeadlineSeconds: 3000
+  template:
+    metadata:
+      labels:
+        app: devbox-release-gate
+    spec:
+      serviceAccountName: devbox-release-gate
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gate
+          image: devbox-workers
+          workingDir: /opt/devbox/app
+          command: [/opt/venv/bin/python, -m, release_gate, check]
+          env:
+            - name: RELEASE_GATE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # The commit Argo CD deployed (devbox-dev sets this annotation with
+            # commonAnnotationsEnvsubst). The gate reports only when it is the release's.
+            - name: RELEASE_GATE_REVISION
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['devbox.dev/revision']
+            - name: RELEASE_APP_ID
+              valueFrom:
+                secretKeyRef: {name: devbox-release-app, key: app_id, optional: true}
+            - name: RELEASE_APP_KEY
+              valueFrom:
+                secretKeyRef: {name: devbox-release-app, key: private_key, optional: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
