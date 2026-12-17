@@ -227,14 +227,18 @@ An auto-update runs the installed release's installer, which trusts only the key
 
 ## Release gate
 
-Every upgrade restarts the pod and kills the live sessions, so a release candidate has to survive a restart on a staging instance first. Work through these steps, each one a checkbox in the release PR template (`.github/PULL_REQUEST_TEMPLATE/release.md`; open the PR with `?template=release.md`):
+Every upgrade restarts the pod and kills the live sessions, so a release has to survive a restart on a staging instance first. devbox-dev runs that gate for every release on its own:
 
-1. Deploy the release candidate to a staging instance.
-2. Start 2+ sessions there, at least one of them Claude.
-3. Restart the pod: `kubectl -n devbox rollout restart deploy/devbox`.
-4. Confirm each session comes back connected, with its conversation resumed.
+1. devbox-dev's Argo CD Application follows the newest `v*` tag (homelab-deployment `argo-controllers/devbox-dev.yaml`). The release workflow pushes the tag only once its image exists.
+2. The Jobs below come from the kustomize component `deploy/kubernetes/components/release-gate`, which devbox-dev adds with `kustomize.components`. They run the image being deployed, as the ServiceAccount `devbox-release-gate`, which homelab-deployment provides with its RBAC and the App's Secret.
+3. Before the sync, a PreSync Job runs `python3 -m release_gate snapshot` (`app/release_gate.py`). It starts the canary sessions `gate-claude` (a haiku conversation) and `gate-shell` when they are missing. Then it records every connected session, and for each Claude session the conversation it runs (`resume.json`), in the ConfigMap `release-gate-snapshot`.
+4. The sync restarts both pods on the new release.
+5. A PostSync Job runs `python3 -m release_gate check`. It waits up to 10 minutes for every recorded session to be `connected` again and for each Claude session to run `claude --resume` of the same conversation. Each one that doesn't is a failure line in the Job log.
+6. It reports the result as a `devbox-dev gate` commit status on the release commit, but only when devbox-dev runs that commit: a PR deployed with `devbox-dev-deploy.sh` runs the gate without reporting it. On a pass, it opens (never merges) a homelab-deployment PR rolling devbox-trial to the release: `argo-controllers/devbox-trial.yaml` and the `apps/devbox-trial-backup/cronjobs.yaml` images, with the release notes. It closes older gate PRs that the new one supersedes. Both go through the `devbox-release` GitHub App, whose id and key are in OpenBao at `secret/devbox/release-app`.
 
-Only then roll the release out to the deployment that matters.
+Merging the trial PR rolls the release out to the deployment that matters. A failed status means the release doesn't go to trial; the Job log names the sessions that didn't come back. Run the gate by hand, from a session with kubectl rights in devbox-dev, with `cd app && RELEASE_GATE_NAMESPACE=devbox-dev python3 -m release_gate snapshot`, a `kubectl rollout restart` of both deployments, and `python3 -m release_gate check --no-report`.
+
+A release made with `scripts/release.sh` gets the same gate once its tag exists. The release PR template (`.github/PULL_REQUEST_TEMPLATE/release.md`) keeps the manual steps for a staging instance without the hooks.
 
 ## PR event notifications
 

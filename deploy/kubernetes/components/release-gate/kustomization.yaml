@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# The release gate's Argo CD hooks (docs/operations.md, "Release gate"), for a staging instance
+# only: devbox-dev adds it with `kustomize.components`. A PreSync Job records the sessions, and a
+# PostSync Job checks they came back after the restart and reports. They run the image being
+# deployed (the overlay's `devbox-workers` image), as the ServiceAccount devbox-release-gate, which
+# the instance provides with its RBAC and the optional devbox-release-app Secret.
+resources:
+  - jobs.yaml
