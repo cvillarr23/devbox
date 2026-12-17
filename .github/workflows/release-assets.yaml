@@ -1,10 +1,16 @@
 name: Release assets
 # Every release gets devbox-VERSION.tar.gz, SHA256SUMS and SHA256SUMS.minisig, the signature the
-# native installer (and its auto-update) checks before it unpacks anything. Re-run it for a tag
+# native installer (and its auto-update) checks before it unpacks anything. release.yaml calls it
+# for the automatic release's draft; a release published by hand starts it. Re-run it for a tag
 # from the Actions tab if a release is missing them.
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:

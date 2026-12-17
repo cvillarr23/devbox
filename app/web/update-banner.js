@@ -3,6 +3,21 @@
 (function (root) {
   const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : '');
   const DISMISSED = 'devbox.update.dismissed';
+  const QUIET = 7 * 24 * 3600 * 1000;  // how long "Later" also covers newer patches of that minor
+
+  const minor = (v) => String(v).split('.').slice(0, 2).join('.');
+
+  // True when the "Later" record STORED hides VERSION at NOW. Every merge ships a patch release,
+  // so "Later" on X.Y.Z keeps later X.Y patches quiet for a week; a new minor, or any release once
+  // the week is over, shows again. A record from before this is a bare version and hides only it.
+  function dismissedFor(stored, version, now) {
+    if (!stored || !version) return false;
+    let rec;
+    try { rec = JSON.parse(stored); } catch (e) { rec = null; }
+    if (!rec || typeof rec !== 'object') return stored === version;
+    if (rec.version === version) return true;
+    return minor(rec.version) === minor(version) && now - Number(rec.at) < QUIET;
+  }
 
   // The command groups a Docker install chooses from; native and Kubernetes have one or none.
   function commandGroups(how) {
@@ -90,7 +105,7 @@
     box.replaceChildren();
     let dismissed = '';
     try { dismissed = root.localStorage.getItem(DISMISSED) || ''; } catch (e) {}
-    box.hidden = !d || (!!d.version && dismissed === d.version);
+    box.hidden = !d || (!!d.version && dismissedFor(dismissed, d.version, Date.now()));
     if (box.hidden) return;
     const head = el('div', undefined, 'update-head');
     head.append(el('strong', d.title));
@@ -98,7 +113,7 @@
     if (d.version) {
       const later = el('button', 'Later');
       later.type = 'button';
-      later.onclick = () => { try { root.localStorage.setItem(DISMISSED, d.version); } catch (e) {} box.hidden = true; };
+      later.onclick = () => { try { root.localStorage.setItem(DISMISSED, JSON.stringify({version: d.version, at: Date.now()})); } catch (e) {} box.hidden = true; };
       head.append(later);
     }
     box.append(head);
@@ -130,7 +145,7 @@
     refresh();
   }
 
-  const api = {describe, commandGroups, render};
+  const api = {describe, commandGroups, render, dismissedFor};
   if (typeof module !== 'undefined') module.exports = api;
   else root.devboxUpdates = api;  // settings-updates.js renders the same box under Settings > Updates
   if (root.document && root.document.getElementById('update')) mount(root.document.getElementById('update'));

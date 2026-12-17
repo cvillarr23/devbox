@@ -199,9 +199,23 @@ Every upgrade or rollback replaces the pod (`Recreate`):
 
 ## Releasing
 
-`scripts/release.sh VERSION [--dry-run]` cuts a release: it opens the pin bump PR (`compose.yaml`, `deploy/kubernetes/deployment.yaml`, `kustomization.yaml` and `deploy/kubernetes-workers/kustomization.yaml`, the plugin manifest version), waits for its CI, squash-merges it, creates the `vVERSION` tag on the merge commit and creates the GitHub release. The release body is a one-line summary plus the commit subjects since the previous tag; edit it on GitHub afterwards. The pushed tag makes CI publish the `VERSION` image.
+Every PR merged to `main` is released on its own, by `.github/workflows/release.yaml`. It starts when "Test and publish" passes on the merge commit (the macOS workflow is not waited for) and runs one release at a time:
 
-Publishing the release starts `.github/workflows/release-assets.yaml`. It builds `devbox-VERSION.tar.gz` and `SHA256SUMS` with `scripts/release-assets.sh`, signs `SHA256SUMS` with minisign into `SHA256SUMS.minisig`, checks that signature against the public key pinned in `scripts/install-macos.sh`, and uploads all three to the release. `release.sh` waits for them and fails if they don't appear; re-run the workflow for the tag from the Actions tab (it takes a `tag` input). The native installer refuses a release whose signature or checksum doesn't match, and its auto-update never installs one without them.
+1. **Bump.** Every PR merged since the last `v*` tag counts. Its label picks its bump: none or `release:patch` is a patch (0.3.1 → 0.3.2), `release:minor` gives 0.4.0, `release:major` gives 1.0.0, and `release:skip` (docs or CI only) none. The highest bump wins. If every PR is `release:skip`, there is no release; the next unskipped PR's release lists them too. A PR carries at most one `release:*` label; the "Release label" check fails otherwise. A commit pushed without a PR counts as a patch.
+2. **Release commit.** `scripts/release-ci.sh` bumps the pins (`compose.yaml`, `compose.work.yaml`, `deploy/kubernetes/deployment.yaml`, both `kustomization.yaml`, the plugin manifest version and `DEVBOX_VERSION` in `scripts/install-macos.sh`) in a commit "Release vX.Y.Z" pushed straight to `main`. If `main` moved on meanwhile, the run stops, and the newer commit's run releases both.
+3. **Image**, built and smoke-tested from the release commit by `.github/workflows/image.yaml` and pushed as `ghcr.io/cvillarr23/devbox:X.Y.Z`.
+4. **Tag** `vX.Y.Z`, only once its image exists: devbox-dev follows tags.
+5. **Draft release** with notes: the PRs since the previous tag.
+6. **Signed assets**, see below, attached to the draft.
+7. **Published release.** The update checker and the native auto-update only see published releases, so they never see one without its image and assets.
+
+The workflow runs on the repository's `GITHUB_TOKEN`, whose pushes start no other workflow. So the release commit starts no new release, and the workflow calls the image build and the assets itself instead of leaving them to the tag push. If a step fails, open the run and use **Re-run failed jobs**: the steps before it are kept. Expect a release about 20 minutes after the merge.
+
+`scripts/release.sh VERSION [--dry-run]` is the manual path, for an emergency or when the workflow is broken: it opens the pin bump PR, waits for its CI (but not the macOS workflow), squash-merges it, creates the `vVERSION` tag on the merge commit and creates the GitHub release. The release body is a one-line summary plus the commit subjects since the previous tag. The pushed tag makes CI publish the `VERSION` image. It refuses unless you are on a clean `main` equal to `origin/main` whose CI run succeeded, VERSION is newer than the current pin, and the tag does not exist. It needs `gh` logged in with push and merge rights. `--dry-run` runs the same checks and prints the pin diff, PR body and release notes without changing anything. The script ends by printing the release gate below; the PR body carries it as a checklist. Both paths need the pins to match the last tag: the automatic one refuses otherwise.
+
+A release made by hand starts `.github/workflows/release-assets.yaml` when it is published; the automatic one calls it for its draft. It builds `devbox-VERSION.tar.gz` and `SHA256SUMS` with `scripts/release-assets.sh`, signs `SHA256SUMS` with minisign into `SHA256SUMS.minisig`, checks that signature against the public key pinned in `scripts/install-macos.sh`, and uploads all three to the release. `release.sh` waits for them and fails if they don't appear; re-run the workflow for the tag from the Actions tab (it takes a `tag` input). The native installer refuses a release whose signature or checksum doesn't match, and its auto-update never installs one without them.
+
+With a release on every merge, a Mac sees new versions often. **Later** on the dashboard's update banner keeps newer patches of the same minor quiet for a week; a new minor shows at once. In `updates.mode = auto` each release waits for a safe moment (no agent working or waiting, nobody typing, inside `updates.window`), and a release that failed to install is not retried, though the next one is.
 
 The signing key is an Ed25519 minisign key with no password. The private key is the `MINISIGN_SECRET_KEY` Actions secret, with a backup in OpenBao at `secret/devbox/release-signing` (`minisign_secret_key`, `minisign_public_key`). To recover the secret, run `bao kv get -mount=secret -field=minisign_secret_key devbox/release-signing | gh secret set MINISIGN_SECRET_KEY`. To rotate it:
 
@@ -210,8 +224,6 @@ The signing key is an Ed25519 minisign key with no password. The private key is 
 3. Then set the new private key as the secret and in OpenBao, and delete the local copy.
 
 An auto-update runs the installed release's installer, which trusts only the key it pins. The release in step 2 carries the new key to every install while they still trust the old one. If the old key is lost or leaked, installs have to be upgraded by hand once, with an installer that pins the new key.
-
-It refuses unless you are on a clean `main` equal to `origin/main` whose CI run succeeded, VERSION is newer than the current pin, and the tag does not exist. It needs `gh` logged in with push and merge rights. `--dry-run` runs the same checks and prints the pin diff, PR body and release notes without changing anything. The script ends by printing the release gate below; the PR body carries it as a checklist. It does not run the gate, so do that before rolling the release out.
 
 ## Release gate
 

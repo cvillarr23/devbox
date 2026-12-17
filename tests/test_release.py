@@ -7,15 +7,22 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'release.sh'
+CI_SCRIPT = ROOT / 'scripts' / 'release-ci.sh'
 PINS = ['compose.yaml', 'deploy/kubernetes/deployment.yaml',
         'deploy/kubernetes-workers/kustomization.yaml',
         'deploy/kubernetes/kustomization.yaml', 'plugins/devbox/.claude-plugin/plugin.json', 'compose.work.yaml',
         'scripts/install-macos.sh']
 
 
-def sh(code, cwd=None):
-    return subprocess.run(['bash', '-c', f'source {SCRIPT}; {code}'], cwd=cwd,
+def sh(code, cwd=None, script=SCRIPT):
+    return subprocess.run(['bash', '-c', f'source {script}; {code}'], cwd=cwd,
                           capture_output=True, text=True)
+
+
+def ci(code, cwd=None):
+    """release-ci.sh with pr_labels reading the release:* words in the commit's own subject."""
+    stub = "pr_labels() { git log -1 --format=%s \"$1\" | grep -o 'release:[a-z]*' || true; }"
+    return sh(f'{stub}; {code}', cwd=cwd, script=CI_SCRIPT)
 
 
 @pytest.mark.parametrize('arg,out', [('0.1.14', '0.1.14'), ('v1.2.3', '1.2.3')])
@@ -74,7 +81,7 @@ def test_release_prs_from_commit_subjects(tmp_path):
     git('config', 'user.name', 'n')
     for i, subject in enumerate([
             'Old change (#1)', 'Add bao-elevate (#125) (#134)', 'Bump devbox release pins to 0.1.13 (#128)',
-            'Merge pull request #108 from x/y', 'Direct push without a PR', 'Fix thing (#140)']):
+            'Merge pull request #108 from x/y', 'Direct push without a PR', 'Fix thing (#140)', 'Release v0.1.14']):
         git('commit', '-q', '--allow-empty', '-m', subject)
         if i == 0:
             git('tag', 'v0.0.1')
@@ -101,3 +108,77 @@ def test_release_assets_are_a_tarball_of_the_ref_and_its_checksum(tmp_path):
     assert check.returncode == 0
     names = subprocess.run(['tar', '-tzf', tmp_path / 'devbox-9.9.9.tar.gz'], capture_output=True, text=True).stdout
     assert 'devbox-9.9.9/scripts/install-macos.sh' in names.split()
+
+
+@pytest.mark.parametrize('bump,out', [('patch', '0.3.3'), ('minor', '0.4.0'), ('major', '1.0.0')])
+def test_next_version(bump, out):
+    assert ci(f'next_version 0.3.2 {bump}').stdout.strip() == out
+
+
+@pytest.mark.parametrize('bumps,out', [('patch skip minor patch', 'minor'), ('skip skip', 'skip'), ('', 'skip'),
+                                       ('patch major minor', 'major')])
+def test_highest_bump(bumps, out):
+    assert ci(f'printf "%s\\n" {bumps} | grep . | highest_bump').stdout.strip() == out
+
+
+def release_repo(tmp_path, subjects):
+    """A repo whose pins say 0.3.2, tagged v0.3.2, with one empty commit per subject on top."""
+    def git(*a):
+        subprocess.run(['git', *a], cwd=tmp_path, check=True, capture_output=True)
+    copy_pins(tmp_path)
+    old = sh(f'current_version {tmp_path}').stdout.strip()
+    assert sh(f'bump_pins {tmp_path} {old} 0.3.2').returncode == 0
+    git('init', '-q')
+    git('config', 'user.email', 'a@b.c')
+    git('config', 'user.name', 'n')
+    git('add', '.')
+    git('commit', '-qm', 'Base')
+    git('tag', 'v0.3.2')
+    for subject in subjects:
+        git('commit', '-q', '--allow-empty', '-m', subject)
+
+
+@pytest.mark.parametrize('subjects,lines', [
+    (['Fix a thing (#1)', 'Direct push'], ['bump=patch', 'skip=false', 'version=0.3.3']),
+    (['Fix (#1)', 'Feature release:minor (#2)', 'Docs release:skip (#3)'], ['bump=minor', 'version=0.4.0']),
+    (['Docs release:skip (#3)', 'CI release:skip (#4)'], ['bump=skip', 'skip=true']),
+    ([], ['bump=skip', 'skip=true']),
+    (['Release v0.3.2'], ['skip=true']),
+])
+def test_plan_picks_the_highest_bump_since_the_last_tag(tmp_path, subjects, lines):
+    release_repo(tmp_path, subjects)
+    r = ci('plan HEAD', cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    out = r.stdout.splitlines()
+    assert 'prev=v0.3.2' in out
+    for line in lines:
+        assert line in out
+    assert ('skip=true' in out) != any(o.startswith('version=') for o in out)
+
+
+def test_plan_refuses_pins_that_disagree_with_the_last_tag(tmp_path):
+    release_repo(tmp_path, ['Fix (#1)'])
+    subprocess.run(['git', 'tag', 'v0.3.3'], cwd=tmp_path, check=True)
+    r = ci('plan HEAD', cwd=tmp_path)
+    assert r.returncode != 0 and 'pins say 0.3.2' in r.stderr
+
+
+def test_commit_pushes_the_release_commit_or_steps_aside(tmp_path):
+    origin, work = tmp_path / 'origin.git', tmp_path / 'work'
+    work.mkdir()
+    release_repo(work, ['Fix (#1)'])
+    run = lambda *a, cwd=work: subprocess.run(a, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    run('git', 'init', '-q', '--bare', str(origin))
+    run('git', 'remote', 'add', 'origin', str(origin))
+    run('git', 'push', '-q', 'origin', 'HEAD:refs/heads/main')
+    sha = run('git', 'rev-parse', 'HEAD')
+    r = ci(f'commit {sha} 0.3.3', cwd=work)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == run('git', 'rev-parse', 'refs/heads/main', cwd=origin)
+    assert run('git', 'log', '-1', '--format=%s', 'main', cwd=origin) == 'Release v0.3.3'
+    assert '"version": "0.3.3"' in run('git', 'show', 'main:plugins/devbox/.claude-plugin/plugin.json', cwd=origin)
+    run('git', 'commit', '-q', '--allow-empty', '-m', 'Another fix (#2)')  # main moves on past sha
+    run('git', 'push', '-q', 'origin', 'HEAD:refs/heads/main')
+    run('git', 'reset', '-q', '--hard', sha)
+    r = ci(f'commit {sha} 0.3.3', cwd=work)
+    assert r.returncode == 0 and r.stdout == '' and 'moved past' in r.stderr
