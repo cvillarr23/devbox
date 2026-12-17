@@ -161,6 +161,34 @@ async def test_spawn_records_parent_and_starts_agent(gateway):
 
 
 @pytest.mark.asyncio
+async def test_codex_spawn_warns_when_codex_reports_no_login_but_still_spawns(gateway, monkeypatch):
+    client, rt, started, _ = gateway
+    login = {'checked': True, 'logged_in': False, 'detail': 'Not logged in'}
+    monkeypatch.setattr(runtime.diagnostics, 'codex_login', lambda: login)
+    body = await (await client.post('/api/sessions/boss/spawn', json={'agent': 'codex'})).json()
+    assert body['name'] == 'boss-1' and 'no login (Not logged in)' in body['warning'] and len(started) == 1
+    login.update(logged_in=True)
+    assert 'warning' not in await (await client.post('/api/sessions/boss/spawn', json={'agent': 'codex'})).json()
+    login.update(checked=False, logged_in=False)  # could not tell: say nothing
+    assert 'warning' not in await (await client.post('/api/sessions/boss/spawn', json={'agent': 'codex'})).json()
+
+
+@pytest.mark.asyncio
+async def test_claude_and_remote_spawns_never_run_the_codex_check(gateway, monkeypatch):
+    client, rt, started, _ = gateway
+    monkeypatch.setattr(runtime.diagnostics, 'codex_login', lambda: (_ for _ in ()).throw(AssertionError('checked')))
+    assert 'warning' not in await (await client.post('/api/sessions/boss/spawn', json={})).json()
+    local = rt.ensure
+
+    async def remote_ensure(name, target='local', cwd=''):
+        entry = await local(name, target, cwd)
+        entry['target'] = {'type': 'ssh'}
+        return entry
+    rt.ensure = remote_ensure
+    assert 'warning' not in await (await client.post('/api/sessions/boss/spawn', json={'agent': 'codex'})).json()
+
+
+@pytest.mark.asyncio
 async def test_spawn_refuses_beyond_limit(gateway, monkeypatch):
     client, rt, started, _ = gateway
     monkeypatch.setenv('DEVBOX_SPAWN_LIMIT', '2')

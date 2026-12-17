@@ -212,6 +212,8 @@ def spawn_session(data):
 
 def run_spawn(args):
     result = spawn_session(spawn_request(args))
+    if result.get('warning'):
+        print('devbox: warning: ' + result['warning'], file=sys.stderr)
     if args.json:
         print(json.dumps(result, indent=2))
     else:

@@ -17,6 +17,7 @@ import events
 import spawn as child_session
 import auth_relay
 import bootstrap
+import diagnostics
 import message_router
 import messages
 import notify
@@ -673,8 +674,23 @@ class Runtime:
         except BaseException:
             await self._discard_spawn(name, parent, worktree)
             raise
-        return {'name': name, 'url': self._session_url(name), 'parent': link,
-                'cwd': self.sessions[name]['cwd'], 'environment': spec['environment']}
+        result = {'name': name, 'url': self._session_url(name), 'parent': link,
+                  'cwd': self.sessions[name]['cwd'], 'environment': spec['environment']}
+        warning = await self._agent_warning(name, spec)
+        return {**result, 'warning': warning} if warning else result
+
+    async def _agent_warning(self, name, spec):
+        """A warning when a local Codex child will likely fail to authenticate; None otherwise, and on any doubt.
+        Never refuses: a provider with its own API key works without `codex login`."""
+        entry = self.sessions.get(name) or {}
+        if spec.get('agent') != 'codex' or (entry.get('target') or {}).get('type') != 'local':
+            return None
+        with contextlib.suppress(Exception):
+            login = await asyncio.to_thread(diagnostics.codex_login)
+            if login['checked'] and not login['logged_in']:
+                return ('codex reports no login (%s); the child may fail to authenticate. '
+                        'Run `codex login status` to check, `devbox doctor` shows it too.' % (login['detail'] or 'no detail'))
+        return None
 
     async def open_shell(self, parent):
         """A plain shell session in PARENT's environment and directory, named PARENT-sh<n>."""

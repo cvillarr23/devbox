@@ -232,3 +232,14 @@ def test_report_issue_prints_the_link_when_the_browser_cannot_be_reached(state, 
     monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'dev'})
     code, out = run_report(monkeypatch, capsys, '--issue', '--yes')
     assert code == 0 and 'Open this link in your browser:\nhttps://github.com/' in out.err
+
+
+def test_spawn_prints_the_server_warning_to_stderr(monkeypatch, capsys):
+    import argparse
+    import cli
+    monkeypatch.setattr(cli, 'spawn_session', lambda data: {'name': 'boss-1', 'url': 'u', 'warning': 'codex reports no login'})
+    args = argparse.Namespace(prompt='go', name=None, environment=None, cwd=None, worktree=None, agent='codex', model=None,
+                              effort=None, permission_mode=None, issue=None, json=False)
+    cli.run_spawn(args)
+    out, err = capsys.readouterr()
+    assert out == 'boss-1\nu\n' and err == 'devbox: warning: codex reports no login\n'

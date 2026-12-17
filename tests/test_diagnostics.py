@@ -88,3 +88,39 @@ def test_agent_settings_reports_symlink_without_hooks(tmp_path, monkeypatch):
     claude = diagnostics.agent_settings(tmp_path)['claude']
     assert claude['state'] == 'managed-link' and claude['hooks'] is False
     assert 'managed by' in claude['hint'] and claude['link_target'] == str(target.resolve())
+
+
+class _Run:
+    def __init__(self, code, out='', err=''):
+        self.returncode, self.stdout, self.stderr = code, out, err
+
+
+def test_codex_login_reads_status_without_starting_a_login(monkeypatch):
+    calls = []
+    monkeypatch.setattr(diagnostics, '_executable', lambda name: '/bin/codex')
+    monkeypatch.setattr(diagnostics.subprocess, 'run', lambda argv, **kw: calls.append((argv, kw)) or _Run(0, 'Logged in using an API key\n'))
+    assert diagnostics.codex_login() == {'checked': True, 'logged_in': True, 'detail': 'Logged in using an API key'}
+    (argv, kw), = calls
+    assert argv == ['/bin/codex', 'login', 'status'] and kw['stdin'] is diagnostics.subprocess.DEVNULL and kw['timeout'] == 5
+
+
+def test_codex_login_not_logged_in_missing_or_hung(monkeypatch):
+    monkeypatch.setattr(diagnostics, '_executable', lambda name: '/bin/codex')
+    monkeypatch.setattr(diagnostics.subprocess, 'run', lambda argv, **kw: _Run(1, '', 'Not logged in\n'))
+    assert diagnostics.codex_login() == {'checked': True, 'logged_in': False, 'detail': 'Not logged in'}
+
+    def hang(argv, **kw):
+        raise diagnostics.subprocess.TimeoutExpired(argv, 5)
+    monkeypatch.setattr(diagnostics.subprocess, 'run', hang)
+    assert diagnostics.codex_login()['checked'] is False
+    monkeypatch.setattr(diagnostics, '_executable', lambda name: None)
+    assert diagnostics.codex_login() == {'checked': False, 'logged_in': False, 'detail': 'codex not found'}
+
+
+def test_report_has_codex_login_only_when_codex_is_installed(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
+    monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
+    assert diagnostics.report()['logins'] == {}
+    monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: '/bin/codex' if name == 'codex' else None)
+    monkeypatch.setattr(diagnostics.subprocess, 'run', lambda argv, **kw: _Run(0, 'ok\n'))
+    assert diagnostics.report()['logins'] == {'codex': {'checked': True, 'logged_in': True, 'detail': 'ok'}}
