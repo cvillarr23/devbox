@@ -65,16 +65,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/before" && cp ~/.claude/settings.json ~/.claude.json "$RUNNER_TEMP/before/"
       - run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome
       - name: Spawn a claude session and find it
-        continue-on-error: true  # TODO(#260): agent discovery under Zellij 0.46 on macOS, fixed by #289
         run: |
           "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" spawn
       - run: scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome
       - name: Upgrade in place keeps the session
-        continue-on-error: true  # TODO(#260): needs the spawned session's agent found
         run: |
           "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" survives
       - name: launchd restarts a crashed gateway
-        continue-on-error: true  # TODO(#260): needs the spawned session's agent found
         run: |
           "$HOME/Library/Application Support/devbox/venv/bin/python3" "$SMOKE" crash
       - name: The Docker gateway's SSH helper bootstrapped on the same account, then native reinstalled
