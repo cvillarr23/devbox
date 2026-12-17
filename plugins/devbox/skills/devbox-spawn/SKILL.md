@@ -20,6 +20,11 @@ Flags: `--name`, `--environment` (default: yours), `--cwd DIR` or `--worktree BR
 
 The parent link is taken from your detected session, never from an argument. Without a detected session the child is top-level. A parent can have a limited number of live children: `DEVBOX_SPAWN_LIMIT`, else `[spawn] limit` in `~/.config/devbox/config.toml` (default 5, `0` = unlimited); past that spawn refuses, so end or reuse a child first.
 
+## Picking an agent
+- **claude** (default): coordinators (opus) and most workers (sonnet). It follows a long brief and the parent protocol most reliably.
+- **codex**: a well-specified, self-contained coding piece, a second model's independent take (a review that should not share your blind spots), or when Claude capacity is the constraint. Leave `--model` unset to use the Codex CLI's configured default.
+- Check Codex is usable before relying on it: `devbox doctor` shows `logins.codex`, and spawn prints a warning when a local `codex login status` reports no login. A provider set up with its own API key can work without a login, so the warning never blocks.
+
 ## When to spawn
 - The work splits into pieces that don't touch the same files and don't wait on each other.
 - Each piece can be stated precisely enough that a cheaper agent can finish it without you.

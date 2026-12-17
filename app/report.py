@@ -71,6 +71,8 @@ def doctor_section(doctor):
     lines += [_tool_line(name, tool) for name, tool in data['tools'].items()]
     lines += [f"{agent} hooks {'installed' if entry['hooks'] else 'missing'}"
               for agent, entry in data['agent_settings'].items()]
+    lines += [f"{agent} login {'unknown' if not entry.get('checked') else 'yes' if entry.get('logged_in') else 'no'}"
+              for agent, entry in (data.get('logins') or {}).items()]
     return lines
 
 

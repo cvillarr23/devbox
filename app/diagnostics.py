@@ -111,6 +111,22 @@ def latest_version(package):
     return (result.stdout.strip() or None) if result.returncode == 0 else None
 
 
+def codex_login(timeout=5):
+    """What `codex login status` says, read-only (it never starts a login): {'checked', 'logged_in', 'detail'}.
+    checked is False when codex is missing or the check failed, so nothing is claimed either way. A provider
+    configured with its own API key can work while this reports no login, so callers warn, never refuse."""
+    executable = _executable('codex')
+    if not executable:
+        return {'checked': False, 'logged_in': False, 'detail': 'codex not found'}
+    try:
+        result = subprocess.run([executable, 'login', 'status'], capture_output=True, text=True, timeout=timeout,
+                                stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return {'checked': False, 'logged_in': False, 'detail': 'codex login status failed or timed out'}
+    output = (result.stdout.strip() or result.stderr.strip()).splitlines()
+    return {'checked': True, 'logged_in': result.returncode == 0, 'detail': output[0][:200] if output else ''}
+
+
 def report():
     tools = {}
     for name, args in (
@@ -151,7 +167,8 @@ def report():
         except (OSError, subprocess.TimeoutExpired):
             sandbox['error'] = 'Sandbox probe failed or timed out'
     return {'platform': {'machine': platform.machine(), 'system': platform.system()}, 'confinement': confinement(),
-            'sandbox': sandbox, 'tools': tools, 'agent_settings': agent_settings(), 'hook_permissions': {
+            'sandbox': sandbox, 'tools': tools, 'agent_settings': agent_settings(),
+            'logins': {'codex': codex_login()} if tools['codex']['available'] else {}, 'hook_permissions': {
         'helper_readable': os.access(ROOT / 'devbox-status', os.R_OK),
         'codex_managed_readable': os.access(MANAGED_SETTINGS['codex'], os.R_OK),
         'codex_user_readable': os.access(Path.home() / '.codex/hooks.json', os.R_OK),

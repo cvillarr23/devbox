@@ -132,3 +132,11 @@ def test_oversized_report_gets_a_summary_url_and_a_full_clipboard_text(doctor, m
 def test_selected_sections_limit_what_is_sent(doctor):
     _, body, _ = report.issue(report.build(doctor), 't', ['version'])
     assert '## devbox' in body and '## sessions' not in body and 'claude ok' not in body
+
+
+def test_doctor_section_shows_codex_login_state_only():
+    lines = report.doctor_section({'data': {**DOCTOR, 'logins': {'codex': {'checked': True, 'logged_in': False, 'detail': 'Not logged in as x@example.com'}}}})
+    assert 'codex login no' in lines and not any('example.com' in line for line in lines)
+    lines = report.doctor_section({'data': {**DOCTOR, 'logins': {'codex': {'checked': False}}}})
+    assert 'codex login unknown' in lines
+    assert not any('login' in line for line in report.doctor_section({'data': DOCTOR}))
