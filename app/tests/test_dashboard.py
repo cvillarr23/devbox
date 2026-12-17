@@ -119,3 +119,31 @@ async def test_view_offers_reconnect_and_proxy_text_avoids_dashboard(dashboard):
     text = await response.text()
     assert 'dashboard' not in text
     assert 'Reconnect it from its page' in text
+
+
+@pytest.mark.asyncio
+async def test_report_preview_returns_the_redacted_body_and_link(dashboard, monkeypatch):
+    client, _ = dashboard
+    import events
+    from redact import redact
+    monkeypatch.setenv('DEVBOX_IMAGE', 'ghcr.io/x:sk-' + 'ant-api03-SECRETSECRET')
+    events.append('one', 'user_action', action='merge', result='failed:boom ada@corp.com')
+    response = await client.post('/api/report', json={'sections': ['version', 'sessions', 'errors', 'bogus'], 'title': 'it broke'},
+                                 headers={'Origin': f'http://{client.host}:{client.port}'})
+    data = await response.json()
+    assert response.status == 200 and data['selected'] == ['version', 'sessions', 'errors']
+    assert 'SECRETSECRET' not in data['body'] and 'ada@corp.com' not in data['body']
+    assert 'session-1' in data['body'] and 'failed:boom' in data['body'] and 'one agent' not in data['body']
+    assert data['url'].startswith('https://github.com/cvillarr23/devbox/issues/new?template=bug_report.yml&title=it+broke')
+    assert redact(data['body']) == data['body'] and data['full'] is None
+
+
+@pytest.mark.asyncio
+async def test_report_preview_for_one_session_and_guards(dashboard):
+    client, _ = dashboard
+    origin = {'Origin': f'http://{client.host}:{client.port}'}
+    data = await (await client.post('/api/report', json={'sections': ['sessions'], 'session': 'one', 'names': True},
+                                    headers=origin)).json()
+    assert 'one agent' in data['body']
+    assert (await client.post('/api/report', json={'session': 'nope'}, headers=origin)).status == 400
+    assert (await client.post('/api/report', json={})).status == 403
