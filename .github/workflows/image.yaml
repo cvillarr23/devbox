@@ -48,9 +48,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A release build's labels name the commit it checked out, not the caller's.
       - uses: docker/metadata-action@v5
         id: meta
         with:
+          context: ${{ inputs.ref != '' && 'git' || 'workflow' }}
           images: ghcr.io/${{ github.repository }}
       # Each architecture builds and is smoke-tested on a native runner; QEMU
       # emulation is too slow for this image and hides arch-specific failures.

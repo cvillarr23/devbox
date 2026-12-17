@@ -16,6 +16,10 @@ permissions:
 concurrency:
   group: release
   cancel-in-progress: false
+# An explicit shell runs with pipefail, so a failing plan can't hide behind tee.
+defaults:
+  run:
+    shell: bash
 jobs:
   plan:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
@@ -57,7 +61,8 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          echo "sha=$(scripts/release-ci.sh commit "$SHA" "$VERSION")" >> "$GITHUB_OUTPUT"
+          sha=$(scripts/release-ci.sh commit "$SHA" "$VERSION")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
   image:
     needs: [plan, commit]
     if: needs.commit.outputs.sha != ''
