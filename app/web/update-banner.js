@@ -12,16 +12,33 @@
     return groups.filter(([, commands]) => commands && commands.length).map(([label, commands]) => ({label, commands}));
   }
 
+  // A failed or rolled-back update stays shown until a later one succeeds.
+  function outcome(r) {
+    if (!r || typeof r !== 'object') return '';
+    if (r.state === 'rolled_back') return `The update to ${r.to} did not start, so devbox went back to ${r.from}: ${r.error}`;
+    if (r.state === 'failed') return `The update to ${r.to} failed: ${r.error}`;
+    return '';
+  }
+
   function describe(s) {
-    if (!s || typeof s !== 'object' || !s.available || !s.latest) return null;
+    if (!s || typeof s !== 'object') return null;
+    const result = outcome(s.last_result);
+    if (s.running) return {version: '', title: 'Updating devbox…', detail: 'devbox restarts when the new release is in place; this page reconnects.', notes: '', url: '', groups: [], warning: '', result: '', canUpdate: false};
+    if (!s.available || !s.latest) {
+      return result ? {version: '', title: 'devbox update', detail: '', notes: '', url: '', groups: [], warning: '', result, canUpdate: false} : null;
+    }
     const how = s.instructions || {};
     return {
       version: s.latest.version,
+      result,
+      canUpdate: s.kind === 'native',
+      verified: !!s.latest.verified,
+      safe: s.safe && !s.safe.ok ? s.safe.reason : '',
       title: `devbox v${s.latest.version} is available`,
       detail: `This is v${s.current}. ${how.text || ''}`.trim(),
       notes: typeof s.latest.notes === 'string' ? s.latest.notes : '',
       url: safeUrl(s.latest.url),
-      groups: commandGroups(how),
+      groups: s.kind === 'native' ? [] : commandGroups(how),
       warning: s.kind === 'native' && !s.latest.verified
         ? 'This release has no signed checksums, so it is never installed automatically.' : '',
     };
@@ -48,21 +65,54 @@
     return box;
   }
 
+  // POST /api/updates/apply, asking again for a busy moment or an unverified release.
+  async function updateNow(status, extra = {}) {
+    status.textContent = 'Starting the update…';
+    try {
+      const r = await root.fetch('/api/updates/apply', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(extra)});
+      const body = await r.json().catch(() => ({}));
+      if (r.status === 409 && body.error === 'busy') return offer(status, `Not now: ${body.reason}.`, 'Update anyway', {...extra, force: true});
+      if (r.status === 409 && body.error === 'unverified') return offer(status, 'This release has no signed checksums.', 'Install it unverified', {...extra, unverified: true});
+      if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+      status.textContent = 'Updating; devbox restarts in a moment and this page reconnects.';
+    } catch (e) { status.textContent = `Could not start the update: ${e.message}`; }
+  }
+
+  function offer(status, text, label, extra) {
+    status.textContent = text + ' ';
+    const again = el('button', label);
+    again.type = 'button';
+    again.onclick = () => updateNow(status, extra);
+    status.append(again);
+  }
+
   function render(box, d) {
     box.replaceChildren();
     let dismissed = '';
     try { dismissed = root.localStorage.getItem(DISMISSED) || ''; } catch (e) {}
-    box.hidden = !d || dismissed === d.version;
+    box.hidden = !d || (!!d.version && dismissed === d.version);
     if (box.hidden) return;
     const head = el('div', undefined, 'update-head');
     head.append(el('strong', d.title));
     if (d.url) { const a = el('a', 'Release'); a.href = d.url; a.target = '_blank'; a.rel = 'noopener'; head.append(a); }
-    const later = el('button', 'Later');
-    later.type = 'button';
-    later.onclick = () => { try { root.localStorage.setItem(DISMISSED, d.version); } catch (e) {} box.hidden = true; };
-    head.append(later);
-    box.append(head, el('div', d.detail, 'muted'));
+    if (d.version) {
+      const later = el('button', 'Later');
+      later.type = 'button';
+      later.onclick = () => { try { root.localStorage.setItem(DISMISSED, d.version); } catch (e) {} box.hidden = true; };
+      head.append(later);
+    }
+    box.append(head);
+    if (d.detail) box.append(el('div', d.detail, 'muted'));
+    if (d.result) box.append(el('div', d.result, 'update-warning'));
     if (d.warning) box.append(el('div', d.warning, 'update-warning'));
+    if (d.canUpdate) {
+      const row = el('div', undefined, 'update-commands'), status = el('span', d.safe ? `Busy now: ${d.safe}.` : '', 'muted');
+      const now = el('button', 'Update now');
+      now.type = 'button';
+      now.onclick = () => updateNow(status);
+      row.append(now, status);
+      box.append(row);
+    }
     d.groups.forEach((group) => box.append(commandBlock(group)));
     if (d.notes) {
       const notes = el('details');
@@ -82,5 +132,6 @@
 
   const api = {describe, commandGroups, render};
   if (typeof module !== 'undefined') module.exports = api;
+  else root.devboxUpdates = api;  // settings-updates.js renders the same box under Settings > Updates
   if (root.document && root.document.getElementById('update')) mount(root.document.getElementById('update'));
 })(typeof window !== 'undefined' ? window : globalThis);

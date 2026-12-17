@@ -1,4 +1,5 @@
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -165,6 +166,7 @@ async def dashboard(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVBOX_SOCKET", str(tmp_path / "control.sock"))
     app = server.create_app(runtime.Runtime())
     async with TestClient(TestServer(app), headers={"Authorization": "Bearer " + app["token"]}) as client:
+        client.origin = str(client.make_url("")).rstrip("/")
         yield client
 
 
@@ -177,3 +179,127 @@ async def test_api_and_doctor_show_the_offered_release(dashboard, home):
     assert body["mode"] == "notify" and body["instructions"]["commands"]
     doctor = (await (await dashboard.get("/api/doctor")).json())["update"]
     assert doctor["latest"] == "0.3.1" and doctor["available"] and "notes" not in doctor
+
+
+def fake_rt(nodes=None, spawning=0, sessions=None):
+    return SimpleNamespace(hub=SimpleNamespace(nodes=nodes or {}), spawning=spawning, sessions=sessions or {},
+                           remotes={})
+
+
+@pytest.mark.parametrize("window,minutes,inside", [(None, 0, True), ((120, 300), 120, True), ((120, 300), 300, False),
+                                                   ((1380, 90), 1400, True), ((1380, 90), 30, True),
+                                                   ((1380, 90), 600, False)])
+def test_in_window_handles_a_window_across_midnight(window, minutes, inside):
+    assert updates.in_window(window, minutes) is inside
+
+
+@pytest.mark.parametrize("rt,reason", [
+    (fake_rt({"pm": {"state": "working"}}), "pm is working"),
+    (fake_rt({"pm": {"state": "idle", "prompts": [{"id": "1"}]}}), "pm is waiting on a prompt"),
+    (fake_rt({"pm": {"state": "done", "typing": True}}), "someone is typing into pm"),
+    (fake_rt(spawning=1), "a session is starting"),
+    (fake_rt(sessions={"new": {"connection": "starting"}}), "a session is starting"),
+])
+def test_safe_moment_waits_for_agents_prompts_typing_and_spawns(rt, reason):
+    assert updates.safe_moment(rt) == (False, reason)
+
+
+def test_safe_moment_when_idle_and_inside_the_window(monkeypatch):
+    rt = fake_rt({"pm": {"state": "idle"}, "child": {"state": "done"}})
+    assert updates.safe_moment(rt) == (True, "")
+    monkeypatch.setenv("DEVBOX_UPDATES_WINDOW", "02:00-05:00")
+    three_am = time.mktime((2026, 12, 16, 3, 0, 0, 0, 0, -1))
+    assert updates.safe_moment(rt, three_am) == (True, "")
+    assert updates.safe_moment(rt, three_am + 6 * 3600) == (False, "outside the update window 02:00-05:00")
+
+
+@pytest.fixture
+def popen(monkeypatch):
+    started = []
+    monkeypatch.setattr(updates.subprocess, "Popen", lambda command, **kw: started.append((command, kw)))
+    return started
+
+
+def test_apply_starts_the_installed_installer_detached_and_unattended(home, monkeypatch, popen):
+    monkeypatch.setenv("DEVBOX_NATIVE", "1")
+    updates.apply("0.3.1")
+    command, options = popen[0]
+    assert command[1].endswith("scripts/install-macos.sh") and command[2:4] == ["--version", "0.3.1"]
+    assert "--unattended" in command and "--require-verified" in command
+    assert command[command.index("--status-file") + 1] == str(updates.status_path())
+    assert options["start_new_session"] is True
+    assert updates.read_status()["state"] == "starting" and updates.running()
+    with pytest.raises(ValueError, match="already running"):
+        updates.apply("0.3.1")
+
+
+def test_apply_refuses_an_install_that_cannot_update_itself(home, popen):
+    with pytest.raises(ValueError, match="native"):
+        updates.apply("0.3.1")
+    assert popen == []
+
+
+def test_auto_installs_only_verified_releases_that_have_not_failed_before(monkeypatch):
+    monkeypatch.setenv("DEVBOX_NATIVE", "1")
+    offer = {"version": "0.3.1", "verified": True}
+    assert updates._auto_installable(offer, {})
+    assert not updates._auto_installable({**offer, "verified": False}, {})
+    assert not updates._auto_installable(offer, {"last_result": {"to": "v0.3.1", "state": "rolled_back"}})
+    assert updates._auto_installable(offer, {"last_result": {"to": "v0.3.0", "state": "failed"}})
+    monkeypatch.delenv("DEVBOX_NATIVE")
+    assert not updates._auto_installable(offer, {})
+
+
+@pytest.mark.asyncio
+async def test_auto_mode_installs_at_a_safe_moment(home, monkeypatch, popen):
+    monkeypatch.setenv("DEVBOX_NATIVE", "1")
+    monkeypatch.setenv("DEVBOX_UPDATES_MODE", "auto")
+    monkeypatch.setattr(updates, "fetch", FakeGitHub(body=gh_release("v0.3.1")))
+    await updates.cycle(fake_rt({"pm": {"state": "working"}}))
+    assert popen == []
+    await updates.cycle(fake_rt({"pm": {"state": "idle"}}))
+    assert popen and popen[0][0][2:4] == ["--version", "0.3.1"]
+
+
+@pytest.mark.asyncio
+async def test_a_finished_update_is_reported_once_and_told_to_pms(home, monkeypatch):
+    (home / ".config/devbox/local.toml").write_text("[updates]\nnotify_pms = true\n")
+    sent = []
+
+    async def route(rt, sender, session, pane, kind, body, urgency=None):
+        sent.append((session, kind, body))
+    monkeypatch.setattr(updates.message_router, "_route", route)
+    monkeypatch.setattr(updates.message_router, "_primary_pane", lambda rt, name: "0")
+    updates.status_path().parent.mkdir(parents=True, exist_ok=True)
+    updates.status_path().write_text('{"from": "v0.3.0", "to": "v0.3.1", "state": "ok", "error": "", "at": 5}')
+    rt = fake_rt({"pm": {"parent": "", "children": ["pm-1"], "kind": ""}, "pm-1": {"parent": "pm", "children": []},
+                  "solo": {"parent": "", "children": []}})
+    await updates.pick_up_result(rt)
+    await updates.pick_up_result(rt)
+    assert sent == [("pm", "update", "devbox updated from v0.3.0 to v0.3.1")]
+    assert updates.load_state()["last_result"]["state"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_never_reported_counts_as_failed(home):
+    updates.status_path().parent.mkdir(parents=True, exist_ok=True)
+    updates.status_path().write_text('{"from": "v0.3.0", "to": "v0.3.1", "state": "running", "error": "", "at": 0}')
+    await updates.pick_up_result(fake_rt(), now=updates.STALE_RUN - 1)
+    assert "last_result" not in updates.load_state()
+    await updates.pick_up_result(fake_rt(), now=updates.STALE_RUN + 1)
+    assert updates.load_state()["last_result"]["state"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_update_now_waits_for_a_safe_moment_and_a_verified_release(dashboard, home, monkeypatch, popen):
+    monkeypatch.setenv("DEVBOX_NATIVE", "1")
+    updates.save_state({"url": updates.releases_url("stable"), "checked_at": 5,
+                        "latest": {"version": "0.3.1", "verified": False, "prerelease": False}})
+    post = lambda body: dashboard.post("/api/updates/apply", json=body, headers={"Origin": dashboard.origin})
+    assert (await (await post({})).json()) == {"error": "unverified", "version": "0.3.1"}
+    rt = dashboard.server.app["runtime"]
+    rt.spawning = 1
+    busy = await post({"unverified": True})
+    assert busy.status == 409 and (await busy.json())["reason"] == "a session is starting"
+    started = await post({"unverified": True, "force": True})
+    assert started.status == 202 and "--require-verified" not in popen[0][0]

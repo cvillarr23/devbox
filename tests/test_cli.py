@@ -243,3 +243,52 @@ def test_spawn_prints_the_server_warning_to_stderr(monkeypatch, capsys):
     cli.run_spawn(args)
     out, err = capsys.readouterr()
     assert out == 'boss-1\nu\n' and err == 'devbox: warning: codex reports no login\n'
+
+
+def update_info(**extra):
+    return {'current': '0.3.0', 'available': True, 'kind': 'native', 'error': None,
+            'latest': {'version': '0.3.1', 'url': 'https://example/r', 'verified': True},
+            'instructions': {'text': 'x', 'commands': ['docker compose pull && docker compose up -d']},
+            'safe': {'ok': True, 'reason': ''}, **extra}
+
+
+def run_update(monkeypatch, info, *argv):
+    ran = []
+    monkeypatch.setattr(cli, 'request', lambda path, data=None: info)
+    monkeypatch.setattr(cli.subprocess, 'run', lambda command: ran.append(command) or type('R', (), {'returncode': 0}))
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'update', *argv])
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+    return exit_.value.code, ran
+
+
+def test_update_runs_the_installed_installer_for_the_offered_release(monkeypatch, capsys):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', '/state')
+    code, ran = run_update(monkeypatch, update_info(), '--yes')
+    assert code == 0
+    assert ran[0][1].endswith('scripts/install-macos.sh') and ran[0][2:4] == ['--version', '0.3.1']
+    assert ran[0][4:] == ['--status-file', '/state/update-status.json', '--require-verified']
+
+
+def test_update_check_and_a_busy_gateway_install_nothing(monkeypatch, capsys):
+    assert run_update(monkeypatch, update_info(), '--check') == (0, [])
+    assert 'devbox 0.3.1 is available; this is 0.3.0' in capsys.readouterr().out
+    busy = update_info(safe={'ok': False, 'reason': 'pm is working'})
+    assert run_update(monkeypatch, busy, '--yes') == (1, [])
+    assert 'Not now: pm is working' in capsys.readouterr().err
+    assert run_update(monkeypatch, busy, '--yes', '--force')[1]
+
+
+def test_update_on_docker_prints_the_commands(monkeypatch, capsys):
+    assert run_update(monkeypatch, update_info(kind='docker'), '--yes') == (0, [])
+    assert '  docker compose pull && docker compose up -d' in capsys.readouterr().out
+
+
+def test_update_refuses_an_unverified_release_without_the_flag(monkeypatch):
+    info = update_info(latest={'version': '0.3.1', 'verified': False})
+    monkeypatch.setattr(cli, 'request', lambda path, data=None: info)
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'update', '--yes'])
+    with pytest.raises(ValueError, match='no signed checksums'):
+        cli.main()
+    code, ran = run_update(monkeypatch, info, '--yes', '--allow-unverified')
+    assert '--require-verified' not in ran[0]
