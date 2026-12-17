@@ -5,6 +5,7 @@ supplied the value. A value set by env is read-only: the UI never writes over it
 Writes go to local.toml only, never to a tracked config.toml.
 """
 import os
+import re
 from dataclasses import dataclass
 
 import user_config
@@ -24,6 +25,8 @@ class Setting:
     env: str = None
     choices: tuple = ()
     minimum: int = 0
+    check: object = None  # for a str: a function returning the parsed value or raising ValueError
+
 
     @property
     def table(self):
@@ -32,6 +35,28 @@ class Setting:
     @property
     def name(self):
         return self.key.partition('.')[2]
+
+
+DURATION_UNITS = {'m': 60, 'h': 3600, 'd': 86400}
+
+
+def parse_duration(text):
+    """Seconds in "30m", "6h" or "1d"; at least 15 minutes, so checks stay far inside GitHub's rate limit."""
+    match = re.fullmatch(r'(\d+)([mhd])', text)
+    seconds = int(match[1]) * DURATION_UNITS[match[2]] if match else 0
+    if seconds < 900:
+        raise ValueError('a duration like 30m, 6h or 1d, at least 15m')
+    return seconds
+
+
+def parse_window(text):
+    """(start, end) minutes after midnight for "HH:MM-HH:MM", or None for empty (any time)."""
+    if not text:
+        return None
+    match = re.fullmatch(r'([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)', text)
+    if not match or match.group(1, 2) == match.group(3, 4):
+        raise ValueError('a time window like 02:00-05:00, or empty')
+    return int(match[1]) * 60 + int(match[2]), int(match[3]) * 60 + int(match[4])
 
 
 def _native_default(native, other):
@@ -55,6 +80,21 @@ SETTINGS = (
             'Seconds an urgent message waits before the nudge.'),
     Setting('messages.batch_window', 'int', 10, 'Messages', 'live',
             'Seconds to wait after the newest message so a burst gets one nudge.'),
+    Setting('updates.mode', 'choice', 'notify', 'Updates', 'live',
+            'Check for new devbox releases and show them (notify), also install them when nothing is running (auto, '
+            'native macOS installs only), or never check (off).', env='DEVBOX_UPDATES_MODE',
+            choices=('off', 'notify', 'auto')),
+    Setting('updates.channel', 'choice', 'stable', 'Updates', 'live',
+            'Releases to offer: stable only, or pre-releases too.', env='DEVBOX_UPDATES_CHANNEL',
+            choices=('stable', 'pre-release')),
+    Setting('updates.check_every', 'str', '6h', 'Updates', 'live',
+            'How often to ask GitHub for the latest release, like 30m, 6h or 1d.', env='DEVBOX_UPDATES_CHECK_EVERY',
+            check=parse_duration),
+    Setting('updates.window', 'str', '', 'Updates', 'live',
+            'Auto mode installs only inside this local time window, like 02:00-05:00. Empty means any idle moment.',
+            env='DEVBOX_UPDATES_WINDOW', check=parse_window),
+    Setting('updates.notify_pms', 'bool', False, 'Updates', 'live',
+            'After an update, tell top-level PM sessions which version is running.'),
 )
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
@@ -84,6 +124,11 @@ def coerce(setting, raw):
     value = raw.strip()
     if setting.type == 'choice' and value not in setting.choices:
         raise ValueError('%s must be one of %s' % (setting.key, ', '.join(setting.choices)))
+    if setting.check:
+        try:
+            setting.check(value)
+        except ValueError as exc:
+            raise ValueError('%s must be %s' % (setting.key, exc)) from None
     return value
 
 

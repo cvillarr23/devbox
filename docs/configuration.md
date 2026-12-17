@@ -262,8 +262,27 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | Nudge kinds | `messages.nudge` | none | At once |
 | Nudge delay | `messages.nudge_after` | none | At once |
 | Batch window | `messages.batch_window` | none | At once |
+| Update mode | `updates.mode` | `DEVBOX_UPDATES_MODE` | At once |
+| Update channel | `updates.channel` | `DEVBOX_UPDATES_CHANNEL` | At once |
+| Update check interval | `updates.check_every` | `DEVBOX_UPDATES_CHECK_EVERY` | At once |
+| Update window | `updates.window` | `DEVBOX_UPDATES_WINDOW` | At once |
+| Tell PMs about updates | `updates.notify_pms` | none | At once |
 
 The native macOS install no longer exports `DEVBOX_OPEN_TARGET` or `DEVBOX_LOGIN_DAYS`; their defaults there are `local` and `365`, so the page can change them. A Mac installed earlier keeps the exported values, which show as set by the environment until the install is upgraded and the launchd job reloaded.
+
+## Updates
+
+The gateway asks GitHub for the latest devbox release (`GET https://api.github.com/repos/cvillarr23/devbox/releases/latest`, or the newest releases on the `pre-release` channel) once per `updates.check_every` (default `6h`, at least `15m`). It sends the previous answer's ETag, so an unchanged release costs nothing against the rate limit. It sends nothing about the install and makes no other calls. The request goes through `HTTPS_PROXY` and the CA bundle from `DEVBOX_CA_CERTS` like the rest of devbox. Drafts are never offered, and pre-releases only on the `pre-release` channel. The last answer is kept in `<state>/updates.json`.
+
+`updates.mode` is `notify` by default: the dashboard shows "devbox vX.Y.Z is available" with the release notes, `devbox doctor` reports it under `update`, and `GET /api/updates` returns `{current, latest, available, kind, mode, channel, checked_at, error, instructions, helpers}`. What it offers depends on the install (`kind`):
+
+| Install | Offers |
+|---|---|
+| Native macOS (`native`) | Update now, which runs the installer for the new release ([macOS: Upgrade](macos-native.md#upgrade)); `auto` mode installs it by itself |
+| Docker Compose (`docker`) | The commands to pull the new release; the container never replaces its own image |
+| Kubernetes (`kubernetes`) | Nothing to run: Argo CD and its Image Updater manage the release |
+
+`helpers` lists the release each connected SSH or remote helper reported. With `auto_bootstrap` they follow the gateway's release on their own (see [Hooks and bootstrap](#hooks-and-bootstrap)). `off` stops the checks.
 
 ## Acting as the user
 

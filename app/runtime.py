@@ -25,6 +25,7 @@ import settings_registry
 import pr_watcher
 import prompt_answer
 import status_hub
+import updates
 import user_config
 from browser import Browser
 
@@ -61,6 +62,7 @@ class Remote:
         self.proc = None
         self.lock = asyncio.Lock()
         self.features = frozenset()  # what the helper announced in hello (release.FEATURES)
+        self.version = None  # the helper's release, shown under Settings > Updates
 
     async def _open(self):
         self.proc = await asyncio.create_subprocess_exec(
@@ -94,6 +96,7 @@ class Remote:
                              f'{" and ".join(map(str, sorted(release.SUPPORTED_PROTOCOLS)))}. '
                              'Run devbox env bootstrap for the target.')
         self.features = frozenset(hello.get('features') or ())
+        self.version = hello.get('version')
 
     async def call(self, data, timeout=15):
         """One request/response on the control connection, bounded by TIMEOUT overall
@@ -879,7 +882,7 @@ class Runtime:
                 print('Could not send the digest to %s: %s' % (name, exc), flush=True)
 
     async def poll(self):
-        """Once a second: every remote relay, the status hub, nudges, the notifier and the PR watcher.
+        """Once a second: every remote relay, the status hub, nudges, the notifier, the PR watcher and updates.
 
         Nothing here may stop the loop. Relayed requests run as tasks of their own
         (_relay), so a slow or hung operation delays only its own answer, and a
@@ -902,6 +905,9 @@ class Runtime:
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
+            if ticks % updates.CYCLE_TICKS == 0:
+                with contextlib.suppress(Exception):
+                    await updates.cycle(self)
             await asyncio.sleep(1)
 
     async def _poll_remote(self, name, remote):

@@ -200,14 +200,34 @@ async def test_patch_needs_origin_and_access_when_access_only(dashboard, home):
     assert not (home / "local.toml").exists()
 
 
-def test_another_section_is_just_more_entries(home, monkeypatch):
-    extra = (settings_registry.Setting("updates.mode", "choice", "notify", "Updates", "live", "x",
-                                       choices=("off", "notify", "auto")),
-             settings_registry.Setting("updates.notify_pms", "bool", True, "Updates", "live", "x"))
-    monkeypatch.setattr(settings_registry, "SETTINGS", settings_registry.SETTINGS + extra)
-    monkeypatch.setattr(settings_registry, "BY_KEY", {s.key: s for s in settings_registry.SETTINGS})
+def test_another_section_is_just_more_entries(home):
     assert [s["name"] for s in settings_registry.describe()][-1] == "Updates"
     settings_registry.update({"updates.mode": "auto", "updates.notify_pms": False})
     assert user_config.section("updates") == {"mode": "auto", "notify_pms": False}
     with pytest.raises(ValueError):
         settings_registry.update({"updates.notify_pms": "yes"})
+
+
+@pytest.mark.parametrize("key,good,bad", [
+    ("updates.check_every", ["15m", "6h", "1d"], ["6", "10m", "1w", "h"]),
+    ("updates.window", ["", "02:00-05:00", "23:00-01:30"], ["2-5", "24:00-01:00", "02:00-02:00", "02:00"]),
+])
+def test_update_timing_settings_are_checked(home, key, good, bad):
+    setting = settings_registry.BY_KEY[key]
+    for value in good:
+        assert settings_registry.coerce(setting, value) == value
+    for value in bad:
+        with pytest.raises(ValueError):
+            settings_registry.coerce(setting, value)
+    settings_registry.update({key: good[-1]})
+    assert settings_registry.get(key) == good[-1]
+    with pytest.raises(ValueError):
+        settings_registry.update({key: bad[0]})
+
+
+def test_an_update_setting_from_env_is_read_only(home, monkeypatch):
+    monkeypatch.setenv("DEVBOX_UPDATES_MODE", "off")
+    assert settings_registry.resolve("updates.mode") == {
+        "key": "updates.mode", "value": "off", "source": "env", "env": "DEVBOX_UPDATES_MODE", "read_only": True}
+    with pytest.raises(ValueError):
+        settings_registry.update({"updates.mode": "auto"})
