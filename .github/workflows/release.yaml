@@ -5,12 +5,15 @@ name: Release
 # only then the published release. Dev follows tags, and Macs and trial follow published releases,
 # so none of them sees a version before its image and assets exist. GITHUB_TOKEN's pushes start no
 # workflows, which is why the build and the assets are called here, and why the release commit
-# doesn't start another release. A failed run is finished with "Re-run failed jobs".
+# doesn't start another release. A failed run is finished with "Re-run failed jobs", or, when the
+# fix is a change to this workflow, by the next run: a release committed but never tagged is
+# finished first. Run it by hand from the Actions tab to retry on main without a new merge.
 on:
   workflow_run:
     workflows: [Test and publish]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -22,7 +25,9 @@ defaults:
     shell: bash
 jobs:
   plan:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,15 +36,16 @@ jobs:
       skip: ${{ steps.plan.outputs.skip }}
       version: ${{ steps.plan.outputs.version }}
       prev: ${{ steps.plan.outputs.prev }}
+      resume: ${{ steps.plan.outputs.resume }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: scripts/release-ci.sh plan "$SHA" | tee -a "$GITHUB_OUTPUT"
   commit:
     needs: plan
@@ -52,13 +58,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
       - id: commit
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           VERSION: ${{ needs.plan.outputs.version }}
+          RESUME: ${{ needs.plan.outputs.resume }}
         run: |
+          if [ -n "$RESUME" ]; then echo "sha=$RESUME" >> "$GITHUB_OUTPUT"; exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           sha=$(scripts/release-ci.sh commit "$SHA" "$VERSION")

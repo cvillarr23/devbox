@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # The automatic release's steps, run by .github/workflows/release.yaml after CI passes on main.
 #
-#   scripts/release-ci.sh plan SHA             print skip=, version=, prev= and bump= lines
+#   scripts/release-ci.sh plan SHA             print skip=, version=, prev=, bump= (and resume=) lines
 #   scripts/release-ci.sh commit SHA VERSION   commit "Release vVERSION" on SHA and push it to main
 #   scripts/release-ci.sh notes VERSION PREV   print the release notes
 #
 # Every PR merged since the last tag counts: release:major, release:minor and release:skip labels
 # pick its bump, no label means patch, and the highest bump wins. Nothing to release (only skip
-# PRs, or no commits but release commits) prints skip=true. See "Releasing" in docs/operations.md.
+# PRs, or no commits but release commits) prints skip=true. A release whose commit reached main but
+# was never tagged (its run failed) is finished instead: plan prints resume=<that commit>, and the
+# newer commits wait for the next release. See "Releasing" in docs/operations.md.
 set -euo pipefail
 
 # shellcheck source=release.sh
@@ -68,12 +70,24 @@ next_version() {
   esac
 }
 
+# unfinished_release RANGE VERSION: the "Release vVERSION" commit in RANGE, when a run pushed
+# it but failed before tagging it.
+unfinished_release() {
+  git log --format='%H %s' "$1" | awk -v want="Release v$2" 'substr($0, 42) == want { print $1; exit }'
+}
+
 plan() {
-  local sha=$1 prev old bump commit
+  local sha=$1 prev old bump commit resume
   prev=$(last_tag "$sha")
   [ -n "$prev" ] || die "no previous v* tag before $sha"
   old=$(current_version .)
-  [ "v$old" = "$prev" ] || die "the pins say $old but the last tag is $prev; fix the pins first"
+  if [ "v$old" != "$prev" ]; then
+    resume=$(unfinished_release "$prev..$sha" "$old")
+    [ -n "$resume" ] || die "the pins say $old but the last tag is $prev; fix the pins first"
+    log "v$old was committed (${resume:0:7}) but never tagged; finishing it"
+    printf 'prev=%s\nbump=resume\nskip=false\nversion=%s\nresume=%s\n' "$prev" "$old" "$resume"
+    return
+  fi
   bump=$(for commit in $(release_commits "$prev..$sha"); do commit_bump "$commit"; done | highest_bump)
   echo "prev=$prev"
   echo "bump=$bump"

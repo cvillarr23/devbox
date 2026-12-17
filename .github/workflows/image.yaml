@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: Commit to build; empty builds the caller's
+        description: Commit to build; empty builds the caller's (ci.yaml passes its own, so every PR checks out by SHA as a release does)
         type: string
         default: ''
       version:
@@ -48,12 +48,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # A release build's labels name the commit it checked out, not the caller's.
+      # A release build's revision label names the commit it checked out, not the caller's.
+      # (context: git can't read a detached checkout of a SHA.)
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          context: ${{ inputs.ref != '' && 'git' || 'workflow' }}
           images: ghcr.io/${{ github.repository }}
+          labels: |
+            ${{ inputs.ref != '' && format('org.opencontainers.image.revision={0}', inputs.ref) || '' }}
+            ${{ inputs.version != '' && format('org.opencontainers.image.version={0}', inputs.version) || '' }}
       # Each architecture builds and is smoke-tested on a native runner; QEMU
       # emulation is too slow for this image and hides arch-specific failures.
       - uses: docker/build-push-action@v6

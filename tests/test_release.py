@@ -182,3 +182,25 @@ def test_commit_pushes_the_release_commit_or_steps_aside(tmp_path):
     run('git', 'reset', '-q', '--hard', sha)
     r = ci(f'commit {sha} 0.3.3', cwd=work)
     assert r.returncode == 0 and r.stdout == '' and 'moved past' in r.stderr
+
+
+def test_plan_finishes_a_release_committed_but_never_tagged(tmp_path):
+    release_repo(tmp_path, ['Fix (#1)'])
+    r = subprocess.run(['bash', '-c', f'source {SCRIPT}; bump_pins . 0.3.2 0.3.3'], cwd=tmp_path, capture_output=True)
+    assert r.returncode == 0
+    subprocess.run(['git', 'commit', '-qam', 'Release v0.3.3'], cwd=tmp_path, check=True)
+    release = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
+    subprocess.run(['git', 'commit', '-q', '--allow-empty', '-m', 'Fix the release workflow release:skip (#2)'],
+                   cwd=tmp_path, check=True)
+    r = ci('plan HEAD', cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    out = r.stdout.splitlines()
+    assert {'prev=v0.3.2', 'skip=false', 'version=0.3.3', 'resume=' + release} <= set(out)
+
+
+def test_plan_refuses_pins_ahead_without_a_release_commit(tmp_path):
+    release_repo(tmp_path, [])
+    subprocess.run(['bash', '-c', f'source {SCRIPT}; bump_pins . 0.3.2 0.3.3'], cwd=tmp_path, check=True)
+    subprocess.run(['git', 'commit', '-qam', 'Hand-edited pins (#3)'], cwd=tmp_path, check=True)
+    r = ci('plan HEAD', cwd=tmp_path)
+    assert r.returncode != 0 and 'pins say 0.3.3' in r.stderr
