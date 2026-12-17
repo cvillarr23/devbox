@@ -23,6 +23,20 @@ class AgentPinsTest(unittest.TestCase):
             self.assertEqual(claude['env']['DISABLE_AUTOUPDATER'], '1')
             self.assertIn('check_for_update_on_startup = false', real(tmp, 'etc/codex/config.toml').read_text())
 
+    def test_managed_settings_stay_readable_by_the_agent_user(self):
+        """Root writes them at container start; claude runs as devbox and must read them, even over a 0600 file."""
+        real = bootstrap.Path
+        with tempfile.TemporaryDirectory() as tmp:
+            redirect = lambda p, *a: real(tmp + p) if str(p).startswith('/etc') else real(p, *a)
+            managed = real(tmp, 'etc/claude-code/managed-settings.json')
+            with patch.object(bootstrap, 'Path', side_effect=redirect):
+                bootstrap.install_hooks(real(ROOT), tmp, managed=True)
+                self.assertEqual(managed.stat().st_mode & 0o777, 0o644)
+                managed.chmod(0o600)
+                managed.write_text('{}')
+                bootstrap.install_hooks(real(ROOT), tmp, managed=True)
+            self.assertEqual(managed.stat().st_mode & 0o777, 0o644)
+
     def test_report_flags_stale_agent_pin(self):
         with patch.object(diagnostics, 'latest_version', return_value='9.9.9'):
             tools = diagnostics.report()['tools']

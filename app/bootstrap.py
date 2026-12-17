@@ -82,9 +82,14 @@ def _managed_note(agent, path, target):
 CODEX_MCP_TABLE = re.compile(r'^\s*\[mcp_servers\.("devbox"|devbox)(\.[^\]]*)?\]', re.M)
 
 
-def _write_atomic(path, text):
-    """Replace path in one step so a reader never sees a half-written file, keeping its mode."""
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
+def _write_atomic(path, text, mode=None):
+    """Replace path in one step so a reader never sees a half-written file.
+
+    It keeps the file's mode, or uses 0600 for a new one, unless `mode` is given: managed settings are
+    written by root for agents that run as another user, so they must stay world-readable.
+    """
+    if mode is None:
+        mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
     tmp = path.with_name(f'.{path.name}.devbox-tmp')
     try:
         tmp.write_text(text)
@@ -402,7 +407,7 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None, p
         if json.dumps(content, sort_keys=True) != before:
             path.parent.mkdir(parents=True, exist_ok=True)
             _backup_once(path)
-            _write_atomic(path, json.dumps(content, indent=2) + '\n')
+            _write_atomic(path, json.dumps(content, indent=2) + '\n', mode=0o644 if managed else None)
         if agent == 'claude' and not managed:
             if remote_control is not None:
                 ensure_remote_control(path, remote_control)
