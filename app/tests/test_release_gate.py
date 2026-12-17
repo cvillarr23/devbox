@@ -98,6 +98,7 @@ def test_snapshot_starts_missing_canaries_and_waits_for_the_claude_conversation(
     assert {'name': 'gate-claude', 'conversation': 'c-g'} in snap['sessions']
 
 
+@pytest.mark.skipif(not Path('/proc').is_dir(), reason='the probe runs in a Linux pod and reads /proc')
 def test_probe_reads_resume_records_and_claude_processes(tmp_path, monkeypatch):
     """The probe that runs in the workers pod, against a fake state dir; /proc is the real one,
     where no claude runs in a test zellij session."""
@@ -136,6 +137,8 @@ class FakeGitHub:
             return {'sha': 'tree'}
         if path.endswith('/git/commits'):
             return {'sha': 'commit'}
+        if '/releases?' in path:
+            return [{'tag_name': t, 'draft': t == 'v0.3.6'} for t in ('v0.3.6', 'v0.3.5', 'v0.3.4', 'v0.3.3', 'v0.3.2')]
         if method == 'POST' and path.endswith('/pulls'):
             return {'number': 200, 'html_url': 'https://github.com/x/pull/200'}
         return {}
@@ -191,6 +194,22 @@ def test_report_posts_a_failure_status_and_opens_no_pr(app_env):
     assert status[1].endswith('/statuses/rel-sha')
     assert status[2] == {'state': 'failure', 'context': 'devbox-dev gate', 'description': 'pm is disconnected'}
     assert not any('/pulls' in c[1] for c in app_env.calls)
+
+
+def test_report_marks_releases_devbox_dev_skipped(app_env, monkeypatch):
+    monkeypatch.setattr(gate, 'published_release', lambda token, tag, wait: {'body': 'notes'})
+    monkeypatch.setattr(gate, 'open_trial_pr', lambda token, tag, release, snap: app_env.calls.append(('PR', snap)))
+    gate.report({'version': '0.3.2', 'sessions': []}, 'v0.3.5', [], 0)
+    statuses = [c[2] for c in app_env.calls if '/statuses/' in c[1]]
+    assert statuses[0]['state'] == 'success'
+    assert [s['state'] for s in statuses[1:]] == ['error', 'error']  # v0.3.3 and v0.3.4
+    assert 'went on to v0.3.5' in statuses[1]['description']
+    assert [c[1] for c in app_env.calls if c[0] == 'PR'][0]['skipped'] == ['v0.3.3', 'v0.3.4']
+
+
+def test_trial_body_names_the_skipped_releases():
+    body = gate.trial_body('v0.3.5', {'body': 'x'}, {'version': '0.3.2', 'sessions': [], 'skipped': ['v0.3.3']})
+    assert 'straight from 0.3.2 to v0.3.5, so v0.3.3 never ran there' in body
 
 
 def test_report_leaves_a_deploy_that_is_not_the_release_alone(app_env, monkeypatch):

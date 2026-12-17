@@ -42,6 +42,7 @@ HOMELAB = 'cvillarr23/homelab-deployment'
 STATUS_CONTEXT = 'devbox-dev gate'
 TRIAL_APP = 'argo-controllers/devbox-trial.yaml'
 TRIAL_BACKUP = 'apps/devbox-trial-backup/cronjobs.yaml'
+VERSION_RE = re.compile(r'^v?\d+\.\d+\.\d+$')
 
 # Runs in the workers pod: each session's remembered Claude conversation, and the conversation
 # each running claude process resumed, by the zellij session it runs in.
@@ -223,6 +224,25 @@ def post_status(token, sha, problems):
         'description': description[:140]})
 
 
+def skipped_releases(token, before, tag):
+    """Published releases newer than BEFORE (the version devbox-dev ran) and older than TAG: ones
+    devbox-dev never ran, because a devbox-dev-deploy.sh hold or a failed sync held it back."""
+    if not VERSION_RE.match(before or ''):
+        return []
+    releases = github('GET', '/repos/%s/releases?per_page=50' % DEVBOX, token)
+    tags = [r['tag_name'] for r in releases if not r.get('draft') and VERSION_RE.match(r['tag_name'])]
+    return sorted((t for t in tags if version_key(before) < version_key(t) < version_key(tag)), key=version_key)
+
+
+def mark_skipped(token, skipped, tag):
+    """An error status on each skipped release, so it doesn't read as gated."""
+    for old in skipped:
+        sha = github('GET', '/repos/%s/commits/%s' % (DEVBOX, old), token)['sha']
+        github('POST', '/repos/%s/statuses/%s' % (DEVBOX, sha), token, {
+            'state': 'error', 'context': STATUS_CONTEXT,
+            'description': 'not gated: devbox-dev was held or skipped it, and went on to %s' % tag})
+
+
 def published_release(token, tag, wait):
     """The published release for TAG, waiting up to WAIT seconds for its draft to be published."""
     deadline = time.time() + wait
@@ -253,11 +273,14 @@ def version_key(tag):
 
 def trial_body(tag, release, snapshot):
     names = ', '.join(s['name'] for s in snapshot['sessions'])
+    skipped = snapshot.get('skipped') or []
+    note = ('\n\ndevbox-dev went straight from %s to %s, so %s never ran there on its own; this gate covers '
+            'their changes together.' % (snapshot.get('version'), tag, ', '.join(skipped))) if skipped else ''
     return ('Rolls devbox-trial to devbox %s. The release gate passed on devbox-dev: %d sessions (%s) came back '
-            'connected after the restart from %s, and every Claude session resumed its conversation.\n\n'
+            'connected after the restart from %s, and every Claude session resumed its conversation.%s\n\n'
             '## Release notes\n\n%s\n\nOpened by the devbox-dev release gate (devbox `app/release_gate.py`). '
             'Merging it restarts devbox-trial.' % (tag, len(snapshot['sessions']), names,
-                                                   snapshot.get('version') or 'the previous release',
+                                                   snapshot.get('version') or 'the previous release', note,
                                                    (release.get('body') or '').strip()))
 
 
@@ -311,13 +334,17 @@ def report(snapshot, tag, problems, release_wait):
         print('release-gate: devbox-dev runs %s, not release %s; not reporting' % (deployed[:7] or '?', tag), flush=True)
         return
     post_status(token, sha, problems)
+    skipped = skipped_releases(token, snapshot.get('version', ''), tag)
+    if skipped:
+        print('release-gate: devbox-dev never ran %s; marking them not gated' % ', '.join(skipped), flush=True)
+        mark_skipped(token, skipped, tag)
     if problems:
         return
     release = published_release(token, tag, release_wait)
     if not release:
         print('release-gate: %s is not published; no trial PR' % tag, flush=True)
         return
-    url = open_trial_pr(token, tag, release, snapshot)
+    url = open_trial_pr(token, tag, release, {**snapshot, 'skipped': skipped})
     if url:
         print('release-gate: devbox-trial PR %s' % url, flush=True)
 
