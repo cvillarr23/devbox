@@ -59,10 +59,10 @@ bump_pins() {
 
 # release_prs RANGE: one "- title (#N)" line per merged PR, from the commit subjects in RANGE.
 # Squash subjects end in "(#N)", possibly more than once; the last one is the PR. Merge commits
-# and the release pin bumps themselves are left out.
+# and the release commits themselves are left out.
 release_prs() {
   git log --reverse --format=%s "$1" | awk '
-    /^Merge / || /^Bump devbox release pins/ { next }
+    /^Merge / || /^Bump devbox release pins/ || /^Release v/ { next }
     match($0, /\(#[0-9]+\)$/) {
       n = substr($0, RSTART + 2, RLENGTH - 3)
       t = substr($0, 1, RSTART - 1); sub(/[ ]+$/, "", t)
@@ -76,7 +76,7 @@ release_notes() {
   local version=$1 prev=$2 range=$3 prs count
   prs=$(release_prs "$range")
   count=$(grep -c . <<<"$prs" || true)
-  echo "Changes since $prev: $count merged PR$([ "$count" = 1 ] || echo s). Edit this summary before announcing."
+  echo "Changes since $prev: $count merged PR$([ "$count" = 1 ] || echo s)."
   echo
   echo "$prs"
   echo
@@ -141,10 +141,24 @@ check_main_ready() {
   [ "$conclusion" = success ] || die "CI on main ${sha:0:7} is '$conclusion', not green (wait for it, or fix it)"
 }
 
-# wait_for_checks PR: block until the PR's checks finish; fail on red.
+# pr_checks PR: one "STATE NAME" line per check, leaving out the macOS workflow: its runners are
+# often stuck in GitHub's queue, and it is not a merge gate.
+pr_checks() {
+  gh pr checks "$1" -R "$REPO" --json name,bucket,workflow \
+    --jq '.[] | select(.workflow != "macOS") | "\(.bucket) \(.name)"'
+}
+
+# wait_for_checks PR: block until the PR's checks (but macOS) finish; fail on red.
 wait_for_checks() {
+  local checks failed
   sleep 20  # let the checks register
-  gh pr checks "$1" -R "$REPO" --watch --interval 30 || die "CI failed on PR $1; not merging"
+  while :; do
+    checks=$(pr_checks "$1" || true)
+    failed=$(grep -E '^(fail|cancel) ' <<<"$checks" | cut -d' ' -f2- | paste -sd, - || true)
+    [ -z "$failed" ] || die "CI failed on PR $1 ($failed); not merging"
+    [ -n "$checks" ] && ! grep -q '^pending ' <<<"$checks" && return
+    sleep 30
+  done
 }
 
 main() {

@@ -1,0 +1,162 @@
+name: Image
+# Build, smoke-test and (with publish) push the multi-arch image. ci.yaml calls it after the tests
+# for every PR and push; release.yaml calls it for the release commit with a version.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build; empty builds the caller's
+        type: string
+        default: ''
+      version:
+        description: Release version X.Y.Z; the image is tagged with it alone
+        type: string
+        default: ''
+      publish:
+        description: Push the image and its tags (not for a fork's PR)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: inputs.publish
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # A release build's labels name the commit it checked out, not the caller's.
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          context: ${{ inputs.ref != '' && 'git' || 'workflow' }}
+          images: ghcr.io/${{ github.repository }}
+      # Each architecture builds and is smoke-tested on a native runner; QEMU
+      # emulation is too slow for this image and hides arch-specific failures.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: devbox-ci:latest
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+      - run: sudo bash scripts/install-runtime-profiles.sh
+      - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy/kubernetes:/tmp/deployment:ro" devbox-ci:latest kustomize /tmp/deployment | python tests/manifest_check.py
+      - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy:/tmp/deploy:ro" devbox-ci:latest kustomize /tmp/deploy/kubernetes-workers | python tests/manifest_check.py
+      - run: docker run -d --name devbox-ci --cap-drop ALL --security-opt no-new-privileges=true --security-opt seccomp=config/seccomp-docker.json --security-opt apparmor=devbox-workspace --shm-size=1g -p 127.0.0.1:17680:7680 devbox-ci:latest
+      - run: python tests/container_smoke.py
+      - if: always()
+        run: docker logs devbox-ci && docker rm -f devbox-ci
+      - run: docker run -d --name devbox-worker-ci --cap-drop ALL --security-opt no-new-privileges=true --security-opt seccomp=config/seccomp-docker.json --security-opt apparmor=devbox-workspace --entrypoint /usr/bin/tini devbox-ci:latest -- /opt/devbox/bin/worker-entrypoint
+      - run: python tests/worker_smoke.py
+      - if: always()
+        run: docker logs devbox-worker-ci && docker rm -f devbox-worker-ci
+      # Work-machine profile (#39): the work compose with the image built above, a
+      # CONNECT proxy and a fake CA, as on a corporate Mac. Docker Desktop has no
+      # AppArmor; this runner does, so it keeps the devbox-workspace profile.
+      - if: matrix.arch == 'arm64'
+        env:
+          WORK_CI_DIR: ${{ runner.temp }}/work-ci
+          DEVBOX_PROJECTS: ${{ runner.temp }}/work-projects
+          DEVBOX_HOST_PORT: '17680'
+          DEVBOX_APPARMOR_PROFILE: devbox-workspace
+        run: |
+          tests/work/make-certs.sh "$WORK_CI_DIR"
+          mkdir -p "$DEVBOX_PROJECTS" && chmod 777 "$DEVBOX_PROJECTS"
+          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml up -d --wait
+          python tests/container_smoke.py --container devbox-work-ci
+          python tests/work_check.py
+      - if: always() && matrix.arch == 'arm64'
+        env:
+          WORK_CI_DIR: ${{ runner.temp }}/work-ci
+          DEVBOX_PROJECTS: ${{ runner.temp }}/work-projects
+        run: |
+          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml logs || true
+          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml down -v || true
+      # Push the tested build by digest; the manifest job publishes the tags
+      # once every architecture has passed.
+      - uses: docker/build-push-action@v6
+        id: push
+        if: inputs.publish
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.arch }}
+      - if: inputs.publish
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: mkdir -p /tmp/digests && touch "/tmp/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v4
+        if: inputs.publish
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+  manifest:
+    needs: image
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          # A release build (inputs.version) gets only its version tag: the caller's ref is main, and
+          # :main and sha- belong to main's own CI run.
+          tags: |
+            type=ref,event=branch,enable=${{ inputs.version == '' }}
+            type=ref,event=pr,enable=${{ inputs.version == '' }}
+            type=semver,pattern={{version}},enable=${{ inputs.version == '' }}
+            type=sha,enable=${{ inputs.version == '' }}
+            type=raw,value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+      - working-directory: /tmp/digests
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          sources=(); for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          tags=(); for tag in $TAGS; do tags+=(-t "$tag"); done
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          docker buildx imagetools inspect "$(head -n1 <<<"$TAGS")"

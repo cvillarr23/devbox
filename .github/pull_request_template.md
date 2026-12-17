@@ -1,0 +1,1 @@
+<!-- Merging this PR releases devbox as a patch (0.3.1 -> 0.3.2). Label it release:minor or release:major for a bigger bump, or release:skip for docs or CI only changes (docs/operations.md, "Releasing"). -->

@@ -1,0 +1,17 @@
+name: Release label
+# A PR picks its release's bump with at most one release:* label (docs/operations.md, "Releasing").
+on:
+  pull_request:
+    types: [opened, reopened, labeled, unlabeled, synchronize]
+permissions:
+  contents: read
+jobs:
+  one-bump:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          bumps=$(jq -r '.[] | select(startswith("release:"))' <<<"$LABELS" | paste -sd' ' -)
+          [ "$(wc -w <<<"$bumps")" -le 1 ] || { echo "::error::pick one release label, not: $bumps"; exit 1; }
+          echo "release bump: ${bumps:-release:patch (default)}"

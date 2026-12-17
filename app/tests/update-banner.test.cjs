@@ -51,11 +51,22 @@ test('render shows the title, commands and notes, and Later hides this version',
   assert.ok(all.includes('docker compose pull && docker compose up -d'));
   const later=box.children[0].children.find(c=>c.textContent==='Later');
   later.onclick();
-  assert.equal(stored['devbox.update.dismissed'],'0.3.1');
+  assert.equal(JSON.parse(stored['devbox.update.dismissed']).version,'0.3.1');
   U.render(box,U.describe(summary()));
   assert.equal(box.hidden,true);
   U.render(box,null);
   assert.equal(box.hidden,true);
+});
+
+test('Later on a patch keeps that minor quiet for a week, not a new minor',()=>{
+  const day=24*3600*1000,at=1e12,rec=JSON.stringify({version:'0.3.1',at});
+  assert.equal(U.dismissedFor(rec,'0.3.1',at+30*day),true);
+  assert.equal(U.dismissedFor(rec,'0.3.4',at+day),true);
+  assert.equal(U.dismissedFor(rec,'0.3.4',at+8*day),false);
+  assert.equal(U.dismissedFor(rec,'0.4.0',at+day),false);
+  assert.equal(U.dismissedFor('0.3.1','0.3.1',at),true);  // a bare version, stored before the week
+  assert.equal(U.dismissedFor('0.3.1','0.3.2',at),false);
+  assert.equal(U.dismissedFor('','0.3.2',at),false);
 });
 
 test('a native install gets Update now instead of commands, and a failed update stays shown',()=>{

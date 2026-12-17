@@ -1,0 +1,118 @@
+name: Release
+# Every push to main that passes "Test and publish" is released (docs/operations.md, "Releasing"):
+# its PRs' release:* labels pick the bump (patch by default), a "Release vX.Y.Z" commit bumps the
+# pins on main, the image is built from it, then the tag, a draft release, its signed assets, and
+# only then the published release. Dev follows tags, and Macs and trial follow published releases,
+# so none of them sees a version before its image and assets exist. GITHUB_TOKEN's pushes start no
+# workflows, which is why the build and the assets are called here, and why the release commit
+# doesn't start another release. A failed run is finished with "Re-run failed jobs".
+on:
+  workflow_run:
+    workflows: [Test and publish]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+# An explicit shell runs with pipefail, so a failing plan can't hide behind tee.
+defaults:
+  run:
+    shell: bash
+jobs:
+  plan:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.plan.outputs.skip }}
+      version: ${{ steps.plan.outputs.version }}
+      prev: ${{ steps.plan.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: scripts/release-ci.sh plan "$SHA" | tee -a "$GITHUB_OUTPUT"
+  commit:
+    needs: plan
+    if: needs.plan.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - id: commit
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          sha=$(scripts/release-ci.sh commit "$SHA" "$VERSION")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+  image:
+    needs: [plan, commit]
+    if: needs.commit.outputs.sha != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yaml
+    with:
+      ref: ${{ needs.commit.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      publish: true
+  draft:
+    needs: [plan, commit, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.commit.outputs.sha }}
+      TAG: v${{ needs.plan.outputs.version }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREV: ${{ needs.plan.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          fetch-depth: 0
+      - name: Tag the release commit, now that its image is published
+        run: |
+          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG" "$SHA"
+          git push origin "refs/tags/$TAG"
+      - run: |
+          scripts/release-ci.sh notes "$VERSION" "$PREV" > "$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+  assets:
+    needs: [plan, draft]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-assets.yaml
+    with:
+      tag: v${{ needs.plan.outputs.version }}
+    secrets: inherit
+  publish:
+    needs: [plan, assets]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.plan.outputs.version }}
+    steps:
+      - run: gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
