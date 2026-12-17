@@ -137,7 +137,7 @@ verify_release() {
 }
 
 # fetch_verified DEST: download the tag's signed release assets, check them and only then unpack.
-# A release without SHA256SUMS (every one before 0.3.0) is only installed by hand, with a warning.
+# A release without SHA256SUMS (every one before signing began) is only installed by hand, with a warning.
 fetch_verified() {
   local dest=$1 dl rc=0
   dl=$(mktemp -d)
