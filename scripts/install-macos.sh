@@ -190,17 +190,36 @@ login_path() {
   "${SHELL:-/bin/zsh}" -lc 'printf %s "$PATH"' 2>/dev/null </dev/null || printf %s "$PATH"
 }
 
+# loaded: the gateway's job is still known to launchd, in either domain.
+loaded() {
+  launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || launchctl print "user/$(id -u)/$LABEL" >/dev/null 2>&1
+}
+
+# bootout can return while the old gateway and its terminals are still exiting, and bootstrapping the
+# same label then fails with "Bootstrap failed: 5: Input/output error". Wait up to 30s for it to go.
 stop_gateway() {
+  local i
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || launchctl bootout "user/$(id -u)/$LABEL" 2>/dev/null || true
+  for i in $(seq 1 60); do
+    loaded || return 0
+    sleep 0.5
+  done
+  log "$LABEL is still loaded 30s after bootout; starting anyway"
 }
 
 # A GUI login has the gui domain (and the Keychain claude logs in with); a plain SSH login only user.
 # A freshly bootstrapped agent was seen loaded but never started by RunAtLoad, so kickstart it.
+# The domain is chosen once, so a transient gui failure never lands the gateway in user, without the Keychain.
+# Bootstrap is retried for up to 20s: a job still being torn down refuses it with error 5 for a while.
 start_gateway() {
-  local domain="gui/$(id -u)"
-  launchctl bootstrap "$domain" "$PLIST" 2>/dev/null || { domain="user/$(id -u)"; launchctl bootstrap "$domain" "$PLIST"; } \
-    || { log "launchctl could not load $PLIST"; return 1; }
-  launchctl kickstart "$domain/$LABEL" >/dev/null || { log "launchctl could not start $LABEL"; return 1; }
+  local domain="gui/$(id -u)" error i
+  launchctl print "$domain" >/dev/null 2>&1 || domain="user/$(id -u)"
+  for i in $(seq 1 10); do
+    error=$(launchctl bootstrap "$domain" "$PLIST" 2>&1) && { error=; break; }
+    sleep 2
+  done
+  [ -z "$error" ] || { start_error="launchctl could not load $PLIST: $error"; log "$start_error"; return 1; }
+  launchctl kickstart "$domain/$LABEL" >/dev/null || { start_error="launchctl could not start $LABEL"; log "$start_error"; return 1; }
 }
 
 # healthy: the gateway answers /healthz within 60s.
@@ -211,6 +230,7 @@ healthy() {
     sleep 0.5
   done
   tail -n 40 "$LOG" >&2 || true
+  start_error="no /healthz answer within 60s"
   return 1
 }
 
@@ -225,15 +245,19 @@ activate() {
 }
 
 # start RELEASE: activate it and start its gateway; true once /healthz answers, within 60s.
-start() { activate "$1" && start_gateway && healthy; }
+# start_error says which step failed, for roll_back's message.
+start() {
+  start_error="setting up the release failed"
+  activate "$1" && start_gateway && healthy
+}
 
 # roll_back: the new release did not come up, so bring the previous release back and drop the new one.
 roll_back() {
-  local error="$name did not start: no /healthz answer within 60s"
+  local error="$name did not start: ${start_error:-no /healthz answer within 60s}"
   [ -n "$previous_name" ] && [ "$previous_name" != "$name" ] || die "$error; log: $LOG"
   log "$error; rolling back to $previous_name"
   stop_gateway
-  start "$previous_name" || die "$error, and $previous_name did not come back either; log: $LOG"
+  start "$previous_name" || die "$error, and $previous_name did not come back either ($start_error); log: $LOG"
   rm -rf "$PREFIX/releases/$name"
   status rolled_back "$error"
   log "rolled back to $previous_name; log: $LOG"

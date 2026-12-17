@@ -190,3 +190,51 @@ def test_an_unchanged_friendly_hostname_does_not_restart_caddy(mac):
         result = run(f'{stubs}setup_hostname', mac)
         assert result.returncode == 0, result.stderr
     assert (mac / 'calls').read_text() == 'restart\n'
+
+
+# launchctl stub: bootstrap fails with error 5 the first $FAILS times, as it does while bootout is still
+# tearing the old gateway down; print says the job is loaded the first $LINGER times it is asked.
+LAUNCHCTL = ('sleep() { :; }; id() { echo 501; }; '
+             'launchctl() { echo "$*" >> "$HOME/launchctl"; case $1 in '
+             'bootstrap) n=$(grep -c "^bootstrap" "$HOME/launchctl"); '
+             '[ "$n" -gt "${FAILS:-0}" ] || { echo "Bootstrap failed: 5: Input/output error" >&2; return 5; } ;; '
+             'print) case $2 in */*/*) [ "$(grep -c "^print .*/.*/" "$HOME/launchctl")" -gt "${LINGER:-0}" ] && return 113 ;; user/*) ;; *) [ -z "${NO_GUI:-}" ] || return 113 ;; esac; return 0 ;; esac; }; ')
+
+
+def test_bootstrap_is_retried_while_the_old_gateway_is_still_going_away(tmp_path):
+    result = run(f'{LAUNCHCTL}start_gateway', tmp_path, FAILS='3')
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / 'launchctl').read_text().splitlines()
+    assert [c for c in calls if c.startswith('bootstrap')] == ['bootstrap gui/501 ' + str(tmp_path / 'Library/LaunchAgents/io.github.cvillarr23.devbox.plist')] * 4
+    assert calls[-1] == 'kickstart gui/501/io.github.cvillarr23.devbox'
+
+
+def test_an_ssh_only_login_uses_the_user_domain(tmp_path):
+    result = run(f'{LAUNCHCTL}start_gateway', tmp_path, NO_GUI='1')
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'launchctl').read_text().splitlines()[-1] == 'kickstart user/501/io.github.cvillarr23.devbox'
+
+
+def test_a_bootstrap_that_keeps_failing_says_why(tmp_path):
+    result = run(f'{LAUNCHCTL}start_gateway || echo "error: $start_error"', tmp_path, FAILS='99')
+    assert 'error: launchctl could not load' in result.stdout
+    assert 'Bootstrap failed: 5' in result.stdout
+
+
+def test_stop_waits_until_launchd_has_let_go_of_the_gateway(tmp_path):
+    result = run(f'{LAUNCHCTL}stop_gateway', tmp_path, LINGER='5')
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / 'launchctl').read_text().splitlines()
+    assert calls[0] == 'bootout gui/501/io.github.cvillarr23.devbox'
+    assert sum(c.startswith('print gui/') for c in calls) == 6
+
+
+def test_a_rollback_names_the_step_that_failed(tmp_path):
+    (tmp_path / 'Library/Application Support/devbox/releases/v2.0.0').mkdir(parents=True)
+    code = ('activate() { active=$1; }; stop_gateway() { :; }; healthy() { :; }; '
+            'start_gateway() { [ "$active" != v2.0.0 ] || { start_error="launchctl could not load x"; return 1; }; }; '
+            'status_file=$HOME/status.json name=v2.0.0 previous_name=v1.0.0; start "$name" || roll_back')
+    result = run(code, tmp_path)
+    assert result.returncode == 3, result.stderr
+    error = json.loads((tmp_path / 'status.json').read_text())['error']
+    assert error == 'v2.0.0 did not start: launchctl could not load x'
