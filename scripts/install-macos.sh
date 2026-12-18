@@ -15,7 +15,7 @@
 # --unattended never prompts and fails instead of asking for sudo. See docs/macos-native.md.
 set -euo pipefail
 
-DEVBOX_VERSION=0.5.0
+DEVBOX_VERSION=0.5.1
 REPO=cvillarr23/devbox
 PREFIX="$HOME/Library/Application Support/devbox"
 LABEL=io.github.cvillarr23.devbox
