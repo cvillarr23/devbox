@@ -1,17 +1,17 @@
-"""`devbox ssh-elevated`: SSH with a key that lives only in OpenBao, behind bao-elevate.
+"""`devbox ssh-elevated`: SSH with a key that lives only in OpenBao or Vault, behind bao-elevate.
 
 The privileged key (for example one that can sudo on the host) is never mounted. With the
 session's elevated token it is read from KV, written into a private temporary directory for the
 length of one ssh run, then overwritten and removed. Pure Python and plain OpenSSH, so it
 behaves the same on Linux, Docker Desktop for Mac and Kubernetes.
 """
-import json
 import os
 import signal
 import subprocess
 import tempfile
 
 import bao_elevate
+import secrets_config
 from bao_elevate import ElevateError
 
 NOT_CONFIGURED = (
@@ -37,25 +37,32 @@ def read_token(session):
 
 
 def read_key(token, path):
-    """The KV v2 fields at PATH, read with the elevated token through the bao CLI."""
-    env = {**os.environ, 'BAO_TOKEN': token, 'VAULT_TOKEN': token, 'BAO_ADDR': bao_elevate.bao_addr()}
-    try:
-        done = subprocess.run(['bao', 'kv', 'get', '-format=json', path], env=env,
-                              capture_output=True, text=True, timeout=30)
-    except FileNotFoundError:
-        raise ElevateError('the bao CLI is not installed')
-    except subprocess.TimeoutExpired:
-        raise ElevateError('bao kv get timed out')
-    if done.returncode != 0:
-        raise ElevateError(f'bao kv get {path} failed: ' + (done.stderr.strip().splitlines() or ['no output'])[-1][:300])
-    try:
-        data = json.loads(done.stdout)['data']['data']
-    except (ValueError, KeyError, TypeError):
+    """The KV v2 fields at PATH, read over HTTP with the elevated token."""
+    addr = bao_elevate.bao_addr()
+    headers = secrets_config.headers(token)
+    mount = _kv_mount(addr, headers, path)
+    status, resp = bao_elevate.http_json('GET', f'{addr}/v1/{mount}data/{path[len(mount):]}', headers, timeout=30)
+    if status != 200:
+        raise ElevateError(f'reading {path} failed ({status}): {bao_elevate.error_text(resp)}')
+    data = (resp.get('data') or {}).get('data')
+    if not isinstance(data, dict):
         raise ElevateError(f'{path} is not a KV v2 secret')
     missing = [k for k in REQUIRED if not (isinstance(data.get(k), str) and data[k].strip())]
     if missing:
         raise ElevateError(f'{path} has no {", ".join(missing)}')
     return data
+
+
+def _kv_mount(addr, headers, path):
+    """The KV v2 mount holding PATH ("secret/"), asked the way the bao and vault CLIs ask it."""
+    status, resp = bao_elevate.http_json('GET', f'{addr}/v1/sys/internal/ui/mounts/{path}', headers, timeout=30)
+    if status != 200:
+        raise ElevateError(f'reading {path} failed ({status}): {bao_elevate.error_text(resp)}')
+    info = resp.get('data') or {}
+    mount = info.get('path') or ''
+    if (info.get('options') or {}).get('version') != '2' or not mount or not path.startswith(mount):
+        raise ElevateError(f'{path} is not a KV v2 secret')
+    return mount
 
 
 def _write_private(path, text):

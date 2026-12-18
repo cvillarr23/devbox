@@ -27,6 +27,7 @@ import diagnostics
 import prompt_answer
 import release
 import report
+import secrets_config
 import session_details
 import settings_registry
 import status_hub
@@ -171,7 +172,7 @@ def _cookie_secure(request):
 
 def page(name):
     config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
-              'bao': bool(os.environ.get('DEVBOX_BAO_ADDR', '').strip())}
+              'bao': bool(secrets_config.addr())}
     text = (WEB / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
     return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
@@ -741,12 +742,18 @@ async def bao_status(request):
     environment = runtime.bao_remote()
     try:
         if environment:
-            return web.json_response(await runtime.bao_token(environment, {'action': 'status', 'addr': bao.addr}))
+            return web.json_response(await runtime.bao_token(environment, _bao_status_args(bao)))
         return web.json_response(await bao.status(request.app['client']))
     except (HelperTooOld, TargetOffline, ValueError) as exc:
         return web.json_response({'enabled': True, 'error': str(exc)})
     except bao_login.BaoError as exc:
         return web.json_response({'enabled': True, 'error': str(exc)})
+
+
+def _bao_status_args(bao):
+    """The helper's `bao-token` status request; an empty namespace is left out so older helpers still answer."""
+    args = {'action': 'status', 'addr': bao.addr, 'label': bao.label}
+    return {**args, 'namespace': bao.namespace} if bao.namespace else args
 
 
 async def bao_start(request):

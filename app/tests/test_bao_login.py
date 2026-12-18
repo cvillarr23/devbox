@@ -20,6 +20,7 @@ import server
 PUBLIC = 'https://devbox.example.com'
 TOKEN = 's.SECRET-bao-token-value'
 CODE = 'SECRET-oauth-code'
+AMBIENT = ('BAO_ADDR', 'VAULT_ADDR', 'VAULT_NAMESPACE', 'BAO_NAMESPACE')
 
 
 class FakeBao:
@@ -27,6 +28,7 @@ class FakeBao:
 
     def __init__(self):
         self.calls = []
+        self.namespaces = []  # X-Vault-Namespace of every request, None when absent
         self.states = {}
         self.redirect_ok = True
         self.callback_error = None
@@ -63,7 +65,13 @@ class FakeBao:
 @pytest_asyncio.fixture
 async def fake_bao():
     bao = FakeBao()
-    app = web.Application()
+
+    @web.middleware
+    async def record_namespace(request, handler):
+        bao.namespaces.append(request.headers.get('X-Vault-Namespace'))
+        return await handler(request)
+
+    app = web.Application(middlewares=[record_namespace])
     app.router.add_post('/v1/auth/oidc/oidc/auth_url', bao.auth_url)
     app.router.add_get('/v1/auth/oidc/oidc/callback', bao.callback)
     app.router.add_get('/v1/auth/token/lookup-self', bao.lookup_self)
@@ -72,7 +80,7 @@ async def fake_bao():
 
 
 def _env(tmp_path, monkeypatch):
-    for key in [k for k in os.environ if k.startswith('DEVBOX_')]:
+    for key in [k for k in os.environ if k.startswith('DEVBOX_') or k in AMBIENT]:
         monkeypatch.delenv(key)
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
@@ -326,6 +334,49 @@ async def test_custom_role_and_mount(tmp_path, monkeypatch, fake_bao):
     assert (login.addr, login.role, login.mount) == ('http://openbao.openbao.svc:8200', 'reader', 'google')
 
 
+@pytest.mark.asyncio
+async def test_new_names_and_old_aliases_give_the_same_login(tmp_path, monkeypatch, fake_bao):
+    _env(tmp_path, monkeypatch)
+    for prefix, role, mount in (('DEVBOX_BAO_', 'ROLE', 'MOUNT'), ('DEVBOX_SECRETS_', 'OIDC_ROLE', 'OIDC_MOUNT')):
+        monkeypatch.setenv(prefix + 'ADDR', 'http://openbao:8200')
+        monkeypatch.setenv(prefix + role, 'reader')
+        monkeypatch.setenv(prefix + mount, 'google')
+        login = bao_login.from_env()
+        assert (login.addr, login.role, login.mount, login.namespace, login.label) == (
+            'http://openbao:8200', 'reader', 'google', '', 'OpenBao')
+        for name in (prefix + 'ADDR', prefix + role, prefix + mount):
+            monkeypatch.delenv(name)
+
+
+def test_vault_addr_counts_only_for_the_vault_provider(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    monkeypatch.setenv('VAULT_ADDR', 'https://vault.example.com:8200/')
+    monkeypatch.setenv('VAULT_NAMESPACE', 'team-a')
+    assert bao_login.from_env() is None
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER', 'vault')
+    login = bao_login.from_env()
+    assert (login.addr, login.namespace, login.label) == ('https://vault.example.com:8200', 'team-a', 'Vault')
+    monkeypatch.setenv('DEVBOX_BAO_ADDR', 'http://explicit:8200')
+    assert bao_login.from_env().addr == 'http://explicit:8200'
+
+
+@pytest.mark.asyncio
+async def test_namespace_goes_on_every_call_only_when_set(tmp_path, monkeypatch, fake_bao):
+    home = _env(tmp_path, monkeypatch)
+    bao, addr = fake_bao
+    monkeypatch.setenv('DEVBOX_BAO_ADDR', addr)
+    for space in ('', 'admin/team-a'):
+        monkeypatch.setenv('DEVBOX_SECRETS_NAMESPACE', space)
+        bao.namespaces.clear()
+        app = server.create_app(runtime.Runtime())
+        async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+            client.origin = f'http://{client.host}:{client.port}'
+            await callback(client, await start_state(client))
+            assert (await (await client.get('/api/bao')).json())['logged_in'] is True
+        assert bao.namespaces == [space or None] * 3
+        (home / '.vault-token').unlink()
+
+
 @pytest.mark.parametrize('key,value', [
     ('DEVBOX_BAO_ADDR', 'openbao:8200'), ('DEVBOX_BAO_ROLE', 'a b'),
     ('DEVBOX_BAO_MOUNT', '../sys'), ('DEVBOX_BAO_ROLE', 'x?y')])
@@ -492,3 +543,22 @@ def test_bao_token_feature_announced_and_bundled():
     import release
     assert 'bao-token' in release.FEATURES
     assert 'vault_token.py' in bootstrap.BUNDLE_APP_FILES
+
+
+def test_a_malformed_vault_addr_fails_startup_for_the_vault_provider(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER', 'vault')
+    monkeypatch.setenv('VAULT_ADDR', 'vault:8200')
+    with pytest.raises(ValueError):
+        server.create_app(runtime.Runtime())
+
+
+@pytest.mark.asyncio
+async def test_dashboard_shows_control_when_the_address_comes_from_local_toml(tmp_path, monkeypatch, fake_bao):
+    home = _env(tmp_path, monkeypatch)
+    (home / '.config/devbox').mkdir(parents=True)
+    (home / '.config/devbox/local.toml').write_text('[secrets]\naddr = "%s"\n' % fake_bao[1])
+    app = server.create_app(runtime.Runtime())
+    assert app['bao'].addr == fake_bao[1]
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+        assert '"bao": true' in await (await client.get('/')).text()

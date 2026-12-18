@@ -14,11 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import messages
 import runtime
 import server
+import secrets_config
 import settings_registry
 import spawn
 import user_config
 
-ENV_VARS = ("DEVBOX_DEFAULT_ENVIRONMENT", "DEVBOX_WORKSPACE", "DEVBOX_OPEN_TARGET", "DEVBOX_LOGIN_DAYS", "DEVBOX_NATIVE")
+ENV_VARS = ("DEVBOX_DEFAULT_ENVIRONMENT", "DEVBOX_WORKSPACE", "DEVBOX_OPEN_TARGET", "DEVBOX_LOGIN_DAYS", "DEVBOX_NATIVE",
+            "DEVBOX_SECRETS_ADDR", "DEVBOX_BAO_ADDR", "VAULT_ADDR", "VAULT_NAMESPACE", "BAO_NAMESPACE")
 
 
 @pytest.fixture(autouse=True)
@@ -123,7 +125,8 @@ def test_registry_defaults_match_the_code_that_uses_them():
 def test_every_registry_env_var_is_documented():
     docs = (Path(__file__).resolve().parents[2] / "docs/configuration.md").read_text()
     for setting in settings_registry.SETTINGS:
-        assert setting.env is None or "`%s`" % setting.env in docs
+        for name in (setting.env, *setting.aliases):
+            assert name is None or "`%s`" % name in docs, name
         assert "`%s`" % setting.key in docs, setting.key
 
 
@@ -204,7 +207,7 @@ async def test_patch_needs_origin_and_access_when_access_only(dashboard, home):
 
 
 def test_another_section_is_just_more_entries(home):
-    assert [s["name"] for s in settings_registry.describe()][-1] == "Updates"
+    assert [s["name"] for s in settings_registry.describe()][-2:] == ["Updates", "Secrets"]
     settings_registry.update({"updates.mode": "auto", "updates.notify_pms": False})
     assert user_config.section("updates") == {"mode": "auto", "notify_pms": False}
     with pytest.raises(ValueError):
@@ -308,3 +311,44 @@ def test_agent_toggles_follow_the_registry(home, monkeypatch):
     assert bootstrap.remote_control_enabled() is True
     monkeypatch.setenv("DEVBOX_CLAUDE_IN_CHROME", "off")
     assert bootstrap.claude_in_chrome_enabled() is False
+
+
+def test_a_new_env_name_beats_its_alias_which_beats_the_files(home):
+    (home / "local.toml").write_text('[secrets]\naddr = "http://file:8200"\n')
+    assert settings_registry.resolve("secrets.addr", {})["source"] == "local.toml"
+    old = settings_registry.resolve("secrets.addr", {"DEVBOX_BAO_ADDR": "http://old:8200"})
+    assert (old["value"], old["env"], old["read_only"]) == ("http://old:8200", "DEVBOX_BAO_ADDR", True)
+    both = {"DEVBOX_BAO_ADDR": "http://old:8200", "DEVBOX_SECRETS_ADDR": "http://new:8200"}
+    assert settings_registry.resolve("secrets.addr", both)["env"] == "DEVBOX_SECRETS_ADDR"
+    with pytest.raises(ValueError, match="set by DEVBOX_BAO_ADDR"):
+        settings_registry.update({"secrets.addr": "http://x:8200"}, {"DEVBOX_BAO_ADDR": "http://old:8200"})
+
+
+def test_a_bad_alias_value_lets_the_next_layer_show_through(home):
+    assert settings_registry.get("secrets.oidc_role", {"DEVBOX_BAO_ROLE": "a b"}) == "admin"
+    assert settings_registry.get("secrets.oidc_mount", {"DEVBOX_BAO_MOUNT": "/google/"}) == "/google/"
+
+
+def test_ambient_vault_variables_sit_below_the_files(home):
+    ambient = {"VAULT_ADDR": "https://vault.example.com:8200", "VAULT_NAMESPACE": "team-a"}
+    assert settings_registry.get("secrets.addr", ambient) == ""
+    assert settings_registry.get("secrets.namespace", ambient) == "team-a"
+    (home / "local.toml").write_text('[secrets]\nprovider = "vault"\n')
+    assert settings_registry.get("secrets.addr", ambient) == "https://vault.example.com:8200"
+    (home / "local.toml").write_text('[secrets]\nprovider = "vault"\naddr = "http://file:8200"\nnamespace = ""\n')
+    assert settings_registry.get("secrets.addr", ambient) == "http://file:8200"
+    assert settings_registry.get("secrets.namespace", ambient) == ""
+
+
+def test_trial_env_resolves_as_before(home):
+    """Trial sets BAO_ADDR, DEVBOX_BAO_ADDR and DEVBOX_BAO_K8S_ROLE and has no [secrets] config."""
+    trial = {"BAO_ADDR": "http://openbao.openbao.svc:8200", "DEVBOX_BAO_ADDR": "https://bao.example.com",
+             "DEVBOX_BAO_K8S_ROLE": "devbox-trial", "DEVBOX_BAO_BROKER_URL": "http://bao-broker-api.bao-broker.svc:8080"}
+    assert secrets_config.provider(trial) == "openbao" and secrets_config.label(trial) == "OpenBao"
+    assert secrets_config.addr(trial) == "https://bao.example.com"
+    assert secrets_config.elevation_addr(trial) == "http://openbao.openbao.svc:8200"
+    assert settings_registry.get("secrets.k8s_role", trial) == "devbox-trial"
+    assert secrets_config.headers("t", trial) == {"X-Vault-Token": "t"}
+    assert secrets_config.elevation_addr({}) == "http://openbao.openbao.svc:8200"
+    assert secrets_config.elevation_addr({"DEVBOX_BAO_ADDR": "http://b:8200/"}) == "http://b:8200"
+    assert secrets_config.elevation_addr({"DEVBOX_SECRETS_PROVIDER": "vault"}) == ""
