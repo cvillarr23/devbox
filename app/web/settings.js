@@ -98,17 +98,6 @@
     return box;
   }
 
-  async function environmentsSection() {
-    const box = card('Environments');
-    try {
-      const list = await api('/api/environments');
-      const rows = list.map(env => el('li', {textContent: env.name + ' (' + env.type + ')' + (env.default ? ' - default' : '')}));
-      box.append(el('ul', {}, ...rows));
-    } catch (error) { box.append(el('p', {className: 'status err', textContent: error.message})); }
-    box.append(el('p', {className: 'note', textContent: 'Edit environments.yaml to add or change targets; the editor with test and bootstrap comes next.'}));
-    return box;
-  }
-
   async function securitySection(about) {
     const box = card('Security');
     const status = el('div', {className: 'status', role: 'status'});
@@ -160,9 +149,9 @@
     for (const name of [...ORDER_BEFORE, ...others.map(section => section.name)]) {
       if (byName[name]) cards.push(registrySection(byName[name], status));
     }
-    cards.push(await environmentsSection());
-    cards.push(await placeholder('Peers', 'Pairing with other devbox gateways is not available yet.'));
-    cards.push(await placeholder('Privacy', 'Telemetry consent is not available yet.'));
+    cards.push(card('Environments'));
+    cards.push(await placeholder('Peers', 'Pairing with other devbox gateways will be set up here once peer pairing ships.'));
+    cards.push(await placeholder('Privacy', 'Telemetry consent will be set here once it ships.'));
     cards.push(await securitySection(about), await aboutSection(about));
     document.getElementById('sections').replaceChildren(...cards);
     for (const [name, fns] of Object.entries(extensions)) {

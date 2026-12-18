@@ -6,7 +6,7 @@
 | `DEVBOX_BIND_HOST` | `0.0.0.0` | Address the HTTP listeners bind. The native macOS install sets `127.0.0.1` ([native macOS](macos-native.md)) |
 | `DEVBOX_STATE_DIR` | `/data` | Notes, runtime registry, and generated access token |
 | `DEVBOX_WORKSPACE` | `/workspace` | Setting `general.workspace`. Session starting directory. A remote session with no directory starts in the target's `DEVBOX_WORKSPACE` when set, otherwise its home directory; restoring a remote session whose directory was removed starts in the nearest existing parent |
-| `DEVBOX_ENVIRONMENTS` | `/etc/devbox/environments.yaml` | Named target configuration |
+| `DEVBOX_ENVIRONMENTS` | `/etc/devbox/environments.yaml` | Named target configuration. Environments added on the Settings page go to `environments.local.yaml` in `DEVBOX_STATE_DIR` and replace entries of the same name |
 | `DEVBOX_OPEN_TARGET` | `auto` (`local` on the native macOS install) | Setting `general.open_target`. Destination used by `BROWSER` and `xdg-open`: `auto` opens localhost and cluster-internal URLs (`*.svc`, `*.cluster.local`, `*.internal`) in devbox's Chrome and everything else in the viewer's browser; `local` or `remote` forces one |
 | `DEVBOX_AUTH_MODE` | `token` | `token` login, `proxy` for externally authenticated access, or `cloudflare-access` to verify the Cloudflare Access JWT |
 | `DEVBOX_ACCESS_TEAM_DOMAIN` | unset | `cloudflare-access` only, required: team domain, e.g. `myteam.cloudflareaccess.com` |
@@ -298,7 +298,13 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
 | Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` |
 
-The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out), **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting. Per-environment Remote Control and Chrome overrides stay in `environments.yaml`.
+The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out), **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
+
+**Environments** lists every target with the file it comes from and has **Test**, **Bootstrap** and **Doctor** for each one. Test reaches the target (for Kubernetes, finds its one ready pod), prints its `python3` version and greets the helper without installing anything; when the helper is missing or another release it says so, and Bootstrap installs or updates it (the same as `devbox env bootstrap <name>`). Doctor shows `devbox doctor` as the target's helper sees it.
+
+**Add environment** and **Edit** write `$DEVBOX_STATE_DIR/environments.local.yaml`, never `DEVBOX_ENVIRONMENTS`, which is often a read-only mount (compose, a ConfigMap) or a tracked file with comments. An entry there replaces the environments file's entry of the same name; **Copy to edit** on a file entry starts one. Removing it brings the file's entry back. An entry of the environments file itself can't be removed from the page: edit that file. The form covers the keys devbox reads: `host`, or `context`, `namespace`, `selector` and `container`, plus `path`, `auto_bootstrap` and the per-environment `claude_remote_control` and `claude_in_chrome` overrides. Changes apply to new sessions and reconnects at once; connected sessions keep their connection. The page refuses to remove the default environment or one that sessions use. Saving and removing are dashboard-only user actions; Test is dashboard-only, and Bootstrap stays open to `devbox env bootstrap` over the control socket.
+
+**Peers** and **Privacy** are placeholders until gateway pairing and telemetry consent ship.
 
 The native macOS install no longer exports `DEVBOX_OPEN_TARGET` or `DEVBOX_LOGIN_DAYS`; their defaults there are `local` and `365`, so the page can change them. A Mac installed earlier keeps the exported values, which show as set by the environment until the install is upgraded and the launchd job reloaded.
 
