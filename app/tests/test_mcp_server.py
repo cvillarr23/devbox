@@ -54,8 +54,8 @@ class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 
 @pytest.fixture
-def control(tmp_path):
-    server = FakeControl(str(tmp_path / 'c.sock'))
+def control(short_dir):
+    server = FakeControl(os.path.join(short_dir, 'c.sock'))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
     server.shutdown()

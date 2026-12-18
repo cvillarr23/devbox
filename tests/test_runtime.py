@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -419,10 +420,10 @@ async def test_kill_restriction(state):
 
 
 @pytest.mark.asyncio
-async def test_socket_kill_of_non_child_refused_without_client_flag(state, tmp_path):
+async def test_socket_kill_of_non_child_refused_without_client_flag(state, short_dir):
     rt = _kill_runtime(state, {}, {'a': 'pm'})
     app = server.create_app(rt)
-    app['socket'] = str(tmp_path / 's.sock')
+    app['socket'] = os.path.join(short_dir, 's.sock')
     from aiohttp import web
     runner = web.AppRunner(app)
     await runner.setup()

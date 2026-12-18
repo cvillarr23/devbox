@@ -188,3 +188,10 @@ def test_launch_agent_remembers_the_install_flags_for_an_upgrade(mac):
     assert 'DEVBOX_INSTALL_FLAGS' not in native_install.launch_agent(mac, 7680, mac.home, '')['EnvironmentVariables']
     env = native_install.launch_agent(mac, 7680, mac.home, '', install_flags=['--no-remote-control', '--no-chrome'])
     assert env['EnvironmentVariables']['DEVBOX_INSTALL_FLAGS'] == '--no-remote-control --no-chrome'
+
+
+def test_a_prefix_with_a_too_long_socket_path_is_refused(tmp_path):
+    long = native_install.Layout(tmp_path / ('x' * 100), tmp_path)
+    with pytest.raises(SystemExit, match='control socket path .* bytes'):
+        native_install.check_socket_path(long)
+    native_install.check_socket_path(native_install.Layout('/Users/me/Library/Application Support/devbox', tmp_path))

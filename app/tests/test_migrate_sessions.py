@@ -2,6 +2,7 @@
 import io
 import json
 import sys
+import os
 from pathlib import Path
 
 import pytest
@@ -138,9 +139,9 @@ def test_stored_connected_with_no_server_migrates(state, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('force', [False, True])
-def test_running_server_refused_even_with_force(state, tmp_path, monkeypatch, force):
+def test_running_server_refused_even_with_force(state, short_dir, monkeypatch, force):
     import socket
-    path = str(tmp_path / 's.sock')
+    path = os.path.join(short_dir, 's.sock')
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(path)
     server.listen(1)
