@@ -151,7 +151,7 @@ class Runtime:
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts')
     USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
-    USER_ACTION_LABELS = {'answer': 'answer prompts', 'input': 'type input', 'bao-token': 'store the OpenBao token'}
+    USER_ACTION_LABELS = {'answer': 'answer prompts', 'input': 'type input', 'bao-token': 'store the OpenBao or Vault token'}
 
     def __init__(self):
         self.targets = environments.load()
@@ -847,7 +847,7 @@ class Runtime:
             raise TargetOffline('target offline: %s' % exc) from exc
 
     def bao_remote(self):
-        """The environment the dashboard's OpenBao token belongs in, or None when sessions run on the gateway."""
+        """The environment the dashboard's OpenBao or Vault token belongs in, or None when sessions run on the gateway."""
         name = self.default_environment
         target = self.targets.get(name)
         return None if target is None or target['type'] == 'local' else name
@@ -865,7 +865,7 @@ class Runtime:
                 remote = Remote(await environments.resolve(self.targets[environment]))
                 await remote.connect()
             if 'bao-token' not in remote.features:
-                raise HelperTooOld('The helper on %s cannot store the OpenBao token; update the target helper '
+                raise HelperTooOld('The helper on %s cannot store the OpenBao or Vault token; update the target helper '
                                    '(devbox env bootstrap)' % environment)
             if args.get('namespace') and 'secrets-namespace' not in remote.features:
                 raise HelperTooOld('The helper on %s cannot use a secrets namespace; update the target helper '

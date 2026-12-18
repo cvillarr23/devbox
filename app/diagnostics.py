@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 
+import secrets_config
+
 ROOT = Path(__file__).resolve().parent
 MANAGED_SETTINGS = {'codex': Path('/etc/codex/requirements.toml'),
                     'claude': Path('/Library/Application Support/ClaudeCode/managed-settings.json'
@@ -40,8 +42,11 @@ def confinement():
 
 IMAGE_HINTS = {'gh': 'Rebuild the image; the GitHub CLI is installed from the pinned GH_VERSION release.',
                'bao': 'Rebuild the image; the OpenBao CLI is installed from the pinned BAO_VERSION release.',
+               'vault': 'The image does not bundle the HashiCorp Vault CLI (BUSL-1.1); install it or mount a vault '
+                        'binary on PATH. devbox itself only needs the HTTP API.',
                'go': 'Rebuild the image; the Go toolchain is installed from the pinned GO_VERSION release.'}
-BREW_HINTS = {'gh': 'brew install gh', 'bao': 'brew install openbao', 'go': 'brew install go',
+BREW_HINTS = {'gh': 'brew install gh', 'bao': 'brew install openbao', 'vault': 'brew install hashicorp/tap/vault',
+              'go': 'brew install go',
               'zellij': 'brew install zellij', 'ttyd': 'brew install ttyd'}
 MAC_CHROME = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 
@@ -133,7 +138,7 @@ def report():
         ('codex', ['--version']), ('claude', ['--version']), ('zellij', ['--version']),
         ('ttyd', ['--version']), ('google-chrome', ['--version']), ('node', ['--version']),
         ('python3', ['--version']), ('git', ['--version']),
-        ('kubectl', ['version', '--client', '-o', 'json']), ('gh', ['--version']), ('bao', ['version']),
+        ('kubectl', ['version', '--client', '-o', 'json']), ('gh', ['--version']), (secrets_config.cli(), ['version']),
         ('go', ['version']),
     ):
         executable = _executable(name)

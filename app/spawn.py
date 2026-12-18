@@ -16,6 +16,7 @@ import devbox_store as store
 import work_items
 import pane_input
 import prompt_templates
+import secrets_config
 import settings_registry
 import user_config
 
@@ -346,6 +347,21 @@ def open_target_env(env):
     return env
 
 
+def secrets_env(env):
+    """Point the session's `bao` or `vault` CLI at the configured server; values already in env win.
+
+    Both CLIs get the same address and namespace: the one already exported, else the [secrets] settings."""
+    addr = env.get("BAO_ADDR") or env.get("VAULT_ADDR") or secrets_config.addr(env)
+    if addr:
+        env.setdefault("BAO_ADDR", addr)
+        env.setdefault("VAULT_ADDR", addr)
+    space = env.get("BAO_NAMESPACE") or env.get("VAULT_NAMESPACE") or secrets_config.namespace(env)
+    if space:
+        env.setdefault("BAO_NAMESPACE", space)
+        env.setdefault("VAULT_NAMESPACE", space)
+    return env
+
+
 def chrome_device_env(env):
     """Pin Claude in Chrome to the browser chosen in devbox config; a value already in env wins.
 
@@ -448,6 +464,7 @@ def restore_session(name, cwd):
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
     open_target_env(env)
+    secrets_env(env)
     chrome_device_env(env)
     _create_detached(name, cwd, _reconnect_layout(name, default_layout()), env)
 
@@ -465,6 +482,7 @@ def start_agent(name, cwd, spec, prompt):
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
     open_target_env(env)
+    secrets_env(env)
     chrome_device_env(env)
     _create_detached(name, cwd, layout_file, env)
     if spec["agent"] == "claude":
