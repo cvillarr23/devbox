@@ -172,7 +172,7 @@ def _cookie_secure(request):
 
 def page(name):
     config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
-              'bao': bool(secrets_config.addr())}
+              'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
     text = (WEB / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
     return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
@@ -509,7 +509,7 @@ def _log_callback(state, flow, outcome):
 
 
 async def auth_callback(request):
-    """Finish a dashboard OpenBao login, or replay a relay login to its session's loopback port."""
+    """Finish a dashboard OpenBao or Vault login, or replay a relay login to its session's loopback port."""
     state = request.query.get('state', '')
     bao = request.app['bao']
     if bao is not None and bao.owns(state):
@@ -545,11 +545,11 @@ async def _bao_callback(request, bao, state):
         nonce = bao.claim(state)
     except auth_relay.Expired:
         _log_callback(state, 'bao', 'expired')
-        return _relay_page(410, 'This OpenBao login expired (logins last 5 minutes). Start it again from the dashboard.')
+        return _relay_page(410, 'This %s login expired (logins last 5 minutes). Start it again from the dashboard.' % bao.label)
     except auth_relay.Unknown:
         # Raced with another tab using the same link.
         _log_callback(state, 'bao', 'unknown')
-        return _relay_page(404, 'This OpenBao login was already used. Start it again from the dashboard.')
+        return _relay_page(404, 'This %s login was already used. Start it again from the dashboard.' % bao.label)
     runtime, environment = request.app['runtime'], request.app['runtime'].bao_remote()
     store_token = None
     if environment:
@@ -559,7 +559,7 @@ async def _bao_callback(request, bao, state):
         ttl = await bao.finish(request.app['client'], state, nonce, request.query, store_token)
     except bao_login.BaoError as exc:
         _log_callback(state, 'bao', 'failed')
-        return _relay_page(502, 'OpenBao login failed: ' + html.escape(str(exc)))
+        return _relay_page(502, '%s login failed: ' % bao.label + html.escape(str(exc)))
     except (HelperTooOld, TargetOffline) as exc:
         _log_callback(state, 'bao', 'write-failed')
         return _relay_page(502, 'Signed in, but the token could not be delivered to %s: ' % html.escape(environment)
@@ -570,7 +570,7 @@ async def _bao_callback(request, bao, state):
     _log_callback(state, 'bao', 'claimed')
     expiry = f' It expires in {ttl // 60} min.' if isinstance(ttl, int) and ttl > 0 else ''
     where = 'on ' + html.escape(environment) if environment else 'for every session'
-    return _relay_page(200, 'Logged in to OpenBao. The token is in ~/.vault-token %s.' % where
+    return _relay_page(200, 'Logged in to %s. The token is in ~/.vault-token %s.' % (bao.label, where)
                        + expiry + ' You can close this tab.')
 
 

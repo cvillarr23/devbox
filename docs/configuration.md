@@ -26,7 +26,7 @@
 | `DEVBOX_DEFAULT_ENVIRONMENT` | unset (`local`) | Setting `general.default_environment`. Environment from `environments.yaml` used by sessions created in the dashboard and by top-level `devbox spawn`; it is preselected in the new-session form. Child sessions still default to their parent's environment, and `local` stays selectable. The server refuses to start if the name isn't configured |
 | `DEVBOX_PUBLIC_URL` | unset (`devbox spawn` prints `http://localhost:$DEVBOX_PORT`) | Public origin, for example `https://devbox.example.com`. Sets `publicHost` in the dashboard config and adds an absolute `view_url` to each session in the API and to `devbox-session --json`; `devbox spawn` prints it too |
 | `DEVBOX_SECRETS_PROVIDER` | `openbao` | Setting `secrets.provider`: `openbao` or `vault` (HashiCorp Vault). Both speak the same HTTP API; the provider picks the labels and whether `VAULT_ADDR` counts |
-| `DEVBOX_SECRETS_ADDR` | unset | Setting `secrets.addr`. Address of the secrets server the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** button ([OpenBao login](#openbao-login-from-the-dashboard)); unset hides it and changes nothing else. `DEVBOX_BAO_ADDR` is the older name and still works. With `provider = "vault"`, an unset value falls back to `VAULT_ADDR` |
+| `DEVBOX_SECRETS_ADDR` | unset | Setting `secrets.addr`. Address of the secrets server the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** (or **Vault**) button ([OpenBao login](#openbao-login-from-the-dashboard)); unset hides it and changes nothing else. `DEVBOX_BAO_ADDR` is the older name and still works. With `provider = "vault"`, an unset value falls back to `VAULT_ADDR` |
 | `DEVBOX_SECRETS_NAMESPACE` | unset (`VAULT_NAMESPACE`, else `BAO_NAMESPACE`) | Setting `secrets.namespace`. Sent as `X-Vault-Namespace` on every call to the server (Vault Enterprise, HCP Vault, OpenBao namespaces) |
 | `DEVBOX_SECRETS_OIDC_ROLE` | `admin` | Setting `secrets.oidc_role`. OIDC role for the dashboard login. Older name: `DEVBOX_BAO_ROLE` |
 | `DEVBOX_SECRETS_OIDC_MOUNT` | `oidc` | Setting `secrets.oidc_mount`. Path of the OIDC auth mount (`auth/<mount>`). Older name: `DEVBOX_BAO_MOUNT` |
@@ -237,9 +237,29 @@ The command prints an authorization URL. `auth-relay` registers its `state` with
 - With no `DEVBOX_PUBLIC_URL`, `auth-relay` reports why it can't relay and the command keeps running, so the callback URL can still be pasted back by hand.
 - `gh auth login --web` needs none of this: it uses the device-code flow.
 
+## Secrets (OpenBao or Vault)
+
+devbox talks to [OpenBao](https://openbao.org) or HashiCorp Vault (self-hosted, Enterprise or HCP) for the [dashboard login](#openbao-login-from-the-dashboard) and [elevated access](#elevated-openbao-access-devbox-bao-elevate). Both servers speak the same HTTP API, and devbox only uses that API, so the choice changes labels, defaults and the CLI the doctor checks. Set it under `[secrets]` in `config.toml`, or on the [Settings page](#settings-page):
+
+```toml
+[secrets]
+provider = "vault"                          # or "openbao" (the default)
+addr = "https://vault.example.com:8200"     # unset with provider = "vault": VAULT_ADDR
+namespace = "admin/team-a"                  # Vault Enterprise / HCP; unset: VAULT_NAMESPACE, else BAO_NAMESPACE
+oidc_role = "devbox"                        # default admin
+oidc_mount = "oidc"                         # auth/<mount>
+k8s_role = "devbox"                         # bao-elevate's kubernetes auth role
+```
+
+- **Older names.** `DEVBOX_BAO_ADDR`, `DEVBOX_BAO_ROLE`, `DEVBOX_BAO_MOUNT` and `DEVBOX_BAO_K8S_ROLE` keep working as aliases of the `DEVBOX_SECRETS_*` variables, so an existing OpenBao install needs no change. `VAULT_ADDR` counts only with `provider = "vault"`, so an OpenBao gateway that happens to have it set never gains a login button.
+- **Namespaces.** With `namespace` set, every call devbox makes sends `X-Vault-Namespace`: the OIDC login, the token status, elevation and the `ssh-elevated` KV read. Sessions get `VAULT_NAMESPACE` and `BAO_NAMESPACE`. OpenBao 2.x has namespaces too; the setting works the same with either provider. Leave it empty on Vault Community and on HCP's root namespace.
+- **The OIDC role.** Set it up on Vault exactly as on OpenBao: an OIDC auth mount (`vault auth enable oidc`), a role whose `allowed_redirect_uris` includes `<DEVBOX_PUBLIC_URL>/oidc/callback` (and the `:443` form), and the same URI on the IdP's OAuth client. In a namespace, create the mount and role inside it (`vault auth enable -namespace=admin/team-a oidc`).
+- **Sessions.** Every session gets `BAO_ADDR` and `VAULT_ADDR` set to the same address, from the gateway's own `BAO_ADDR` or `VAULT_ADDR` when one is set, else `secrets.addr`. A value already in the gateway's environment is never replaced. The token the dashboard stores in `~/.vault-token` is read by both CLIs.
+- **The CLI.** The image bundles `bao` (MPL-2.0). It does not bundle `vault`, which is BUSL-1.1: install it yourself if you want it in sessions, for example with `brew install hashicorp/tap/vault` on a native Mac (or `brew install openbao` for `bao`), or by mounting a `vault` binary into the container and putting it on `PATH`. devbox works without either CLI. `devbox doctor` checks the provider's CLI (`bao` or `vault`) and says how to get it.
+
 ## OpenBao login from the dashboard
 
-With `DEVBOX_BAO_ADDR` and `DEVBOX_PUBLIC_URL` set, the dashboard shows **Log in to OpenBao** and the token status ("Logged in as …, expires in N min", from `auth/token/lookup-self`, run where the token is stored). No agent or CLI is involved:
+With `secrets.addr` (`DEVBOX_BAO_ADDR`) and `DEVBOX_PUBLIC_URL` set, the dashboard shows **Log in to OpenBao** (**Log in to Vault** with `provider = "vault"`) and the token status ("Logged in as …, expires in N min", from `auth/token/lookup-self`, run where the token is stored). No agent or CLI is involved:
 
 1. The button calls `POST /api/bao/login`. The server calls OpenBao's `auth/<mount>/oidc/auth_url` with `role`, `redirect_uri=<DEVBOX_PUBLIC_URL>/oidc/callback` and a fresh random `client_nonce`, remembers the returned `state` with that nonce for 5 minutes, and the browser opens the sign-in URL in a new tab.
 2. After sign-in, `/oidc/callback` sees a state this flow minted, removes it (single use), and calls `auth/<mount>/oidc/callback` with `state`, `code` and the nonce. The token is written atomically to `$HOME/.vault-token`, mode 0600, where `bao` in every session finds it. When sessions run on a remote environment (the two-pod layout, where the default environment is the workers pod), the gateway sends the token to that target's helper with the `bao-token` operation, which writes it into the target's home; the gateway keeps no copy, and the token is never in a browser response or a log. `/api/bao` asks the helper to look the token up, so `logged_in` reflects the target's token. A helper without the `bao-token` feature gets a clear error on the page and in the status ("update the target helper (devbox env bootstrap)"); nothing is written silently elsewhere. The page says whether it worked and why not (already used, expired, or OpenBao's error); it never shows the code or token.

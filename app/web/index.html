@@ -55,12 +55,12 @@ document.getElementById('report-open').onclick=()=>devboxReport.open();
 if (C.bao) {
   // The token stays on the server: the browser only ever sees the sign-in URL and a status.
   const box=document.getElementById('bao'),btn=document.getElementById('bao-login'),status=document.getElementById('bao-status');
-  box.hidden=false;
+  box.hidden=false;btn.textContent='Log in to '+C.baoLabel;
   const baoStatus=async()=>{try{const s=await (await fetch('/api/bao')).json();
     status.textContent=s.error?s.error:!s.logged_in?'Not logged in':'Logged in'+(s.display_name?' as '+s.display_name:'')+(s.expires_in?', expires in '+Math.max(1,Math.round(s.expires_in/60))+' min':'');}
-    catch(e){status.textContent='OpenBao status unavailable';}};
+    catch(e){status.textContent=C.baoLabel+' status unavailable';}};
   btn.onclick=async()=>{
-    // Open the tab inside the click so popup blockers allow it, then point it at OpenBao's URL.
+    // Open the tab inside the click so popup blockers allow it, then point it at the server's sign-in URL.
     const tab=window.open('','_blank');btn.disabled=true;status.textContent='Starting login…';
     try{const r=await fetch('/api/bao/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();
       if(!r.ok)throw new Error(d.error||'Could not start the login');

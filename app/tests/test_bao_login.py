@@ -321,7 +321,8 @@ async def test_status_reports_expiry_without_the_token(devbox):
 @pytest.mark.asyncio
 async def test_dashboard_shows_control_when_configured(devbox):
     client, _, _, _ = devbox
-    assert '"bao": true' in await (await client.get('/')).text()
+    text = await (await client.get('/')).text()
+    assert '"bao": true' in text and '"baoLabel": "OpenBao"' in text
 
 
 @pytest.mark.asyncio
@@ -562,3 +563,17 @@ async def test_dashboard_shows_control_when_the_address_comes_from_local_toml(tm
     assert app['bao'].addr == fake_bao[1]
     async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
         assert '"bao": true' in await (await client.get('/')).text()
+
+
+@pytest.mark.asyncio
+async def test_vault_provider_words_the_button_and_pages_vault(tmp_path, monkeypatch, fake_bao):
+    home = _env(tmp_path, monkeypatch)
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER', 'vault')
+    monkeypatch.setenv('VAULT_ADDR', fake_bao[1])
+    app = server.create_app(runtime.Runtime())
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+        client.origin = f'http://{client.host}:{client.port}'
+        assert '"baoLabel": "Vault"' in await (await client.get('/')).text()
+        text = await (await callback(client, await start_state(client))).text()
+        assert 'Logged in to Vault.' in text and 'OpenBao' not in text
+    assert (home / '.vault-token').read_text() == TOKEN

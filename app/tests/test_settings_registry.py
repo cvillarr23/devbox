@@ -20,7 +20,8 @@ import spawn
 import user_config
 
 ENV_VARS = ("DEVBOX_DEFAULT_ENVIRONMENT", "DEVBOX_WORKSPACE", "DEVBOX_OPEN_TARGET", "DEVBOX_LOGIN_DAYS", "DEVBOX_NATIVE",
-            "DEVBOX_SECRETS_ADDR", "DEVBOX_BAO_ADDR", "VAULT_ADDR", "VAULT_NAMESPACE", "BAO_NAMESPACE")
+            "DEVBOX_SECRETS_ADDR", "DEVBOX_BAO_ADDR", "VAULT_ADDR", "VAULT_NAMESPACE", "BAO_NAMESPACE", "BAO_ADDR",
+            "DEVBOX_SECRETS_PROVIDER", "DEVBOX_SECRETS_NAMESPACE")
 
 
 @pytest.fixture(autouse=True)
@@ -352,3 +353,25 @@ def test_trial_env_resolves_as_before(home):
     assert secrets_config.elevation_addr({}) == "http://openbao.openbao.svc:8200"
     assert secrets_config.elevation_addr({"DEVBOX_BAO_ADDR": "http://b:8200/"}) == "http://b:8200"
     assert secrets_config.elevation_addr({"DEVBOX_SECRETS_PROVIDER": "vault"}) == ""
+
+
+def test_sessions_get_the_secrets_address_and_namespace_unless_env_has_them(home):
+    assert spawn.secrets_env({}) == {}
+    (home / "local.toml").write_text('[secrets]\naddr = "https://vault.example.com"\nnamespace = "team-a"\n')
+    assert spawn.secrets_env({}) == {"BAO_ADDR": "https://vault.example.com", "VAULT_ADDR": "https://vault.example.com",
+                                     "BAO_NAMESPACE": "team-a", "VAULT_NAMESPACE": "team-a"}
+    trial = spawn.secrets_env({"BAO_ADDR": "http://openbao.openbao.svc:8200"})
+    assert trial["BAO_ADDR"] == trial["VAULT_ADDR"] == "http://openbao.openbao.svc:8200"
+
+
+def test_doctor_checks_the_providers_cli(home, monkeypatch):
+    import diagnostics
+    monkeypatch.setattr(diagnostics.shutil, "which", lambda name: None)
+    monkeypatch.setattr(diagnostics.sys, "platform", "linux")
+    tools = diagnostics.report()["tools"]
+    assert "bao" in tools and "vault" not in tools and "BAO_VERSION" in tools["bao"]["hint"]
+    (home / "local.toml").write_text('[secrets]\nprovider = "vault"\n')
+    tools = diagnostics.report()["tools"]
+    assert "vault" in tools and "bao" not in tools and "BUSL-1.1" in tools["vault"]["hint"]
+    monkeypatch.setattr(diagnostics.sys, "platform", "darwin")
+    assert diagnostics.report()["tools"]["vault"]["hint"] == "brew install hashicorp/tap/vault"

@@ -14,6 +14,19 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A real Vault for test_vault_dev only; devbox never ships it (BUSL-1.1).
+    services:
+      vault:
+        image: hashicorp/vault@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6  # 2.2.2
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: root
+          VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - 8200:8200
+        options: >-
+          --cap-add IPC_LOCK
+          --health-cmd "vault status -address=http://127.0.0.1:8200"
+          --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,7 +37,10 @@ jobs:
           node-version: '24'
       - run: pip install -r requirements-dev.txt
       - run: sudo apt-get update -q && sudo apt-get install -yq minisign  # the installer's release signature tests
-      - run: python -m pytest app/tests tests -q
+      - run: python -m pytest app/tests tests -q -rs
+        env:
+          VAULT_TEST_ADDR: http://localhost:8200
+          VAULT_TEST_TOKEN: root
       - run: python scripts/check_skills.py
       - run: node --test app/tests/*.test.cjs
       - run: cp .env.example .env && docker compose config --quiet
