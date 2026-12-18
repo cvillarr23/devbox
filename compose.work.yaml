@@ -4,7 +4,7 @@
 name: devbox-work
 services:
   devbox:
-    image: ghcr.io/cvillarr23/devbox:0.3.5
+    image: ghcr.io/cvillarr23/devbox:0.4.0
     ports:
       - "127.0.0.1:${DEVBOX_HOST_PORT:-7680}:7680"
     env_file:
