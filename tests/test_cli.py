@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 import socket
 
 import pytest
@@ -94,10 +95,10 @@ def test_kill_needs_a_target(monkeypatch, capsys):
         run_kill(monkeypatch, capsys)
 
 
-def workers_pod(tmp_path, monkeypatch, helper=True):
+def workers_pod(tmp_path, monkeypatch, helper=True, sock=None):
     """No gateway control socket; the helper installed or not."""
     monkeypatch.setenv('DEVBOX_REMOTE', '')  # restored after the test, though the CLI sets it
-    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'absent.sock'))
+    monkeypatch.setenv('DEVBOX_SOCKET', str(sock or tmp_path / 'absent.sock'))
     monkeypatch.setattr(cli, 'HELPER', tmp_path / 'remote.py')
     if helper:
         cli.HELPER.write_text('')
@@ -125,10 +126,10 @@ def test_mcp_on_workers_uses_the_relay(state, tmp_path, monkeypatch):
     assert 'error' not in json.loads(out.getvalue())
 
 
-def test_a_served_socket_keeps_the_socket(state, tmp_path, monkeypatch):
-    workers_pod(tmp_path, monkeypatch)
+def test_a_served_socket_keeps_the_socket(state, tmp_path, monkeypatch, short_dir):
+    workers_pod(tmp_path, monkeypatch, sock=Path(short_dir) / 'absent.sock')
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(str(tmp_path / 'absent.sock'))
+    server.bind(os.path.join(short_dir, 'absent.sock'))
     server.listen()
     try:
         cli.use_relay_without_socket()
@@ -137,10 +138,10 @@ def test_a_served_socket_keeps_the_socket(state, tmp_path, monkeypatch):
     assert os.environ['DEVBOX_REMOTE'] == ''
 
 
-def test_a_dead_socket_file_falls_back_to_the_relay(state, tmp_path, monkeypatch):
-    workers_pod(tmp_path, monkeypatch)
+def test_a_dead_socket_file_falls_back_to_the_relay(state, tmp_path, monkeypatch, short_dir):
+    workers_pod(tmp_path, monkeypatch, sock=Path(short_dir) / 'absent.sock')
     dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    dead.bind(str(tmp_path / 'absent.sock'))  # bound, never listening, like a stopped server's
+    dead.bind(os.path.join(short_dir, 'absent.sock'))  # bound, never listening, like a stopped server's
     dead.close()
     cli.use_relay_without_socket()
     assert os.environ['DEVBOX_REMOTE'] == '1'

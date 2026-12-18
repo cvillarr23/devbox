@@ -20,6 +20,7 @@ LABEL = 'io.github.cvillarr23.devbox'
 CLIS = ('devbox', 'devbox-msg', 'devbox-notes', 'devbox-open', 'devbox-session')
 BACKED_UP = ('.claude.json', '.claude/settings.json', '.codex/config.toml', '.codex/hooks.json')
 KEEP_BACKUPS = 5
+MAX_SOCKET_PATH = 103  # macOS sun_path is 104 bytes including the NUL
 
 
 class Layout:
@@ -181,6 +182,14 @@ def _check_launch_agents(layout):
                          f'sudo chown "$(id -un)" {shlex.quote(str(blocked))}  and install again.')
 
 
+def check_socket_path(layout):
+    """Refuse a prefix whose control socket the kernel could not bind."""
+    length = len(os.fsencode(layout.socket))
+    if length > MAX_SOCKET_PATH:
+        raise SystemExit(f'install-macos: the control socket path {layout.socket} is {length} bytes; macOS allows '
+                         f'{MAX_SOCKET_PATH}. Install under a shorter --prefix.')
+
+
 def install(layout, port, workspace, login_path, remote_control=True, chrome=True, public_url=''):
     _check_launch_agents(layout)
     layout.data.mkdir(parents=True, exist_ok=True)
@@ -224,6 +233,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     layout = Layout(args.prefix)
     if args.action == 'install':
+        check_socket_path(layout)
         install(layout, args.port, args.workspace, args.login_path,
                 remote_control=not args.no_remote_control, chrome=not args.no_chrome, public_url=args.public_url)
     else:
