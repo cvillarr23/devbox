@@ -314,3 +314,17 @@ test('ticking a box changes only that line, and survives an appended or moved fi
   assert.equal(M.setTask(moved,2,'two',true),'agent note\n\n# N\n- [ ] one\n- [x] two\n');
   assert.equal(M.setTask('# N\n- [ ] one\n',2,'two',true),null,'a task an agent removed is not recreated');
 });
+
+test('timeline rows are newest first, filter by type and keep unknown types',()=>{
+  const ev=[{at:1,type:'pr',child:'a',ref:'o/r#5',from:null,to:'open',url:'https://x/5'},
+    {at:2,type:'user_action',actor:'user',action:'merge',target:'a',result:'merged'},
+    {at:3,type:'future_kind'},{at:4,type:'pr',ref:'o/r#6',to:'ready',url:'javascript:alert(1)'},null];
+  const rows=M.timelineRows(ev);
+  assert.deepEqual(rows.map(r=>r.at),[4,3,2,1]);
+  assert.equal(rows[1].text,'future_kind');
+  assert.equal(rows[2].text,'user merge → a (merged)');
+  assert.equal(rows[3].text,'a: o/r#5 open');
+  assert.equal(rows[0].url,'','a non-http url is dropped');
+  assert.deepEqual(M.timelineRows(ev,'pr').map(r=>r.at),[4,1]);
+  assert.deepEqual(M.timelineRows(undefined),[]);
+});
