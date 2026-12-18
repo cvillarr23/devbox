@@ -92,6 +92,98 @@ def notes_command(session, action, content=''):
     return invoke(session, 'notes', {'action': action, 'content': content})
 
 
+def widget_caller(target):
+    """(caller session, pane) for `devbox widget`: the detected session, or TARGET when none is detected."""
+    try:
+        found = current_session()
+    except ValueError:
+        if not target:
+            raise
+        return target, None
+    return found['session'], found.get('pane')
+
+
+def _widget_ops(args):
+    """The ops of `devbox widget patch`: JSON (an op or a list of ops, - for stdin), or one op from flags."""
+    if args.ops is not None:
+        ops = json.loads(sys.stdin.read() if args.ops == '-' else args.ops)
+        return ops if isinstance(ops, list) else [ops]
+    fields = dict(_field(f) for f in args.set or [])
+    if args.add:
+        return [{'op': 'add', 'fields': fields, **({'id': args.id} if args.id else {})}]
+    if args.update or args.remove:
+        op = {'op': 'update' if args.update else 'remove', 'id': args.update or args.remove,
+              **({'base_v': args.base_v} if args.base_v is not None else {})}
+        return [{**op, 'fields': fields} if args.update else op]
+    if args.append is not None:
+        return [{'op': 'append', 'text': sys.stdin.read() if args.append == '-' else args.append}]
+    raise ValueError('give OPS as JSON, or one of --add, --update ID, --remove ID, --append TEXT')
+
+
+def _field(text):
+    key, sep, value = text.partition('=')
+    if not sep or not key:
+        raise ValueError('--set takes KEY=VALUE')
+    return key, value
+
+
+def _widget_set_args(args):
+    """`devbox widget set W`: stdin is the notes text, or JSON items (a list, or {items, base_rev})."""
+    body = sys.stdin.read()
+    if args.widget == 'notes':
+        return {'content': body, **({'base_version': args.base_version} if args.base_version else {})}
+    data = json.loads(body)
+    data = data if isinstance(data, dict) else {'items': data}
+    if args.base_rev is not None:
+        data['base_rev'] = args.base_rev
+    return data
+
+
+def run_widget(args):
+    caller, pane = widget_caller(args.session)
+    request_args = {'action': args.action, 'session': args.session or caller, 'pane': pane}
+    if args.action != 'list':
+        request_args['widget'] = args.widget
+    if args.action == 'get':
+        request_args.update(type=args.type, limit=args.limit)
+    elif args.action == 'patch':
+        request_args['ops'] = _widget_ops(args)
+    elif args.action == 'set':
+        request_args.update(_widget_set_args(args))
+    result = invoke(caller, 'widget', request_args)
+    if args.action == 'get' and 'content' in result and not args.json:
+        print(result['content'], end='')
+        return
+    print(json.dumps(result, indent=2))
+
+
+def widget_parser(sub):
+    widget = sub.add_parser('widget', help="read and write session widget state (needs, todo, journal, notes)")
+    actions = widget.add_subparsers(dest='action', required=True)
+    actions.add_parser('list', help='the widgets, their fields and current rev')
+    get = actions.add_parser('get', help='print a widget (notes print as text)')
+    get.add_argument('widget', metavar='WIDGET')
+    get.add_argument('--type', help='log widgets: only entries of this type')
+    get.add_argument('--limit', type=int, help='log widgets: the newest N entries (0: all)')
+    get.add_argument('--json', action='store_true', help='notes: print JSON with its version')
+    set_ = actions.add_parser('set', help='replace a widget from stdin: JSON items, or the notes text')
+    set_.add_argument('widget', metavar='WIDGET')
+    set_.add_argument('--base-rev', type=int, help='refuse if the widget changed since this rev')
+    set_.add_argument('--base-version', help='notes: refuse if they changed since this version')
+    patch = actions.add_parser('patch', help='apply ops: add, update, remove, move (append for notes)')
+    patch.add_argument('widget', metavar='WIDGET')
+    patch.add_argument('ops', nargs='?', help='JSON op or list of ops; - reads stdin')
+    patch.add_argument('--add', action='store_true', help='add one item with the --set fields')
+    patch.add_argument('--id', help='with --add: the new item id')
+    patch.add_argument('--update', metavar='ID', help='update item ID with the --set fields')
+    patch.add_argument('--remove', metavar='ID')
+    patch.add_argument('--base-v', type=int, help='refuse if the item changed since this version')
+    patch.add_argument('--set', action='append', metavar='KEY=VALUE', help='a field value (repeatable)')
+    patch.add_argument('--append', metavar='TEXT', help='notes: append TEXT (- reads stdin)')
+    for action in actions.choices.values():
+        action.add_argument('--session', help="the session whose widget this is (yours or a descendant's)")
+
+
 def current_session(explicit=None):
     from current_session import detect, SessionDetectionError
     try:
@@ -710,6 +802,7 @@ def main():
         prompts = sub.add_parser('prompts', help="show your children's pending prompts (read-only; the user answers them)")
         prompts.add_argument('--child', metavar='NAME', help='only this child (any descendant)')
         prompts.add_argument('--session', help='override automatic detection')
+        widget_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -725,6 +818,8 @@ def main():
             return run_spawn(args)
         if args.command == 'kill':
             return run_kill(args)
+        if args.command == 'widget':
+            return run_widget(args)
         if args.command in ('adopt', 'detach'):
             return run_membership(args)
         if args.command == 'events':
