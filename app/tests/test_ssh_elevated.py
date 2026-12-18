@@ -1,4 +1,4 @@
-"""devbox ssh-elevated against a fake `bao` and a fake `ssh`; the elevation flow itself is covered
+"""devbox ssh-elevated against a fake KV HTTP API and a fake `ssh`; the elevation flow itself is covered
 in test_bao_elevate.py, so only the `--reason` hand-off is exercised here (through its fakes)."""
 import json
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from test_bao_elevate import BASELINE, ELEVATED, Fake
+from test_bao_elevate import ELEVATED, Fake
 
 CLI = str(Path(__file__).resolve().parents[1] / 'cli.py')
 KEY = '-----BEGIN OPENSSH PRIVATE KEY-----\nfake\n-----END OPENSSH PRIVATE KEY-----'
@@ -29,27 +29,14 @@ json.dump({'args': args, 'env': dict(os.environ), 'keydir': keydir,
 sys.exit(int(os.environ.get('SSH_EXIT', '0')))
 '''
 
-# The fake bao answers `login` with the baseline and `kv get` with $KV_JSON, if the token is the elevated one.
-FAKE_BAO = r'''#!/bin/sh
-echo "$@" >> "$BAO_LOG"
-case "$1" in
-  login) printf '%s\n' "''' + BASELINE + r'''" ;;
-  kv)
-    [ "$BAO_TOKEN" = "''' + ELEVATED + r'''" ] || { echo "permission denied" >&2; exit 2; }
-    [ -n "$KV_JSON" ] || { echo "No value found" >&2; exit 2; }
-    printf '%s' "$KV_JSON" ;;
-esac
-'''
-
-
 @pytest.fixture
 def env(tmp_path):
     fake = Fake()
+    fake.kv['admin/ssh'] = SECRET
     bindir = tmp_path / 'bin'
     bindir.mkdir()
-    for name, body in (('bao', FAKE_BAO), ('ssh', FAKE_SSH)):
-        (bindir / name).write_text(body)
-        (bindir / name).chmod(0o755)
+    (bindir / 'ssh').write_text(FAKE_SSH)
+    (bindir / 'ssh').chmod(0o755)
     jwt = tmp_path / 'jwt'
     jwt.write_text('sa-jwt')
     home = tmp_path / 'home'
@@ -59,8 +46,7 @@ def env(tmp_path):
     e = {'PATH': f'{bindir}:{os.environ["PATH"]}', 'HOME': str(home), 'DEVBOX_STATE_DIR': str(tmp_path / 'state'),
          'ZELLIJ_SESSION_NAME': 's1', 'DEVBOX_BAO_BROKER_URL': fake.url, 'BAO_ADDR': fake.url,
          'DEVBOX_BAO_K8S_ROLE': 'devbox', 'DEVBOX_BAO_JWT_FILE': str(jwt), 'XDG_RUNTIME_DIR': str(runtime),
-         'DEVBOX_SSH_ELEVATED_PATH': 'secret/admin/ssh', 'KV_JSON': json.dumps({'data': {'data': SECRET}}),
-         'BAO_LOG': str(tmp_path / 'bao-log'), 'SSH_RECORD': str(tmp_path / 'ssh.json')}
+         'DEVBOX_SSH_ELEVATED_PATH': 'secret/admin/ssh', 'SSH_RECORD': str(tmp_path / 'ssh.json')}
     yield e, fake, tmp_path
     fake.shutdown()
 
@@ -115,7 +101,8 @@ def test_runs_ssh_with_private_files_then_removes_them(env):
     assert args[-5:] == ['--', 'box-admin', 'sudo', '-n', 'true'] and '-t' not in args
     assert 'BAO_TOKEN' not in rec['env'] and 'VAULT_TOKEN' not in rec['env']
     assert not os.path.exists(keydir)
-    assert 'kv get -format=json secret/admin/ssh' in (tmp / 'bao-log').read_text()
+    assert [c[1] for c in fake.calls] == ['/v1/sys/internal/ui/mounts/secret/admin/ssh', '/v1/secret/data/admin/ssh']
+    assert all(c[2]['X-Vault-Token'] == ELEVATED for c in fake.calls)
     assert ELEVATED not in r.stdout + r.stderr and KEY not in r.stdout + r.stderr
 
 
@@ -131,7 +118,7 @@ def test_exit_code_passes_through_and_files_are_removed(env):
 def test_no_command_asks_for_a_tty_and_no_config_uses_users_own(env):
     e, fake, tmp = env
     elevate(tmp)
-    e['KV_JSON'] = json.dumps({'data': {'data': {k: SECRET[k] for k in ('id_ed25519', 'known_hosts')}}})
+    fake.kv['admin/ssh'] = {k: SECRET[k] for k in ('id_ed25519', 'known_hosts')}
     r = run(e, 'admin@192.0.2.1')
     assert r.returncode == 0, r.stderr
     args = record(tmp)['args']
@@ -141,15 +128,16 @@ def test_no_command_asks_for_a_tty_and_no_config_uses_users_own(env):
 def test_path_flag_overrides_env(env):
     e, fake, tmp = env
     elevate(tmp)
+    fake.kv['other/ssh'] = SECRET
     r = run(e, '--path', 'secret/other/ssh/', 'box-admin', '--', 'true')
     assert r.returncode == 0, r.stderr
-    assert 'kv get -format=json secret/other/ssh' in (tmp / 'bao-log').read_text()
+    assert fake.calls[-1][1] == '/v1/secret/data/other/ssh'
 
 
 def test_missing_fields_and_denied_reads_fail_before_ssh(env):
     e, fake, tmp = env
     elevate(tmp)
-    e['KV_JSON'] = json.dumps({'data': {'data': {'id_ed25519': KEY}}})
+    fake.kv['admin/ssh'] = {'id_ed25519': KEY}
     r = run(e, 'box-admin', '--', 'true')
     assert r.returncode == 1 and 'no known_hosts' in r.stderr
     (tmp / 'state' / 'sessions' / 's1' / 'bao-token').write_text('hvs.WRONG')

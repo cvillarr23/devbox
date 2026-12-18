@@ -25,11 +25,13 @@
 | `DEVBOX_SPAWN_LIMIT` | `5` | Most live child sessions one parent may have (spawned or adopted); `0` disables the limit. When unset, `[spawn] limit` in the user config applies (see below), which survives a native upgrade because the installer rewrites the LaunchAgent's environment |
 | `DEVBOX_DEFAULT_ENVIRONMENT` | unset (`local`) | Setting `general.default_environment`. Environment from `environments.yaml` used by sessions created in the dashboard and by top-level `devbox spawn`; it is preselected in the new-session form. Child sessions still default to their parent's environment, and `local` stays selectable. The server refuses to start if the name isn't configured |
 | `DEVBOX_PUBLIC_URL` | unset (`devbox spawn` prints `http://localhost:$DEVBOX_PORT`) | Public origin, for example `https://devbox.example.com`. Sets `publicHost` in the dashboard config and adds an absolute `view_url` to each session in the API and to `devbox-session --json`; `devbox spawn` prints it too |
-| `DEVBOX_BAO_ADDR` | unset | OpenBao address the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** button ([OpenBao login](#openbao-login-from-the-dashboard)); unset hides it and changes nothing else |
-| `DEVBOX_BAO_ROLE` | `admin` | OIDC role for the dashboard login |
-| `DEVBOX_BAO_MOUNT` | `oidc` | Path of the OIDC auth mount (`auth/<mount>`) |
+| `DEVBOX_SECRETS_PROVIDER` | `openbao` | Setting `secrets.provider`: `openbao` or `vault` (HashiCorp Vault). Both speak the same HTTP API; the provider picks the labels and whether `VAULT_ADDR` counts |
+| `DEVBOX_SECRETS_ADDR` | unset | Setting `secrets.addr`. Address of the secrets server the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** button ([OpenBao login](#openbao-login-from-the-dashboard)); unset hides it and changes nothing else. `DEVBOX_BAO_ADDR` is the older name and still works. With `provider = "vault"`, an unset value falls back to `VAULT_ADDR` |
+| `DEVBOX_SECRETS_NAMESPACE` | unset (`VAULT_NAMESPACE`, else `BAO_NAMESPACE`) | Setting `secrets.namespace`. Sent as `X-Vault-Namespace` on every call to the server (Vault Enterprise, HCP Vault, OpenBao namespaces) |
+| `DEVBOX_SECRETS_OIDC_ROLE` | `admin` | Setting `secrets.oidc_role`. OIDC role for the dashboard login. Older name: `DEVBOX_BAO_ROLE` |
+| `DEVBOX_SECRETS_OIDC_MOUNT` | `oidc` | Setting `secrets.oidc_mount`. Path of the OIDC auth mount (`auth/<mount>`). Older name: `DEVBOX_BAO_MOUNT` |
 | `DEVBOX_BAO_BROKER_URL` | unset | bao-broker API for `devbox bao-elevate`, for example `http://bao-broker-api.bao-broker.svc:8080`. Unset: the command says it isn't configured and does nothing ([Elevated OpenBao access](#elevated-openbao-access-devbox-bao-elevate)) |
-| `DEVBOX_BAO_K8S_ROLE` | unset | Kubernetes auth role for the baseline login |
+| `DEVBOX_SECRETS_K8S_ROLE` | unset | Setting `secrets.k8s_role`. Kubernetes auth role for the baseline login (`POST /v1/auth/kubernetes/login`). Older name: `DEVBOX_BAO_K8S_ROLE` |
 | `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for that login |
 | `DEVBOX_SSH_ELEVATED_PATH` | unset | KV v2 path of the privileged SSH key for `devbox ssh-elevated`, for example `secret/devbox-admin/ssh`. Unset: the command needs `--path` ([Privileged SSH](#privileged-ssh-devbox-ssh-elevated)) |
 | `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
@@ -251,7 +253,7 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 
 ## Settings page
 
-`/settings` in the dashboard (`GET`/`PATCH /api/settings`) shows the gateway-wide settings below with each value's source, and saves changes to `local.toml` next to the user config, never to `config.toml`. A value is resolved as environment variable, then `local.toml`, then `config.toml`, then the default. One set by an environment variable is read-only on the page, which names the variable. A wrong-typed value in a file is ignored and the next layer shows through. The page writes with a small TOML writer: other keys stay, hand-written comments in `local.toml` do not, and a `local.toml` that doesn't parse is left untouched and the save is refused. Saving is a dashboard-only user action like the others in [Acting as the user](#acting-as-the-user): an agent on the control socket can read settings but not change them.
+`/settings` in the dashboard (`GET`/`PATCH /api/settings`) shows the gateway-wide settings below with each value's source, and saves changes to `local.toml` next to the user config, never to `config.toml`. A value is resolved as environment variable, then `local.toml`, then `config.toml`, then the default. One set by an environment variable is read-only on the page, which names the variable. Where a setting also takes an older variable name, the new name wins and the page names whichever one set it. A wrong-typed value in a file is ignored and the next layer shows through. The page writes with a small TOML writer: other keys stay, hand-written comments in `local.toml` do not, and a `local.toml` that doesn't parse is left untouched and the save is refused. Saving is a dashboard-only user action like the others in [Acting as the user](#acting-as-the-user): an agent on the control socket can read settings but not change them.
 
 | Setting | Key in `local.toml` | Environment variable | Takes effect |
 | --- | --- | --- | --- |
@@ -269,6 +271,12 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | Update check interval | `updates.check_every` | `DEVBOX_UPDATES_CHECK_EVERY` | At once |
 | Update window | `updates.window` | `DEVBOX_UPDATES_WINDOW` | At once |
 | Tell PMs about updates | `updates.notify_pms` | none | At once |
+| Secrets provider | `secrets.provider` | `DEVBOX_SECRETS_PROVIDER` | After a gateway restart |
+| Secrets address | `secrets.addr` | `DEVBOX_SECRETS_ADDR` or `DEVBOX_BAO_ADDR` | After a gateway restart |
+| Secrets namespace | `secrets.namespace` | `DEVBOX_SECRETS_NAMESPACE` | After a gateway restart |
+| OIDC role | `secrets.oidc_role` | `DEVBOX_SECRETS_OIDC_ROLE` or `DEVBOX_BAO_ROLE` | After a gateway restart |
+| OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
+| Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` |
 
 The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out), **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting. Per-environment Remote Control and Chrome overrides stay in `environments.yaml`.
 
@@ -417,10 +425,10 @@ devbox bao-elevate --exec -- bao kv get secret/grafana/key   # or run one comman
 devbox bao-elevate --revoke                                  # revoke early and delete the file
 ```
 
-1. `bao login -method=kubernetes -no-store -token-only role=$DEVBOX_BAO_K8S_ROLE jwt=@$DEVBOX_BAO_JWT_FILE` gives a baseline token. It is held in memory only; `~/.vault-token` is never read or written.
+1. `POST <addr>/v1/auth/kubernetes/login` with `{role: secrets.k8s_role, jwt: <contents of $DEVBOX_BAO_JWT_FILE>}` gives a baseline token. No CLI is involved. It is held in memory only; `~/.vault-token` is never read or written.
 2. `POST $DEVBOX_BAO_BROKER_URL/v1/requests` with `Authorization: Bearer <baseline>`, `X-Devbox-Session` and `{reason, paths, ttl}`.
 3. `GET /v1/requests/{id}/wait` is long-polled in 30 s rounds, up to `--timeout` seconds (default 180). Denial, expiry and timeout exit non-zero.
-4. The wrapping token is unwrapped against `BAO_ADDR` (falling back to `VAULT_ADDR`, `DEVBOX_BAO_ADDR`, then `http://openbao.openbao.svc:8200`) and written to `$DEVBOX_STATE_DIR/sessions/<session>/bao-token`, mode 0600. If the unwrap fails, the wrap was used or expired, so the command warns of possible interception and revokes.
+4. The wrapping token is unwrapped against `<addr>`: `BAO_ADDR`, falling back to `VAULT_ADDR` (the other way round with `provider = "vault"`), then `secrets.addr`, then `http://openbao.openbao.svc:8200` for OpenBao. Every call sends `X-Vault-Namespace` when `secrets.namespace` is set. The token is written to `$DEVBOX_STATE_DIR/sessions/<session>/bao-token`, mode 0600. If the unwrap fails, the wrap was used or expired, so the command warns of possible interception and revokes.
 
 `--paths` is informational: the approver sees it, but the token gets the broker's fixed elevated policy.
 
@@ -464,7 +472,7 @@ How `ssh-elevated` runs:
 1. With `--reason` it first asks the broker for an elevated token, exactly as
    `devbox bao-elevate --reason`, with the KV path as the request's `paths`. Without it, it uses
    the session's current elevated token and fails if there is none.
-2. `bao kv get -format=json <path>` with that token (`--path`, else `DEVBOX_SSH_ELEVATED_PATH`).
+2. The KV v2 secret at `<path>` is read over HTTP with that token (`--path`, else `DEVBOX_SSH_ELEVATED_PATH`): `GET /v1/sys/internal/ui/mounts/<path>` finds the mount, as the CLIs do, then `GET /v1/<mount>/data/<rest>`.
 3. The fields go into a fresh `mkdtemp` directory (mode 0700, files 0600) under
    `$XDG_RUNTIME_DIR` when it is writable, otherwise the system temp directory.
 4. `ssh -i <dir>/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=<dir>/known_hosts

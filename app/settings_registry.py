@@ -7,6 +7,7 @@ Writes go to local.toml only, never to a tracked config.toml.
 import os
 import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import user_config
 
@@ -27,6 +28,7 @@ class Setting:
     apply: str          # live, or restart when a running gateway can't pick it up
     description: str
     env: str = None
+    aliases: tuple = ()  # older env names, read after env so existing installs keep working
     choices: tuple = ()
     minimum: int = 0
     check: object = None  # for a str: a function returning the parsed value or raising ValueError
@@ -61,6 +63,34 @@ def parse_window(text):
     if not match or match.group(1, 2) == match.group(3, 4):
         raise ValueError('a time window like 02:00-05:00, or empty')
     return int(match[1]) * 60 + int(match[2]), int(match[3]) * 60 + int(match[4])
+
+
+def parse_url(text):
+    """An http(s) URL with a host, or empty."""
+    parts = urlsplit(text)
+    if text and (parts.scheme not in ('http', 'https') or not parts.hostname):
+        raise ValueError('an http(s) URL, or empty')
+    return text.rstrip('/')
+
+
+_AUTH_NAME = re.compile(r'[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*')
+
+
+def parse_auth_name(text):
+    """A Vault role or mount path, outer slashes ignored: it goes into an API path, so no "..", no empty parts."""
+    text = text.strip('/')
+    if not _AUTH_NAME.fullmatch(text) or '..' in text.split('/'):
+        raise ValueError('letters, digits, ".", "_", "-" and "/"')
+    return text
+
+
+def _ambient_secrets_addr(env):
+    """VAULT_ADDR counts for the vault provider only, so an OpenBao install never gains a login by accident."""
+    return env.get('VAULT_ADDR', '').strip().rstrip('/') if get('secrets.provider', env) == 'vault' else ''
+
+
+def _ambient_namespace(env):
+    return (env.get('VAULT_NAMESPACE') or env.get('BAO_NAMESPACE') or '').strip()
 
 
 def _native_default(native, other):
@@ -105,6 +135,26 @@ SETTINGS = (
             env='DEVBOX_UPDATES_WINDOW', check=parse_window),
     Setting('updates.notify_pms', 'bool', False, 'Updates', 'live',
             'After an update, tell top-level PM sessions which version is running.'),
+    Setting('secrets.provider', 'choice', 'openbao', 'Secrets', 'restart',
+            'The secrets server: OpenBao or HashiCorp Vault. It sets the labels, the CLI the doctor checks '
+            'and whether VAULT_ADDR counts.', env='DEVBOX_SECRETS_PROVIDER', choices=('openbao', 'vault')),
+    Setting('secrets.addr', 'str', _ambient_secrets_addr, 'Secrets', 'restart',
+            'Address of the secrets server, like https://vault.example.com:8200. Empty turns the dashboard '
+            'login off. With the vault provider an unset value falls back to VAULT_ADDR.',
+            env='DEVBOX_SECRETS_ADDR', aliases=('DEVBOX_BAO_ADDR',), check=parse_url),
+    Setting('secrets.namespace', 'str', _ambient_namespace, 'Secrets', 'restart',
+            'Namespace sent as X-Vault-Namespace (Vault Enterprise, HCP Vault, OpenBao namespaces). '
+            'Empty means none; an unset value falls back to VAULT_NAMESPACE or BAO_NAMESPACE.',
+            env='DEVBOX_SECRETS_NAMESPACE'),
+    Setting('secrets.oidc_role', 'str', 'admin', 'Secrets', 'restart',
+            'OIDC role the dashboard login uses.', env='DEVBOX_SECRETS_OIDC_ROLE', aliases=('DEVBOX_BAO_ROLE',),
+            check=parse_auth_name),
+    Setting('secrets.oidc_mount', 'str', 'oidc', 'Secrets', 'restart',
+            'Path the OIDC auth method is mounted at.', env='DEVBOX_SECRETS_OIDC_MOUNT',
+            aliases=('DEVBOX_BAO_MOUNT',), check=parse_auth_name),
+    Setting('secrets.k8s_role', 'str', '', 'Secrets', 'live',
+            'Kubernetes auth role devbox bao-elevate logs in with (the role bound to devbox\'s service account).',
+            env='DEVBOX_SECRETS_K8S_ROLE', aliases=('DEVBOX_BAO_K8S_ROLE',)),
 )
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
@@ -146,9 +196,11 @@ def resolve(key, env=None):
     """{key, value, source, env, read_only} with source env, local.toml, config.toml or default."""
     env = os.environ if env is None else env
     setting = BY_KEY[key]
-    found = _from_env(setting, env) or _from_files(setting)
+    found = _from_env(setting, env)
+    name = found[2] if found else setting.env
+    found = found[:2] if found else _from_files(setting)
     value, source = found or (_default(setting, env), 'default')
-    return {'key': key, 'value': value, 'source': source, 'env': setting.env, 'read_only': source == 'env'}
+    return {'key': key, 'value': value, 'source': source, 'env': name, 'read_only': source == 'env'}
 
 
 def get(key, env=None):
@@ -156,8 +208,17 @@ def get(key, env=None):
 
 
 def _from_env(setting, env):
-    raw = (env.get(setting.env) or '') if setting.env else ''
-    return _usable(setting, raw, 'env') if raw.strip() else None
+    """(value, 'env', variable) from the first of env and its aliases holding a usable value."""
+    for name in _env_names(setting):
+        raw = env.get(name) or ''
+        usable = _usable(setting, raw, 'env') if raw.strip() else None
+        if usable:
+            return (*usable, name)
+    return None
+
+
+def _env_names(setting):
+    return ((setting.env,) if setting.env else ()) + setting.aliases
 
 
 def _from_files(setting):
@@ -203,7 +264,7 @@ def update(changes, env=None):
             raise ValueError('Unknown setting: %s' % key)
         setting = BY_KEY[key]
         if resolve(key, env)['read_only']:
-            raise ValueError('%s is set by %s; change it where that is set' % (key, setting.env))
+            raise ValueError('%s is set by %s; change it where that is set' % (key, resolve(key, env)['env']))
         tables.setdefault(setting.table, {})[setting.name] = None if raw is None else coerce(setting, raw)
     user_config.write_local(tables)
     return [key for key in changes if BY_KEY[key].apply == 'restart']

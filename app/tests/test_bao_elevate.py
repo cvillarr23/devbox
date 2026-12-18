@@ -1,4 +1,4 @@
-"""devbox bao-elevate (#125) against a fake bao-broker, a fake OpenBao and a fake `bao` binary."""
+"""devbox bao-elevate (#125) against a fake bao-broker and a fake OpenBao or Vault HTTP API."""
 import json
 import os
 import stat
@@ -18,7 +18,7 @@ ELEVATED = 'hvs.ELEVATED-secret'
 
 
 class Fake(ThreadingHTTPServer):
-    """One server playing both the broker and OpenBao; paths don't overlap."""
+    """One server playing both the broker and OpenBao or Vault; paths don't overlap."""
     daemon_threads = True
 
     def __init__(self):
@@ -27,6 +27,7 @@ class Fake(ThreadingHTTPServer):
         self.final = {'status': 'approved', 'wrap_token': WRAP, 'ttl': '1h'}
         self.pending_rounds = 0
         self.unwrap_ok = True
+        self.kv = {}  # KV v2 secrets under the `secret/` mount, by path below it
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     @property
@@ -49,6 +50,17 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         self.server.calls.append((self.command, self.path, dict(self.headers), body))
+        if self.path == '/v1/auth/kubernetes/login':
+            if body == {'role': 'devbox', 'jwt': 'sa-jwt'}:
+                return self.reply(200, {'auth': {'client_token': BASELINE}})
+            return self.reply(400, {'errors': ['invalid role name "%s"' % body.get('role')]})
+        if self.path.startswith('/v1/sys/internal/ui/mounts/secret/'):
+            return self.reply(200, {'data': {'path': 'secret/', 'type': 'kv', 'options': {'version': '2'}}})
+        if self.path.startswith('/v1/secret/data/'):
+            data = self.server.kv.get(self.path[len('/v1/secret/data/'):])
+            if self.headers.get('X-Vault-Token') != ELEVATED:
+                return self.reply(403, {'errors': ['permission denied']})
+            return self.reply(200, {'data': {'data': data}}) if data is not None else self.reply(404, {'errors': []})
         if self.path.startswith('/v1/sys/wrapping/unwrap'):
             if self.server.unwrap_ok and self.headers.get('X-Vault-Token') == WRAP:
                 return self.reply(200, {'auth': {'client_token': ELEVATED}})
@@ -72,17 +84,12 @@ class Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def env(tmp_path):
     fake = Fake()
-    bindir = tmp_path / 'bin'
-    bindir.mkdir()
-    fakebao = bindir / 'bao'
-    fakebao.write_text(f'#!/bin/sh\necho "$@" > {tmp_path}/bao-args\nprintf "%s\\n" "{BASELINE}"\n')
-    fakebao.chmod(0o755)
     jwt = tmp_path / 'jwt'
     jwt.write_text('sa-jwt')
     state = tmp_path / 'state'
     home = tmp_path / 'home'
     home.mkdir()
-    e = {'PATH': f'{bindir}:{os.environ["PATH"]}', 'HOME': str(home), 'DEVBOX_STATE_DIR': str(state),
+    e = {'PATH': os.environ['PATH'], 'HOME': str(home), 'DEVBOX_STATE_DIR': str(state),
          'ZELLIJ_SESSION_NAME': 's1', 'DEVBOX_BAO_BROKER_URL': fake.url, 'BAO_ADDR': fake.url,
          'DEVBOX_BAO_K8S_ROLE': 'devbox', 'DEVBOX_BAO_JWT_FILE': str(jwt)}
     yield e, fake, tmp_path
@@ -118,9 +125,10 @@ def test_approved_writes_session_file_not_vault_token(env):
     assert not (tmp / 'home' / '.vault-token').exists()
     assert f'BAO_TOKEN=$(cat {f})' in r.stdout
     assert ELEVATED not in r.stdout + r.stderr and BASELINE not in r.stdout + r.stderr
-    args = (tmp / 'bao-args').read_text()
-    assert 'login' in args and 'role=devbox' in args and 'jwt=@' in args and '-no-store' in args
-    method, path, headers, body = fake.calls[0]
+    login = fake.calls[0]
+    assert login[1] == '/v1/auth/kubernetes/login' and login[3] == {'role': 'devbox', 'jwt': 'sa-jwt'}
+    assert 'X-Vault-Namespace' not in login[2] and 'X-Vault-Token' not in login[2]
+    method, path, headers, body = fake.calls[1]
     assert (method, path) == ('POST', '/v1/requests')
     assert headers['Authorization'] == f'Bearer {BASELINE}' and headers['X-Devbox-Session'] == 's1'
     assert body == {'reason': 'need prod secret', 'paths': ['secret/foo/*'], 'ttl': '8h'}
@@ -200,3 +208,36 @@ def test_reason_with_exec_elevates_then_runs(env):
     r = run(e, '--reason', 'x', '--exec', '--', 'sh', '-c', 'echo $BAO_TOKEN')
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == ELEVATED
+
+
+@pytest.mark.parametrize('provider', ['openbao', 'vault'])
+def test_namespace_goes_on_the_login_and_the_unwrap(env, provider):
+    e, fake, tmp = env
+    e.update({'DEVBOX_SECRETS_PROVIDER': provider, 'DEVBOX_SECRETS_NAMESPACE': 'admin/team-a'})
+    if provider == 'vault':
+        e['VAULT_ADDR'] = e.pop('BAO_ADDR')
+    r = run(e, '--reason', 'x', '--exec', '--', 'sh', '-c', 'echo $VAULT_NAMESPACE $BAO_NAMESPACE')
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == ['admin/team-a', 'admin/team-a']
+    secrets_calls = [c for c in fake.calls if c[1].startswith(('/v1/auth/', '/v1/sys/'))]
+    assert [c[1] for c in secrets_calls] == ['/v1/auth/kubernetes/login', '/v1/sys/wrapping/unwrap']
+    assert all(c[2]['X-Vault-Namespace'] == 'admin/team-a' for c in secrets_calls)
+    assert not any('X-Vault-Namespace' in c[2] for c in fake.calls if c not in secrets_calls)
+
+
+def test_login_refusal_names_the_provider_and_hides_the_jwt(env):
+    e, fake, tmp = env
+    e.update({'DEVBOX_SECRETS_PROVIDER': 'vault', 'DEVBOX_BAO_K8S_ROLE': 'other'})
+    r = run(e, '--reason', 'x')
+    assert r.returncode == 1
+    assert 'Vault login failed (400): invalid role name "other"' in r.stderr and 'sa-jwt' not in r.stderr
+
+
+def test_vault_without_an_address_says_so(env):
+    e, fake, tmp = env
+    del e['BAO_ADDR']
+    e['DEVBOX_SECRETS_PROVIDER'] = 'vault'
+    r = run(e, '--reason', 'x')
+    assert r.returncode == 1 and 'no Vault address' in r.stderr
+    assert fake.calls == []
+

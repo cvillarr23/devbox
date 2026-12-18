@@ -867,6 +867,9 @@ class Runtime:
             if 'bao-token' not in remote.features:
                 raise HelperTooOld('The helper on %s cannot store the OpenBao token; update the target helper '
                                    '(devbox env bootstrap)' % environment)
+            if args.get('namespace') and 'secrets-namespace' not in remote.features:
+                raise HelperTooOld('The helper on %s cannot use a secrets namespace; update the target helper '
+                                   '(devbox env bootstrap)' % environment)
             return await remote.call({'operation': 'bao-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
         except HelperTooOld:
             raise

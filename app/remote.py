@@ -235,13 +235,13 @@ def rpc(request):
     if op == 'ack':
         store.ack_done(request['session'])
         return {'ok': True}
-    if op == 'bao-token':  # the user's OpenBao login, delivered by the gateway; the token is never echoed back
+    if op == 'bao-token':  # the user's OpenBao or Vault login, delivered by the gateway; the token is never echoed back
         import vault_token
         if request['action'] == 'write':
             vault_token.write_token(request['token'])
             return {'ok': True}
         if request['action'] == 'status':
-            return vault_token.status(request['addr'])
+            return vault_token.status(request['addr'], request.get('namespace') or '', request.get('label') or 'OpenBao')
         raise ValueError('Unknown bao-token action')
     if op in USER_OPERATIONS:
         import prompt_answer
