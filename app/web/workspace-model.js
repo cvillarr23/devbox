@@ -257,6 +257,20 @@
     return out;
   }
 
+  const TASK_ITEM = /^(\s*(?:[-*]|\d+[.)])\s+)\[( |x|X)\](?:\s+(.*))?$/;
+  const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+  function tableCells(line) {
+    return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  }
+
+  // A table needs a header row and a rule row of dashes under it.
+  function startsTable(line, next) {
+    return line.includes('|') && next !== undefined && next.includes('-') && TABLE_RULE.test(next);
+  }
+
+  // Blocks: h, p, pre, hr, list (items are inline arrays; tasks[i] is null or {checked, line, label}) and table.
+  // `line` is the 0-based source line of a task, so a view can tick it against the file.
   function parseMarkdown(src) {
     const blocks = [];
     const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
@@ -265,19 +279,32 @@
       if (para.length) blocks.push({t: 'p', inline: inline(para.join(' '))});
       para = [];
     };
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (fence) {
         if (/^```/.test(line)) { blocks.push({t: 'pre', text: fence.join('\n')}); fence = null; } else fence.push(line);
         continue;
       }
       let m;
       if (/^```/.test(line)) { flush(); list = null; fence = []; continue; }
-      if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) { flush(); list = null; blocks.push({t: 'h', level: m[1].length, inline: inline(m[2])}); continue; }
+      if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) { flush(); list = null; blocks.push({t: 'h', level: m[1].length, text: m[2].trim(), inline: inline(m[2])}); continue; }
+      if (!para.length && /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { list = null; blocks.push({t: 'hr'}); continue; }
+      if (startsTable(line, lines[i + 1])) {
+        flush(); list = null;
+        const rows = [];
+        i += 2;
+        while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(tableCells(lines[i++]).map(inline));
+        i--;
+        blocks.push({t: 'table', head: tableCells(line).map(inline), rows});
+        continue;
+      }
       if ((m = /^\s*([-*]|\d+[.)])\s+(.*)$/.exec(line))) {
         flush();
         const ordered = /\d/.test(m[1]);
-        if (!list || list.ordered !== ordered) { list = {t: 'list', ordered, items: []}; blocks.push(list); }
-        list.items.push(inline(m[2]));
+        if (!list || list.ordered !== ordered) { list = {t: 'list', ordered, items: [], tasks: []}; blocks.push(list); }
+        const task = TASK_ITEM.exec(line);
+        list.items.push(inline(task ? task[3] || '' : m[2]));
+        list.tasks.push(task ? {checked: task[2] !== ' ', line: i, label: task[3] || ''} : null);
         continue;
       }
       if (!line.trim()) { flush(); list = null; continue; }
@@ -287,6 +314,27 @@
     if (fence) blocks.push({t: 'pre', text: fence.join('\n')});
     flush();
     return blocks;
+  }
+
+  // The 0-based line of the task LABEL, or -1: LINE when it still holds that task, else the nearest line that does.
+  function locateTask(src, line, label) {
+    const lines = String(src).split(/\r\n|\r|\n/);
+    const holds = (i) => { const m = TASK_ITEM.exec(lines[i] || ''); return !!m && (m[3] || '') === label; };
+    if (holds(line)) return line;
+    let best = -1;
+    for (let i = 0; i < lines.length; i++) if (holds(i) && (best < 0 || Math.abs(i - line) < Math.abs(best - line))) best = i;
+    return best;
+  }
+
+  // SRC with the task LABEL (near LINE) set to CHECKED, touching nothing else; null when the task is gone.
+  function setTask(src, line, label, checked) {
+    const at = locateTask(src, line, label);
+    if (at < 0) return null;
+    const ends = [...String(src).matchAll(/\r\n|\r|\n/g)];
+    const start = at === 0 ? 0 : ends[at - 1].index + ends[at - 1][0].length;
+    const stop = at < ends.length ? ends[at].index : src.length;
+    const fixed = src.slice(start, stop).replace(/\[( |x|X)\]/, checked ? '[x]' : '[ ]');
+    return src.slice(0, start) + fixed + src.slice(stop);
   }
 
   const MESSAGE_KINDS = ['update', 'question', 'blocker', 'contract', 'review', 'done', 'github'];
@@ -396,6 +444,6 @@
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, safeUrl, descendants, GLYPH};
+    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, setTask, locateTask, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -273,7 +273,7 @@ devbox-notes append "Verified the preview"
 printf '%s\n' 'Replacement notes' | devbox-notes write
 ```
 
-Notes are shared with the sidebar. Browser edits use version checks to detect conflicts. Remote CLI notes are relayed to the central store. Killing a session ends its processes and archives its notes/metadata.
+Notes are shared with the sidebar. The widget shows them as rendered Markdown (headings, lists, tables, code blocks with a copy button, http(s) links, no raw HTML); the Edit button switches to the text box, `##` sections fold, and task-list boxes (`- [ ]`) tick in place, merging with an agent's concurrent write. The view mode and folds are remembered per browser. Browser edits use version checks to detect conflicts. Remote CLI notes are relayed to the central store. Killing a session ends its processes and archives its notes/metadata.
 
 ## Messages between sessions
 
