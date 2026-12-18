@@ -122,8 +122,42 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `msg_send`, `msg_inbox` | `devbox msg send`, `inbox` (inbox does not acknowledge) |
 | `session_spawn` | `devbox spawn` |
 | `session_kill` | `devbox kill`, limited to your own descendants and yourself |
+| `widget_get`, `widget_patch` | `devbox widget get`, `patch` |
 
-Widget, todo, wait and delegated-control tools are not exposed yet.
+Delegated-control tools are not exposed yet.
+
+## Session widget state
+
+Sidebar widgets keep their records in one store, so the dashboard, agents and scripts read and write the same data. `app/widgets.py` declares each widget in `REGISTRY` with a shape, its fields and what happens to it when the session ends:
+
+| Widget | Shape | Holds |
+|---|---|---|
+| `needs` | items | what only the user can do, check or decide: `text`, `kind` (do, check, decide), `state` (open, done, dismissed), `key`, `link`, `command` |
+| `todo` | items | the agent's own plan: `text`, `state` (pending, in_progress, done, blocked) |
+| `journal` | log | what happened: `type` (note, command, link, pr, fix, decision, release, handoff, plan, progress, blocker, question), `text`, `link`, `command`, `pr` |
+| `notes` | text | the session's `notes.md`; `devbox-notes` and the Notes widget are unchanged |
+
+An **items** widget is `sessions/<name>/widgets/<widget>.json`: a list of items, each with an `id`, a version `v`, `added_by`, `updated_by` (`{session, pane}`, or `{session: "user"}` for the dashboard) and timestamps. A **log** widget is append-only `widgets/<widget>.jsonl`, rotated at 1 MiB like the event log; an edit or removal is appended as a record that names the entry, and reads fold it in. Every widget has a `rev` that moves on each write, so a poller can compare one number. For remote sessions the records live on the gateway, like notes; a remote agent reaches them through the relay.
+
+A patch is a list of ops, applied all or none:
+
+- `{op: add, fields, id?, before?}` (an omitted id is generated, such as `n7`)
+- `{op: update, id, base_v?, fields}` and `{op: remove, id, base_v?}`
+- `{op: move, id, before?}` (no `before` moves it to the end; a move does not change versions)
+- notes take `{op: append, text}`
+
+With `base_v`, an op fails with a conflict only when that same item changed or was removed meanwhile, so a tick in the dashboard and an agent adding an item at the same time both succeed. A whole-list replace (`PUT`, `devbox widget set`) takes `base_rev` and fails if anything changed.
+
+HTTP (`/api/sessions/<name>/...`): `GET widgets` lists the widgets with their fields and revs; `GET widgets/<w>[?type=&limit=]` reads one; `PATCH widgets/<w>` takes `{ops}`; `PUT widgets/<w>` takes `{items, base_rev}` (or `{content, base_version}` for notes). A conflict is `409` with the current item (`{id, item}`) or document (`{rev, items}`). Dashboard writes are recorded as the user.
+
+`devbox widget list|get|set|patch [WIDGET] [--session NAME]` and the MCP tools run as the detected session, over the control socket or the remote relay. `--session` names whose widget it is: an agent may use its own session's widgets and its descendants', and anything else is refused (`403`). Examples:
+
+```sh
+devbox widget patch needs --add --set text='Put the ESPN key in OpenBao' --set kind=do --set key=bao:fantasy/espn-key
+devbox widget patch needs --update n3 --base-v 2 --set state=done --session ui-369
+devbox widget get journal --type decision --limit 20
+echo '[{"op": "move", "id": "t4", "before": "t1"}]' | devbox widget patch todo -
+```
 
 Devbox registers the server as `devbox` in the user's `~/.claude.json` (`mcpServers`) and `~/.codex/config.toml` (`[mcp_servers.devbox]`), at home setup and on remote bootstrap. Other servers are never touched, and an existing `devbox` entry is kept. Managed MCP config is not used, because Claude treats it as the only MCP source.
 

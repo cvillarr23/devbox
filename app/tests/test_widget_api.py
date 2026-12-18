@@ -1,0 +1,197 @@
+"""Widget state over HTTP (the dashboard), the `widget` operation (agents, local and relayed) and the CLI."""
+import io
+import json
+import sys
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+import pytest_asyncio
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cli
+import devbox_store as store
+import runtime
+import server
+
+
+def _local(name, cwd):
+    return {'name': name, 'port': 7697, 'connection': 'stopped', 'environment': 'local',
+            'target': {'type': 'local'}, 'cwd': cwd, 'started_at': 123}
+
+
+@pytest_asyncio.fixture
+async def dashboard(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    rt = runtime.Runtime()
+    for name in ('pm', 'worker', 'other'):
+        rt.sessions[name] = _local(name, str(tmp_path))
+    rt.ensure = AsyncMock(side_effect=AssertionError('no terminals here'))
+    rt.save()
+    store.set_parent('worker', 'pm:0')
+    app = server.create_app(rt)
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+        yield client, rt
+
+
+async def _json(response, status=200):
+    assert response.status == status, await response.text()
+    return await response.json()
+
+
+@pytest.mark.asyncio
+async def test_dashboard_patches_and_reads_as_the_user(dashboard):
+    client, _ = dashboard
+    added = await _json(await client.patch('/api/sessions/worker/widgets/needs',
+                                           json={'ops': [{'op': 'add', 'fields': {'text': 'Check it', 'kind': 'check'}}]}))
+    assert added['items'][0]['added_by'] == {'session': 'user'}
+    doc = await _json(await client.get('/api/sessions/worker/widgets/needs'))
+    assert doc['rev'] == 1 and doc['items'][0]['text'] == 'Check it'
+    listing = await _json(await client.get('/api/sessions/worker/widgets'))
+    assert listing['widgets']['needs']['rev'] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_stale_item_write_is_409_with_the_current_item(dashboard):
+    client, _ = dashboard
+    await client.patch('/api/sessions/worker/widgets/needs', json={'ops': [{'op': 'add', 'fields': {'text': 'a'}}]})
+    tick = {'ops': [{'op': 'update', 'id': 'n1', 'base_v': 1, 'fields': {'state': 'done'}}]}
+    await _json(await client.patch('/api/sessions/worker/widgets/needs', json=tick))
+    conflict = await _json(await client.patch('/api/sessions/worker/widgets/needs', json=tick), 409)
+    assert conflict['id'] == 'n1' and conflict['item']['v'] == 2 and conflict['item']['state'] == 'done'
+
+
+@pytest.mark.asyncio
+async def test_put_replaces_items_with_a_rev_check_and_notes_with_a_version_check(dashboard):
+    client, _ = dashboard
+    put = await _json(await client.put('/api/sessions/worker/widgets/todo', json={'items': [{'text': 'a'}], 'base_rev': 0}))
+    assert put['rev'] == 1
+    stale = await _json(await client.put('/api/sessions/worker/widgets/todo', json={'items': [], 'base_rev': 0}), 409)
+    assert stale['rev'] == 1 and stale['items'][0]['text'] == 'a'
+    notes = await _json(await client.get('/api/sessions/worker/widgets/notes'))
+    await _json(await client.put('/api/sessions/worker/widgets/notes', json={'content': 'x', 'base_version': notes['version']}))
+    await _json(await client.put('/api/sessions/worker/widgets/notes', json={'content': 'y', 'base_version': notes['version']}), 409)
+    assert store.read_notes('worker')[0] == 'x'
+
+
+@pytest.mark.asyncio
+async def test_bad_requests_are_400_and_unknown_sessions_404(dashboard):
+    client, _ = dashboard
+    await _json(await client.get('/api/sessions/worker/widgets/nope'), 400)
+    await _json(await client.patch('/api/sessions/worker/widgets/needs', json={'ops': [{'op': 'add', 'fields': {}}]}), 400)
+    await _json(await client.get('/api/sessions/worker/widgets/journal?limit=x'), 400)
+    assert (await client.get('/api/sessions/ghost/widgets/needs')).status == 404
+
+
+@pytest.mark.asyncio
+async def test_the_operation_writes_as_the_calling_agent(dashboard):
+    _, rt = dashboard
+    result = await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'todo', 'pane': '0',
+                                                     'ops': [{'op': 'add', 'fields': {'text': 'plan'}}]})
+    assert result['items'][0]['added_by'] == {'session': 'worker', 'pane': '0'}
+    got = await rt.operation('worker', 'widget', {'action': 'get', 'widget': 'todo'})
+    assert got['items'][0]['text'] == 'plan'
+    assert 'needs' in (await rt.operation('worker', 'widget', {'action': 'list'}))['widgets']
+
+
+@pytest.mark.asyncio
+async def test_an_ancestor_reaches_a_descendant_but_not_the_other_way(dashboard):
+    _, rt = dashboard
+    await rt.operation('pm', 'widget', {'action': 'patch', 'widget': 'needs', 'session': 'worker',
+                                        'ops': [{'op': 'add', 'fields': {'text': 'from the PM'}}]})
+    assert store.ancestors('worker') == ['pm']
+    with pytest.raises(Exception, match='its own widgets and its descendants'):
+        await rt.operation('worker', 'widget', {'action': 'get', 'widget': 'needs', 'session': 'pm'})
+    with pytest.raises(Exception, match='neither'):
+        await rt.operation('other', 'widget', {'action': 'get', 'widget': 'needs', 'session': 'worker'})
+    with pytest.raises(ValueError, match='Unknown session'):
+        await rt.operation('pm', 'widget', {'action': 'get', 'widget': 'needs', 'session': 'ghost'})
+
+
+@pytest.mark.asyncio
+async def test_a_refused_agent_request_is_403_on_the_control_route(dashboard):
+    client, _ = dashboard
+    body = {'action': 'get', 'widget': 'needs', 'session': 'pm'}
+    denied = await _json(await client.post('/api/sessions/worker/widget', json=body), 403)
+    assert 'descendants' in denied['error']
+
+
+@pytest.mark.asyncio
+async def test_a_relayed_request_runs_the_same_operation(dashboard):
+    _, rt = dashboard
+    await rt._relay('worker', {'id': 'r1', 'operation': 'widget',
+                               'args': {'action': 'patch', 'widget': 'needs',
+                                        'ops': [{'op': 'add', 'fields': {'text': 'remote ask'}}]}})
+    assert rt.responses['worker']['r1']['items'][0]['text'] == 'remote ask'
+    await rt._relay('worker', {'id': 'r2', 'operation': 'widget', 'args': {'action': 'get', 'widget': 'needs', 'session': 'pm'}})
+    assert 'descendants' in rt.responses['worker']['r2']['error']
+
+
+# --- CLI ---------------------------------------------------------------------
+
+@pytest.fixture
+def invoked(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'worker', 'pane': '3'})
+    monkeypatch.setattr(cli, 'invoke', lambda session, op, args: calls.append((session, op, args)) or {'ok': True})
+    return calls
+
+
+def run_cli(monkeypatch, *argv, stdin=''):
+    monkeypatch.setattr(sys, 'argv', ['cli.py', 'devbox', *argv])
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(stdin))
+    cli.main()
+
+
+def test_cli_patch_from_flags(monkeypatch, invoked, capsys):
+    run_cli(monkeypatch, 'widget', 'patch', 'needs', '--add', '--set', 'text=Run the upgrade', '--set', 'kind=do')
+    assert invoked == [('worker', 'widget', {'action': 'patch', 'session': 'worker', 'pane': '3', 'widget': 'needs',
+                                             'ops': [{'op': 'add', 'fields': {'text': 'Run the upgrade', 'kind': 'do'}}]})]
+    assert json.loads(capsys.readouterr().out) == {'ok': True}
+
+
+def test_cli_update_with_base_v_for_a_descendant(monkeypatch, invoked):
+    run_cli(monkeypatch, 'widget', 'patch', 'needs', '--update', 'n2', '--base-v', '3', '--set', 'state=done',
+            '--session', 'child')
+    caller, _, args = invoked[0]
+    assert caller == 'worker' and args['session'] == 'child'
+    assert args['ops'] == [{'op': 'update', 'id': 'n2', 'base_v': 3, 'fields': {'state': 'done'}}]
+
+
+def test_cli_patch_json_from_stdin_and_set_items(monkeypatch, invoked):
+    run_cli(monkeypatch, 'widget', 'patch', 'todo', '-', stdin='{"op": "remove", "id": "t1"}')
+    assert invoked[0][2]['ops'] == [{'op': 'remove', 'id': 't1'}]
+    run_cli(monkeypatch, 'widget', 'set', 'todo', '--base-rev', '4', stdin='[{"text": "a"}]')
+    assert invoked[1][2]['items'] == [{'text': 'a'}] and invoked[1][2]['base_rev'] == 4
+
+
+def test_cli_notes_get_prints_text_and_set_sends_content(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'worker', 'pane': None})
+    monkeypatch.setattr(cli, 'invoke', lambda s, op, args: calls.append(args) or {'content': 'hello\n', 'version': 'v1'})
+    run_cli(monkeypatch, 'widget', 'get', 'notes')
+    assert capsys.readouterr().out == 'hello\n'
+    run_cli(monkeypatch, 'widget', 'set', 'notes', '--base-version', 'v1', stdin='new\n')
+    assert calls[1]['content'] == 'new\n' and calls[1]['base_version'] == 'v1'
+
+
+def test_cli_without_a_detected_session_acts_as_the_named_one(monkeypatch):
+    calls = []
+
+    def undetected(explicit=None):
+        raise ValueError('cannot detect')
+    monkeypatch.setattr(cli, 'current_session', undetected)
+    monkeypatch.setattr(cli, 'invoke', lambda s, op, args: calls.append((s, args['session'])) or {})
+    run_cli(monkeypatch, 'widget', 'list', '--session', 'worker')
+    assert calls == [('worker', 'worker')]
+    with pytest.raises(ValueError, match='cannot detect'):
+        run_cli(monkeypatch, 'widget', 'list')
+
+
+def test_cli_patch_needs_an_op(monkeypatch, invoked):
+    with pytest.raises(ValueError, match='give OPS'):
+        run_cli(monkeypatch, 'widget', 'patch', 'needs')
+    with pytest.raises(ValueError, match='KEY=VALUE'):
+        run_cli(monkeypatch, 'widget', 'patch', 'needs', '--add', '--set', 'oops')

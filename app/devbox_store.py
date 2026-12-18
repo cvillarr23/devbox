@@ -328,6 +328,22 @@ def child_links(parent, shells=False):
     return links
 
 
+def ancestors(name, limit=10):
+    """NAME's parent, grandparent and so on, nearest first, through links that still hold."""
+    found, current = [], name
+    while len(found) < limit:
+        try:
+            meta = read_meta(current)
+        except (OSError, ValueError):
+            break
+        parent = parent_session(meta) if link_valid(meta) else ""
+        if not parent or parent == name or parent in found:
+            break
+        found.append(parent)
+        current = parent
+    return found
+
+
 def children(parent):
     """Names of sessions whose meta links to `parent`, scratch shells excluded."""
     return list(child_links(parent))

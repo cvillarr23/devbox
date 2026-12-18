@@ -32,6 +32,7 @@ import session_details
 import settings_registry
 import status_hub
 import updates
+import widgets
 from runtime import HelperTooOld, Runtime, TargetOffline
 
 ROOT = Path(__file__).resolve().parent
@@ -79,6 +80,12 @@ async def boundary(request, handler):
         return response
     except store.Conflict as exc:
         return web.json_response({'error': 'notes changed', 'content': exc.content, 'version': exc.version}, status=409)
+    except widgets.ItemConflict as exc:
+        return web.json_response({'error': str(exc), 'widget': exc.widget, 'id': exc.item_id, 'item': exc.item}, status=409)
+    except widgets.AccessDenied as exc:
+        return web.json_response({'error': str(exc)}, status=403)
+    except widgets.RevConflict as exc:
+        return web.json_response({'error': str(exc), 'widget': exc.widget, **exc.document}, status=409)
     except (ValueError, store.InvalidMeta, KeyError, TypeError) as exc:
         return web.json_response({'error': str(exc)}, status=400)
     except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
@@ -423,10 +430,27 @@ async def session(request):
         else:
             result = rt.browser.ack(name, data['id'], data['viewer'], data['status'])
         return web.json_response(result)
+    if action == 'widgets' and method == 'GET':
+        return web.json_response(widgets.listing(name))
+    if action.startswith('widgets/') and method in ('GET', 'PUT', 'PATCH'):
+        return web.json_response(_widget_request(request, name, action.partition('/')[2], data))
     relayed = 'notes' if action == 'notes-command' else action
     if method == 'POST' and action != 'notes' and relayed in rt.OPERATIONS:
         return web.json_response(await rt.operation(name, relayed, data, restricted=_policy(request) == 'unix'))
     raise web.HTTPNotFound()
+
+
+def _widget_request(request, name, widget, data):
+    """GET, PUT or PATCH one widget. The dashboard writes as the user; a caller on the Unix
+    socket as the session itself (agents normally go through the `widget` operation instead)."""
+    if request.method == 'GET':
+        return widgets.read(name, widget, request.query.get('type') or None, widgets.limit_arg(request.query.get('limit')))
+    by = widgets.actor(name if _policy(request) == 'unix' else widgets.USER)
+    if request.method == 'PATCH':
+        return widgets.patch(name, widget, data.get('ops'), by)
+    if widgets.spec(widget).shape == 'text':
+        return widgets.set_text(name, widget, data.get('content'), data.get('base_version'))
+    return widgets.set_items(name, widget, data.get('items'), by, data.get('base_rev'))
 
 
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
