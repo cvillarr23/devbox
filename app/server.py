@@ -811,14 +811,66 @@ async def browser(request):
 
 
 async def targets(request):
+    """GET /api/environments: every environment with its configuration and source file.
+    POST /api/environments/{name}/bootstrap: install or update the helper on the target."""
     rt = request.app['runtime']
     if request.method == 'GET':
-        return web.json_response([{'name': n, 'type': c['type'], 'default': n == rt.default_environment} for n, c in rt.targets.items()])
+        return web.json_response(environments.describe(rt.targets, rt.default_environment))
     name = request.match_info['name']
-    config = await environments.resolve(rt.targets[name])
+    config = await environments.resolve(_target(rt, name))
     if config['type'] == 'local':
         raise ValueError('Local environment is installed with the image')
     return web.json_response({'message': await bootstrap.bootstrap(config)})
+
+
+def _target(rt, name):
+    if name not in rt.targets:
+        raise ValueError('Unknown environment %s' % name)
+    return rt.targets[name]
+
+
+async def edit_target(request):
+    """PUT /api/environments/{name}: add or replace an ssh or kubernetes environment in the
+    dashboard's environments file. DELETE removes one the dashboard added. Dashboard only."""
+    _user_action(request)
+    rt, name = request.app['runtime'], request.match_info['name']
+    if request.method == 'PUT':
+        await asyncio.to_thread(environments.save, name, await request.json())
+    else:
+        _check_removable(rt, name)
+        await asyncio.to_thread(environments.remove, name)
+    rt.reload_targets()
+    print('Environment %s %s via %s' % (name, 'saved' if request.method == 'PUT' else 'removed', _policy(request)), flush=True)
+    return web.json_response(environments.describe(rt.targets, rt.default_environment))
+
+
+def _check_removable(rt, name):
+    """Refuse to remove an environment that sessions or the default need, unless the environments
+    file has one of the same name to take its place."""
+    if name in environments.load(environments.path()):
+        return
+    if name in (rt.default_environment, settings_registry.get('general.default_environment')):
+        raise ValueError('%s is the default environment; choose another default first' % name)
+    if rt.sessions_in(name):
+        raise ValueError('Sessions run in %s: %s' % (name, ', '.join(rt.sessions_in(name))))
+
+
+async def test_target(request):
+    """POST /api/environments/{name}/test: reach the target and check its helper."""
+    _dashboard_only(request)
+    rt = request.app['runtime']
+    _target(rt, request.match_info['name'])
+    return web.json_response(await rt.test_environment(request.match_info['name']))
+
+
+async def target_doctor(request):
+    """GET /api/environments/{name}/doctor: devbox doctor as the target's helper sees it."""
+    rt = request.app['runtime']
+    _target(rt, request.match_info['name'])
+    try:
+        return web.json_response(await rt.target_doctor(request.match_info['name']))
+    except (HelperTooOld, TargetOffline) as exc:
+        return web.json_response({'error': str(exc)}, status=502)
 
 
 async def _doctor_data(rt):
@@ -909,7 +961,8 @@ async def settings_about(request):
     """GET /api/settings/about: what the Security and About sections show, none of it secret."""
     return web.json_response({'version': release.version(), 'install': _install_type(), 'auth_mode': request.app['auth'],
                               'user_actions': request.app['user_actions'], 'token_port': request.app['token_port'] is not None,
-                              'logs': _log_hint(), 'token_login': bool(request.app['token'])})
+                              'logs': _log_hint(), 'token_login': bool(request.app['token']),
+                              'environments_file': str(environments.path()), 'environments_local_file': str(environments.local_path())})
 
 
 def _install_type():
@@ -1028,6 +1081,10 @@ def create_app(runtime=None):
     app.router.add_route('*', '/api/browser', browser)
     app.router.add_get('/api/environments', targets)
     app.router.add_post('/api/environments/{name}/bootstrap', targets)
+    app.router.add_post('/api/environments/{name}/test', test_target)
+    app.router.add_get('/api/environments/{name}/doctor', target_doctor)
+    app.router.add_route('PUT', '/api/environments/{name}', edit_target)
+    app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
     app.router.add_get('/api/doctor', doctor)
     app.router.add_get('/settings', lambda _: page('settings.html'))
     app.router.add_route('*', '/api/settings', settings)

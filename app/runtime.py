@@ -134,6 +134,32 @@ class Remote:
                 await self.proc.wait()
 
 
+def _step(name, ok, detail):
+    return {'step': name, 'ok': ok, 'detail': detail}
+
+
+async def _python_version(config):
+    out = await environments.run(environments.transport(config, environments.with_path(
+        config, ['python3', '-c', 'import sys; print(sys.version.split()[0])'])), timeout=20)
+    return 'python3 %s' % out.decode(errors='replace').strip()
+
+
+async def _helper_step(config):
+    """Whether the target's helper answers and is the one this gateway would install."""
+    remote = Remote(config)
+    try:
+        hello = await remote._open()
+    except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as exc:
+        return _step('Helper', False, 'No working helper (%s); Bootstrap installs it' % exc)
+    finally:
+        with contextlib.suppress(Exception):
+            await remote.close()
+    if hello.get('version') != release.version() or hello.get('bundle') != bootstrap.bundle_hash():
+        return _step('Helper', False, 'Helper is release %s, the gateway is %s; Bootstrap updates it'
+                     % (hello.get('version'), release.version()))
+    return _step('Helper', True, 'Release %s, same as the gateway' % hello.get('version'))
+
+
 class TargetOffline(RuntimeError):
     """A user action for a remote session whose target isn't connected. Never queued:
     an answer that waits is stale by the time it arrives."""
@@ -853,9 +879,26 @@ class Runtime:
         return None if target is None or target['type'] == 'local' else name
 
     async def bao_token(self, environment, args):
-        """Run the `bao-token` operation on ENVIRONMENT's helper (write the token or look it up).
+        """Run the `bao-token` operation on ENVIRONMENT's helper (write the token or look it up)."""
+        async with self._target_helper(environment) as remote:
+            if 'bao-token' not in remote.features:
+                raise HelperTooOld('The helper on %s cannot store the OpenBao or Vault token; update the target helper '
+                                   '(devbox env bootstrap)' % environment)
+            if args.get('namespace') and 'secrets-namespace' not in remote.features:
+                raise HelperTooOld('The helper on %s cannot use a secrets namespace; update the target helper '
+                                   '(devbox env bootstrap)' % environment)
+            return await remote.call({'operation': 'bao-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
 
-        Reuses a connected session's helper there, else opens a short-lived one."""
+    async def target_doctor(self, environment):
+        """The helper's doctor report from ENVIRONMENT, for Settings > Environments."""
+        if self.targets[environment]['type'] == 'local':
+            return await asyncio.to_thread(diagnostics.report)
+        async with self._target_helper(environment) as remote:
+            return await remote.call({'operation': 'doctor'}, timeout=self.USER_ACTION_TIMEOUT)
+
+    @contextlib.asynccontextmanager
+    async def _target_helper(self, environment):
+        """A connected helper on ENVIRONMENT: a connected session's, else a short-lived one of our own."""
         remote = next((self.remotes[n] for n, e in self.sessions.items()
                        if e.get('environment') == environment and e['connection'] == 'connected'
                        and n in self.remotes), None)
@@ -864,13 +907,7 @@ class Runtime:
             if own:
                 remote = Remote(await environments.resolve(self.targets[environment]))
                 await remote.connect()
-            if 'bao-token' not in remote.features:
-                raise HelperTooOld('The helper on %s cannot store the OpenBao or Vault token; update the target helper '
-                                   '(devbox env bootstrap)' % environment)
-            if args.get('namespace') and 'secrets-namespace' not in remote.features:
-                raise HelperTooOld('The helper on %s cannot use a secrets namespace; update the target helper '
-                                   '(devbox env bootstrap)' % environment)
-            return await remote.call({'operation': 'bao-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
+            yield remote
         except HelperTooOld:
             raise
         except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
@@ -879,6 +916,29 @@ class Runtime:
             if own and remote:
                 with contextlib.suppress(Exception):
                     await remote.close()
+
+    async def test_environment(self, name):
+        """Settings > Environments' Test: reach the target, then greet its helper. Installs nothing,
+        so a missing or outdated helper is reported with needs_bootstrap instead of fixed."""
+        config = self.targets[name]
+        if config['type'] == 'local':
+            return {'ok': True, 'needs_bootstrap': False, 'steps': [_step('Reach', True, 'Sessions run on the gateway')]}
+        steps = []
+        try:
+            config = await environments.resolve(config)
+            steps.append(_step('Reach', True, await _python_version(config)))
+        except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as exc:
+            return {'ok': False, 'needs_bootstrap': False, 'steps': [_step('Reach', False, str(exc))]}
+        steps.append(await _helper_step(config))
+        return {'ok': all(s['ok'] for s in steps), 'needs_bootstrap': not steps[-1]['ok'], 'steps': steps}
+
+    def reload_targets(self):
+        """Re-read the environments after the Settings page changed one. New sessions and
+        reconnects use the new configuration; connected sessions keep their connection."""
+        self.targets = environments.load()
+
+    def sessions_in(self, environment):
+        return sorted(n for n, e in self.sessions.items() if e.get('environment') == environment)
 
     def _nudge_local(self):
         """Nudge idle local agents about urgent unread messages (the remote

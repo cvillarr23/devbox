@@ -5,14 +5,19 @@ import os
 import re
 import shlex
 import tempfile
+import threading
 from pathlib import Path
 
 import yaml
 
+import devbox_store as store
 import settings_registry
 
 NAME = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 HELPER = '.local/share/devbox/remote.py'
+REQUIRED = {'local': (), 'ssh': ('host',), 'kubernetes': ('namespace', 'selector', 'container')}
+FLAGS = ('auto_bootstrap', 'claude_remote_control', 'claude_in_chrome')
+_writing = threading.Lock()  # one read-modify-write of the dashboard's file at a time
 
 
 def default_name(targets):
@@ -24,36 +29,107 @@ def default_name(targets):
     return name
 
 
-def load(path=None):
-    path = path or os.environ.get('DEVBOX_ENVIRONMENTS', '/etc/devbox/environments.yaml')
-    raw = yaml.safe_load(Path(path).read_text()) if Path(path).exists() else {}
+def path():
+    return Path(os.environ.get('DEVBOX_ENVIRONMENTS', '/etc/devbox/environments.yaml'))
+
+
+def local_path():
+    """Environments added in the dashboard. The environments file is often a read-only mount
+    (compose, a ConfigMap) or tracked with comments, so devbox writes its own file beside its state."""
+    return Path(store.state_dir()) / 'environments.local.yaml'
+
+
+def load(file=None):
+    """Every environment by name: local, then the environments file, then the dashboard's own file,
+    each entry of a later file replacing one of the same name."""
+    result = {'local': {'type': 'local'}}
+    for source in ([Path(file)] if file else [path(), local_path()]):
+        for name, config in _read(source).items():
+            result[name] = validate(name, config)
+    return result
+
+
+def describe(targets, default):
+    """The Settings page's list: each environment's configuration and which file it comes from."""
+    overlay, base = _read(local_path()), _read(path())
+    return [{'name': name, 'type': config['type'], 'default': name == default, 'config': config,
+             'source': _source(name, overlay, base), 'shadows': name in overlay and name in base}
+            for name, config in targets.items()]
+
+
+def _source(name, overlay, base):
+    if name in overlay:
+        return 'dashboard'
+    return 'environments file' if name in base else 'built in'
+
+
+def _read(file):
+    raw = yaml.safe_load(file.read_text()) if file.exists() else {}
     targets = (raw or {}).get('environments', {})
     if not isinstance(targets, dict):
-        raise ValueError('environments must be a mapping')
-    result = {'local': {'type': 'local'}}
-    for name, config in targets.items():
-        if not isinstance(name, str) or not NAME.fullmatch(name) or not isinstance(config, dict):
-            raise ValueError('invalid environment name or configuration')
-        kind = config.get('type')
-        required = {'local': (), 'ssh': ('host',), 'kubernetes': ('namespace', 'selector', 'container')}
-        if kind not in required:
-            raise ValueError(f'{name}: unknown environment type')
-        optional = ('context',) if kind == 'kubernetes' else ()
-        for key in required[kind] + optional:
-            if key in optional and config.get(key) is None:
-                continue
-            value = config.get(key)
-            if not isinstance(value, str) or not value or value.startswith('-') or '\n' in value or '\0' in value:
-                raise ValueError(f'{name}: invalid {key}')
-        for key in ('auto_bootstrap', 'claude_remote_control', 'claude_in_chrome'):
-            if not isinstance(config.get(key, False), bool):
-                raise ValueError(f'{name}: {key} must be true or false')
-        path = config.get('path', [])
-        if (kind == 'local' and path) or not isinstance(path, list) or not all(
-                isinstance(d, str) and d.startswith('/') and not any(c in d for c in ':\n\0') for d in path):
-            raise ValueError(f'{name}: path must be a list of absolute directories on the target')
-        result[name] = dict(config)
-    return result
+        raise ValueError(f'{file}: environments must be a mapping')
+    return targets
+
+
+def validate(name, config):
+    if not isinstance(name, str) or not NAME.fullmatch(name) or not isinstance(config, dict):
+        raise ValueError('invalid environment name or configuration')
+    kind = config.get('type')
+    if kind not in REQUIRED:
+        raise ValueError(f'{name}: unknown environment type')
+    optional = ('context',) if kind == 'kubernetes' else ()
+    for key in REQUIRED[kind] + optional:
+        if key in optional and config.get(key) is None:
+            continue
+        value = config.get(key)
+        if not isinstance(value, str) or not value or value.startswith('-') or '\n' in value or '\0' in value:
+            raise ValueError(f'{name}: invalid {key}')
+    for key in FLAGS:
+        if not isinstance(config.get(key, False), bool):
+            raise ValueError(f'{name}: {key} must be true or false')
+    dirs = config.get('path', [])
+    if (kind == 'local' and dirs) or not isinstance(dirs, list) or not all(
+            isinstance(d, str) and d.startswith('/') and not any(c in d for c in ':\n\0') for d in dirs):
+        raise ValueError(f'{name}: path must be a list of absolute directories on the target')
+    return dict(config)
+
+
+def save(name, config):
+    """Add or replace NAME in the dashboard's file. Only the keys devbox reads are kept,
+    so the page can't store anything a hand-written file couldn't."""
+    if name == 'local':
+        raise ValueError('The local environment is built in')
+    if not isinstance(config, dict) or config.get('type') not in ('ssh', 'kubernetes'):
+        raise ValueError('Only ssh and kubernetes environments can be added')
+    allowed = REQUIRED[config['type']] + ('context', 'path') + FLAGS + ('type',)
+    config = validate(name, {k: v for k, v in config.items() if k in allowed and v not in (None, '', [])})
+    with _writing:
+        _write_local({**_read(local_path()), name: config})
+
+
+def remove(name):
+    """Drop NAME from the dashboard's file; one from the environments file shows through again."""
+    with _writing:
+        targets = _read(local_path())
+        if name not in targets:
+            raise ValueError(f'{name} is not an environment added in the dashboard')
+        del targets[name]
+        _write_local(targets)
+
+
+def _write_local(targets):
+    file = local_path()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=file.parent, prefix='.environments.local.')
+    try:
+        with os.fdopen(fd, 'w') as out:
+            out.write('# Written by the devbox Settings page; environments here replace ones of the same name\n'
+                      '# in %s.\n' % path())
+            yaml.safe_dump({'environments': targets}, out, sort_keys=False, default_flow_style=False)
+        os.replace(temp, file)
+    except BaseException:
+        os.unlink(temp)
+        raise
 
 
 async def run(argv, data=None, timeout=20):
