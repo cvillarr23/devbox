@@ -148,7 +148,7 @@ A patch is a list of ops, applied all or none:
 
 With `base_v`, an op fails with a conflict only when that same item changed or was removed meanwhile, so a tick in the dashboard and an agent adding an item at the same time both succeed. A whole-list replace (`PUT`, `devbox widget set`) takes `base_rev` and fails if anything changed.
 
-HTTP (`/api/sessions/<name>/...`): `GET widgets` lists the widgets with their fields and revs; `GET widgets/<w>[?type=&limit=]` reads one; `PATCH widgets/<w>` takes `{ops}`; `PUT widgets/<w>` takes `{items, base_rev}` (or `{content, base_version}` for notes). A conflict is `409` with the current item (`{id, item}`) or document (`{rev, items}`). Dashboard writes are recorded as the user.
+HTTP (`/api/sessions/<name>/...`): `GET widgets` lists the widgets with their fields and revs; `GET widgets/<w>[?type=&limit=]` reads one; `PATCH widgets/<w>` takes `{ops}`; `PUT widgets/<w>` takes `{items, base_rev}` (or `{content, base_version}` for notes). A conflict is `409` with the current item (`{id, item}`) or document (`{rev, items}`). Dashboard writes are recorded as the user. On the control socket these routes are read-only: an agent writes with `devbox widget`, which checks the caller, and a `PUT` or `PATCH` there is `403`.
 
 `devbox widget list|get|set|patch [WIDGET] [--session NAME]` and the MCP tools run as the detected session, over the control socket or the remote relay. `--session` names whose widget it is: an agent may use its own session's widgets and its descendants', and anything else is refused (`403`). Examples:
 

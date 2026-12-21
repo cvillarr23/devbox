@@ -441,16 +441,24 @@ async def session(request):
 
 
 def _widget_request(request, name, widget, data):
-    """GET, PUT or PATCH one widget. The dashboard writes as the user; a caller on the Unix
-    socket as the session itself (agents normally go through the `widget` operation instead)."""
+    """GET, PUT or PATCH one widget. The dashboard writes as the user; agents on the Unix
+    socket may read here but write only through the `widget` operation."""
     if request.method == 'GET':
         return widgets.read(name, widget, request.query.get('type') or None, widgets.limit_arg(request.query.get('limit')))
-    by = widgets.actor(name if _policy(request) == 'unix' else widgets.USER)
+    _refuse_agent_widget_write(request)
+    by = widgets.actor(widgets.USER)
     if request.method == 'PATCH':
         return widgets.patch(name, widget, data.get('ops'), by)
     if widgets.spec(widget).shape == 'text':
         return widgets.set_text(name, widget, data.get('content'), data.get('base_version'))
     return widgets.set_items(name, widget, data.get('items'), by, data.get('base_rev'))
+
+
+def _refuse_agent_widget_write(request):
+    """The URL names the target, not the caller, so a socket write here could reach any session's
+    widgets. The `widget` operation knows the caller and checks it is the target or an ancestor."""
+    if _policy(request) == 'unix':
+        raise widgets.AccessDenied("agents write widgets with 'devbox widget' (the widget operation), not this route")
 
 
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout

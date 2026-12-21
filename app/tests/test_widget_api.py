@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+import aiohttp
 import pytest_asyncio
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -116,6 +118,28 @@ async def test_a_refused_agent_request_is_403_on_the_control_route(dashboard):
     body = {'action': 'get', 'widget': 'needs', 'session': 'pm'}
     denied = await _json(await client.post('/api/sessions/worker/widget', json=body), 403)
     assert 'descendants' in denied['error']
+
+
+@pytest.mark.asyncio
+async def test_agents_on_the_unix_socket_read_but_never_write_through_the_rest_route(dashboard):
+    client, _ = dashboard
+    socket = client.server.app['socket']
+    site = web.UnixSite(client.server.runner, socket)
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=socket)) as unix:
+            async with unix.get('http://devbox/api/sessions/pm/widgets/needs') as r:
+                assert r.status == 200
+            add = {'ops': [{'op': 'add', 'fields': {'text': 'as the PM'}}]}
+            async with unix.patch('http://devbox/api/sessions/pm/widgets/needs', json=add) as r:
+                assert r.status == 403 and 'devbox widget' in (await r.json())['error']
+            async with unix.put('http://devbox/api/sessions/pm/widgets/todo', json={'items': [], 'base_rev': 0}) as r:
+                assert r.status == 403
+            async with unix.put('http://devbox/api/sessions/pm/widgets/notes', json={'content': 'x', 'base_version': ''}) as r:
+                assert r.status == 403
+    finally:
+        await site.stop()
+    assert (await _json(await client.get('/api/sessions/pm/widgets/needs')))['rev'] == 0
 
 
 @pytest.mark.asyncio
