@@ -129,7 +129,7 @@ def _ready_when():
     """When a child runs `gh pr ready`, per `spawn.pr_flow`."""
     if settings_registry.get("spawn.pr_flow") == "ready_when_green":
         return ("as soon as it is done from your side and its checks pass, without waiting for a review; "
-                "Copilot reviews only ready PRs")
+                "where Copilot review waits for ready PRs, a draft gets none")
     return "only when it is done from your side"
 
 
