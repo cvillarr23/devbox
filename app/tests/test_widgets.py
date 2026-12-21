@@ -268,3 +268,28 @@ def test_hand_up_with_nothing_open_writes_nothing():
     add('needs', text='done', state='done')
     assert widgets.hand_up('s1', 'pm', '/archive/s1-1') == {}
     assert widgets.read('pm', 'journal')['rev'] == 0
+
+
+def test_hand_up_to_a_full_ancestor_still_moves_every_open_item(monkeypatch):
+    monkeypatch.setattr(widgets, 'MAX_ITEMS', 2)
+    widgets.patch('pm', 'needs', [{'op': 'add', 'fields': {'text': t}} for t in ('x', 'y')], USER)
+    add('needs', text='still needed')
+    assert widgets.hand_up('s1', 'pm', '/archive/s1-1') == {'needs': 1}
+    assert [i['text'] for i in widgets.read('pm', 'needs')['items']] == ['x', 'y', 'still needed']
+
+
+def test_counters_skip_items_that_are_not_objects(state):
+    folder = state / 'sessions' / 's1' / 'widgets'
+    folder.mkdir(parents=True)
+    (folder / 'todo.json').write_text('{"rev": 1, "items": [null, {"id": "t1", "state": "blocked"}]}')
+    assert widgets.counters('s1')['blockers'] == 1
+
+
+def test_subtree_skips_scratch_shells_and_reads_each_log_only_to_the_limit():
+    store.set_parent('s2', 's1:0')
+    store.set_parent('sh', 's1:0')
+    store.update_meta('sh', {'kind': 'shell'})
+    widgets.patch('s2', 'journal', [{'op': 'add', 'fields': {'text': str(i)}} for i in range(5)], AGENT)
+    widgets.patch('sh', 'journal', [{'op': 'add', 'fields': {'text': 'shell'}}], AGENT)
+    doc = widgets.read_subtree('s1', 'journal', {'s1', 's2', 'sh'}, limit=2)
+    assert [e['text'] for e in doc['items']] == ['3', '4'] and set(doc['revs']) == {'s1', 's2'}

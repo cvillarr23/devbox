@@ -128,9 +128,11 @@ def spec(widget):
     return REGISTRY[widget]
 
 
-def actor(session, pane=None):
-    """The record of who wrote: {"session"} for the user, {"session", "pane"} for an agent."""
-    return {"session": session, **({"pane": str(pane)} if pane not in (None, "") else {})}
+def actor(session, pane=None, uid=None):
+    """The record of who wrote: {"session"} for the user, {"session", "pane", "uid"} for an agent.
+    The uid tells a later session that reuses the name apart from the one that wrote."""
+    return {"session": session, **({"pane": str(pane)} if pane not in (None, "") else {}),
+            **({"uid": uid} if uid else {})}
 
 
 # --- paths and files ---------------------------------------------------------
@@ -220,15 +222,30 @@ def limit_arg(value):
 
 def subtree_sessions(root, live, depth=10):
     """[(session, depth)] for ROOT and its live descendants, breadth first, down to DEPTH levels."""
+    children = _live_children(live)
     found, level = {}, [root]
     for d in range(depth + 1):
         following = []
         for name in level:
             if name not in found:
                 found[name] = d
-                following.extend(c for c in store.children(name) if c in live)
+                following.extend(children.get(name, ()))
         level = following
     return list(found.items())
+
+
+def _live_children(live):
+    """{parent: [child]} over the LIVE sessions' metas, read once (store.children reads every
+    session's meta per call). Links that no longer hold and scratch shells are left out."""
+    children = {}
+    for name in sorted(live):
+        try:
+            meta = store.read_meta(name)
+        except (OSError, ValueError):
+            continue
+        if meta["kind"] != "shell" and store.link_valid(meta):
+            children.setdefault(store.parent_session(meta), []).append(name)
+    return children
 
 
 def read_subtree(root, widget, live, type=None, limit=None):
@@ -238,16 +255,22 @@ def read_subtree(root, widget, live, type=None, limit=None):
     shape = spec(widget).shape
     if shape == "text":
         raise ValueError("%s has no subtree view: read each session's" % widget)
+    limit = LOG_DEFAULT_LIMIT if limit is None else limit
     items, revisions = [], {}
     for name, depth in subtree_sessions(root, live):
-        doc = read(name, widget, type, 0)
+        # The merged log's newest LIMIT entries are among each session's newest LIMIT.
+        doc = read(name, widget, type, limit if shape == "log" else 0)
         revisions[name] = doc["rev"]
         items.extend({**item, "session": name, "depth": depth} for item in doc["items"])
-    if shape == "log":
-        items.sort(key=lambda e: e.get("at") or 0)
-        limit = LOG_DEFAULT_LIMIT if limit is None else limit
-        items = items[-limit:] if limit else items
+        if shape == "log":
+            items = _newest(items, limit)
     return {"widget": widget, "shape": shape, "scope": "subtree", "revs": revisions, "items": items}
+
+
+def _newest(entries, limit):
+    """ENTRIES sorted oldest first, keeping the newest LIMIT (all for 0)."""
+    entries.sort(key=lambda e: e.get("at") or 0)
+    return entries[-limit:] if limit else entries
 
 
 _counter_cache = {}  # session -> (file stamps, counters)
@@ -260,8 +283,8 @@ def counters(name):
     cached = _counter_cache.get(name)
     if cached and cached[0] == stamps:
         return cached[1]
-    needs = _load_json(_path(name, "needs"), {}).get("items") or []
-    todo = _load_json(_path(name, "todo"), {}).get("items") or []
+    needs = _items_doc(name, "needs")["items"]
+    todo = _items_doc(name, "todo")["items"]
     found = {"needs_open": sum(1 for i in needs if REGISTRY["needs"].is_open(i)),
              "todo": {"done": sum(1 for i in todo if i.get("state") == "done"), "total": len(todo)},
              "blockers": sum(1 for i in todo if i.get("state") == "blocked"),
@@ -379,6 +402,8 @@ def _apply(widget, s, doc, op, by):
         doc["items"].remove(current)
         return {"op": "remove", "before": current, "after": None}
     updated = _updated(s, current, op.get("fields") or {}, by)
+    if updated is current:
+        return None  # the same values again (a retried tick): nothing changed, nobody to tell
     doc["items"][doc["items"].index(current)] = updated
     return {"op": "update", "before": current, "after": updated}
 
@@ -559,7 +584,7 @@ def _adopt(ancestor, widget, s, items, origin):
         for item in items:
             doc["items"].append({**item, "id": _free_id(widget, s, doc), "v": 1,
                                  "handed_from": {**origin, "id": item["id"]}})
-        _check_unique(doc["items"])
+        # No MAX_ITEMS check: a full ancestor still takes every open item rather than lose it to the archive.
         doc["rev"] += 1
         _write_json(ancestor, _path(ancestor, widget), doc)
 

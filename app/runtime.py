@@ -206,6 +206,7 @@ class Runtime:
         self._meta_sent = {}  # session -> the meta.json text last mirrored to its target
         self.responses = {}
         self._relay_tasks = {}  # request id -> task running that relayed request
+        self._notice_tasks = set()  # widget notices to item adders, sent after the write returns
         self.forwards = {}
         self.lock = asyncio.Lock()
         self.spawning = 0  # spawns under way; the auto-update waits for them
@@ -449,13 +450,12 @@ class Runtime:
 
     def _hand_up_widgets(self, name, archive):
         """Run the widgets' on_end: open hand_up items move to NAME's nearest live ancestor. Never stops a kill."""
-        ancestor = next((a for a in store.ancestors(name) if a in self.sessions), None)
-        if ancestor is None:
-            return
         try:
-            widgets.hand_up(name, ancestor, str(archive))
+            ancestor = next((a for a in store.ancestors(name) if a in self.sessions), None)
+            if ancestor is not None:
+                widgets.hand_up(name, ancestor, str(archive))
         except Exception as exc:  # the records stay in the archive either way
-            print('Could not hand %s widgets up to %s: %s' % (name, ancestor, exc), flush=True)
+            print('Could not hand %s widgets up: %s' % (name, exc), flush=True)
 
     @staticmethod
     def _log_child_ended(name, state):
@@ -840,7 +840,7 @@ class Runtime:
         if operation == 'membership':
             return await self.agent_membership(name, args)
         if operation == 'widget':
-            return await self.widget_command(name, args)
+            return self.widget_command(name, args)
         if operation == 'notes':
             action = args['action']
             if action == 'cat':
@@ -855,7 +855,7 @@ class Runtime:
             return {'ok': True}
         raise ValueError('Unknown operation')
 
-    async def widget_command(self, caller, args):
+    def widget_command(self, caller, args):
         """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant.
         A get with scope=subtree reads the target and its live descendants together."""
         target = args.get('session') or caller
@@ -863,7 +863,7 @@ class Runtime:
         action, widget = args.get('action'), args.get('widget')
         if action == 'list':
             return widgets.listing(target)
-        by = widgets.actor(caller, args.get('pane'))
+        by = widgets.actor(caller, args.get('pane'), store.ensure_uid(caller, create=True))
         if action == 'get':
             return self.widget_read(target, widget, args.get('scope'), args.get('type') or None, args.get('limit'))
         if action == 'patch':
@@ -874,7 +874,7 @@ class Runtime:
             result = widgets.set_items(target, widget, args.get('items'), by, args.get('base_rev'))
         else:
             raise ValueError('action must be list, get, set or patch')
-        await self.notify_adders(target, widget, result['changes'], by)
+        self.notify_adders(target, widget, result['changes'], by)
         return result
 
     def widget_read(self, target, widget, scope=None, type=None, limit=None):
@@ -885,24 +885,42 @@ class Runtime:
             return widgets.read_subtree(target, widget, self.sessions, type, widgets.limit_arg(limit))
         return widgets.read(target, widget, type, widgets.limit_arg(limit))
 
-    async def notify_adders(self, target, widget, changes, by):
-        """Tell each item's adder, by a devbox message of kind update, that someone else changed or
-        removed it (a widget with notify_adder only). Messages are best effort: a write never fails here."""
+    def notify_adders(self, target, widget, changes, by):
+        """Tell each item's adder, by one devbox message of kind update per write, that someone else
+        changed or removed its items (a widget with notify_adder only). The messages go out in the
+        background, so a slow or offline remote adder never holds up or fails the write."""
         if not widgets.spec(widget).notify_adder:
             return
+        notices = self._notices_by_adder(target, widget, changes, by)
+        if notices:
+            task = asyncio.get_running_loop().create_task(self._send_notices(target, widget, notices, by))
+            self._notice_tasks.add(task)
+            task.add_done_callback(self._notice_tasks.discard)
+
+    def _notices_by_adder(self, target, widget, changes, by):
+        """{(session, pane): [notice line]} for the adders to tell."""
+        notices = {}
         for change in changes:
             adder = (change['before'] or {}).get('added_by') or {}
-            if change['op'] not in ('update', 'remove') or not self._should_tell_adder(adder, by):
-                continue
-            try:
-                await self._tell_adder(adder, by, _widget_change_text(target, widget, change, by))
-            except Exception as exc:  # a lost notice must not fail the write
-                print('widget %s/%s: could not tell %s: %s' % (target, widget, adder.get('session'), exc), flush=True)
+            if change['op'] in ('update', 'remove') and self._should_tell_adder(adder, by):
+                key = (adder['session'], adder.get('pane'))
+                notices.setdefault(key, []).append(_widget_change_text(target, widget, change, by))
+        return notices
 
     def _should_tell_adder(self, adder, by):
-        """An agent adder that still runs, and someone other than its own session wrote."""
+        """An agent adder that still runs (the same session, not a later one with its name), and
+        someone other than its own session wrote."""
         session = adder.get('session')
-        return session not in (None, widgets.USER, by['session']) and session in self.sessions
+        if session in (None, widgets.USER, by['session']) or session not in self.sessions:
+            return False
+        return not adder.get('uid') or adder['uid'] == store.ensure_uid(session)
+
+    async def _send_notices(self, target, widget, notices, by):
+        for (session, pane), lines in notices.items():
+            try:
+                await self._tell_adder({'session': session, 'pane': pane}, by, '\n'.join(lines))
+            except Exception as exc:  # a lost notice must not fail the write
+                print('widget %s/%s: could not tell %s: %s' % (target, widget, session, exc), flush=True)
 
     async def _tell_adder(self, adder, by, text):
         targets = [(adder['session'], adder.get('pane') or message_router._primary_pane(self, adder['session']))]

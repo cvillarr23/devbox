@@ -1,4 +1,5 @@
 """Widget state over HTTP (the dashboard), the `widget` operation (agents, local and relayed) and the CLI."""
+import asyncio
 import io
 import json
 import sys
@@ -95,7 +96,7 @@ async def test_the_operation_writes_as_the_calling_agent(dashboard):
     _, rt = dashboard
     result = await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'todo', 'pane': '0',
                                                      'ops': [{'op': 'add', 'fields': {'text': 'plan'}}]})
-    assert result['items'][0]['added_by'] == {'session': 'worker', 'pane': '0'}
+    assert result['items'][0]['added_by'] == {'session': 'worker', 'pane': '0', 'uid': store.ensure_uid('worker')}
     got = await rt.operation('worker', 'widget', {'action': 'get', 'widget': 'todo'})
     assert got['items'][0]['text'] == 'plan'
     assert 'needs' in (await rt.operation('worker', 'widget', {'action': 'list'}))['widgets']
@@ -175,7 +176,9 @@ async def test_a_subtree_read_over_http_and_the_operation(dashboard):
         await rt.operation('worker', 'widget', {'action': 'get', 'widget': 'needs', 'session': 'pm', 'scope': 'subtree'})
 
 
-def _inbox(name):
+async def _inbox(rt, name):
+    """NAME's messages, once the background widget notices are sent."""
+    await asyncio.gather(*rt._notice_tasks)
     return [(m['from']['session'], m['to']['pane'], m['kind'], m['body']) for m in messages.inbox(name)]
 
 
@@ -186,11 +189,11 @@ async def test_a_tick_by_the_user_or_an_ancestor_tells_the_adder(dashboard):
                                             'ops': [{'op': 'add', 'fields': {'text': 'Put the key in'}}]})
     tick = {'ops': [{'op': 'update', 'id': 'n1', 'fields': {'state': 'done'}}]}
     await _json(await client.patch('/api/sessions/worker/widgets/needs', json=tick))
-    assert _inbox('worker') == [('user', '0', 'update',
-                                 'needs n1 on worker: "Put the key in" was changed (state: done) by the user')]
+    assert await _inbox(rt, 'worker') == [('user', '0', 'update',
+                                           'needs n1 on worker: "Put the key in" was changed (state: done) by the user')]
     await rt.operation('pm', 'widget', {'action': 'patch', 'widget': 'needs', 'session': 'worker', 'pane': '1',
                                         'ops': [{'op': 'remove', 'id': 'n1'}]})
-    assert _inbox('worker')[-1] == ('pm', '0', 'update', 'needs n1 on worker: "Put the key in" was removed by pm:1')
+    assert (await _inbox(rt, 'worker'))[-1] == ('pm', '0', 'update', 'needs n1 on worker: "Put the key in" was removed by pm:1')
 
 
 @pytest.mark.asyncio
@@ -207,7 +210,50 @@ async def test_no_notice_for_your_own_write_a_todo_or_an_ended_adder(dashboard):
                                         'ops': [{'op': 'add', 'fields': {'text': 'from a PM that ends'}}]})
     rt.sessions.pop('pm')
     await client.patch('/api/sessions/worker/widgets/needs', json={'ops': [{'op': 'remove', 'id': 'n2'}]})
-    assert _inbox('worker') == [] and _inbox('pm') == []
+    assert await _inbox(rt, 'worker') == [] and await _inbox(rt, 'pm') == []
+
+
+@pytest.mark.asyncio
+async def test_one_write_sends_each_adder_one_notice_and_a_repeat_tick_none(dashboard):
+    client, rt = dashboard
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0', 'ops': [
+        {'op': 'add', 'fields': {'text': 'a'}}, {'op': 'add', 'fields': {'text': 'b'}}]})
+    tick = {'ops': [{'op': 'update', 'id': 'n1', 'fields': {'state': 'done'}}]}
+    await client.patch('/api/sessions/worker/widgets/needs', json=tick)
+    repeated = await _json(await client.patch('/api/sessions/worker/widgets/needs', json=tick))
+    assert repeated['changes'] == []
+    await client.patch('/api/sessions/worker/widgets/needs', json={'ops': [{'op': 'remove', 'id': 'n1'}, {'op': 'remove', 'id': 'n2'}]})
+    bodies = [m[3] for m in await _inbox(rt, 'worker')]
+    assert len(bodies) == 2 and bodies[1] == ('needs n1 on worker: "a" was removed by the user\n'
+                                              'needs n2 on worker: "b" was removed by the user')
+
+
+@pytest.mark.asyncio
+async def test_a_later_session_with_the_adders_name_is_not_told(dashboard):
+    client, rt = dashboard
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'the first worker\'s'}}]})
+    store.update_meta('worker', {'uid': 'a-later-session'})
+    await client.patch('/api/sessions/worker/widgets/needs', json={'ops': [{'op': 'remove', 'id': 'n1'}]})
+    assert await _inbox(rt, 'worker') == []
+
+
+@pytest.mark.asyncio
+async def test_a_slow_notice_does_not_hold_up_the_write(dashboard, monkeypatch):
+    client, rt = dashboard
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'a'}}]})
+    release = asyncio.Event()
+
+    async def slow(*args):
+        await release.wait()
+    monkeypatch.setattr(message_router, '_route', slow)
+    monkeypatch.setattr(message_router, 'send_as_user', slow)
+    done = await asyncio.wait_for(client.patch('/api/sessions/worker/widgets/needs',
+                                               json={'ops': [{'op': 'remove', 'id': 'n1'}]}), 2)
+    assert done.status == 200 and rt._notice_tasks
+    release.set()
+    await asyncio.gather(*rt._notice_tasks)
 
 
 @pytest.mark.asyncio
@@ -219,6 +265,7 @@ async def test_a_failed_notice_never_fails_the_write(dashboard, monkeypatch, cap
     done = await _json(await client.patch('/api/sessions/worker/widgets/needs',
                                           json={'ops': [{'op': 'update', 'id': 'n1', 'fields': {'state': 'done'}}]}))
     assert done['items'][0]['state'] == 'done'
+    await asyncio.gather(*rt._notice_tasks)
     assert 'could not tell worker: inbox gone' in capsys.readouterr().out
 
 
@@ -233,6 +280,16 @@ async def test_kill_hands_open_needs_up_to_the_nearest_live_ancestor(dashboard, 
     assert [(i['text'], i['handed_from']['session']) for i in handed] == [('still open', 'worker')]
     archive = widgets.read('pm', 'journal')['items'][-1]['text'].rpartition(' ')[2]
     assert Path(archive, 'widgets', 'needs.json').exists()
+
+
+@pytest.mark.asyncio
+async def test_a_failing_hand_up_never_stops_the_kill(dashboard, monkeypatch, capsys):
+    _, rt = dashboard
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
+    monkeypatch.setattr(store, 'ancestors', lambda name: (_ for _ in ()).throw(ValueError('bad parent meta')))
+    await rt.kill('worker')
+    assert 'worker' not in rt.sessions and not Path(store.session_dir('worker')).exists()
+    assert 'Could not hand worker widgets up: bad parent meta' in capsys.readouterr().out
 
 
 @pytest.mark.asyncio

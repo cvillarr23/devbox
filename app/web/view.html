@@ -267,6 +267,7 @@ const WIDGET_POLL_MS = 1500;
 const widgetWatchers = {};  // widget -> Set of callbacks
 const widgetRevs = {};
 let widgetTimer = null;
+let widgetPolling = false;  // one request at a time, so an older answer never lands after a newer one
 
 function watchWidget(name, cb) {
   (widgetWatchers[name] = widgetWatchers[name] || new Set()).add(cb);
@@ -279,9 +280,10 @@ function watchWidget(name, cb) {
 }
 
 async function pollWidgetRevs() {
-  if (document.hidden) return;
+  if (document.hidden || widgetPolling) return;
+  widgetPolling = true;
   let r;
-  try { r = await api('/widgets'); } catch { return; }
+  try { r = await api('/widgets'); } catch { return; } finally { widgetPolling = false; }
   if (!r.ok || !r.data || !r.data.widgets) return;
   for (const [name, info] of Object.entries(r.data.widgets)) {
     if (widgetRevs[name] === info.rev) continue;
