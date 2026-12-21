@@ -590,13 +590,13 @@ async function activateWorkspace() {
 // A session without children gets the rail from the PM view button; the choice is remembered per session.
 const pmViewKey = () => 'pmView.' + NAME;
 document.getElementById('pm-view-btn').onclick = () => { prefs.set(pmViewKey(), true); activateWorkspace(); };
-// Asks this session's agent to write a hand-off into the notes (the devbox-handoff skill), typed as the user.
+// Asks this session's agent to write a hand-off (the devbox-handoff skill: status block plus journal), typed as the user.
 const handoffBtn = document.getElementById('handoff-btn');
 handoffBtn.onclick = async () => {
   handoffBtn.disabled = true;
   try {
-    const r = await api('/input', {method: 'POST', body: {text: 'Write a hand-off into the notes (devbox-handoff skill).'}});
-    handoffBtn.title = r.ok ? 'Hand-off requested; when it is written, /clear and ask the agent to read the latest hand-off' : 'Could not send: ' + ((r.data && r.data.error) || r.status);
+    const r = await api('/input', {method: 'POST', body: {text: 'Write a hand-off (devbox-handoff skill).'}});
+    handoffBtn.title = r.ok ? 'Hand-off requested; when it is written, /clear and ask the agent to read its hand-off' : 'Could not send: ' + ((r.data && r.data.error) || r.status);
   } finally { setTimeout(() => { handoffBtn.disabled = false; }, 3000); }
 };
 async function watchForChildren() {

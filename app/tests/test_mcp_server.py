@@ -14,7 +14,8 @@ sys.path.insert(0, APP)
 import mcp_server  # noqa: E402
 
 TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts',
-         'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done'}
+         'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done',
+         'journal_add', 'journal_list', 'handoff_write', 'handoff_show'}
 
 
 class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

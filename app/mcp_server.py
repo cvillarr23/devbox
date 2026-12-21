@@ -145,6 +145,33 @@ def needs_done(args):
     return needs.close(cli.widget_request, caller, _require_text(args, 'id'), args.get('state') or 'done', args.get('note'))
 
 
+def journal_add(args):
+    import cli
+    import journal
+    fields = {k: args.get(k) for k in ('link', 'command', 'output', 'problem', 'why', 'tags')}
+    pr = journal.pr_ref(args['pr'], cli._origin_url()) if args.get('pr') else None
+    return journal.add(cli.widget_request, args.get('type') or 'note', args.get('text'), pr=pr, **fields)
+
+
+def journal_list(args):
+    import cli
+    import journal
+    return journal.entries(cli.widget_request, args.get('type'), args.get('since'), args.get('author'),
+                           args.get('scope'), args.get('limit', 50))
+
+
+def handoff_write(args):
+    import cli
+    import journal
+    return journal.handoff_write(cli.widget_request, args.get('goal'), args.get('state'), args.get('next'))
+
+
+def handoff_show(args):
+    import cli
+    import journal
+    return journal.handoff_show(cli.widget_request)
+
+
 def _string(description, **extra):
     return {'type': 'string', 'description': description, **extra}
 
@@ -236,6 +263,35 @@ def _tools():
          _schema({'id': _string("Item id, or SESSION/ID for a descendant's item"),
                   'state': _string('done (default) or dismissed', enum=['done', 'dismissed']),
                   'note': _string('A note for the agent that added it')}, ['id']), needs_done),
+        ('journal_add', 'Add an entry to your session journal, the record of what happened that the user and your PM '
+                        'scan instead of notes paragraphs: a fix, a decision and why, a command worth rerunning, a link, '
+                        'a release, or your own plan, progress, blocker or question. Text is Markdown. PR entries are '
+                        'added and kept live by devbox. Returns the entry.',
+         _schema({'type': _string('The entry type (default note)', enum=list(widgets.JOURNAL_TYPES)),
+                  'text': _string('Markdown; for a fix, the fix'),
+                  'link': _string('An http(s) page the entry points to'),
+                  'pr': _string("A PR: OWNER/REPO#N, or N for one in your checkout's repository"),
+                  'command': _string('A command; shown with a copy button'),
+                  'output': _string("The command's output, a short snippet"),
+                  'problem': _string('For a fix: the problem it fixed'),
+                  'why': _string('For a decision: why'),
+                  'tags': _string('Comma-separated tags')}), journal_add),
+        ('journal_list', 'List journal entries, oldest first: yours, or with scope curated your descendants\' decisions, '
+                         'PRs, releases, fixes, blockers and hand-offs too, or with scope subtree all of theirs.',
+         _schema({'type': _string('Comma-separated types; agent means plan,progress,blocker,question,handoff'),
+                  'since': _string('90m, 2h, 3d, 1w or an ISO date'),
+                  'author': _string('agent, user, auto or a session name'),
+                  'scope': _string('session (default), curated or subtree', enum=['session', 'curated', 'subtree']),
+                  'limit': {'type': 'integer', 'description': 'The newest N after filtering (default 50, 0: all)'}}),
+         journal_list),
+        ('handoff_write', 'Write your hand-off before a /clear or when your PM asks: replaces your status block (goal, '
+                          'state, next steps) and adds one handoff journal entry. Put facts in the journal and the '
+                          "user's to-dos in Needs me first; never copy them here.",
+         _schema({'goal': _string('What this session is for'),
+                  'state': _string('Where the work stands: done, in progress, blocked (Markdown)'),
+                  'next': _string('The next steps (Markdown)')}), handoff_write),
+        ('handoff_show', 'Read your status block, open Needs-me items and recent journal: the first thing to read '
+                         'after a resume.', _schema(), handoff_show),
         ('session_prompts', "Read your child sessions' pending prompts (questions, plans, permissions), keyed by "
                             'child. Read-only: only the user can answer them, from the dashboard.',
          _schema({'child': _string('Only this child (any descendant)')}), session_prompts),
