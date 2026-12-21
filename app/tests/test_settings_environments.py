@@ -152,6 +152,8 @@ async def test_test_reports_each_step_and_whether_bootstrap_is_needed(dashboard,
 
     async def run(argv, data=None, timeout=20):
         calls.append(argv)
+        if "command -v zellij" in argv[-1]:
+            return b"present\n"
         return b"3.12.1\n"
 
     async def no_helper(self):
@@ -166,7 +168,7 @@ async def test_test_reports_each_step_and_whether_bootstrap_is_needed(dashboard,
 
     async def no_zellij(argv, data=None, timeout=20):
         if "command -v zellij" in argv[-1]:
-            raise RuntimeError("exit 1")
+            return b"missing\n"
         return b"3.12.1\n"
 
     monkeypatch.setattr(environments, "run", no_zellij)
@@ -190,6 +192,53 @@ async def test_test_reports_each_step_and_whether_bootstrap_is_needed(dashboard,
     assert body == {"ok": False, "needs_bootstrap": False,
                     "steps": [{"step": "Reach", "ok": False, "detail": "ssh: Could not resolve hostname box"}]}
     assert (await client.post("/api/environments/nope/test", json={}, headers=headers)).status == 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [RuntimeError("connection reset"), OSError("ssh unavailable"),
+                                     ValueError("invalid transport"), runtime.asyncio.TimeoutError()])
+async def test_zellij_probe_failure_is_not_reported_as_missing(dashboard, monkeypatch, failure):
+    client, _ = dashboard
+
+    async def run(argv, data=None, timeout=20):
+        if "command -v zellij" in argv[-1]:
+            raise failure
+        return b"3.12.1\n"
+
+    async def no_helper(self):
+        raise RuntimeError("Target control connection closed")
+
+    monkeypatch.setattr(environments, "run", run)
+    monkeypatch.setattr(runtime.Remote, "_open", no_helper)
+    body = await (await client.post("/api/environments/box/test", json={},
+                                   headers={"Origin": client.origin})).json()
+    assert body["ok"] is False and body["needs_bootstrap"] is False
+    assert [s["ok"] for s in body["steps"]] == [True, False]
+    assert "Could not check zellij" in body["steps"][1]["detail"]
+    assert "lacks a prerequisite" not in body["steps"][1]["detail"]
+
+
+@pytest.mark.asyncio
+async def test_zellij_probe_uses_target_path_and_requires_an_explicit_result(tmp_path, monkeypatch):
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / "sh").symlink_to("/bin/sh")
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    zellij = extra / "zellij"
+    zellij.write_text("#!/bin/sh\n")
+    zellij.chmod(0o755)
+    monkeypatch.setenv("PATH", str(base))
+
+    assert await runtime._zellij_missing({"type": "local"}) is True
+    assert await runtime._zellij_missing({"type": "local", "path": [str(extra)]}) is False
+
+    async def unexpected(argv, data=None, timeout=20):
+        return b"unexpected\n"
+
+    monkeypatch.setattr(environments, "run", unexpected)
+    with pytest.raises(ValueError, match="Unexpected zellij check result"):
+        await runtime._zellij_missing({"type": "local"})
 
 
 @pytest.mark.asyncio

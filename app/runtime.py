@@ -173,14 +173,14 @@ def _python_too_old(version):
 
 async def _zellij_missing(config):
     """Whether the target has no zellij. Asked directly because, without a helper, no hello can say so."""
-    try:
-        await environments.run(environments.transport(config, environments.with_path(
-            config, ['sh', '-c', 'command -v zellij'])), timeout=20)
-    except RuntimeError:
+    out = await environments.run(environments.transport(config, environments.with_path(
+        config, ['sh', '-c', 'if command -v zellij >/dev/null 2>&1; then echo present; else echo missing; fi'])),
+        timeout=20)
+    if out.strip() == b'missing':
         return True
-    except (OSError, ValueError, asyncio.TimeoutError):
+    if out.strip() == b'present':
         return False
-    return False
+    raise ValueError('Unexpected zellij check result')
 
 
 async def _helper_step(config):
@@ -192,7 +192,11 @@ async def _helper_step(config):
     except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as exc:
         if any(marker in str(exc) for marker in PREREQUISITE_ERRORS):
             return _step('Helper', False, 'The target lacks a prerequisite (%s); install it, Bootstrap cannot' % exc), False
-        if await _zellij_missing(config):
+        try:
+            missing = await _zellij_missing(config)
+        except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as probe_exc:
+            return _step('Helper', False, 'Could not check zellij on the target (%s)' % probe_exc), False
+        if missing:
             return _step('Helper', False, 'The target lacks a prerequisite (zellij); install it, Bootstrap cannot'), False
         return _step('Helper', False, 'No working helper (%s); Bootstrap installs it' % exc), True
     finally:
