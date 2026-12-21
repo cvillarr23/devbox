@@ -216,7 +216,9 @@ def _log(rt, session, type, **fields):
 
 
 def _journal_pr(rt, session, ref, pr, stage):
-    """Keep SESSION's journal entry for the PR at STAGE, so its badge follows the PR with no agent action."""
+    """Keep SESSION's journal entry for the PR at STAGE, so its badge follows the PR with no agent action.
+    Runs on every pass, not only on a transition: it writes only when the entry is missing or behind,
+    so a PR tracked before the journal, an agent entry added since, or a failed write catch up."""
     if session not in rt.sessions:
         return
     try:
@@ -241,7 +243,7 @@ async def _handle(rt, pr, seen, session):
     if known and seen.get("lifecycle") != stage:
         _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"],
              **{"from": seen.get("lifecycle"), "to": stage})
-        _journal_pr(rt, session, ref, pr, stage)
+    _journal_pr(rt, session, ref, pr, stage)
     if pr["merged"]:
         if not seen.get("merged") and (seen or _merged_since_start(pr)):
             text = "%s merged: %s (%s)" % (ref, pr["title"], pr["url"])

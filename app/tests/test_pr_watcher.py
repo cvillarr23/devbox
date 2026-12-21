@@ -113,6 +113,16 @@ def test_the_owners_journal_keeps_one_pr_entry_that_follows_the_lifecycle(env):
     assert widgets.read("pm", "journal")["items"] == []  # the parent reads it through its subtree
 
 
+def test_a_pr_tracked_before_the_journal_gets_its_entry_on_the_next_pass(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", isDraft=True))  # opened before the watcher started
+    cycle(rt)
+    cycle(rt)
+    assert pr_events("c1") == []  # no event replayed
+    [entry] = widgets.read("c1", "journal")["items"]
+    assert (entry["pr"], entry["state"], entry["v"]) == ("o/r#5", "draft", 1)
+
+
 def test_old_prs_and_state_from_before_lifecycles_seed_silently(env):
     rt, sent, prs = env
     body = "https://d.example/view/c1"

@@ -466,3 +466,10 @@ def test_bootstrap_ships_the_widget_and_needs_modules_and_the_needs_skill():
     names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
     assert {'widgets.py', 'needs.py', 'plugins/devbox/skills/devbox-needs/SKILL.md'} <= set(names)
     assert 'devbox-needs' in bootstrap.SKILLS
+
+
+def test_bootstrap_ships_the_journal_module_and_skill():
+    import base64, io, tarfile, bootstrap
+    names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
+    assert {'journal.py', 'plugins/devbox/skills/devbox-journal/SKILL.md'} <= set(names)
+    assert 'devbox-journal' in bootstrap.SKILLS

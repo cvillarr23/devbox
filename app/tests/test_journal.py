@@ -133,6 +133,25 @@ async def test_a_handoff_replaces_the_status_block_and_show_reads_it_back(rt, mo
 
 
 @pytest.mark.asyncio
+async def test_a_status_block_too_long_for_its_journal_entry_is_refused_whole(rt, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'handoff', 'write', '--goal', 'g' * 1000, '--state', 's' * 3000, '--next', 'n' * 3000)
+    with pytest.raises(ValueError, match='state is longer than 3000'):
+        run_cli(monkeypatch, capsys, 'handoff', 'write', '--state', 's' * 3001)
+    [status] = widgets.read('worker', 'status')['items']
+    assert status['v'] == 1 and len(listed(monkeypatch, capsys, '--type', 'handoff')) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_agent_pr_entry_after_devbox_s_one_updates_it_instead_of_adding_a_second(rt, monkeypatch, capsys):
+    journal.sync_pr('worker', 'acme/widgets#412', 'https://github.com/acme/widgets/pull/412', 'T', 'ready')
+    run_cli(monkeypatch, capsys, 'journal', 'add', '--type', 'pr', 'The journal store', '--pr', '412')
+    run_cli(monkeypatch, capsys, 'journal', 'add', '--type', 'fix', 'A fix in it', '--pr', '412')
+    [pr] = listed(monkeypatch, capsys, '--type', 'pr')
+    assert (pr['text'], pr['state'], pr['v']) == ('The journal store', 'ready', 2)
+    assert len(listed(monkeypatch, capsys, '--type', 'fix')) == 1
+
+
+@pytest.mark.asyncio
 async def test_handoff_show_says_when_nothing_was_written(rt, monkeypatch, capsys):
     shown = run_cli(monkeypatch, capsys, 'handoff', 'show')
     assert 'No hand-off written yet' in shown and 'Nothing needs the user.' in shown and 'No journal entries.' in shown

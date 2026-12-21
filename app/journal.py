@@ -26,10 +26,23 @@ REPO_RE = re.compile(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$')
 
 
 def add(call, type, text=None, **fields):
-    """Add one entry of TYPE to the caller's journal; returns it."""
+    """Add one entry of TYPE to the caller's journal; returns it. A `pr` entry for a PR the journal
+    already has (devbox's own one, say) updates that entry instead, so each PR shows once."""
     given = {'type': type, 'text': text, **fields}
     clean = {k: v for k, v in given.items() if v not in (None, '')}
-    return call('patch', widget='journal', ops=[{'op': 'add', 'fields': clean}])['changes'][0]['after']
+    existing = _pr_entry(call('get', widget='journal', type='pr', limit=0)['items'], clean['pr']) \
+        if type == 'pr' and clean.get('pr') else None
+    op = {'op': 'update', 'id': existing['id'], 'fields': _without(clean, 'type')} if existing else {'op': 'add', 'fields': clean}
+    return call('patch', widget='journal', ops=[op])['changes'][0]['after']
+
+
+def _pr_entry(found, ref):
+    """The newest `pr` entry in FOUND for REF, or None."""
+    return next((e for e in reversed(found) if e.get('type') == 'pr' and e.get('pr') == ref), None)
+
+
+def _without(fields, key):
+    return {k: v for k, v in fields.items() if k != key}
 
 
 def entries(call, types=None, since=None, author=None, scope=None, limit=None, now=None):
@@ -161,11 +174,21 @@ def handoff_write(call, goal=None, state=None, next_steps=None):
     fields = {'goal': goal or '', 'state': state or '', 'next': next_steps or ''}
     if not any(v.strip() for v in fields.values()):
         raise ValueError('a hand-off needs a goal, state or next steps')
-    doc = call('set', widget='status', items=[{'id': widgets.STATUS_ID, **fields}])
-    status = status_item(doc['items'])
     open_needs = sum(1 for i in call('get', widget='needs')['items'] if i.get('state') == 'open')
-    entry = add(call, 'handoff', status_text(status, open_needs))
-    return {'status': status, 'entry': entry}
+    snapshot = _checked_snapshot(fields, open_needs)
+    doc = call('set', widget='status', items=[{'id': widgets.STATUS_ID, **fields}])
+    entry = add(call, 'handoff', snapshot)
+    return {'status': status_item(doc['items']), 'entry': entry}
+
+
+def _checked_snapshot(fields, open_needs):
+    """The handoff entry's text, checked before anything is written, so a status block too long
+    for its journal entry is refused whole instead of leaving the block written and no entry."""
+    for key in STATUS_FIELDS:
+        widgets.spec('status').fields[key].check(key, fields[key])
+    snapshot = status_text(fields, open_needs)
+    widgets.spec('journal').fields['text'].check('the hand-off', snapshot)
+    return snapshot
 
 
 def status_item(items):
@@ -203,13 +226,13 @@ def handoff_lines(shown, caller):
 
 def sync_pr(session, ref, url, title, stage):
     """Keep SESSION's journal entry for the PR REF at lifecycle STAGE: add one the first time,
-    else update the newest `pr` entry for REF (the agent's own one, if it wrote it). Returns the
+    else update the `pr` entry for REF (the agent's own one, if it wrote it first). Returns the
     patch result, or None when the entry already shows STAGE."""
-    current = [e for e in widgets.read(session, 'journal', 'pr', 0)['items'] if e.get('pr') == ref]
-    if current and current[-1].get('state') == stage:
+    current = _pr_entry(widgets.read(session, 'journal', 'pr', 0)['items'], ref)
+    if current and current.get('state') == stage:
         return None
     if current:
-        op = {'op': 'update', 'id': current[-1]['id'], 'fields': {'state': stage}}
+        op = {'op': 'update', 'id': current['id'], 'fields': {'state': stage}}
     else:
         op = {'op': 'add', 'fields': {'type': 'pr', 'pr': ref, 'text': title, 'link': url, 'state': stage}}
     return widgets.patch(session, 'journal', [op], widgets.actor(widgets.AUTO))

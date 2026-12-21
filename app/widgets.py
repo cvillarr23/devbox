@@ -138,9 +138,10 @@ REGISTRY = {
     }, prefix="j"),
     # The hand-off status block: one item, replaced on each hand-off and read after a resume.
     "status": Spec("items", {
-        "goal": Field(),
-        "state": Field(max_len=4000),
-        "next": Field(max_len=4000),
+        # Together, with their labels, they fit the 8000-character handoff journal entry.
+        "goal": Field(max_len=1000),
+        "state": Field(max_len=3000),
+        "next": Field(max_len=3000),
     }, prefix="s"),
 }
 

@@ -138,7 +138,7 @@ Sidebar widgets keep their records in one store, so the dashboard, agents and sc
 | `needs` | items | what only the user can do, check or decide: `text`, `kind` (do, check, decide), `state` (open, done, dismissed), `key`, `link`, `command`, `note`; `done_at` is set when it leaves `open` |
 | `todo` | items | the agent's own plan: `text`, `state` (pending, in_progress, done, blocked) |
 | `journal` | log | what happened: `type` (note, command, link, pr, fix, decision, release, handoff, plan, progress, blocker, question), `text`, `link`, `command`, `output`, `pr`, `state` (a PR's lifecycle), `problem`, `why`, `tags` |
-| `status` | items | the hand-off status block: one item `status` with `goal`, `state`, `next` |
+| `status` | items | the hand-off status block: one item `status` with `goal` (up to 1000 characters), `state` and `next` (up to 3000 each) |
 | `notes` | text | the session's `notes.md`; `devbox-notes` and the Notes widget are unchanged |
 
 An **items** widget is `sessions/<name>/widgets/<widget>.json`: a list of items, each with an `id`, a version `v`, `added_by`, `updated_by` (`{session, pane, uid}`, or `{session: "user"}` for the dashboard) and timestamps. A **log** widget is append-only `widgets/<widget>.jsonl`, rotated at 1 MiB like the event log; an edit or removal is appended as a record that names the entry, and reads fold it in. Every widget has a `rev` that moves on each write, so a poller can compare one number. For remote sessions the records live on the gateway, like notes; a remote agent reaches them through the relay.
@@ -203,9 +203,9 @@ devbox handoff show [--json]
 
 A bare `--pr N` names PR N in the current checkout's GitHub repository (`OWNER/REPO#N`). `--type agent` is the agent log: `plan`, `progress`, `blocker`, `question` and `handoff`. `--author` matches the entry's writer: `user` (the dashboard), `auto` (devbox itself) or `agent` (any session), or one session by name. `--scope curated` is what an ancestor sees by default: its own entries plus its descendants' `decision`, `pr`, `release`, `fix`, `blocker` and `handoff` entries, named `SESSION/ID`; `subtree` adds every descendant entry.
 
-devbox writes one `pr` entry per PR on the owning session's journal when the PR watcher sees a lifecycle change, and updates that entry's `state` as the PR moves through review to `merged` or `closed`. An agent's own `pr` entry for the same PR is updated instead of adding a second. Raw PR events stay in the event log.
+devbox keeps one `pr` entry per PR on the owning session's journal: on each pass the PR watcher adds it if it is missing and updates its `state` as the PR moves through review to `merged` or `closed`, writing only when something changed. Adding a `pr` entry for a PR the journal already has updates that entry instead, whichever writer came first, so each PR shows once; a `fix` or `decision` can still name the same PR. Raw PR events, which only a lifecycle change logs, stay in the event log.
 
-`devbox handoff write` replaces the status block and adds one `handoff` journal entry with a snapshot of it and the number of open Needs-me items; it needs at least one of goal, state and next. `devbox handoff show` prints the status block, the open Needs-me items and the newest decision, fix, PR, release, blocker, question and hand-off entries: what a new context reads after `/clear`.
+`devbox handoff write` replaces the status block and adds one `handoff` journal entry with a snapshot of it and the number of open Needs-me items; it needs at least one of goal, state and next, and a field over its limit is refused before anything is written. `devbox handoff show` prints the status block, the open Needs-me items and the newest decision, fix, PR, release, blocker, question and hand-off entries: what a new context reads after `/clear`.
 
 Devbox registers the server as `devbox` in the user's `~/.claude.json` (`mcpServers`) and `~/.codex/config.toml` (`[mcp_servers.devbox]`), at home setup and on remote bootstrap. Other servers are never touched, and an existing `devbox` entry is kept. Managed MCP config is not used, because Claude treats it as the only MCP source.
 
