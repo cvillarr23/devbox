@@ -157,6 +157,51 @@ def run_widget(args):
     print(json.dumps(result, indent=2))
 
 
+def widget_request(action, session=None, **args):
+    """One `widget` operation as the detected session (or, with SESSION, on a descendant's widget)."""
+    caller, pane = widget_caller(session)
+    return invoke(caller, 'widget', {'action': action, 'session': session or caller, 'pane': pane, **args})
+
+
+def run_needs(args):
+    import needs
+    caller = widget_caller(None)[0]
+    if args.action == 'add':
+        item = needs.add(widget_request, args.text, args.kind, args.link, args.user_command, args.key)
+        print(json.dumps(item, indent=2) if args.json else 'added %s (%s)' % (item['id'], item['kind']))
+    elif args.action == 'list':
+        found = needs.items(widget_request, args.scope == 'subtree', args.all)
+        print(json.dumps(found, indent=2) if args.json else '\n'.join(needs.lines(found, caller)))
+    elif args.action == 'merge':
+        print('merged under key %s' % needs.merge(widget_request, caller, args.ids, args.key))
+    else:
+        closed = needs.close(widget_request, caller, args.id, 'done' if args.action == 'done' else 'dismissed', args.note)
+        print('%s: %s' % ('done' if args.action == 'done' else 'dismissed', ', '.join(needs.ref(i, caller) for i in closed)))
+
+
+def needs_parser(sub):
+    needs = sub.add_parser('needs', help="the user's Needs-me list: things only the user can do, check or decide")
+    actions = needs.add_subparsers(dest='action', required=True)
+    add = actions.add_parser('add', help='ask the user to do, check or decide something')
+    add.add_argument('text')
+    add.add_argument('--kind', choices=('do', 'check', 'decide'), default='do')
+    add.add_argument('--link', metavar='URL', help='an http(s) page the user opens for it')
+    add.add_argument('--command', dest='user_command', metavar='CMD', help='a command the user runs (shown with a copy button)')
+    add.add_argument('--key', help='a shared key, e.g. bao:fantasy/espn-key: items with the same key are one row, closed together')
+    add.add_argument('--json', action='store_true')
+    list_ = actions.add_parser('list', help='open items (yours; --scope subtree adds your descendants\')')
+    list_.add_argument('--scope', choices=('session', 'subtree'), default='session')
+    list_.add_argument('--all', action='store_true', help='include done and dismissed items')
+    list_.add_argument('--json', action='store_true')
+    for name, what in (('done', 'mark an item done'), ('dismiss', 'mark an item dismissed (no longer needed)')):
+        close = actions.add_parser(name, help=what + ', with every open item sharing its key')
+        close.add_argument('id', metavar='ID', help='ID, or SESSION/ID for a descendant\'s item')
+        close.add_argument('--note', help='a note for the agent that added it')
+    merge = actions.add_parser('merge', help='give items one shared key, so they show and close as one')
+    merge.add_argument('ids', nargs='+', metavar='ID')
+    merge.add_argument('--key', help='the key to share (default: one the items already have)')
+
+
 def widget_parser(sub):
     widget = sub.add_parser('widget', help="read and write session widget state (needs, todo, journal, notes)")
     actions = widget.add_subparsers(dest='action', required=True)
@@ -805,6 +850,7 @@ def main():
         prompts.add_argument('--child', metavar='NAME', help='only this child (any descendant)')
         prompts.add_argument('--session', help='override automatic detection')
         widget_parser(sub)
+        needs_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -822,6 +868,8 @@ def main():
             return run_kill(args)
         if args.command == 'widget':
             return run_widget(args)
+        if args.command == 'needs':
+            return run_needs(args)
         if args.command in ('adopt', 'detach'):
             return run_membership(args)
         if args.command == 'events':

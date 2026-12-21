@@ -123,6 +123,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `session_spawn` | `devbox spawn` |
 | `session_kill` | `devbox kill`, limited to your own descendants and yourself |
 | `widget_get`, `widget_patch` | `devbox widget get`, `patch` |
+| `needs_add`, `needs_list`, `needs_done` | `devbox needs add`, `list`, `done` / `dismiss` |
 
 Delegated-control tools are not exposed yet.
 
@@ -132,7 +133,7 @@ Sidebar widgets keep their records in one store, so the dashboard, agents and sc
 
 | Widget | Shape | Holds |
 |---|---|---|
-| `needs` | items | what only the user can do, check or decide: `text`, `kind` (do, check, decide), `state` (open, done, dismissed), `key`, `link`, `command` |
+| `needs` | items | what only the user can do, check or decide: `text`, `kind` (do, check, decide), `state` (open, done, dismissed), `key`, `link`, `command`, `note`; `done_at` is set when it leaves `open` |
 | `todo` | items | the agent's own plan: `text`, `state` (pending, in_progress, done, blocked) |
 | `journal` | log | what happened: `type` (note, command, link, pr, fix, decision, release, handoff, plan, progress, blocker, question), `text`, `link`, `command`, `pr` |
 | `notes` | text | the session's `notes.md`; `devbox-notes` and the Notes widget are unchanged |
@@ -167,6 +168,20 @@ devbox widget get journal --type decision --limit 20
 devbox widget get needs --subtree
 echo '[{"op": "move", "id": "t4", "before": "t1"}]' | devbox widget patch todo -
 ```
+
+### Needs me
+
+`devbox needs` (and the MCP tools `needs_add`, `needs_list`, `needs_done`) is the user's to-do list over the `needs` widget; the devbox-needs skill tells agents when to use it. It runs as a few `widget` operations, so it works the same over the relay.
+
+```sh
+devbox needs add "Check the Needs-me tab at phone width" --kind check --link https://devbox.local/view/pm-ui
+devbox needs add "Put the ESPN key in OpenBao" --key bao:fantasy/espn-key
+devbox needs list [--scope subtree] [--all] [--json]
+devbox needs done ID [--note TEXT]     # or dismiss
+devbox needs merge ID ID... [--key KEY]
+```
+
+An item is named by its id (your own session's) or `SESSION/ID` (a descendant's; `list --scope subtree` prints them that way). Items that share a `key` are one thing to do: `done` or `dismiss` on one closes every open item with that key in the caller's subtree, and each adder gets its `update` message. `merge` gives items one key: the `--key` given, else one they already have, else `merge:SESSION/ID` of the first.
 
 Devbox registers the server as `devbox` in the user's `~/.claude.json` (`mcpServers`) and `~/.codex/config.toml` (`[mcp_servers.devbox]`), at home setup and on remote bootstrap. Other servers are never touched, and an existing `devbox` entry is kept. Managed MCP config is not used, because Claude treats it as the only MCP source.
 

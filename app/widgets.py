@@ -80,9 +80,10 @@ class Spec:
     hand_up the open items to the nearest live ancestor."""
 
     def __init__(self, shape, fields=None, prefix="", on_end="archive", state_field="", open_states=(),
-                 notify_adder=False):
+                 notify_adder=False, closed_at=""):
         self.shape, self.fields, self.prefix, self.on_end = shape, fields or {}, prefix, on_end
         self.state_field, self.open_states, self.notify_adder = state_field, tuple(open_states), notify_adder
+        self.closed_at = closed_at  # the item field stamped when its state leaves the open states
 
     def is_open(self, item):
         return bool(self.state_field) and item.get(self.state_field) in self.open_states
@@ -107,7 +108,9 @@ REGISTRY = {
         "key": Field(max_len=200),
         "link": Field("url", max_len=2048),
         "command": Field(),
-    }, prefix="n", on_end="hand_up", state_field="state", open_states=("open",), notify_adder=True),
+        "note": Field(),
+    }, prefix="n", on_end="hand_up", state_field="state", open_states=("open",), notify_adder=True,
+        closed_at="done_at"),
     "todo": Spec("items", {
         "text": Field(required=True),
         "state": Field("choice", choices=("pending", "in_progress", "done", "blocked"), default="pending"),
@@ -446,7 +449,17 @@ def _updated(s, item, fields, by):
     merged = {**item, **changed}
     if merged == item:
         return item
-    return {**merged, "v": item["v"] + 1, "updated_by": by, "updated_at": time.time()}
+    now = time.time()
+    return _stamp_closed(s, item, {**merged, "v": item["v"] + 1, "updated_by": by, "updated_at": now}, now)
+
+
+def _stamp_closed(s, before, after, now):
+    """AFTER with its closed_at field set when it just left the open states, and dropped when it reopened."""
+    if not s.closed_at or s.is_open(before) == s.is_open(after):
+        return after
+    if s.is_open(after):
+        return {k: v for k, v in after.items() if k != s.closed_at}
+    return {**after, s.closed_at: now}
 
 
 def _fields(s, fields, defaults=False):
