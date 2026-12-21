@@ -30,7 +30,9 @@ def test_child_prompt_pr_flow_is_configurable(monkeypatch, tmp_path):
     monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
     assert 'only when it is done from your side' in spawn.child_prompt('x', 'boss:3')
     monkeypatch.setenv('DEVBOX_SPAWN_PR_FLOW', 'ready_when_green')
-    assert 'checks pass' in spawn.child_prompt('x', 'boss:3')
+    text = spawn.child_prompt('x', 'boss:3')
+    assert 'checks pass' in text and 'where Copilot review waits for ready PRs' in text
+    assert 'Copilot reviews only ready PRs' not in text
 
 
 def test_child_prompt_names_parent_and_protocol():
