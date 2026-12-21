@@ -116,7 +116,7 @@ SETTINGS = (
             'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_IN_CHROME'),
     Setting('spawn.pr_flow', 'choice', 'ready_when_done', 'Agents', 'live',
             'When a spawned session marks its PR ready: ready_when_done (once the work is done from its side) or '
-            'ready_when_green (also waits for passing checks; Copilot reviews only ready PRs). '
+            'ready_when_green (also waits for passing checks; for repositories where Copilot review waits for ready PRs). '
             'Sessions started later pick it up.', env='DEVBOX_SPAWN_PR_FLOW',
             choices=('ready_when_done', 'ready_when_green')),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',

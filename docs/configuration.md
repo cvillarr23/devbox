@@ -19,7 +19,7 @@
 | `DEVBOX_LOGIN_DAYS` | unset (`365` on the native macOS install) | Setting `general.login_days`. Days the dashboard login cookie lasts. Unset or `0`: until the browser quits. The cookie holds the access token, so it stays valid until the token changes |
 | `DEVBOX_CHROME_SANDBOX` | `0` | Set `1` when the runtime permits Chrome's sandbox namespaces |
 | `PLAYWRIGHT_MCP_SANDBOX` | `false` (image) | Playwright MCP launches Chrome with `--no-sandbox`, because the default Docker seccomp profile blocks Chrome's namespaces and the sandbox chroot crashes it. The container is the sandbox, so don't browse untrusted sites in a session that has credentials mounted. Unset it or set `true` where the runtime allows Chrome's sandbox |
-| `PLAYWRIGHT_MCP_CONFIG` | `/opt/devbox/config/playwright-mcp.json` (image) | Playwright MCP config: headless Google Chrome with `--disable-dev-shm-usage`, for the small `/dev/shm` in containers |
+| `PLAYWRIGHT_MCP_CONFIG` | `/opt/devbox/config/playwright-mcp.json` (image) | Playwright MCP config: headless Google Chrome with `--disable-dev-shm-usage`, for the small `/dev/shm` in containers. Devbox does not register the Playwright MCP: install it as an agent plugin or server. Codex filters the environment of stdio MCP servers, so add `env_vars = ["PLAYWRIGHT_MCP_SANDBOX", "PLAYWRIGHT_MCP_CONFIG"]` to its `[mcp_servers.playwright]` table |
 | `DEVBOX_BROWSER_PANEL` | `1` | Set `0` to turn off the Browser panel (devbox's own Chrome). It is also off when `Xvfb` is missing. Without it the button is hidden and every link opens in the viewer's browser |
 | `DEVBOX_BIN_DIR` | unset | Directory of CLI shims put first on every session's `PATH`, instead of the one beside the code. Set by the native macOS install so shims outlive an upgrade |
 | `DEVBOX_NATIVE` | unset | Set by the native macOS install: links open with macOS `open`, and the CLI never falls back to an SSH helper relay |
@@ -273,7 +273,7 @@ Every few seconds the server sends each PM one `update` message from `devbox` th
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. It is read-only: answering stays a dashboard user action.
 
-Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, since Copilot reviews only ready PRs.
+Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, for repositories where Copilot review waits for ready PRs.
 
 ### Merge policy
 

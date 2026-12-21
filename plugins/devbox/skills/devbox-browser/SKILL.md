@@ -16,4 +16,4 @@ Chrome has one shared persistent profile per devbox. This command opens pages; i
 
 The Browser panel syncs the user's text clipboard with Chrome when it has focus (desktop Chromium; Firefox and Safari are limited). Do not tell the user a paste failed because of sync until they have focused the panel.
 
-For browser automation (screenshots, clicks), use the Playwright MCP. In the image it runs headless Chrome without Chrome's sandbox. Use `browser_resize` for desktop (1280x800) and phone (390x844) checks.
+For browser automation (screenshots, clicks), use the Playwright MCP when it is installed (devbox does not register it). In the image it runs headless Chrome without Chrome's sandbox. Use `browser_resize` for desktop (1280x800) and phone (390x844) checks.
