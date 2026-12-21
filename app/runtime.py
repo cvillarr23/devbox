@@ -171,6 +171,18 @@ def _python_too_old(version):
     return tuple(parts) < PYTHON_MINIMUM
 
 
+async def _zellij_missing(config):
+    """Whether the target has no zellij. Asked directly because, without a helper, no hello can say so."""
+    try:
+        await environments.run(environments.transport(config, environments.with_path(
+            config, ['sh', '-c', 'command -v zellij'])), timeout=20)
+    except RuntimeError:
+        return True
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return False
+    return False
+
+
 async def _helper_step(config):
     """(step, needs_bootstrap): whether the target's helper answers and is the one this gateway would
     install. A target missing zellij or a new enough Python is not fixed by Bootstrap, so it says so."""
@@ -180,6 +192,8 @@ async def _helper_step(config):
     except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as exc:
         if any(marker in str(exc) for marker in PREREQUISITE_ERRORS):
             return _step('Helper', False, 'The target lacks a prerequisite (%s); install it, Bootstrap cannot' % exc), False
+        if await _zellij_missing(config):
+            return _step('Helper', False, 'The target lacks a prerequisite (zellij); install it, Bootstrap cannot'), False
         return _step('Helper', False, 'No working helper (%s); Bootstrap installs it' % exc), True
     finally:
         with contextlib.suppress(Exception):

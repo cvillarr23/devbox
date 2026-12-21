@@ -164,6 +164,17 @@ async def test_test_reports_each_step_and_whether_bootstrap_is_needed(dashboard,
     assert [s["ok"] for s in body["steps"]] == [True, False]
     assert body["steps"][0]["detail"] == "python3 3.12.1" and calls[0][0] == "ssh"
 
+    async def no_zellij(argv, data=None, timeout=20):
+        if "command -v zellij" in argv[-1]:
+            raise RuntimeError("exit 1")
+        return b"3.12.1\n"
+
+    monkeypatch.setattr(environments, "run", no_zellij)
+    body = await (await client.post("/api/environments/box/test", json={}, headers=headers)).json()
+    assert body["ok"] is False and body["needs_bootstrap"] is False
+    assert "zellij" in body["steps"][1]["detail"]
+    monkeypatch.setattr(environments, "run", run)
+
     async def same_helper(self):
         return {"version": runtime.release.version(), "bundle": runtime.bootstrap.bundle_hash()}
 
