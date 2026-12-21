@@ -28,6 +28,7 @@ import prompt_answer
 import status_hub
 import updates
 import user_config
+import widgets
 from browser import Browser
 
 ROOT = Path(__file__).resolve().parent
@@ -175,7 +176,7 @@ class Runtime:
     # What agents may ask for, over the Unix socket or relayed from a remote target.
     # User actions (answering prompts, typing as the user) are never in this list.
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
-                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts')
+                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget')
     USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
     USER_ACTION_LABELS = {'answer': 'answer prompts', 'input': 'type input', 'bao-token': 'store the OpenBao or Vault token'}
 
@@ -826,6 +827,8 @@ class Runtime:
             return message_router.who(self, name, args)
         if operation == 'membership':
             return await self.agent_membership(name, args)
+        if operation == 'widget':
+            return self.widget_command(name, args)
         if operation == 'notes':
             action = args['action']
             if action == 'cat':
@@ -839,6 +842,32 @@ class Runtime:
                 raise ValueError('Unsupported remote notes action')
             return {'ok': True}
         raise ValueError('Unknown operation')
+
+    def widget_command(self, caller, args):
+        """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant."""
+        target = args.get('session') or caller
+        self._check_widget_access(caller, target)
+        action, widget = args.get('action'), args.get('widget')
+        if action == 'list':
+            return widgets.listing(target)
+        by = widgets.actor(caller, args.get('pane'))
+        if action == 'get':
+            return widgets.read(target, widget, args.get('type') or None, widgets.limit_arg(args.get('limit')))
+        if action == 'patch':
+            return widgets.patch(target, widget, args.get('ops'), by)
+        if action == 'set' and widgets.spec(widget).shape == 'text':
+            return widgets.set_text(target, widget, args.get('content'), args.get('base_version'))
+        if action == 'set':
+            return widgets.set_items(target, widget, args.get('items'), by, args.get('base_rev'))
+        raise ValueError('action must be list, get, set or patch')
+
+    def _check_widget_access(self, caller, target):
+        """An agent reaches its own session's widgets and its descendants', never a sibling's or a parent's."""
+        if not store.valid_name(target) or target not in self.sessions:
+            raise ValueError('Unknown session: %s' % target)
+        if target != caller and caller not in store.ancestors(target):
+            raise widgets.AccessDenied('%s may only use its own widgets and its descendants\', and %s is neither'
+                                       % (caller, target))
 
     def child_prompts(self, caller, child=None):
         """{descendant: its pending prompt records} for CALLER's subtree, or only CHILD's. Read-only:

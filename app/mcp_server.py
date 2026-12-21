@@ -105,6 +105,26 @@ def session_prompts(args):
     return cli.invoke(cli.current_session()['session'], 'prompts', {'child': child})['prompts']
 
 
+def _widget_call(action, args, **extra):
+    """One `widget` operation as this session (or, with `session`, for a descendant)."""
+    import cli
+    target = args.get('session')
+    caller, pane = cli.widget_caller(target)
+    return cli.invoke(caller, 'widget', {'action': action, 'session': target or caller, 'pane': pane,
+                                         'widget': _require_text(args, 'widget'), **extra})
+
+
+def widget_get(args):
+    return _widget_call('get', args, type=args.get('type'), limit=args.get('limit'))
+
+
+def widget_patch(args):
+    ops = args.get('ops')
+    if not isinstance(ops, list) or not ops:
+        raise ValueError('ops must be a non-empty list')
+    return _widget_call('patch', args, ops=ops)
+
+
 def _string(description, **extra):
     return {'type': 'string', 'description': description, **extra}
 
@@ -116,6 +136,7 @@ def _schema(properties=None, required=()):
 
 def _tools():
     import messages
+    import widgets
     return [
         ('notes_read', 'Read this devbox session\'s notepad.', _schema(), notes_read),
         ('notes_append', 'Append a line to this devbox session\'s notepad.',
@@ -160,6 +181,21 @@ def _tools():
                   'state': _string('State to wait for', enum=['done', 'idle', 'waiting', 'working', 'ended']),
                   'timeout_seconds': {'type': 'number', 'description': 'Give up after this long (default 600)'}},
                  ['names', 'state']), session_wait),
+        ('widget_get', 'Read a devbox session widget: needs (what the user must do), todo (your plan), '
+                       'journal (what happened) or notes. Items carry id and version v.',
+         _schema({'widget': _string('Widget name', enum=sorted(widgets.REGISTRY)),
+                  'session': _string('A descendant session to read instead of this one'),
+                  'type': _string('Log widgets: only entries of this type'),
+                  'limit': {'type': 'integer', 'description': 'Log widgets: the newest N entries'}},
+                 ['widget']), widget_get),
+        ('widget_patch', 'Change a devbox session widget with ops, applied all or none: '
+                         '{op: add, fields}, {op: update, id, base_v, fields}, {op: remove, id, base_v}, '
+                         '{op: move, id, before}; notes take {op: append, text}. With base_v, an op fails '
+                         'only if that same item changed meanwhile.',
+         _schema({'widget': _string('Widget name', enum=sorted(widgets.REGISTRY)),
+                  'session': _string('A descendant session to change instead of this one'),
+                  'ops': {'type': 'array', 'items': {'type': 'object'}, 'description': 'Ops to apply'}},
+                 ['widget', 'ops']), widget_patch),
         ('session_prompts', "Read your child sessions' pending prompts (questions, plans, permissions), keyed by "
                             'child. Read-only: only the user can answer them, from the dashboard.',
          _schema({'child': _string('Only this child (any descendant)')}), session_prompts),

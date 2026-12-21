@@ -1,0 +1,199 @@
+"""The widget store: item documents with per-item versions, the append-only log and the notes wrapper."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import devbox_store as store
+import widgets
+
+AGENT = widgets.actor('s1', '0')
+USER = widgets.actor(widgets.USER)
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    return tmp_path
+
+
+def add(widget, by=AGENT, **fields):
+    return widgets.patch('s1', widget, [{'op': 'add', 'fields': fields}], by)
+
+
+def test_an_empty_widget_reads_as_no_items():
+    assert widgets.read('s1', 'needs') == {'widget': 'needs', 'shape': 'items', 'rev': 0, 'items': []}
+
+
+def test_add_fills_defaults_ids_and_who_added_it(state):
+    result = add('needs', text='Check the phone layout', kind='check')
+    item = result['items'][0]
+    assert result['rev'] == 1
+    assert item['id'] == 'n1' and item['v'] == 1
+    assert (item['text'], item['kind'], item['state']) == ('Check the phone layout', 'check', 'open')
+    assert item['added_by'] == {'session': 's1', 'pane': '0'}
+    assert json.loads((state / 'sessions' / 's1' / 'widgets' / 'needs.json').read_text())['items'] == [item]
+    assert add('needs', text='Second')['items'][1]['id'] == 'n2'
+
+
+def test_update_bumps_only_that_item_and_records_the_writer():
+    add('needs', text='a')
+    add('needs', text='b')
+    result = widgets.patch('s1', 'needs', [{'op': 'update', 'id': 'n1', 'base_v': 1, 'fields': {'state': 'done'}}], USER)
+    first, second = result['items']
+    assert (first['state'], first['v'], first['updated_by']) == ('done', 2, {'session': 'user'})
+    assert second['v'] == 1
+    assert result['changes'][0]['before']['state'] == 'open'
+
+
+def test_concurrent_writers_to_different_items_both_succeed():
+    add('needs', text='a')
+    add('needs', text='b')
+    widgets.patch('s1', 'needs', [{'op': 'update', 'id': 'n1', 'base_v': 1, 'fields': {'state': 'done'}}], USER)
+    # The agent read n2 at v1 before the user's tick: still fine.
+    widgets.patch('s1', 'needs', [{'op': 'update', 'id': 'n2', 'base_v': 1, 'fields': {'text': 'b2'}}], AGENT)
+    assert [i['v'] for i in widgets.read('s1', 'needs')['items']] == [2, 2]
+
+
+def test_a_stale_base_v_on_the_same_item_conflicts_and_writes_nothing():
+    add('needs', text='a')
+    widgets.patch('s1', 'needs', [{'op': 'update', 'id': 'n1', 'base_v': 1, 'fields': {'text': 'user'}}], USER)
+    with pytest.raises(widgets.ItemConflict) as caught:
+        widgets.patch('s1', 'needs', [{'op': 'add', 'fields': {'text': 'new'}},
+                                      {'op': 'update', 'id': 'n1', 'base_v': 1, 'fields': {'text': 'agent'}}], AGENT)
+    assert caught.value.item['text'] == 'user'
+    doc = widgets.read('s1', 'needs')
+    assert [i['text'] for i in doc['items']] == ['user'] and doc['rev'] == 2
+
+
+def test_an_item_removed_meanwhile_conflicts_with_no_item():
+    add('needs', text='a')
+    widgets.patch('s1', 'needs', [{'op': 'remove', 'id': 'n1'}], USER)
+    with pytest.raises(widgets.ItemConflict) as caught:
+        widgets.patch('s1', 'needs', [{'op': 'update', 'id': 'n1', 'base_v': 1, 'fields': {'state': 'done'}}], AGENT)
+    assert caught.value.item is None
+    with pytest.raises(ValueError, match='no needs item'):
+        widgets.patch('s1', 'needs', [{'op': 'remove', 'id': 'n1'}], AGENT)
+
+
+def test_move_reorders_without_changing_versions():
+    for text in 'abc':
+        add('todo', text=text)
+    result = widgets.patch('s1', 'todo', [{'op': 'move', 'id': 't3', 'before': 't1'}], USER)
+    assert [i['id'] for i in result['items']] == ['t3', 't1', 't2']
+    assert all(i['v'] == 1 for i in result['items'])
+    result = widgets.patch('s1', 'todo', [{'op': 'move', 'id': 't3'}], USER)
+    assert [i['id'] for i in result['items']] == ['t1', 't2', 't3']
+
+
+@pytest.mark.parametrize('fields, message', [
+    ({}, 'text is required'),
+    ({'text': 'x', 'kind': 'maybe'}, 'kind must be one of'),
+    ({'text': 'x', 'link': 'javascript:alert(1)'}, 'http'),
+    ({'text': 'x', 'owner': 'me'}, 'unknown field'),
+    ({'text': 'x' * 2001}, 'longer than'),
+    ({'text': 5}, 'must be a string'),
+])
+def test_fields_are_checked_against_the_spec(fields, message):
+    with pytest.raises(ValueError, match=message):
+        add('needs', **fields)
+    assert widgets.read('s1', 'needs')['rev'] == 0
+
+
+def test_unknown_widget_and_bad_ops_are_refused():
+    with pytest.raises(ValueError, match='unknown widget'):
+        widgets.read('s1', 'nope')
+    with pytest.raises(ValueError, match='non-empty list'):
+        widgets.patch('s1', 'needs', [], AGENT)
+    with pytest.raises(ValueError, match='op must be'):
+        widgets.patch('s1', 'needs', [{'op': 'replace'}], AGENT)
+    with pytest.raises(ValueError, match='id must be'):
+        widgets.patch('s1', 'needs', [{'op': 'add', 'id': '../x', 'fields': {'text': 'a'}}], AGENT)
+    add('needs', text='a')
+    with pytest.raises(ValueError, match='unique'):
+        widgets.patch('s1', 'needs', [{'op': 'add', 'id': 'n1', 'fields': {'text': 'b'}}], AGENT)
+
+
+def test_set_items_keeps_unchanged_items_and_checks_base_rev():
+    add('todo', text='a')
+    add('todo', text='b')
+    current = widgets.read('s1', 'todo')
+    first, second = current['items']
+    result = widgets.set_items('s1', 'todo', [{**second, 'state': 'done'}, first, {'text': 'c'}], USER,
+                               base_rev=current['rev'])
+    assert [(i['id'], i['v']) for i in result['items']] == [('t2', 2), ('t1', 1), ('t3', 1)]
+    with pytest.raises(widgets.RevConflict) as caught:
+        widgets.set_items('s1', 'todo', [], USER, base_rev=current['rev'])
+    assert len(caught.value.document['items']) == 3
+
+
+def test_journal_is_append_only_with_edits_folded_in(state):
+    widgets.patch('s1', 'journal', [{'op': 'add', 'fields': {'type': 'decision', 'text': 'Use A'}},
+                                    {'op': 'add', 'fields': {'text': 'plain note'}}], AGENT)
+    widgets.patch('s1', 'journal', [{'op': 'update', 'id': 'j1', 'base_v': 1, 'fields': {'text': 'Use B'}}], USER)
+    widgets.patch('s1', 'journal', [{'op': 'remove', 'id': 'j2'}], USER)
+    doc = widgets.read('s1', 'journal')
+    assert doc['rev'] == 3
+    assert [(e['id'], e['type'], e['text'], e['v']) for e in doc['items']] == [('j1', 'decision', 'Use B', 2)]
+    assert doc['items'][0]['added_by'] == AGENT and doc['items'][0]['updated_by'] == USER
+    lines = (state / 'sessions' / 's1' / 'widgets' / 'journal.jsonl').read_text().splitlines()
+    assert [json.loads(line)['op'] for line in lines] == ['add', 'add', 'update', 'remove']
+    with pytest.raises(widgets.ItemConflict):
+        widgets.patch('s1', 'journal', [{'op': 'update', 'id': 'j1', 'base_v': 1, 'fields': {'text': 'late'}}], AGENT)
+    with pytest.raises(ValueError, match='append-only'):
+        widgets.set_items('s1', 'journal', [], USER)
+
+
+def test_journal_reads_filter_by_type_and_limit():
+    widgets.patch('s1', 'journal', [{'op': 'add', 'fields': {'type': t, 'text': str(i)}}
+                                    for i, t in enumerate(['fix', 'note', 'fix', 'fix'])], AGENT)
+    assert [e['text'] for e in widgets.read('s1', 'journal', type='fix')['items']] == ['0', '2', '3']
+    assert [e['text'] for e in widgets.read('s1', 'journal', type='fix', limit=2)['items']] == ['2', '3']
+    assert len(widgets.read('s1', 'journal', limit=0)['items']) == 4
+
+
+def test_journal_rotates_and_keeps_reading_the_previous_file(monkeypatch, state):
+    monkeypatch.setattr(widgets, 'LOG_MAX_BYTES', 200)
+    for i in range(6):
+        widgets.patch('s1', 'journal', [{'op': 'add', 'fields': {'text': 'entry %d' % i}}], AGENT)
+    assert (state / 'sessions' / 's1' / 'widgets' / 'journal.jsonl.1').exists()
+    texts = [e['text'] for e in widgets.read('s1', 'journal')['items']]
+    assert texts[-1] == 'entry 5' and len(texts) < 6
+
+
+def test_a_torn_journal_line_is_skipped(state):
+    widgets.patch('s1', 'journal', [{'op': 'add', 'fields': {'text': 'ok'}}], AGENT)
+    with open(state / 'sessions' / 's1' / 'widgets' / 'journal.jsonl', 'a') as f:
+        f.write('{"op": "add", "id"')
+    assert [e['text'] for e in widgets.read('s1', 'journal')['items']] == ['ok']
+
+
+def test_notes_wrap_the_notes_file_with_its_version_check():
+    widgets.patch('s1', 'notes', [{'op': 'append', 'text': 'first'}], AGENT)
+    doc = widgets.read('s1', 'notes')
+    assert doc['content'] == 'first\n' and doc['rev'] == doc['version'] == store.read_notes('s1')[1]
+    widgets.set_text('s1', 'notes', 'replaced\n', doc['version'])
+    with pytest.raises(store.Conflict):
+        widgets.set_text('s1', 'notes', 'stale\n', doc['version'])
+    assert store.read_notes('s1')[0] == 'replaced\n'
+    with pytest.raises(ValueError, match='append'):
+        widgets.patch('s1', 'notes', [{'op': 'add', 'fields': {}}], AGENT)
+
+
+def test_revs_and_listing_cover_every_widget():
+    add('needs', text='a')
+    revs = widgets.revs('s1')
+    assert set(revs) == set(widgets.REGISTRY)
+    assert revs['needs'] == 1 and revs['todo'] == 0 and revs['journal'] == 0
+    listing = widgets.listing('s1')['widgets']
+    assert listing['needs']['fields']['kind']['choices'] == ['do', 'check', 'decide']
+    assert listing['needs']['on_end'] == 'hand_up' and listing['journal']['shape'] == 'log'
+
+
+def test_ancestors_walks_up_through_valid_links():
+    store.set_parent('child', 'pm:0')
+    store.set_parent('pm', 'wm')
+    assert store.ancestors('child') == ['pm', 'wm']
+    assert store.ancestors('wm') == []
