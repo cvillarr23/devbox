@@ -1,0 +1,32 @@
+// devbox/ui: the component set. Widgets, pages and plugins import from here.
+import * as registry from './registry.js';
+
+export {html, cx} from './html.js';
+export {h, render, Fragment, Component} from 'preact';
+export {useState, useEffect, useRef, useMemo, useCallback} from 'preact/hooks';
+export {Icon, ICONS} from './icons.js';
+export {Button, IconButton} from './button.js';
+export {Badge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time, prRef} from './badge.js';
+export {Progress} from './progress.js';
+export {Chip, FilterBar} from './chip.js';
+export {List, Row, Check} from './list.js';
+export {Section, Stack} from './section.js';
+export {Card, SessionCard} from './card.js';
+export {Empty, ErrorRetry, Loading} from './states.js';
+export {TopBar} from './topbar.js';
+export {Field, Input, Textarea, Select, Switch, Seg} from './fields.js';
+export {Combobox} from './combobox.js';
+export {Menu} from './menu.js';
+export {Modal, Sheet, Overlay} from './overlay.js';
+export {Cmd} from './cmd.js';
+export {Markdown} from './markdown.js';
+export {usePoll, pollScheduler} from './use-poll.js';
+export {LegacyWidget, mountLegacy} from './legacy-widget.js';
+export {safeUrl} from './safe-url.js';
+export {registry};
+
+// Plugins are classic or module scripts that may not import; they reach the registry here.
+if (typeof window !== 'undefined') {
+  window.devbox = window.devbox || {};
+  window.devbox.ui = registry;
+}

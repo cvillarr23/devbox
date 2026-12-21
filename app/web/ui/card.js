@@ -1,0 +1,32 @@
+import {html, cx} from './html.js';
+import {Badge, PR, StatusBadge, WorkItem} from './badge.js';
+import {Progress} from './progress.js';
+
+// A plain card. tone="waiting" gives the amber border used for anything waiting on the user.
+export function Card({tone, title, right, children, footer}) {
+  return html`<div class=${cx('dx-card', tone)}>
+    ${(title || right) && html`<div class="hd"><div class="title">${title}</div>${right}</div>`}
+    ${children}${footer && html`<div class="foot"><span class="sp"></span>${footer}</div>`}</div>`;
+}
+
+function SessionIds({session}) {
+  return html`<div class="ids"><span class="nm">${session.name}</span>${session.wi && html`<${WorkItem} wi=${session.wi}/>`}${session.age && html`<span>${session.age} ago</span>`}</div>`;
+}
+
+function attention(session) {
+  if (!session.needs && !session.blocked) return null;
+  return html`<div class="foot">${session.needs ? html`<${Badge} tone="waiting" icon="flag">${session.needs} need you<//>` : null}${session.blocked ? html`<${Badge} tone="bad" icon="alert">1 blocker<//>` : null}</div>`;
+}
+
+// The default session-card (registry contract 1). Props: {session, actions?}, where session is
+// {name, title?, state, wi?: {kind, ref, url?}, todo?: [done, total], blocked?, needs?, age?, prs?: [pr]}.
+// A title, then name, work item and age, then progress, attention badges and a PR block.
+export function SessionCard({session, actions}) {
+  const s = session;
+  return html`<div class=${cx('dx-card', s.state === 'waiting' && 'waiting')}>
+    <div class="hd"><div><div class="title">${s.title || s.name}</div><${SessionIds} session=${s}/></div><${StatusBadge} state=${s.state}/></div>
+    ${s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${s.blocked}/>`}
+    ${attention(s)}
+    ${s.prs && s.prs.length > 0 && html`<div class="prs">${s.prs.map((pr) => html`<${PR} key=${pr.repo + pr.n} pr=${pr}/>`)}</div>`}
+    ${actions && html`<div class="foot"><span class="sp"></span>${actions}</div>`}</div>`;
+}

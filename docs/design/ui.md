@@ -1,0 +1,123 @@
+# Dashboard UI: design system
+
+The dashboard's pages and widgets are built from one shared component set on one set of design tokens. The design and its decisions come from the #398 design spike ([design artifact](https://claude.ai/artifact/Aof4ZC8pzNt7y46iShD89n)). This page is the working reference: the principles, the tokens, the framework, and how to add a component.
+
+Browse every component in each of its states at **`/dev/components`** on any gateway (behind the usual login).
+
+## Principles
+
+When two designs both look fine, the one that follows these wins.
+
+1. **What needs me comes first.** Anything waiting on the user is the most visible thing on every screen: prompts, Needs-me items, failing PRs and blockers. Amber (`--waiting`) means "you", and nothing else borrows it. Counts show on folded headers, cards and rail rows.
+2. **The terminal is the hero.** Surfaces are quiet graphite with one accent, and colour carries state, never decoration. No gradients, illustrations or coloured panels. A tinted badge is the loudest element at rest.
+3. **One component, every screen.** Pages and widgets compose the shared components and don't write their own DOM or CSS. A page may set layout (grid, columns), never colours, sizes or borders. The phone gets the same components at the comfortable size, not a separate look.
+
+Engineering rules that ride along:
+
+- **Agent and user text is untrusted.** Render it as plain text, or as Markdown through `<Markdown>`, which maps `parseMarkdown`'s token tree to vnodes and keeps only http(s) links (`safeUrl`). `dangerouslySetInnerHTML` is not allowed anywhere, plugins included.
+- **Focus is visible.** Every interactive element shows the `--focus` ring under `:focus-visible`.
+- **Contrast is checked.** Every token pair the components use passes WCAG AA in light and dark, and AAA for body text in high contrast. `app/tests/ui/tokens.test.mjs` enforces this.
+- **Motion is functional.** 120–180ms, for changes the eye should follow. There is none under `prefers-reduced-motion`.
+
+## Tokens
+
+`app/web/ui/tokens.css` holds every colour, type, space, radius, size and motion value as CSS custom properties. A theme is a set of overrides for those tokens and nothing else.
+
+| Group | Tokens |
+|---|---|
+| Surfaces | `--bg`, `--surface`, `--surface-2`, `--line`, `--line-soft` |
+| Text | `--fg`, `--muted` |
+| Accent | `--accent`, `--accent-fg`, `--accent-soft`, `--focus` (blue also means "agent working") |
+| State | `--waiting`, `--done`, `--bad` and `--merged` (merged PRs only), each with a `-soft` partner for tinted badges; `--bad-fg` is text on `--bad` |
+| Terminal | `--term-bg`, `--term-fg` |
+| Type | `--font-sans` (IBM Plex Sans), `--font-mono` (JetBrains Mono), `--fs-lg`, `--fs`, `--fs-sm`, `--fs-xs`, `--lh` |
+| Space | `--s-1` … `--s-7` (2, 4, 8, 12, 16, 24 and 32px) |
+| Size | `--hit`, `--ctl-h`, `--ctl-sm`, `--check`, `--icon`, `--pad-x`, `--gap`, `--row-y`, `--r-panel`, `--r-ctl` |
+| Elevation and motion | `--shadow-1` (raised cards), `--shadow-2` (modals, sheets), `--dur-1`, `--dur-2`, `--ease` |
+
+Mono is for things a person might copy or scan in a column: times, refs, branches, commands and kinds.
+
+**Themes.** Light is the default. Dark follows `prefers-color-scheme`. High contrast is chosen automatically under `prefers-contrast: more`. `data-theme="light|dark|hc"` on the root overrides the OS. `app/web/ui/boot.js` sets it from the stored choice (`setTheme`), which Settings › Appearance will offer.
+
+**Sizes (density).** There is one design language at two sizes, and only the metrics change. `data-density="compact"` (15px text, 32px controls, 36px rows) applies with a fine pointer wider than 700px. `comfortable` (16px, 44px, 48px) applies on touch and phones. `boot.js` sets it, with a stored override (`setDensity`). Any element can set `data-density` to size its subtree, as the catalog does.
+
+## Framework
+
+Preact 10 + htm, vendored with no build step (the #398 ADR):
+
+- `app/web/vendor/preact/` holds `preact.module.js`, `hooks.module.js`, `htm.module.js` and `render-to-string.module.js`. Versions are in `REVISION` and licenses in `LICENSE`. The fonts are in `app/web/vendor/fonts/`.
+- `app/web/ui/importmap.json` maps `preact`, `preact/hooks`, `htm` and `devbox/ui`. A page puts `<!--devbox-importmap-->` in its `<head>`, and `page()` in `app/server.py` replaces it with the import map. That happens before the `/static/` URLs get the release tag, so module URLs are versioned like every other asset.
+- Templates are tagged literals, not JSX: ``html`<${Row} title=${t}/>` ``. htm escapes text by default.
+- Old classic scripts (`workspace-model.js`, `needs.js` and the rest) keep working. A page loads them before its modules, and modules reach them through their `window` globals.
+
+**When to add Vite** (React or Preact): when TypeScript is wanted, when the desktop app needs a bundled build anyway, or when a library worth having can't run without a bundler. Moving over is mechanical: htm templates become JSX.
+
+A page using the components:
+
+```html
+<link rel="stylesheet" href="/static/ui/tokens.css">
+<link rel="stylesheet" href="/static/ui/base.css">
+<script src="/static/workspace-model.js"></script>  <!-- only if it renders Markdown -->
+<!--devbox-importmap-->
+<script type="module" src="/static/ui/boot.js"></script>
+<script type="module" src="/static/my-page.js"></script>
+```
+
+```js
+import {html, render, Section, List, Row, Badge, Empty, usePoll} from 'devbox/ui';
+```
+
+## Components
+
+All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by `app/web/ui/base.css` (`dx-*` classes):
+
+| Family | Components |
+|---|---|
+| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last) |
+| Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
+| Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
+| Lists | `List`, `Row` (lead column, title, meta line, trail), `Check`, `Chip`, `FilterBar` |
+| Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` |
+| States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
+| Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
+| Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
+| Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
+| Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
+
+Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list.
+
+## Adding a component
+
+1. **Check the catalog first.** If an existing component plus layout does the job, use it.
+2. **Write the module** in `app/web/ui/<name>.js`: a function component using `html` and `cx`, with props named like its neighbours'. Put its styles in `base.css` as `dx-<name>` rules that use only tokens.
+3. **Add fixtures** in `app/web/ui/fixtures/`: one named state per case that matters (default, empty, loading, error, long text, narrow, hostile text). Use generic examples such as `acme/web` and `JIRA-214`. Register the group in `fixtures/index.js`. The catalog, the snapshot tests and the CI screenshots all read this one list.
+4. **Export it** from `app/web/ui/index.js`.
+5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test app/tests/ui/` writes `app/tests/ui/__snapshots__/<group>.html`. Review the diff and commit it.
+6. **Look at it** at `/dev/components` in each theme, at both sizes, and at phone and desktop widths.
+
+Tests run with `node --test 'app/tests/**/*.test.{cjs,mjs}'`, with no npm dependencies and no DOM. `app/tests/ui/_load.mjs` resolves the import map for node. Import it first, then import the components dynamically.
+
+## Overridable components (registry)
+
+Plugins may replace exactly four components. Core always renders them through `registry.get(name)`:
+
+| Name | Contract | Props |
+|---|---|---|
+| `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?, needs?, age?, prs?}` |
+| `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), children}` |
+| `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended}` |
+| `pr-badge` | 1 | `{pr: {repo, n, state: open\|draft\|merged\|closed, checks?, title?, url?}}` |
+
+```js
+window.devbox.ui.override('session-card', {contract: 1, component: CompactSessionCard, source: 'my-plugin'});
+```
+
+An override declares the contract it implements. It is refused if its major doesn't match the core's. If it throws while rendering, an error boundary renders the default instead. Both cases are recorded in `registry.errors()` for Settings › Plugins, and the catalog shows installed overrides beside their defaults. A contract's major changes only when its props change incompatibly.
+
+## Legacy widgets
+
+Today's widgets (`devbox.registerWidget({id, title, mount})` in `app/web/widgets/`) keep working unchanged. `LegacyWidget({widget, ctx})` wraps one as a component, so the coming component-based widget host can render it inside the widget shell:
+
+- `mount(el, ctx)` runs once.
+- A function it returns, or `widget.unmount`, runs on teardown.
+- A throw or a rejected promise shows the usual "Widget failed:" line.

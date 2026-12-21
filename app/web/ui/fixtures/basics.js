@@ -1,0 +1,45 @@
+import {html} from '../html.js';
+import {Button, IconButton} from '../button.js';
+import {Badge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time} from '../badge.js';
+import {Progress} from '../progress.js';
+import {Icon, ICONS} from '../icons.js';
+import {PRS, HOSTILE} from './data.js';
+
+const row = (...items) => html`<div class="cat-row">${items}</div>`;
+
+export const button = {name: 'Button', note: 'Four variants, two sizes; default, focus, loading and disabled', states: {
+  variants: () => row(html`<${Button} variant="primary">Answer<//>`, html`<${Button}>Open<//>`, html`<${Button} variant="ghost">Cancel<//>`, html`<${Button} variant="danger" icon="trash">Kill<//>`),
+  sizes: () => row(html`<${Button} icon="plus">Default<//>`, html`<${Button} size="sm" icon="refresh">Small<//>`),
+  focus: () => html`<${Button} focus>Merge<//>`,
+  loading: () => html`<${Button} variant="primary" loading>Sending<//>`,
+  disabled: () => html`<${Button} disabled>Merge<//>`,
+  'icon buttons': () => row(...['copy', 'refresh', 'terminal', 'dots', 'x'].map((i) => html`<${IconButton} icon=${i} label=${i}/>`)),
+  'hostile label': () => html`<${Button}>${HOSTILE}<//>`,
+}};
+
+export const badge = {name: 'Badge and status', note: 'Tones with icons; status-badge is overridable', states: {
+  tones: () => row(html`<${Badge}>42<//>`, html`<${Badge} tone="waiting" icon="flag">2 need you<//>`, html`<${Badge} tone="accent" icon="pulse">Running<//>`,
+    html`<${Badge} tone="done" icon="check">Clear<//>`, html`<${Badge} tone="bad" icon="alert">1 blocker<//>`, html`<${Badge} tone="merged" icon="merged">Merged<//>`),
+  'status-badge': () => row(...['waiting', 'working', 'idle', 'done', 'ended', 'unknown'].map((s) => html`<${StatusBadge} state=${s}/>`)),
+  dots: () => row(html`<${Dot} tone="waiting" pulse/>`, html`<${Dot} tone="accent"/>`, html`<${Dot}/>`, html`<${Dot} tone="done"/>`, html`<${Dot} tone="bad"/>`),
+  kinds: () => row(...['do', 'check', 'decide', 'fix', 'pr', 'blocker', 'note'].map((k) => html`<${Kind} k=${k}/>`), html`<${Time} t="11:02"/>`),
+}};
+
+export const pr = {name: 'Pull requests and work items', note: "GitHub's PR colours and icons, a checks icon, GitHub or Jira work items", states: {
+  'pr lines': () => html`<div class="cat-col">${PRS.map((p) => html`<${PR} pr=${p}/>`)}</div>`,
+  'pr-badge': () => row(...['open', 'draft', 'merged', 'closed'].map((s, i) => html`<${PRBadge} pr=${{repo: 'acme/web', n: 410 + i, state: s}}/>`)),
+  'work items': () => row(html`<${WorkItem} wi=${{kind: 'github', ref: 'acme/web#369', url: 'https://github.com/acme/web/issues/369'}}/>`, html`<${WorkItem} wi=${{kind: 'jira', ref: 'JIRA-214'}}/>`),
+  'unsafe url': () => html`<${PR} pr=${{repo: 'acme/web', n: 1, state: 'open', title: 'javascript: link is dropped', url: 'javascript:alert(1)'}}/>`,
+}};
+
+export const progress = {name: 'Progress', note: 'Agent todo progress on cards, rail rows and the todo widget', states: {
+  'in progress': () => html`<${Progress} done=${3} total=${7}/>`,
+  blocked: () => html`<${Progress} done=${2} total=${9} blocked/>`,
+  complete: () => html`<${Progress} done=${5} total=${5}/>`,
+  empty: () => html`<${Progress} done=${0} total=${0}/>`,
+  'thin, no label': () => html`<${Progress} done=${5} total=${6} thin label=${false}/>`,
+}};
+
+export const icons = {name: 'Icons', note: 'Lucide paths, decorative; the control carries the label', states: {
+  all: () => html`<div class="cat-row">${Object.keys(ICONS).map((n) => html`<span class="cat-icon" title=${n}><${Icon} n=${n}/></span>`)}</div>`,
+}};

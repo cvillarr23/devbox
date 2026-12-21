@@ -1,0 +1,191 @@
+/* Component styles (dx-*), ported from the #398 design. Only tokens from tokens.css, so a theme
+   or a density change restyles every component. Pages may set layout, never colours or sizes. */
+.dx { font: var(--fs)/var(--lh) var(--font-sans); color: var(--fg) }
+.dx-icon { width: var(--icon); height: var(--icon); flex: none; display: inline-block; vertical-align: -.18em }
+.dx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--ctl-h); padding: 0 var(--pad-x); border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 500 var(--fs-sm)/1 var(--font-sans); cursor: pointer; white-space: nowrap; transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease) }
+.dx-btn:hover { border-color: var(--muted) }
+.dx-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg) }
+.dx-btn.primary:hover { filter: brightness(1.08) }
+.dx-btn.ghost { border-color: transparent; background: none; color: var(--muted) }
+.dx-btn.ghost:hover { color: var(--fg); background: var(--surface-2) }
+.dx-btn.danger { background: var(--bad); border-color: var(--bad); color: var(--bad-fg) }
+.dx-btn.sm { height: var(--ctl-sm); padding: 0 calc(var(--pad-x) - 4px); font-size: var(--fs-xs) }
+.dx-btn.force-focus { outline: 2px solid var(--focus); outline-offset: 2px }
+.dx-btn:disabled { opacity: .5; cursor: default; filter: none }
+.dx-btn .spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+.dx-ibtn { width: var(--ctl-sm); height: var(--ctl-sm); padding: 0; display: inline-grid; place-items: center; border-radius: var(--r-ctl); border: 0; background: none; color: var(--muted); cursor: pointer; flex: none }
+.dx-ibtn:hover { background: var(--surface-2); color: var(--fg) }
+.dx-ibtn.ok { color: var(--done) }
+
+.dx-badge { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; border-radius: 999px; background: var(--surface-2); color: var(--muted); font: 500 var(--fs-xs)/1 var(--font-sans); height: 1.75em; padding: 0 .6em }
+.dx-badge .dx-icon { width: 1.1em; height: 1.1em; vertical-align: 0 }
+.dx-badge.waiting { background: var(--waiting-soft); color: var(--waiting) }
+.dx-badge.accent { background: var(--accent-soft); color: var(--accent) }
+.dx-badge.done { background: var(--done-soft); color: var(--done) }
+.dx-badge.bad { background: var(--bad-soft); color: var(--bad) }
+.dx-badge.merged { background: var(--merged-soft); color: var(--merged) }
+:root[data-theme="hc"] .dx-badge { border: 1px solid currentColor }
+.dx-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; display: inline-block }
+.dx-dot.waiting { background: var(--waiting) } .dx-dot.accent { background: var(--accent) } .dx-dot.done { background: var(--done) } .dx-dot.bad { background: var(--bad) }
+.dx-dot.pulse { animation: pulse 1.8s var(--ease) infinite }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--waiting) 55%, transparent) } 70%, 100% { box-shadow: 0 0 0 6px transparent } }
+
+.dx-pr { display: inline-flex; align-items: center; gap: 6px; font: 500 var(--fs-sm)/1.2 var(--font-sans); color: var(--fg); text-decoration: none; min-width: 0 }
+.dx-pr .st { color: var(--muted) } .dx-pr.open .st { color: var(--done) } .dx-pr.merged .st { color: var(--merged) } .dx-pr.closed .st { color: var(--bad) }
+.dx-pr .ref { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--muted); white-space: nowrap }
+.dx-pr .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.dx-pr .ck { display: inline-flex } .dx-pr .ck.pass { color: var(--done) } .dx-pr .ck.fail { color: var(--bad) } .dx-pr .ck.pending { color: var(--waiting) }
+.dx-wi { display: inline-flex; align-items: center; gap: 5px; font: 500 var(--fs-xs)/1 var(--font-mono); color: var(--accent); text-decoration: none; white-space: nowrap }
+.dx-wi .dx-icon { width: 1.15em; height: 1.15em; vertical-align: 0 }
+
+.dx-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: center }
+.dx-progress .track { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; display: flex }
+.dx-progress .fill { height: 100%; background: var(--accent); transition: width var(--dur-2) var(--ease) }
+.dx-progress .fill.blocked { background: var(--bad) }
+.dx-progress.done .fill { background: var(--done) }
+.dx-progress .lbl { font: 500 var(--fs-xs)/1 var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums }
+.dx-progress.thin .track { height: 4px }
+
+.dx-chip { font: 500 var(--fs-xs)/1 var(--font-sans); height: var(--ctl-sm); border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 0 .85em; cursor: pointer; white-space: nowrap; display: inline-flex; gap: .45em; align-items: center; transition: background var(--dur-1) var(--ease) }
+.dx-chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg) }
+.dx-chip .c { opacity: .7; font-family: var(--font-mono) }
+.dx-filter { display: flex; align-items: center; gap: 6px; padding: var(--s-3) var(--pad-x); overflow-x: auto; border-bottom: 1px solid var(--line-soft) }
+.dx-filter .grow { flex: 1 }
+
+/* Row: one anatomy everywhere. lead (fixed --check column) | title + meta line | trail (time, actions). */
+.dx-list { display: flex; flex-direction: column }
+.dx-row { display: grid; grid-template-columns: var(--check) minmax(0, 1fr) auto; column-gap: var(--gap); align-items: start; padding: var(--row-y) var(--pad-x); transition: opacity var(--dur-2) var(--ease) }
+.dx-row + .dx-row { border-top: 1px solid var(--line-soft) }
+.dx-row > .lead, .dx-row > .trail { height: calc(var(--fs) * var(--lh)); display: flex; align-items: center }
+.dx-row > .lead { justify-content: center; color: var(--muted) }
+.dx-row > .trail { gap: var(--s-3); justify-content: flex-end }
+.dx-row .main { min-width: 0; display: grid; gap: 3px }
+.dx-row .tt { overflow-wrap: anywhere }
+.dx-row .ln { display: flex; flex-wrap: wrap; gap: 4px var(--s-4); align-items: center; color: var(--muted); font-size: var(--fs-sm) }
+.dx-row.done .tt { color: var(--muted); text-decoration: line-through }
+.dx-row.clickable { cursor: pointer }
+.dx-row.clickable:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent) }
+.dx-kind { font: 600 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .05em }
+.k-do, .k-command, .k-state { color: var(--accent) } .k-check, .k-fix, .k-merged { color: var(--done) } .k-decide, .k-decision, .k-prompt { color: var(--waiting) }
+.k-pr { color: var(--merged) } .k-blocker { color: var(--bad) } .k-note, .k-progress, .k-handoff { color: var(--muted) }
+.dx-time { font: var(--fs-xs) var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
+.dx-src { font: 500 var(--fs-xs) var(--font-mono); color: var(--accent) }
+
+.dx-check { appearance: none; margin: 0; width: var(--check); height: var(--check); border: 1.5px solid var(--muted); border-radius: 5px; background: var(--surface); cursor: pointer; display: grid; place-content: center; flex: none; transition: background var(--dur-1) var(--ease) }
+.dx-check:checked { background: var(--accent); border-color: var(--accent) }
+.dx-check:checked::after { content: ""; width: 5px; height: 9px; border: solid var(--accent-fg); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg) }
+
+.dx-cmd { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: var(--ctl-sm); font: var(--fs-xs) var(--font-mono); background: var(--surface-2); color: var(--fg); border-radius: var(--r-ctl); padding-left: var(--s-3) }
+.dx-cmd code { background: none; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 1em }
+
+/* Section: the widget-shell. A card whose header uses the same lead column as rows, so titles align with row text. */
+.dx-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden }
+.dx-section > .hd { display: flex; align-items: center; gap: var(--s-3); min-height: var(--hit); padding-right: var(--pad-x) }
+.dx-section > .hd .tg { flex: 1; min-width: 0; display: grid; grid-template-columns: var(--check) minmax(0, 1fr); column-gap: var(--gap); align-items: center; min-height: var(--hit); padding: 0 0 0 var(--pad-x); background: none; border: 0; color: var(--fg); font: 600 var(--fs)/1.2 var(--font-sans); text-align: left; cursor: pointer }
+.dx-section > .hd .tw { color: var(--muted); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease) }
+.dx-section.closed > .hd .tw { transform: rotate(-90deg) }
+.dx-section > .hd .badge { display: flex; gap: var(--s-2); align-items: center }
+.dx-section > .bd { border-top: 1px solid var(--line-soft) }
+.dx-section.closed > .bd { display: none }
+.dx-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); align-content: start }
+
+.dx-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); padding: var(--s-4) var(--pad-x); display: grid; gap: var(--s-3); min-width: 0 }
+.dx-card.waiting { border-color: color-mix(in srgb, var(--waiting) 60%, var(--line)) }
+.dx-card .hd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: start }
+.dx-card .title { font-weight: 600; font-size: var(--fs); line-height: 1.3 }
+.dx-card .ids { display: flex; flex-wrap: wrap; gap: 4px var(--s-4); align-items: center; margin-top: 4px; color: var(--muted); font: var(--fs-xs) var(--font-mono) }
+.dx-card .ids .nm { color: var(--fg); font-weight: 500 }
+.dx-card .prs { display: grid; gap: 6px; padding-top: var(--s-3); border-top: 1px solid var(--line-soft) }
+.dx-card .foot { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; color: var(--muted); font-size: var(--fs-xs) }
+.dx-card .foot .sp { flex: 1 }
+
+.dx-empty { display: flex; align-items: center; gap: var(--s-3); padding: var(--row-y) var(--pad-x); color: var(--muted); font-size: var(--fs-sm); min-height: var(--hit) }
+.dx-empty .grow { flex: 1 }
+.dx-empty.big { display: grid; justify-items: start; gap: 4px; padding: var(--s-5) var(--pad-x) }
+.dx-empty.big b { color: var(--fg); font-weight: 600; font-size: var(--fs) }
+.dx-empty.err { color: var(--bad) }
+.dx-empty.err b { color: var(--bad) }
+.dx-skel { display: grid; gap: 14px; padding: var(--s-4) var(--pad-x) }
+.dx-skel i { display: block; height: .75em; border-radius: 4px; background: linear-gradient(90deg, var(--surface-2) 25%, var(--line-soft) 50%, var(--surface-2) 75%); background-size: 300% 100%; animation: shimmer 1.4s linear infinite }
+@keyframes shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+
+.dx-topbar { display: flex; align-items: center; gap: var(--s-3); height: 52px; padding: 0 var(--pad-x); background: var(--surface); border-bottom: 1px solid var(--line) }
+.dx-topbar .brand { font-weight: 700; letter-spacing: -.01em; font-size: var(--fs-lg); display: flex; align-items: center; gap: 6px }
+.dx-topbar .crumb { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0; font-size: var(--fs-sm) }
+.dx-topbar .crumb b { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dx-topbar .sp { flex: 1 }
+.dx-topbar .tgrp { display: flex; gap: 6px; align-items: center }
+.dx-topbar .div { width: 1px; height: 20px; background: var(--line) }
+
+.dx-field { display: grid; gap: 6px }
+.dx-field > label { font-weight: 500; font-size: var(--fs-sm) }
+.dx-field .hint { color: var(--muted); font-size: var(--fs-xs) }
+.dx-field .err { color: var(--bad); font-size: var(--fs-xs) }
+.dx-input, .dx-select, .dx-textarea { width: 100%; height: var(--ctl-h); font: var(--fs-sm)/1.3 var(--font-sans); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 0 var(--s-4) }
+.dx-textarea { height: auto; padding: var(--s-3) var(--s-4); font: var(--fs-xs)/1.55 var(--font-mono); resize: vertical; min-height: 6rem }
+.dx-input:disabled { opacity: .55 }
+.dx-field.invalid .dx-input { border-color: var(--bad) }
+.dx-switch { appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; flex: none; margin: 0; transition: background var(--dur-1) var(--ease) }
+.dx-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform var(--dur-1) var(--ease) }
+.dx-switch:checked { background: var(--accent) }
+.dx-switch:checked::after { transform: translateX(16px) }
+[data-density="comfortable"] .dx-switch { width: 46px; height: 28px }
+[data-density="comfortable"] .dx-switch::after { width: 24px; height: 24px }
+[data-density="comfortable"] .dx-switch:checked::after { transform: translateX(18px) }
+.dx-seg { display: inline-flex; justify-self: start; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; height: var(--ctl-h) }
+.dx-seg button { font: 500 var(--fs-sm) var(--font-sans); border: 0; background: var(--surface); color: var(--muted); padding: 0 var(--s-4); cursor: pointer }
+.dx-seg button + button { border-left: 1px solid var(--line) }
+.dx-seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg) }
+.dx-seg.sm { height: var(--ctl-sm) } .dx-seg.sm button { font-size: var(--fs-xs); padding: 0 var(--s-3) }
+
+.dx-modal { background: var(--surface); border-radius: calc(var(--r-panel) + 2px); box-shadow: var(--shadow-2); width: min(460px, 100%); display: grid; overflow: visible }
+.dx-modal > .mh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: start; padding: var(--s-5) var(--s-5) var(--s-3) }
+.dx-modal h4, .dx-sheet h4 { margin: 0; font-size: var(--fs-lg); line-height: 1.3 }
+.dx-modal .sub { color: var(--muted); font-size: var(--fs-sm); margin-top: 4px }
+.dx-modal > .mb { padding: 0 var(--s-5) var(--s-4); display: grid; gap: var(--s-4) }
+.dx-modal .boxed { border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden }
+.dx-modal > .mf { display: flex; gap: var(--s-3); justify-content: flex-end; padding: var(--s-4) var(--s-5); background: var(--surface-2); border-top: 1px solid var(--line-soft) }
+.dx-modal > .mf .sp { flex: 1 }
+.dx-sheet { background: var(--surface); width: 100%; border-radius: 16px 16px 0 0; padding: var(--s-3) var(--s-5) var(--s-5); display: grid; gap: var(--s-4); box-shadow: var(--shadow-2) }
+.dx-sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); justify-self: center }
+.dx-sheet .acts { display: grid; gap: var(--s-3) }
+
+.dx-md { overflow-wrap: anywhere; font-size: var(--fs-sm); padding: var(--s-2) var(--pad-x) var(--s-4) }
+.dx-md h4 { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs) }
+.dx-md p, .dx-md ul { margin: var(--s-2) 0 }
+.dx-md ul { padding-left: 1.2em }
+.dx-md li.task { list-style: none; margin-left: -1.2em; display: flex; gap: var(--gap); align-items: flex-start }
+.dx-md li.task .dx-check { margin-top: 2px }
+.dx-md pre { font: var(--fs-xs)/1.5 var(--font-mono); background: var(--surface-2); border-radius: var(--r-ctl); padding: var(--s-3); overflow-x: auto; margin: var(--s-2) 0 }
+.dx-md a { color: var(--accent) }
+
+.dx-md hr { border: 0; border-top: 1px solid var(--line-soft); margin: var(--s-4) 0 }
+.dx-md table { border-collapse: collapse; margin: var(--s-2) 0; display: block; overflow-x: auto }
+.dx-md th, .dx-md td { border: 1px solid var(--line-soft); padding: var(--s-2) var(--s-3); text-align: left }
+.dx-md code { font-family: var(--font-mono); font-size: .9em; background: var(--surface-2); padding: .05em .35em; border-radius: 4px }
+.dx-md pre code { background: none; padding: 0 }
+
+/* Overlays: Modal on a scrim (desktop), Sheet from the bottom (phone). */
+.dx-scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); display: grid; place-items: center; padding: var(--s-5) }
+.dx-scrim.sheet { place-items: end stretch; padding: 0 }
+.dx-modal > .mf { border-radius: 0 0 calc(var(--r-panel) + 2px) calc(var(--r-panel) + 2px) }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.dx-menuwrap { position: relative; display: inline-flex }
+.dx-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 220px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); box-shadow: var(--shadow-2); padding: 4px; display: grid; text-align: left }
+.dx-menu button { display: flex; gap: 10px; align-items: center; height: var(--ctl-h); padding: 0 10px; border: 0; background: none; color: var(--fg); font: var(--fs-sm) var(--font-sans); border-radius: 5px; cursor: pointer; text-align: left; white-space: nowrap }
+.dx-menu button:hover, .dx-menu button:focus-visible { background: var(--surface-2) }
+.dx-menu button .dx-icon { color: var(--muted) }
+.dx-menu button.danger, .dx-menu button.danger .dx-icon { color: var(--bad) }
+.dx-menu .hint { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: var(--fs-xs) }
+.dx-menu hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0 }
+.dx-combo { position: relative }
+.dx-combo .dx-input { padding-right: 34px; font-family: var(--font-mono); font-size: var(--fs-xs) }
+.dx-combo .chev { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; display: flex }
+.dx-listbox { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 25; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); box-shadow: var(--shadow-2); padding: 4px; max-height: 232px; overflow: auto }
+.dx-listbox [role=option] { padding: 7px 10px; border-radius: 5px; font: var(--fs-xs) var(--font-mono); cursor: pointer }
+.dx-listbox [role=option]:hover { background: var(--surface-2) }
+.dx-listbox .hi, .dx-listbox .hi:hover { background: var(--accent-soft); color: var(--accent) }
+.dx-listbox mark { background: none; color: inherit; font-weight: 700 }
+.dx-listbox .none { padding: 7px 10px; color: var(--muted); font-size: var(--fs-xs) }

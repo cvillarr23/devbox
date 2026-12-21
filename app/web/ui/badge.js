@@ -1,0 +1,58 @@
+import {html, cx} from './html.js';
+import {Icon} from './icons.js';
+import {safeUrl} from './safe-url.js';
+
+// tone: waiting | accent | done | bad | merged, or none for neutral.
+export function Badge({tone, icon, children, title}) {
+  return html`<span class=${cx('dx-badge', tone)} title=${title}>${icon && html`<${Icon} n=${icon}/>`}${children}</span>`;
+}
+
+export function Dot({tone, pulse}) {
+  return html`<span class=${cx('dx-dot', tone, pulse && 'pulse')} aria-hidden="true"></span>`;
+}
+
+const STATE = {waiting: ['waiting', 'flag', 'Needs you'], working: ['accent', 'pulse', 'Working'], idle: ['', 'clock', 'Idle'],
+  done: ['done', 'check', 'Complete'], ended: ['', 'x', 'Ended']};
+
+// The default status-badge (registry contract 1): {state: waiting|working|idle|done|ended}.
+export function StatusBadge({state}) {
+  const [tone, icon, label] = STATE[state] || STATE.idle;
+  return html`<${Badge} tone=${tone} icon=${icon}>${label}<//>`;
+}
+
+const PR_ICON = {open: 'pr', draft: 'prdraft', merged: 'merged', closed: 'prclosed'};
+const PR_TONE = {open: 'done', draft: '', merged: 'merged', closed: 'bad'};
+const CHECK_ICON = {pass: 'check', fail: 'x', pending: 'circle'};
+
+// "web#412" from {repo: 'acme/web', n: 412}.
+export const prRef = (pr) => `${String(pr.repo || '').split('/').pop()}#${pr.n}`;
+
+// One PR line, for a card's PR block: state icon in GitHub's colours, ref, title, checks.
+// pr: {repo, n, state: open|draft|merged|closed, title?, checks?: pass|fail|pending, url?}.
+export function PR({pr, noTitle}) {
+  return html`<a class=${cx('dx-pr', pr.state)} href=${safeUrl(pr.url) || undefined} target="_blank" rel="noopener noreferrer" title=${`${pr.repo}#${pr.n} · ${pr.state}`}>
+    <span class="st"><${Icon} n=${PR_ICON[pr.state] || 'pr'}/></span><span class="ref">${prRef(pr)}</span>
+    ${!noTitle && pr.title && html`<span class="tt">${pr.title}</span>`}
+    ${pr.checks && html`<span class=${cx('ck', pr.checks)} title=${'checks ' + pr.checks}><${Icon} n=${CHECK_ICON[pr.checks]} size="14px"/></span>`}</a>`;
+}
+
+// The default pr-badge (registry contract 1): {pr} as above, as a pill for tight places.
+export function PRBadge({pr}) {
+  return html`<${Badge} tone=${PR_TONE[pr.state]} icon=${PR_ICON[pr.state] || 'pr'}>${prRef(pr)}<//>`;
+}
+
+// A GitHub issue or Jira key: wi = {kind: github|jira, ref, url?}.
+export function WorkItem({wi}) {
+  const jira = wi.kind === 'jira';
+  return html`<a class="dx-wi" href=${safeUrl(wi.url) || undefined} target="_blank" rel="noopener noreferrer" title=${jira ? 'Jira issue' : 'GitHub issue'}><${Icon} n=${jira ? 'jira' : 'issue'}/>${wi.ref}</a>`;
+}
+
+// The kind label that starts a row's meta line (check, do, decide, fix, pr, ...).
+export function Kind({k, children}) {
+  return html`<span class=${cx('dx-kind', 'k-' + k)}>${children || k}</span>`;
+}
+
+// A time or age, always in a row's trail.
+export function Time({t}) {
+  return html`<span class="dx-time">${t}</span>`;
+}

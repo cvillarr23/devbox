@@ -42,7 +42,7 @@ jobs:
           VAULT_TEST_ADDR: http://localhost:8200
           VAULT_TEST_TOKEN: root
       - run: python scripts/check_skills.py
-      - run: node --test app/tests/*.test.cjs
+      - run: node --test 'app/tests/**/*.test.{cjs,mjs}'
       - run: cp .env.example .env && docker compose config --quiet
       - run: DEVBOX_PROJECTS=/tmp docker compose -f compose.work.yaml config --quiet
   image:

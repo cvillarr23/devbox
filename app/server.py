@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import html
 import json
+import mimetypes
 import os
 import secrets
 import signal
@@ -52,6 +53,8 @@ def _asset_tag():
 # Pages are no-store; their /static/ URLs carry this tag, so neither the browser nor a CDN in
 # front (Cloudflare caches .js by default) can serve a previous release's module.
 ASSET_TAG = _asset_tag()
+# Older Pythons and some hosts' mime.types don't know woff2; the vendored UI fonts need it.
+mimetypes.add_type('font/woff2', '.woff2')
 COOKIE = 'devbox_session'
 
 
@@ -177,10 +180,20 @@ def _cookie_secure(request):
     return request.headers.get('X-Forwarded-Proto', '').split(',')[0].strip().lower() == 'https'
 
 
+# A page that uses ES modules marks where the import map goes. It is inserted before the
+# /static/ rewrite below, so module URLs carry the release tag like every other asset.
+IMPORT_MAP_MARKER = '<!--devbox-importmap-->'
+
+
+def _import_map():
+    return '<script type="importmap">' + (WEB / 'ui/importmap.json').read_text().strip() + '</script>'
+
+
 def page(name):
     config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
               'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
     text = (WEB / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
+    text = text.replace(IMPORT_MAP_MARKER, _import_map())
     return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
 
@@ -1129,6 +1142,7 @@ def create_app(runtime=None):
     app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
     app.router.add_get('/api/doctor', doctor)
     app.router.add_get('/settings', lambda _: page('settings.html'))
+    app.router.add_get('/dev/components', lambda _: page('catalog.html'))
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)
     app.router.add_post('/api/updates/apply', update_apply)

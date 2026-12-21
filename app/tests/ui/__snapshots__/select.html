@@ -1,0 +1,14 @@
+<!-- select -->
+<div class="dx-field"><label for="fx-prov">Provider</label><select id="fx-prov" class="dx-select"><option selected value="OpenRouter">OpenRouter</option><option value="Local (Ollama)">Local (Ollama)</option><option value="OpenAI-compatible URL…">OpenAI-compatible URL…</option></select></div>
+
+<!-- select, disabled -->
+<div class="dx-field"><label for="fx-prov2">Provider</label><select id="fx-prov2" class="dx-select" disabled><option selected value="OpenRouter">OpenRouter</option></select></div>
+
+<!-- combobox, closed -->
+<div class="dx-field"><label for="fx-cb0">Model</label><div class="dx-combo"><input id="fx-cb0" class="dx-input" role="combobox" aria-expanded="false" aria-controls="fx-cb0-listbox" aria-autocomplete="list" value="qwen/qwen3-coder"/><span class="chev"><svg class="dx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span></div></div>
+
+<!-- combobox, typing -->
+<div class="cat-tall"><div class="dx-field"><label for="fx-cb1">Model</label><div class="dx-combo"><input id="fx-cb1" class="dx-input" role="combobox" aria-expanded="true" aria-controls="fx-cb1-listbox" aria-autocomplete="list" aria-activedescendant="fx-cb1-listbox-0" value="co"/><span class="chev"><svg class="dx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span><div class="dx-listbox" role="listbox" id="fx-cb1-listbox"><div id="fx-cb1-listbox-0" role="option" aria-selected="true" class="hi">qwen/qwen3-<mark>co</mark>der</div><div id="fx-cb1-listbox-1" role="option" aria-selected="false" class>mistralai/<mark>co</mark>destral</div></div></div><span class="hint">Type to search, or enter any model id.</span></div></div>
+
+<!-- combobox, no match -->
+<div class="cat-tall short"><div class="dx-field"><label for="fx-cb2">Model</label><div class="dx-combo"><input id="fx-cb2" class="dx-input" role="combobox" aria-expanded="true" aria-controls="fx-cb2-listbox" aria-autocomplete="list" value="my-finetune-v2"/><span class="chev"><svg class="dx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span><div class="dx-listbox" role="listbox" id="fx-cb2-listbox"><div class="none">No match. Press Enter to use “my-finetune-v2” as typed.</div></div></div></div></div>

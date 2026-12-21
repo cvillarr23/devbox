@@ -1,0 +1,53 @@
+// /dev/components: every component in each of its fixture states, with switches for theme,
+// density and width; page-wide fixtures such as the top bar always span the page. Plugin
+// overrides show beside the default they replace.
+import {html, render, useState, Seg, TopBar, Badge, registry} from 'devbox/ui';
+import {setTheme, theme} from './ui/boot.js';
+import {FIXTURES} from './ui/fixtures/index.js';
+
+const THEMES = {System: 'system', Light: 'light', Dark: 'dark', 'High contrast': 'hc'};
+const WIDTHS = {'Phone 380': '380px', 'Sidebar 340': '340px', 'Desktop 1040': '1040px'};
+const DENSITIES = ['Compact', 'Comfortable'];
+
+const keyOf = (map, value) => Object.keys(map).find((k) => map[k] === value);
+
+function State({name, fn, wide}) {
+  let body;
+  try { body = fn(); } catch (e) { body = html`<span class="cat-err">${e.message}</span>`; }
+  return html`<div class="cat-state" style=${wide ? {width: '100%'} : null}><small>${name}</small><div class="cat-frame">${body}</div></div>`;
+}
+
+function Group({id, fixture}) {
+  return html`<section class="cat-group" id=${id}><header><h2>${fixture.name}</h2><p>${fixture.note}</p></header>
+    <div class="cat-states">${Object.entries(fixture.states).map(([name, fn]) => html`<${State} key=${name} name=${name} fn=${fn} wide=${fixture.wide}/>`)}</div></section>`;
+}
+
+// Each installed override next to its default with the same fixture, plus refused or failed ones.
+function Overrides() {
+  const names = Object.keys(registry.contracts).filter((n) => registry.overrideOf(n));
+  const errors = registry.errors();
+  if (!names.length && !errors.length) return null;
+  const fixture = FIXTURES.registry.states;
+  return html`<section class="cat-group"><header><h2>Overrides</h2><p>Plugin overrides beside the default, with the same fixture.</p></header>
+    <div class="cat-states">${names.map((n) => html`<${State} name=${n + ' · default'} fn=${() => { const D = registry.defaultOf(n); return html`<${D} ...${fixture[n]().props}/>`; }}/><${State} name=${n + ' · override'} fn=${fixture[n]}/>`)}</div>
+    ${errors.map((e) => html`<p class="cat-err">${e.name} (${e.source}): ${e.message}</p>`)}</section>`;
+}
+
+function Catalog() {
+  const [th, setTh] = useState(keyOf(THEMES, theme()) || 'System');
+  const [density, setDensity] = useState(document.documentElement.dataset.density === 'comfortable' ? 'Comfortable' : 'Compact');
+  const [width, setWidth] = useState('Sidebar 340');
+  const pickTheme = (k) => { setTh(k); setTheme(THEMES[k]); };
+  return html`<${TopBar} crumb=${html`<b>Components</b><${Badge}>${Object.keys(FIXTURES).length}<//>`}/>
+    <div class="cat-controls">
+      <label>Theme <${Seg} size="sm" label="Theme" options=${Object.keys(THEMES)} value=${th} onChange=${pickTheme}/></label>
+      <label>Size <${Seg} size="sm" label="Size" options=${DENSITIES} value=${density} onChange=${setDensity}/></label>
+      <label>Width <${Seg} size="sm" label="Width" options=${Object.keys(WIDTHS)} value=${width} onChange=${setWidth}/></label>
+    </div>
+    <main class="cat-main dx" data-density=${density.toLowerCase()} style=${{'--cat-w': WIDTHS[width]}}>
+      ${Object.entries(FIXTURES).map(([id, f]) => html`<${Group} key=${id} id=${id} fixture=${f}/>`)}
+      <${Overrides}/>
+    </main>`;
+}
+
+render(html`<${Catalog}/>`, document.getElementById('catalog'));
