@@ -1,0 +1,6 @@
+{"imports": {
+  "preact": "/static/vendor/preact/preact.module.js",
+  "preact/hooks": "/static/vendor/preact/hooks.module.js",
+  "htm": "/static/vendor/preact/htm.module.js",
+  "devbox/ui": "/static/ui/index.js"
+}}

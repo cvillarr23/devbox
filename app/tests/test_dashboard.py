@@ -63,6 +63,26 @@ async def test_pages_load_static_modules_under_the_release_tag(dashboard):
 
 
 @pytest.mark.asyncio
+async def test_component_catalog_loads_modules_through_the_tagged_import_map(dashboard):
+    client, _ = dashboard
+    tagged = f'/static/v-{server.ASSET_TAG}/'
+    body = await (await client.get('/dev/components')).text()
+    assert '<script type="importmap">' in body
+    assert f'"preact": "{tagged}vendor/preact/preact.module.js"' in body
+    assert server.IMPORT_MAP_MARKER not in body
+    assert body.count('/static/') == body.count(tagged)
+    for path in ['ui/index.js', 'vendor/preact/htm.module.js', 'vendor/fonts/ibm-plex-sans-latin-wght-normal.woff2']:
+        assert (await client.get(tagged + path)).status == 200
+
+
+@pytest.mark.asyncio
+async def test_component_catalog_needs_a_login(dashboard):
+    client, _ = dashboard
+    response = await client.get('/dev/components', headers={'Authorization': ''}, allow_redirects=False)
+    assert response.status in (302, 401)
+
+
+@pytest.mark.asyncio
 async def test_mobile_uses_registered_backend(dashboard):
     client, _ = dashboard
     response = await client.get('/mobile/one?backend=https://example.com')

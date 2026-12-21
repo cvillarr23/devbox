@@ -1,0 +1,67 @@
+/* Design tokens: every colour, type, space, radius, size and motion value the dashboard uses.
+   A theme is a set of overrides for these tokens and nothing else. See docs/design/ui.md.
+   Palette: graphite neutrals with one blue accent; colour otherwise only carries state
+   (amber needs you, green done, red failed, purple merged PR). */
+
+@font-face {
+  font-family: "IBM Plex Sans"; font-style: normal; font-weight: 100 700; font-display: swap;
+  src: url("/static/vendor/fonts/ibm-plex-sans-latin-wght-normal.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "JetBrains Mono"; font-style: normal; font-weight: 100 800; font-display: swap;
+  src: url("/static/vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+:root {
+  --bg: #f6f7f8; --surface: #ffffff; --surface-2: #eef0f2; --line: #d8dbdf; --line-soft: #e7e9ec;
+  --fg: #1b1e22; --muted: #5b626a; --accent: #0b63ce; --accent-fg: #ffffff; --accent-soft: #e1ecfa;
+  --waiting: #9a5b00; --waiting-soft: #fbefd6; --done: #187a34; --done-soft: #dcf1e2;
+  --bad: #c4232c; --bad-soft: #fde3e3; --bad-fg: #ffffff; --merged: #7849d3; --merged-soft: #eee6fb;
+  --focus: #0b63ce; --scrim: rgba(12, 14, 16, .48); --term-bg: #111315; --term-fg: #d3d7dc;
+  --shadow-1: 0 1px 2px rgba(15,17,20,.06), 0 3px 10px -4px rgba(15,17,20,.10);
+  --shadow-2: 0 18px 48px -14px rgba(15,17,20,.38);
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --s-1: 2px; --s-2: 4px; --s-3: 8px; --s-4: 12px; --s-5: 16px; --s-6: 24px; --s-7: 32px;
+  --dur-1: 120ms; --dur-2: 180ms; --ease: cubic-bezier(.2, .7, .3, 1);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) {
+  --bg: #0f1113; --surface: #171a1d; --surface-2: #1e2226; --line: #30353b; --line-soft: #262a2f;
+  --fg: #e7e9ec; --muted: #9ba2aa; --accent: #4f9bff; --accent-fg: #0f1113; --accent-soft: #15273e;
+  --waiting: #e6a43c; --waiting-soft: #332610; --done: #43b95a; --done-soft: #12291a;
+  --bad: #f5574e; --bad-soft: #3a1716; --bad-fg: #0f1113; --merged: #a77cf5; --merged-soft: #261d3d;
+  --focus: #4f9bff; --scrim: rgba(0,0,0,.6); --term-bg: #0b0c0e; --term-fg: #d3d7dc;
+  --shadow-1: 0 1px 2px rgba(0,0,0,.45); --shadow-2: 0 18px 48px -12px rgba(0,0,0,.8); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1113; --surface: #171a1d; --surface-2: #1e2226; --line: #30353b; --line-soft: #262a2f;
+  --fg: #e7e9ec; --muted: #9ba2aa; --accent: #4f9bff; --accent-fg: #0f1113; --accent-soft: #15273e;
+  --waiting: #e6a43c; --waiting-soft: #332610; --done: #43b95a; --done-soft: #12291a;
+  --bad: #f5574e; --bad-soft: #3a1716; --bad-fg: #0f1113; --merged: #a77cf5; --merged-soft: #261d3d;
+  --focus: #4f9bff; --scrim: rgba(0,0,0,.6); --term-bg: #0b0c0e; --term-fg: #d3d7dc;
+  --shadow-1: 0 1px 2px rgba(0,0,0,.45); --shadow-2: 0 18px 48px -12px rgba(0,0,0,.8); color-scheme: dark }
+/* High contrast: boot.js also picks it when the OS asks for more contrast and no theme is chosen. */
+:root[data-theme="hc"] {
+  --bg: #000000; --surface: #000000; --surface-2: #111111; --line: #ffffff; --line-soft: #8c8c8c;
+  --fg: #ffffff; --muted: #e2e2e2; --accent: #ffd60a; --accent-fg: #000000; --accent-soft: #262000;
+  --waiting: #ffb224; --waiting-soft: #000000; --done: #5cf08b; --done-soft: #000000;
+  --bad: #ff7a6b; --bad-soft: #000000; --bad-fg: #000000; --merged: #d0a8ff; --merged-soft: #000000;
+  --focus: #ffd60a; --scrim: rgba(0,0,0,.82); --term-bg: #000000; --term-fg: #ffffff;
+  --shadow-1: none; --shadow-2: 0 0 0 2px #ffffff; color-scheme: dark }
+
+/* Density: one design language at two sizes. Only metrics change, never shapes or type faces.
+   The root's data-density comes from boot.js: compact for a fine pointer wider than 700px. */
+:root, [data-density="compact"] {
+  --fs: 15px; --fs-sm: 13.5px; --fs-xs: 12.5px; --fs-lg: 17px; --lh: 1.45;
+  --row-y: 8px; --pad-x: 12px; --ctl-h: 32px; --ctl-sm: 26px; --hit: 36px; --check: 18px; --icon: 16px; --gap: 10px;
+  --r-panel: 10px; --r-ctl: 7px; --sw-w: 38px; --sw-h: 22px; --sw-knob: 18px;
+}
+[data-density="comfortable"] {
+  --fs: 16px; --fs-sm: 14.5px; --fs-xs: 13.5px; --fs-lg: 19px; --lh: 1.45;
+  --row-y: 12px; --pad-x: 16px; --ctl-h: 44px; --ctl-sm: 36px; --hit: 48px; --check: 22px; --icon: 18px; --gap: 12px;
+  --r-panel: 12px; --r-ctl: 9px; --sw-w: 46px; --sw-h: 28px; --sw-knob: 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important }
+}

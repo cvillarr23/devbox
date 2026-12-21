@@ -1,0 +1,22 @@
+import {html} from '../html.js';
+import {get} from '../registry.js';
+import {List, Row} from '../list.js';
+import {LegacyWidget} from '../legacy-widget.js';
+import {SESSIONS, PRS} from './data.js';
+
+// Rendered through the registry, so the catalog shows an installed override in place of the default.
+export const registry = {name: 'Registry', note: 'The four overridable components, rendered through get(name)', states: {
+  'session-card': () => { const C = get('session-card'); return html`<${C} session=${SESSIONS.working}/>`; },
+  'widget-shell': () => { const C = get('widget-shell'); return html`<${C} title="Needs me"><${List}><${Row} title="One item"/><//><//>`; },
+  'status-badge': () => { const C = get('status-badge'); return html`<${C} state="waiting"/>`; },
+  'pr-badge': () => { const C = get('pr-badge'); return html`<${C} pr=${PRS[0]}/>`; },
+}};
+
+// Today's widget form: the adapter mounts it unchanged once the page runs its effects.
+const LEGACY = {id: 'hello', title: 'Hello', mount(el, ctx) { el.textContent = `Mounted by the legacy adapter for ${ctx.session}.`; }};
+const BROKEN = {id: 'broken', title: 'Broken', mount() { throw new Error('mount threw'); }};
+
+export const legacy = {name: 'Legacy widget', note: 'registerWidget({mount}) widgets inside the widget shell, unchanged', states: {
+  mounted: () => html`<${get('widget-shell')} title="Hello (legacy)"><${LegacyWidget} widget=${LEGACY} ctx=${{session: 'ui-369'}}/><//>`,
+  'mount throws': () => html`<${get('widget-shell')} title="Broken (legacy)"><${LegacyWidget} widget=${BROKEN} ctx=${{session: 'ui-369'}}/><//>`,
+}};

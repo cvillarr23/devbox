@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>devbox · components</title>
+<link rel="stylesheet" href="/static/ui/tokens.css">
+<link rel="stylesheet" href="/static/ui/base.css">
+<style>
+/* Catalog layout only: components bring their own look from base.css. */
+body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/var(--lh) var(--font-sans) }
+.cat-controls { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); align-items: center; padding: var(--s-3) var(--s-5); background: var(--surface); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--muted) }
+.cat-controls label { display: flex; gap: var(--s-3); align-items: center }
+.cat-main { padding: var(--s-5); display: grid; gap: var(--s-7) }
+.cat-group > header { display: grid; gap: 2px; margin-bottom: var(--s-4) }
+.cat-group > header h2 { margin: 0; font-size: var(--fs-lg) }
+.cat-group > header p { margin: 0; color: var(--muted); font-size: var(--fs-sm) }
+.cat-states { display: flex; flex-wrap: wrap; gap: var(--s-5); align-items: flex-start }
+.cat-state { display: grid; gap: var(--s-2); width: var(--cat-w); max-width: 100% }
+.cat-state > small { font: var(--fs-xs) var(--font-mono); color: var(--muted) }
+.cat-frame { background: var(--surface-2); border: 1px dashed var(--line); border-radius: var(--r-panel); padding: var(--s-4); min-width: 0 }
+.cat-row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center }
+.cat-col { display: grid; gap: var(--s-3) }
+.cat-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; color: var(--fg) }
+.cat-menu { min-height: 240px; display: flex; justify-content: flex-end; align-items: flex-start }
+.cat-tall { min-height: 270px } .cat-tall.short { min-height: 140px }
+.cat-stage { background: var(--scrim); border-radius: var(--r-panel); padding: var(--s-6) var(--s-4); display: grid; place-items: center }
+.cat-stage.sheet { padding: var(--s-6) 0 0; place-items: end stretch }
+.cat-err { color: var(--bad); font: var(--fs-xs) var(--font-mono) }
+</style>
+<script src="/static/workspace-model.js"></script>
+<!--devbox-importmap-->
+<script type="module" src="/static/ui/boot.js"></script>
+<script type="module" src="/static/catalog.js"></script>
+</head>
+<body>
+<div id="catalog"></div>
+</body>
+</html>

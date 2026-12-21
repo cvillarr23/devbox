@@ -1,0 +1,56 @@
+import {html} from '../html.js';
+import {Card, SessionCard} from '../card.js';
+import {Empty, ErrorRetry, Loading} from '../states.js';
+import {TopBar} from '../topbar.js';
+import {Button, IconButton} from '../button.js';
+import {Badge} from '../badge.js';
+import {Icon} from '../icons.js';
+import {Menu} from '../menu.js';
+import {Modal, Sheet} from '../overlay.js';
+import {Cmd} from '../cmd.js';
+import {SESSIONS, MENU} from './data.js';
+
+const actions = () => html`<${Button} size="sm" variant="ghost" icon="terminal">Terminal<//><${Button} size="sm">Open<//><${Menu} items=${MENU}/>`;
+
+export const card = {name: 'Session card', note: 'Overridable session-card: title, then name, work item and age, then progress, attention badges and a PR block', states: {
+  waiting: () => html`<${SessionCard} session=${SESSIONS.waiting} actions=${actions()}/>`,
+  'blocked, PRs in two repos': () => html`<${SessionCard} session=${SESSIONS.blocked}/>`,
+  working: () => html`<${SessionCard} session=${SESSIONS.working}/>`,
+  idle: () => html`<${SessionCard} session=${SESSIONS.idle}/>`,
+  done: () => html`<${SessionCard} session=${SESSIONS.done}/>`,
+  'long name': () => html`<${SessionCard} session=${SESSIONS.longName}/>`,
+  'name only': () => html`<${SessionCard} session=${SESSIONS.bare}/>`,
+  'plain card': () => html`<${Card} tone="waiting" title="Notes changed outside this page" footer=${html`<${Button} size="sm" variant="ghost">Keep mine<//><${Button} size="sm">Load theirs<//>`}>Probably by an agent.<//>`,
+}};
+
+export const states = {name: 'Empty, loading and error', note: 'Short copy, no repeated information', states: {
+  empty: () => html`<div class="dx-section"><${Empty} title="Nothing needs you right now."/></div>`,
+  'empty, big': () => html`<div class="dx-section"><${Empty} big title="No activity yet." hint="Decisions, fixes and PRs from this session show up here."/></div>`,
+  loading: () => html`<div class="dx-section"><${Loading}/></div>`,
+  error: () => html`<div class="dx-section"><${ErrorRetry} text="502: Could not load events"/></div>`,
+}};
+
+export const topbar = {name: 'Top bar', note: 'Breadcrumb on the left, grouped actions on the right, one control height', states: {
+  session: () => html`<${TopBar} crumb=${html`<${Icon} n="left"/><span>Sessions</span><${Icon} n="right"/><span>pm-ui</span><${Icon} n="right"/><b>Needs-me widget and card badge</b>`}>
+    <span class="tgrp"><${Button} variant="ghost" icon="handoff">Hand off<//><${Button} variant="ghost" icon="globe">Browser<//></span><span class="div"></span>
+    <span class="tgrp"><${Badge} tone="done" icon="check">Connected<//><${IconButton} icon="sliders" label="Settings"/></span><//>`,
+  home: () => html`<${TopBar} crumb=${html`<b>Sessions</b><${Badge} tone="waiting" icon="flag">3 need you<//>`}>
+    <span class="tgrp"><${Button} variant="ghost" icon="search">Filter<//><${Button} variant="primary" icon="plus">New session<//></span><//>`,
+}};
+
+export const menu = {name: 'Menu', note: 'Overflow menu; destructive items sit last, in red, after a divider', states: {
+  closed: () => html`<${Menu} items=${MENU}/>`,
+  open: () => html`<div class="cat-menu"><${Menu} items=${MENU} defaultOpen/></div>`,
+}};
+
+export const overlay = {name: 'Modal and sheet', note: 'Desktop modal on a scrim with actions in a footer; phone bottom sheet with stacked actions', states: {
+  modal: () => html`<div class="cat-stage"><${Modal} title="Discard your edits to Notes?" sub="The agent changed the notes while you were editing." onClose=${() => {}}
+    footer=${html`<${Button} variant="ghost">Keep editing<//><${Button} variant="danger">Discard<//>`}/></div>`,
+  sheet: () => html`<div class="cat-stage sheet" data-density="comfortable"><${Sheet} title="ui-369 wants to run Bash"
+    actions=${html`<${Button} variant="primary">Allow once<//><${Button}>Allow for this session<//><${Button} variant="ghost">Deny<//>`}><${Cmd} text="gh pr ready 412"/><//></div>`,
+}};
+
+export const cmd = {name: 'Command', note: 'A command to copy, with an icon button sized to the field', states: {
+  default: () => html`<${Cmd} text="devbox upgrade --restart"/>`,
+  long: () => html`<div style=${{maxWidth: '260px'}}><${Cmd} text="node --test 'app/tests/**/*.test.{cjs,mjs}' --test-reporter=spec"/></div>`,
+}};
