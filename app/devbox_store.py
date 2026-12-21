@@ -328,10 +328,11 @@ def child_links(parent, shells=False):
     return links
 
 
-def ancestors(name, limit=10):
-    """NAME's parent, grandparent and so on, nearest first, through links that still hold."""
+def ancestors(name, limit=None):
+    """NAME's parent, grandparent and so on, nearest first, through links that still hold. Without
+    LIMIT it walks to the root (a cycle stops it), so a descendant at any depth finds its ancestor."""
     found, current = [], name
-    while len(found) < limit:
+    while limit is None or len(found) < limit:
         try:
             meta = read_meta(current)
         except (OSError, ValueError):
@@ -342,6 +343,16 @@ def ancestors(name, limit=10):
         found.append(parent)
         current = parent
     return found
+
+
+def link_to_live_ancestor(name, live):
+    """The parent link ("session" or "session:pane") that reaches NAME's nearest ancestor in LIVE: the
+    link of the last hop on the way up, so a pane the hop names is kept. None when no ancestor is live."""
+    ancestors_up = ancestors(name)
+    for i, ancestor in enumerate(ancestors_up):
+        if ancestor in live:
+            return read_meta(name if i == 0 else ancestors_up[i - 1])["parent"]
+    return None
 
 
 def children(parent):

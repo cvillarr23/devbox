@@ -17,7 +17,7 @@ import settings_registry
 
 
 ROOT = Path(__file__).resolve().parent
-SKILLS = ('devbox-notes', 'devbox-browser', 'devbox-spawn', 'devbox-msg')
+SKILLS = ('devbox-notes', 'devbox-browser', 'devbox-spawn', 'devbox-msg', 'devbox-needs')
 MARKETPLACE = 'devbox'
 PLUGIN_ID = 'devbox@devbox'
 INSTALLS = '.config/devbox/installs.json'
@@ -536,7 +536,7 @@ def remaining(home):
     return sorted(installs(home))
 
 
-BUNDLE_APP_FILES = ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox_store.py', 'agent_process.py', 'proc_info.py', 'codex_daemon.py', 'devbox-status', 'cli.py', 'current_session.py', 'spawn.py', 'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'prompt_answer.py', 'work_items.py', 'mcp_server.py', 'user_config.py', 'settings_registry.py', 'release.py', 'usage.py', 'vault_token.py', 'secrets_config.py')
+BUNDLE_APP_FILES = ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox_store.py', 'agent_process.py', 'proc_info.py', 'codex_daemon.py', 'devbox-status', 'cli.py', 'current_session.py', 'spawn.py', 'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'prompt_answer.py', 'work_items.py', 'mcp_server.py', 'user_config.py', 'settings_registry.py', 'release.py', 'usage.py', 'vault_token.py', 'secrets_config.py', 'widgets.py', 'needs.py')
 
 
 def bundle_sources():

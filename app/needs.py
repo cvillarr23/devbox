@@ -38,10 +38,18 @@ def close(call, caller, ref, state='done', note=None):
     target = _find(everything, session, item_id)
     group = [target] + [i for i in everything if _same_key(i, target) and i is not target and i.get('state') == 'open']
     fields = {'state': state, **({'note': note} if note else {})}
+    closed = []
     for owner, members in _by_session(group).items():
-        call('patch', session=owner, widget='needs',
-             ops=[{'op': 'update', 'id': i['id'], 'fields': fields} for i in members])
-    return [{**i, **fields} for i in group]
+        result = call('patch', session=owner, widget='needs',
+                      ops=[{'op': 'update', 'id': i['id'], 'base_v': i['v'], 'fields': fields} for i in members])
+        closed.extend(_persisted(owner, members, result))
+    return closed
+
+
+def _persisted(owner, members, result):
+    """MEMBERS as the widget store now holds them (stamped version, done_at, updated_by), tagged with OWNER."""
+    now = {i['id']: i for i in result['items']}
+    return [{**now.get(i['id'], i), 'session': owner} for i in members]
 
 
 def merge(call, caller, refs, key=None):
@@ -54,7 +62,7 @@ def merge(call, caller, refs, key=None):
     key = key or next((i['key'] for i in group if i.get('key')), None) or 'merge:%s/%s' % (group[0]['session'], group[0]['id'])
     for owner, members in _by_session([i for i in group if i.get('key') != key]).items():
         call('patch', session=owner, widget='needs',
-             ops=[{'op': 'update', 'id': i['id'], 'fields': {'key': key}} for i in members])
+             ops=[{'op': 'update', 'id': i['id'], 'base_v': i['v'], 'fields': {'key': key}} for i in members])
     return key
 
 

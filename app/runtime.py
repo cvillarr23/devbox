@@ -491,24 +491,35 @@ class Runtime:
 
     async def _rehome_children(self, name):
         """NAME's live children move under NAME's nearest live ancestor, which a kill never refuses, even past
-        the spawn limit. With no ancestor their links just stop resolving once NAME's folder goes, and they log `parent_gone`."""
+        the spawn limit. With no ancestor their links just stop resolving once NAME's folder goes, and they log `parent_gone`.
+        The links are all written before anything awaits; the remote mirrors follow best-effort."""
         try:
-            ancestor = self._live_ancestor(name)
+            link = store.link_to_live_ancestor(name, self.sessions)
         except (OSError, ValueError) as exc:  # a kill goes on; the children fall back to parent_gone
             print('Could not find the live ancestor of %s: %s' % (name, exc), flush=True)
-            ancestor = None
-        for child in [c for c in store.children(name) if c in self.sessions]:
-            if ancestor is None:
-                with contextlib.suppress(OSError, ValueError):
-                    events.append(child, 'membership', action='parent_gone', child=child, parent=name, actor='system', via='kill')
-                continue
+            link = None
+        live_children = [c for c in store.children(name) if c in self.sessions]
+        moved = [c for c in live_children if self._rehome_child(c, name, link)]
+        for child in moved:
             try:
-                store.set_parent(child, ancestor)
                 await self.sync_meta(child)
-            except (OSError, ValueError, store.InvalidMeta) as exc:
-                print('Could not re-parent %s to %s: %s' % (child, ancestor, exc), flush=True)
-                continue
-            self._log_membership('reparented', child, ancestor, 'system', 'kill', **{'from': name, 'to': ancestor})
+            except Exception as exc:  # the poll repeats the mirror; a dead transport must not stop the kill
+                print('Could not mirror the new parent of %s: %s' % (child, exc), flush=True)
+
+    def _rehome_child(self, child, name, link):
+        """Link CHILD to LINK (or log parent_gone with no link); True when it moved."""
+        if link is None:
+            with contextlib.suppress(OSError, ValueError):
+                events.append(child, 'membership', action='parent_gone', child=child, parent=name, actor='system', via='kill')
+            return False
+        try:
+            store.set_parent(child, link)
+        except (OSError, ValueError, store.InvalidMeta) as exc:
+            print('Could not re-parent %s to %s: %s' % (child, link, exc), flush=True)
+            return False
+        ancestor = link.partition(':')[0]
+        self._log_membership('reparented', child, ancestor, 'system', 'kill', **{'from': name, 'to': ancestor})
+        return True
 
     def _hand_up_widgets(self, name, archive):
         """Run the widgets' on_end: open hand_up items move to NAME's nearest live ancestor. Never stops a kill."""

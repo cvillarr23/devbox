@@ -24,6 +24,7 @@ import devbox_store as store
 
 ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 MAX_ITEMS = 500
+ITEM_METADATA = frozenset(("id", "v", "added_by", "updated_by", "created_at", "updated_at", "handed_from", "session", "depth"))
 LOG_MAX_BYTES = 1024 * 1024
 LOG_DEFAULT_LIMIT = 200
 USER = "user"  # the actor for dashboard writes (messages.USER)
@@ -366,15 +367,28 @@ def _list_changes(before, after):
 
 def _replaced_items(widget, s, doc, items, by):
     old = {i["id"]: i for i in doc["items"]}
+    # Generated ids steer clear of the ids the replacement itself names.
+    named = [{"id": g["id"]} for g in items if isinstance(g, dict) and isinstance(g.get("id"), str) and g["id"] not in old]
+    ids = {"seq": doc["seq"], "items": doc["items"] + named}
     fresh = []
     for given in items:
         if not isinstance(given, dict):
             raise ValueError("each item must be an object")
         current = old.get(given.get("id"))
+        _check_replacement_keys(s, given)
         fields = {k: v for k, v in given.items() if k in s.fields}
-        fresh.append(_updated(s, current, fields, by) if current else _new_item(widget, s, doc, given.get("id"), fields, by))
+        fresh.append(_updated(s, current, fields, by) if current else _new_item(widget, s, ids, given.get("id"), fields, by))
+    doc["seq"] = ids["seq"]
     _check_unique(fresh)
     return fresh
+
+
+def _check_replacement_keys(s, given):
+    """A replacement item may carry what a GET returns (its metadata), so a round trip works, but any
+    other key is a typo for a field and is refused rather than dropped."""
+    unknown = set(given) - set(s.fields) - ITEM_METADATA - {s.closed_at}
+    if unknown:
+        raise ValueError("unknown field: %s" % ", ".join(sorted(unknown)))
 
 
 def _check_unique(items):
@@ -435,8 +449,10 @@ def _index(doc, before):
 
 
 def _new_item(widget, s, doc, item_id, fields, by):
-    doc["seq"] += 1
-    item_id = item_id if item_id not in (None, "") else "%s%d" % (s.prefix or widget[0], doc["seq"])
+    if item_id in (None, ""):
+        item_id = _free_id(widget, s, doc)
+    else:
+        doc["seq"] += 1  # an explicit id still takes a sequence number, as before
     if not isinstance(item_id, str) or not ID_RE.match(item_id):
         raise ValueError("id must be 1-64 letters, digits or _.:-")
     now = time.time()
@@ -489,7 +505,9 @@ def _log_patch(name, widget, s, ops, by):
         if not isinstance(op, dict) or op.get("op") not in ("add", "update", "remove"):
             raise ValueError("a log op must be add, update or remove")
         if op["op"] == "add":
-            seq += 1
+            if op.get("id") not in (None, ""):
+                raise ValueError("%s ids are generated: leave id out of an add" % widget)
+            seq = max(seq, _highest_seq(entries)) + 1
             record = {"op": "add", "id": "%s%d" % (s.prefix or widget[0], seq), "at": time.time(), "by": by,
                       **_fields(s, op.get("fields") or {}, defaults=True)}
             changes.append({"op": "add", "before": None, "after": _entry(record)})
@@ -502,7 +520,13 @@ def _log_patch(name, widget, s, ops, by):
         _fold_into(entries, record)
     _append_lines(name, widget, lines)
     _write_json(name, _meta_path(name, widget), {"seq": seq, "rev": rev + 1})
-    return {"rev": rev + 1, "items": list(entries.values())[-LOG_DEFAULT_LIMIT:], "changes": changes}
+    return {"rev": rev + 1, "items": _log_entries(name, widget)[-LOG_DEFAULT_LIMIT:], "changes": changes}
+
+
+def _highest_seq(entries):
+    """The largest number an entry id ends in: the sequence never falls behind the log, even if
+    the metadata write after an append was lost."""
+    return max((int(m.group()) for m in (re.search(r"\d+$", i) for i in entries) if m), default=0)
 
 
 def _append_lines(name, widget, records):
@@ -515,9 +539,17 @@ def _append_lines(name, widget, records):
         pass
     created = not os.path.exists(path)
     with open(path, "a") as f:
+        if f.tell() and _ends_torn(path):
+            f.write("\n")  # a torn last line must not swallow the record after it
         f.write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records))
     if created:
         store._hand_to_owner(path)
+
+
+def _ends_torn(path):
+    with open(path, "rb") as f:
+        f.seek(-1, os.SEEK_END)
+        return f.read(1) != b"\n"
 
 
 def _log_entries(name, widget):
@@ -619,9 +651,8 @@ def _text_patch(name, widget, ops):
     for op in ops:
         if not isinstance(op, dict) or op.get("op") != "append" or not isinstance(op.get("text"), str):
             raise ValueError("%s takes only {op: append, text}" % widget)
-    for op in ops:
-        version = store.append_notes(name, op["text"])
-    return {"rev": version, "changes": []}
+    text = "".join(op["text"] if op["text"].endswith("\n") else op["text"] + "\n" for op in ops)
+    return {"rev": store.append_notes(name, text), "changes": []}
 
 
 def set_text(name, widget, content, base_version=None):

@@ -31,6 +31,7 @@ def _local(name, cwd):
 async def dashboard(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'control.sock'))
     rt = runtime.Runtime()
     for name in ('pm', 'worker', 'other'):
         rt.sessions[name] = _local(name, str(tmp_path))
@@ -383,3 +384,30 @@ async def test_the_session_list_carries_each_sessions_open_needs_for_the_card_ba
         {'op': 'add', 'fields': {'text': 'a'}}, {'op': 'add', 'fields': {'text': 'b', 'state': 'done'}}]})
     listed = {s['name']: s for s in await _json(await client.get('/api/sessions'))}
     assert (listed['worker']['needs_open'], listed['pm']['needs_open']) == (1, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_kill_rehomes_children_under_the_ancestor_pane_even_when_a_mirror_is_offline(dashboard):
+    _, rt = dashboard
+    rt.sessions['wm'] = _local('wm', rt.sessions['pm']['cwd'])
+    store.set_parent('pm', 'wm:2')
+    store.ensure_uid('wm', create=True)
+    rt.remotes['worker'] = AsyncMock(call=AsyncMock(side_effect=RuntimeError('target offline')))
+    await rt._rehome_children('pm')
+    assert store.read_meta('worker')['parent'] == 'wm:2'
+    assert store.parent_session(store.read_meta('worker')) == 'wm'
+
+
+def test_the_link_to_a_live_ancestor_is_the_last_hop_up_to_it(dashboard):
+    store.set_parent('pm', 'mid:1')
+    store.set_parent('mid', 'wm:3')
+    store.ensure_uid('wm', create=True)
+    assert store.link_to_live_ancestor('pm', {'wm'}) == 'wm:3'
+    assert store.link_to_live_ancestor('pm', {'mid', 'wm'}) == 'mid:1'
+    assert store.link_to_live_ancestor('pm', set()) is None
+
+
+def test_widget_set_forwards_only_items_and_base_rev_from_a_pasted_document(monkeypatch):
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps({'widget': 'needs', 'action': 'get', 'session': 'x', 'rev': 3, 'items': []})))
+    args = cli.argparse.Namespace(widget='todo', base_rev=4, base_version=None)
+    assert cli._widget_set_args(args) == {'items': [], 'base_rev': 4}

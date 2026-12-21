@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli
 import devbox_store as store
 import mcp_server
+import needs
+import widgets
 import messages
 import runtime
 
@@ -114,3 +116,30 @@ async def test_the_mcp_tools_add_list_and_close(rt):
     assert closed[0]['state'] == 'dismissed'
     assert tools['needs_list']['handler']({}) == []
     assert tools['needs_list']['handler']({'all': True})[0]['state'] == 'dismissed'
+
+
+@pytest.mark.asyncio
+async def test_done_reports_the_items_as_stored_and_a_stale_group_conflicts(rt, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'add', 'Approve', '--key', 'k')
+    as_session(monkeypatch, 'core')
+    run_cli(monkeypatch, capsys, 'add', 'Approve too', '--key', 'k')
+    as_session(monkeypatch, 'pm')
+
+    def call(action, session=None, **args):
+        return rt.widget_command('pm', {'action': action, 'session': session or 'pm', 'pane': '0', **args})
+
+    # Someone rekeys core/n1 after the subtree read the close is built from.
+    real_items = needs.items
+
+    def stale_items(call_, **kw):
+        found = real_items(call_, **kw)
+        rt.widget_command('core', {'action': 'patch', 'session': 'core', 'widget': 'needs', 'pane': '0',
+                                   'ops': [{'op': 'update', 'id': 'n1', 'fields': {'key': 'other'}}]})
+        return found
+
+    monkeypatch.setattr(needs, 'items', stale_items)
+    with pytest.raises(widgets.ItemConflict):
+        needs.close(call, 'pm', 'worker/n1')
+    monkeypatch.setattr(needs, 'items', real_items)
+    closed = needs.close(call, 'pm', 'worker/n1')
+    assert [(i['session'], i['v'], 'done_at' in i) for i in closed] == [('worker', 2, True)]
