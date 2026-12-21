@@ -128,12 +128,12 @@ def _field(text):
 
 
 def _widget_set_args(args):
-    """`devbox widget set W`: stdin is the notes text, or JSON items (a list, or {items, base_rev})."""
+    """`devbox widget set W`: stdin is the notes text, or JSON items (a list, or {items, base_rev}; other keys, such as a pasted `get`'s widget, are dropped)."""
     body = sys.stdin.read()
     if args.widget == 'notes':
         return {'content': body, **({'base_version': args.base_version} if args.base_version else {})}
     data = json.loads(body)
-    data = data if isinstance(data, dict) else {'items': data}
+    data = {k: v for k, v in data.items() if k in ('items', 'base_rev')} if isinstance(data, dict) else {'items': data}
     if args.base_rev is not None:
         data['base_rev'] = args.base_rev
     return data

@@ -1,5 +1,6 @@
 """The widget store: item documents with per-item versions, the append-only log and the notes wrapper."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -304,3 +305,67 @@ def test_closing_a_needs_item_stamps_done_at_and_reopening_drops_it():
     assert 'done_at' not in reopened['items'][0]
     todo = add('todo', text='t')['items'][0]
     assert 'done_at' not in widgets.patch('s1', 'todo', [{'op': 'update', 'id': todo['id'], 'fields': {'state': 'done'}}], USER)['items'][0]
+
+
+def test_ancestors_reach_the_root_however_deep_the_chain_is():
+    for i in range(12):
+        store.set_parent('c%d' % i, 'c%d' % (i + 1))
+    assert store.ancestors('c0') == ['c%d' % i for i in range(1, 13)]
+
+
+def test_an_explicit_id_does_not_make_the_next_generated_id_collide():
+    widgets.patch('s1', 'needs', [{'op': 'add', 'id': 'n2', 'fields': {'text': 'named'}}], AGENT)
+    first = add('needs', text='a')['changes'][0]['after']['id']
+    second = add('needs', text='b')['changes'][0]['after']['id']
+    assert len({first, second, 'n2'}) == 3
+
+
+def test_a_replacement_names_ids_the_generated_ones_avoid():
+    add('needs', text='a')
+    result = widgets.set_items('s1', 'needs', [{'id': 'n1', 'text': 'a'}, {'id': 'n3', 'text': 'named'}, {'text': 'new'}], USER)
+    assert len({i['id'] for i in result['items']}) == 3
+
+
+def test_a_replacement_refuses_a_misspelled_field_but_takes_what_a_get_returns():
+    add('needs', text='a')
+    with pytest.raises(ValueError, match='unknown field: stte'):
+        widgets.set_items('s1', 'needs', [{'text': 'task', 'stte': 'done'}], USER)
+    got = widgets.read('s1', 'needs')['items']
+    assert widgets.set_items('s1', 'needs', got, USER)['items'] == got
+
+
+def test_a_journal_add_with_an_explicit_id_is_refused():
+    with pytest.raises(ValueError, match='ids are generated'):
+        widgets.patch('s1', 'journal', [{'op': 'add', 'id': 'release', 'fields': {'text': 'x'}}], AGENT)
+
+
+def test_a_journal_add_after_a_lost_sequence_write_does_not_overwrite_an_entry(state):
+    add('journal', text='first')
+    (state / 'sessions' / 's1' / 'widgets' / 'journal.meta.json').unlink()
+    add('journal', text='second')
+    assert [e['text'] for e in widgets.read('s1', 'journal')['items']] == ['first', 'second']
+
+
+def test_a_journal_add_after_a_torn_last_line_survives(state):
+    add('journal', text='first')
+    log = widgets._path('s1', 'journal')
+    with open(log, 'a') as f:
+        f.write('{"op":"add","id":"j9","te')
+    result = add('journal', text='after')
+    assert [e['text'] for e in widgets.read('s1', 'journal')['items']][-1] == 'after'
+    assert result['items'][-1]['text'] == 'after'
+
+
+def test_a_multi_op_notes_patch_is_one_append(monkeypatch):
+    appended = []
+    real = store.append_notes
+    monkeypatch.setattr(store, 'append_notes', lambda name, text: appended.append(text) or real(name, text))
+    widgets.patch('s1', 'notes', [{'op': 'append', 'text': 'one'}, {'op': 'append', 'text': 'two\n'}], AGENT)
+    assert appended == ['one\ntwo\n'] and store.read_notes('s1')[0] == 'one\ntwo\n'
+
+
+def test_a_journal_add_never_reuses_the_id_of_a_removed_entry_after_a_lost_sequence_write(state):
+    add('journal', text='first')
+    widgets.patch('s1', 'journal', [{'op': 'remove', 'id': 'j1'}], AGENT)
+    os.unlink(widgets._meta_path('s1', 'journal'))
+    assert add('journal', text='second')['changes'][0]['after']['id'] == 'j2'

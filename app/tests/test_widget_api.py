@@ -31,6 +31,7 @@ def _local(name, cwd):
 async def dashboard(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'control.sock'))
     rt = runtime.Runtime()
     for name in ('pm', 'worker', 'other'):
         rt.sessions[name] = _local(name, str(tmp_path))
@@ -383,3 +384,35 @@ async def test_the_session_list_carries_each_sessions_open_needs_for_the_card_ba
         {'op': 'add', 'fields': {'text': 'a'}}, {'op': 'add', 'fields': {'text': 'b', 'state': 'done'}}]})
     listed = {s['name']: s for s in await _json(await client.get('/api/sessions'))}
     assert (listed['worker']['needs_open'], listed['pm']['needs_open']) == (1, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_kill_finishes_with_an_offline_remote_child_and_keeps_the_ancestor_pane(dashboard, monkeypatch):
+    _, rt = dashboard
+    rt.sessions['wm'] = _local('wm', rt.sessions['pm']['cwd'])
+    rt.sessions['kid'] = _local('kid', rt.sessions['pm']['cwd'])
+    store.set_parent('pm', 'wm:2')
+    store.set_parent('kid', 'pm:0')
+    store.ensure_uid('wm', create=True)
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
+    remote = AsyncMock(call=AsyncMock(side_effect=RuntimeError('target offline')))
+    rt.remotes['worker'] = remote
+    await rt.kill('pm')
+    assert 'pm' not in rt.sessions
+    assert [store.read_meta(c)['parent'] for c in ('worker', 'kid')] == ['wm:2', 'wm:2']
+    remote.call.assert_not_called()  # the poll mirrors it later; a kill never waits on a target
+
+
+def test_the_link_to_a_live_ancestor_is_the_last_hop_up_to_it(dashboard):
+    store.set_parent('pm', 'mid:1')
+    store.set_parent('mid', 'wm:3')
+    store.ensure_uid('wm', create=True)
+    assert store.link_to_live_ancestor('pm', {'wm'}) == 'wm:3'
+    assert store.link_to_live_ancestor('pm', {'mid', 'wm'}) == 'mid:1'
+    assert store.link_to_live_ancestor('pm', set()) is None
+
+
+def test_widget_set_forwards_only_items_and_base_rev_from_a_pasted_document(monkeypatch):
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps({'widget': 'needs', 'action': 'get', 'session': 'x', 'rev': 3, 'items': []})))
+    args = cli.argparse.Namespace(widget='todo', base_rev=4, base_version=None)
+    assert cli._widget_set_args(args) == {'items': [], 'base_rev': 4}

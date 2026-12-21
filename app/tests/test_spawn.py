@@ -459,3 +459,10 @@ def test_sessions_are_created_with_an_explicit_config_dir(monkeypatch):
     assert seen[0][5:] == ['--new-session-with-layout', 'layout.kdl', '--session', 's']
     monkeypatch.setenv('ZELLIJ_CONFIG_DIR', '/etc/zj')
     assert spawn.terminal_command('s', '/layout.kdl')[3:5] == ['--config-dir', '/etc/zj']
+
+
+def test_bootstrap_ships_the_widget_and_needs_modules_and_the_needs_skill():
+    import base64, io, tarfile, bootstrap
+    names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
+    assert {'widgets.py', 'needs.py', 'plugins/devbox/skills/devbox-needs/SKILL.md'} <= set(names)
+    assert 'devbox-needs' in bootstrap.SKILLS
