@@ -125,6 +125,26 @@ def widget_patch(args):
     return _widget_call('patch', args, ops=ops)
 
 
+def needs_add(args):
+    import cli
+    import needs
+    return needs.add(cli.widget_request, _require_text(args, 'text'), args.get('kind'), args.get('link'),
+                     args.get('command'), args.get('key'))
+
+
+def needs_list(args):
+    import cli
+    import needs
+    return needs.items(cli.widget_request, args.get('scope') == 'subtree', bool(args.get('all')))
+
+
+def needs_done(args):
+    import cli
+    import needs
+    caller = cli.widget_caller(None)[0]
+    return needs.close(cli.widget_request, caller, _require_text(args, 'id'), args.get('state') or 'done', args.get('note'))
+
+
 def _string(description, **extra):
     return {'type': 'string', 'description': description, **extra}
 
@@ -198,6 +218,24 @@ def _tools():
                   'session': _string('A descendant session to change instead of this one'),
                   'ops': {'type': 'array', 'items': {'type': 'object'}, 'description': 'Ops to apply'}},
                  ['widget', 'ops']), widget_patch),
+        ('needs_add', "Ask the user to do, check or decide something only they can (approve a plan, run a command "
+                      "on their Mac, check a page, put a secret in OpenBao). It shows in the user's Needs-me list; "
+                      "when they tick it you get a devbox message of kind update. Returns the item.",
+         _schema({'text': _string('What the user must do, in one line'),
+                  'kind': _string('do (default), check or decide', enum=['do', 'check', 'decide']),
+                  'link': _string('An http(s) page the user opens for it'),
+                  'command': _string('A command the user runs; shown with a copy button'),
+                  'key': _string('A shared key such as bao:fantasy/espn-key: open items with one key show as one row '
+                                 'and one tick closes them all')}, ['text']), needs_add),
+        ('needs_list', "List the user's open Needs-me items: yours, or with scope subtree your descendants' too "
+                       '(tagged with their session). Use it to see whether the user ticked an item you wait on.',
+         _schema({'scope': _string('session (default) or subtree', enum=['session', 'subtree']),
+                  'all': {'type': 'boolean', 'description': 'Include done and dismissed items'}}), needs_list),
+        ('needs_done', 'Mark a Needs-me item done (or dismissed), with every open item sharing its key in your subtree. '
+                       "Its adder gets a devbox message. Use it when the thing is done, e.g. a child's ask you handled.",
+         _schema({'id': _string("Item id, or SESSION/ID for a descendant's item"),
+                  'state': _string('done (default) or dismissed', enum=['done', 'dismissed']),
+                  'note': _string('A note for the agent that added it')}, ['id']), needs_done),
         ('session_prompts', "Read your child sessions' pending prompts (questions, plans, permissions), keyed by "
                             'child. Read-only: only the user can answer them, from the dashboard.',
          _schema({'child': _string('Only this child (any descendant)')}), session_prompts),

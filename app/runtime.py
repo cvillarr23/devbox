@@ -1202,9 +1202,10 @@ def _widget_change_text(target, widget, change, by):
     if change['op'] == 'remove':
         what = 'removed'
     else:
-        what = 'changed (%s)' % ', '.join('%s: %s' % (k, change['after'].get(k)) for k in _changed_fields(item, change['after']))
+        stamps = ('v', 'updated_by', 'updated_at', widgets.spec(widget).closed_at)
+        what = 'changed (%s)' % ', '.join('%s: %s' % (k, change['after'].get(k)) for k in _changed_fields(item, change['after'], stamps))
     return '%s %s on %s: "%s" was %s by %s' % (widget, item['id'], target, item.get('text', ''), what, who)
 
 
-def _changed_fields(before, after):
-    return [k for k in after if k not in ('v', 'updated_by', 'updated_at') and after[k] != before.get(k)]
+def _changed_fields(before, after, stamps):
+    return [k for k in after if k not in stamps and after[k] != before.get(k)]

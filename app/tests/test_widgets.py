@@ -293,3 +293,14 @@ def test_subtree_skips_scratch_shells_and_reads_each_log_only_to_the_limit():
     widgets.patch('sh', 'journal', [{'op': 'add', 'fields': {'text': 'shell'}}], AGENT)
     doc = widgets.read_subtree('s1', 'journal', {'s1', 's2', 'sh'}, limit=2)
     assert [e['text'] for e in doc['items']] == ['3', '4'] and set(doc['revs']) == {'s1', 's2'}
+
+
+def test_closing_a_needs_item_stamps_done_at_and_reopening_drops_it():
+    add('needs', text='a')
+    done = widgets.patch('s1', 'needs', [{'op': 'update', 'id': 'n1', 'fields': {'state': 'done', 'note': 'in bao'}}], USER)
+    item = done['items'][0]
+    assert item['done_at'] == item['updated_at'] and item['note'] == 'in bao'
+    reopened = widgets.patch('s1', 'needs', [{'op': 'update', 'id': 'n1', 'fields': {'state': 'open'}}], USER)
+    assert 'done_at' not in reopened['items'][0]
+    todo = add('todo', text='t')['items'][0]
+    assert 'done_at' not in widgets.patch('s1', 'todo', [{'op': 'update', 'id': todo['id'], 'fields': {'state': 'done'}}], USER)['items'][0]
