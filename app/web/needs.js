@@ -213,6 +213,6 @@
   }
 
   root.devboxNeeds = {KINDS, isOpen, rows, sections, closed, closedRow, stateOps, mergeOps, moveOps, treeSessions, treeCount, treeRevs,
-    countText, renderRow, button, apply, safeUrl};
+    countText, renderRow, button, commandChip, apply, safeUrl};
   if (typeof module !== 'undefined') module.exports = root.devboxNeeds;
 })(typeof window === 'undefined' ? globalThis : window);
