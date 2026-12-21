@@ -32,7 +32,7 @@ async def rt(tmp_path, monkeypatch):
     store.set_parent('worker', 'pm:0')
     store.set_parent('core', 'pm:0')
     monkeypatch.setattr(cli, 'invoke', lambda session, op, args: r.widget_command(session, args))
-    monkeypatch.setattr(cli, '_origin_url', lambda: 'git@github.com:cvillarr23/devbox.git')
+    monkeypatch.setattr(cli, '_origin_url', lambda: 'git@github.com:acme/widgets.git')
     as_session(monkeypatch, 'worker')
     return r
 
@@ -71,7 +71,7 @@ async def test_each_type_added_from_the_cli_keeps_its_fields(rt, monkeypatch, ca
     found = {e['type']: e for e in listed(monkeypatch, capsys)}
     assert set(found) == set(widgets.JOURNAL_TYPES)
     assert found['command']['command'] == 'node --test app/tests' and found['command']['output'] == '14 passing'
-    assert found['pr']['pr'] == 'cvillarr23/devbox#412'
+    assert found['pr']['pr'] == 'acme/widgets#412'
     assert (found['fix']['problem'], found['fix']['pr']) == ('Ticks raced the add', 'o/r#9')
     assert (found['decision']['why'], found['decision']['tags']) == ('one writer per line', 'store,journal')
     assert found['note']['added_by'] == {'session': 'worker', 'pane': '0', 'uid': store.ensure_uid('worker')}
@@ -114,7 +114,7 @@ async def test_an_ancestor_sees_its_subtree_curated_unless_it_asks_for_everythin
 
 @pytest.mark.asyncio
 async def test_a_handoff_replaces_the_status_block_and_show_reads_it_back(rt, monkeypatch, capsys):
-    run_cli(monkeypatch, capsys, 'needs', 'add', 'Run the upgrade on the Mac')
+    run_cli(monkeypatch, capsys, 'needs', 'add', 'Approve the release notes')
     run_cli(monkeypatch, capsys, 'journal', 'add', '--type', 'decision', 'Append-only edits')
     run_cli(monkeypatch, capsys, 'handoff', 'write', '--goal', 'Ship the journal', '--state', 'old')
     out = run_cli(monkeypatch, capsys, 'handoff', 'write', '--goal', 'Ship the journal', '--state', '-',
@@ -126,7 +126,7 @@ async def test_a_handoff_replaces_the_status_block_and_show_reads_it_back(rt, mo
     assert entry['text'] == ('**Goal:** Ship the journal\n\n**State:** Store and CLI done\n\n**Next:** Widget'
                              '\n\n1 open Needs-me item.')
     shown = run_cli(monkeypatch, capsys, 'handoff', 'show')
-    assert '**State:** Store and CLI done' in shown and 'Run the upgrade on the Mac' in shown
+    assert '**State:** Store and CLI done' in shown and 'Approve the release notes' in shown
     assert 'decision  worker:0       Append-only edits' in shown
     with pytest.raises(ValueError, match='needs a goal'):
         run_cli(monkeypatch, capsys, 'handoff', 'write')
@@ -142,7 +142,7 @@ async def test_handoff_show_says_when_nothing_was_written(rt, monkeypatch, capsy
 async def test_the_mcp_tools_add_list_and_hand_off(rt, monkeypatch):
     tools = mcp_server.tool_table()
     entry = tools['journal_add']['handler']({'type': 'fix', 'text': 'Fixed it', 'pr': '7', 'problem': 'Broke'})
-    assert (entry['type'], entry['pr'], entry['problem']) == ('fix', 'cvillarr23/devbox#7', 'Broke')
+    assert (entry['type'], entry['pr'], entry['problem']) == ('fix', 'acme/widgets#7', 'Broke')
     assert [e['id'] for e in tools['journal_list']['handler']({'type': 'fix'})] == [entry['id']]
     written = tools['handoff_write']['handler']({'goal': 'Ship', 'next': 'Widget'})
     assert written['status']['goal'] == 'Ship' and written['entry']['type'] == 'handoff'
