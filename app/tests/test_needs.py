@@ -138,8 +138,32 @@ async def test_done_reports_the_items_as_stored_and_a_stale_group_conflicts(rt, 
         return found
 
     monkeypatch.setattr(needs, 'items', stale_items)
-    with pytest.raises(widgets.ItemConflict):
+    with pytest.raises(ValueError, match=r'core/n1 changed.*Already updated: worker/n1'):
         needs.close(call, 'pm', 'worker/n1')
     monkeypatch.setattr(needs, 'items', real_items)
     closed = needs.close(call, 'pm', 'worker/n1')
     assert [(i['session'], i['v'], 'done_at' in i) for i in closed] == [('worker', 2, True)]
+
+
+@pytest.mark.asyncio
+async def test_merge_names_each_item_once_and_a_member_rekeyed_since_the_read_conflicts(rt, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'add', 'A', '--key', 'k')
+    as_session(monkeypatch, 'core')
+    run_cli(monkeypatch, capsys, 'add', 'B')
+    as_session(monkeypatch, 'pm')
+
+    def call(action, session=None, **args):
+        return rt.widget_command('pm', {'action': action, 'session': session or 'pm', 'pane': '0', **args})
+
+    assert needs.merge(call, 'pm', ['worker/n1', 'core/n1', 'core/n1'], key='k') == 'k'
+    real_items = needs.items
+
+    def stale_items(call_, **kw):
+        found = real_items(call_, **kw)
+        rt.widget_command('worker', {'action': 'patch', 'session': 'worker', 'widget': 'needs', 'pane': '0',
+                                     'ops': [{'op': 'update', 'id': 'n1', 'fields': {'key': 'other'}}]})
+        return found
+
+    monkeypatch.setattr(needs, 'items', stale_items)
+    with pytest.raises(ValueError, match=r'worker/n1 changed.*Already updated: none'):
+        needs.merge(call, 'pm', ['worker/n1', 'core/n1'], key='k')

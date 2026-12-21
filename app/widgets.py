@@ -500,6 +500,7 @@ def _log_patch(name, widget, s, ops, by):
     meta = _load_json(_meta_path(name, widget), {})
     seq, rev = int(meta.get("seq", 0)), int(meta.get("rev", 0))
     entries = {e["id"]: e for e in _log_entries(name, widget)}
+    seq = max(seq, _logged_seq(name, widget))  # once: the metadata write after an append may have been lost
     lines, changes = [], []
     for op in ops:
         if not isinstance(op, dict) or op.get("op") not in ("add", "update", "remove"):
@@ -507,7 +508,7 @@ def _log_patch(name, widget, s, ops, by):
         if op["op"] == "add":
             if op.get("id") not in (None, ""):
                 raise ValueError("%s ids are generated: leave id out of an add" % widget)
-            seq = max(seq, _highest_seq(entries)) + 1
+            seq += 1
             record = {"op": "add", "id": "%s%d" % (s.prefix or widget[0], seq), "at": time.time(), "by": by,
                       **_fields(s, op.get("fields") or {}, defaults=True)}
             changes.append({"op": "add", "before": None, "after": _entry(record)})
@@ -523,10 +524,24 @@ def _log_patch(name, widget, s, ops, by):
     return {"rev": rev + 1, "items": _log_entries(name, widget)[-LOG_DEFAULT_LIMIT:], "changes": changes}
 
 
-def _highest_seq(entries):
-    """The largest number an entry id ends in: the sequence never falls behind the log, even if
-    the metadata write after an append was lost."""
-    return max((int(m.group()) for m in (re.search(r"\d+$", i) for i in entries) if m), default=0)
+def _logged_seq(name, widget):
+    """The largest number an `add` record's id ends in, removed entries included, so a generated id is
+    never one a client may still hold."""
+    highest = 0
+    for p in (_path(name, widget) + ".1", _path(name, widget)):
+        try:
+            with open(p) as f:
+                lines = f.readlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            found = re.search(r"\d+$", record["id"]) if isinstance(record, dict) and record.get("op") == "add" and isinstance(record.get("id"), str) else None
+            highest = max(highest, int(found.group())) if found else highest
+    return highest
 
 
 def _append_lines(name, widget, records):

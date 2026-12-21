@@ -38,12 +38,29 @@ def close(call, caller, ref, state='done', note=None):
     target = _find(everything, session, item_id)
     group = [target] + [i for i in everything if _same_key(i, target) and i is not target and i.get('state') == 'open']
     fields = {'state': state, **({'note': note} if note else {})}
-    closed = []
-    for owner, members in _by_session(group).items():
-        result = call('patch', session=owner, widget='needs',
-                      ops=[{'op': 'update', 'id': i['id'], 'base_v': i['v'], 'fields': fields} for i in members])
-        closed.extend(_persisted(owner, members, result))
-    return closed
+    return _update_each(call, group, fields)
+
+
+def _update_each(call, group, fields):
+    """Update every item of GROUP (once each) at the version read, one patch per session. Returns the items
+    as stored. A stale item raises a ValueError naming it and the updates that already went through,
+    since sessions commit one after another."""
+    done, updated = [], []
+    for owner, members in _by_session(_unique(group)).items():
+        try:
+            result = call('patch', session=owner, widget='needs',
+                          ops=[{'op': 'update', 'id': i['id'], 'base_v': i['v'], 'fields': fields} for i in members])
+        except widgets.ItemConflict as exc:
+            raise ValueError('%s/%s changed since you read it. Already updated: %s. Read the list again and retry'
+                             % (owner, exc.item_id, ', '.join(done) or 'none')) from exc
+        done.extend('%s/%s' % (owner, i['id']) for i in members)
+        updated.extend(_persisted(owner, members, result))
+    return updated
+
+
+def _unique(group):
+    """GROUP without repeats (the same item named twice, or as ID and SESSION/ID)."""
+    return list({(i['session'], i['id']): i for i in group}.values())
 
 
 def _persisted(owner, members, result):
@@ -60,9 +77,7 @@ def merge(call, caller, refs, key=None):
     everything = items(call, subtree=True, everything=True)
     group = [_find(everything, *parse_ref(ref, caller)) for ref in refs]
     key = key or next((i['key'] for i in group if i.get('key')), None) or 'merge:%s/%s' % (group[0]['session'], group[0]['id'])
-    for owner, members in _by_session([i for i in group if i.get('key') != key]).items():
-        call('patch', session=owner, widget='needs',
-             ops=[{'op': 'update', 'id': i['id'], 'base_v': i['v'], 'fields': {'key': key}} for i in members])
+    _update_each(call, group, {'key': key})  # members already under KEY are in the patch too, so a rekey since the read conflicts
     return key
 
 

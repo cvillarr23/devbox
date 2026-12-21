@@ -392,8 +392,10 @@ async def test_a_kill_rehomes_children_under_the_ancestor_pane_even_when_a_mirro
     rt.sessions['wm'] = _local('wm', rt.sessions['pm']['cwd'])
     store.set_parent('pm', 'wm:2')
     store.ensure_uid('wm', create=True)
-    rt.remotes['worker'] = AsyncMock(call=AsyncMock(side_effect=RuntimeError('target offline')))
-    await rt._rehome_children('pm')
+    remote = AsyncMock(call=AsyncMock(side_effect=RuntimeError('target offline')))
+    rt.remotes['worker'] = remote
+    rt._rehome_children('pm')
+    remote.call.assert_not_called()  # the poll mirrors it later; a kill never waits on a target
     assert store.read_meta('worker')['parent'] == 'wm:2'
     assert store.parent_session(store.read_meta('worker')) == 'wm'
 

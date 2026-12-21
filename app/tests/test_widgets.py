@@ -1,5 +1,6 @@
 """The widget store: item documents with per-item versions, the append-only log and the notes wrapper."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -358,3 +359,10 @@ def test_a_journal_add_after_a_torn_last_line_survives(state):
 def test_a_multi_op_notes_patch_is_one_append():
     widgets.patch('s1', 'notes', [{'op': 'append', 'text': 'one'}, {'op': 'append', 'text': 'two\n'}], AGENT)
     assert store.read_notes('s1')[0] == 'one\ntwo\n'
+
+
+def test_a_journal_add_never_reuses_the_id_of_a_removed_entry_after_a_lost_sequence_write(state):
+    add('journal', text='first')
+    widgets.patch('s1', 'journal', [{'op': 'remove', 'id': 'j1'}], AGENT)
+    os.unlink(widgets._meta_path('s1', 'journal'))
+    assert add('journal', text='second')['changes'][0]['after']['id'] == 'j2'

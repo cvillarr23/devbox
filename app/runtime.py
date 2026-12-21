@@ -471,7 +471,7 @@ class Runtime:
             else:  # not connected: end the gateway side regardless, and clean the target if reachable
                 await self._kill_on_target(name, entry)
         await self.disconnect(name)
-        await self._rehome_children(name)
+        self._rehome_children(name)
         self.sessions.pop(name)
         self.membership_requests = {i: r for i, r in self.membership_requests.items() if name not in (r['child'], r['parent'])}
         self.responses.pop(name, None)
@@ -489,22 +489,18 @@ class Runtime:
         """NAME's nearest ancestor that is still a live session, or None."""
         return next((a for a in store.ancestors(name) if a in self.sessions), None)
 
-    async def _rehome_children(self, name):
+    def _rehome_children(self, name):
         """NAME's live children move under NAME's nearest live ancestor, which a kill never refuses, even past
         the spawn limit. With no ancestor their links just stop resolving once NAME's folder goes, and they log `parent_gone`.
-        The links are all written before anything awaits; the remote mirrors follow best-effort."""
+        The remote mirrors are left to the poll, so a dead target cannot hold up the kill."""
         try:
             link = store.link_to_live_ancestor(name, self.sessions)
         except (OSError, ValueError) as exc:  # a kill goes on; the children fall back to parent_gone
             print('Could not find the live ancestor of %s: %s' % (name, exc), flush=True)
             link = None
         live_children = [c for c in store.children(name) if c in self.sessions]
-        moved = [c for c in live_children if self._rehome_child(c, name, link)]
-        for child in moved:
-            try:
-                await self.sync_meta(child)
-            except Exception as exc:  # the poll repeats the mirror; a dead transport must not stop the kill
-                print('Could not mirror the new parent of %s: %s' % (child, exc), flush=True)
+        for child in live_children:
+            self._rehome_child(child, name, link)
 
     def _rehome_child(self, child, name, link):
         """Link CHILD to LINK (or log parent_gone with no link); True when it moved."""
