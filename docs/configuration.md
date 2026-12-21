@@ -251,7 +251,7 @@ Every few seconds the server sends each PM one `update` message from `devbox` th
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. It is read-only: answering stays a dashboard user action.
 
-Children are told to open PRs as drafts and mark them ready as soon as they are done from their side and checks pass (Copilot reviews only ready PRs) (the line spawn appends to the prompt).
+Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt).
 
 ### Merge policy
 
