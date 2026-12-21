@@ -1018,6 +1018,15 @@
   }
 
   // --- prompt cards: answered through POST .../prompts/{id}/answer, with the doc's confirmation tiers ---
+  function tableNode(b, fill) {
+    const row = (cells, tag) => { const tr = el('tr'); for (const c of cells) { const cell = el(tag); fill(cell, c); tr.append(cell); } return tr; };
+    const head = el('thead'), body = el('tbody'), table = el('table');
+    head.append(row(b.head, 'th'));
+    for (const r of b.rows) body.append(row(r, 'td'));
+    table.append(head, body);
+    return table;
+  }
+
   function renderMarkdown(src) {
     const root = el('div', undefined, 'ws-md');
     const fill = (parent, inlines) => {
@@ -1035,9 +1044,15 @@
       else if (b.t === 'pre') root.append(el('pre', b.text));
       else if (b.t === 'list') {
         const l = el(b.ordered ? 'ol' : 'ul');
-        for (const item of b.items) { const li = el('li'); fill(li, item); l.append(li); }
+        b.items.forEach((item, i) => {
+          const li = el('li');
+          if (b.tasks[i]) { const box = el('input'); box.type = 'checkbox'; box.checked = b.tasks[i].checked; box.disabled = true; box.setAttribute('aria-label', b.tasks[i].label); li.append(box, ' '); }
+          fill(li, item);
+          l.append(li);
+        });
         root.append(l);
-      }
+      } else if (b.t === 'hr') root.append(el('hr'));
+      else if (b.t === 'table') root.append(tableNode(b, fill));
     }
     return root;
   }

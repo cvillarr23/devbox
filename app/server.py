@@ -873,11 +873,15 @@ async def edit_target(request):
     _user_action(request)
     rt, name = request.app['runtime'], request.match_info['name']
     if request.method == 'PUT':
+        if request.query.get('create') and name in rt.targets:  # Add never replaces, even after another tab added the name
+            return web.json_response({'error': '%s already exists; edit it instead' % name}, status=409)
         await asyncio.to_thread(environments.save, name, await request.json())
+        rt.reload_targets()
     else:
-        _check_removable(rt, name)
-        await asyncio.to_thread(environments.remove, name)
-    rt.reload_targets()
+        async with rt.lock:  # ensure() checks its environment under the same lock, so none is mid-connect to this one
+            _check_removable(rt, name)
+            await asyncio.to_thread(environments.remove, name)
+            rt.reload_targets()
     print('Environment %s %s via %s' % (name, 'saved' if request.method == 'PUT' else 'removed', _policy(request)), flush=True)
     return web.json_response(environments.describe(rt.targets, rt.default_environment))
 

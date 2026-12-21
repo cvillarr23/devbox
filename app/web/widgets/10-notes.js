@@ -86,6 +86,7 @@ devbox.registerWidget({
       ta.value = merged;
       version = remoteNow.version;
       dirty = true;
+      renderView();
       return true;
     }
 
@@ -97,9 +98,11 @@ devbox.registerWidget({
       }
       const next = M.setTask(ta.value, task.line, task.label, checked);
       if (next === null) { renderView(); return; }
+      // Only a tick on a saved draft may merge on conflict; with typed edits pending, the banner decides.
+      const tickOnly = !dirty;
       ta.value = next;
       dirty = true;
-      pendingTick = {line: task.line, label: task.label, checked};
+      pendingTick = tickOnly ? {line: task.line, label: task.label, checked} : null;
       renderView();
       clearTimeout(timer);
       await save();
