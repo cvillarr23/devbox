@@ -26,6 +26,12 @@ def test_plan_defaults_and_validation():
     assert spawn.plan({'agent': 'codex', 'model': 'gpt-5.1'})['model'] == 'gpt-5.1'
 
 
+def test_child_prompt_pr_flow_is_configurable(monkeypatch):
+    assert 'only when it is done from your side' in spawn.child_prompt('x', 'boss:3')
+    monkeypatch.setenv('DEVBOX_SPAWN_PR_FLOW', 'ready_when_green')
+    assert 'checks pass' in spawn.child_prompt('x', 'boss:3')
+
+
 def test_child_prompt_names_parent_and_protocol():
     text = spawn.child_prompt('do it', 'boss:3')
     assert text.startswith('do it\n\n')

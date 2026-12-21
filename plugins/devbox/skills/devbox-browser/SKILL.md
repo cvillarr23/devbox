@@ -15,3 +15,5 @@ The current session is selected automatically. Use `--session NAME` only to targ
 Chrome has one shared persistent profile per devbox. This command opens pages; it does not itself provide browser automation. Do not report a queued or failed request as a successfully opened page.
 
 The Browser panel syncs the user's text clipboard with Chrome when it has focus (desktop Chromium; Firefox and Safari are limited). Do not tell the user a paste failed because of sync until they have focused the panel.
+
+For browser automation (screenshots, clicks), use the Playwright MCP. In the image it runs headless Chrome without Chrome's sandbox. Use `browser_resize` for desktop (1280x800) and phone (390x844) checks.
