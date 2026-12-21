@@ -125,6 +125,14 @@ def child_name(parent, taken):
     raise ValueError("no free session name; pass --name")
 
 
+def _ready_when():
+    """When a child runs `gh pr ready`, per `spawn.pr_flow`."""
+    if settings_registry.get("spawn.pr_flow") == "ready_when_green":
+        return ("as soon as it is done from your side and its checks pass, without waiting for a review; "
+                "Copilot reviews only ready PRs")
+    return "only when it is done from your side"
+
+
 def child_prompt(prompt, parent):
     """Append the one context line that tells the child who spawned it."""
     if not parent:
@@ -133,8 +141,8 @@ def child_prompt(prompt, parent):
     line = ("You were spawned by devbox session `%s`. If anything is ambiguous, ask it with "
             "`devbox msg send --to parent --kind question \"...\"` instead of guessing, and "
             "finish with `devbox msg send --to parent --kind done \"...\"`. Open pull requests as drafts "
-            "(`gh pr create --draft`) and mark one ready (`gh pr ready`) only when it is done from your side; "
-            "devbox reports its review, checks and merge to `%s`." % (session, session))
+            "(`gh pr create --draft`) and mark one ready (`gh pr ready`) %s; "
+            "devbox reports its review, checks and merge to `%s`." % (session, _ready_when(), session))
     return (prompt.rstrip() + "\n\n" if prompt.strip() else "") + line
 
 

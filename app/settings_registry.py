@@ -114,6 +114,11 @@ SETTINGS = (
     Setting('agents.claude_in_chrome', 'bool', True, 'Agents', 'restart',
             'Turn on Claude in Chrome in the local home at each start, only when its key is absent. '
             'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_IN_CHROME'),
+    Setting('spawn.pr_flow', 'choice', 'ready_when_done', 'Agents', 'live',
+            'When a spawned session marks its PR ready: ready_when_done (once the work is done from its side) or '
+            'ready_when_green (also waits for passing checks; Copilot reviews only ready PRs). '
+            'Sessions started later pick it up.', env='DEVBOX_SPAWN_PR_FLOW',
+            choices=('ready_when_done', 'ready_when_green')),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
             'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',

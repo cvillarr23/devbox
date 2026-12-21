@@ -251,7 +251,7 @@ Every few seconds the server sends each PM one `update` message from `devbox` th
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. It is read-only: answering stays a dashboard user action.
 
-Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt).
+Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, since Copilot reviews only ready PRs.
 
 ### Merge policy
 
@@ -344,6 +344,7 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | Open target | `general.open_target` | `DEVBOX_OPEN_TARGET` | Sessions started afterwards |
 | Login days | `general.login_days` | `DEVBOX_LOGIN_DAYS` | Next login |
 | Claude remote control | `agents.claude_remote_control` | `DEVBOX_CLAUDE_REMOTE_CONTROL` | After a gateway restart |
+| Spawned PR flow | `spawn.pr_flow` | `DEVBOX_SPAWN_PR_FLOW` | Sessions started afterwards |
 | Claude in Chrome | `agents.claude_in_chrome` | `DEVBOX_CLAUDE_IN_CHROME` | After a gateway restart |
 | Nudge kinds | `messages.nudge` | none | At once |
 | Nudge delay | `messages.nudge_after` | none | At once |
