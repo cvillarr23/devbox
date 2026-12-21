@@ -433,25 +433,30 @@ async def session(request):
     if action == 'widgets' and method == 'GET':
         return web.json_response(widgets.listing(name))
     if action.startswith('widgets/') and method in ('GET', 'PUT', 'PATCH'):
-        return web.json_response(_widget_request(request, name, action.partition('/')[2], data))
+        return web.json_response(await _widget_request(request, name, action.partition('/')[2], data))
     relayed = 'notes' if action == 'notes-command' else action
     if method == 'POST' and action != 'notes' and relayed in rt.OPERATIONS:
         return web.json_response(await rt.operation(name, relayed, data, restricted=_policy(request) == 'unix'))
     raise web.HTTPNotFound()
 
 
-def _widget_request(request, name, widget, data):
+async def _widget_request(request, name, widget, data):
     """GET, PUT or PATCH one widget. The dashboard writes as the user; agents on the Unix
     socket may read here but write only through the `widget` operation."""
+    rt = request.app['runtime']
+    query = request.query
     if request.method == 'GET':
-        return widgets.read(name, widget, request.query.get('type') or None, widgets.limit_arg(request.query.get('limit')))
+        return rt.widget_read(name, widget, query.get('scope'), query.get('type') or None, query.get('limit'))
     _refuse_agent_widget_write(request)
     by = widgets.actor(widgets.USER)
     if request.method == 'PATCH':
-        return widgets.patch(name, widget, data.get('ops'), by)
-    if widgets.spec(widget).shape == 'text':
+        result = widgets.patch(name, widget, data.get('ops'), by)
+    elif widgets.spec(widget).shape == 'text':
         return widgets.set_text(name, widget, data.get('content'), data.get('base_version'))
-    return widgets.set_items(name, widget, data.get('items'), by, data.get('base_rev'))
+    else:
+        result = widgets.set_items(name, widget, data.get('items'), by, data.get('base_rev'))
+    await rt.notify_adders(name, widget, result['changes'], by)
+    return result
 
 
 def _refuse_agent_widget_write(request):

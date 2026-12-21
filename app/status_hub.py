@@ -19,6 +19,7 @@ import events
 import message_router
 import messages
 import usage
+import widgets
 import work_items
 
 DEPTH = 2           # default subtree depth below the root
@@ -58,6 +59,7 @@ class StatusHub:
         self.runtime = runtime
         self.statuses = {}   # name -> status, with branch
         self.metas = {}      # name -> meta.json, as of the last tick
+        self.counts = {}     # name -> widget counters (widgets.counters), as of the last tick
         self.nodes = {}      # name -> tree node without depth
         self._texts = {}     # name -> JSON of nodes[name], to detect changes
         self.rev = 0
@@ -98,14 +100,15 @@ class StatusHub:
                        'environment': e.get('environment', ''), 'connection': e.get('connection', '')}
                    for n, e in rt.sessions.items()}
         remote_states = dict(rt.remote_states)
-        statuses, metas, prs = await asyncio.to_thread(self._compute, entries, remote_states)
-        self._update(entries, statuses, metas, prs)
+        statuses, metas, prs, counts = await asyncio.to_thread(self._compute, entries, remote_states)
+        self._update(entries, statuses, metas, prs, counts)
 
     def _compute(self, entries, remote_states):
-        """Worker thread: one /proc walk for every local session, then file reads only."""
+        """Worker thread: one /proc walk for every local session, then file reads only. Widget
+        counters are read for remote sessions too: their widget state lives on the gateway."""
         local = [n for n, e in entries.items() if e['local']]
         discovered = agent_process.processes() if local else []
-        statuses, metas = {}, {}
+        statuses, metas, counts = {}, {}, {}
         for name, entry in entries.items():
             try:
                 if entry['local']:
@@ -121,14 +124,16 @@ class StatusHub:
                     status['unread'] = status.get('unread', 0) + message_router.queued_count(name)
                 status['typing'] = bool(store.typing_held(name))  # the lease lives in the gateway's store
                 metas[name] = store.read_meta(name)
+                counts[name] = widgets.counters(name)
             except Exception as exc:  # one broken session must not stop the others
                 print('status hub: %s: %s' % (name, exc), flush=True)
                 if name in self.statuses:
                     statuses[name], metas[name] = self.statuses[name], self.metas.get(name, {})
+                    counts[name] = self.counts.get(name)
                 continue
             statuses[name] = status
         self._log_prompts(statuses, metas)
-        return statuses, metas, self._read_prs()
+        return statuses, metas, self._read_prs(), counts
 
     def _log_prompts(self, statuses, metas):
         """A `prompt` event in the parent's log for each prompt that opened or ended since the last tick,
@@ -174,7 +179,7 @@ class StatusHub:
             self._pr = (mtime, data if isinstance(data, dict) else {})
         return self._pr[1]
 
-    def _update(self, entries, statuses, metas, prs):
+    def _update(self, entries, statuses, metas, prs, counts):
         children = {}
         for name, meta in metas.items():
             parent = store.parent_session(meta)
@@ -193,9 +198,9 @@ class StatusHub:
             nodes[name] = _node(name, entries[name], status, meta, parent,
                                 parent and meta.get('kind') != 'shell' and (parent not in entries or not store.link_valid(meta)),
                                 sorted(children.get(name, [])), prs.get(name),
-                                last_opens.get(name, 0), pending.get(name, 0))
+                                last_opens.get(name, 0), pending.get(name, 0), counts.get(name))
         texts = {n: json.dumps(node, sort_keys=True) for n, node in nodes.items()}
-        self.statuses, self.metas = statuses, metas
+        self.statuses, self.metas, self.counts = statuses, metas, counts
         if texts != self._texts:
             self.rev += 1
             self.nodes, self._texts = nodes, texts
@@ -280,7 +285,7 @@ def _usage_chip(usage):
     return {k: usage.get(k) for k in ('context', 'ttl', 'last_at')}
 
 
-def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, links=0):
+def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, links=0, counts=None):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
               for a in status.get('agents', [])]
     prompts = _prompts(status)
@@ -292,4 +297,12 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': _usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'last_remote_open': last_open, 'links': links,
-            'pr': pr if isinstance(pr, dict) else None, 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'todo': None, 'ended_at': None}
+            'pr': pr if isinstance(pr, dict) else None, 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, **_widget_badges(counts)}
+
+
+def _widget_badges(counts):
+    """The rail's and cards' widget badges: open needs, todo {done, total}, blocked todos, and
+    each widget's rev so a page knows which widget to fetch again."""
+    counts = counts or {}
+    return {'needs_open': counts.get('needs_open', 0), 'todo': counts.get('todo'),
+            'blockers': counts.get('blockers', 0), 'widget_revs': counts.get('widget_revs', {})}

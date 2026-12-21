@@ -115,7 +115,7 @@ def _widget_call(action, args, **extra):
 
 
 def widget_get(args):
-    return _widget_call('get', args, type=args.get('type'), limit=args.get('limit'))
+    return _widget_call('get', args, type=args.get('type'), limit=args.get('limit'), scope=args.get('scope'))
 
 
 def widget_patch(args):
@@ -185,7 +185,9 @@ def _tools():
                        'journal (what happened) or notes. Items carry id and version v.',
          _schema({'widget': _string('Widget name', enum=sorted(widgets.REGISTRY)),
                   'session': _string('A descendant session to read instead of this one'),
-                  'type': _string('Log widgets: only entries of this type'),
+                  'type': _string('Log widgets: only entries of this type (or several, comma-separated)'),
+                  'scope': _string('subtree: this session and every live descendant, items tagged with their session',
+                                   enum=['session', 'subtree']),
                   'limit': {'type': 'integer', 'description': 'Log widgets: the newest N entries'}},
                  ['widget']), widget_get),
         ('widget_patch', 'Change a devbox session widget with ops, applied all or none: '

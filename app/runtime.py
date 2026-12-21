@@ -442,8 +442,20 @@ class Runtime:
         if folder.exists():
             archive = folder.parent / '.archive'
             archive.mkdir(exist_ok=True)
-            folder.rename(archive / f'{name}-{time.time_ns()}')
+            destination = archive / f'{name}-{time.time_ns()}'
+            self._hand_up_widgets(name, destination)
+            folder.rename(destination)
         self.save()
+
+    def _hand_up_widgets(self, name, archive):
+        """Run the widgets' on_end: open hand_up items move to NAME's nearest live ancestor. Never stops a kill."""
+        ancestor = next((a for a in store.ancestors(name) if a in self.sessions), None)
+        if ancestor is None:
+            return
+        try:
+            widgets.hand_up(name, ancestor, str(archive))
+        except Exception as exc:  # the records stay in the archive either way
+            print('Could not hand %s widgets up to %s: %s' % (name, ancestor, exc), flush=True)
 
     @staticmethod
     def _log_child_ended(name, state):
@@ -828,7 +840,7 @@ class Runtime:
         if operation == 'membership':
             return await self.agent_membership(name, args)
         if operation == 'widget':
-            return self.widget_command(name, args)
+            return await self.widget_command(name, args)
         if operation == 'notes':
             action = args['action']
             if action == 'cat':
@@ -843,8 +855,9 @@ class Runtime:
             return {'ok': True}
         raise ValueError('Unknown operation')
 
-    def widget_command(self, caller, args):
-        """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant."""
+    async def widget_command(self, caller, args):
+        """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant.
+        A get with scope=subtree reads the target and its live descendants together."""
         target = args.get('session') or caller
         self._check_widget_access(caller, target)
         action, widget = args.get('action'), args.get('widget')
@@ -852,14 +865,53 @@ class Runtime:
             return widgets.listing(target)
         by = widgets.actor(caller, args.get('pane'))
         if action == 'get':
-            return widgets.read(target, widget, args.get('type') or None, widgets.limit_arg(args.get('limit')))
+            return self.widget_read(target, widget, args.get('scope'), args.get('type') or None, args.get('limit'))
         if action == 'patch':
-            return widgets.patch(target, widget, args.get('ops'), by)
-        if action == 'set' and widgets.spec(widget).shape == 'text':
+            result = widgets.patch(target, widget, args.get('ops'), by)
+        elif action == 'set' and widgets.spec(widget).shape == 'text':
             return widgets.set_text(target, widget, args.get('content'), args.get('base_version'))
-        if action == 'set':
-            return widgets.set_items(target, widget, args.get('items'), by, args.get('base_rev'))
-        raise ValueError('action must be list, get, set or patch')
+        elif action == 'set':
+            result = widgets.set_items(target, widget, args.get('items'), by, args.get('base_rev'))
+        else:
+            raise ValueError('action must be list, get, set or patch')
+        await self.notify_adders(target, widget, result['changes'], by)
+        return result
+
+    def widget_read(self, target, widget, scope=None, type=None, limit=None):
+        """TARGET's WIDGET, or with SCOPE `subtree` TARGET's and its live descendants' together."""
+        if scope not in (None, '', 'session', 'subtree'):
+            raise ValueError('scope must be session or subtree')
+        if scope == 'subtree':
+            return widgets.read_subtree(target, widget, self.sessions, type, widgets.limit_arg(limit))
+        return widgets.read(target, widget, type, widgets.limit_arg(limit))
+
+    async def notify_adders(self, target, widget, changes, by):
+        """Tell each item's adder, by a devbox message of kind update, that someone else changed or
+        removed it (a widget with notify_adder only). Messages are best effort: a write never fails here."""
+        if not widgets.spec(widget).notify_adder:
+            return
+        for change in changes:
+            adder = (change['before'] or {}).get('added_by') or {}
+            if change['op'] not in ('update', 'remove') or not self._should_tell_adder(adder, by):
+                continue
+            try:
+                await self._tell_adder(adder, by, _widget_change_text(target, widget, change, by))
+            except Exception as exc:  # a lost notice must not fail the write
+                print('widget %s/%s: could not tell %s: %s' % (target, widget, adder.get('session'), exc), flush=True)
+
+    def _should_tell_adder(self, adder, by):
+        """An agent adder that still runs, and someone other than its own session wrote."""
+        session = adder.get('session')
+        return session not in (None, widgets.USER, by['session']) and session in self.sessions
+
+    async def _tell_adder(self, adder, by, text):
+        targets = [(adder['session'], adder.get('pane') or message_router._primary_pane(self, adder['session']))]
+        if by['session'] == widgets.USER:
+            await message_router.send_as_user(self, targets, 'update', text)
+            return
+        origin = messages._validated({'session': by['session'], 'pane': by.get('pane')}, 'update', text)
+        for session, pane in targets:
+            await message_router._route(self, origin, session, pane, 'update', text)
 
     def _check_widget_access(self, caller, target):
         """An agent reaches its own session's widgets and its descendants', never a sibling's or a parent's."""
@@ -1123,3 +1175,18 @@ class Runtime:
             entry['restore'] = entry['connection'] == 'connected' or bool(entry.get('restore_pending'))
         for name in list(self.children):
             await self.disconnect(name)
+
+
+def _widget_change_text(target, widget, change, by):
+    """The adder's notice: which item, what happened to it, and who did it."""
+    item = change['before']
+    who = 'the user' if by['session'] == widgets.USER else by['session'] + (':' + by['pane'] if by.get('pane') else '')
+    if change['op'] == 'remove':
+        what = 'removed'
+    else:
+        what = 'changed (%s)' % ', '.join('%s: %s' % (k, change['after'].get(k)) for k in _changed_fields(item, change['after']))
+    return '%s %s on %s: "%s" was %s by %s' % (widget, item['id'], target, item.get('text', ''), what, who)
+
+
+def _changed_fields(before, after):
+    return [k for k in after if k not in ('v', 'updated_by', 'updated_at') and after[k] != before.get(k)]

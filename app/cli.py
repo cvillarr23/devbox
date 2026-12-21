@@ -145,7 +145,7 @@ def run_widget(args):
     if args.action != 'list':
         request_args['widget'] = args.widget
     if args.action == 'get':
-        request_args.update(type=args.type, limit=args.limit)
+        request_args.update(type=args.type, limit=args.limit, scope='subtree' if args.subtree else None)
     elif args.action == 'patch':
         request_args['ops'] = _widget_ops(args)
     elif args.action == 'set':
@@ -163,7 +163,9 @@ def widget_parser(sub):
     actions.add_parser('list', help='the widgets, their fields and current rev')
     get = actions.add_parser('get', help='print a widget (notes print as text)')
     get.add_argument('widget', metavar='WIDGET')
-    get.add_argument('--type', help='log widgets: only entries of this type')
+    get.add_argument('--type', help='log widgets: only entries of this type (or several, comma-separated)')
+    get.add_argument('--subtree', action='store_true',
+                     help="items and logs: this session's and every live descendant's, each tagged with its session")
     get.add_argument('--limit', type=int, help='log widgets: the newest N entries (0: all)')
     get.add_argument('--json', action='store_true', help='notes: print JSON with its version')
     set_ = actions.add_parser('set', help='replace a widget from stdin: JSON items, or the notes text')

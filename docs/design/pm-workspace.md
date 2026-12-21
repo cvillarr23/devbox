@@ -243,7 +243,9 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
          "lifecycle": "ready"},  // draft|ready|checks_failed|changes_requested|approved|merge_ready|merged|closed
   "work_item": {"provider": "github", "key": "acme/billing#12", "title": "Retry failed invoices",
                 "state": "OPEN", "url": "…"},       // provider-neutral; Jira later
-  "todo": {"done": 3, "total": 7},                    // when the todo feature exists, else null
+  "todo": {"done": 3, "total": 7},                    // the todo widget's items; {"done": 0, "total": 0} when empty
+  "needs_open": 1, "blockers": 0,                      // open Needs-me items; todo items in state blocked
+  "widget_revs": {"needs": 4, "todo": 9, "journal": 12, "notes": "…"},  // see configuration.md, Session widget state
   "ended_at": null                                    // set for entries in the "Ended" list
 }
 ```

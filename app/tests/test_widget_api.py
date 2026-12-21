@@ -14,8 +14,11 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli
 import devbox_store as store
+import message_router
+import messages
 import runtime
 import server
+import widgets
 
 
 def _local(name, cwd):
@@ -155,6 +158,96 @@ async def test_a_relayed_request_runs_the_same_operation(dashboard):
 
 # --- CLI ---------------------------------------------------------------------
 
+@pytest.mark.asyncio
+async def test_a_subtree_read_over_http_and_the_operation(dashboard):
+    client, rt = dashboard
+    for name in ('pm', 'worker', 'other'):
+        await rt.operation(name, 'widget', {'action': 'patch', 'widget': 'needs',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'ask of ' + name}}]})
+    doc = await _json(await client.get('/api/sessions/pm/widgets/needs?scope=subtree'))
+    assert [(i['session'], i['depth']) for i in doc['items']] == [('pm', 0), ('worker', 1)]
+    assert doc['revs'] == {'pm': 1, 'worker': 1}
+    got = await rt.operation('pm', 'widget', {'action': 'get', 'widget': 'needs', 'scope': 'subtree'})
+    assert got['items'] == doc['items']
+    await _json(await client.get('/api/sessions/pm/widgets/notes?scope=subtree'), 400)
+    await _json(await client.get('/api/sessions/pm/widgets/needs?scope=everything'), 400)
+    with pytest.raises(Exception, match='neither'):
+        await rt.operation('worker', 'widget', {'action': 'get', 'widget': 'needs', 'session': 'pm', 'scope': 'subtree'})
+
+
+def _inbox(name):
+    return [(m['from']['session'], m['to']['pane'], m['kind'], m['body']) for m in messages.inbox(name)]
+
+
+@pytest.mark.asyncio
+async def test_a_tick_by_the_user_or_an_ancestor_tells_the_adder(dashboard):
+    client, rt = dashboard
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'Put the key in'}}]})
+    tick = {'ops': [{'op': 'update', 'id': 'n1', 'fields': {'state': 'done'}}]}
+    await _json(await client.patch('/api/sessions/worker/widgets/needs', json=tick))
+    assert _inbox('worker') == [('user', '0', 'update',
+                                 'needs n1 on worker: "Put the key in" was changed (state: done) by the user')]
+    await rt.operation('pm', 'widget', {'action': 'patch', 'widget': 'needs', 'session': 'worker', 'pane': '1',
+                                        'ops': [{'op': 'remove', 'id': 'n1'}]})
+    assert _inbox('worker')[-1] == ('pm', '0', 'update', 'needs n1 on worker: "Put the key in" was removed by pm:1')
+
+
+@pytest.mark.asyncio
+async def test_no_notice_for_your_own_write_a_todo_or_an_ended_adder(dashboard):
+    client, rt = dashboard
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'mine'}}]})
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0',
+                                            'ops': [{'op': 'update', 'id': 'n1', 'fields': {'state': 'done'}}]})
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'todo', 'pane': '0',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'plan'}}]})
+    await client.patch('/api/sessions/worker/widgets/todo', json={'ops': [{'op': 'remove', 'id': 't1'}]})
+    await rt.operation('pm', 'widget', {'action': 'patch', 'widget': 'needs', 'session': 'worker',
+                                        'ops': [{'op': 'add', 'fields': {'text': 'from a PM that ends'}}]})
+    rt.sessions.pop('pm')
+    await client.patch('/api/sessions/worker/widgets/needs', json={'ops': [{'op': 'remove', 'id': 'n2'}]})
+    assert _inbox('worker') == [] and _inbox('pm') == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_notice_never_fails_the_write(dashboard, monkeypatch, capsys):
+    client, rt = dashboard
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'a'}}]})
+    monkeypatch.setattr(message_router, '_route', AsyncMock(side_effect=OSError('inbox gone')))
+    done = await _json(await client.patch('/api/sessions/worker/widgets/needs',
+                                          json={'ops': [{'op': 'update', 'id': 'n1', 'fields': {'state': 'done'}}]}))
+    assert done['items'][0]['state'] == 'done'
+    assert 'could not tell worker: inbox gone' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_kill_hands_open_needs_up_to_the_nearest_live_ancestor(dashboard, monkeypatch):
+    _, rt = dashboard
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs', 'pane': '0',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'still open'}}]})
+    await rt.kill('worker')
+    handed = widgets.read('pm', 'needs')['items']
+    assert [(i['text'], i['handed_from']['session']) for i in handed] == [('still open', 'worker')]
+    archive = widgets.read('pm', 'journal')['items'][-1]['text'].rpartition(' ')[2]
+    assert Path(archive, 'widgets', 'needs.json').exists()
+
+
+@pytest.mark.asyncio
+async def test_the_tree_carries_widget_counters(dashboard):
+    _, rt = dashboard
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'todo', 'ops': [
+        {'op': 'add', 'fields': {'text': 'a', 'state': 'done'}}, {'op': 'add', 'fields': {'text': 'b', 'state': 'blocked'}}]})
+    await rt.operation('worker', 'widget', {'action': 'patch', 'widget': 'needs',
+                                            'ops': [{'op': 'add', 'fields': {'text': 'n'}}]})
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['worker']
+    assert (node['needs_open'], node['todo'], node['blockers']) == (1, {'done': 1, 'total': 2}, 1)
+    assert node['widget_revs']['todo'] == 1 and node['widget_revs']['needs'] == 1
+
+
 @pytest.fixture
 def invoked(monkeypatch):
     calls = []
@@ -167,6 +260,11 @@ def run_cli(monkeypatch, *argv, stdin=''):
     monkeypatch.setattr(sys, 'argv', ['cli.py', 'devbox', *argv])
     monkeypatch.setattr(sys, 'stdin', io.StringIO(stdin))
     cli.main()
+
+
+def test_cli_get_subtree_asks_for_the_subtree_scope(monkeypatch, invoked):
+    run_cli(monkeypatch, 'widget', 'get', 'journal', '--subtree', '--type', 'decision,handoff')
+    assert invoked[-1][2]['scope'] == 'subtree' and invoked[-1][2]['type'] == 'decision,handoff'
 
 
 def test_cli_patch_from_flags(monkeypatch, invoked, capsys):
