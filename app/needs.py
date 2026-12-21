@@ -50,12 +50,17 @@ def _update_each(call, group, fields):
         try:
             result = call('patch', session=owner, widget='needs',
                           ops=[{'op': 'update', 'id': i['id'], 'base_v': i['v'], 'fields': fields} for i in members])
-        except widgets.ItemConflict as exc:
-            raise ValueError('%s/%s changed since you read it. Already updated: %s. Read the list again and retry'
-                             % (owner, exc.item_id, ', '.join(done) or 'none')) from exc
+        except (widgets.ItemConflict, RuntimeError) as exc:  # the CLI and relay turn a conflict into a RuntimeError
+            raise ValueError('%s in %s (%s). Already updated: %s. Read the list again and retry'
+                             % (_conflicting(exc, owner), owner, exc, ', '.join(done) or 'none')) from exc
         done.extend('%s/%s' % (owner, i['id']) for i in members)
         updated.extend(_persisted(owner, members, result))
     return updated
+
+
+def _conflicting(exc, owner):
+    """SESSION/ID of the item a conflict names, or the session alone when only its message survived."""
+    return '%s/%s' % (owner, exc.item_id) if isinstance(exc, widgets.ItemConflict) else owner
 
 
 def _unique(group):

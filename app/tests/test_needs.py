@@ -138,7 +138,7 @@ async def test_done_reports_the_items_as_stored_and_a_stale_group_conflicts(rt, 
         return found
 
     monkeypatch.setattr(needs, 'items', stale_items)
-    with pytest.raises(ValueError, match=r'core/n1 changed.*Already updated: worker/n1'):
+    with pytest.raises(ValueError, match=r'core/n1 in core.*Already updated: worker/n1'):
         needs.close(call, 'pm', 'worker/n1')
     monkeypatch.setattr(needs, 'items', real_items)
     closed = needs.close(call, 'pm', 'worker/n1')
@@ -165,5 +165,20 @@ async def test_merge_names_each_item_once_and_a_member_rekeyed_since_the_read_co
         return found
 
     monkeypatch.setattr(needs, 'items', stale_items)
-    with pytest.raises(ValueError, match=r'worker/n1 changed.*Already updated: none'):
+    with pytest.raises(ValueError, match=r'worker/n1 in worker.*Already updated: none'):
         needs.merge(call, 'pm', ['worker/n1', 'core/n1'], key='k')
+
+
+def test_a_conflict_decoded_by_the_transport_still_names_the_session_and_the_committed_updates():
+    calls = []
+
+    def call(action, session=None, **args):
+        if action == 'get':
+            return {'items': [{'id': 'n1', 'v': 1, 'state': 'open', 'session': s} for s in ('a', 'b')]}
+        calls.append(session)
+        if session == 'b':
+            raise RuntimeError('needs item n1 changed')
+        return {'items': [{'id': 'n1', 'v': 2, 'state': 'done'}]}
+
+    with pytest.raises(ValueError, match=r'in b \(needs item n1 changed\).*Already updated: a/n1'):
+        needs.merge(call, 'pm', ['a/n1', 'b/n1'], key='k')

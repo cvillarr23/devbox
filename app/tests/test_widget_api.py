@@ -387,17 +387,20 @@ async def test_the_session_list_carries_each_sessions_open_needs_for_the_card_ba
 
 
 @pytest.mark.asyncio
-async def test_a_kill_rehomes_children_under_the_ancestor_pane_even_when_a_mirror_is_offline(dashboard):
+async def test_a_kill_finishes_with_an_offline_remote_child_and_keeps_the_ancestor_pane(dashboard, monkeypatch):
     _, rt = dashboard
     rt.sessions['wm'] = _local('wm', rt.sessions['pm']['cwd'])
+    rt.sessions['kid'] = _local('kid', rt.sessions['pm']['cwd'])
     store.set_parent('pm', 'wm:2')
+    store.set_parent('kid', 'pm:0')
     store.ensure_uid('wm', create=True)
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
     remote = AsyncMock(call=AsyncMock(side_effect=RuntimeError('target offline')))
     rt.remotes['worker'] = remote
-    rt._rehome_children('pm')
+    await rt.kill('pm')
+    assert 'pm' not in rt.sessions
+    assert [store.read_meta(c)['parent'] for c in ('worker', 'kid')] == ['wm:2', 'wm:2']
     remote.call.assert_not_called()  # the poll mirrors it later; a kill never waits on a target
-    assert store.read_meta('worker')['parent'] == 'wm:2'
-    assert store.parent_session(store.read_meta('worker')) == 'wm'
 
 
 def test_the_link_to_a_live_ancestor_is_the_last_hop_up_to_it(dashboard):

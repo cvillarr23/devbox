@@ -356,9 +356,12 @@ def test_a_journal_add_after_a_torn_last_line_survives(state):
     assert result['items'][-1]['text'] == 'after'
 
 
-def test_a_multi_op_notes_patch_is_one_append():
+def test_a_multi_op_notes_patch_is_one_append(monkeypatch):
+    appended = []
+    real = store.append_notes
+    monkeypatch.setattr(store, 'append_notes', lambda name, text: appended.append(text) or real(name, text))
     widgets.patch('s1', 'notes', [{'op': 'append', 'text': 'one'}, {'op': 'append', 'text': 'two\n'}], AGENT)
-    assert store.read_notes('s1')[0] == 'one\ntwo\n'
+    assert appended == ['one\ntwo\n'] and store.read_notes('s1')[0] == 'one\ntwo\n'
 
 
 def test_a_journal_add_never_reuses_the_id_of_a_removed_entry_after_a_lost_sequence_write(state):
