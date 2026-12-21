@@ -111,14 +111,14 @@ devbox.registerWidget({
         N.button('Dismiss', 'No longer needed', () => patch(N.stateOps(row.items, 'dismissed')[ctx.session] || [], 'Dismissed.'))];
     }
 
-    // The inline editor: the draft's values, saved with the version it was opened at. Built once
+    // The inline editor: the draft's values (the command in a textarea, so a multi-line one keeps its lines), saved with the version it was opened at. Built once
     // per draft and reused, so a re-render from another write keeps what was typed.
     function editForm() {
       if (draftForm) return draftForm;
       const f = document.createElement('form');
       f.className = 'needs-edit';
-      const field = (name, label) => {
-        const input = document.createElement('input');
+      const field = (name, label, tag = 'input') => {
+        const input = document.createElement(tag);
         input.name = name;
         input.value = draft.fields[name] || '';
         input.placeholder = label;
@@ -132,7 +132,7 @@ devbox.registerWidget({
       kind.onchange = () => { draft.fields.kind = kind.value; };
       const save = N.button('Save', '', null);
       save.type = 'submit';
-      f.append(field('text', 'Text'), kind, field('link', 'Link (https://…)'), field('command', 'Command'), save,
+      f.append(field('text', 'Text'), kind, field('link', 'Link (https://…)'), field('command', 'Command', 'textarea'), save,
         N.button('Cancel', '', () => { draft = null; draftForm = null; render(); }));
       f.onsubmit = async (e) => {
         e.preventDefault();

@@ -487,6 +487,8 @@
   }
 
   function renderNeeds(prompts) {
+    // The row picked with Merge… was closed or removed meanwhile: drop the pick so the normal controls return.
+    if (merging && !N.rows(needsItems || []).some((r) => r.id === merging)) merging = null;
     const sig = JSON.stringify([needsItems, merging, needsShowDone, needsNote, needsError, prompts]);
     if (sig === lastText.needs) return;
     lastText.needs = sig;
@@ -530,10 +532,11 @@
     const dismiss = N.button('Dismiss', 'No longer needed: closes every item in this row', () => writeNeeds(N.stateOps(row.items, 'dismissed'), 'Dismissed.'));
     if (merging === row.id) return [dismiss, N.button('Cancel merge', '', () => { merging = null; renderNeeds(M.promptCount(state.nodes, state.root)); })];
     if (merging) {
-      const first = N.rows(needsItems).find((r) => r.id === merging);
       return [dismiss, N.button('Merge here', 'Give both one key: they show as one row and one tick closes both', () => {
+        const first = N.rows(needsItems || []).find((r) => r.id === merging);
         merging = null;
         if (first) writeNeeds(N.mergeOps(first, row).ops, 'Merged.', 'One of them changed meanwhile, so nothing more was merged; the list was reloaded. Try again.');
+        else renderNeeds(M.promptCount(state.nodes, state.root));
       })];
     }
     return [dismiss, N.button('Merge…', 'Pick another item that asks for the same thing', () => { merging = row.id; renderNeeds(M.promptCount(state.nodes, state.root)); })];
