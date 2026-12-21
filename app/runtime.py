@@ -431,10 +431,7 @@ class Runtime:
             else:  # not connected: end the gateway side regardless, and clean the target if reachable
                 await self._kill_on_target(name, entry)
         await self.disconnect(name)
-        orphans = [c for c in store.children(name) if c in self.sessions]  # their links stop resolving once NAME's folder goes
-        for child in orphans:
-            with contextlib.suppress(OSError, ValueError):
-                events.append(child, 'membership', action='parent_gone', child=child, parent=name, actor='system', via='kill')
+        await self._rehome_children(name)
         self.sessions.pop(name)
         self.membership_requests = {i: r for i, r in self.membership_requests.items() if name not in (r['child'], r['parent'])}
         self.responses.pop(name, None)
@@ -448,10 +445,35 @@ class Runtime:
             folder.rename(destination)
         self.save()
 
+    def _live_ancestor(self, name):
+        """NAME's nearest ancestor that is still a live session, or None."""
+        return next((a for a in store.ancestors(name) if a in self.sessions), None)
+
+    async def _rehome_children(self, name):
+        """NAME's live children move under NAME's nearest live ancestor, which a kill never refuses, even past
+        the spawn limit. With no ancestor their links just stop resolving once NAME's folder goes, and they log `parent_gone`."""
+        try:
+            ancestor = self._live_ancestor(name)
+        except (OSError, ValueError) as exc:  # a kill goes on; the children fall back to parent_gone
+            print('Could not find the live ancestor of %s: %s' % (name, exc), flush=True)
+            ancestor = None
+        for child in [c for c in store.children(name) if c in self.sessions]:
+            if ancestor is None:
+                with contextlib.suppress(OSError, ValueError):
+                    events.append(child, 'membership', action='parent_gone', child=child, parent=name, actor='system', via='kill')
+                continue
+            try:
+                store.set_parent(child, ancestor)
+                await self.sync_meta(child)
+            except (OSError, ValueError, store.InvalidMeta) as exc:
+                print('Could not re-parent %s to %s: %s' % (child, ancestor, exc), flush=True)
+                continue
+            self._log_membership('reparented', child, ancestor, 'system', 'kill', **{'from': name, 'to': ancestor})
+
     def _hand_up_widgets(self, name, archive):
         """Run the widgets' on_end: open hand_up items move to NAME's nearest live ancestor. Never stops a kill."""
         try:
-            ancestor = next((a for a in store.ancestors(name) if a in self.sessions), None)
+            ancestor = self._live_ancestor(name)
             if ancestor is not None:
                 widgets.hand_up(name, ancestor, str(archive))
         except Exception as exc:  # the records stay in the archive either way
