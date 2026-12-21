@@ -16,7 +16,7 @@
     for (const s of items) counts[s.status || 'idle'] = (counts[s.status || 'idle'] || 0) + 1;
     return Object.keys(counts).sort((a,b)=>(ORDER.indexOf(a)+1||9)-(ORDER.indexOf(b)+1||9)).map(k=>counts[k]+' '+k).join(', ');
   }
-  // A PM's children and their descendants, with the aggregate state of all of them.
+  // A PM's children and their descendants, with the aggregate state of all of them and their open Needs-me items.
   function summary(sessions, name) {
     const found = [], seen = new Set([name]);
     let level = [name];
@@ -27,7 +27,8 @@
       level = next.map(s => s.name);
     }
     const direct = found.filter(s => parentOf(s) === name).length;
-    return {children: direct, total: found.length, aggregate: aggregate(found)};
+    const needs = found.reduce((n, s) => n + (s.needs_open || 0), 0);
+    return {children: direct, total: found.length, aggregate: aggregate(found), needs};
   }
   // The link names a parent that is no longer a session. Scratch shells never are "parent ended".
   function parentEnded(sessions, s) {

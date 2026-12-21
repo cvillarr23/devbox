@@ -12,7 +12,7 @@ a{color:#92c5ff}button,input,select{font:inherit;min-height:44px;border:1px soli
 .toolbar{display:flex;flex-wrap:wrap;gap:.7rem;margin:1.2rem 0}.toolbar label{display:flex;flex-direction:column;gap:.3rem;font-size:.85rem;color:var(--muted)}
 .cards{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:1rem}
 .card{min-width:0;background:var(--panel);border:1px solid var(--border);border-left:4px solid #536174;border-radius:12px;padding:1rem;overflow-wrap:anywhere}
-.card header{display:flex;justify-content:space-between;gap:.7rem;align-items:start}.title{font-size:1.1rem;font-weight:650}.name,.desc,.muted{color:var(--muted)}.name{font-size:.8rem;margin-top:.2rem}.badge{font-size:.8rem;background:#253142;padding:.15rem .5rem;border-radius:12px;white-space:nowrap}.badge[data-status=waiting]{color:#ffd18a}.badge[data-status=working]{color:#99caff}
+.card header{display:flex;justify-content:space-between;gap:.7rem;align-items:start}.title{font-size:1.1rem;font-weight:650}.name,.desc,.muted{color:var(--muted)}.name{font-size:.8rem;margin-top:.2rem}.badge{font-size:.8rem;background:#253142;padding:.15rem .5rem;border-radius:12px;white-space:nowrap}.badge[data-status=waiting]{color:#ffd18a}.badge[data-status=working]{color:#99caff}.badge[data-needs]{color:#ffd18a;border:1px solid #ffd18a66}
 dl{display:grid;grid-template-columns:6.2rem minmax(0,1fr);gap:.45rem .6rem;font-size:.85rem}dt{color:var(--muted)}dd{margin:0;white-space:pre-line}time{display:block}.relative{display:block;color:var(--muted);font-size:.78rem}
 .card footer{display:flex;align-items:center;flex-wrap:wrap;gap:.8rem;border-top:1px solid var(--border);padding-top:.7rem;margin-top:1rem;font-size:.85rem}.card footer a{padding:.5rem 0}.danger{margin-left:auto;color:#ffb4b4}
 form{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}input{flex:1;min-width:10rem}#error{color:#ffb4b4}details{margin-top:1.5rem}summary{cursor:pointer;padding:.5rem 0}
@@ -100,6 +100,8 @@ function card(s) {
   const badge=el('span',s.status||'idle','badge');badge.dataset.status=s.status;header.append(badge);
   if(devboxCards.parentEnded(sessions,s)){const gone=el('span','parent ended','badge');gone.title='Its parent session '+devboxCards.parentOf(s)+' has ended';header.append(gone);}
   if(s.unread){const mail=el('span','✉ '+s.unread,'badge');mail.dataset.unread='';mail.title=s.unread+' unread devbox message'+(s.unread===1?'':'s')+' (devbox-msg inbox)';header.append(mail);}
+  const below=devboxCards.summary(sessions,s.name).needs,needs=(s.needs_open||0)+below;
+  if(needs){const b=el('span','Needs me: '+needs,'badge');b.dataset.needs='';b.title=needs+' open item'+(needs===1?'':'s')+' only you can do, check or decide'+(below?' ('+below+' in sessions below this one)':'');header.append(b);}
   li.append(header);
   if(s.description)li.append(el('p',s.description,'desc'));
   const dl=el('dl');

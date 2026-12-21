@@ -297,6 +297,7 @@ def public_entry(rt, name):
     view_url = store.public_view_url(name)
     return {**{k: entry[k] for k in ('name', 'port', 'environment', 'connection')},
             **meta, **details, 'parent_gone': bool(meta['parent']) and meta['kind'] != 'shell' and not store.link_valid(meta), **({'restore_status': entry['restore_status']} if entry.get('restore_status') else {}), 'status': status['state'], 'unread': status.get('unread', 0),
+            'needs_open': widgets.counters(name)['needs_open'],
             **({'view_url': view_url} if view_url else {}),
             **({'cwd_missing': True} if entry['target']['type'] == 'local' and not os.path.isdir(entry['cwd']) else {}),
             **({'resume': status['resume']} if status.get('resume') else {})}

@@ -374,3 +374,12 @@ def test_cli_patch_needs_an_op(monkeypatch, invoked):
         run_cli(monkeypatch, 'widget', 'patch', 'needs')
     with pytest.raises(ValueError, match='KEY=VALUE'):
         run_cli(monkeypatch, 'widget', 'patch', 'needs', '--add', '--set', 'oops')
+
+
+@pytest.mark.asyncio
+async def test_the_session_list_carries_each_sessions_open_needs_for_the_card_badge(dashboard):
+    client, _ = dashboard
+    await client.patch('/api/sessions/worker/widgets/needs', json={'ops': [
+        {'op': 'add', 'fields': {'text': 'a'}}, {'op': 'add', 'fields': {'text': 'b', 'state': 'done'}}]})
+    listed = {s['name']: s for s in await _json(await client.get('/api/sessions'))}
+    assert (listed['worker']['needs_open'], listed['pm']['needs_open']) == (1, 0)
