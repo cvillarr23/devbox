@@ -3,6 +3,7 @@
 // devboxWorkspaceModel.parseMarkdown, which keeps no raw HTML.
 (function () {
   const M = window.devboxWorkspaceModel;
+  const N = window.devboxNeeds;
   let prBadgeHook = null;
 
   window.devboxWorkspace = {
@@ -24,7 +25,7 @@
   const isPhone = () => matchMedia('(max-width:700px)').matches;
   let ctx, state = null, selected = null, mode = 'pm', stream = null;
   const expanded = new Set();
-  let msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
+  let promptBox, needsBox, msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
   let typingChild = null, typingHolder = null, typingTimer = null, typingBar;
   let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
@@ -143,14 +144,14 @@
     else if (mode === 'new') renderForm();
   }
 
-  // The phone's bottom tab bar: Prompts, Children (the rail as a full-width list) and the PM's own terminal.
+  // The phone's bottom tab bar: Needs me (prompts and items), Children (the rail as a full-width list) and the PM's own terminal.
   function renderTabs() {
     const bar = ctx.tabs;
     if (!bar) return;
     const unread = M.messageThreads(state).reduce((sum, t) => sum + t.unread, 0);
-    const count = M.promptCount(state.nodes, state.root);
+    const count = M.promptCount(state.nodes, state.root) + N.treeCount(state.nodes, state.root);
     const active = M.activeTab(mode, document.body.classList.contains('ws-open'));
-    const defs = [['prompts', '⚑ Prompts', count, showQueue],
+    const defs = [['prompts', '⚑ Needs me', count, showQueue],
       ['children', '☰ Children', unread, () => document.body.classList.toggle('ws-open')],
       ['terminal', '>_ Terminal', 0, () => select(null)]];
     const out = defs.map(([id, label, n, fn]) => {
@@ -225,10 +226,7 @@
   function renderRail() {
     const now = Date.now() / 1000;
     const out = document.createDocumentFragment();
-    const count = M.promptCount(state.nodes, state.root);
-    const pq = railButton(null, mode === 'prompts', showQueue);
-    pq.append(el('span', '⚑', 'ws-dot'), el('span', 'Prompts', 'ws-name'), el('span', count ? String(count) : '', 'ws-count'));
-    out.append(pq);
+    out.append(needsRailRow());
     const unread = M.messageThreads(state).reduce((sum, t) => sum + t.unread, 0);
     const mb = railButton(null, mode === 'messages', () => showMessages(null));
     mb.append(el('span', '✉', 'ws-dot'), el('span', 'Messages', 'ws-name'), el('span', unread ? String(unread) : '', 'ws-count'));
@@ -258,6 +256,11 @@
       top.append(el('span', n.title || row.name, 'ws-name'));
       if ((n.prompts || []).length) top.append(el('span', '⚑ ' + n.prompts.length, 'ws-count'));
       if (n.unread) top.append(el('span', '✉ ' + n.unread, 'ws-count'));
+      if (n.needs_open) {
+        const needs = el('span', 'needs ' + n.needs_open, 'ws-count');
+        needs.title = n.needs_open + ' open Needs-me item' + (n.needs_open === 1 ? '' : 's');
+        top.append(needs);
+      }
       if (n.last_remote_open) {
         const globe = el('span', '🌐');
         globe.title = 'Opened a page in the shared browser';
@@ -308,11 +311,28 @@
     rail.replaceChildren(out);
   }
 
+  // The rail's first row: the subtree's prompts plus its open Needs-me items.
+  function needsRailRow() {
+    const prompts = M.promptCount(state.nodes, state.root);
+    const items = N.treeCount(state.nodes, state.root);
+    const b = railButton(null, mode === 'prompts', showQueue);
+    const main = el('span', undefined, 'ws-main');
+    const top = el('span', undefined, 'ws-top');
+    top.append(el('span', 'Needs me', 'ws-name'), el('span', prompts + items ? String(prompts + items) : '', 'ws-count'));
+    main.append(top);
+    if (prompts + items) main.append(el('span', N.countText(prompts, items), 'ws-sub'));
+    b.append(el('span', '⚑', 'ws-dot'), main);
+    return b;
+  }
+
   // --- child pane ----------------------------------------------------------
   function buildPane() {
     header = el('div', undefined, 'ws-head');
     cards = el('div', undefined, 'ws-cards');
     queue = el('div', undefined, 'ws-queue');
+    promptBox = el('div', undefined, 'ws-prompts');
+    needsBox = el('div', undefined, 'ws-needs');
+    queue.append(promptBox, needsBox);
     msgBox = el('div', undefined, 'ws-messages');
     termBox = el('div', undefined, 'ws-term');
     frameNote = el('div', '', 'muted ws-note');
@@ -413,12 +433,13 @@
     renderLinks(n);
   }
 
+  // Needs me: the subtree's pending prompts, oldest first, then its open Needs-me items.
   function renderQueue() {
     const all = [];
     for (const n of M.descendants(state.nodes, state.root)) for (const p of n.prompts || []) all.push([n, p]);
     all.sort((a, b) => (a[1].created_at || 0) - (b[1].created_at || 0));
     const out = document.createDocumentFragment();
-    out.append(el('div', all.length ? all.length + ' pending · oldest first' : 'Nothing is waiting for you.', 'muted'));
+    if (all.length) out.append(el('div', 'Prompts · ' + all.length + ' · oldest first', 'ws-needs-group'));
     for (const [n, p] of all) {
       const wrap = el('div', undefined, 'ws-queue-item');
       const open = el('button', 'Open ' + (n.title || n.name), 'btn');
@@ -427,7 +448,117 @@
       wrap.append(open, renderCard(p, n));
       out.append(wrap);
     }
-    queue.replaceChildren(out);
+    promptBox.replaceChildren(out);
+    renderNeeds(all.length);
+    loadNeeds();
+  }
+
+  // --- Needs-me items: the subtree's, read again whenever a session's needs rev moves ---------
+  let needsItems = null, needsRevs = '', needsLoading = false, needsAgain = false, needsRetry = null;
+  let needsShowDone = false, merging = null, needsNote = '', needsError = '';
+
+  // One read at a time; a rev that moves during it, or a write, asks for one more read after it.
+  async function loadNeeds() {
+    const revs = N.treeRevs(state.nodes, state.root);
+    if (revs === needsRevs && !needsAgain) return;
+    if (needsLoading) { needsAgain = true; return; }
+    needsLoading = true;
+    needsAgain = false;
+    clearTimeout(needsRetry);
+    try {
+      const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/widgets/needs?scope=subtree');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      needsItems = inTree((await r.json()).items);
+      needsRevs = revs;
+      needsError = '';
+    } catch (e) {
+      needsError = 'Could not load the Needs-me items (' + (e && e.message || e) + '). Retrying…';
+      needsRetry = setTimeout(() => { needsAgain = true; loadNeeds(); }, 5000);
+    } finally { needsLoading = false; }
+    if (mode === 'prompts') renderNeeds(M.promptCount(state.nodes, state.root));
+    if (needsAgain) loadNeeds();
+  }
+
+  // The read goes ten levels down, the tree stream only as deep as this workspace shows: keep the
+  // items of the sessions the stream covers, so the list, its counts and its refreshes agree.
+  function inTree(items) {
+    const shown = new Set(N.treeSessions(state.nodes, state.root));
+    return items.filter((i) => shown.has(i.session));
+  }
+
+  function renderNeeds(prompts) {
+    // The row picked with Merge… was closed or removed meanwhile: drop the pick so the normal controls return.
+    if (merging && !N.rows(needsItems || []).some((r) => r.id === merging)) merging = null;
+    const sig = JSON.stringify([needsItems, merging, needsShowDone, needsNote, needsError, prompts]);
+    if (sig === lastText.needs) return;
+    lastText.needs = sig;
+    const rows = N.rows(needsItems || []);
+    const out = document.createDocumentFragment();
+    const bar = el('div', undefined, 'ws-needs-bar');
+    const summary = needsError || (needsItems === null ? 'Loading Needs-me items…' : !rows.length && !prompts ? 'Nothing needs you.' : '');
+    bar.append(el('span', summary, 'muted'), needsToggle());
+    out.append(bar);
+    const {decide, work} = N.sections(rows);
+    for (const [label, group] of [['Decide', decide], ['Do / check', work]]) {
+      if (!group.length) continue;
+      out.append(el('div', label + ' · ' + group.length, 'ws-needs-group'));
+      for (const row of group) out.append(needsRow(row));
+    }
+    if (needsShowDone) {
+      const closed = N.closed(needsItems || []);
+      out.append(el('div', 'Done · ' + closed.length + (closed.length ? ' · newest first' : ''), 'ws-needs-group'));
+      for (const item of closed) out.append(needsRow(N.closedRow(item)));
+    }
+    if (needsNote) out.append(el('div', needsNote, 'muted'));
+    needsBox.replaceChildren(out);
+  }
+
+  function needsToggle() {
+    const b = el('button', needsShowDone ? 'Hide done' : 'Show done', 'btn needs-mini');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(needsShowDone));
+    b.onclick = () => { needsShowDone = !needsShowDone; renderNeeds(M.promptCount(state.nodes, state.root)); };
+    return b;
+  }
+
+  function needsRow(row) {
+    const node = N.renderRow(row, {source: true, ago: M.ago, onTick: tickNeeds, actions: N.isOpen(row.items[0]) ? needsActions : null});
+    if (merging === row.id) node.dataset.merging = '';
+    return node;
+  }
+
+  // Dismiss, and Merge: pick a row, then the row to share its key with.
+  function needsActions(row) {
+    const dismiss = N.button('Dismiss', 'No longer needed: closes every item in this row', () => writeNeeds(N.stateOps(row.items, 'dismissed'), 'Dismissed.'));
+    if (merging === row.id) return [dismiss, N.button('Cancel merge', '', () => { merging = null; renderNeeds(M.promptCount(state.nodes, state.root)); })];
+    if (merging) {
+      return [dismiss, N.button('Merge here', 'Give both one key: they show as one row and one tick closes both', () => {
+        const first = N.rows(needsItems || []).find((r) => r.id === merging);
+        merging = null;
+        if (first) writeNeeds(N.mergeOps(first, row).ops, 'Merged.', 'One of them changed meanwhile, so nothing more was merged; the list was reloaded. Try again.');
+        else renderNeeds(M.promptCount(state.nodes, state.root));
+      })];
+    }
+    return [dismiss, N.button('Merge…', 'Pick another item that asks for the same thing', () => { merging = row.id; renderNeeds(M.promptCount(state.nodes, state.root)); })];
+  }
+
+  function tickNeeds(row, checked, box) {
+    box.disabled = true;
+    const n = row.items.length;
+    writeNeeds(N.stateOps(row.items, checked ? 'done' : 'open'),
+      checked ? (n > 1 ? 'Done: all ' + n + ' closed. ' : 'Done. ') + 'The agents that asked were told.' : 'Reopened.');
+  }
+
+  // Write OPS (by owning session) as the user, then read the list again whatever happened, so a
+  // failed or partly applied write shows its real outcome and the checkbox comes back.
+  async function writeNeeds(ops, done, conflict) {
+    const failed = await N.apply(ops);
+    needsNote = !failed ? done : failed.status === 409 && conflict ? conflict : 'Not saved: ' + ((failed.data && failed.data.error) || failed.status);
+    needsAgain = true;
+    lastText.needs = null;
+    await loadNeeds();
+    lastText.needs = null;
+    renderNeeds(M.promptCount(state.nodes, state.root));
   }
 
   // --- messages: the PM's threads with its children, sent as the user ---------

@@ -65,7 +65,7 @@ Claims about agent hook payloads and terminal behaviour are marked **verified** 
 The PM workspace is **the PM's own `/view/<pm>` page**, not a new page. A session with children (or with `?workspace=1`) gets a left **workspace rail**. Sessions without children look exactly as they do today.
 
 The rail lists, from the top:
-1. **Prompts**: a count of pending prompts across the whole subtree. Selecting it opens the prompt queue.
+1. **Needs me** (was Prompts): the subtree's pending prompts plus its open Needs-me items (#369), with one count. Selecting it opens the queue: prompts first, then the items in Decide and Do / check sections.
 2. **Messages** (phase 2): every thread between the PM and its children, unread first. A thread shows each message's kind, direction and time, and has a compose box that sends *as the user*, to that child or to all children. The ✉ counts in the top bar and on child rows open the matching thread.
 3. **The PM itself**: selecting it shows the PM's terminal, which is the default.
 4. **Each child**: state dot, name, PR badge, unread count and last activity. Grandchildren are collapsed under their parent, with a count and an aggregate state ("2 working, 1 waiting"). They expand in place.
@@ -164,7 +164,7 @@ The dashboard groups session cards by parent. A PM card shows a child count and 
 
 ### Phone
 
-On a phone the rail becomes a bottom tab bar with three tabs: Prompts, Children and Terminal (the PM's). Cards are full width and actions sit in a sticky bar within thumb reach. A plan approval opens the plan full screen. The approve actions stay disabled until the plan has been scrolled to its end, or the user taps "Show all" and then scrolls it. Children's terminals open in the mobile client at `/view/<child>?display=mobile&from=<pm>`.
+On a phone the rail becomes a bottom tab bar with three tabs: Needs me (prompts and items, one badge), Children and Terminal (the PM's). Cards are full width and actions sit in a sticky bar within thumb reach. A plan approval opens the plan full screen. The approve actions stay disabled until the plan has been scrolled to its end, or the user taps "Show all" and then scrolls it. Children's terminals open in the mobile client at `/view/<child>?display=mobile&from=<pm>`.
 
 ```
 ┌─────────────────────────────┐   ┌─────────────────────────────┐   ┌─────────────────────────────┐

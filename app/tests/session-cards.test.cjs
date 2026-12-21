@@ -33,3 +33,9 @@ test('parent ended marks a child whose parent is gone, but never a shell',()=>{
   assert.ok(!cards.parentEnded(family,family[1]));
   assert.ok(!cards.parentEnded(family.slice(1),{name:'sh',parent:'pm',kind:'shell'}));
 });
+test('a PM counts the open Needs-me items of everything below it',()=>{
+  const tree=[{name:'pm',needs_open:1},{name:'a',parent:'pm',needs_open:2},{name:'a1',parent:'a',needs_open:3},{name:'x',needs_open:9},
+    {name:'stale',parent:'pm',parent_gone:true,needs_open:4}];
+  assert.equal(cards.summary(tree,'pm').needs,5,'a link to an ended parent whose name was reused does not count');
+  assert.equal(cards.summary(tree,'a1').needs,0);
+});
