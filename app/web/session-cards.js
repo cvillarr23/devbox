@@ -21,7 +21,8 @@
     const found = [], seen = new Set([name]);
     let level = [name];
     while (level.length) {
-      const next = sessions.filter(s => level.includes(parentOf(s)) && !seen.has(s.name) && s.kind !== 'shell');
+      // A link whose parent ended (parent_gone) names a later session that reused the name: not a child.
+      const next = sessions.filter(s => level.includes(parentOf(s)) && !seen.has(s.name) && s.kind !== 'shell' && !s.parent_gone);
       next.forEach(s => seen.add(s.name));
       found.push(...next);
       level = next.map(s => s.name);

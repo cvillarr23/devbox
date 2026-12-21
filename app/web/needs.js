@@ -28,10 +28,11 @@
     return {decide: list.filter((r) => r.kind === 'decide'), work: list.filter((r) => r.kind !== 'decide')};
   }
 
-  // Closed items, newest first, at most LIMIT.
-  function closed(items, session, limit = 20) {
-    return (items || []).filter((i) => !isOpen(i)).map((i) => (i.session ? i : {...i, session: session || null}))
-      .sort((a, b) => (b.done_at || b.updated_at || 0) - (a.done_at || a.updated_at || 0)).slice(0, limit);
+  // Closed items, newest first: all of them, or at most LIMIT.
+  function closed(items, session, limit = 0) {
+    const out = (items || []).filter((i) => !isOpen(i)).map((i) => (i.session ? i : {...i, session: session || null}))
+      .sort((a, b) => (b.done_at || b.updated_at || 0) - (a.done_at || a.updated_at || 0));
+    return limit ? out.slice(0, limit) : out;
   }
 
   // {session: ops} that set STATE on every item of ROWITEMS. No base_v: a tick changes only the
@@ -41,57 +42,60 @@
   }
 
   // The key two rows share once merged (one either already has, else a new one), and the
-  // {session: ops} that give it to every item lacking it.
+  // {session: ops} that give it to every member. Each op names the version the panel saw, so a
+  // member re-keyed or edited meanwhile fails the merge (409) instead of being overwritten; a
+  // member that already has the key changes nothing but is still checked.
   function mergeOps(a, b) {
     const all = [...a.items, ...b.items];
     const first = a.items[0];
     const key = a.key || b.key || 'merge:' + first.session + '/' + first.id;
-    return {key, ops: bySession(all.filter((i) => i.key !== key), (i) => ({op: 'update', id: i.id, fields: {key}}))};
+    return {key, ops: bySession(all, (i) => ({op: 'update', id: i.id, base_v: i.v, fields: {key}}))};
   }
 
+  // A Map, so a session named like an Object property (constructor, __proto__) groups safely.
   function bySession(items, op) {
-    const out = {};
-    for (const i of items) (out[i.session] = out[i.session] || []).push(op(i));
+    const out = new Map();
+    for (const i of items) {
+      if (!out.has(i.session)) out.set(i.session, []);
+      out.get(i.session).push(op(i));
+    }
+    return Object.fromEntries(out);
+  }
+
+  // The move ops that shift the displayed row at index AT one place up (DIR -1) or down (+1),
+  // or [] at either end. ROWS are rows(ITEMS); every member of the row moves, in order, in front
+  // of the first item of the row that follows it in the new order (or to the end).
+  function moveOps(items, list, at, dir) {
+    const to = at + dir;
+    if (at < 0 || at >= list.length || to < 0 || to >= list.length) return [];
+    const order = list.filter((_, i) => i !== at);
+    order.splice(to, 0, list[at]);
+    const next = order[to + 1];
+    return list[at].items.map((i) => (next ? {op: 'move', id: i.id, before: next.items[0].id} : {op: 'move', id: i.id}));
+  }
+
+  // The sessions under ROOT, ROOT included, as the subtree read sees them: scratch shells left out.
+  function treeSessions(nodes, rootName) {
+    const out = [], seen = new Set();
+    const walk = (name) => {
+      const n = nodes[name];
+      if (seen.has(name) || !n || (name !== rootName && n.kind === 'shell')) return;
+      seen.add(name);
+      out.push(name);
+      for (const c of n.children || []) walk(c);
+    };
+    walk(rootName);
     return out;
   }
 
-  // The move op that shifts open item ID one place up (DIR -1) or down (+1) among the open items
-  // of ITEMS (the whole list, in order), or null at either end.
-  function moveOp(items, id, dir) {
-    const open = items.filter(isOpen).map((i) => i.id);
-    const at = open.indexOf(id);
-    if (at < 0 || at + dir < 0 || at + dir >= open.length) return null;
-    if (dir < 0) return {op: 'move', id, before: open[at - 1]};
-    const after = items.findIndex((i) => i.id === open[at + 1]);
-    const next = items[after + 1];
-    return next ? {op: 'move', id, before: next.id} : {op: 'move', id};
-  }
-
-  // Open items in the tree under ROOT, ROOT's own included, from the nodes' needs_open counters.
+  // Open items in the tree under ROOT, from the nodes' needs_open counters.
   function treeCount(nodes, rootName) {
-    const seen = new Set();
-    let total = 0;
-    const walk = (name) => {
-      if (seen.has(name) || !nodes[name]) return;
-      seen.add(name);
-      total += nodes[name].needs_open || 0;
-      for (const c of nodes[name].children || []) walk(c);
-    };
-    walk(rootName);
-    return total;
+    return treeSessions(nodes, rootName).reduce((n, name) => n + (nodes[name].needs_open || 0), 0);
   }
 
   // A signature of the tree's needs revisions: when it moves, the rolled-up list is read again.
   function treeRevs(nodes, rootName) {
-    const out = [], seen = new Set();
-    const walk = (name) => {
-      if (seen.has(name) || !nodes[name]) return;
-      seen.add(name);
-      out.push(name + ':' + ((nodes[name].widget_revs || {}).needs || 0));
-      for (const c of nodes[name].children || []) walk(c);
-    };
-    walk(rootName);
-    return out.join(',');
+    return treeSessions(nodes, rootName).map((name) => name + ':' + ((nodes[name].widget_revs || {}).needs || 0)).join(',');
   }
 
   const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
@@ -125,6 +129,15 @@
     try { return document.execCommand('copy'); } finally { t.remove(); }
   }
 
+  function linkNode(href) {
+    const a = el('a', 'open link ↗');
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = href;
+    return a;
+  }
+
   function commandChip(command) {
     const chip = el('span', undefined, 'needs-cmd');
     const code = el('code', command);
@@ -149,7 +162,7 @@
     const box = el('input');
     box.type = 'checkbox';
     box.checked = done;
-    box.setAttribute('aria-label', done ? 'Reopen' : 'Done');
+    box.setAttribute('aria-label', (done ? 'Reopen: ' : 'Done: ') + (first.text || ''));
     box.onchange = () => opts.onTick && opts.onTick(row, box.checked, box);
     const main = el('div', undefined, 'needs-main');
     const line = el('div', undefined, 'needs-text');
@@ -161,16 +174,9 @@
     }
     main.append(line);
     const sub = el('div', undefined, 'needs-sub');
-    const href = safeUrl(first.link);
-    if (href) {
-      const a = el('a', 'open link ↗');
-      a.href = href;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.title = href;
-      sub.append(a);
-    }
-    if (first.command) sub.append(commandChip(first.command));
+    // A keyed row closes every member, so every member's distinct link and command is shown.
+    for (const href of new Set(row.items.map((i) => safeUrl(i.link)).filter(Boolean))) sub.append(linkNode(href));
+    for (const command of new Set(row.items.map((i) => i.command).filter(Boolean))) sub.append(commandChip(command));
     if (opts.source) for (const s of row.sessions) sub.append(el('span', s, 'needs-src'));
     for (const who of new Set(row.items.map((i) => origin(i, opts.source)).filter(Boolean))) sub.append(el('span', who));
     const when = opts.ago && opts.ago(done ? first.done_at || first.updated_at : first.created_at, opts.now || Date.now() / 1000);
@@ -186,11 +192,17 @@
   // A closed item as a one-item row.
   const closedRow = (item) => ({id: item.session + '/' + item.id, key: item.key || '', kind: item.kind || 'do', items: [item], sessions: [item.session]});
 
-  // POST each session's ops as the user. Returns the first failure ({status, data}) or null.
+  // PATCH each session's ops as the user. Returns the first failure ({status, data}, status 0 when
+  // devbox could not be reached) or null. Sessions before a failure stay written.
   async function apply(opsBySession, fetchImpl = fetch) {
     for (const [session, ops] of Object.entries(opsBySession)) {
-      const r = await fetchImpl('/api/sessions/' + encodeURIComponent(session) + '/widgets/needs', {
-        method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ops})});
+      let r;
+      try {
+        r = await fetchImpl('/api/sessions/' + encodeURIComponent(session) + '/widgets/needs', {
+          method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ops})});
+      } catch (e) {
+        return {status: 0, data: {error: 'could not reach devbox (' + (e && e.message || e) + ')'}};
+      }
       if (!r.ok) {
         let data = null;
         try { data = await r.json(); } catch {}
@@ -200,7 +212,7 @@
     return null;
   }
 
-  root.devboxNeeds = {KINDS, isOpen, rows, sections, closed, closedRow, stateOps, mergeOps, moveOp, treeCount, treeRevs,
+  root.devboxNeeds = {KINDS, isOpen, rows, sections, closed, closedRow, stateOps, mergeOps, moveOps, treeSessions, treeCount, treeRevs,
     countText, renderRow, button, apply, safeUrl};
   if (typeof module !== 'undefined') module.exports = root.devboxNeeds;
 })(typeof window === 'undefined' ? globalThis : window);

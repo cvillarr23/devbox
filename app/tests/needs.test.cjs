@@ -27,31 +27,61 @@ test('a tick sets the state of every item in the row, by owning session, without
     core:[{op:'update',id:'n1',fields:{state:'done'}}],ui:[{op:'update',id:'n4',fields:{state:'done'}}]});
 });
 
-test('merging gives both rows one key: an existing one, else one made from the first item',()=>{
-  const [a,b]=N.rows([item('core','n1'),item('ui','n2',{key:'bao:x'})]);
-  assert.deepEqual(N.mergeOps(a,b),{key:'bao:x',ops:{core:[{op:'update',id:'n1',fields:{key:'bao:x'}}]}});
+test('merging gives both rows one key, every member checked against the version the panel saw',()=>{
+  const [a,b]=N.rows([item('core','n1',{v:3}),item('ui','n2',{key:'bao:x'})]);
+  assert.deepEqual(N.mergeOps(a,b),{key:'bao:x',ops:{
+    core:[{op:'update',id:'n1',base_v:3,fields:{key:'bao:x'}}],ui:[{op:'update',id:'n2',base_v:1,fields:{key:'bao:x'}}]}});
   const [c,d]=N.rows([item('core','n1'),item('ui','n2')]);
   assert.equal(N.mergeOps(c,d).key,'merge:core/n1');
-  assert.equal(Object.keys(N.mergeOps(c,d).ops).length,2);
 });
 
-test('moves step over closed items and stop at the ends',()=>{
-  const items=[item('s','n1'),item('s','n2',{state:'done'}),item('s','n3'),item('s','n4')];
-  assert.deepEqual(N.moveOp(items,'n3',-1),{op:'move',id:'n3',before:'n1'});
-  assert.deepEqual(N.moveOp(items,'n1',1),{op:'move',id:'n1',before:'n4'});
-  assert.deepEqual(N.moveOp(items,'n3',1),{op:'move',id:'n3'});
-  assert.equal(N.moveOp(items,'n1',-1),null);
-  assert.equal(N.moveOp(items,'n4',1),null);
+test('sessions named like Object properties group safely',()=>{
+  const ops=N.stateOps([item('constructor','n1'),item('__proto__','n2'),item('toString','n3')],'done');
+  assert.deepEqual(Object.keys(ops).sort(),['__proto__','constructor','toString']);
+  assert.equal(ops.constructor[0].id,'n1');
 });
 
-test('closed items newest first',()=>{
+test('moves go by displayed rows, a keyed row moving with all its members',()=>{
+  const items=[item('s','a',{key:'k'}),item('s','x',{state:'done'}),item('s','b',{key:'k'}),item('s','c'),item('s','d')];
+  const list=N.rows(items);  // [a+b], c, d
+  assert.deepEqual(N.moveOps(items,list,1,-1),[{op:'move',id:'c',before:'a'}]);
+  assert.deepEqual(N.moveOps(items,list,0,1),[{op:'move',id:'a',before:'d'},{op:'move',id:'b',before:'d'}]);
+  assert.deepEqual(N.moveOps(items,list,1,1),[{op:'move',id:'c'}]);
+  assert.deepEqual(N.moveOps(items,list,0,-1),[]);
+  assert.deepEqual(N.moveOps(items,list,2,1),[]);
+});
+
+test('closed items newest first, all of them unless limited',()=>{
+  const many=Array.from({length:25},(_,i)=>item('s','n'+i,{state:'done',done_at:i}));
+  assert.equal(N.closed(many).length,25);
+  assert.equal(N.closed(many,null,3).length,3);
   const out=N.closed([item('s','n1',{state:'done',done_at:5}),item('s','n2',{state:'dismissed',done_at:9}),item('s','n3')]);
   assert.deepEqual(out.map(i=>i.id),['n2','n1']);
 });
 
+test('a keyed row shows each member\'s distinct link and command, and the checkbox names the item',()=>{
+  const made=[];
+  const fake=(tag)=>{const e={tag,children:[],dataset:{},className:'',textContent:'',attrs:{},append(...c){this.children.push(...c);},setAttribute(k,v){this.attrs[k]=v;}};made.push(e);return e;};
+  global.document={createElement:fake,createTextNode:(t)=>({text:t})};
+  const [row]=N.rows([item('a','n1',{key:'k',link:'https://x.test/1',command:'make a'}),item('b','n1',{key:'k',link:'https://x.test/2',command:'make a'})]);
+  N.renderRow(row,{source:true});
+  assert.deepEqual(made.filter(e=>e.tag==='a').map(e=>e.href),['https://x.test/1','https://x.test/2']);
+  assert.deepEqual(made.filter(e=>e.tag==='code').map(e=>e.textContent),['make a']);
+  assert.equal(made.find(e=>e.tag==='input').attrs['aria-label'],'Done: n1');
+  delete global.document;
+});
+
+test('a write that cannot reach devbox is a failure result, not a rejection',async()=>{
+  const failed=await N.apply({s:[{op:'update',id:'n1',fields:{state:'done'}}]},async()=>{throw new Error('offline');});
+  assert.equal(failed.status,0);
+  assert.match(failed.data.error,/offline/);
+  assert.equal(await N.apply({s:[]},async()=>({ok:true})),null);
+});
+
 test('tree counts and revs cover the root and every descendant once',()=>{
-  const nodes={pm:{needs_open:1,children:['a','b'],widget_revs:{needs:2}},a:{needs_open:2,children:['a1']},a1:{needs_open:3,children:['a']},b:{children:[]}};
-  assert.equal(N.treeCount(nodes,'pm'),6);
+  const nodes={pm:{needs_open:1,children:['a','b','sh'],widget_revs:{needs:2}},a:{needs_open:2,children:['a1']},a1:{needs_open:3,children:['a']},b:{children:[]},
+    sh:{kind:'shell',needs_open:7,children:[]}};
+  assert.equal(N.treeCount(nodes,'pm'),6,'scratch shells are not in the subtree read');
   assert.equal(N.treeRevs(nodes,'pm'),'pm:2,a:0,a1:0,b:0');
   assert.equal(N.countText(2,5),'2 prompts · 5 items');
   assert.equal(N.countText(0,1),'1 item');

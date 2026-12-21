@@ -454,27 +454,46 @@
   }
 
   // --- Needs-me items: the subtree's, read again whenever a session's needs rev moves ---------
-  let needsItems = null, needsRevs = '', needsLoading = false, needsShowDone = false, merging = null, needsNote = '';
+  let needsItems = null, needsRevs = '', needsLoading = false, needsAgain = false, needsRetry = null;
+  let needsShowDone = false, merging = null, needsNote = '', needsError = '';
 
+  // One read at a time; a rev that moves during it, or a write, asks for one more read after it.
   async function loadNeeds() {
     const revs = N.treeRevs(state.nodes, state.root);
-    if (needsLoading || revs === needsRevs) return;
+    if (revs === needsRevs && !needsAgain) return;
+    if (needsLoading) { needsAgain = true; return; }
     needsLoading = true;
+    needsAgain = false;
+    clearTimeout(needsRetry);
     try {
       const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/widgets/needs?scope=subtree');
-      if (r.ok) { needsItems = (await r.json()).items; needsRevs = revs; }
-    } catch (e) { console.error(e); } finally { needsLoading = false; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      needsItems = inTree((await r.json()).items);
+      needsRevs = revs;
+      needsError = '';
+    } catch (e) {
+      needsError = 'Could not load the Needs-me items (' + (e && e.message || e) + '). Retrying…';
+      needsRetry = setTimeout(() => { needsAgain = true; loadNeeds(); }, 5000);
+    } finally { needsLoading = false; }
     if (mode === 'prompts') renderNeeds(M.promptCount(state.nodes, state.root));
+    if (needsAgain) loadNeeds();
+  }
+
+  // The read goes ten levels down, the tree stream only as deep as this workspace shows: keep the
+  // items of the sessions the stream covers, so the list, its counts and its refreshes agree.
+  function inTree(items) {
+    const shown = new Set(N.treeSessions(state.nodes, state.root));
+    return items.filter((i) => shown.has(i.session));
   }
 
   function renderNeeds(prompts) {
-    const sig = JSON.stringify([needsItems, merging, needsShowDone, needsNote, prompts]);
+    const sig = JSON.stringify([needsItems, merging, needsShowDone, needsNote, needsError, prompts]);
     if (sig === lastText.needs) return;
     lastText.needs = sig;
     const rows = N.rows(needsItems || []);
     const out = document.createDocumentFragment();
     const bar = el('div', undefined, 'ws-needs-bar');
-    const summary = needsItems === null ? 'Loading Needs-me items…' : !rows.length && !prompts ? 'Nothing needs you.' : '';
+    const summary = needsError || (needsItems === null ? 'Loading Needs-me items…' : !rows.length && !prompts ? 'Nothing needs you.' : '');
     bar.append(el('span', summary, 'muted'), needsToggle());
     out.append(bar);
     const {decide, work} = N.sections(rows);
@@ -514,7 +533,7 @@
       const first = N.rows(needsItems).find((r) => r.id === merging);
       return [dismiss, N.button('Merge here', 'Give both one key: they show as one row and one tick closes both', () => {
         merging = null;
-        if (first) writeNeeds(N.mergeOps(first, row).ops, 'Merged.');
+        if (first) writeNeeds(N.mergeOps(first, row).ops, 'Merged.', 'One of them changed meanwhile, so nothing more was merged; the list was reloaded. Try again.');
       })];
     }
     return [dismiss, N.button('Merge…', 'Pick another item that asks for the same thing', () => { merging = row.id; renderNeeds(M.promptCount(state.nodes, state.root)); })];
@@ -527,12 +546,15 @@
       checked ? (n > 1 ? 'Done: all ' + n + ' closed. ' : 'Done. ') + 'The agents that asked were told.' : 'Reopened.');
   }
 
-  // Write OPS (by owning session) as the user, then read the list again.
-  async function writeNeeds(ops, done) {
+  // Write OPS (by owning session) as the user, then read the list again whatever happened, so a
+  // failed or partly applied write shows its real outcome and the checkbox comes back.
+  async function writeNeeds(ops, done, conflict) {
     const failed = await N.apply(ops);
-    needsNote = failed ? 'Not saved: ' + ((failed.data && failed.data.error) || failed.status) : done;
-    needsRevs = '';
+    needsNote = !failed ? done : failed.status === 409 && conflict ? conflict : 'Not saved: ' + ((failed.data && failed.data.error) || failed.status);
+    needsAgain = true;
+    lastText.needs = null;
     await loadNeeds();
+    lastText.needs = null;
     renderNeeds(M.promptCount(state.nodes, state.root));
   }
 
