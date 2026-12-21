@@ -1,5 +1,8 @@
 /* Component styles (dx-*), ported from the #398 design. Only tokens from tokens.css, so a theme
    or a density change restyles every component. Pages may set layout, never colours or sizes. */
+[class*="dx-"], [class*="dx-"] *, [class*="dx-"]::before, [class*="dx-"]::after { box-sizing: border-box }
+/* Text for screen readers only, such as a PR state that the badge otherwise shows by colour. */
+.dx-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0 }
 .dx { font: var(--fs)/var(--lh) var(--font-sans); color: var(--fg) }
 .dx-icon { width: var(--icon); height: var(--icon); flex: none; display: inline-block; vertical-align: -.18em }
 .dx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--ctl-h); padding: 0 var(--pad-x); border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 500 var(--fs-sm)/1 var(--font-sans); cursor: pointer; white-space: nowrap; transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease) }
@@ -65,6 +68,7 @@
 .dx-row .ln { display: flex; flex-wrap: wrap; gap: 4px var(--s-4); align-items: center; color: var(--muted); font-size: var(--fs-sm) }
 .dx-row.done .tt { color: var(--muted); text-decoration: line-through }
 .dx-row.clickable { cursor: pointer }
+.dx-row.clickable:focus-visible { outline-offset: -2px }
 .dx-row.clickable:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent) }
 .dx-kind { font: 600 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .05em }
 .k-do, .k-command, .k-state { color: var(--accent) } .k-check, .k-fix, .k-merged { color: var(--done) } .k-decide, .k-decision, .k-prompt { color: var(--waiting) }
@@ -80,7 +84,8 @@
 .dx-cmd code { background: none; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 1em }
 
 /* Section: the widget-shell. A card whose header uses the same lead column as rows, so titles align with row text. */
-.dx-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden }
+.dx-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel) }
+/* No overflow clip, so menus and suggestions inside a section can open past its edge. */
 .dx-section > .hd { display: flex; align-items: center; gap: var(--s-3); min-height: var(--hit); padding-right: var(--pad-x) }
 .dx-section > .hd .tg { flex: 1; min-width: 0; display: grid; grid-template-columns: var(--check) minmax(0, 1fr); column-gap: var(--gap); align-items: center; min-height: var(--hit); padding: 0 0 0 var(--pad-x); background: none; border: 0; color: var(--fg); font: 600 var(--fs)/1.2 var(--font-sans); text-align: left; cursor: pointer }
 .dx-section > .hd .tw { color: var(--muted); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease) }
@@ -110,12 +115,13 @@
 .dx-skel i { display: block; height: .75em; border-radius: 4px; background: linear-gradient(90deg, var(--surface-2) 25%, var(--line-soft) 50%, var(--surface-2) 75%); background-size: 300% 100%; animation: shimmer 1.4s linear infinite }
 @keyframes shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
 
-.dx-topbar { display: flex; align-items: center; gap: var(--s-3); height: 52px; padding: 0 var(--pad-x); background: var(--surface); border-bottom: 1px solid var(--line) }
+.dx-topbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-height: 52px; padding: var(--s-2) var(--pad-x); background: var(--surface); border-bottom: 1px solid var(--line) }
 .dx-topbar .brand { font-weight: 700; letter-spacing: -.01em; font-size: var(--fs-lg); display: flex; align-items: center; gap: 6px }
-.dx-topbar .crumb { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0; font-size: var(--fs-sm) }
+.dx-topbar .crumb { display: flex; align-items: center; gap: 6px; color: var(--muted); min-width: 0; flex: 1 1 12rem; font-size: var(--fs-sm) }
+.dx-topbar .crumb > span { white-space: nowrap }
 .dx-topbar .crumb b { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .dx-topbar .sp { flex: 1 }
-.dx-topbar .tgrp { display: flex; gap: 6px; align-items: center }
+.dx-topbar .tgrp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
 .dx-topbar .div { width: 1px; height: 20px; background: var(--line) }
 
 .dx-field { display: grid; gap: 6px }
@@ -126,13 +132,12 @@
 .dx-textarea { height: auto; padding: var(--s-3) var(--s-4); font: var(--fs-xs)/1.55 var(--font-mono); resize: vertical; min-height: 6rem }
 .dx-input:disabled { opacity: .55 }
 .dx-field.invalid .dx-input { border-color: var(--bad) }
-.dx-switch { appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; flex: none; margin: 0; transition: background var(--dur-1) var(--ease) }
-.dx-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform var(--dur-1) var(--ease) }
+.dx-switch { appearance: none; width: var(--sw-w); height: var(--sw-h); border-radius: 999px; background: var(--line); position: relative; cursor: pointer; flex: none; margin: 0; transition: background var(--dur-1) var(--ease) }
+.dx-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: var(--sw-knob); height: var(--sw-knob); border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform var(--dur-1) var(--ease) }
 .dx-switch:checked { background: var(--accent) }
-.dx-switch:checked::after { transform: translateX(16px) }
-[data-density="comfortable"] .dx-switch { width: 46px; height: 28px }
-[data-density="comfortable"] .dx-switch::after { width: 24px; height: 24px }
-[data-density="comfortable"] .dx-switch:checked::after { transform: translateX(18px) }
+.dx-switch:checked::after { transform: translateX(calc(var(--sw-w) - var(--sw-knob) - 4px)) }
+/* High contrast's track is white unchecked and yellow checked; a black thumb shows on both. */
+:root[data-theme="hc"] .dx-switch::after { background: var(--accent-fg) }
 .dx-seg { display: inline-flex; justify-self: start; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; height: var(--ctl-h) }
 .dx-seg button { font: 500 var(--fs-sm) var(--font-sans); border: 0; background: var(--surface); color: var(--muted); padding: 0 var(--s-4); cursor: pointer }
 .dx-seg button + button { border-left: 1px solid var(--line) }

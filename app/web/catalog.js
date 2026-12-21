@@ -1,6 +1,5 @@
 // /dev/components: every component in each of its fixture states, with switches for theme,
-// density and width; page-wide fixtures such as the top bar always span the page. Plugin
-// overrides show beside the default they replace.
+// density and width. Plugin overrides show beside the default they replace.
 import {html, render, useState, Seg, TopBar, Badge, registry} from 'devbox/ui';
 import {setTheme, theme} from './ui/boot.js';
 import {FIXTURES} from './ui/fixtures/index.js';
@@ -11,15 +10,15 @@ const DENSITIES = ['Compact', 'Comfortable'];
 
 const keyOf = (map, value) => Object.keys(map).find((k) => map[k] === value);
 
-function State({name, fn, wide}) {
+function State({name, fn}) {
   let body;
   try { body = fn(); } catch (e) { body = html`<span class="cat-err">${e.message}</span>`; }
-  return html`<div class="cat-state" style=${wide ? {width: '100%'} : null}><small>${name}</small><div class="cat-frame">${body}</div></div>`;
+  return html`<div class="cat-state"><small>${name}</small><div class="cat-frame">${body}</div></div>`;
 }
 
 function Group({id, fixture}) {
   return html`<section class="cat-group" id=${id}><header><h2>${fixture.name}</h2><p>${fixture.note}</p></header>
-    <div class="cat-states">${Object.entries(fixture.states).map(([name, fn]) => html`<${State} key=${name} name=${name} fn=${fn} wide=${fixture.wide}/>`)}</div></section>`;
+    <div class="cat-states">${Object.entries(fixture.states).map(([name, fn]) => html`<${State} key=${name} name=${name} fn=${fn}/>`)}</div></section>`;
 }
 
 // Each installed override next to its default with the same fixture, plus refused or failed ones.

@@ -47,6 +47,18 @@ test('a hidden tab stops polling and becoming visible refreshes at once', async 
   assert.equal(n, 2);
 });
 
+test('coming back online polls at once instead of waiting for the pending timer', async () => {
+  const env = fakeEnv();
+  let n = 0;
+  pollScheduler(() => { n++; }, 1000, env);
+  await settle();
+  assert.equal(env.timers.size, 1);
+  env.setVisible(true);
+  await settle();
+  assert.equal(n, 2);
+  assert.equal(env.timers.size, 1);
+});
+
 test('stop leaves no timer and no listener', async () => {
   const env = fakeEnv();
   const s = pollScheduler(() => {}, 1000, env);

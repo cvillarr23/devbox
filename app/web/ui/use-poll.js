@@ -13,9 +13,12 @@ export function pollScheduler(fn, ms, env) {
     running = false;
     if (!stopped && env.visible() && !timer) timer = env.setTimeout(tick, ms);
   };
+  // Hidden: drop the pending poll. Visible again or back online: poll now unless one is running.
   const off = env.onVisibility(() => {
     if (stopped) return;
-    if (!env.visible()) { env.clearTimeout(timer); timer = null; } else if (!timer && !running) tick();
+    env.clearTimeout(timer);
+    timer = null;
+    if (env.visible() && !running) tick();
   });
   tick();
   return {
@@ -37,12 +40,15 @@ const browserEnv = () => ({
 
 // Polls fn every ms while `enabled` (a widget passes its open state) and the tab is visible.
 // It refreshes at once on becoming visible or reconnecting, and leaves no timer when unmounted.
+// Calls never overlap, even across a fold and unfold, so an older answer can't land after a newer one.
 export function usePoll(fn, ms, {enabled = true} = {}) {
   const latest = useRef(fn);
+  const inflight = useRef(Promise.resolve());
   latest.current = fn;
   useEffect(() => {
     if (!enabled) return undefined;
-    const s = pollScheduler(() => latest.current(), ms, browserEnv());
+    const run = () => (inflight.current = inflight.current.catch(() => {}).then(() => latest.current()));
+    const s = pollScheduler(run, ms, browserEnv());
     return () => s.stop();
   }, [enabled, ms]);
 }

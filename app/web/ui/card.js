@@ -1,5 +1,6 @@
 import {html, cx} from './html.js';
-import {Badge, PR, StatusBadge, WorkItem} from './badge.js';
+import {Badge, PR, WorkItem} from './badge.js';
+import {get} from './registry.js';
 import {Progress} from './progress.js';
 
 // A plain card. tone="waiting" gives the amber border used for anything waiting on the user.
@@ -21,8 +22,10 @@ function attention(session) {
 // The default session-card (registry contract 1). Props: {session, actions?}, where session is
 // {name, title?, state, wi?: {kind, ref, url?}, todo?: [done, total], blocked?, needs?, age?, prs?: [pr]}.
 // A title, then name, work item and age, then progress, attention badges and a PR block.
+// Its status badge resolves through the registry, so a status-badge override shows here too.
 export function SessionCard({session, actions}) {
   const s = session;
+  const StatusBadge = get('status-badge');
   return html`<div class=${cx('dx-card', s.state === 'waiting' && 'waiting')}>
     <div class="hd"><div><div class="title">${s.title || s.name}</div><${SessionIds} session=${s}/></div><${StatusBadge} state=${s.state}/></div>
     ${s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${s.blocked}/>`}

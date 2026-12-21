@@ -40,6 +40,14 @@ test('an override that throws falls back to the default and is recorded', () => 
   assert.deepEqual(registry.errors().map((e) => [e.name, e.source, e.message]), [['status-badge', 'broken-plugin', 'boom']]);
 });
 
+test('a replacement override gets a fresh try after the previous one threw', () => {
+  registry.override('status-badge', {contract: 1, component: () => { throw new Error('boom'); }});
+  const C = registry.get('status-badge');
+  assert.match(render(h(C, {state: 'idle'})), /Idle/);
+  registry.override('status-badge', {contract: 1, component: () => h('b', null, 'fixed')});
+  assert.equal(render(h(C, {state: 'idle'})), '<b>fixed</b>');
+});
+
 test('get returns the same component each time, so an override added later shows', () => {
   const C = registry.get('widget-shell');
   assert.equal(registry.get('widget-shell'), C);

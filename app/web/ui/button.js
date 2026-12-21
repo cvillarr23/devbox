@@ -8,7 +8,7 @@ export function Button({variant, size, icon, loading, disabled, focus, onClick, 
     ${loading ? html`<span class="spin" aria-hidden="true"></span>` : icon && html`<${Icon} n=${icon}/>`}${children}</button>`;
 }
 
-// An icon-only button; `label` is its accessible name and tooltip.
-export function IconButton({icon, label, onClick, ok}) {
-  return html`<button type="button" class=${cx('dx-ibtn', ok && 'ok')} aria-label=${label} title=${label} onClick=${onClick}><${Icon} n=${icon}/></button>`;
+// An icon-only button; `label` is its accessible name and tooltip. Other aria-* props pass through.
+export function IconButton({icon, label, onClick, ok, ...aria}) {
+  return html`<button type="button" class=${cx('dx-ibtn', ok && 'ok')} aria-label=${label} title=${label} ...${aria} onClick=${onClick}><${Icon} n=${icon}/></button>`;
 }

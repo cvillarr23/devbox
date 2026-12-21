@@ -54,12 +54,12 @@
 :root, [data-density="compact"] {
   --fs: 15px; --fs-sm: 13.5px; --fs-xs: 12.5px; --fs-lg: 17px; --lh: 1.45;
   --row-y: 8px; --pad-x: 12px; --ctl-h: 32px; --ctl-sm: 26px; --hit: 36px; --check: 18px; --icon: 16px; --gap: 10px;
-  --r-panel: 10px; --r-ctl: 7px;
+  --r-panel: 10px; --r-ctl: 7px; --sw-w: 38px; --sw-h: 22px; --sw-knob: 18px;
 }
 [data-density="comfortable"] {
   --fs: 16px; --fs-sm: 14.5px; --fs-xs: 13.5px; --fs-lg: 19px; --lh: 1.45;
   --row-y: 12px; --pad-x: 16px; --ctl-h: 44px; --ctl-sm: 36px; --hit: 48px; --check: 22px; --icon: 18px; --gap: 12px;
-  --r-panel: 12px; --r-ctl: 9px;
+  --r-panel: 12px; --r-ctl: 9px; --sw-w: 46px; --sw-h: 28px; --sw-knob: 24px;
 }
 
 @media (prefers-reduced-motion: reduce) {

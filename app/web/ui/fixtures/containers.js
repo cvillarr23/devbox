@@ -30,7 +30,7 @@ export const states = {name: 'Empty, loading and error', note: 'Short copy, no r
   error: () => html`<div class="dx-section"><${ErrorRetry} text="502: Could not load events"/></div>`,
 }};
 
-export const topbar = {name: 'Top bar', wide: true, note: 'Breadcrumb on the left, grouped actions on the right, one control height', states: {
+export const topbar = {name: 'Top bar', note: 'Breadcrumb on the left, grouped actions on the right, one control height', states: {
   session: () => html`<${TopBar} crumb=${html`<${Icon} n="left"/><span>Sessions</span><${Icon} n="right"/><span>pm-ui</span><${Icon} n="right"/><b>Needs-me widget and card badge</b>`}>
     <span class="tgrp"><${Button} variant="ghost" icon="handoff">Hand off<//><${Button} variant="ghost" icon="globe">Browser<//></span><span class="div"></span>
     <span class="tgrp"><${Badge} tone="done" icon="check">Connected<//><${IconButton} icon="sliders" label="Settings"/></span><//>`,

@@ -18,6 +18,7 @@ export const contracts = Object.fromEntries(Object.entries(CORE).map(([name, c])
 
 const overrides = {};
 const failures = [];
+let revision = 0;
 const wrappers = {};
 
 const major = (v) => parseInt(String(v), 10);
@@ -35,7 +36,7 @@ export function override(name, {contract, component, source = 'plugin'} = {}) {
     record(name, new Error(`implements contract ${contract}, core is ${CORE[name].contract}`), source);
     return false;
   }
-  overrides[name] = {component, source};
+  overrides[name] = {component, source, revision: ++revision};
   return true;
 }
 
@@ -63,6 +64,7 @@ class Boundary extends Component {
 
 // The component to render for NAME: the override inside an error boundary, else the default.
 // The same function is returned every time, so an override added later shows on the next render.
+// The boundary is keyed by registration, so a replacement override gets a fresh try.
 export function get(name) {
   if (!CORE[name]) throw new Error(`${name} is not an overridable component`);
   if (!wrappers[name]) {
@@ -70,7 +72,7 @@ export function get(name) {
     wrappers[name] = function Registered(props) {
       const o = overrides[name];
       if (!o) return html`<${Default} ...${props}/>`;
-      return html`<${Boundary} key=${o.source} name=${name} source=${o.source} Override=${o.component} Default=${Default} props=${props}/>`;
+      return html`<${Boundary} key=${o.revision} name=${name} source=${o.source} Override=${o.component} Default=${Default} props=${props}/>`;
     };
   }
   return wrappers[name];

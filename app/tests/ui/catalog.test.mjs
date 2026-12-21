@@ -20,11 +20,12 @@ for (const [key, fixture] of Object.entries(FIXTURES)) {
   test(`${fixture.name} matches its snapshot`, () => {
     const file = new URL(`${key}.html`, DIR);
     const actual = snapshot(fixture.states);
-    if (UPDATE || !existsSync(file)) {
+    if (UPDATE) {
       mkdirSync(DIR, {recursive: true});
       writeFileSync(file, actual);
       return;
     }
+    assert.ok(existsSync(file), `no snapshot for ${key}; run UPDATE_SNAPSHOTS=1 node --test app/tests/ui/ and commit it`);
     assert.equal(actual, readFileSync(file, 'utf8'), `${key} changed; run with UPDATE_SNAPSHOTS=1 if that is intended`);
   });
 }

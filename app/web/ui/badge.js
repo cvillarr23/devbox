@@ -31,14 +31,15 @@ export const prRef = (pr) => `${String(pr.repo || '').split('/').pop()}#${pr.n}`
 // pr: {repo, n, state: open|draft|merged|closed, title?, checks?: pass|fail|pending, url?}.
 export function PR({pr, noTitle}) {
   return html`<a class=${cx('dx-pr', pr.state)} href=${safeUrl(pr.url) || undefined} target="_blank" rel="noopener noreferrer" title=${`${pr.repo}#${pr.n} · ${pr.state}`}>
-    <span class="st"><${Icon} n=${PR_ICON[pr.state] || 'pr'}/></span><span class="ref">${prRef(pr)}</span>
+    <span class="st"><${Icon} n=${PR_ICON[pr.state] || 'pr'}/><span class="dx-sr">${pr.state}</span></span><span class="ref">${prRef(pr)}</span>
     ${!noTitle && pr.title && html`<span class="tt">${pr.title}</span>`}
     ${pr.checks && html`<span class=${cx('ck', pr.checks)} title=${'checks ' + pr.checks}><${Icon} n=${CHECK_ICON[pr.checks]} size="14px"/></span>`}</a>`;
 }
 
 // The default pr-badge (registry contract 1): {pr} as above, as a pill for tight places.
+// The state is in the text for screen readers, since the badge shows it by colour and icon.
 export function PRBadge({pr}) {
-  return html`<${Badge} tone=${PR_TONE[pr.state]} icon=${PR_ICON[pr.state] || 'pr'}>${prRef(pr)}<//>`;
+  return html`<${Badge} tone=${PR_TONE[pr.state]} icon=${PR_ICON[pr.state] || 'pr'} title=${`${pr.repo}#${pr.n} · ${pr.state}`}>${prRef(pr)}<span class="dx-sr"> ${pr.state}</span><//>`;
 }
 
 // A GitHub issue or Jira key: wi = {kind: github|jira, ref, url?}.
