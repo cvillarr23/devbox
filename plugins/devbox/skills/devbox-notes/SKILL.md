@@ -34,6 +34,8 @@ Rules:
 - Don't write secrets or tokens into notes.
 - Something only the user can do, check or decide goes on their Needs-me list
   (`devbox needs add`, the devbox-needs skill), not into the notes, where it gets buried.
+- Fixes, decisions, commands, releases and your progress go in the journal (`devbox journal add`,
+  the devbox-journal skill), and a hand-off in the status block (`devbox handoff write`).
 - Try automatic detection before asking the user for a session name. If it fails,
   report the error and ask which session they mean, then use `--session`. Don't guess.
 

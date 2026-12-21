@@ -27,6 +27,7 @@ MAX_ITEMS = 500
 LOG_MAX_BYTES = 1024 * 1024
 LOG_DEFAULT_LIMIT = 200
 USER = "user"  # the actor for dashboard writes (messages.USER)
+AUTO = "auto"  # the actor for entries devbox writes itself (a PR's journal entry)
 
 
 class ItemConflict(Exception):
@@ -98,6 +99,13 @@ class Spec:
 
 JOURNAL_TYPES = ("note", "command", "link", "pr", "fix", "decision", "release", "handoff",
                  "plan", "progress", "blocker", "question")
+# What an ancestor sees of its subtree's journal by default: the outcomes, not the play-by-play.
+CURATED_TYPES = ("decision", "pr", "release", "fix", "blocker", "handoff")
+# The agent log (#40) is the journal filtered to these types.
+AGENT_TYPES = ("plan", "progress", "blocker", "question", "handoff")
+# pr_watcher.LIFECYCLES, repeated here so the store does not import the watcher.
+PR_STATES = ("draft", "ready", "checks_failed", "changes_requested", "approved", "merge_ready", "merged", "closed")
+STATUS_ID = "status"  # the status widget's one item
 
 REGISTRY = {
     "notes": Spec("text"),
@@ -121,7 +129,18 @@ REGISTRY = {
         "link": Field("url", max_len=2048),
         "command": Field(),
         "pr": Field(max_len=200),
+        "state": Field("choice", choices=PR_STATES),
+        "output": Field(max_len=4000),
+        "problem": Field(),
+        "why": Field(),
+        "tags": Field(max_len=500),
     }, prefix="j"),
+    # The hand-off status block: one item, replaced on each hand-off and read after a resume.
+    "status": Spec("items", {
+        "goal": Field(),
+        "state": Field(max_len=4000),
+        "next": Field(max_len=4000),
+    }, prefix="s"),
 }
 
 
@@ -297,7 +316,8 @@ def counters(name):
 
 
 def _counted_files(name):
-    return [_path(name, "needs"), _path(name, "todo"), _meta_path(name, "journal"), store.notes_path(name)]
+    return [_path(name, "needs"), _path(name, "todo"), _path(name, "status"), _meta_path(name, "journal"),
+            store.notes_path(name)]
 
 
 def _stamp(path):

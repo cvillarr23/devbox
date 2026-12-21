@@ -6,13 +6,15 @@ expensive way to continue.
 
 Instead:
 
-1. Ask the agent for a hand-off ("hand off", "write a hand-off", "wrap up for the night").
-   The `devbox-handoff` skill has it append a `## Hand-off YYYY-MM-DD HH:MM` section to the
-   session's notes: what was done, PRs and issues with their state, children and their
-   state, open questions and next steps. It appends only, so your own notes are untouched
-   and older hand-offs stay. devbox makes no model call; the agent writes the text.
+1. Ask the agent for a hand-off ("hand off", "write a hand-off", "wrap up for the night"),
+   or press **Hand off**. The `devbox-handoff` skill has it record missing decisions and
+   fixes in the journal and user-only actions on Needs me, then write the session's status
+   block (`devbox handoff write`): the goal, where the work stands and the next steps. Each
+   hand-off replaces the status block and adds one `handoff` journal entry, so older ones
+   stay in the journal. Your notes are untouched. devbox makes no model call; the agent
+   writes the text.
 2. Run `/clear` in the agent.
-3. Tell it: "read your notes' latest hand-off and continue".
+3. Tell it: "read your hand-off and continue". It runs `devbox handoff show`.
 
 The same hand-off is worth writing before a finished session is killed.
 

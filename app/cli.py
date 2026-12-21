@@ -202,6 +202,81 @@ def needs_parser(sub):
     merge.add_argument('--key', help='the key to share (default: one the items already have)')
 
 
+def run_journal(args):
+    import journal
+    if args.action == 'add':
+        fields = {'link': args.link, 'pr': journal.pr_ref(args.pr, _origin_url()) if args.pr else None,
+                  'command': args.user_command, 'output': _stdin_or(args.output), 'problem': args.problem,
+                  'why': args.why, 'tags': args.tags}
+        entry = journal.add(widget_request, args.type, _stdin_or(args.text), **fields)
+        print(json.dumps(entry, indent=2) if args.json else 'added %s (%s)' % (entry['id'], entry['type']))
+        return
+    found = journal.entries(widget_request, args.type, args.since, args.author, args.scope, args.limit)
+    print(json.dumps(found, indent=2) if args.json else '\n'.join(journal.lines(found)))
+
+
+def run_handoff(args):
+    import journal
+    if args.action == 'write':
+        written = journal.handoff_write(widget_request, _stdin_or(args.goal), _stdin_or(args.state),
+                                        _stdin_or(args.next_steps))
+        print(json.dumps(written, indent=2) if args.json else 'status written; journal entry %s' % written['entry']['id'])
+        return
+    shown = journal.handoff_show(widget_request)
+    print(json.dumps(shown, indent=2) if args.json else '\n'.join(journal.handoff_lines(shown, widget_caller(None)[0])))
+
+
+def _stdin_or(value):
+    """VALUE, or stdin when VALUE is -."""
+    return sys.stdin.read().strip() if value == '-' else value
+
+
+def _origin_url():
+    """The current repository's origin URL, to name a bare PR number; None outside a repository."""
+    try:
+        return subprocess.run(['git', 'remote', 'get-url', 'origin'], capture_output=True, text=True,
+                              timeout=5).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def journal_parser(sub):
+    import widgets
+    journal = sub.add_parser('journal', help="the session's journal: timestamped, typed entries of what happened")
+    actions = journal.add_subparsers(dest='action', required=True)
+    add = actions.add_parser('add', help='add an entry (TEXT - reads stdin)')
+    add.add_argument('text', nargs='?', help='Markdown; for a fix, the fix (and --problem the problem)')
+    add.add_argument('--type', choices=widgets.JOURNAL_TYPES, default='note')
+    add.add_argument('--link', metavar='URL', help='an http(s) page the entry points to')
+    add.add_argument('--pr', metavar='N|OWNER/REPO#N', help="a PR; a bare number names one in this checkout's repository")
+    add.add_argument('--command', dest='user_command', metavar='CMD', help='a command (shown with a copy button)')
+    add.add_argument('--output', metavar='TEXT', help="the command's output, a short snippet (- reads stdin)")
+    add.add_argument('--problem', help='fix: the problem it fixed')
+    add.add_argument('--why', help='decision: why')
+    add.add_argument('--tags', metavar='A,B', help='comma-separated tags')
+    add.add_argument('--json', action='store_true')
+    list_ = actions.add_parser('list', help='entries, oldest first (--scope curated adds your subtree\'s outcomes)')
+    list_.add_argument('--type', metavar='A,B', help='only these types; `agent` means plan,progress,blocker,question,handoff')
+    list_.add_argument('--since', metavar='WHEN', help='90m, 2h, 3d, 1w or an ISO date')
+    list_.add_argument('--author', metavar='WHO', help='agent, user, auto or a session name')
+    list_.add_argument('--scope', choices=('session', 'curated', 'subtree'), default='session',
+                       help="curated: yours plus your descendants' decisions, PRs, releases, fixes, blockers and hand-offs")
+    list_.add_argument('--limit', type=int, default=50, help='the newest N after filtering (0: all)')
+    list_.add_argument('--json', action='store_true')
+
+
+def handoff_parser(sub):
+    handoff = sub.add_parser('handoff', help="the session's status block: where the work stands, for the next context")
+    actions = handoff.add_subparsers(dest='action', required=True)
+    write = actions.add_parser('write', help='replace the status block and add a handoff journal entry')
+    write.add_argument('--goal', help='what this session is for (- reads stdin)')
+    write.add_argument('--state', help='where the work stands: done, in progress, blocked (- reads stdin)')
+    write.add_argument('--next', dest='next_steps', metavar='NEXT', help='the next steps (- reads stdin)')
+    write.add_argument('--json', action='store_true')
+    show = actions.add_parser('show', help='the status block, open Needs-me items and recent journal: read this after a resume')
+    show.add_argument('--json', action='store_true')
+
+
 def widget_parser(sub):
     widget = sub.add_parser('widget', help="read and write session widget state (needs, todo, journal, notes)")
     actions = widget.add_subparsers(dest='action', required=True)
@@ -851,6 +926,8 @@ def main():
         prompts.add_argument('--session', help='override automatic detection')
         widget_parser(sub)
         needs_parser(sub)
+        journal_parser(sub)
+        handoff_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -870,6 +947,10 @@ def main():
             return run_widget(args)
         if args.command == 'needs':
             return run_needs(args)
+        if args.command == 'journal':
+            return run_journal(args)
+        if args.command == 'handoff':
+            return run_handoff(args)
         if args.command in ('adopt', 'detach'):
             return run_membership(args)
         if args.command == 'events':
