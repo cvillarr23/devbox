@@ -16,6 +16,7 @@ from pathlib import Path
 import devbox_store as store
 import environments
 import events
+import journal
 import message_router
 import messages
 import work_items
@@ -214,6 +215,18 @@ def _log(rt, session, type, **fields):
         print("pr_watcher: %s: could not log %s: %s" % (session, type, exc), file=sys.stderr)
 
 
+def _journal_pr(rt, session, ref, pr, stage):
+    """Keep SESSION's journal entry for the PR at STAGE, so its badge follows the PR with no agent action.
+    Runs on every pass, not only on a transition: it writes only when the entry is missing or behind,
+    so a PR tracked before the journal, an agent entry added since, or a failed write catch up."""
+    if session not in rt.sessions:
+        return
+    try:
+        journal.sync_pr(session, ref, pr["url"], pr["title"], stage)
+    except (OSError, ValueError) as exc:
+        print("pr_watcher: %s: could not update the journal for %s: %s" % (session, ref, exc), file=sys.stderr)
+
+
 async def _handle(rt, pr, seen, session):
     """Send what is new about PR into SEEN (its stored state); returns the new state."""
     ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
@@ -230,6 +243,7 @@ async def _handle(rt, pr, seen, session):
     if known and seen.get("lifecycle") != stage:
         _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"],
              **{"from": seen.get("lifecycle"), "to": stage})
+    _journal_pr(rt, session, ref, pr, stage)
     if pr["merged"]:
         if not seen.get("merged") and (seen or _merged_since_start(pr)):
             text = "%s merged: %s (%s)" % (ref, pr["title"], pr["url"])
