@@ -160,7 +160,7 @@
         return;
       }
       try {
-        ctx.update(await api(`/api/environments/${encodeURIComponent(target)}`, 'PUT', configFrom(values)), target);
+        ctx.update(await api(`/api/environments/${encodeURIComponent(target)}${env ? '' : '?create=1'}`, 'PUT', configFrom(values)), target);
       } catch (error) { ctx.setStatus(status, error.message, 'err'); }
     };
     return form;

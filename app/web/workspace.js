@@ -915,7 +915,7 @@
         const l = el(b.ordered ? 'ol' : 'ul');
         b.items.forEach((item, i) => {
           const li = el('li');
-          if (b.tasks[i]) { const box = el('input'); box.type = 'checkbox'; box.checked = b.tasks[i].checked; box.disabled = true; li.append(box, ' '); }
+          if (b.tasks[i]) { const box = el('input'); box.type = 'checkbox'; box.checked = b.tasks[i].checked; box.disabled = true; box.setAttribute('aria-label', b.tasks[i].label); li.append(box, ' '); }
           fill(li, item);
           l.append(li);
         });

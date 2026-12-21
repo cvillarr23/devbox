@@ -136,10 +136,15 @@ class Remote:
                 await self.proc.wait()
 
 
+# The keys that say which host or cluster a target is; path and auto_bootstrap can change without moving it.
+TARGET_IDENTITY = {'ssh': ('host',), 'kubernetes': ('context', 'namespace', 'selector', 'container')}
+
+
 def _same_target(recorded, configured):
-    """Whether RECORDED (a session's resolved target) still matches CONFIGURED (the environment's
-    current configuration); resolving only adds keys such as the Kubernetes pod."""
-    return all(recorded.get(key) == value for key, value in configured.items())
+    """Whether RECORDED (a session's resolved target) is still the host or cluster CONFIGURED names,
+    a missing value counting as a value. Resolving only adds keys such as the Kubernetes pod."""
+    keys = TARGET_IDENTITY.get(configured.get('type'), ())
+    return recorded.get('type') == configured.get('type') and all(recorded.get(k) == configured.get(k) for k in keys)
 
 
 def _step(name, ok, detail):
@@ -844,6 +849,8 @@ class Runtime:
             path = await asyncio.to_thread(child_session.create_worktree, origin, spec['worktree'])
         else:
             path = (await self.remotes[parent].call({'operation': 'worktree', 'cwd': origin, 'branch': spec['worktree']}))['path']
+            if not _same_target(self.sessions[parent]['target'], self.targets[spec['environment']]):
+                raise ValueError('The environment was retargeted while the worktree was made; run the spawn again')
         return path, path
 
     async def _start_agent(self, name, spec, prompt):

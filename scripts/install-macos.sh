@@ -18,6 +18,7 @@ set -euo pipefail
 DEVBOX_VERSION=0.5.3
 REPO=cvillarr23/devbox
 PREFIX=${DEVBOX_PREFIX:-"$HOME/Library/Application Support/devbox"}  # a shorter path keeps the control socket bindable
+case "$PREFIX" in /*) ;; *) echo "install-macos: DEVBOX_PREFIX must be an absolute path, not $PREFIX" >&2; exit 1 ;; esac
 LABEL=io.github.cvillarr23.devbox
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/devbox/gateway.log"
@@ -69,6 +70,9 @@ installed() {
   value=$(/usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$PLIST" 2>/dev/null) && printf %s "$value"
   return 0
 }
+
+# Without DEVBOX_PREFIX, an update or uninstall finds the prefix the installed LaunchAgent was set up with.
+if [ -z "${DEVBOX_PREFIX:-}" ] && [ -n "$(installed DEVBOX_BIN_DIR)" ]; then PREFIX=$(dirname "$(installed DEVBOX_BIN_DIR)"); fi
 
 check_mac() {
   [ "$(uname -s)" = Darwin ] || die "this installs devbox natively on macOS; on Linux use the Docker quickstart"

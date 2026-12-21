@@ -245,4 +245,15 @@ def test_a_session_keeps_its_recorded_target_after_the_environment_moves():
     assert runtime._same_target(recorded, {"type": "ssh", "host": "a"})
     assert runtime._same_target({**{"type": "kubernetes", "namespace": "n"}, "pod": "p-1"}, {"type": "kubernetes", "namespace": "n"})
     assert not runtime._same_target(recorded, {"type": "ssh", "host": "b"})
+    assert runtime._same_target({**recorded, "path": ["/x"]}, {**recorded, "path": ["/y"], "auto_bootstrap": True})
+    kube = {"type": "kubernetes", "context": "c", "namespace": "n"}
+    assert not runtime._same_target(kube, {"type": "kubernetes", "namespace": "n"}), "a cleared context is another cluster"
     assert runtime._python_too_old("3.9.18") and not runtime._python_too_old("3.10.0") and not runtime._python_too_old("3.13.0rc1")
+
+
+@pytest.mark.asyncio
+async def test_add_never_replaces_an_existing_name(dashboard):
+    client, app = dashboard
+    headers = {"Origin": client.origin}
+    r = await client.put("/api/environments/box?create=1", json={"type": "ssh", "host": "other"}, headers=headers)
+    assert r.status == 409
