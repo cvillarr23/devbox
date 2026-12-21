@@ -172,7 +172,7 @@ async def test_killing_a_pm_marks_children_parent_gone_and_blocks_msg_to_parent(
     monkeypatch.setattr(runtime.environments, 'run', fake_run)
     await rt.kill('pm')
     assert events.read('kid', 'membership')[-1]['action'] == 'parent_gone'
-    rt.hub._update(rt.sessions, {'kid': {'state': 'idle', 'agents': []}}, {'kid': store.read_meta('kid')}, {})
+    rt.hub._update(rt.sessions, {'kid': {'state': 'idle', 'agents': []}}, {'kid': store.read_meta('kid')}, {}, {})
     assert rt.hub.nodes['kid']['parent_gone'] is True
     with pytest.raises(ValueError, match='parent pm has ended'):
         message_router._addresses(rt, 'kid', None, 'parent')

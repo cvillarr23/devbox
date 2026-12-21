@@ -137,7 +137,7 @@ Sidebar widgets keep their records in one store, so the dashboard, agents and sc
 | `journal` | log | what happened: `type` (note, command, link, pr, fix, decision, release, handoff, plan, progress, blocker, question), `text`, `link`, `command`, `pr` |
 | `notes` | text | the session's `notes.md`; `devbox-notes` and the Notes widget are unchanged |
 
-An **items** widget is `sessions/<name>/widgets/<widget>.json`: a list of items, each with an `id`, a version `v`, `added_by`, `updated_by` (`{session, pane}`, or `{session: "user"}` for the dashboard) and timestamps. A **log** widget is append-only `widgets/<widget>.jsonl`, rotated at 1 MiB like the event log; an edit or removal is appended as a record that names the entry, and reads fold it in. Every widget has a `rev` that moves on each write, so a poller can compare one number. For remote sessions the records live on the gateway, like notes; a remote agent reaches them through the relay.
+An **items** widget is `sessions/<name>/widgets/<widget>.json`: a list of items, each with an `id`, a version `v`, `added_by`, `updated_by` (`{session, pane, uid}`, or `{session: "user"}` for the dashboard) and timestamps. A **log** widget is append-only `widgets/<widget>.jsonl`, rotated at 1 MiB like the event log; an edit or removal is appended as a record that names the entry, and reads fold it in. Every widget has a `rev` that moves on each write, so a poller can compare one number. For remote sessions the records live on the gateway, like notes; a remote agent reaches them through the relay.
 
 A patch is a list of ops, applied all or none:
 
@@ -148,7 +148,15 @@ A patch is a list of ops, applied all or none:
 
 With `base_v`, an op fails with a conflict only when that same item changed or was removed meanwhile, so a tick in the dashboard and an agent adding an item at the same time both succeed. A whole-list replace (`PUT`, `devbox widget set`) takes `base_rev` and fails if anything changed.
 
-HTTP (`/api/sessions/<name>/...`): `GET widgets` lists the widgets with their fields and revs; `GET widgets/<w>[?type=&limit=]` reads one; `PATCH widgets/<w>` takes `{ops}`; `PUT widgets/<w>` takes `{items, base_rev}` (or `{content, base_version}` for notes). A conflict is `409` with the current item (`{id, item}`) or document (`{rev, items}`). Dashboard writes are recorded as the user. On the control socket these routes are read-only: an agent writes with `devbox widget`, which checks the caller, and a `PUT` or `PATCH` there is `403`.
+HTTP (`/api/sessions/<name>/...`): `GET widgets` lists the widgets with their fields and revs; `GET widgets/<w>[?type=&limit=&scope=]` reads one; `PATCH widgets/<w>` takes `{ops}`; `PUT widgets/<w>` takes `{items, base_rev}` (or `{content, base_version}` for notes). A conflict is `409` with the current item (`{id, item}`) or document (`{rev, items}`). Dashboard writes are recorded as the user. On the control socket these routes are read-only: an agent writes with `devbox widget`, which checks the caller, and a `PUT` or `PATCH` there is `403`.
+
+`type` takes one log type or several separated by commas. `scope=subtree` (`devbox widget get --subtree`) reads the session and every live descendant, ten levels down, as one list: each item carries `session` and `depth`, and `revs` holds each session's rev. A log's entries are merged oldest first and `limit` applies to the merged list. `notes` has no subtree view.
+
+When someone other than an item's adder updates or removes a `needs` item, and the adder's session still runs (the same session, by its uid, not a later one with the same name), the adder's pane gets a devbox message of kind `update` from the writer (the user for a dashboard tick). One write sends each adder one message listing its items. A write that changes nothing sends none. The messages go out after the write returns, and one that cannot be delivered is logged.
+
+When a session is killed, each widget's `on_end` runs just before its folder is archived. `needs` is `hand_up`: its open items move to the nearest live ancestor under new ids (even past the 500-item limit, so none is lost), each with `handed_from: {session, uid, id, at}`, and the ancestor's journal gets one `handoff` entry naming the archive folder. The other widgets are `archive`: their records stay in the archived folder.
+
+The PM tree (`GET .../tree`, the tree stream) gives each node `needs_open`, `todo: {done, total}`, `blockers` (todo items in state `blocked`) and `widget_revs`. A sidebar widget gets `ctx.watchWidget(name, cb)`: one shared poll of `GET widgets` about every 1.5 seconds while the tab is visible calls `cb(rev)` with the current rev and on each change, and the returned function stops watching.
 
 `devbox widget list|get|set|patch [WIDGET] [--session NAME]` and the MCP tools run as the detected session, over the control socket or the remote relay. `--session` names whose widget it is: an agent may use its own session's widgets and its descendants', and anything else is refused (`403`). Examples:
 
@@ -156,6 +164,7 @@ HTTP (`/api/sessions/<name>/...`): `GET widgets` lists the widgets with their fi
 devbox widget patch needs --add --set text='Put the ESPN key in OpenBao' --set kind=do --set key=bao:fantasy/espn-key
 devbox widget patch needs --update n3 --base-v 2 --set state=done --session ui-369
 devbox widget get journal --type decision --limit 20
+devbox widget get needs --subtree
 echo '[{"op": "move", "id": "t4", "before": "t1"}]' | devbox widget patch todo -
 ```
 

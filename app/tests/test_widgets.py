@@ -197,3 +197,99 @@ def test_ancestors_walks_up_through_valid_links():
     store.set_parent('pm', 'wm')
     assert store.ancestors('child') == ['pm', 'wm']
     assert store.ancestors('wm') == []
+
+
+def test_a_log_type_filter_takes_several_types():
+    for kind in ('decision', 'note', 'fix'):
+        add('journal', type=kind, text=kind)
+    assert [e['type'] for e in widgets.read('s1', 'journal', 'decision,fix')['items']] == ['decision', 'fix']
+
+
+def test_a_whole_list_replace_reports_its_updates_and_removals():
+    add('needs', text='a')
+    add('needs', text='b')
+    result = widgets.set_items('s1', 'needs', [{'id': 'n1', 'text': 'a', 'state': 'done'}], USER)
+    assert [(c['op'], c['before']['id']) for c in result['changes']] == [('update', 'n1'), ('remove', 'n2')]
+
+
+def test_subtree_reads_live_descendants_tagged_with_session_and_depth():
+    store.set_parent('s2', 's1:0')
+    store.set_parent('s3', 's2:0')
+    store.set_parent('gone', 's1:0')
+    for name in ('s1', 's2', 's3', 'gone'):
+        widgets.patch(name, 'needs', [{'op': 'add', 'fields': {'text': 'from ' + name}}], AGENT)
+    doc = widgets.read_subtree('s1', 'needs', {'s1', 's2', 's3'})
+    assert [(i['session'], i['depth'], i['text']) for i in doc['items']] == [
+        ('s1', 0, 'from s1'), ('s2', 1, 'from s2'), ('s3', 2, 'from s3')]
+    assert doc['revs'] == {'s1': 1, 's2': 1, 's3': 1}
+    with pytest.raises(ValueError, match='no subtree view'):
+        widgets.read_subtree('s1', 'notes', {'s1'})
+
+
+def test_a_subtree_log_is_merged_oldest_first_and_limited_as_a_whole():
+    store.set_parent('s2', 's1:0')
+    for name, text in (('s1', 'one'), ('s2', 'two'), ('s1', 'three')):
+        widgets.patch(name, 'journal', [{'op': 'add', 'fields': {'text': text, 'type': 'decision'}}], AGENT)
+    doc = widgets.read_subtree('s1', 'journal', {'s1', 's2'}, 'decision', 2)
+    assert [(e['session'], e['text']) for e in doc['items']] == [('s2', 'two'), ('s1', 'three')]
+
+
+def test_counters_count_open_needs_todo_progress_and_blockers():
+    add('needs', text='open')
+    widgets.patch('s1', 'needs', [{'op': 'add', 'fields': {'text': 'done', 'state': 'done'}}], AGENT)
+    for state in ('done', 'blocked', 'pending'):
+        add('todo', text=state, state=state)
+    found = widgets.counters('s1')
+    assert (found['needs_open'], found['todo'], found['blockers']) == (1, {'done': 1, 'total': 3}, 1)
+    assert found['widget_revs']['todo'] == 3
+    assert widgets.counters('s1') is found  # nothing changed: served from the cache
+    add('needs', text='another')
+    assert widgets.counters('s1')['needs_open'] == 2
+
+
+def test_hand_up_moves_open_needs_to_the_ancestor_and_logs_a_handoff():
+    widgets.patch('pm', 'needs', [{'op': 'add', 'id': 'n2', 'fields': {'text': 'the PM\'s own'}}], USER)
+    add('needs', text='Put the key in OpenBao', key='bao:x')
+    add('needs', text='done already', state='done')
+    add('todo', text='todo items archive, they do not hand up')
+    moved = widgets.hand_up('s1', 'pm', '/archive/s1-1')
+    assert moved == {'needs': 1}
+    handed = widgets.read('pm', 'needs')['items'][-1]
+    assert handed['id'] == 'n3' and handed['v'] == 1  # n2 was taken by an id its writer chose
+    assert (handed['text'], handed['key'], handed['added_by']) == ('Put the key in OpenBao', 'bao:x', AGENT)
+    assert handed['handed_from']['session'] == 's1' and handed['handed_from']['id'] == 'n1'
+    assert handed['handed_from']['uid'] == store.ensure_uid('s1')
+    entry = widgets.read('pm', 'journal')['items'][-1]
+    assert entry['type'] == 'handoff' and '/archive/s1-1' in entry['text'] and '1 open needs' in entry['text']
+    assert widgets.read('pm', 'todo')['items'] == []
+
+
+def test_hand_up_with_nothing_open_writes_nothing():
+    add('needs', text='done', state='done')
+    assert widgets.hand_up('s1', 'pm', '/archive/s1-1') == {}
+    assert widgets.read('pm', 'journal')['rev'] == 0
+
+
+def test_hand_up_to_a_full_ancestor_still_moves_every_open_item(monkeypatch):
+    monkeypatch.setattr(widgets, 'MAX_ITEMS', 2)
+    widgets.patch('pm', 'needs', [{'op': 'add', 'fields': {'text': t}} for t in ('x', 'y')], USER)
+    add('needs', text='still needed')
+    assert widgets.hand_up('s1', 'pm', '/archive/s1-1') == {'needs': 1}
+    assert [i['text'] for i in widgets.read('pm', 'needs')['items']] == ['x', 'y', 'still needed']
+
+
+def test_counters_skip_items_that_are_not_objects(state):
+    folder = state / 'sessions' / 's1' / 'widgets'
+    folder.mkdir(parents=True)
+    (folder / 'todo.json').write_text('{"rev": 1, "items": [null, {"id": "t1", "state": "blocked"}]}')
+    assert widgets.counters('s1')['blockers'] == 1
+
+
+def test_subtree_skips_scratch_shells_and_reads_each_log_only_to_the_limit():
+    store.set_parent('s2', 's1:0')
+    store.set_parent('sh', 's1:0')
+    store.update_meta('sh', {'kind': 'shell'})
+    widgets.patch('s2', 'journal', [{'op': 'add', 'fields': {'text': str(i)}} for i in range(5)], AGENT)
+    widgets.patch('sh', 'journal', [{'op': 'add', 'fields': {'text': 'shell'}}], AGENT)
+    doc = widgets.read_subtree('s1', 'journal', {'s1', 's2', 'sh'}, limit=2)
+    assert [e['text'] for e in doc['items']] == ['3', '4'] and set(doc['revs']) == {'s1', 's2'}

@@ -443,15 +443,20 @@ async def session(request):
 def _widget_request(request, name, widget, data):
     """GET, PUT or PATCH one widget. The dashboard writes as the user; agents on the Unix
     socket may read here but write only through the `widget` operation."""
+    rt = request.app['runtime']
+    query = request.query
     if request.method == 'GET':
-        return widgets.read(name, widget, request.query.get('type') or None, widgets.limit_arg(request.query.get('limit')))
+        return rt.widget_read(name, widget, query.get('scope'), query.get('type') or None, query.get('limit'))
     _refuse_agent_widget_write(request)
     by = widgets.actor(widgets.USER)
     if request.method == 'PATCH':
-        return widgets.patch(name, widget, data.get('ops'), by)
-    if widgets.spec(widget).shape == 'text':
+        result = widgets.patch(name, widget, data.get('ops'), by)
+    elif widgets.spec(widget).shape == 'text':
         return widgets.set_text(name, widget, data.get('content'), data.get('base_version'))
-    return widgets.set_items(name, widget, data.get('items'), by, data.get('base_rev'))
+    else:
+        result = widgets.set_items(name, widget, data.get('items'), by, data.get('base_rev'))
+    rt.notify_adders(name, widget, result['changes'], by)
+    return result
 
 
 def _refuse_agent_widget_write(request):

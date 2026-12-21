@@ -253,9 +253,49 @@ const ctx = {
   // {state: idle|working|waiting|done, agents: [{pane, agent, state, since, acked}]}
   get status() { return JSON.parse(JSON.stringify(status)); },
   onStatusChange(cb) { statusListeners.push(cb); },
+  // Widget state (GET/PATCH ctx.api('/widgets/<name>')): cb(rev) runs once with the current rev
+  // and again each time the record changes. Returns a function that stops watching.
+  watchWidget,
   prefs,
   focusTerminal,
 };
+
+// --- widget state: one shared poll of every widget's rev ------------------
+// While the tab is visible, GET /widgets about every 1.5 s and call the watchers of each widget
+// whose rev moved, so a change from an agent or another tab shows within about 2 s.
+const WIDGET_POLL_MS = 1500;
+const widgetWatchers = {};  // widget -> Set of callbacks
+const widgetRevs = {};
+let widgetTimer = null;
+let widgetPolling = false;  // one request at a time, so an older answer never lands after a newer one
+
+function watchWidget(name, cb) {
+  (widgetWatchers[name] = widgetWatchers[name] || new Set()).add(cb);
+  if (name in widgetRevs) callWidgetWatcher(cb, widgetRevs[name]);
+  if (!widgetTimer) {
+    widgetTimer = setInterval(pollWidgetRevs, WIDGET_POLL_MS);
+    pollWidgetRevs();
+  }
+  return () => widgetWatchers[name].delete(cb);
+}
+
+async function pollWidgetRevs() {
+  if (document.hidden || widgetPolling) return;
+  widgetPolling = true;
+  let r;
+  try { r = await api('/widgets'); } catch { return; } finally { widgetPolling = false; }
+  if (!r.ok || !r.data || !r.data.widgets) return;
+  for (const [name, info] of Object.entries(r.data.widgets)) {
+    if (widgetRevs[name] === info.rev) continue;
+    widgetRevs[name] = info.rev;
+    for (const cb of widgetWatchers[name] || []) callWidgetWatcher(cb, info.rev);
+  }
+}
+
+function callWidgetWatcher(cb, rev) {
+  try { cb(rev); } catch (e) { console.error(e); }
+}
+document.addEventListener('visibilitychange', () => { if (widgetTimer && !document.hidden) pollWidgetRevs(); });
 
 function applyMeta(m) {
   meta = m;
