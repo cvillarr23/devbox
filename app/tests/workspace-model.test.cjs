@@ -315,6 +315,17 @@ test('ticking a box changes only that line, and survives an appended or moved fi
   assert.equal(M.setTask('# N\n- [ ] one\n',2,'two',true),null,'a task an agent removed is not recreated');
 });
 
+test('a task-looking line in a code block is not ticked in its place',()=>{
+  const src='- [ ] one\n```\n- [ ] two\n```\n';
+  assert.equal(M.setTask(src,0,'two',true),null,'only the example is left, so the task is gone');
+  assert.equal(M.setTask('- [ ] two\n```\n- [ ] two\n```\n',3,'two',true),'- [x] two\n```\n- [ ] two\n```\n');
+});
+
+test('a child_ended record shows its PR string',()=>{
+  const [row]=M.timelineRows([{at:1,type:'child_ended',child:'a',state:'done',pr:'o/r#9'}],'');
+  assert.equal(row.text,'a ended (done) · o/r#9');
+});
+
 test('timeline rows are newest first, filter by type and keep unknown types',()=>{
   const ev=[{at:1,type:'pr',child:'a',ref:'o/r#5',from:null,to:'open',url:'https://x/5'},
     {at:2,type:'user_action',actor:'user',action:'merge',target:'a',result:'merged'},

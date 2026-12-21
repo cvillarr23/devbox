@@ -317,13 +317,11 @@
   }
 
   // The 0-based line of the task LABEL, or -1: LINE when it still holds that task, else the nearest line that does.
+  // Only tasks parseMarkdown lists count, so a task-looking line in a code block is never ticked.
   function locateTask(src, line, label) {
-    const lines = String(src).split(/\r\n|\r|\n/);
-    const holds = (i) => { const m = TASK_ITEM.exec(lines[i] || ''); return !!m && (m[3] || '') === label; };
-    if (holds(line)) return line;
-    let best = -1;
-    for (let i = 0; i < lines.length; i++) if (holds(i) && (best < 0 || Math.abs(i - line) < Math.abs(best - line))) best = i;
-    return best;
+    const lines = parseMarkdown(src).filter((b) => b.t === 'list')
+      .flatMap((b) => b.tasks.filter((t) => t && t.label === label).map((t) => t.line));
+    return lines.reduce((best, i) => (best < 0 || Math.abs(i - line) < Math.abs(best - line) ? i : best), -1);
   }
 
   // SRC with the task LABEL (near LINE) set to CHECKED, touching nothing else; null when the task is gone.
@@ -448,7 +446,7 @@
     switch (e.type) {
       case 'user_action': return [e.actor || 'user', e.action, e.target && '→ ' + e.target, e.result && '(' + e.result + ')'].filter(Boolean).join(' ');
       case 'membership': return [e.actor, e.action, e.child].filter(Boolean).join(' ');
-      case 'child_ended': return e.child + ' ended' + (e.state ? ' (' + e.state + ')' : '') + (e.pr && e.pr.ref ? ' · ' + e.pr.ref : '');
+      case 'child_ended': return e.child + ' ended' + (e.state ? ' (' + e.state + ')' : '') + (e.pr ? ' · ' + (e.pr.ref || e.pr) : '');
       case 'pr': return who + (e.ref || 'PR') + ' ' + (e.from ? e.from + ' → ' : '') + e.to;
       case 'prompt': return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
       case 'pr_merge': return who + (e.ref || 'PR') + ' merge ' + (e.result || '');

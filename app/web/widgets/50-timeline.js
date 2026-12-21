@@ -23,7 +23,7 @@ devbox.registerWidget({
     };
     select.append(option('', 'All events'), ...M.TIMELINE_TYPES.map(t => option(t, t.replace('_', ' '))));
     select.value = ctx.prefs.get('timelineType', '');
-    select.onchange = () => { ctx.prefs.set('timelineType', select.value); render(); ctx.focusTerminal(); };
+    select.onchange = () => { ctx.prefs.set('timelineType', select.value); render(); };
 
     function row(r) {
       const div = document.createElement('div');
@@ -50,7 +50,13 @@ devbox.registerWidget({
     }
 
     async function load() {
-      const r = await ctx.api('/events?limit=200');
+      let r;
+      try {
+        r = await ctx.api('/events?limit=200');
+      } catch (error) {
+        status.textContent = 'Could not load events: ' + error.message;
+        return;
+      }
       if (r.ok && r.data && Array.isArray(r.data.events)) {
         events = r.data.events;
         status.textContent = ' ';

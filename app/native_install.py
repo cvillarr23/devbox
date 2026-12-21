@@ -187,7 +187,7 @@ def check_socket_path(layout):
     length = len(os.fsencode(layout.socket))
     if length > MAX_SOCKET_PATH:
         raise SystemExit(f'install-macos: the control socket path {layout.socket} is {length} bytes; macOS allows '
-                         f'{MAX_SOCKET_PATH}. Install under a shorter --prefix.')
+                         f'{MAX_SOCKET_PATH}. Install under a shorter prefix: DEVBOX_PREFIX=/path scripts/install-macos.sh.')
 
 
 def install(layout, port, workspace, login_path, remote_control=True, chrome=True, public_url=''):

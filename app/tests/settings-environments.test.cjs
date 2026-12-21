@@ -20,3 +20,9 @@ test('test lines say when bootstrap is the fix',()=>{
   const text=E.testLines({needs_bootstrap:true,steps:[{step:'Reach',ok:true,detail:'python3 3.12'},{step:'Helper',ok:false,detail:'missing'}]});
   assert.match(text,/^ok   Reach: python3 3.12\nFAIL Helper: missing\n\nBootstrap installs/);
 });
+
+test('adding refuses a name that is already listed',()=>{
+  const listing=[{name:'mac'},{name:'box'}];
+  assert.equal(E.nameTaken(listing,'mac'),true);
+  assert.equal(E.nameTaken(listing,'new'),false);
+});

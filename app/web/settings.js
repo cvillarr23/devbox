@@ -177,9 +177,14 @@
     setTimeout(poll, 1500);
   };
 
-  // Other pages add to a section by name; fn(slotElement, {sections}) runs after every render.
+  // Other pages add to a section by name; fn(slotElement, {sections}) runs after every render, and
+  // at once when the section is already on the page (the script loaded after the first render).
   window.devboxSettings = {
-    extend(section, fn) { (extensions[section] = extensions[section] || []).push(fn); },
+    extend(section, fn) {
+      (extensions[section] = extensions[section] || []).push(fn);
+      const slot = document.querySelector('[data-slot="' + section + '"]');
+      if (slot) fn(slot, {sections});
+    },
   };
 
   (async () => {

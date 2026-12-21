@@ -212,3 +212,37 @@ async def test_doctor_asks_the_targets_helper(dashboard, monkeypatch):
     monkeypatch.setattr(runtime.Remote, "connect", offline)
     r = await client.get("/api/environments/box/doctor")
     assert r.status == 502 and "connection refused" in (await r.json())["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_missing_prerequisite_is_not_a_bootstrap_fix(dashboard, monkeypatch):
+    client, app = dashboard
+    headers = {"Origin": client.origin}
+
+    async def run(argv, data=None, timeout=20):
+        return b"3.8.10\n"
+
+    monkeypatch.setattr(environments, "run", run)
+    body = await (await client.post("/api/environments/box/test", json={}, headers=headers)).json()
+    assert body["ok"] is False and body["needs_bootstrap"] is False
+    assert "needs 3.10" in body["steps"][0]["detail"] and len(body["steps"]) == 1
+
+    async def run_new(argv, data=None, timeout=20):
+        return b"3.12.1\n"
+
+    async def no_zellij(self):
+        raise ValueError("Missing dependencies: zellij")
+
+    monkeypatch.setattr(environments, "run", run_new)
+    monkeypatch.setattr(runtime.Remote, "_open", no_zellij)
+    body = await (await client.post("/api/environments/box/test", json={}, headers=headers)).json()
+    assert body["ok"] is False and body["needs_bootstrap"] is False
+    assert "prerequisite" in body["steps"][1]["detail"]
+
+
+def test_a_session_keeps_its_recorded_target_after_the_environment_moves():
+    recorded = {"type": "ssh", "host": "a"}
+    assert runtime._same_target(recorded, {"type": "ssh", "host": "a"})
+    assert runtime._same_target({**{"type": "kubernetes", "namespace": "n"}, "pod": "p-1"}, {"type": "kubernetes", "namespace": "n"})
+    assert not runtime._same_target(recorded, {"type": "ssh", "host": "b"})
+    assert runtime._python_too_old("3.9.18") and not runtime._python_too_old("3.10.0") and not runtime._python_too_old("3.13.0rc1")

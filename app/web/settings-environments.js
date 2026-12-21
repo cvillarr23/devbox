@@ -30,6 +30,11 @@
     return config;
   }
 
+  // Whether NAME is already one of the listed environments (dashboard-added or from a file).
+  function nameTaken(listing, name) {
+    return listing.some((env) => env.name === name);
+  }
+
   // Test's steps as text lines.
   function testLines(result) {
     const lines = result.steps.map((s) => `${s.ok ? 'ok  ' : 'FAIL'} ${s.step}: ${s.detail}`);
@@ -150,6 +155,10 @@
       event.preventDefault();
       const values = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.type === 'checkbox' ? i.checked : i.value]));
       const target = name.value.trim();
+      if (!env && nameTaken(ctx.listing, target)) {  // Add must not replace; Edit and Copy to edit do that on purpose
+        ctx.setStatus(status, `${target} already exists; edit it instead, or choose another name.`, 'err');
+        return;
+      }
       try {
         ctx.update(await api(`/api/environments/${encodeURIComponent(target)}`, 'PUT', configFrom(values)), target);
       } catch (error) { ctx.setStatus(status, error.message, 'err'); }
@@ -171,6 +180,7 @@
     };
     // After a save, list again and run Test on what was saved.
     ctx.update = (listing, saved) => {
+      ctx.listing = listing;
       ctx.edit(null);
       list.replaceChildren(...listing.map((env) => { const node = item(env, ctx); node.dataset.env = env.name; return node; }));
       if (saved) list.querySelector(`[data-env="${CSS.escape(saved)}"] button`)?.click();
@@ -181,7 +191,7 @@
       list, el('div', {className: 'row'}, add), form);
   }
 
-  if (typeof module !== 'undefined') module.exports = {rows, configFrom, testLines};
+  if (typeof module !== 'undefined') module.exports = {rows, configFrom, testLines, nameTaken};
   if (root.devboxSettings) {
     root.devboxSettings.extend('Environments', (slot) => fill(slot).catch((error) => {
       slot.replaceChildren(el('p', {className: 'status err', textContent: error.message}));

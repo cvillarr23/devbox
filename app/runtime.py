@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 import functools
+import itertools
 import json
 import os
 import signal
@@ -135,30 +136,53 @@ class Remote:
                 await self.proc.wait()
 
 
+def _same_target(recorded, configured):
+    """Whether RECORDED (a session's resolved target) still matches CONFIGURED (the environment's
+    current configuration); resolving only adds keys such as the Kubernetes pod."""
+    return all(recorded.get(key) == value for key, value in configured.items())
+
+
 def _step(name, ok, detail):
     return {'step': name, 'ok': ok, 'detail': detail}
+
+
+PYTHON_MINIMUM = (3, 10)
+# What the helper's hello says when the target lacks a prerequisite Bootstrap would not install either.
+PREREQUISITE_ERRORS = ('Missing dependencies', 'devbox needs 3.10')
 
 
 async def _python_version(config):
     out = await environments.run(environments.transport(config, environments.with_path(
         config, ['python3', '-c', 'import sys; print(sys.version.split()[0])'])), timeout=20)
-    return 'python3 %s' % out.decode(errors='replace').strip()
+    return out.decode(errors='replace').strip()
+
+
+def _python_too_old(version):
+    """Whether VERSION ('3.8.10', maybe with a suffix like '3.13.0rc1') is below the minimum the helper runs on."""
+    parts = []
+    for piece in version.split('.')[:2]:
+        digits = ''.join(itertools.takewhile(str.isdigit, piece))
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts) < PYTHON_MINIMUM
 
 
 async def _helper_step(config):
-    """Whether the target's helper answers and is the one this gateway would install."""
+    """(step, needs_bootstrap): whether the target's helper answers and is the one this gateway would
+    install. A target missing zellij or a new enough Python is not fixed by Bootstrap, so it says so."""
     remote = Remote(config)
     try:
         hello = await remote._open()
     except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as exc:
-        return _step('Helper', False, 'No working helper (%s); Bootstrap installs it' % exc)
+        if any(marker in str(exc) for marker in PREREQUISITE_ERRORS):
+            return _step('Helper', False, 'The target lacks a prerequisite (%s); install it, Bootstrap cannot' % exc), False
+        return _step('Helper', False, 'No working helper (%s); Bootstrap installs it' % exc), True
     finally:
         with contextlib.suppress(Exception):
             await remote.close()
     if hello.get('version') != release.version() or hello.get('bundle') != bootstrap.bundle_hash():
         return _step('Helper', False, 'Helper is release %s, the gateway is %s; Bootstrap updates it'
-                     % (hello.get('version'), release.version()))
-    return _step('Helper', True, 'Release %s, same as the gateway' % hello.get('version'))
+                     % (hello.get('version'), release.version())), True
+    return _step('Helper', True, 'Release %s, same as the gateway' % hello.get('version')), False
 
 
 class TargetOffline(RuntimeError):
@@ -222,9 +246,11 @@ class Runtime:
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
     async def ensure(self, name, target='local', cwd='', restoring=False):
-        if not (store.valid_name(name) if restoring else store.valid_new_name(name)) or target not in self.targets:
+        if not (store.valid_name(name) if restoring else store.valid_new_name(name)):
             raise ValueError('Invalid session or environment')
         async with self.lock:
+            if target not in self.targets:  # under the lock, so a DELETE of the environment cannot slip in after
+                raise ValueError('Invalid session or environment')
             old = self.sessions.get(name)
             if old and self.children.get(name) and self.children[name].returncode is None:
                 if old['connection'] == 'connected':
@@ -400,11 +426,20 @@ class Runtime:
             self.sessions[name]['connection'] = 'disconnected'
             self.save()
 
+    async def _session_target(self, entry):
+        """The target ENTRY's session runs on: its environment's current configuration (resolved afresh)
+        while that still names the same target, else the configuration recorded when it connected, so a
+        retargeted environment never makes us act on a same-named session of the new host."""
+        configured = self.targets.get(entry['environment'])
+        if configured is not None and _same_target(entry['target'], configured):
+            return await environments.resolve(configured)
+        return entry['target']
+
     async def _kill_on_target(self, name, entry):
         """Best-effort delete of a disconnected remote session's zellij via a fresh connection."""
         remote = None
         try:
-            remote = Remote(await environments.resolve(self.targets[entry['environment']]))
+            remote = Remote(await self._session_target(entry))
             await remote.connect()
             await remote.call({'operation': 'kill', 'session': name})
         except Exception as exc:
@@ -801,6 +836,9 @@ class Runtime:
             raise ValueError('--worktree needs the child in the same environment as the session that spawns it')
         if self.sessions[parent]['target']['type'] != 'local' and parent not in self.remotes:
             raise ValueError('Reconnect the target before spawning into it')
+        if not _same_target(self.sessions[parent]['target'], self.targets[spec['environment']]):
+            raise ValueError('The environment now points elsewhere than %s is connected to; reconnect %s before spawning with --worktree'
+                             % (parent, parent))
         origin = origin_cwd or self.sessions[parent]['cwd']
         if self.sessions[parent]['target']['type'] == 'local':
             path = await asyncio.to_thread(child_session.create_worktree, origin, spec['worktree'])
@@ -1014,19 +1052,24 @@ class Runtime:
         """The helper's doctor report from ENVIRONMENT, for Settings > Environments."""
         if self.targets[environment]['type'] == 'local':
             return await asyncio.to_thread(diagnostics.report)
-        async with self._target_helper(environment) as remote:
+        async with self._target_helper(environment, shared=False) as remote:
             return await remote.call({'operation': 'doctor'}, timeout=self.USER_ACTION_TIMEOUT)
 
     @contextlib.asynccontextmanager
-    async def _target_helper(self, environment):
-        """A connected helper on ENVIRONMENT: a connected session's, else a short-lived one of our own."""
+    async def _target_helper(self, environment, shared=True):
+        """A connected helper on ENVIRONMENT's current target: with SHARED, a connected session's when it
+        is bound to that same target (one connected to the host the environment had before an edit is
+        not), else a short-lived one of our own. Unshared never touches a session's connection, which may
+        be busy past its snapshot timeout, and never installs or updates the helper, whatever auto_bootstrap says."""
+        configured = self.targets[environment]
         remote = next((self.remotes[n] for n, e in self.sessions.items()
-                       if e.get('environment') == environment and e['connection'] == 'connected'
-                       and n in self.remotes), None)
+                       if shared and e.get('environment') == environment and e['connection'] == 'connected'
+                       and n in self.remotes and _same_target(e['target'], configured)), None)
         own = remote is None
         try:
             if own:
-                remote = Remote(await environments.resolve(self.targets[environment]))
+                config = await environments.resolve(configured)
+                remote = Remote(config if shared else {**config, 'auto_bootstrap': False})
                 await remote.connect()
             yield remote
         except HelperTooOld:
@@ -1044,14 +1087,17 @@ class Runtime:
         config = self.targets[name]
         if config['type'] == 'local':
             return {'ok': True, 'needs_bootstrap': False, 'steps': [_step('Reach', True, 'Sessions run on the gateway')]}
-        steps = []
         try:
             config = await environments.resolve(config)
-            steps.append(_step('Reach', True, await _python_version(config)))
+            version = await _python_version(config)
         except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as exc:
             return {'ok': False, 'needs_bootstrap': False, 'steps': [_step('Reach', False, str(exc))]}
-        steps.append(await _helper_step(config))
-        return {'ok': all(s['ok'] for s in steps), 'needs_bootstrap': not steps[-1]['ok'], 'steps': steps}
+        if _python_too_old(version):
+            return {'ok': False, 'needs_bootstrap': False, 'steps': [_step(
+                'Reach', False, 'python3 %s on the target; devbox needs %d.%d or newer' % ((version,) + PYTHON_MINIMUM))]}
+        helper, needs_bootstrap = await _helper_step(config)
+        return {'ok': helper['ok'], 'needs_bootstrap': needs_bootstrap,
+                'steps': [_step('Reach', True, 'python3 %s' % version), helper]}
 
     def reload_targets(self):
         """Re-read the environments after the Settings page changed one. New sessions and

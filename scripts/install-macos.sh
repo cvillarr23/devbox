@@ -17,7 +17,7 @@ set -euo pipefail
 
 DEVBOX_VERSION=0.5.3
 REPO=cvillarr23/devbox
-PREFIX="$HOME/Library/Application Support/devbox"
+PREFIX=${DEVBOX_PREFIX:-"$HOME/Library/Application Support/devbox"}  # a shorter path keeps the control socket bindable
 LABEL=io.github.cvillarr23.devbox
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/devbox/gateway.log"
