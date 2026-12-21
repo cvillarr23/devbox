@@ -752,7 +752,7 @@ async def test_kill_disconnected_remote_session_always_succeeds(state, monkeypat
     rt = _remote_runtime(state, monkeypatch)
     rt.sessions['two'] = {'name': 'two', 'port': 7690, 'connection': 'disconnected', 'environment': 'remote',
                           'target': {'type': 'remote'}, 'cwd': str(state), 'started_at': 1}
-    rt.targets['remote'] = {}
+    rt.targets['remote'] = {'type': 'remote'}
     calls = []
 
     async def resolve(target):
