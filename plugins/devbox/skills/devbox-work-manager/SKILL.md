@@ -31,4 +31,4 @@ The user sets the order of efforts; you keep the board in that order and tell PM
 Collect every PM's decisions into one list, highest-priority effort first, and remove duplicates: an old session and its replacement PM often ask the same question. Name the PM that owns each item so the user answers in one place. Never answer a prompt, grant access, post to Jira or Slack, mark a PR ready, merge, or touch prod on the user's behalf.
 
 ## Ending a PM
-Ending a PM does not end its workers: they lose their parent link (`parent_gone`). Before `devbox kill <pm>`, wait for its workers to finish or move them first: detach each (`devbox detach <worker>` from the PM), then re-attach it under another PM.
+Ending a PM does not end its workers: they move up to its nearest live ancestor (usually you), and a `reparented` line tells you. Only a PM with no live ancestor leaves them `parent_gone`; wait for those workers or re-attach them (`devbox adopt --parent`) before `devbox kill <pm>`.

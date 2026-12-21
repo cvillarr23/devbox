@@ -322,7 +322,7 @@ PROMPT_PHRASES = {"plan": "a plan approval", "permission": "a permission prompt"
                   "trust": "a folder trust prompt", "input": "input"}
 WAKE_STAGES = frozenset({"merged", "checks_failed"})
 MEMBERSHIP_PHRASES = {"adopt": "joined", "detach": "left", "request": "has an adoption request waiting for the user",
-                      "decline": "adoption was declined by the user", "parent_gone": "lost its parent"}
+                      "decline": "adoption was declined by the user", "parent_gone": "lost its parent", "reparented": "moved to a new parent"}
 
 
 def _digest_path(name):

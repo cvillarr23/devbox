@@ -179,6 +179,37 @@ async def test_killing_a_pm_marks_children_parent_gone_and_blocks_msg_to_parent(
 
 
 @pytest.mark.asyncio
+async def test_killing_a_pm_reparents_live_children_to_the_nearest_live_ancestor(state, monkeypatch):
+    rt = _runtime(state, 'wm', 'pm', 'kid')
+    await rt.adopt('pm', 'wm')
+    await rt.adopt('kid', 'pm')
+
+    async def fake_run(*a, **k): return ''
+    monkeypatch.setattr(runtime.environments, 'run', fake_run)
+    await rt.kill('pm')
+    assert store.parent_session(store.read_meta('kid')) == 'wm' and store.children('wm') == ['kid']
+    [event] = [e for e in events.read('kid', 'membership') if e['action'] == 'reparented']
+    assert (event['from'], event['to'], event['actor']) == ('pm', 'wm', 'system')
+    assert events.read('wm', 'membership')[-1]['action'] == 'reparented'
+    assert message_router._addresses(rt, 'kid', None, 'parent')  # a worker's `msg send parent` reaches wm
+    rt.hub._update(rt.sessions, {'kid': {'state': 'idle', 'agents': []}}, {'kid': store.read_meta('kid')}, {}, {})
+    assert rt.hub.nodes['kid']['parent'] == 'wm' and rt.hub.nodes['kid']['parent_gone'] is False
+
+
+@pytest.mark.asyncio
+async def test_a_reparent_is_never_refused_by_the_spawn_limit(state, monkeypatch):
+    monkeypatch.setenv('DEVBOX_SPAWN_LIMIT', '1')
+    rt = _runtime(state, 'wm', 'pm', 'kid')
+    store.set_parent('pm', 'wm')
+    store.set_parent('kid', 'pm')
+
+    async def fake_run(*a, **k): return ''
+    monkeypatch.setattr(runtime.environments, 'run', fake_run)
+    await rt.kill('pm')
+    assert store.children('wm') == ['kid']
+
+
+@pytest.mark.asyncio
 async def test_adopting_a_remote_child_updates_the_mirrored_meta(state):
     rt = _runtime(state, 'pm', 'kid')
     sent = []
