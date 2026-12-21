@@ -79,8 +79,9 @@ run on cheaper models, so structured reports beat chatter.
 - Ask the user, not the parent, about secrets, production writes, account access,
   and anything the user said they'd decide.
 - Send `contract` to siblings the moment you change something they consume.
-- Open PRs as drafts (`gh pr create --draft`) and run `gh pr ready` when the work is
-  done from your side; devbox tells the parent about the PR from then on.
+- Open PRs as drafts (`gh pr create --draft`) and run `gh pr ready` as soon as the work is
+  done from your side and checks pass. Copilot reviews only ready PRs, so never wait on a review while
+  the PR is still a draft; devbox tells the parent about the PR from then on.
 - Finish with `--kind done` to the parent: what shipped, the PR, anything left.
 - Need a second PR before the first merges? Stack it on the first (`gh pr create --draft --base <first branch>`,
   `Stacked on #N` in the body; see the devbox-spawn skill) and send a `done` for each.
