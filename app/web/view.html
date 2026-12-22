@@ -109,7 +109,11 @@ body.ws #browser-panel{position:static!important;flex:1;min-width:0;z-index:auto
 .ws-head{display:flex;flex-direction:column;gap:.3rem}
 .ws-title{display:flex;gap:.5rem;align-items:center;font-size:1.05em}
 .ws-bar{display:flex;gap:.8rem;color:var(--muted)}
-.ws-actions{display:flex;gap:.5rem}
+.ws-actions{display:flex;gap:.5rem;margin-left:auto}
+.ws-title strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-bar{flex-wrap:wrap;align-items:center}
+.ws-more{min-width:2.2rem;min-height:2rem;line-height:1}
+.ws-actions .dx-menu[hidden]{display:none}
 a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.3rem .6rem}
 .ws-cards{display:flex;flex-direction:column;gap:.6rem}
 .ws-card{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:.6rem;display:flex;flex-direction:column;gap:.5rem}
@@ -141,6 +145,8 @@ body.ws-max .ws-frame-host{z-index:7}
 @media (max-width:700px){
   #ws-toggle.on{display:none}
   .ws-max-btn,.ws-max-bar{display:none}
+  .ws-more{min-height:44px;min-width:44px}
+  .ws-bar>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
   body.ws #ws-tabs,body:not(.ws) #sv-tabs{display:flex;flex:none;background:var(--panel);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
   .ws-tab{all:unset;flex:1;box-sizing:border-box;min-height:52px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);cursor:pointer;font-size:.95em}
   .ws-tab[aria-current=page]{color:var(--fg);box-shadow:inset 0 3px 0 var(--accent)}
