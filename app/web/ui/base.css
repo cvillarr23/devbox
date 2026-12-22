@@ -279,3 +279,26 @@
 .dx-impact { margin: 0; padding-left: var(--s-5); display: grid; gap: var(--s-2); font-size: var(--fs-sm); overflow-wrap: anywhere }
 .dx-modal.scroll { max-height: calc(100dvh - 2 * var(--s-5)); grid-template-rows: auto minmax(0, 1fr) auto }
 .dx-modal.scroll > .mb { overflow-y: auto }
+
+/* The work-manager board: efforts in priority order beside the decision list; one column on a phone.
+   The columns follow the board's own width (a container), so an open rail and sidebar stack them too. */
+.dx-board { container-type: inline-size; display: grid; gap: var(--s-4); align-content: start; min-width: 0 }
+.dx-board-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) }
+.dx-board-head .tt { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lg); display: flex; align-items: center; gap: var(--s-3) }
+.dx-board-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: var(--s-4); align-items: start }
+.dx-board-efforts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--s-4); align-items: start; min-width: 0 }
+.dx-board.phone .dx-board-efforts { grid-template-columns: minmax(0, 1fr) }
+.dx-board-effort { display: grid; gap: var(--s-3); padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-panel); min-width: 0; overflow-wrap: anywhere }
+.dx-board-effort .dx-card .hd > div { min-width: 0 }
+.dx-board-effort > .hd { display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl-sm) }
+.dx-board-effort > .hd .tt { flex: 1; min-width: 0; margin: 0; font-size: var(--fs); font-weight: 600; overflow-wrap: anywhere }
+.dx-board-effort > .hd .mv { display: inline-flex; gap: var(--s-1) }
+.dx-board-status { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
+.dx-board-worker[data-depth="2"] .dx-row { padding-left: calc(var(--pad-x) + var(--s-5)) }
+.dx-board-worker[data-depth="3"] .dx-row { padding-left: calc(var(--pad-x) + 2 * var(--s-5)) }
+.dx-board-worker + .dx-board-worker .dx-row { border-top: 1px solid var(--line-soft) }
+.dx-board-worker .dx-progress { width: 7rem }
+.dx-board-dep { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-2) var(--s-3); border-left: 2px solid var(--bad); color: var(--bad); font-size: var(--fs-sm); overflow-wrap: anywhere }
+.dx-board-dep .dx-icon { margin-top: 2px }
+.dx-board-side { min-width: 0; position: sticky; top: 0 }
+@container (max-width: 680px) { .dx-board-cols { grid-template-columns: minmax(0, 1fr) } .dx-board-side { position: static } }
