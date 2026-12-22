@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveLayout, overrideOf, moved, withFold, withHidden, levelOf, saveLayout} from '../web/ui/layout-model.js';
+import {resolveLayout, overrideOf, moved, withFold, withHidden, levelOf, saveLayout, failedSave, retryOf} from '../web/ui/layout-model.js';
 
 const widgets = ['usage', 'notes', 'needs', 'todo', 'agents', 'activity', 'work', 'settings'].map((id, i) => ({id, order: 50 - i}));
 const ids = (rows) => rows.map((r) => r.widget.id);
@@ -56,16 +56,59 @@ test('saveLayout applies the change to the layout its own read returned, not the
   assert.deepEqual(written, [next]);
 });
 
-test('a failed saveLayout carries the absolute override, so a retry cannot move twice', async () => {
-  let stored = {};
-  const refresh = async () => ({data: {layout: stored}});
-  const move = (r) => moved(r, 'notes', -1);
-  const lostResponse = async (layout) => { stored = layout; throw new Error('network'); };  // committed, reply lost
-  const first = await saveLayout({change: move, widgets, level: 'worker', refresh, stored: () => stored, write: lostResponse}).catch((e) => e);
-  assert.equal(first.message, 'network');
-  assert.deepEqual(first.next, stored);
+// A fake server: write() stores the layout, and can lose the reply after storing it.
+function fakeStore(initial = {}) {
+  const s = {layout: initial, writes: [], lose: false, other: null};
+  s.refresh = async () => ({fresh: true, data: {layout: s.layout}});
+  s.stored = () => s.layout;
+  s.write = async (l) => { s.writes.push(l); s.layout = l; if (s.lose) throw new Error('network'); };
+  return s;
+}
+const base = (s) => ({widgets, level: 'worker', refresh: s.refresh, stored: s.stored, write: s.write});
+const moveNotes = (r) => moved(r, 'notes', -1);
+const order = (s) => ids(resolveLayout(widgets, 'worker', s.layout));
+
+test('Retry after a committed move whose reply was lost sends nothing and moves Notes once', async () => {
+  const s = fakeStore();
+  const before = order(s).indexOf('notes');
+  s.lose = true;
+  const err = await saveLayout({change: moveNotes, ...base(s)}).catch((e) => e);
+  const record = failedSave(err, {change: moveNotes});
+  s.lose = false; s.writes.length = 0;
+  await saveLayout({...retryOf(record), ...base(s)});
+  assert.equal(s.writes.length, 0);
+  assert.equal(order(s).indexOf('notes'), before - 1);
+});
+
+test('Retry after a write that never committed applies the change once', async () => {
+  const s = fakeStore();
+  const before = order(s).indexOf('notes');
+  const failing = {...base(s), write: async () => { throw new Error('refused'); }};
+  const record = failedSave(await saveLayout({change: moveNotes, ...failing}).catch((e) => e), {change: moveNotes});
+  assert.equal(record.retryable, true);
+  await saveLayout({...retryOf(record), ...base(s)});
+  assert.equal(order(s).indexOf('notes'), before - 1);
+});
+
+test('Retry keeps another tab\'s later edit: it conflicts instead of overwriting', async () => {
+  const s = fakeStore();
+  s.lose = true;
+  const record = failedSave(await saveLayout({change: moveNotes, ...base(s)}).catch((e) => e), {change: moveNotes});
+  s.lose = false; s.writes.length = 0;
+  s.layout = {...s.layout, hidden: ['usage']};  // another tab hides Usage after the committed move
+  const err = await saveLayout({...retryOf(record), ...base(s)}).catch((e) => e);
+  assert.equal(err.conflict, true);
+  assert.equal(failedSave(err, {}).retryable, false);
+  assert.equal(s.writes.length, 0);
+  assert.deepEqual(s.layout.hidden, ['usage']);
+});
+
+test('a read that a newer one overtook is repeated until it is the freshest', async () => {
+  const stale = overrideOf(resolveLayout(widgets, 'worker', null));
+  const newer = overrideOf(moved(resolveLayout(widgets, 'worker', null), 'work', -1));
+  const reads = [{fresh: false, data: {layout: stale}}, {fresh: true, data: {layout: newer}}];
   const written = [];
-  await saveLayout({literal: first.next, change: move, widgets, level: 'worker', refresh, stored: () => stored, write: async (l) => { written.push(l); }});
-  assert.deepEqual(written, [stored]);
-  assert.deepEqual(ids(resolveLayout(widgets, 'worker', written[0])), ids(resolveLayout(widgets, 'worker', first.next)));
+  const next = await saveLayout({change: (r) => withHidden(r, 'usage', true), widgets, level: 'worker', refresh: async () => reads.shift(), stored: () => stale, write: async (l) => { written.push(l); }});
+  assert.deepEqual(next.order, newer.order);
+  assert.equal(written.length, 1);
 });

@@ -47,28 +47,53 @@ export function moved(rows, id, step) {
   return next;
 }
 
-// The override that applying CHANGE to the stored layout gives. refresh() reads the stored meta and
-// returns its response, which is used rather than the page's copy: a read that a newer one overtook
-// is not applied to the page, so the page's copy can be older than this response.
-// A read that fails falls back to what the page has (stored()).
-async function nextOverride({change, widgets, level, refresh, stored}) {
-  let layout;
-  try { layout = ((await refresh()).data || {}).layout; } catch { layout = stored(); }
-  return overrideOf(change(resolveLayout(widgets, level, layout || {})));
+const settled = (layout, widgets, level) => JSON.stringify(overrideOf(resolveLayout(widgets, level, layout || {})));
+const READS = 3;
+
+// The stored layout, from the freshest read refresh() can give. A read that a newer one overtook
+// (`fresh` false, e.g. the Work widget's poll) may be older than what the page now holds, so read
+// again, a few times at most. A read that fails falls back to what the page has (stored()).
+async function storedLayout({refresh, stored}) {
+  try {
+    let r = await refresh();
+    for (let n = 1; r.fresh === false && n < READS; n++) r = await refresh();
+    return (r.data || {}).layout || {};
+  } catch { return stored() || {}; }
 }
 
-// Saves one layout edit: LITERAL as it is, or CHANGE applied to the stored layout. Resolves with
-// the override written. A failure carries `next`, the override the save tried to write, so a retry
-// can send that same absolute layout instead of applying a relative move a second time.
-export async function saveLayout({change, literal, widgets, level, refresh, stored, write}) {
+// A save that finds the layout neither as the failed attempt built on it (`base`) nor as the attempt
+// wrote it (`next`) has met an edit from elsewhere, and does not guess which of the two to keep.
+export const CONFLICT = 'The layout changed on another device or tab. Your edit was not applied; make it again.';
+
+// Saves one layout edit: LITERAL as it is, or CHANGE applied to the stored layout. Resolves with the
+// override written. ATTEMPT ({base, next}, from a failed save) makes this a retry: the layout is read
+// first, and if it already is `next` the failed write had committed and nothing is sent; if it still is
+// `base` the change is applied again; otherwise the save fails with a conflict. A failure carries
+// `attempt`, so Retry can tell a committed write from one that wasn't.
+export async function saveLayout({change, literal, attempt, widgets, level, refresh, stored, write}) {
+  let base;
   let next = literal;
   try {
-    if (!next) next = await nextOverride({change, widgets, level, refresh, stored});
+    if (!next || attempt) {
+      base = await storedLayout({refresh, stored});
+      if (attempt && settled(base, widgets, level) === settled(attempt.next, widgets, level)) return attempt.next;
+      if (attempt && settled(base, widgets, level) !== settled(attempt.base, widgets, level)) throw Object.assign(new Error(CONFLICT), {conflict: true});
+      if (!literal) next = overrideOf(change(resolveLayout(widgets, level, base)));
+    }
     await write(next);
     return next;
   } catch (e) {
     const error = e instanceof Error ? e : new Error(String(e));
-    error.next = next;
+    if (!error.conflict && !error.attempt) error.attempt = {base: attempt ? attempt.base : base, next};
     throw error;
   }
 }
+
+// The record the host keeps of a failed save, for Retry. A conflict has nothing to retry.
+export function failedSave(error, {change, literal}) {
+  const text = error.conflict ? error.message : 'Could not save the layout: ' + ((error && error.message) || error);
+  return {text, change, literal, attempt: error.attempt, retryable: !error.conflict};
+}
+
+// The arguments that make saveLayout run FAILED again.
+export const retryOf = ({change, literal, attempt}) => ({change, literal, attempt});

@@ -7,7 +7,7 @@
 // mounted by LegacyWidget. A mount widget may also define refresh(ctx) (the tab is visible again
 // or the session reconnected), onCollapse(ctx), onExpand(ctx) and unmount(el, ctx).
 import {html, render, Component, Badge, Stack, LegacyWidget, Menu, Empty, Button, pollScheduler, browserEnv, registry, useState, useEffect, useMemo, useRef} from 'devbox/ui';
-import {resolveLayout, overrideOf, saveLayout, withFold, withHidden, moved} from './ui/layout-model.js';
+import {resolveLayout, overrideOf, saveLayout, failedSave, retryOf, withFold, withHidden, moved} from './ui/layout-model.js';
 
 // A per-widget ctx on top of the page's shared BASE ctx (whose getters stay live).
 // widget: the registered widget, for its optional hooks. open: the starting fold state.
@@ -178,17 +178,16 @@ function useLayout(widgets, base, level) {
   // stored layout first and applies its change to that, so a change made on another device (which a
   // folded widget's poll would not have shown) isn't undone. A failure returns to the confirmed
   // layout, unless a newer edit is still waiting to be saved.
-  const save = (change, literal) => {
+  const save = (change, literal, attempt) => {
     setOverride(literal || overrideOf(change(rows))); setFailed(null);
     saving.current++;
     queue.current = queue.current.then(async () => {
       try {
-        const next = await saveLayout({change, literal, widgets, level, refresh: () => base.refreshMeta(), stored: () => (base.meta || {}).layout, write: (layout) => base.setMeta({layout})});
+        const next = await saveLayout({change, literal, attempt, widgets, level, refresh: () => base.refreshMeta(), stored: () => (base.meta || {}).layout, write: (layout) => base.setMeta({layout})});
         confirmed.current = next;
         if (saving.current === 1) setOverride(next);  // the last save shows what the server holds, even after an earlier one failed
       } catch (e) {
-        // Retry sends the override this save computed, not the relative change: the write may have committed.
-        if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), change, literal: e.next || literal}); }
+        if (saving.current === 1) { setOverride(confirmed.current); setFailed(failedSave(e, {change, literal})); }
       } finally { saving.current--; }
     });
   };
@@ -200,14 +199,14 @@ function useLayout(widgets, base, level) {
     else if (verb === 'toggle') { const hide = !rows.find((x) => x.widget.id === id).hidden; edit((r) => withHidden(r, id, hide)); }
     else edit((r) => moved(r, id, verb === 'up' ? -1 : 1));
   };
-  return {rows, failed, fold, pick, retry: () => failed && save(failed.change, failed.literal)};
+  return {rows, failed, fold, pick, retry: () => failed && failed.retryable && (({change, literal, attempt}) => save(change, literal, attempt))(retryOf(failed))};
 }
 
 export function WidgetHost({widgets, base, env, onBadge, level}) {
   const layout = useLayout(widgets, base, level);
   return html`<${Stack}>
     <div class="widget-layout-bar"><${Menu} label="Widget layout" items=${layoutItems(layout.rows)} onPick=${layout.pick}/></div>
-    ${layout.failed && html`<div role="alert"><${Empty} err title=${layout.failed.text} action=${html`<${Button} size="sm" onClick=${layout.retry}>Retry<//>`}/></div>`}
+    ${layout.failed && html`<div role="alert"><${Empty} err title=${layout.failed.text} action=${layout.failed.retryable && html`<${Button} size="sm" onClick=${layout.retry}>Retry<//>`}/></div>`}
     ${layout.rows.filter((r) => !r.hidden).map((r) => html`<${WidgetSlot} key=${r.widget.id} widget=${r.widget} base=${base} closed=${r.closed} onFold=${layout.fold} env=${env} onBadge=${onBadge}/>`)}<//>`;
 }
 

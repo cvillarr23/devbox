@@ -273,7 +273,8 @@ const ctx = {
     const mine = ++metaGen;
     const r = await api('/meta');
     if (!r.ok) throw new Error((r.data && r.data.error) || 'could not read the session');
-    if (mine === metaGen) applyMeta(r.data);
+    r.fresh = mine === metaGen;  // false: a newer read or write overtook this one, so the page may hold newer meta
+    if (r.fresh) applyMeta(r.data);
     return r;
   },
   onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
