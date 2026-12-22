@@ -36,7 +36,7 @@ function Demo({entries = ENTRIES, events = EVENTS, system: sys = false, view: v 
     status=${status} scope=${scope} onScope=${sc && setScope} onAdd=${add}/></div>`;
 }
 
-const STATUS = {id: 'status', goal: 'Needs-me widget and the card badge', state: 'Widget merged; **badge** in review', next: '- Phone layout check\n- Skill text',
+const STATUS = {id: 'status', goal: 'Needs-me widget and the card badge', state: 'Widget merged; **badge** in review', next: '- Phone layout check\n- Skill text\n\n```\ndevbox journal add --type release --text "v0.8.0" --link https://github.com/acme/web/releases/tag/v0.8.0 --tags release,web\n```',
   updated_at: at(21, 9, 30)};
 // A PM's view of its subtree: its own entries untagged, its children's tagged with their session.
 const TREE = merge(ENTRIES.slice(0, 3), [{id: 'c1', type: 'fix', at: at(21, 10, 55), text: 'Relay retries on 502', session: 'api-216', depth: 1, added_by: {session: 'api-216', pane: '0'}},

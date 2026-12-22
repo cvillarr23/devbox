@@ -15,6 +15,7 @@ const EVENTS_MS = 10000;
 const TREE_MS = 20000;
 const TREE_SUBTREE_MS = 4000;
 const STATUS_RETRY_MS = 10000;
+const CLOCK_MS = 60000;
 const failure = (what, r) => 'Could not load ' + what + ': ' + ((r.data && r.data.error) || r.status);
 
 // A stored filter, or FALLBACK when it is missing or no longer valid.
@@ -135,6 +136,14 @@ function useEvents(ctx, on) {
   return {events, error: on ? error : null, reload: load};
 }
 
+// The time, advanced every minute while OPEN, so the hand-off age and the day headers move on in an
+// idle session.
+function useClock(ctx, open) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => (open ? ctx.poll(() => setNow(Date.now() / 1000), CLOCK_MS) : undefined), [open]);
+  return now;
+}
+
 const validView = (v) => v === 'curated' || v === 'all' || TYPES.includes(v);
 
 function Activity({ctx, open, setBadge}) {
@@ -154,6 +163,7 @@ function Activity({ctx, open, setBadge}) {
   useTree(ctx, open, scope, journal.reload, setChildren);
   const status = useStatus(ctx, open);
   const log = useEvents(ctx, open && system);
+  const now = useClock(ctx, open);
   useEffect(() => setBadge(journal.entries ? journal.entries.length : null), [journal.entries]);
 
   const entries = journal.entries;
@@ -170,7 +180,7 @@ function Activity({ctx, open, setBadge}) {
   };
   return html`<${ActivityFeed} rows=${rows} total=${entries ? entries.length : 0} error=${error} onRetry=${retry} chips=${chipTypes(entries, view)}
     view=${view} onView=${setView} system=${system} onSystem=${setSystem} author=${author} onAuthor=${setAuthor} query=${query} onQuery=${setQuery}
-    status=${status} scope=${children ? scope : null} onScope=${setScope} onAdd=${async (type, text) => {
+    now=${now} status=${status} scope=${children ? scope : null} onScope=${setScope} onAdd=${async (type, text) => {
       const failed = await addEntry(ctx, type, text);
       if (!failed) reload.current();
       return failed;
