@@ -69,6 +69,10 @@ def write_mirror(name, mirror):
             # A session recreated under this name: its cursors belong to the one before.
             store._atomic_write(_state_path(name), json.dumps({"uid": mirror.get("uid")}) + "\n")
         elif "uid" not in state:
+            # Cursors taken before the first mirror landed are in this helper's clock: move them to the gateway's.
+            for key in ("needs_seen", "clock"):
+                if isinstance(state.get(key), (int, float)):
+                    state[key] += mirror["offset"]
             state["uid"] = mirror.get("uid")
             store._atomic_write(_state_path(name), json.dumps(state) + "\n")
         store._atomic_write(_mirror_path(name), json.dumps(mirror, sort_keys=True) + "\n")

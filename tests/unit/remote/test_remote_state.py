@@ -522,3 +522,12 @@ def test_mirror_is_not_prepared_for_a_session_with_no_directory(pods):
     from devbox.messaging import hook_context
     assert hook_context.mirror_for('ghost') is None
     assert not os.path.exists(store.session_dir('ghost'))
+
+
+def test_cursors_taken_before_the_first_mirror_move_to_the_gateway_clock(pods, monkeypatch):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    monkeypatch.setattr(hook_context.time, 'time', lambda: 1000.0)  # the helper's clock
+    target.on_workers(hook_context.start_cursor, 'child')
+    target.on_workers(hook_context.write_mirror, 'child', {'uid': 'u', 'now': 995.0, 'settings': {}, 'status': {}, 'needs': []})
+    assert target.on_workers(hook_context._read_state, 'child')['needs_seen'] == 995.0
