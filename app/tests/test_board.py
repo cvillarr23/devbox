@@ -214,7 +214,7 @@ async def test_the_decision_list_groups_by_effort_priority_and_shared_key(rt, mo
     assert text[text.index('Decisions for you: 7'):] == [
         'Decisions for you: 7', '  pm-ui', '    ui-369/n1 Journal edits: append-only or rewrite?  [ui-369]',
         '    prompt: helper (plan)', '    prompt: relay (plan)',
-        '  pm-api', '    n2 Ship the v2 API? x3  [api-467, pm-api, wm]', '  across efforts', '    n1 Kill pm-docs?  [wm]',
+        '  pm-api', '    pm-api/n1 Ship the v2 API? x3  [api-467, pm-api, wm]', '  across efforts', '    n1 Kill pm-docs?  [wm]',
         '    prompt: scratch (permission)', '    prompt: wm (input)']
 
 
@@ -290,3 +290,11 @@ async def test_a_subtree_read_of_the_board_keeps_each_entry_s_effort(rt, monkeyp
     run_cli(monkeypatch, capsys, 'dep', 'add', 'pm-api', '--on', 'pm-ui')
     doc = await rt.operation('wm', 'widget', {'action': 'get', 'widget': 'board', 'scope': 'subtree'})
     assert [(i['session'], i['effort'], i['on']) for i in doc['items']] == [('wm', 'pm-api', 'pm-ui')]
+
+
+@pytest.mark.asyncio
+async def test_a_scratch_shell_s_decision_reaches_across_efforts(rt):
+    add_need('scratch', 'Asked from a shell')
+    shown = await rt.operation('wm', 'board', {})
+    across = next(g for g in shown['decisions'] if g['session'] is None)
+    assert [r['text'] for r in across['rows']] == ['Asked from a shell']

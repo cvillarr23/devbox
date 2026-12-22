@@ -39,7 +39,9 @@ def snapshot(root, nodes, live):
             live_uids.setdefault(uid, name)
     efforts = _effort_names(root, nodes)
     statuses = {name: _status(name) for name in efforts}
-    needs = [i for i in widgets.read_subtree(root, 'needs', live)['items'] if i['session'] in nodes]
+    # Every session in the tree, scratch shells too (read_subtree leaves them out), read without the lock.
+    needs = sorted(({**i, 'session': name} for name in nodes for i in widgets.items_now(name, 'needs')),
+                   key=lambda i: (i.get('created_at') or 0, i['session'], i['id']))  # oldest first: the first asker names a row
     return build(root, nodes, {name: _uid(name) for name in efforts}, widgets.read(root, 'board'), statuses, needs, live_uids)
 
 
