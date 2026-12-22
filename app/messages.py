@@ -409,22 +409,24 @@ def _ended_ids(events_):
     return {(e.get("child"), e.get("prompt_id")) for e in events_ if e["type"] == "prompt" and e.get("action") == "ended"}
 
 
-def _undecided(e, waiting, ended, now):
-    """An opened prompt that is still pending but has not waited waiting_after, or whose child the user
-    is typing in: the PM is not told yet, because the user may well answer it in the terminal."""
+def _undecided(e, waiting, ended, now, unknown=()):
+    """An opened prompt that is still pending (or whose child's state is unknown) and has not waited
+    waiting_after: the PM is not told yet, because the user may well answer it in the terminal."""
     child = e.get("child")
     if e["type"] != "prompt" or e.get("action") != "opened" or (child, e.get("prompt_id")) in ended:
         return False
-    if e.get("prompt_type") not in waiting.get(child, ()):
-        return False
-    return now - e["at"] < waiting_after() or bool(store.typing_held(child))
+    if child in unknown:
+        return True  # out of reach, not cleared: wait until its state is known
+    return e.get("prompt_type") in waiting.get(child, ()) and now - e["at"] < waiting_after()
 
 
-def _settled(batch, waiting, now):
-    """BATCH up to the first undecided prompt, and whether anything was held back."""
+def _settled(batch, waiting, now, unknown=()):
+    """BATCH up to the first prompt event of a child with an undecided prompt, and whether anything was held
+    back. A child's prompt events stay together, so a replaced prompt never wakes the PM half-answered."""
     ended = _ended_ids(batch)
+    held = {e.get("child") for e in batch if _undecided(e, waiting, ended, now, unknown)}
     for i, e in enumerate(batch):
-        if _undecided(e, waiting, ended, now):
+        if e["type"] == "prompt" and e.get("child") in held:
             return batch[:i], True
     return batch, False
 
@@ -446,13 +448,18 @@ def _prompt_line(child, opened, answered, waiting, messaged):
     return ("%s: %s" % (child, ", ".join(parts))) if answered else "%s %s" % (child, parts[0])
 
 
-def _ended_wakes(e, pm, delivered):
+def _reported_done(pm, ended):
+    """Whether the child of the child_ended event ENDED sent a done message since its previous ending,
+    so a reused name's old report does not count. Routing records each done in the PM's log."""
+    child = ended.get("child")
+    previous = max((e["at"] for e in events.read(pm, "child_ended", 0)
+                    if e.get("child") == child and e["at"] < ended["at"]), default=0)
+    return any(e.get("child") == child and previous < e["at"] <= ended["at"] for e in events.read(pm, "child_done", 0))
+
+
+def _ended_wakes(e, pm):
     """Whether a child ending needs the PM: not when the PM ended it itself or the child reported done first."""
-    return e.get("by") != pm and e.get("child") not in delivered
-
-
-def _done_senders(pm):
-    return {m["from"]["session"] for m in inbox(pm) if m["kind"] == "done"}
+    return e.get("by") != pm and not _reported_done(pm, e)
 
 
 def _digest_lines(events_, waiting, messaged, pm=None):
@@ -462,7 +469,6 @@ def _digest_lines(events_, waiting, messaged, pm=None):
     done message and a merge or failed checks wake the PM."""
     lines, urgent, prs, mentioned = [], False, {}, set()
     ended = _ended_ids(events_)
-    delivered = _done_senders(pm) if pm else set()
     prompts = {}
     for e in events_:
         if e["type"] == "prompt":
@@ -482,12 +488,12 @@ def _digest_lines(events_, waiting, messaged, pm=None):
         elif e["type"] == "prompt":
             group = prompts.pop(child, None)
             if group:
-                urgent = urgent or bool(group["opened"])
+                urgent = urgent or any(not store.typing_held(child) for _ in group["opened"])
                 if group["opened"]:
                     mentioned.add(child)
                 lines.append(_prompt_line(child, group["opened"], group["answered"], waiting, messaged))
         elif e["type"] == "child_ended":
-            urgent = urgent or _ended_wakes(e, pm, delivered)
+            urgent = urgent or _ended_wakes(e, pm)
             lines.append("%s ended" % child + (" (%s)" % e["pr"] if e.get("pr") else ""))
         elif e["type"] == "membership":
             lines.append("%s %s" % (child, MEMBERSHIP_PHRASES.get(e.get("action"), e.get("action"))))
@@ -501,7 +507,7 @@ def _digest_lines(events_, waiting, messaged, pm=None):
     return lines, urgent
 
 
-def digest_due(name, waiting=None, now=None, since=None):
+def digest_due(name, waiting=None, now=None, since=None, unknown=()):
     """The digest to send to PM session NAME, or None when nothing is due: (body, urgent).
 
     Batched like the nudge: due once the oldest event has waited nudge_after and nothing
@@ -510,8 +516,10 @@ def digest_due(name, waiting=None, now=None, since=None):
     batch, so each event is reported once; a first digest covers events after SINCE (default NOW)."""
     now = now or time.time()
     batch, stamp = _digest_events(name, now if since is None else since)
-    batch, held = _settled(batch, waiting or {}, now)
+    batch, held = _settled(batch, waiting or {}, now, unknown)
     if not batch:
+        if held and _digest_cursor(name)[0] is None:
+            _set_digest_cursor(name, now if since is None else since, None)  # a held first batch survives a restart
         return None
     after, window = nudge_after(), batch_window()
     oldest, newest = now - batch[0]["at"], now - batch[-1]["at"]

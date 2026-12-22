@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from devbox.store import devbox_store as store
+from devbox.store import events
 import messages
 
 RELATIONS = ("parent", "children", "siblings")
@@ -115,6 +116,8 @@ async def _route(rt, sender, session, pane, kind, body, urgency=None):
     record = {"from": sender, "pane": pane, "kind": kind, "body": body,
               "urgent": messages.resolve_urgent(session, kind, urgency)}
     address = session + (":" + pane if pane else "")
+    if kind == "done" and sender["session"] != messages.USER:
+        events.append(session, "child_done", child=sender["session"])  # the digest's evidence, local or remote
     if rt.sessions[session]["target"]["type"] == "local":
         ident = messages.deliver(session, sender, pane, kind, body, urgent=record["urgent"],
                                   as_user=sender["session"] == messages.USER)

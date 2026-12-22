@@ -602,7 +602,7 @@ class Runtime:
             return {'would_end': names}
         ended = []
         for target in [n for n in names if n != caller]:
-            await self.kill(target, by=caller)
+            await self.kill(target, by=caller if restricted else 'user')
             ended.append(target)
         if caller in names:
             # reply first: ending the caller also ends the agent waiting on this answer
@@ -1175,7 +1175,8 @@ class Runtime:
             waiting = {c: [p.get('type') for p in nodes[c]['prompts']] for c in node['children']
                        if c in nodes and nodes[c]['prompts']}
             try:
-                digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at)
+                unknown = {c for c in node['children'] if c in nodes and nodes[c].get('state') == 'unavailable'}
+                digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown)
                 if digest:
                     body, urgent = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
