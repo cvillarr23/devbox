@@ -74,7 +74,7 @@ def mirror_for(name):
     entries = widgets.read(name, "journal", limit=1)["items"]
     status = journal.status_item(widgets.read(name, "status")["items"]) or {}
     return {
-        "uid": store.read_meta(name).get("uid") or "",
+        "uid": store.ensure_uid(name, create=True),
         "settings": {k: _setting_local(k) for k in SETTING_DEFAULTS},
         "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
         "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed],

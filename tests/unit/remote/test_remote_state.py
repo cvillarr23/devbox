@@ -459,3 +459,14 @@ async def test_many_agent_closes_do_not_hide_a_user_close(pods):
         widgets.patch('child', 'needs', [{'op': 'update', 'id': i['id'], 'fields': {'state': 'done'}}], by_agent)
     await rt.sync_hook_state('child', target)
     assert items[0]['id'] + ' done' in target.on_workers(hook_context.needs_notice, 'child')
+
+
+@pytest.mark.asyncio
+async def test_first_mirror_has_the_stable_uid_so_cursors_survive(pods):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 5)
+    store.ensure_uid('child', create=True)  # a later widget command: the same uid
+    await rt.sync_hook_state('child', target)
+    assert target.on_workers(hook_context._read_state, 'child')['needs_seen'] == 5
