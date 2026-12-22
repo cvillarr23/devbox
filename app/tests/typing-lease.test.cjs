@@ -56,7 +56,7 @@ test('a failed take is released again',async()=>{
 });
 
 test('the full session page wires its own terminal to the lease',()=>{
-  const html=fs.readFileSync(path.join(__dirname,'../web/view.html'),'utf8');
+  const html=fs.readFileSync(path.join(__dirname,'../web/view.js'),'utf8');
   assert.match(html,/typing-lease\.js/);
   assert.match(html,/leases\.watchFrame\(NAME, term\)/);
   assert.match(html,/pagehide.*leases\.releaseAll/);
