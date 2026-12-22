@@ -825,6 +825,13 @@ def test_a_commit_wait_reports_a_failed_job_of_a_tag(waits):
     assert sent[0][2].endswith("release: %s\n  ##[error]push denied" % (JOB % 4))
 
 
+def test_an_unread_branch_with_a_hash_links_to_the_whole_branch(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@feature/fix#123", timeout=60, now=1000)
+    wait_cycle(rt, now=1060)
+    assert sent[0][2].endswith("(https://github.com/o/r/commit/feature%2Ffix%23123)")
+
+
 def test_an_unknown_commit_times_out(waits):
     rt, sent, prs, node, logs, calls = waits
     pr_watcher.ci_waits.add("c1", "o/r@nope", timeout=60, now=1000)

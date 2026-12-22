@@ -13,6 +13,7 @@ import json
 import re
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 import ci_waits
@@ -513,8 +514,8 @@ async def _ci_outcome(ref, wait, ci, url, now):
 def _web_url(ref, sha=""):
     """The GitHub page of a PR or commit wait."""
     repo, sep, rev = ref.partition("@")
-    if sep:
-        return "https://github.com/%s/commit/%s" % (repo, sha or rev)
+    if sep:  # a branch like fix#12 is one path segment, not a fragment
+        return "https://github.com/%s/commit/%s" % (repo, urllib.parse.quote(sha or rev, safe=""))
     return "https://github.com/" + ref.replace("#", "/pull/")
 
 
