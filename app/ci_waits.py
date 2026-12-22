@@ -73,7 +73,7 @@ def add(session, ref, timeout=None, pane=None, uid="", now=None):
     """Start (or restart) the wait of SESSION's PANE on REF; returns the stored wait. UID is the session's, so a
     later session that reuses the name does not inherit it."""
     now = now or time.time()
-    timeout = DEFAULT_TIMEOUT if timeout is None else min(max(int(timeout), 60), MAX_TIMEOUT)
+    timeout = DEFAULT_TIMEOUT if timeout is None else min(max(float(timeout), 1), MAX_TIMEOUT)
     data = _load()
     wait = {"id": uuid.uuid4().hex[:12], "ref": ref, "pane": pane, "uid": uid or "", "since": now,
             "deadline": now + timeout, "sha": ""}

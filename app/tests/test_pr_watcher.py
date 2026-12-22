@@ -48,7 +48,7 @@ def env(tmp_path, monkeypatch):
     meta.write_text(json.dumps({"parent": "pm"}))
     sent, prs = [], []
 
-    async def route(rt_, sender, name, pane, kind, body):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
         sent.append((name, kind, body))
 
     async def fake_run(argv, data=None, timeout=20):
@@ -657,8 +657,8 @@ def waits(env, monkeypatch):
 
     async def fake_run(argv, data=None, timeout=20):
         calls.append(argv)
-        if argv[:3] == ["gh", "run", "view"]:
-            return logs[argv[4]].encode()
+        if argv[:2] == ["gh", "api"] and argv[2].endswith("/logs"):
+            return logs[argv[2].split("/")[-2]].encode()
         if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
             return json.dumps({"data": {"repository": {"pullRequest": node[0]}}}).encode()
         if argv[0] == "gh":
@@ -690,10 +690,10 @@ def test_a_wait_ends_with_one_message_when_ci_passes(waits):
 def test_a_failed_check_ends_the_wait_with_its_log_tail_and_no_blocker_follows(waits):
     rt, sent, prs, node, logs, calls = waits
     pr_watcher.ci_waits.add("c1", "o/r#5")
-    logs["9"] = ("test\tRun pytest\t2026-12-21T10:00:00.1234567Z ##[group]Run pytest\n"
-                 "test\tRun pytest\t2026-12-21T10:00:01.0000000Z \x1b[31mE   assert 1 == 2\x1b[0m\n"
-                 "test\tRun pytest\t2026-12-21T10:00:02.0000000Z ##[error]Process completed with exit code 1.\n"
-                 "test\tRun pytest\t2026-12-21T10:00:03.0000000Z Post job cleanup.\n")
+    logs["9"] = ("2026-12-21T10:00:00.1234567Z ##[group]Run pytest\n"
+                 "2026-12-21T10:00:01.0000000Z \x1b[31mE   assert 1 == 2\x1b[0m\n"
+                 "2026-12-21T10:00:02.0000000Z ##[error]Process completed with exit code 1.\n"
+                 "2026-12-21T10:00:03.0000000Z Post job cleanup.\n")
     failing = [run_node("lint"), run_node("test", conclusion="FAILURE", job=9),
                run_node("e2e", status="IN_PROGRESS", conclusion=None)]
     prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": "https://d.example/view/c1"})
@@ -851,9 +851,9 @@ def test_a_wait_cancelled_or_restarted_during_its_fetch_is_left_alone(waits, mon
     node[0] = ci_pr([run_node("test")])
     real = pr_watcher._fetch
 
-    async def restarting(ref):
+    async def restarting(ref, missing=None):
         pr_watcher.ci_waits.add("c1", "o/r#5", timeout=900)  # the agent restarts its wait meanwhile
-        return await real(ref)
+        return await real(ref, missing)
 
     monkeypatch.setattr(pr_watcher, "_fetch", restarting)
     wait_cycle(rt)
@@ -880,7 +880,7 @@ def test_two_panes_waiting_on_one_pr_are_each_woken(waits, monkeypatch):
     rt, sent, prs, node, logs, calls = waits
     routed = []
 
-    async def route(rt_, sender, name, pane, kind, body):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
         routed.append((name, pane))
 
     monkeypatch.setattr(pr_watcher.message_router, "_route", route)
@@ -925,3 +925,63 @@ def test_the_runtime_runs_one_ci_wait_poll_at_a_time(env):
         return due
 
     assert not asyncio.run(running())
+
+
+def test_a_wait_message_is_urgent_even_where_github_messages_are_quiet(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    urgencies = []
+
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+        urgencies.append(urgency)
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", route)
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test")])
+    wait_cycle(rt)
+    assert urgencies == ["urgent"]
+
+
+def test_a_timeout_under_a_minute_is_kept():
+    wait = pr_watcher.ci_waits.add("c1", "o/r#5", timeout=10, now=1000)
+    assert wait["deadline"] == 1010
+
+
+def test_a_wait_on_a_pr_github_does_not_have_ends_at_once(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+
+    async def missing(argv, data=None, timeout=20):
+        raise RuntimeError("gh: Could not resolve to a PullRequest with the number of 99.\n")
+
+    monkeypatch.setattr(environments, "run", missing)
+    pr_watcher.ci_waits.add("c1", "o/r#99")
+    wait_cycle(rt)
+    assert sent == [("c1", "github", "GitHub has no PR o/r#99 that devbox can read; stopped waiting for its CI "
+                                     "(https://github.com/o/r/pull/99)")]
+
+
+def test_a_job_log_is_read_without_the_escape_flag_on_an_older_gh(monkeypatch):
+    tried = []
+
+    async def old_gh(argv, data=None, timeout=20):
+        tried.append(argv)
+        if "--allow-escape-sequences" in argv:
+            raise RuntimeError("unknown flag: --allow-escape-sequences")
+        return b"x\tstill one line\n##[error]boom\n"
+
+    monkeypatch.setattr(environments, "run", old_gh)
+    tail = asyncio.run(pr_watcher._job_log(JOB % 3))
+    assert tail == "  x\tstill one line\n  ##[error]boom" and len(tried) == 2  # tabs in the raw log are kept
+    assert tried[1] == ["gh", "api", "repos/o/r/actions/jobs/3/logs"]
+
+
+def test_pr_for_prefers_an_open_pr_over_a_closed_one(env):
+    state = {"o/r#1": {"session": "c1", "merged": False, "lifecycle": "ready"},
+             "o/r#2": {"session": "c1", "merged": False, "lifecycle": "closed"}}
+    Path(store.state_dir()).mkdir(parents=True, exist_ok=True)
+    pr_watcher._state_path().write_text(json.dumps(state))
+    assert pr_watcher.pr_for("c1") == "o/r#1"
+    state["o/r#1"]["lifecycle"] = "merged"
+    state["o/r#1"]["merged"] = True
+    state["o/r#3"] = {"session": "c1", "merged": False, "lifecycle": "draft"}
+    pr_watcher._state_path().write_text(json.dumps(state))
+    assert pr_watcher.pr_for("c1") == "o/r#3"

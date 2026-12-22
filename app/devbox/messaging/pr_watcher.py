@@ -186,15 +186,21 @@ async def _listed(rt, matched):
     return wanted
 
 
-async def _fetch(ref):
-    """The GraphQL node of the PR REF ("owner/repo#N"), or None when it cannot be read."""
+MISSING = object()  # a PR or repository GitHub says does not exist (or this auth cannot see)
+
+
+async def _fetch(ref, missing=None):
+    """The GraphQL node of the PR REF ("owner/repo#N"), or None when it cannot be read: MISSING instead when
+    GitHub says there is no such PR or repository, so a CI wait on it ends at once."""
     repo, number = ref.rsplit("#", 1)
     owner_name, name = repo.split("/")
     try:
         out = await environments.run(["gh", "api", "graphql", "-f", "query=" + PR_QUERY, "-f", "owner=" + owner_name,
                                       "-f", "name=" + name, "-F", "number=" + number], timeout=FETCH_TIMEOUT)
         return json.loads(out)["data"]["repository"]["pullRequest"]
-    except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError):
+    except RuntimeError as exc:
+        return missing if "Could not resolve to a" in str(exc) else None
+    except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError):
         return None
 
 
@@ -302,7 +308,7 @@ def pr_for(session):
     """"owner/repo#N" of the PR the watcher last matched to SESSION, preferring an open one; None if unknown.
     Reads only the watcher's stored state, so it makes no GitHub calls."""
     mine = [(ref, st) for ref, st in _load().items() if st.get("session") == session]
-    mine.sort(key=lambda item: bool(item[1].get("merged")), reverse=True)  # open ones sort last
+    mine.sort(key=lambda item: not item[1].get("merged") and item[1].get("lifecycle") != "closed")  # open ones last
     return mine[-1][0] if mine else None
 
 
@@ -412,9 +418,8 @@ def ci_state(commit):
 
 
 def _log_tail(text):
-    """The lines of a job's failed-steps log that say why it failed: up to its first ##[error] line, else its end.
-    Each line of `gh run view --log-failed` starts with the job and step names and a timestamp."""
-    lines = [ANSI_RE.sub("", LOG_STAMP_RE.sub("", line.split("\t", 2)[-1])).rstrip() for line in text.splitlines()]
+    """The lines of a job's raw log that say why it failed: up to its first ##[error] line, else its end."""
+    lines = [ANSI_RE.sub("", LOG_STAMP_RE.sub("", line)).rstrip() for line in text.splitlines()]
     lines = [line for line in lines if line.strip() and not line.startswith(("##[group]", "##[endgroup]"))]
     first_error = next((i for i, line in enumerate(lines) if line.startswith("##[error]")), None)
     end = len(lines) if first_error is None else first_error + 1
@@ -423,14 +428,17 @@ def _log_tail(text):
 
 
 async def _job_log(url):
-    """The failure lines of the GitHub Actions job at URL; "" for an unreadable log."""
-    repo, job = JOB_URL_RE.match(url).groups()
-    try:
-        out = await environments.run(["gh", "run", "view", "--job", job, "--repo", repo, "--log-failed"],
-                                     timeout=FETCH_TIMEOUT)
-    except (RuntimeError, OSError, asyncio.TimeoutError):
-        return ""
-    return _log_tail(out.decode(errors="replace"))
+    """The failure lines of the GitHub Actions job at URL, read from the job's own log, which exists once the job
+    finished even while the rest of its run goes on; "" for an unreadable log. A newer gh refuses to print the
+    log's escape sequences without --allow-escape-sequences, an older one does not know the flag."""
+    path = "repos/%s/actions/jobs/%s/logs" % JOB_URL_RE.match(url).groups()
+    for argv in (["gh", "api", path, "--allow-escape-sequences"], ["gh", "api", path]):
+        try:
+            out = await environments.run(argv, timeout=FETCH_TIMEOUT)
+        except (RuntimeError, OSError, asyncio.TimeoutError):
+            continue
+        return _log_tail(out.decode(errors="replace"))
+    return ""
 
 
 async def _failure_details(failed):
@@ -497,8 +505,10 @@ async def _ci_outcome(ref, wait, ci, url, now):
 async def _wait_outcome(session, wait, pr, now):
     """(ended, text, wait) for one wait: whether it is over, the message to send, and the wait as now stored."""
     ref = wait["ref"]
+    url = "https://github.com/" + ref.replace("#", "/pull/")
+    if pr is MISSING:
+        return True, "GitHub has no PR %s that devbox can read; stopped waiting for its CI (%s)" % (ref, url), wait
     if pr is None:
-        url = "https://github.com/" + ref.replace("#", "/pull/")
         return now >= wait["deadline"], _timeout_text(ref, wait, None, url), wait
     if pr["merged"] or pr.get("state") == "CLOSED":
         return True, _ended_text(ref, pr), wait
@@ -510,7 +520,7 @@ async def _wait_outcome(session, wait, pr, now):
 def _mark_told(session, pr):
     """After a wait reported PR's failed checks to its owner, keep the watcher's pass from repeating them as a
     blocker. A wait on another session's PR leaves the owner's blocker alone."""
-    if not pr or _load().get(_canonical(pr), {}).get("session") != session:
+    if not pr or pr is MISSING or _load().get(_canonical(pr), {}).get("session") != session:
         return
     ci = ci_state(_head(pr))
     if ci["state"] == "failed":
@@ -518,10 +528,12 @@ def _mark_told(session, pr):
 
 
 async def _deliver(rt, session, text, pane):
-    """Send one wait's message; False when it could not be delivered, so the wait stays and is tried again."""
+    """Send one wait's message, always urgent: the agent ended its turn on the promise of a wake-up, whatever its
+    session or the user config say about `github` messages. False when it could not be delivered, so the wait
+    stays and is tried again."""
     try:
         pane = pane or message_router._primary_pane(rt, session)
-        await message_router._route(rt, SENDER, session, pane, "github", text)
+        await message_router._route(rt, SENDER, session, pane, "github", text, "urgent")
         return True
     except (ValueError, OSError) as exc:
         print("pr_watcher: %s: could not deliver a CI wait: %s" % (session, exc), file=sys.stderr)
@@ -564,7 +576,7 @@ async def wait_cycle(rt, now=None):
 
     async def one(ref):
         async with gate:
-            return await _fetch(ref)
+            return await _fetch(ref, MISSING)
 
     nodes = dict(zip((key for key, _ in refs), await asyncio.gather(*(one(ref) for _, ref in refs))))
     for session, wait in waits:
