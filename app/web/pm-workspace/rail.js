@@ -27,7 +27,7 @@ export function showRailError(message) {
 function Rail({now}) {
   const root = ws.state.nodes[ws.state.root];
   const rows = M.railRows(ws.state, expanded);
-  return html`${railError && html`<${Empty} err title=${railError} action=${html`<${Button} size="sm" variant="ghost" onClick=${() => showRailError('')}>Dismiss<//>`}/>`}
+  return html`${railError && html`<div role="alert"><${Empty} err title=${railError} action=${html`<${Button} size="sm" variant="ghost" onClick=${() => showRailError('')}>Dismiss<//>`}/></div>`}
     ${B.hasBoard(ws.state.nodes, ws.state.root) && html`<${BoardRow}/>`}
     <${NeedsRow}/><${MessagesRow}/>
     <${RailRow} lead=${html`<${StateDot} state=${root.state}/>`} title=${(root.title || ws.state.root) + ' (this session)'} current=${ws.mode === 'pm'} onClick=${() => select(null)}/>
@@ -35,7 +35,7 @@ function Rail({now}) {
     <${RailGroup} label="Shells">${M.shells(ws.state).map((sh) => html`<${ShellRow} key=${sh.name} sh=${sh}/>`)}<//>
     <${RailActions}>
       <${Button} size="sm" icon="plus" onClick=${addShell}>Shell<//>
-      <${Button} size="sm" onClick=${() => window.devboxMembership && devboxMembership.adopt(ws.ctx.pm)}>Adopt…<//>
+      <${Button} size="sm" onClick=${adopt}>Adopt…<//>
       <${Button} size="sm" icon="plus" onClick=${showNewChild}>New child…<//>
       <${MergePolicy}/><//>
     <${BrowserRow}/>
@@ -138,6 +138,12 @@ function EndedRow({n}) {
   return html`<${RailRow} ended lead=${html`<${Dot}/>`} title=${n.title || n.name} meta=${n.title && html`<span class="mono">${n.name}</span>`}/>`;
 }
 
+// Adopt… reads the sessions before its picker opens; a failed read shows on the rail.
+async function adopt() {
+  if (!window.devboxMembership) return;
+  try { await devboxMembership.adopt(ws.ctx.pm); } catch (e) { showRailError('Could not adopt a session: ' + ((e && e.message) || 'network error')); }
+}
+
 async function addShell() {
   const error = await openShell();
   if (error) showRailError(error);
@@ -156,17 +162,19 @@ function showNewChild() {
 const POLICIES = [{value: 'off', label: 'Merge: off'}, {value: 'auto-merge', label: 'Merge: GitHub auto-merge'}, {value: 'merge-when-ready', label: 'Merge: when ready'}];
 const EFFECT = {'auto-merge': 'turn on GitHub auto-merge for', 'merge-when-ready': 'merge, with the repository\'s default method,'};
 
+// The picker is off until the policy has loaded and while a change is being confirmed or saved, so
+// changes never overlap and a cancelled or refused one goes back to what the server holds.
 function MergePolicy() {
-  const [current, setCurrent] = useState('off');
-  const [shown, setShown] = useState('off');
-  useEffect(() => { loadPolicy().then((p) => { setCurrent(p); setShown(p); }); }, []);
+  const [current, setCurrent] = useState(null);  // null until loaded
+  const [pending, setPending] = useState(null);
+  useEffect(() => { loadPolicy().then(setCurrent); }, []);
   const pick = async (want) => {
-    setShown(want);
+    setPending(want);
     const saved = await savePolicy(want);
-    setCurrent(saved || current);
-    setShown(saved || current);
+    if (saved) setCurrent(saved);
+    setPending(null);
   };
-  return html`<${Select} value=${shown} options=${POLICIES} onChange=${pick} label="Merge policy"
+  return html`<${Select} value=${pending || current || 'off'} options=${POLICIES} onChange=${pick} label="Merge policy" disabled=${current === null || pending !== null}
     title="What devbox does with this PM's children's PRs once they are ready. Branch protection still applies."/>`;
 }
 

@@ -135,7 +135,7 @@ a.dx-btn { text-decoration: none }
 .dx-rr > .end { display: flex; gap: var(--s-2); align-items: center }
 .dx-rr > .sb { grid-column: 3 / 5; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0 }
 .dx-rr .sbl { display: flex; flex-wrap: wrap; gap: 4px var(--s-3); align-items: center; color: var(--muted); font-size: var(--fs-xs); min-width: 0 }
-.dx-rr .sbl .mono { font-family: var(--font-mono) }
+.dx-rr .sbl .mono { font-family: var(--font-mono); min-width: 0; max-width: 100%; overflow-wrap: anywhere }
 .dx-rr .sbl a { color: inherit }
 .dx-rr .sbl .dx-wi { color: var(--accent); max-width: 16em; overflow: hidden; text-overflow: ellipsis }
 .dx-rr-twist { width: 16px; height: 16px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer }
