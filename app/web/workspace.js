@@ -59,7 +59,7 @@
     matchMedia('(max-width:700px)').addEventListener('change', () => {
       document.body.classList.remove('ws-open');
       if (state) renderTabs();  // the Children tab's highlight follows ws-open
-      if (state && boardVisible()) drawBoard();  // one column and the Board/Decide switch on a phone
+      if (state && mode === 'board') renderBoard();  // the layout changes, and a read missed while covered starts
     });
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
@@ -628,7 +628,7 @@
   // boardSig: the tree signature the shown board was read at; triedSig: the last one a read was tried at,
   // so a failed read is retried on a real change or Retry, not on every tree patch.
   let board = null, boardSig = '', triedSig = '', boardLoading = false, boardAgain = false, boardTicket = 0;
-  let boardBusy = false, boardNote = '', boardError = '', boardView = 'Board';
+  let boardBusy = false, boardNote = null, boardError = '', boardView = 'Board';
 
   function renderBoard() {
     if (boardVisible()) drawBoard();
@@ -651,8 +651,9 @@
     const ticket = ++boardTicket;
     try {
       const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/board', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data && data.error) || 'HTTP ' + r.status);
+      if (!B.isBoard(data)) throw new Error('an unreadable response');
       if (ticket === boardTicket) { board = data; boardSig = sig; boardError = ''; }
     } catch (e) {
       if (ticket === boardTicket) boardError = 'Could not load the board (' + (e && e.message || e) + ').';
@@ -676,7 +677,8 @@
   // A session the workspace streams opens in place; one deeper than the stream (a prompt far down the
   // tree) opens its own page.
   function openSession(name) {
-    if (M.selectable(state, name)) select(name);
+    if (name === state.root) select(null);  // the work manager's own prompt: its terminal, already here
+    else if (M.selectable(state, name)) select(name);
     else location.href = '/view/' + encodeURIComponent(name);
   }
 
@@ -687,7 +689,7 @@
     if (!names) return;
     const unnamed = B.unnamed(board);
     if (unnamed.length) {
-      boardNote = 'Not saved: ' + unnamed.join(', ') + ' is ending, so the order can\'t name it. The board was reloaded: try again.';
+      boardNote = {text: 'Not saved: ' + unnamed.join(', ') + ' is ending, so the order can\'t name it. The board was reloaded: try again.', error: true};
       boardAgain = true;
       loadBoard();
       return;
@@ -695,9 +697,9 @@
     writeBoard(async () => {
       const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/widgets/board', {method: 'PUT', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({items: B.orderItems(board, names), base_rev: board.rev})});
-      if (r.status === 409) return 'The board changed meanwhile, so the order was not saved. It was reloaded: try again.';
-      if (!r.ok) return 'Not saved: ' + ((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
-      return 'Order saved.';
+      if (r.status === 409) return {text: 'The board changed meanwhile, so the order was not saved. It was reloaded: try again.', error: true};
+      if (!r.ok) return {text: 'Not saved: ' + ((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status), error: true};
+      return {text: 'Order saved.'};
     });
   }
 
@@ -708,14 +710,14 @@
       const written = [];
       for (const [session, ops] of Object.entries(N.stateOps(row.items, checked ? 'done' : 'open'))) {
         const failed = await N.apply(Object.fromEntries([[session, ops]]));
-        if (failed) return B.partialNote(written, session, (failed.data && failed.data.error) || failed.status);
+        if (failed) return {text: B.partialNote(written, session, (failed.data && failed.data.error) || failed.status), error: true};
         written.push(session);
       }
-      return checked ? 'Done. The agents that asked were told.' : 'Reopened.';
+      return {text: checked ? 'Done. The agents that asked were told.' : 'Reopened.'};
     });
   }
 
-  // Run WRITE (which resolves to the note to show), then read the board again whatever happened, so a
+  // Run WRITE (which resolves to the note to show, {text, error}), then read the board again whatever happened, so a
   // refused or failed write shows the real state and the controls come back.
   async function writeBoard(write) {
     if (boardBusy) return;
@@ -724,7 +726,7 @@
     try {
       boardNote = await write();
     } catch (e) {
-      boardNote = 'Not saved: could not reach devbox (' + (e && e.message || e) + ').';
+      boardNote = {text: 'Not saved: could not reach devbox (' + (e && e.message || e) + ').', error: true};
     }
     boardBusy = false;
     boardAgain = true;

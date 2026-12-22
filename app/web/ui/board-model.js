@@ -2,6 +2,7 @@
 // app/devbox/messaging/board.py); this turns it into what the components show, says when the
 // PM workspace's tree stream moved enough to read it again, and builds the reorder write.
 import {safeUrl} from './safe-url.js';
+import {prStage} from './activity-model.js';
 
 const PR_STATE = {draft: 'draft', merged: 'merged', closed: 'closed'};
 const CHECKS = {SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending'};
@@ -13,6 +14,8 @@ export function prProps(pr) {
   const out = {repo: m[1], n: Number(m[2]), state: PR_STATE[pr.lifecycle] || 'open', url: safeUrl(pr.url) || undefined};
   if (pr.lifecycle === 'checks_failed') out.checks = 'fail';
   else if (CHECKS[pr.checks]) out.checks = CHECKS[pr.checks];
+  const stage = prStage({type: 'pr', state: pr.lifecycle});  // the review stage the badge can't show
+  if (stage) out.stage = stage;
   return out;
 }
 
@@ -47,6 +50,9 @@ export function signature(nodes, root) {
   return JSON.stringify(out);
 }
 
+// Whether DATA is a board the components can draw (a truncated or odd response is not).
+export const isBoard = (data) => !!data && Array.isArray(data.efforts) && Array.isArray(data.decisions) && Array.isArray(data.items);
+
 // What an effort waits on the user for: its subtree's open Needs-me items plus pending prompts.
 export const effortNeeds = (effort) => effort.needs_open + effort.prompts;
 
@@ -72,7 +78,7 @@ export const effortTitle = (effort) => effort.title || effort.session;
 // The decision list's rows in the Needs-me model's row shape, so NeedRow renders and ticks them.
 export function decisionRows(group) {
   return (group.rows || []).map((r) => {
-    const items = r.items.map((i) => ({...i, kind: 'decide'}));
+    const items = r.items;
     return {id: items[0].session + '/' + items[0].id, key: r.key || '', kind: 'decide', items,
       sessions: [...new Set(items.map((i) => i.session))]};
   });

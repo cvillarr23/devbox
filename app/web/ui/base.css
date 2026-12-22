@@ -288,7 +288,8 @@
 .dx-board-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: var(--s-4); align-items: start }
 .dx-board-efforts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--s-4); align-items: start; min-width: 0 }
 .dx-board.phone .dx-board-efforts { grid-template-columns: minmax(0, 1fr) }
-.dx-board-effort { display: grid; gap: var(--s-3); padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-panel); min-width: 0 }
+.dx-board-effort { display: grid; gap: var(--s-3); padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-panel); min-width: 0; overflow-wrap: anywhere }
+.dx-board-effort .dx-card .hd > div { min-width: 0 }
 .dx-board-effort > .hd { display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl-sm) }
 .dx-board-effort > .hd .tt { flex: 1; min-width: 0; margin: 0; font-size: var(--fs); font-weight: 600; overflow-wrap: anywhere }
 .dx-board-effort > .hd .mv { display: inline-flex; gap: var(--s-1) }

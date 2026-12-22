@@ -21,6 +21,9 @@ test('a PR summary becomes the PR component props, with its checks', () => {
   assert.deepEqual(B.prProps({ref: 'acme/web#412', lifecycle: 'draft', url: 'https://github.com/acme/web/pull/412', checks: 'PENDING'}),
     {repo: 'acme/web', n: 412, state: 'draft', url: 'https://github.com/acme/web/pull/412', checks: 'pending'});
   assert.equal(B.prProps({ref: 'acme/web#1', lifecycle: 'checks_failed', checks: 'SUCCESS'}).checks, 'fail');
+  assert.deepEqual(B.prProps({ref: 'acme/web#1', lifecycle: 'changes_requested'}).stage, {text: 'changes requested', tone: 'bad'});
+  assert.deepEqual(B.prProps({ref: 'acme/web#1', lifecycle: 'merge_ready'}).stage, {text: 'ready to merge', tone: 'done'});
+  assert.equal(B.prProps({ref: 'acme/web#1', lifecycle: 'ready'}).stage, undefined);
   assert.equal(B.prProps({ref: 'acme/web#1', lifecycle: 'ready', url: 'javascript:alert(1)'}).url, undefined);
   assert.equal(B.prProps({ref: 'not a ref'}), null);
 });
@@ -42,6 +45,13 @@ test('the signature moves with what the board shows, not with activity or usage'
     {prs: [{ref: 'a/b#1', lifecycle: 'merged'}]}, {todo: {done: 1, total: 2}}, {title: 'API'}]) {
     assert.notEqual(B.signature({...nodes, pm: {...nodes.pm, ...change}}, 'wm'), before, JSON.stringify(change));
   }
+});
+
+test('only a complete board response is drawn', () => {
+  assert.equal(B.isBoard(BOARD), true);
+  assert.equal(B.isBoard({}), false);
+  assert.equal(B.isBoard(null), false);
+  assert.equal(B.isBoard({efforts: [], decisions: null, items: []}), false);
 });
 
 test('the phone line sums workers, waiting ones and blockers', () => {
