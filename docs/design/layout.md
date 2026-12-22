@@ -40,7 +40,7 @@ Module names stay the same during the moves. Any renames (for example `devbox_st
 | `runtime` | Running sessions: start, spawn, kill, the status hub, notifications, the browser and the clipboard | `runtime` `spawn` `status_hub` `notify` `browser` `clipboard` |
 | `remote` | The helper that runs sessions on an SSH target, and its installer | `remote` (`remote_install` stays at `app/`, see Launchers) |
 | `gateway` | The HTTP and WebSocket server, access auth and bug reports | `server` `access_auth` `report` `redact` |
-| `cli` | Process entry points: the `devbox` CLI, the MCP server, the ttyd terminal entry and the agent status hook | `cli` `mcp_server` `terminal` `devbox-status` |
+| `cli` | Process entry points: the `devbox` CLI, the MCP server, the ttyd terminal entry, the agent status hook and notes | `cli` `mcp_server` `terminal` `devbox_status` `devbox_notes` (from the hyphenated `app/devbox-status` and `app/devbox-notes`, which stay as launchers) |
 
 Three modules moved to a different package than the first sketch suggested, because each one removes a package cycle:
 
