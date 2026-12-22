@@ -17,7 +17,7 @@ The release pipeline is `scripts/release-ci.sh`, `scripts/release.sh`, `.github/
 
 ## Release invariants
 
-- **Manual runs** (`workflow_dispatch`) must be restricted to `refs/heads/main` and still require a green `ci.yaml` for a fresh release. (#363)
+- **Manual runs** (`workflow_dispatch`) must not push a non-main ref to `main` or skip the green-`ci.yaml` gate for a fresh release. `release.yaml` does not enforce this yet. #458 tracks the fix, and changes must not widen the gap. (#363)
 - **Recovery is idempotent.** Rerunning a failed job reuses a release commit or tag that was already pushed. It must not create a sibling commit or tag. It refuses an existing tag that points elsewhere. (#361, #363)
 - **Never move Latest backwards** when an older release is recovered after a newer one was published. (#361)
 - **Pins must be strictly newer** than the last tag before a resume. (#363)
