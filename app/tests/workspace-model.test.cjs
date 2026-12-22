@@ -339,3 +339,11 @@ test('timeline rows are newest first, filter by type and keep unknown types',()=
   assert.deepEqual(M.timelineRows(ev,'pr').map(r=>r.at),[4,1]);
   assert.deepEqual(M.timelineRows(undefined),[]);
 });
+
+test('prList gives every PR of a node, falling back to its one pr',()=>{
+  const a={ref:'acme/web#1'},b={ref:'acme/api#2'};
+  assert.deepEqual(M.prList({prs:[a,b],pr:a}),[a,b]);
+  assert.deepEqual(M.prList({pr:a}),[a]);
+  assert.deepEqual(M.prList({prs:[],pr:null}),[]);
+  assert.deepEqual(M.prList(null),[]);
+});

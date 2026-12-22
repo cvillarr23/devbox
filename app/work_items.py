@@ -120,8 +120,9 @@ class JiraProvider:
         key = work_item["key"]
         self.wanted[key] = time.time()
         cached = self.cache.get(key) or {}
-        filled = {"title": cached.get("title", ""), "state": cached.get("state", ""), "url": self.url(key)}
-        return {**work_item, **{k: v for k, v in filled.items() if v and not work_item.get(k)}}
+        filled = {"title": cached.get("title", ""), "state": cached.get("state", "")}
+        # The link follows the current `jira.base_url`: a stored one may name a site since changed or cleared.
+        return {**work_item, **{k: v for k, v in filled.items() if v and not work_item.get(k)}, "url": self.url(key)}
 
     def _warn(self, what, message):
         if what not in self._warned:
@@ -205,6 +206,29 @@ def parse_issue(text):
     return item("jira", key, url=PROVIDERS["jira"].url(key)) if key else None
 
 
+def session_patch(meta, args):
+    """The meta patch for `devbox session set`: a title, a work item (`issue`, "" clears it) and PRs to add or remove."""
+    patch = {}
+    if args.get("title") is not None:
+        patch["title"] = str(args["title"]).strip()
+    if args.get("issue") is not None:
+        text = str(args["issue"]).strip()
+        found = parse_issue(text) if text else {}
+        if found is None:
+            raise ValueError("issue must look like 12, owner/repo#12 or a Jira key like ACME-123")
+        patch["work_item"] = found
+    if args.get("add_pr") or args.get("remove_pr"):
+        gone = {ref.lower() for ref in args.get("remove_pr") or []}
+        prs = [ref for ref in meta.get("prs") or [] if ref.lower() not in gone]
+        seen = {ref.lower() for ref in prs}
+        for ref in args.get("add_pr") or []:
+            if ref.lower() not in seen:
+                seen.add(ref.lower())
+                prs.append(ref)
+        patch["prs"] = prs
+    return patch
+
+
 def _number(work_item):
     found = re.search(r"#(\d+)$", work_item.get("key", ""))
     return found.group(1) if found else None
@@ -212,6 +236,9 @@ def _number(work_item):
 
 def _same(a, b):
     """Whether two items of one provider name the same issue: equal keys, or a GitHub number that matches."""
+    repos = {a["key"].partition("#")[0].lower(), b["key"].partition("#")[0].lower()}
+    if len(repos - {""}) > 1:  # two different repositories name different issues, whatever the numbers
+        return False
     return a["key"] == b["key"] or (_number(a) is not None and _number(a) == _number(b))
 
 

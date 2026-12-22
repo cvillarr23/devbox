@@ -125,6 +125,9 @@ SETTINGS = (
             'Seconds an urgent message waits before the nudge.'),
     Setting('messages.batch_window', 'int', 10, 'Messages', 'live',
             'Seconds to wait after the newest message so a burst gets one nudge.'),
+    Setting('jira.base_url', 'str', '', 'Work items', 'live',
+            'Your Jira site, like https://acme.atlassian.net. Jira keys link to it; without it they show as text.',
+            check=parse_url),
     Setting('updates.mode', 'choice', 'notify', 'Updates', 'live',
             'Check for new devbox releases and show them (notify), also install them when nothing is running (auto, '
             'native macOS installs only), or never check (off).', env='DEVBOX_UPDATES_MODE',

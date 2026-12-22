@@ -29,9 +29,11 @@ PARENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}(:[0-9]+)?$")
 MESSAGE_KINDS = ("update", "question", "blocker", "contract", "review", "done", "github")
 MESSAGE_SETTING_KEYS = ("nudge", "quiet")
 META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {},
-                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}, "handoff": "on"}
+                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": []}
 META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16,
                 "uid": 64, "parent_uid": 64, "merge_policy": 16, "handoff": 8}
+PR_REF_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]{1,9}$")
+MAX_PRS = 20
 GONE_UID = "gone"  # a parent_uid no session ever has: the link was found dangling
 # What the PR watcher may do with a PM's children's PRs. Only the dashboard sets it (a user action).
 MERGE_POLICIES = ("off", "auto-merge", "merge-when-ready")
@@ -172,12 +174,25 @@ def _validate_messages_setting(value):
             raise InvalidMeta("messages.%s must be a list of: %s" % (key, ", ".join(MESSAGE_KINDS)))
 
 
+def _validate_prs(value):
+    if not isinstance(value, list) or len(value) > MAX_PRS:
+        raise InvalidMeta("prs must be a list of at most %d owner/repo#N refs" % MAX_PRS)
+    for ref in value:
+        if not isinstance(ref, str) or not PR_REF_RE.match(ref):
+            raise InvalidMeta("prs entries must look like owner/repo#N")
+    if len(set(value)) != len(value):
+        raise InvalidMeta("prs must not repeat a PR")
+
+
 def _validate(patch):
     for key, value in patch.items():
         if key not in META_DEFAULTS:
             raise InvalidMeta("unknown field: %s" % key)
         if key == "messages":
             _validate_messages_setting(value)
+            continue
+        if key == "prs":
+            _validate_prs(value)
             continue
         if key == "work_item":
             problem = work_items.validate(value)

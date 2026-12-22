@@ -153,7 +153,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'work_item', 'todo', 'ended_at', 'kind', 'last_remote_open', 'links', 'typing', 'usage',
+                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'last_remote_open', 'links', 'typing', 'usage',
                          'needs_open', 'blockers', 'widget_revs'}
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1

@@ -293,3 +293,12 @@ def test_update_refuses_an_unverified_release_without_the_flag(monkeypatch):
         cli.main()
     code, ran = run_update(monkeypatch, info, '--yes', '--allow-unverified')
     assert '--require-verified' not in ran[0]
+
+
+def test_session_set_sends_only_the_flags_given(monkeypatch, capsys):
+    sent = []
+    monkeypatch.setattr(cli, 'current_session', lambda explicit: {'session': 's1'})
+    monkeypatch.setattr(cli, 'invoke', lambda session, op, data: sent.append((session, op, data)) or {'title': 'T'})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'session', 'set', '--title', 'T', '--pr', 'acme/web#1', '--pr', 'acme/api#2'])
+    cli.main()
+    assert sent == [('s1', 'session-set', {'title': 'T', 'add_pr': ['acme/web#1', 'acme/api#2']})]

@@ -30,6 +30,7 @@ import status_hub
 import updates
 import user_config
 import widgets
+import work_items
 from browser import Browser
 
 ROOT = Path(__file__).resolve().parent
@@ -223,7 +224,7 @@ class Runtime:
     # What agents may ask for, over the Unix socket or relayed from a remote target.
     # User actions (answering prompts, typing as the user) are never in this list.
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
-                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget')
+                  'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set')
     USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
     USER_ACTION_LABELS = {'answer': 'answer prompts', 'input': 'type input', 'bao-token': 'store the OpenBao or Vault token'}
 
@@ -933,6 +934,8 @@ class Runtime:
             return await self.agent_membership(name, args)
         if operation == 'widget':
             return self.widget_command(name, args)
+        if operation == 'session-set':
+            return await self.session_set(name, args)
         if operation == 'notes':
             action = args['action']
             if action == 'cat':
@@ -946,6 +949,15 @@ class Runtime:
                 raise ValueError('Unsupported remote notes action')
             return {'ok': True}
         raise ValueError('Unknown operation')
+
+    async def session_set(self, name, args):
+        """Set the caller's title, work item and PR list; returns what is stored."""
+        patch = work_items.session_patch(store.read_meta(name), args)
+        if patch:
+            store.update_meta(name, patch)
+            await self.sync_meta(name)
+        meta = store.read_meta(name)
+        return {'title': meta['title'], 'work_item': meta['work_item'], 'prs': meta['prs']}
 
     def widget_command(self, caller, args):
         """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant.

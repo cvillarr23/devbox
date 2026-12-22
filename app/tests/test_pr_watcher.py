@@ -280,6 +280,132 @@ def test_helper_without_checkout_operation_is_no_match_not_disconnect(env):
     assert rt.remotes["r1"].calls[0]["operation"] == "checkout"
 
 
+def test_a_session_with_two_prs_in_two_repos_shows_both(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", isDraft=True, created_at=NOW))
+    other = {**make_pr("", created_at=NOW), "number": 7, "url": "https://github.com/acme/api/pull/7",
+                                                            "repository": {"nameWithOwner": "acme/api"}, "updatedAt": NOW}
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    fetched = []
+    real = environments.run
+
+    async def run(argv, data=None, timeout=20):
+        if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
+            fetched.append(argv)
+            return json.dumps({"data": {"repository": {"pullRequest": other}}}).encode()
+        return await real(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", run)
+    cycle(rt)
+    got = json.loads((Path(store.state_dir()) / "pr-status.json").read_text())["c1"]
+    assert [p["ref"] for p in got["prs"]] == ["acme/api#7", "o/r#5"]  # the newest first
+    assert {p["ref"]: p["lifecycle"] for p in got["prs"]} == {"o/r#5": "draft", "acme/api#7": "ready"}
+    assert got["ref"] == got["prs"][0]["ref"] and len(fetched) == 1
+    assert sent == []  # a listed PR is shown, never messaged or merged
+
+
+def test_a_listed_pr_the_search_already_returned_is_not_fetched_again(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", created_at=NOW))
+    store.update_meta("c1", {"prs": ["o/r#5"]})
+
+    async def fail(ref):
+        raise AssertionError("fetched " + ref)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fail)
+    cycle(rt)
+    got = json.loads((Path(store.state_dir()) / "pr-status.json").read_text())["c1"]
+    assert [p["ref"] for p in got["prs"]] == ["o/r#5"]
+
+
+def listed_pr(**extra):
+    return {**make_pr("", created_at=NOW), "number": 7, "url": "https://github.com/acme/api/pull/7",
+            "repository": {"nameWithOwner": "acme/api"}, "updatedAt": NOW, **extra}
+
+
+def serve_listed(monkeypatch, answer):
+    real = environments.run
+
+    async def run(argv, data=None, timeout=20):
+        if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
+            if isinstance(answer, Exception):
+                raise answer
+            return json.dumps({"data": {"repository": {"pullRequest": answer}}}).encode()
+        return await real(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", run)
+
+
+def listed_status():
+    return json.loads((Path(store.state_dir()) / "pr-status.json").read_text()).get("c1")
+
+
+def test_a_failed_fetch_keeps_the_listed_prs_last_summary_and_taking_it_off_the_list_drops_it(env, monkeypatch):
+    rt, sent, prs = env
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    serve_listed(monkeypatch, listed_pr())
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["acme/api#7"]
+    serve_listed(monkeypatch, RuntimeError("rate limited"))
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["acme/api#7"]
+    store.update_meta("c1", {"prs": []})
+    cycle(rt)
+    assert listed_status() is None
+
+
+def test_listed_refs_match_the_search_without_regard_to_case(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append({**make_pr("https://d.example/view/c1", created_at=NOW), "repository": {"nameWithOwner": "Acme/Web"}})
+    store.update_meta("c1", {"prs": ["acme/web#5"]})
+
+    async def fail(ref):
+        raise AssertionError("fetched " + ref)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fail)
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["Acme/Web#5"]
+
+
+def test_a_merged_pr_that_left_the_search_stays_beside_an_open_one(env, monkeypatch):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    prs.append(make_pr(body, merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    prs[:] = [{**make_pr(body, created_at=NOW), "number": 6, "url": "https://github.com/o/r/pull/6"}]
+    cycle(rt)
+    assert sorted(p["ref"] for p in listed_status()["prs"]) == ["o/r#5", "o/r#6"]
+
+
+def test_a_slow_listed_fetch_does_not_discard_the_finished_ones(env, monkeypatch):
+    rt, sent, prs = env
+    monkeypatch.setattr(pr_watcher, "LISTED_BUDGET", 0.2)
+    store.update_meta("c1", {"prs": ["acme/api#7", "acme/slow#9"]})
+
+    async def fetch(ref):
+        if ref == "acme/slow#9":
+            await asyncio.sleep(5)
+        return listed_pr()
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fetch)
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["acme/api#7"]
+
+
+def test_a_matched_merged_pr_that_is_also_listed_stays_after_it_leaves_the_list(env, monkeypatch):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    prs.append(make_pr(body, merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    prs[:] = []
+    store.update_meta("c1", {"prs": ["o/r#5"]})
+    serve_listed(monkeypatch, {**make_pr(body, merged=True, merged_at=NOW, created_at=NOW)})
+    cycle(rt)
+    store.update_meta("c1", {"prs": []})
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["o/r#5"]
+
+
 FIXTURE = Path(__file__).parent / "fixtures" / "pr_status_graphql.json"
 
 
@@ -490,3 +616,18 @@ def test_merge_message_is_explicit_and_drops_attribution_trailers():
         assert pr_watcher.merge_args(pr) == [flag, "--subject", "Retry invoices (#41)", "--body", "Fixes the retry."]
     pr["repository"]["viewerDefaultMergeMethod"] = "REBASE"
     assert pr_watcher.merge_args(pr) == ["--rebase"]  # a rebase keeps the commits and has no message
+
+
+def test_listed_fetches_start_with_the_least_recently_fetched(env, monkeypatch):
+    rt, sent, prs = env
+    monkeypatch.setattr(pr_watcher, "FETCH_CONCURRENCY", 1)
+    monkeypatch.setattr(pr_watcher, "_fetched", {"acme/b#2": 5.0})
+    store.update_meta("c1", {"prs": ["acme/b#2", "acme/a#1"]})
+    order = []
+
+    async def fetch(ref):
+        order.append(ref)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fetch)
+    cycle(rt)
+    assert order == ["acme/a#1", "acme/b#2"]

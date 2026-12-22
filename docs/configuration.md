@@ -255,11 +255,20 @@ email = "you@example.com"                    # the Atlassian account the API tok
 # api_url = "https://api.atlassian.com/ex/jira/<cloudId>"  # for a scoped token; default base_url
 ```
 
+`base_url` is also the `jira.base_url` setting on the Settings page. Without it a Jira key shows as text; with it the key links to the issue.
+
 Put an Atlassian API token, and nothing else, in the token file (`chmod 600`). `DEVBOX_JIRA_TOKEN_FILE` overrides its path.
 
 - `devbox spawn --issue ACME-123` stores a Jira item (it works without the config too; the link appears once `base_url` is set).
 - Otherwise a key like `ACME-123` is read from the PR title, then from the branch (`feat/ACME-123-foo`, `ACME-123-foo`). A GitHub closing reference in the PR, or a GitHub issue number at the start of the branch, still wins.
 - Titles and states come from a read-only lookup, `GET <api_url>/rest/api/3/issue/<KEY>?fields=summary,status`, made on the PR watcher's once-a-minute cycle and cached for 5 minutes. Building the session tree never calls Jira, so a slow or unreachable Jira only leaves titles blank. A missing token, a refused login (401/403), an unknown key (404) or a network error is logged once and otherwise ignored; the token is never logged.
+
+## Title, work item and PRs
+
+Each session has a title (80 characters), a work item and a list of PRs that may span repos. The cards and the PM rail show the work item and one row per PR with its live state.
+
+- `devbox spawn --issue ACME-123` sets the work item at the start; `devbox session set [--title T] [--issue REF] [--pr OWNER/REPO#N]... [--remove-pr OWNER/REPO#N]...` changes them later (`--issue ""` clears the work item). The dashboard sets the same fields through `PATCH /api/sessions/<name>/meta` (`title`, `work_item`, `prs`).
+- The PR watcher tracks every PR it matches to the session (view URL in the body, or the checked-out branch) plus every PR in the session's `prs` list, whichever repo or author. A listed PR is shown only: the watcher sends no messages for it and never merges it.
 
 ## The PM digest
 

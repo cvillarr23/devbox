@@ -495,6 +495,26 @@ def run_kill(args):
     return result
 
 
+def session_parser(sub):
+    session = sub.add_parser('session', help="set this session's title, work item and PRs")
+    actions = session.add_subparsers(dest='action', required=True)
+    set_ = actions.add_parser('set', help='title, work item (--issue) and PRs shown on the session card and rail')
+    set_.add_argument('--title', help='a human title, at most 80 characters')
+    set_.add_argument('--issue', help='12, owner/repo#12 or a Jira key like ACME-123; "" clears it')
+    set_.add_argument('--pr', action='append', default=[], metavar='OWNER/REPO#N', help='track this PR (repeatable)')
+    set_.add_argument('--remove-pr', action='append', default=[], metavar='OWNER/REPO#N', help='stop tracking this PR')
+    set_.add_argument('--session', help='override automatic detection')
+
+
+def run_session(args):
+    """`devbox session set`: change only what the flags name."""
+    caller = current_session(args.session)['session']
+    data = {'title': args.title, 'issue': args.issue, 'add_pr': args.pr, 'remove_pr': args.remove_pr}
+    result = invoke(caller, 'session-set', {k: v for k, v in data.items() if v not in (None, [])})
+    print(json.dumps(result))
+    return result
+
+
 def run_membership(args):
     """`devbox adopt` / `devbox detach`: the server decides who may change which link."""
     caller = current_session(args.session)['session']
@@ -928,6 +948,7 @@ def main():
         needs_parser(sub)
         journal_parser(sub)
         handoff_parser(sub)
+        session_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -951,6 +972,8 @@ def main():
             return run_journal(args)
         if args.command == 'handoff':
             return run_handoff(args)
+        if args.command == 'session':
+            return run_session(args)
         if args.command in ('adopt', 'detach'):
             return run_membership(args)
         if args.command == 'events':

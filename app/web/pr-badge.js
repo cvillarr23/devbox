@@ -34,5 +34,6 @@
 
   const api = {describe, badge};
   if (typeof module !== 'undefined') module.exports = api;
+  root.devboxPrBadge = api;
   if (root.devboxWorkspace && root.devboxWorkspace.registerPrBadge) root.devboxWorkspace.registerPrBadge((pr) => badge(pr));
 })(typeof window !== 'undefined' ? window : globalThis);

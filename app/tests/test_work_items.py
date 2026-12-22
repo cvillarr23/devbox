@@ -1,5 +1,8 @@
 import sys
+
 import unittest
+
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -66,3 +69,28 @@ class WorkItemTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_session_patch_sets_title_issue_and_prs():
+    meta = {"prs": ["acme/web#12"]}
+    patch = work_items.session_patch(meta, {"title": " Billing ", "issue": "acme/web#9", "add_pr": ["acme/api#7", "acme/web#12"],
+                                            "remove_pr": []})
+    assert patch["title"] == "Billing" and patch["work_item"]["key"] == "acme/web#9"
+    assert patch["prs"] == ["acme/web#12", "acme/api#7"]
+    assert work_items.session_patch(meta, {"remove_pr": ["acme/web#12"]}) == {"prs": []}
+    assert work_items.session_patch(meta, {"issue": ""}) == {"work_item": {}}
+    assert work_items.session_patch(meta, {}) == {}
+    with pytest.raises(ValueError):
+        work_items.session_patch(meta, {"issue": "not an issue"})
+
+
+def test_session_patch_compares_pr_refs_without_regard_to_case_and_adds_each_once():
+    meta = {"prs": ["acme/web#12"]}
+    assert work_items.session_patch(meta, {"remove_pr": ["Acme/Web#12"]}) == {"prs": []}
+    assert work_items.session_patch(meta, {"add_pr": ["Acme/Web#12", "acme/api#1", "acme/api#1"]}) == {"prs": ["acme/web#12", "acme/api#1"]}
+
+
+def test_qualified_work_item_keys_of_different_repos_are_not_the_same_issue():
+    a, b = work_items.item("github", "acme/web#9"), work_items.item("github", "acme/api#9")
+    assert not work_items._same(a, b)
+    assert work_items._same(a, work_items.item("github", "#9"))
