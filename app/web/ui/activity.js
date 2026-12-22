@@ -15,9 +15,6 @@ import {safeUrl} from './safe-url.js';
 import * as registry from './registry.js';
 import {AUTHORS, AUTHOR_LABELS, TYPE_LABELS, dayGroups, hasDetail, when} from './activity-model.js';
 
-// A click on a control, a link or the expanded text itself leaves the row as it is.
-const fromControl = (e) => !!(e.target.closest && e.target.closest('a, button, input, select, textarea, pre, .dt'));
-
 function OpenLink({href, label = 'Open link'}) {
   return html`<a class="dx-ibtn" href=${safeUrl(href)} target="_blank" rel="noopener noreferrer" aria-label=${label} title=${label}><${Icon} n="ext"/></a>`;
 }
@@ -53,8 +50,10 @@ function ActivityRow({row, open, onToggle}) {
   const lead = html`<span class=${'k-' + row.kind}><${Icon} n=${row.icon}/></span>`;
   const trail = html`<${Time} t=${when(row.at)}/>`;
   if (row.source !== 'journal' || !hasDetail(row.entry)) return html`<${Row} lead=${lead} title=${row.title} meta=${rowMeta(row)} trail=${trail}/>`;
-  const toggle = (e) => { if (!fromControl(e)) onToggle(row.key); };
-  return html`<${Row} lead=${lead} title=${row.title} meta=${rowMeta(row)} trail=${trail} onClick=${toggle} expanded=${open}
+  // The title is the disclosure button rather than the whole row: the row holds links and a copy
+  // button, which can't sit inside a button.
+  const title = html`<button type="button" class="dx-disclose" aria-expanded=${String(!!open)} onClick=${() => onToggle(row.key)}>${row.title}</button>`;
+  return html`<${Row} lead=${lead} title=${title} meta=${rowMeta(row)} trail=${trail}
     detail=${open && html`<${EntryDetail} entry=${row.entry}/>`}/>`;
 }
 

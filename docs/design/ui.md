@@ -76,7 +76,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last) |
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
-| Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` that toggles), `Check`, `Chip`, `FilterBar` |
+| Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` |
 | Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` |
 | States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
