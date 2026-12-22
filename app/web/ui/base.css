@@ -136,7 +136,8 @@ a.dx-btn { text-decoration: none }
 .dx-rr > .sb { grid-column: 3 / 5; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0 }
 .dx-rr .sbl { display: flex; flex-wrap: wrap; gap: 4px var(--s-3); align-items: center; color: var(--muted); font-size: var(--fs-xs); min-width: 0 }
 .dx-rr .sbl .mono { font-family: var(--font-mono); min-width: 0; max-width: 100%; overflow-wrap: anywhere }
-.dx-rr .sbl a { color: inherit }
+.dx-rr .sbl a { color: inherit; min-width: 0; max-width: 100% }
+.dx-rr .sbl .dx-badge { min-width: 0; max-width: 100%; height: auto; min-height: 1.75em; white-space: normal; overflow-wrap: anywhere }
 .dx-rr .sbl .dx-wi { color: var(--accent); max-width: 16em; overflow: hidden; text-overflow: ellipsis }
 .dx-rr-twist { width: 16px; height: 16px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer }
 .dx-rr-twist:hover { color: var(--fg); background: var(--line-soft) }
@@ -157,6 +158,61 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-tab .n { position: absolute; top: 4px; left: calc(50% + 6px); font: 600 11px/1.5 var(--font-sans); border-radius: 999px; padding: 0 6px }
 .dx-tab .n.waiting { background: var(--waiting-soft); color: var(--waiting) }
 .dx-tab .n.accent { background: var(--accent-soft); color: var(--accent) }
+
+/* Prompt card: a dx-card with the plan in its own scroll box, the command, the choices and question steps.
+   On a phone the choices stick to the bottom and a plan opens full screen (.full). */
+.dx-prompt .hd .acts { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end }
+.dx-prompt .hd .meta { color: var(--muted); font-size: var(--fs-xs) }
+.dx-prompt .note { color: var(--muted); font-size: var(--fs-sm) }
+.dx-prompt .note.err { color: var(--bad) }
+.dx-prompt.sent { opacity: .6 }
+.dx-prompt.locked { opacity: .7 }
+.dx-prompt.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) }
+.dx-prompt .why summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm) }
+.dx-prompt .plan { max-height: 16rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-ctl) }
+.dx-prompt .cmd { margin: 0; padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-ctl); font: var(--fs-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto }
+.dx-prompt .choices { display: grid; gap: var(--s-2) }
+.dx-prompt .choice .dx-btn { white-space: normal; height: auto; min-height: var(--ctl-h); padding-block: var(--s-2); text-align: left; justify-content: flex-start; max-width: 100% }
+.dx-prompt .choice, .dx-prompt .free { display: flex; gap: var(--s-2); align-items: flex-start }
+.dx-prompt .choice .dx-textarea, .dx-prompt .free .dx-textarea { flex: 1; min-height: 0 }
+.dx-prompt .steps { display: flex; flex-wrap: wrap; gap: var(--s-2) }
+.dx-prompt .steps [aria-pressed="true"] { border-color: var(--fg) }
+.dx-prompt .q { font-weight: 600; font-size: var(--fs-sm) }
+.dx-prompt .opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--s-3); width: 100%; text-align: left; padding: var(--s-3) var(--s-4); border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--surface-2); color: var(--fg); font: var(--fs-sm)/1.35 var(--font-sans); cursor: pointer }
+.dx-prompt .opt[aria-pressed="true"] { border-color: var(--fg) }
+.dx-prompt .opt:disabled { opacity: .85; cursor: default }
+.dx-prompt .opt .desc { grid-column: 2; color: var(--muted); font-size: var(--fs-xs) }
+.dx-prompt .digit { color: var(--muted); font-family: var(--font-mono) }
+.dx-prompt .free .digit { padding-top: var(--s-3) }
+.dx-prompt .review { display: none }
+@media (max-width: 700px) {
+  .dx-prompt { border-radius: 0; border-left: 0; border-right: 0 }
+  .dx-prompt .plan { max-height: 7.5rem }
+  .dx-prompt .review { display: block }
+  .dx-prompt .choices { position: sticky; bottom: 0; background: var(--surface); padding: var(--s-2) 0; z-index: 1 }
+  .dx-prompt .choice { flex-direction: column; align-items: stretch }
+  .dx-prompt .choice .dx-btn { width: 100%; min-height: 48px }
+  .dx-prompt .choice [data-off="1"] { opacity: .45 }
+  .dx-prompt.full { position: fixed; inset: 0; z-index: 15; border: 0; overflow: auto; align-content: start; padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom)) }
+  .dx-prompt.full .plan { max-height: none; min-height: 0 }
+  .dx-prompt.full .choices { margin-top: auto }
+}
+
+/* Message thread and compose box. */
+.dx-thread { display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--s-2) 0 }
+.dx-msg { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--pad-x) }
+.dx-msg .av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--muted) }
+.dx-msg.me .av { background: var(--accent-soft); color: var(--accent) }
+.dx-msg .who { display: flex; flex-wrap: wrap; gap: 2px var(--s-3); align-items: baseline; font-weight: 600; font-size: var(--fs-sm) }
+.dx-msg .who .dx-time { font-weight: 400 }
+.dx-msg .body { font-size: var(--fs-sm); margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere }
+.dx-compose { display: grid; gap: var(--s-3); padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line); background: var(--surface) }
+.dx-compose .row { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center }
+.dx-compose .row .dx-select { width: auto; flex: 1 1 8rem; min-width: 0 }
+.dx-compose .as { color: var(--muted); font-size: var(--fs-xs); flex-basis: 100% }
+.dx-compose .note { color: var(--muted); font-size: var(--fs-sm) }
+.dx-compose .note.err { color: var(--bad) }
 
 /* Section: the widget-shell. A card whose header uses the same lead column as rows, so titles align with row text. */
 .dx-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel) }

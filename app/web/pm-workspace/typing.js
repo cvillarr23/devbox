@@ -1,4 +1,4 @@
-import {M, ws} from './state.js';
+import {ws} from './state.js';
 
 let tabAt = 0;  // when Tab was last pressed on this page: moving focus into a terminal by keyboard is allowed
 let focusedFrame = null;  // the frame the user put focus in, until it loses focus
@@ -45,17 +45,6 @@ function refuseFocus(f, doc) {
   if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur();
   f.iframe.blur();
   if (focusedFrame && focusedFrame !== f) focusedFrame.iframe.focus();  // back to where the user was
-}
-
-// The one typing signal: a chip in the header. Its slot is always there (hidden, not removed),
-// so it never moves the layout.
-export function syncChip() {
-  if (!ws.typingChip || !ws.state || !ws.selected) return;
-  const t = M.typing(ws.state.nodes[ws.selected], ws.typingHolder, holding(ws.selected));
-  ws.typingChip.textContent = t.chip || '⌨ typing';
-  ws.typingChip.classList.toggle('accent', t.mine);
-  ws.typingChip.style.visibility = t.chip ? 'visible' : 'hidden';
-  ws.typingChip.title = t.note || (t.mine ? 'Your keys go to this child; its message nudges wait until you stop.' : '');
 }
 
 addEventListener('pagehide', () => ws.leases.releaseAll());

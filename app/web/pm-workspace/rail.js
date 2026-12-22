@@ -2,8 +2,9 @@
 // the browser and what ended, drawn with the rail components into ctx.rail.
 import * as N from '../ui/needs-panel.js';
 import * as B from '../ui/board-panel.js';
-import {html, render, registry, useState, useEffect, Badge, Dot, Icon, WorkItem, Select, Button, Empty, SessionActions, RailRow, RailGroup, RailActions, StateDot} from 'devbox/ui';
-import {M, ws, isPhone} from './state.js';
+import {html, render, useState, useEffect, Badge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, StateDot} from 'devbox/ui';
+import {M, ws} from './state.js';
+import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
 import {confirmModal} from './confirm.js';
 import {select, setUrl, showQueue, showBoard, showMessages, render as renderWorkspace} from './index.js';
@@ -69,7 +70,7 @@ function ChildRow({row, now}) {
   return html`<${RailRow} depth=${row.depth} lead=${html`<${StateDot} state=${row.open || !row.descendants ? n.state : row.aggregateState}/>`}
     title=${n.title || row.name} time=${M.ago(n.last_activity_at, now)} current=${ws.mode === 'child' && ws.selected === row.name} onClick=${() => select(row.name)}
     twisty=${row.descendants ? {open: row.open, count: row.descendants, onToggle: () => toggle(row.name)} : undefined}
-    meta=${html`<${ChildMeta} row=${row} now=${now}/>`} todo=${todoOf(n)} blocked=${n.blockers || undefined} menu=${html`<${RowMenu} n=${n}/>`}/>`;
+    meta=${html`<${ChildMeta} row=${row} now=${now}/>`} todo=${todoOf(n)} blocked=${n.blockers || undefined} menu=${html`<${SessionMenu} n=${n}/>`}/>`;
 }
 
 const todoOf = (n) => (n.todo && n.todo.total ? [n.todo.done, n.todo.total] : undefined);
@@ -88,25 +89,10 @@ function ChildMeta({row, now}) {
     ${n.unread > 0 && html`<${Badge} tone="accent" title=${n.unread + ' unread message' + (n.unread === 1 ? '' : 's')}>✉ ${n.unread}<//>`}
     ${n.needs_open > 0 && html`<${Badge} tone="waiting" icon="flag" title=${n.needs_open + ' open Needs-me item' + (n.needs_open === 1 ? '' : 's')}>needs ${n.needs_open}<//>`}
     ${n.last_remote_open > 0 && html`<span title="Opened a page in the shared browser"><${Icon} n="globe"/><span class="dx-sr">opened a page in the shared browser</span></span>`}
-    ${M.prList(n).map((pr, i) => html`<${PrPill} key=${i} pr=${pr}/>`)}
-    <${RailWorkItem} item=${n.work_item}/><${Usage} usage=${n.usage} now=${now}/>
+    <${PrPills} node=${n}/>
+    <${WorkItemPill} item=${n.work_item}/><${Usage} usage=${n.usage} now=${now}/>
     ${row.descendants > 0 && !row.open && html`<span>${row.descendants} below: ${row.aggregate}</span>`}
     ${n.connection && n.connection !== 'connected' && html`<span>${n.connection}</span>`}`;
-}
-
-// A PR as the overridable pr-badge pill, linked when it has a URL; a PR without a ref shows nothing.
-function PrPill({pr}) {
-  const props = window.devboxHome.cardPr(pr);
-  if (!props) return null;
-  const Pill = registry.get('pr-badge');
-  return props.url ? html`<a href=${props.url} target="_blank" rel="noopener noreferrer"><${Pill} pr=${props}/></a>` : html`<${Pill} pr=${props}/>`;
-}
-
-// The work item with its title, as the header shows it; the full label is its tooltip.
-function RailWorkItem({item}) {
-  const label = M.workItemLabel(item);
-  if (!label) return null;
-  return html`<span title=${label.title}><${WorkItem} wi=${{kind: item.provider === 'jira' ? 'jira' : 'github', ref: label.text, url: label.url || undefined}}/></span>`;
 }
 
 const USAGE_TONE = {good: 'done', bad: 'bad'};  // amber means "you", so a cooling cache stays neutral
@@ -118,13 +104,7 @@ function Usage({usage, now}) {
 
 function ShellRow({sh}) {
   return html`<${RailRow} lead=${html`<${Icon} n="terminal"/>`} title=${sh.name} current=${ws.mode === 'child' && ws.selected === sh.name} onClick=${() => select(sh.name)}
-    menu=${html`<${RowMenu} n=${{...sh, kind: 'shell'}}/>`}/>`;
-}
-
-// The session's ⋯ menu (Open, Terminal, Hand off, Restart, Kill).
-function RowMenu({n}) {
-  return html`<${SessionActions} session=${n} urls=${{terminal: M.terminalHref(n.name, ws.ctx.pm, isPhone())}}
-    beforeInput=${(s) => ws.leases.event(s.name, 'blur')} onError=${showRailError}/>`;
+    menu=${html`<${SessionMenu} n=${{...sh, kind: 'shell'}}/>`}/>`;
 }
 
 function BrowserRow() {

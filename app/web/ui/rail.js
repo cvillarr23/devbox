@@ -13,8 +13,9 @@ export function StateDot({state}) {
   return html`<${Dot} tone=${STATE_DOT[state]} pulse=${state === 'waiting'}/><span class="dx-sr">${STATE_TEXT[state] || state}</span>`;
 }
 
-// A click on a link, a control or the ⋯ menu inside the row is that control's, not the row's.
-const ownClick = (e) => !!e.target.closest('a, select, input, textarea, .dx-rr-twist, .dx-rr-menu, button:not(.nm)');
+// A click on a link, a control or the ⋯ menu inside the row is that control's, not the row's. An <a>
+// with no href (a work item without a URL) is a label, so a click on it selects the row.
+const ownClick = (e) => !!e.target.closest('a[href], select, input, textarea, .dx-rr-twist, .dx-rr-menu, button:not(.nm)');
 
 // The fold control of a row with sessions below it.
 function Twisty({open, count, onToggle}) {

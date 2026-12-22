@@ -1,7 +1,6 @@
 // Pure logic of the PM workspace: no DOM, so node can test it.
 (function (root) {
   const ORDER = ['waiting', 'working', 'done', 'idle'];
-  const GLYPH = {waiting: '⚑', working: '●', done: '✓', idle: '◌', unavailable: '?'};
 
   // The tree stream: a snapshot replaces everything, a patch replaces whole nodes (null removes one).
   function reduce(state, kind, data) {
@@ -219,14 +218,6 @@
     if (typeof since !== 'number') return '';
     const s = Math.max(0, Math.floor(now - since));
     return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
-  }
-
-  // Default PR badge text; the PR badge ticket replaces it through registerPrBadge.
-  function prLabel(pr) {
-    if (!pr || typeof pr !== 'object') return null;
-    const m = /#(\d+)$/.exec(String(pr.ref || ''));
-    const tag = pr.lifecycle || (pr.state ? String(pr.state).toLowerCase() : '');
-    return {text: (m ? '#' + m[1] : 'PR') + (tag ? ' ' + tag : ''), title: String(pr.ref || ''), url: safeUrl(pr.url)};
   }
 
   // Every PR of a node, best first: `prs` from the watcher, else the one `pr` of an older node.
@@ -475,6 +466,6 @@
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, TYPING_RENEW, TYPING_IDLE, typingLease, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, setTask, locateTask, safeUrl, descendants, GLYPH};
+    ago, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, setTask, locateTask, safeUrl, descendants};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

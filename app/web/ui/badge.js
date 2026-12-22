@@ -50,10 +50,10 @@ export function PRBadge({pr}) {
   return html`<${Badge} tone=${tone} icon=${PR_ICON[pr.state] || 'pr'} title=${prTitle(pr)}>${prRef(pr)}<span class="dx-sr"> ${pr.state}${pr.checks === 'fail' ? ', checks failed' : ''}</span>${REVIEW[pr.review] && html`<span class="rv">${REVIEW[pr.review]}</span>`}<//>`;
 }
 
-// A GitHub issue or Jira key: wi = {kind: github|jira, ref, url?}.
-export function WorkItem({wi}) {
+// A GitHub issue or Jira key: wi = {kind: github|jira, ref, url?}; title replaces the "GitHub issue" tooltip.
+export function WorkItem({wi, title}) {
   const jira = wi.kind === 'jira';
-  return html`<a class="dx-wi" href=${safeUrl(wi.url) || undefined} target="_blank" rel="noopener noreferrer" title=${jira ? 'Jira issue' : 'GitHub issue'}><${Icon} n=${jira ? 'jira' : 'issue'}/>${wi.ref}</a>`;
+  return html`<a class="dx-wi" href=${safeUrl(wi.url) || undefined} target="_blank" rel="noopener noreferrer" title=${title || (jira ? 'Jira issue' : 'GitHub issue')}><${Icon} n=${jira ? 'jira' : 'issue'}/>${wi.ref}</a>`;
 }
 
 // The kind label that starts a row's meta line (check, do, decide, fix, pr, ...).
