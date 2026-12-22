@@ -179,6 +179,40 @@ def run_needs(args):
         print('%s: %s' % ('done' if args.action == 'done' else 'dismissed', ', '.join(needs.ref(i, caller) for i in closed)))
 
 
+def run_todo(args):
+    from devbox.messaging import todo
+    if args.action == 'add':
+        item = todo.add(widget_request, args.text, args.start)
+        print(json.dumps(item, indent=2) if args.json else 'added %s (%s)' % (item['id'], item['state']))
+    elif args.action == 'list':
+        found = todo.items(widget_request)
+        print(json.dumps(found, indent=2) if args.json else '\n'.join(todo.lines(found)))
+    elif args.action == 'complete':
+        result = todo.complete(widget_request)
+        print('completed %d; still blocked: %s' % (len(result['completed']), ', '.join(result['still_blocked']) or 'none'))
+    else:
+        change = {'start': todo.start, 'done': todo.done}
+        item = todo.block(widget_request, args.id, args.reason) if args.action == 'block' else change[args.action](widget_request, args.id)
+        print('%s: %s' % (item['id'], item['state']))
+
+
+def todo_parser(sub):
+    todo = sub.add_parser('todo', help='your plan and progress: the Agent todo list in the session sidebar')
+    actions = todo.add_subparsers(dest='action', required=True)
+    add = actions.add_parser('add', help='add a step')
+    add.add_argument('text')
+    add.add_argument('--start', action='store_true', help='begin it now (the step in progress goes back to pending)')
+    add.add_argument('--json', action='store_true')
+    for name, what in (('start', 'make a step the one in progress'), ('done', 'mark a step done'), ('block', 'mark a step blocked')):
+        change = actions.add_parser(name, help=what)
+        change.add_argument('id', metavar='ID', help='the step id (t3) or its position in the list')
+        if name == 'block':
+            change.add_argument('--reason', help='what blocks it, shown beside the step')
+    actions.add_parser('complete', help='the plan is finished: mark every pending and in-progress step done (blocked ones stay)')
+    list_ = actions.add_parser('list', help='the steps and how many are done')
+    list_.add_argument('--json', action='store_true')
+
+
 def needs_parser(sub):
     needs = sub.add_parser('needs', help="the user's Needs-me list: things only the user can do, check or decide")
     actions = needs.add_subparsers(dest='action', required=True)
@@ -1035,6 +1069,7 @@ def main():
         answer.add_argument('--session', dest='answer_session', help='override automatic detection')
         widget_parser(sub)
         needs_parser(sub)
+        todo_parser(sub)
         journal_parser(sub)
         handoff_parser(sub)
         session_parser(sub)
@@ -1058,6 +1093,8 @@ def main():
             return run_widget(args)
         if args.command == 'needs':
             return run_needs(args)
+        if args.command == 'todo':
+            return run_todo(args)
         if args.command == 'journal':
             return run_journal(args)
         if args.command == 'handoff':

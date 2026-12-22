@@ -139,7 +139,7 @@ Sidebar widgets keep their records in one store, so the dashboard, agents and sc
 | Widget | Shape | Holds |
 |---|---|---|
 | `needs` | items | what only the user can do, check or decide: `text`, `kind` (do, check, decide), `state` (open, done, dismissed), `key`, `link`, `command`, `note`; `done_at` is set when it leaves `open` |
-| `todo` | items | the agent's own plan: `text`, `state` (pending, in_progress, done, blocked) |
+| `todo` | items | the agent's own plan: `text`, `state` (pending, in_progress, done, blocked), `note` (why it is blocked). Written with `devbox todo` or the `todo_*` MCP tools |
 | `journal` | log | what happened: `type` (note, command, link, pr, fix, decision, release, handoff, plan, progress, blocker, question), `text`, `link`, `command`, `output`, `pr`, `state` (a PR's lifecycle), `problem`, `why`, `tags` |
 | `status` | items | the hand-off status block: one item `status` with `goal` (up to 1000 characters), `state` and `next` (up to 3000 each) |
 | `notes` | text | the session's `notes.md`; `devbox-notes` and the Notes widget are unchanged |

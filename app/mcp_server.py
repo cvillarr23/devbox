@@ -177,6 +177,42 @@ def needs_done(args):
     return needs.close(cli.widget_request, caller, _require_text(args, 'id'), args.get('state') or 'done', args.get('note'))
 
 
+def todo_add(args):
+    import cli
+    from devbox.messaging import todo
+    return todo.add(cli.widget_request, _require_text(args, 'text'), bool(args.get('start')))
+
+
+def todo_list(args):
+    import cli
+    from devbox.messaging import todo
+    return todo.items(cli.widget_request)
+
+
+def todo_start(args):
+    import cli
+    from devbox.messaging import todo
+    return todo.start(cli.widget_request, _require_text(args, 'id'))
+
+
+def todo_done(args):
+    import cli
+    from devbox.messaging import todo
+    return todo.done(cli.widget_request, _require_text(args, 'id'))
+
+
+def todo_block(args):
+    import cli
+    from devbox.messaging import todo
+    return todo.block(cli.widget_request, _require_text(args, 'id'), args.get('reason'))
+
+
+def todo_complete(args):
+    import cli
+    from devbox.messaging import todo
+    return todo.complete(cli.widget_request)
+
+
 def journal_add(args):
     import cli
     from devbox.messaging import journal
@@ -315,6 +351,23 @@ def _tools():
          _schema({'id': _string("Item id, or SESSION/ID for a descendant's item"),
                   'state': _string('done (default) or dismissed', enum=['done', 'dismissed']),
                   'note': _string('A note for the agent that added it')}, ['id']), needs_done),
+        ('todo_add', 'Add a step to your plan, the Agent todo list the user and your PM follow in the sidebar. '
+                     'With start it becomes the step in progress. Returns the item.',
+         _schema({'text': _string('The step, in one line'),
+                  'start': {'type': 'boolean', 'description': 'Begin it now (the step in progress goes back to pending)'}},
+                 ['text']), todo_add),
+        ('todo_list', 'List your plan steps with their ids and states (pending, in_progress, done, blocked).',
+         _schema(), todo_list),
+        ('todo_start', 'Make a step the one in progress; the step that was goes back to pending.',
+         _schema({'id': _string('The step id (t3) or its position in the list')}, ['id']), todo_start),
+        ('todo_done', 'Mark a step done.',
+         _schema({'id': _string('The step id (t3) or its position in the list')}, ['id']), todo_done),
+        ('todo_block', 'Mark a step blocked, with the reason shown beside it.',
+         _schema({'id': _string('The step id (t3) or its position in the list'),
+                  'reason': _string('What blocks it')}, ['id']), todo_block),
+        ('todo_complete', 'The plan is finished: mark every pending and in-progress step done. Blocked steps stay '
+                          'blocked. Returns the completed ids and the ones still blocked.',
+         _schema(), todo_complete),
         ('journal_add', 'Add an entry to your session journal, the record of what happened that the user and your PM '
                         'scan instead of notes paragraphs: a fix, a decision and why, a command worth rerunning, a link, '
                         'a release, or your own plan, progress, blocker or question. Text is Markdown. PR entries are '
