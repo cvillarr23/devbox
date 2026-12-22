@@ -48,7 +48,7 @@ function renderCards(n) {
     ? n.prompts.map((p) => ({key: n.name + '/' + p.id, sig: JSON.stringify([p, lockedFor(n)]), build: () => renderCard(p, n)}))
     : [{key: '#none', sig: '', build: () => el('div', 'No pending prompt.', 'muted ws-none')}];
   reconcile(ws.cards, items);
-  const target = ws.focusPrompt && [...cards.children].find((k) => k.dataset.promptId === ws.focusPrompt);
+  const target = ws.focusPrompt && [...ws.cards.children].find((k) => k.dataset.promptId === ws.focusPrompt);
   if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); ws.focusPrompt = null; }
 }
 
