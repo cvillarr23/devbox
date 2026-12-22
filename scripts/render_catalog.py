@@ -17,10 +17,10 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parent.parent / 'app/web'
 IMPORT_MAP_MARKER = '<!--devbox-importmap-->'
 THEMES = {'light': 'light', 'dark': 'dark', 'hc': 'hc'}
-# name -> (viewport, density, the catalog's Width option)
+# name -> (viewport, density, the fixture frame width)
 SCREENS = {
-    'desktop': ({'width': 1280, 'height': 800}, 'compact', 'Desktop 1040'),
-    'phone': ({'width': 390, 'height': 844}, 'comfortable', 'Phone 380'),
+    'desktop': ({'width': 1280, 'height': 800}, 'compact', '1040px'),
+    'phone': ({'width': 390, 'height': 844}, 'comfortable', '380px'),
 }
 
 
@@ -76,7 +76,8 @@ def render(browser, url, out, theme, screen):
     page.goto(url)
     try:
         page.wait_for_selector('.cat-group', timeout=15000)
-        page.get_by_role('button', name=width, exact=True).click()
+        # Set the width directly: clicking the catalog's Width control would close the open-menu fixture.
+        page.evaluate("w => document.querySelector('.cat-main').style.setProperty('--cat-w', w)", width)
         page.evaluate('document.fonts.ready')
         problems += [f'fixture: {e}' for e in page.locator('.cat-err').all_inner_texts()]
     except Exception as e:
