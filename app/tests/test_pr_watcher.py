@@ -941,7 +941,7 @@ def test_a_wait_message_is_urgent_even_where_github_messages_are_quiet(waits, mo
     assert urgencies == ["urgent"]
 
 
-def test_a_timeout_under_a_minute_is_kept():
+def test_a_timeout_under_a_minute_is_kept(env):
     wait = pr_watcher.ci_waits.add("c1", "o/r#5", timeout=10, now=1000)
     assert wait["deadline"] == 1010
 
