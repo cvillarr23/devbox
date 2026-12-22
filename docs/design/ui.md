@@ -114,6 +114,10 @@ window.devbox.ui.override('session-card', {contract: 1, component: CompactSessio
 
 An override declares the contract it implements. It is refused if its major doesn't match the core's. If it throws while rendering, an error boundary renders the default instead. Both cases are recorded in `registry.errors()` for Settings › Plugins, and the catalog shows installed overrides beside their defaults. A contract's major changes only when its props change incompatibly.
 
+## Home page
+
+`app/web/home.js` renders the sessions page from `/api/sessions`. `app/web/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
+
 ## Widgets
 
 A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidget(...)`. The session view lists that directory and imports each file as an ES module, in name order, so a new widget needs no other edit and may import from `devbox/ui`. A file that fails to load is logged and skipped. A component widget that throws while rendering shows its own "Widget failed:" line, and the other widgets keep working. The widget host (`app/web/widget-host.js`) renders each one, in `order`, inside the `widget-shell` component, with a header badge and a fold state remembered per browser (`closed.<id>`).

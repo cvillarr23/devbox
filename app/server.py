@@ -309,9 +309,10 @@ def public_entry(rt, name):
             'agent_names': sorted({a['agent'] for a in status['agents']}),
             'folders': [entry['cwd']], 'repositories': []}
     view_url = store.public_view_url(name)
+    counters = widgets.counters(name)
     return {**{k: entry[k] for k in ('name', 'port', 'environment', 'connection')},
             **meta, **details, 'parent_gone': bool(meta['parent']) and meta['kind'] != 'shell' and not store.link_valid(meta), **({'restore_status': entry['restore_status']} if entry.get('restore_status') else {}), 'status': status['state'], 'unread': status.get('unread', 0),
-            'needs_open': widgets.counters(name)['needs_open'], 'pr_list': rt.hub.pr_list(name),
+            'needs_open': counters['needs_open'], 'todo': counters['todo'], 'blockers': counters['blockers'], 'pr_list': rt.hub.pr_list(name),
             'work_item_shown': work_items.resolve(meta.get('work_item'), (rt.hub.pr_list(name) or [None])[0], rt.hub.branch(name)),
             **({'view_url': view_url} if view_url else {}),
             **({'cwd_missing': True} if entry['target']['type'] == 'local' and not os.path.isdir(entry['cwd']) else {}),

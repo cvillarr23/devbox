@@ -198,3 +198,16 @@
 .dx-listbox .hi, .dx-listbox .hi:hover { background: var(--accent-soft); color: var(--accent) }
 .dx-listbox mark { background: none; color: inherit; font-weight: 700 }
 .dx-listbox .none { padding: 7px 10px; color: var(--muted); font-size: var(--fs-xs) }
+
+/* The "devbox vX is available" banner (update-banner.js), on the home page and under Settings. */
+.dx-update { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--r-panel); padding: var(--s-4) var(--pad-x); margin: var(--s-4) auto; max-width: 1200px; display: grid; gap: var(--s-3) }
+.dx-update[hidden] { display: none }
+.dx-update .update-head { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center }
+.dx-update .update-head .dx-btn { margin-left: auto }
+.dx-update .update-commands { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: start }
+.dx-update .update-commands .dx-muted { flex-basis: 100% }
+.dx-update .update-commands pre { flex: 1; min-width: 0; margin: 0; padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-ctl); overflow-x: auto; font: var(--fs-xs) var(--font-mono) }
+.dx-update .update-warning { color: var(--waiting); font-size: var(--fs-sm) }
+.dx-update .update-notes { white-space: pre-wrap; font-size: var(--fs-sm) }
+.dx-muted { color: var(--muted); font-size: var(--fs-sm) }
+.dx-link { color: var(--accent) }
