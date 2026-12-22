@@ -157,9 +157,10 @@
     const widgets = document.body.classList.contains('sv-widgets');
     term.inert = widgets;
     const active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
-    const leave = (fn) => () => { document.body.classList.remove('sv-widgets'); fn(); };
+    const leaveWidgets = () => { document.body.classList.remove('sv-widgets'); term.inert = false; };
+    const leave = (fn) => () => { leaveWidgets(); fn(); };
     const defs = [['prompts', '⚑ Needs me', count, leave(showQueue)],
-      ['children', '☰ Children', unread, () => { document.body.classList.remove('sv-widgets'); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
+      ['children', '☰ Children', unread, () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
       ['terminal', '>_ Terminal', 0, leave(() => select(null))],
       ['widgets', 'Widgets', window.devboxNeedsOpen || 0, () => document.body.classList.add('sv-widgets')]];
     const out = defs.map(([id, label, n, fn]) => {
@@ -173,7 +174,7 @@
     bar.replaceChildren(...out);
   }
 
-  addEventListener('devbox:needs-count', () => { if (ctx && state) renderTabs(); });
+  for (const type of ['devbox:needs-count', 'devbox:phone-tab']) addEventListener(type, () => { if (ctx && state) renderTabs(); });
 
   function sections(show) {
     header.hidden = !show.head;
