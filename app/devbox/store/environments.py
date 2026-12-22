@@ -147,27 +147,31 @@ async def run(argv, data=None, timeout=20):
 
 
 async def run_tail(argv, limit, timeout=20):
-    """Like run, but keeps only the last LIMIT bytes of stdout, so a huge output never sits in memory whole."""
+    """Like run, but keeps only the last LIMIT bytes of stdout, so a huge output never sits in memory whole.
+    Both pipes are drained at once, so a child filling stderr cannot stall."""
     proc = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    tail = bytearray()
 
-    async def read():
-        while chunk := await proc.stdout.read(65536):
+    async def drain(stream, keep):
+        tail = bytearray()
+        while chunk := await stream.read(65536):
             tail.extend(chunk)
-            del tail[:-limit]
-        return (await proc.stderr.read())[-2000:]
+            del tail[:-keep]
+        return bytes(tail)
 
+    readers = [asyncio.ensure_future(drain(proc.stdout, limit)), asyncio.ensure_future(drain(proc.stderr, 2000))]
     try:
-        err = await asyncio.wait_for(read(), timeout)
+        out, err = await asyncio.wait_for(asyncio.gather(*readers), timeout)
         await proc.wait()
     except BaseException:
         proc.kill()
+        for reader in readers:
+            reader.cancel()
         await proc.wait()
         raise
     if proc.returncode:
         raise RuntimeError(err.decode(errors='replace') or f'{argv[0]} exited {proc.returncode}')
-    return bytes(tail)
+    return out
 
 
 SA_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')

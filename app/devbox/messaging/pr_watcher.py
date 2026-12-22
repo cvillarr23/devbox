@@ -328,10 +328,10 @@ async def owner(rt, pr):
 
 def pr_for(session, uid=""):
     """"owner/repo#N" of the PR the watcher last matched to SESSION, preferring an open one; None if unknown.
-    A PR recorded for another session uid than UID is skipped, so a session reusing the name does not default
-    to its predecessor's PR. Reads only the watcher's stored state, so it makes no GitHub calls."""
+    With UID, only a PR recorded for exactly that session uid counts, so a session reusing the name does not
+    default to its predecessor's PR. Reads only the watcher's stored state, so it makes no GitHub calls."""
     mine = [(ref, st) for ref, st in _load().items()
-            if st.get("session") == session and (not uid or not st.get("uid") or st["uid"] == uid)]
+            if st.get("session") == session and (not uid or st.get("uid") == uid)]
     mine.sort(key=lambda item: not item[1].get("merged") and item[1].get("lifecycle") != "closed")  # open ones last
     return mine[-1][0] if mine else None
 
@@ -457,8 +457,9 @@ async def release_cycle(rt, now=None):
             task.cancel()
 
 
-async def _handle(rt, pr, seen, session):
-    """Send what is new about PR into SEEN (its stored state); returns the new state."""
+async def _handle(rt, pr, seen, session, fetched=None):
+    """Send what is new about PR into SEEN (its stored state); returns the new state. FETCHED is when PR was read,
+    so a told record made after that is not pruned by this older view."""
     ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
     first = not seen
     reviews = [r for r in pr["reviews"]["nodes"] if r["state"] in REVIEW_STATES]
@@ -467,7 +468,7 @@ async def _handle(rt, pr, seen, session):
     state = {"session": session, "merged": bool(pr["merged"]), "reviews": sorted(r["id"] for r in reviews),
              "failed": {"sha": oid, "names": failed}, "lifecycle": stage}
     # The UID of the session that first owned the PR stays, so a name reused later does not inherit its releases.
-    keep = seen.get("uid") if seen.get("session") == session and "uid" in seen else _uid(session)
+    keep = seen["uid"] if seen.get("session") == session and seen.get("uid") else _live_uid(rt, session) or _uid(session)
     state["uid"], state["merged_at"] = keep, _epoch(pr["mergedAt"])
     if seen.get("released") or ref in _released:
         state["released"] = seen.get("released") or _released[ref]
@@ -489,7 +490,7 @@ async def _handle(rt, pr, seen, session):
             if review["id"] not in seen.get("reviews", []):
                 who = (review.get("author") or {}).get("login", "someone")
                 await _send(rt, session, "review", "%s %s %s: %s" % (who, REVIEW_STATES[review["state"]], ref, pr["url"]))
-        ci_waits.settle_told(ref, oid, failed)
+        ci_waits.settle_told(ref, oid, failed, fetched or time.time())
         old, told = seen.get("failed", {}), ci_waits.told(ref, oid)
         new = [n for n in failed if (old.get("sha") != oid or n not in old.get("names", [])) and n not in told]
         if new and ci_waits.waiting(session, ref):
@@ -661,18 +662,16 @@ async def _wait_outcome(session, wait, node, now):
     return (*await _ci_outcome(ref, wait, ci, pr["url"], now), wait)
 
 
-def _mark_told(session, pr):
-    """After a wait reported PR's failed checks to its owner, keep the watcher's pass from repeating them as a
-    blocker. A wait on another session's PR leaves the owner's blocker alone."""
-    if not pr or pr is MISSING or _load().get(_canonical(pr), {}).get("session") != session:
-        return
+def _told_record(session, wait, pr, text):
+    """What the watcher must not repeat once TEXT reports PR's failed checks to its owner: {ref, sha, names}, or
+    None when TEXT reports no CI failure, WAIT is on a commit, or PR is another session's (its owner's blocker
+    stays)."""
+    if not text.startswith("CI failed on ") or ci_waits.is_commit(wait["ref"]) or not pr or pr is MISSING:
+        return None
+    if _load().get(_canonical(pr), {}).get("session") != session:
+        return None
     ci = ci_state(_head(pr))
-    if ci["state"] == "failed":
-        ci_waits.mark_told(_canonical(pr), ci["sha"], [c["name"] for c in ci["failed"]])
-
-
-def _reports_failure(text):
-    return text.startswith("CI failed on ")
+    return {"ref": _canonical(pr), "sha": ci["sha"], "names": [c["name"] for c in ci["failed"]]}
 
 
 async def _deliver(rt, session, text, pane):
@@ -689,13 +688,14 @@ async def _deliver(rt, session, text, pane):
 
 
 def _live_uid(rt, name):
-    """NAME's uid while it is a live session, else ""; a session without one gets it now."""
+    """NAME's uid while it is a live session (a session without one gets it now); "" when it is not live; None
+    when the uid cannot be read right now, which is no verdict on the session."""
     if name not in rt.sessions:
         return ""
     try:
         return store.ensure_uid(name, create=True)
     except (OSError, ValueError):
-        return ""
+        return None
 
 
 async def _settle(rt, session, wait, pr, now):
@@ -713,17 +713,18 @@ async def _settle(rt, session, wait, pr, now):
     if not ci_waits.owned_by(session, wait, _live_uid(rt, session)):
         return  # killed or recreated under the same name during the fetches; drop_stale ends the wait
     if not wait.get("outcome"):
-        wait = ci_waits.record_outcome(session, wait, text)
+        wait = ci_waits.record_outcome(session, wait, text, _told_record(session, wait, pr, text))
     if await _deliver(rt, session, text, wait.get("pane")):
-        if not ci_waits.is_commit(wait["ref"]) and _reports_failure(text):
-            _mark_told(session, pr)
+        if wait.get("told"):
+            ci_waits.mark_told(**wait["told"])
     elif now < wait["deadline"] + DELIVERY_GRACE:
         return
     ci_waits.finish(session, wait)
 
 
 def _live_uids(rt):
-    """{session: uid} for the live sessions that have waits, so a wait never outlives its session."""
+    """{session: uid} for the live sessions that have waits, so a wait never outlives its session. A uid that
+    cannot be read now is None."""
     return {name: _live_uid(rt, name) for name in {s for s, _ in ci_waits.all_waits()} & set(rt.sessions)}
 
 
@@ -772,8 +773,8 @@ async def wait_cycle(rt, now=None):
     async def one(target):
         async with gate:
             node = await (_fetch(target[1], MISSING) if target[0] == "pr" else _fetch_commit(target[1], target[2]))
-        for session, wait in by_target[target]:
-            await _settle(rt, session, wait, node, now)
+            for session, wait in by_target[target]:  # under the gate: failed targets read their job logs too
+                await _settle(rt, session, wait, node, now)
 
     pending = [asyncio.ensure_future(one(t)) for t in sorted(by_target)]
     try:
@@ -846,6 +847,7 @@ async def _cycle(rt):
     global _warned
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - MERGED_WINDOW))
     query = "is:pr author:@me sort:updated-desc (is:open OR closed:>=%s)" % since  # closed: merged or not
+    fetched = time.time()
     try:
         out = await environments.run(["gh", "api", "graphql", "-f", "query=" + QUERY, "-f", "q=" + query], timeout=30)
         prs = [p for p in json.loads(out)["data"]["search"]["nodes"] if p]
@@ -865,7 +867,7 @@ async def _cycle(rt):
             continue
         matched.setdefault(session, []).append(summary(pr))
         seen = stored.get(ref, {})
-        result[ref] = await _handle(rt, pr, seen, session)
+        result[ref] = await _handle(rt, pr, seen, session, fetched)
         merge = await _apply_policy(rt, pr, result[ref], seen, session)
         if merge:
             result[ref]["merge"] = merge

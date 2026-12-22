@@ -1219,6 +1219,10 @@ def test_the_default_pr_is_not_a_predecessors(env):
     pr_watcher._state_path().write_text(json.dumps({"o/r#1": {"session": "c1", "merged": False, "lifecycle": "ready",
                                                               "uid": "old"}}))
     assert pr_watcher.pr_for("c1", "old") == "o/r#1" and pr_watcher.pr_for("c1", "new") is None
+    state = json.loads(pr_watcher._state_path().read_text())
+    state["o/r#1"]["uid"] = ""  # recorded before the session had a uid
+    pr_watcher._state_path().write_text(json.dumps(state))
+    assert pr_watcher.pr_for("c1", "new") is None
 
 
 def test_an_expired_wait_ends_though_other_fetches_never_finish(waits, monkeypatch):
@@ -1277,9 +1281,9 @@ def test_a_failed_delivery_retries_the_first_outcome(waits, monkeypatch):
 def test_a_recovered_check_that_fails_again_at_the_same_sha_is_news(env):
     ci_waits = pr_watcher.ci_waits
     ci_waits.mark_told("o/r#5", "abc", ["test"])
-    ci_waits.settle_told("o/r#5", "abc", ["test"])
+    ci_waits.settle_told("o/r#5", "abc", ["test"], time.time() + 1)
     assert ci_waits.told("o/r#5", "abc") == ["test"]
-    ci_waits.settle_told("o/r#5", "abc", [])  # the rerun is running: the check no longer fails
+    ci_waits.settle_told("o/r#5", "abc", [], time.time() + 1)  # the rerun is running: the check no longer fails
     assert ci_waits.told("o/r#5", "abc") == []
 
 
@@ -1292,3 +1296,72 @@ def test_a_closed_pr_with_failed_checks_marks_nothing_told(waits):
     wait_cycle(rt)
     assert sent and sent[0][2].startswith("o/r#5 was closed")
     assert pr_watcher.ci_waits.told("o/r#5", "a1b2c3d4") == []
+
+
+def test_an_older_reading_does_not_prune_a_newer_told_record(env):
+    ci_waits = pr_watcher.ci_waits
+    ci_waits.mark_told("o/r#5", "abc", ["test"])
+    ci_waits.settle_told("o/r#5", "abc", [], time.time() - 60)  # read before the wait reported it
+    assert ci_waits.told("o/r#5", "abc") == ["test"]
+
+
+def test_waits_stay_while_a_session_uid_cannot_be_read(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test")])
+
+    def broken(name, create=False):
+        raise OSError("locked")
+
+    monkeypatch.setattr(store, "ensure_uid", broken)
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.pending()
+
+
+def test_a_retried_failure_marks_its_checks_told(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    Path(store.state_dir()).mkdir(parents=True, exist_ok=True)
+    pr_watcher._state_path().write_text(json.dumps({"o/r#5": {"session": "c1"}}))
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    down = [True]
+
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+        if down[0]:
+            raise ValueError("pane gone")
+        sent.append((name, kind, body))
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", route)
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE")])
+    wait_cycle(rt)
+    down[0] = False
+    wait_cycle(rt)
+    assert sent and pr_watcher.ci_waits.told("o/r#5", "a1b2c3d4") == ["test"]
+
+
+def test_failed_targets_read_their_logs_under_the_fetch_gate(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    for n in range(6, 12):
+        pr_watcher.ci_waits.add("c1", "o/r#%d" % n)
+    active = peak = 0
+    real = environments.run
+
+    async def counted(argv, data=None, timeout=20):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(.02)
+        try:
+            return await real(argv, data, timeout)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(environments, "run", counted)
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE", job=1)])
+    logs["1"] = "##[error]boom"
+    wait_cycle(rt)
+    assert peak <= pr_watcher.FETCH_CONCURRENCY
+
+
+def test_a_child_filling_stderr_does_not_stall_the_tail():
+    argv = [sys.executable, "-c", "import sys; sys.stderr.write('e' * 1000000); sys.stdout.write('ok')"]
+    assert asyncio.run(asyncio.wait_for(environments.run_tail(argv, 100), 10)) == b"ok"

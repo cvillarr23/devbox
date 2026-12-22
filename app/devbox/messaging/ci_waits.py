@@ -159,11 +159,14 @@ def finish(session, wait):
 
 def drop_stale(live):
     """Drop the waits of sessions not in LIVE ({session: uid}), and any whose uid is not exactly the live session's
-    non-empty one: an earlier session of the same name, or a wait stored with no uid."""
+    non-empty one: an earlier session of the same name, or a wait stored with no uid. A live session whose uid is
+    None (unreadable just now) keeps its waits for the next cycle."""
     data = _load()
     changed = False
     for session in list(data["waits"]):
         uid = live.get(session)
+        if session in live and uid is None:
+            continue
         kept = {k: w for k, w in data["waits"][session].items() if uid and w.get("uid") == uid}
         if kept != data["waits"][session]:
             data["waits"][session] = kept
@@ -184,10 +187,11 @@ def owned_by(session, wait, uid):
     return bool(uid) and wait.get("uid") == uid and current(session, wait)
 
 
-def record_outcome(session, wait, text):
+def record_outcome(session, wait, text, told=None):
     """Keep the terminal TEXT of WAIT until it is delivered, so a retry sends what was first decided, not a
-    recomputed outcome (a rerun may have turned a failure into a pass). Returns the wait as stored."""
-    wait = {**wait, "outcome": text}
+    recomputed outcome (a rerun may have turned a failure into a pass). TOLD ({ref, sha, names}) is what the
+    text reported to the PR's owner, marked told once it is delivered. Returns the wait as stored."""
+    wait = {**wait, "outcome": text, "told": told}
     update(session, wait)
     return wait
 
@@ -196,7 +200,7 @@ def mark_told(ref, sha, names):
     """Record that a wait reported REF's failed checks NAMES at SHA to the PR's owner, so the watcher's own
     pass sends no blocker for them. Only the newest commit per PR is kept."""
     data = _load()
-    data["told"][_key(ref)] = {"sha": sha, "names": sorted(names)}
+    data["told"][_key(ref)] = {"sha": sha, "names": sorted(names), "at": time.time()}
     _save(data)
 
 
@@ -206,12 +210,13 @@ def told(ref, sha):
     return entry.get("names", []) if entry.get("sha") == sha else []
 
 
-def settle_told(ref, sha, failed):
-    """Forget the told checks of REF that are no longer failing at SHA (FAILED: the names failing now), so a
-    rerun that fails again at the same SHA is news. Drops the entry for another SHA."""
+def settle_told(ref, sha, failed, seen_at):
+    """Forget the told checks of REF that are no longer failing at SHA (FAILED: the names failing now, as read at
+    SEEN_AT), so a rerun that fails again at the same SHA is news. Drops the entry for another SHA. An entry made
+    after SEEN_AT is newer than that reading and stays."""
     data = _load()
     entry = data["told"].get(_key(ref))
-    if not entry:
+    if not entry or entry.get("at", 0) > seen_at:
         return
     names = [n for n in entry["names"] if n in failed] if entry["sha"] == sha else []
     if names == entry["names"]:

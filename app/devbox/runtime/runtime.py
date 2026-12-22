@@ -539,7 +539,6 @@ class Runtime:
             if shell in self.sessions:
                 await self.kill(shell)
         self.cancel_restore(name)
-        ci_waits.drop_session(name)
         entry = self.sessions[name]
         last_state = self.status(name)['state']  # before the agent processes and folder go away
         if entry['target']['type'] == 'local':
@@ -554,6 +553,8 @@ class Runtime:
         await self.disconnect(name)
         self._rehome_children(name)
         self.sessions.pop(name)
+        with contextlib.suppress(OSError):  # best effort: drop_stale ends them anyway
+            ci_waits.drop_session(name)
         self.membership_requests = {i: r for i, r in self.membership_requests.items() if name not in (r['child'], r['parent'])}
         self.responses.pop(name, None)
         self._log_child_ended(name, last_state, by)
