@@ -113,7 +113,7 @@ def test_resolve_never_calls_out_and_refresh_fills_title_and_state(jira):
     assert (first["title"], first["state"]) == ("", "") and jira["calls"] == []
     asyncio.run(work_items.refresh())
     [request] = jira["calls"]
-    assert request.full_url == "https://example.atlassian.net/rest/api/3/issue/ACME-123?fields=summary,status"
+    assert request.full_url == "https://example.atlassian.net/rest/api/3/issue/ACME-123?fields=summary,status,issuelinks"
     assert request.get_header("Authorization") == "Basic bWVAZXhhbXBsZS5jb206czNjcmV0LXRva2Vu"  # me@example.com:s3cret-token
     found = work_items.resolve({}, None, "feat/ACME-123-x")
     assert (found["title"], found["state"]) == ("Partner webhook", "in progress")
@@ -204,3 +204,25 @@ def test_pr_summary_carries_the_title():
     pr = {"number": 5, "title": "ACME-9 totals", "url": "u", "merged": False, "state": "OPEN",
           "repository": {"nameWithOwner": "o/r"}, "commits": {"nodes": []}}
     assert pr_watcher.summary(pr)["title"] == "ACME-9 totals"
+
+
+def test_issue_links_come_in_the_same_lookup_and_read_by_direction(jira):
+    jira["replies"]["ACME-123"] = {"fields": {"summary": "S", "status": {"name": "To Do"}, "issuelinks": [
+        {"type": {"name": "Blocks"}, "outwardIssue": {"key": "ACME-200"}},
+        {"type": {"name": "Blocks"}, "inwardIssue": {"key": "ACME-7"}},
+        {"type": {"name": "Relates"}, "outwardIssue": {"key": "ACME-9"}},
+        {"type": {"name": "Blocks"}, "outwardIssue": {"key": "not a key"}},
+        "junk"]}}
+    assert "links" not in work_items.resolve({}, None, "feat/ACME-123-x")
+    asyncio.run(work_items.refresh())
+    assert len(jira["calls"]) == 1
+    assert work_items.resolve({}, None, "feat/ACME-123-x")["links"] == [
+        {"type": "blocks", "key": "ACME-200"}, {"type": "blocked_by", "key": "ACME-7"}, {"type": "relates", "key": "ACME-9"}]
+
+
+def test_github_issue_links_ride_on_the_pr_closing_issue():
+    pr = {**GITHUB_PR, "issue": {**GITHUB_PR["issue"], "links": [{"type": "blocked_by", "key": "acme/billing#3"}]}}
+    assert work_items.resolve({}, pr, "")["links"] == [{"type": "blocked_by", "key": "acme/billing#3"}]
+    stored = {"provider": "github", "key": "acme/billing#12"}
+    assert work_items.resolve(stored, pr, "")["links"] == [{"type": "blocked_by", "key": "acme/billing#3"}]
+    assert "links" not in work_items.resolve({}, GITHUB_PR, "")
