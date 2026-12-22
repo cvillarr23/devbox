@@ -70,11 +70,16 @@ def render(browser, url, out, theme, screen):
     problems = []
     page.on('console', lambda m: m.type == 'error' and problems.append(f'console: {m.text}'))
     page.on('pageerror', lambda e: problems.append(f'page error: {e}'))
+    page.on('requestfailed', lambda r: problems.append(f'request failed: {r.url}'))
+    page.on('response', lambda r: r.status >= 400 and problems.append(f'{r.status}: {r.url}'))
     page.goto(url)
-    page.wait_for_selector('.cat-group')
-    page.get_by_role('button', name=width, exact=True).click()
-    page.evaluate('document.fonts.ready')
-    problems += [f'fixture: {e}' for e in page.locator('.cat-err').all_inner_texts()]
+    try:
+        page.wait_for_selector('.cat-group', timeout=15000)
+        page.get_by_role('button', name=width, exact=True).click()
+        page.evaluate('document.fonts.ready')
+        problems += [f'fixture: {e}' for e in page.locator('.cat-err').all_inner_texts()]
+    except Exception as e:
+        problems.append(f'did not render: {str(e).splitlines()[0]}')
     page.screenshot(path=str(out / shot_name(theme, screen)), full_page=True)
     context.close()
     return [f'{shot_name(theme, screen)}: {p}' for p in problems]
