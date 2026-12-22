@@ -51,6 +51,7 @@ button.danger{color:var(--danger);border-color:color-mix(in srgb,var(--bad) 40%,
 .banner{background:var(--waiting-soft);border:1px solid var(--warn);border-radius:4px;padding:.45rem;margin-bottom:.5rem}
 .banner .actions{display:flex;gap:.4rem;margin-top:.35rem}
 #term[hidden],#ws-pane[hidden],#ws-rail[hidden],#ws-pane [hidden]{display:none}
+#widget-stack .widget-layout-bar{display:flex;justify-content:flex-end}
 #back-chip{border:1px solid var(--border);border-radius:12px;padding:.1rem .6rem;font-size:.9em}
 #ws-toggle{display:none}
 .ws-modal{position:fixed;inset:0;z-index:20;background:var(--scrim);display:flex;align-items:center;justify-content:center}
@@ -202,7 +203,7 @@ window.visualViewport?.addEventListener('resize', fitViewport);
 addEventListener('resize', fitViewport);
 fitViewport();
 
-// Per-viewer UI state only (sidebar open/width, collapsed widgets).
+// Per-viewer UI state only (sidebar open/width). Widget layout and folds live in the session's meta.
 const prefs = {
   get(k, d) { try { const v = localStorage.getItem('devbox.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('devbox.' + k, JSON.stringify(v)); } catch {} },
@@ -492,6 +493,7 @@ function notifyTransitions(prev, next) {
 
 // Widget files load as modules, so a component widget can import from devbox/ui. A widget or a
 // host that fails to load shows in the sidebar and leaves the rest of the page running.
+let widgetHost = null;
 async function startWidgets() {
   const stack = document.getElementById('widget-stack');
   try {
@@ -502,7 +504,7 @@ async function startWidgets() {
     const order = (w) => (typeof w.order === 'number' ? w.order : 100);
     widgets.sort((a, b) => order(a) - order(b));
     const host = await import('/static/widget-host.js');
-    host.startWidgetHost(stack, {widgets, base: ctx, prefs, onBadge: showNeedsCount});
+    widgetHost = host.startWidgetHost(stack, {widgets, base: ctx, onBadge: showNeedsCount, level: workspaceOn ? 'pm' : 'worker'});
   } catch (e) {
     console.error(e);
     const box = document.createElement('div');
@@ -606,6 +608,7 @@ let workspaceOn = false;
 async function activateWorkspace() {
   if (workspaceOn) return;
   workspaceOn = true;
+  if (widgetHost) widgetHost.setLevel('pm');
   document.getElementById('pm-view-btn').hidden = true;
   await loadScript('/static/workspace-model.js');
   // The Needs-me model and panel are ES modules; workspace.js (a classic script) reaches them through this global.

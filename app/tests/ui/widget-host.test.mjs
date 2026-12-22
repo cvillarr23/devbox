@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 import {WEB, ui, vendor} from './_load.mjs';
 
-const {widgetContext, WidgetSlot} = await import(pathToFileURL(WEB + 'widget-host.js').href);
+const {widgetContext, WidgetSlot, WidgetHost} = await import(pathToFileURL(WEB + 'widget-host.js').href);
 const {html} = await ui('html.js');
 const {renderToString} = await vendor('preact/render-to-string.module.js');
 
@@ -268,12 +268,10 @@ test('a run queued behind one in flight is dropped when the widget folds', async
   assert.equal(n, 1);
 });
 
-const prefs = (stored = {}) => ({get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { stored[k] = v; }});
-
-test('a slot renders the widget in the shell, folded as the browser last left it', () => {
+test('a slot renders the widget in the shell, folded when its layout says so', () => {
   const Hello = ({ctx, open}) => html`<p>hello ${ctx.session} ${String(open)}</p>`;
   const widget = {id: 'hello', title: 'Hello', component: Hello};
-  const out = renderToString(html`<${WidgetSlot} widget=${widget} base=${fakeBase()} prefs=${prefs({'closed.hello': true})} env=${fakeEnv()}/>`);
+  const out = renderToString(html`<${WidgetSlot} widget=${widget} base=${fakeBase()} closed=${true} env=${fakeEnv()}/>`);
   assert.match(out, /dx-section closed/);
   assert.match(out, /<span>Hello<\/span>/);
   assert.match(out, /hello ui-1 false/);
@@ -281,7 +279,7 @@ test('a slot renders the widget in the shell, folded as the browser last left it
 
 test('a slot renders a mount widget through the legacy adapter, titled by its id when untitled', () => {
   const widget = {id: 'old', mount() {}};
-  const out = renderToString(html`<${WidgetSlot} widget=${widget} base=${fakeBase()} prefs=${prefs()} env=${fakeEnv()}/>`);
+  const out = renderToString(html`<${WidgetSlot} widget=${widget} base=${fakeBase()} env=${fakeEnv()}/>`);
   assert.match(out, /dx-section"/);
   assert.match(out, /<span>old<\/span>/);
   assert.match(out, /dx-legacy/);
@@ -294,13 +292,22 @@ test('a component widget that throws shows its own failure line inside the shell
   try {
     const Broken = () => { throw new Error('render nope'); };
     out = renderToString(html`<div>${[{id: 'bad', title: 'Bad', component: Broken}, {id: 'ok', title: 'Fine', component: () => html`<p>still here</p>`}]
-      .map((w) => html`<${WidgetSlot} key=${w.id} widget=${w} base=${fakeBase()} prefs=${prefs()} env=${fakeEnv()}/>`)}</div>`);
+      .map((w) => html`<${WidgetSlot} key=${w.id} widget=${w} base=${fakeBase()} env=${fakeEnv()}/>`)}</div>`);
   } finally { console.error = error; }
   assert.match(out, /Widget failed: render nope/);
   assert.match(out, /still here/);
 });
 
 test('the slot titles its shell as a level-2 heading', () => {
-  const out = renderToString(html`<${WidgetSlot} widget=${{id: 'h', title: 'Heads', mount() {}}} base=${fakeBase()} prefs=${prefs()} env=${fakeEnv()}/>`);
+  const out = renderToString(html`<${WidgetSlot} widget=${{id: 'h', title: 'Heads', mount() {}}} base=${fakeBase()} env=${fakeEnv()}/>`);
   assert.match(out, /<h2 class="hl"><button[^>]*class="tg"/);
+});
+
+test('the host renders the saved layout: its order, without hidden widgets, with its folds', () => {
+  const widget = (id) => ({id, title: id, component: () => html`<p>body ${id}</p>`});
+  const base = {...fakeBase(), meta: {layout: {order: ['b', 'a', 'c'], hidden: ['c'], closed: {a: true}}}, onMetaChange: () => () => {}, setMeta: async () => ({})};
+  const out = renderToString(html`<${WidgetHost} widgets=${[widget('a'), widget('b'), widget('c')]} base=${base} env=${fakeEnv()} level="worker"/>`);
+  assert.deepEqual([...out.matchAll(/<span>(\w)<\/span>/g)].map((m) => m[1]), ['b', 'a']);
+  assert.equal((out.match(/dx-section closed/g) || []).length, 1);
+  assert.doesNotMatch(out, /body c/);
 });
