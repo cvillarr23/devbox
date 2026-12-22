@@ -398,8 +398,9 @@ def ci_state(pr):
 
 
 def _log_tail(text):
-    """The lines of a job log that say why it failed: up to its first ##[error] line, else its end."""
-    lines = [ANSI_RE.sub("", LOG_STAMP_RE.sub("", line)).rstrip() for line in text.splitlines()]
+    """The lines of a job's failed-steps log that say why it failed: up to its first ##[error] line, else its end.
+    Each line of `gh run view --log-failed` starts with the job and step names and a timestamp."""
+    lines = [ANSI_RE.sub("", LOG_STAMP_RE.sub("", line.split("\t", 2)[-1])).rstrip() for line in text.splitlines()]
     lines = [line for line in lines if line.strip() and not line.startswith(("##[group]", "##[endgroup]"))]
     first_error = next((i for i, line in enumerate(lines) if line.startswith("##[error]")), None)
     end = len(lines) if first_error is None else first_error + 1
@@ -413,7 +414,8 @@ async def _job_log(url):
     if not found:
         return ""
     try:
-        out = await environments.run(["gh", "api", "repos/%s/actions/jobs/%s/logs" % found.groups()],
+        repo, job = found.groups()
+        out = await environments.run(["gh", "run", "view", "--job", job, "--repo", repo, "--log-failed"],
                                      timeout=FETCH_TIMEOUT)
     except (RuntimeError, OSError, asyncio.TimeoutError):
         return ""

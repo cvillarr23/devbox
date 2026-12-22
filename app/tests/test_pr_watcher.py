@@ -657,8 +657,8 @@ def waits(env, monkeypatch):
 
     async def fake_run(argv, data=None, timeout=20):
         calls.append(argv)
-        if argv[:2] == ["gh", "api"] and argv[2].endswith("/logs"):
-            return logs[argv[2].split("/")[-2]].encode()
+        if argv[:3] == ["gh", "run", "view"]:
+            return logs[argv[4]].encode()
         if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
             return json.dumps({"data": {"repository": {"pullRequest": node[0]}}}).encode()
         if argv[0] == "gh":
@@ -690,10 +690,10 @@ def test_a_wait_ends_with_one_message_when_ci_passes(waits):
 def test_a_failed_check_ends_the_wait_with_its_log_tail_and_no_blocker_follows(waits):
     rt, sent, prs, node, logs, calls = waits
     pr_watcher.ci_waits.add("c1", "o/r#5")
-    logs["9"] = ("2026-12-21T10:00:00.1234567Z ##[group]Run pytest\n"
-                 "2026-12-21T10:00:01.0000000Z \x1b[31mE   assert 1 == 2\x1b[0m\n"
-                 "2026-12-21T10:00:02.0000000Z ##[error]Process completed with exit code 1.\n"
-                 "2026-12-21T10:00:03.0000000Z Post job cleanup.\n")
+    logs["9"] = ("test\tRun pytest\t2026-12-21T10:00:00.1234567Z ##[group]Run pytest\n"
+                 "test\tRun pytest\t2026-12-21T10:00:01.0000000Z \x1b[31mE   assert 1 == 2\x1b[0m\n"
+                 "test\tRun pytest\t2026-12-21T10:00:02.0000000Z ##[error]Process completed with exit code 1.\n"
+                 "test\tRun pytest\t2026-12-21T10:00:03.0000000Z Post job cleanup.\n")
     failing = [run_node("lint"), run_node("test", conclusion="FAILURE", job=9),
                run_node("e2e", status="IN_PROGRESS", conclusion=None)]
     prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": "https://d.example/view/c1"})
