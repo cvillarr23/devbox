@@ -128,6 +128,8 @@ SETTINGS = (
             'Seconds an urgent message waits before the nudge.'),
     Setting('messages.batch_window', 'int', 10, 'Messages', 'live',
             'Seconds to wait after the newest message so a burst gets one nudge.'),
+    Setting('messages.waiting_after', 'int', 300, 'Messages', 'live',
+            'Seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken.'),
     Setting('jira.base_url', 'str', '', 'Work items', 'live',
             'Your Jira site, like https://acme.atlassian.net. Jira keys link to it; without it they show as text.',
             check=parse_url),

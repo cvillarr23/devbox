@@ -288,7 +288,7 @@ def test_digest_lists_a_child_waiting_on_a_prompt_that_also_messaged_the_pm():
     events.append("pm", "child_ended", child="old", pr="o/r#9")
     events.append("pm", "membership", action="adopt", child="stray", parent="pm", actor="user", via="dashboard")
     messages.deliver("pm", {"session": "docs"}, None, "question", "ok?")
-    body, urgent = messages.digest_due("pm", waiting={"api": ["permission"], "docs": ["plan"]}, now=now)
+    body, urgent = messages.digest_due("pm", waiting={"api": ["permission"], "docs": ["plan"]}, now=now + 600)
     assert body.split(" · ") == [
         "api is waiting on a permission prompt and messaged you (#1)",
         "ui: a plan approval was cleared in the terminal",  # opened and ended in one batch: one line
@@ -319,3 +319,74 @@ def test_a_first_digest_covers_events_since_the_server_started():
     assert not messages.has_digest("pm")
     body, _ = messages.digest_due("pm", now=time.time() + 60, since=started)
     assert body == "c: o/r#2 merged" and messages.has_digest("pm")
+
+
+def test_a_burst_of_answered_prompts_folds_into_one_quiet_line():
+    now = started_digest()
+    for i in range(4):
+        events.append("pm", "prompt", child="c", action="opened", prompt_id="0-%d" % i, prompt_type="question")
+        events.append("pm", "prompt", child="c", action="ended", prompt_id="0-%d" % i, prompt_type="question", labels={})
+    events.append("pm", "prompt", child="c", action="opened", prompt_id="0-9", prompt_type="question")
+    body, urgent = messages.digest_due("pm", waiting={"c": ["question"]}, now=now + 600)
+    assert body == "c: 4 questions answered, now waiting on a question"
+    assert urgent  # the last one is still pending, past waiting_after
+
+
+def test_a_young_pending_prompt_holds_the_batch_and_wakes_nobody():
+    now = started_digest()
+    events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="question")
+    assert messages.digest_due("pm", waiting={"c": ["question"]}, now=now) is None  # waited < waiting_after
+    events.append("pm", "prompt", child="c", action="ended", prompt_id="0-1", prompt_type="question", labels={})
+    body, urgent = messages.digest_due("pm", waiting={}, now=now)
+    assert body == "c: a question was cleared in the terminal" and not urgent
+
+
+def test_a_prompt_the_user_is_typing_into_is_reported_without_waking_the_pm():
+    now = started_digest()
+    events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
+    store.take_typing("c", "dash")
+    body, urgent = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    assert body == "c is waiting on a plan approval" and not urgent
+    store.release_typing("c", "dash")
+
+
+def test_a_replaced_prompt_keeps_its_events_together_until_it_settles():
+    now = started_digest()
+    for ident in ("0-1", "0-2"):
+        events.append("pm", "prompt", child="c", action="opened", prompt_id=ident, prompt_type="plan")
+    events.append("pm", "prompt", child="c", action="ended", prompt_id="0-1", prompt_type="plan", labels={})
+    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now) is None
+
+
+def test_a_child_ending_wakes_the_pm_unless_it_reported_done_or_the_pm_ended_it():
+    now = started_digest()
+    events.append("pm", "child_ended", child="lost")
+    assert messages.digest_due("pm", now=now)[1]
+    events.append("pm", "child_ended", child="killed", by="pm")
+    assert not messages.digest_due("pm", now=now + 60)[1]
+    events.append("pm", "child_done", child="fin")
+    events.append("pm", "child_ended", child="fin", by="user")
+    assert not messages.digest_due("pm", now=now + 120)[1]
+    events.append("pm", "child_ended", child="fin", by="user")  # a reused name that never reported
+    assert messages.digest_due("pm", now=now + 180)[1]
+
+
+def test_a_prompt_reported_during_typing_wakes_the_pm_once_typing_stops():
+    now = started_digest()
+    events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
+    store.take_typing("c", "dash")
+    body, urgent = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    assert not urgent
+    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 601) is None  # still typing
+    store.release_typing("c", "dash")
+    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 602) == ("c is still waiting on a plan approval", True)
+    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 603) is None
+
+
+def test_an_unreachable_childs_prompt_does_not_block_other_events_past_waiting_after():
+    now = started_digest()
+    events.append("pm", "prompt", child="r", action="opened", prompt_id="0-1", prompt_type="plan")
+    pr("c", "o/r#1", "merged")
+    assert messages.digest_due("pm", waiting={}, now=now, unknown={"r"}) is None
+    body, urgent = messages.digest_due("pm", waiting={}, now=now + 600, unknown={"r"})
+    assert body == "r is waiting on a plan approval · c: o/r#1 merged" and urgent

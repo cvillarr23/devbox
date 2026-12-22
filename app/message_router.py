@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from devbox.store import devbox_store as store
+from devbox.store import events
 import messages
 
 RELATIONS = ("parent", "children", "siblings")
@@ -115,6 +116,21 @@ async def _route(rt, sender, session, pane, kind, body, urgency=None):
     record = {"from": sender, "pane": pane, "kind": kind, "body": body,
               "urgent": messages.resolve_urgent(session, kind, urgency)}
     address = session + (":" + pane if pane else "")
+    result = await _deliver(rt, session, pane, kind, body, sender, record, address)
+    if kind == "done" and sender["session"] != messages.USER:
+        _record_done(session, sender["session"])
+    return result
+
+
+def _record_done(pm, child):
+    """The digest's evidence that CHILD reported done to PM, local or remote; best effort, after delivery."""
+    try:
+        events.append(pm, "child_done", child=child)
+    except (OSError, ValueError) as exc:
+        print("Could not record the done from %s to %s: %s" % (child, pm, exc), flush=True)
+
+
+async def _deliver(rt, session, pane, kind, body, sender, record, address):
     if rt.sessions[session]["target"]["type"] == "local":
         ident = messages.deliver(session, sender, pane, kind, body, urgent=record["urgent"],
                                   as_user=sender["session"] == messages.USER)

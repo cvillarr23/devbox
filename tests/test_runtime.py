@@ -330,7 +330,7 @@ async def test_gateway_auth_csrf_and_session_notes(state):
         assert (await client.delete('/api/browser', headers=auth)).status == 200
         rt.kill = AsyncMock()
         assert (await client.delete('/api/sessions/one', headers=auth)).status == 204
-        rt.kill.assert_awaited_once_with('one')
+        rt.kill.assert_awaited_once_with('one', by='user')
 
 
 @pytest.mark.asyncio
@@ -382,7 +382,7 @@ async def test_kill_guards_unknown_and_self(state):
         await rt.operation('pm', 'kill', {'names': ['nope']})
     rt.kill.assert_not_awaited()
     assert (await rt.operation('pm', 'kill', {'names': ['other']})) == {'ended': ['other']}
-    rt.kill.assert_awaited_once_with('other')
+    rt.kill.assert_awaited_once_with('other', by='pm')
 
 
 @pytest.mark.asyncio
@@ -405,7 +405,7 @@ async def test_kill_children_filters_by_parent_and_state(state, monkeypatch):
     assert await rt.operation('pm', 'kill', {'children': True, 'dry_run': True}) == {'would_end': ['a']}
     rt.kill.assert_not_awaited()
     assert await rt.operation('pm', 'kill', {'children': True}) == {'ended': ['a']}
-    rt.kill.assert_awaited_once_with('a')
+    rt.kill.assert_awaited_once_with('a', by='pm')
 
 
 @pytest.mark.asyncio
@@ -434,7 +434,7 @@ async def test_socket_kill_of_non_child_refused_without_client_flag(state, short
         assert r.status == 400 and 'not a child' in (await r.text())
         r = await http.post('http://x/api/sessions/pm/kill', json={'names': ['a']})
         assert r.status == 200
-    rt.kill.assert_awaited_once_with('a')
+    rt.kill.assert_awaited_once_with('a', by='pm')
     await runner.cleanup()
 
 

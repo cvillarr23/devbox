@@ -226,6 +226,7 @@ Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent messa
    nudge = ["question", "blocker", "contract", "review", "github", "done"]  # replaces the default set
    nudge_after = 30    # seconds an urgent message waits before the nudge
    batch_window = 10   # wait this long after the newest message so a burst gets one line
+   waiting_after = 300 # seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken
    ```
 
    A missing or invalid file means the defaults.
@@ -278,7 +279,7 @@ A PM hears about its children from devbox code instead of running `gh` or readin
 - `prompt`: a child's prompt opened or ended.
 - `child_ended` and `membership`.
 
-Every few seconds the server sends each PM one `update` message from `devbox` that covers everything since the last one, batched by the same `nudge_after` and `batch_window` as nudges, for example `billing-api: acme/billing#41 checks failed · billing-docs: acme/billing#43 merged · billing-ui is waiting on a plan approval`. A prompt's ending names the option the user chose ("the user answered a permission prompt (Yes)", "the user approved the plan") or says it was cleared in the terminal. Text the user typed is never repeated. A child that is waiting on a prompt and has an unread message in the PM's inbox is listed with both. A digest with a merge, failed checks or a new prompt is sent urgent, so it wakes the PM; others follow the `update` urgency rules above. A merge is no longer also sent to the parent as a `done` message; the child still gets its `github` merged message. The digest cursor is `sessions/<pm>/digest.json`; a PM without one starts from the server's start, so older history is never replayed. A PM whose last child ended keeps its digest.
+Every few seconds the server sends each PM one `update` message from `devbox` that covers everything since the last one, batched by the same `nudge_after` and `batch_window` as nudges, for example `billing-api: acme/billing#41 checks failed · billing-docs: acme/billing#43 merged · billing-ui is waiting on a plan approval`. A prompt's ending names the option the user chose ("the user answered a permission prompt (Yes)", "the user approved the plan") or says it was cleared in the terminal. Text the user typed is never repeated. A child that is waiting on a prompt and has an unread message in the PM's inbox is listed with both. A child's prompt events fold into one line (`billing-api: 4 questions answered, now waiting on a question`). A digest with a merge, failed checks, a prompt that is still pending after `waiting_after` seconds with nobody typing in that child, or a child that ended without a `done` message and was not ended by the PM is sent urgent, so it wakes the PM. A prompt younger than that holds the digest back until it is answered or old enough, and one the user is typing into is reported without waking the PM; prompts answered in the terminal and children the PM ended itself are reported without waking it. Other digests follow the `update` urgency rules above. A merge is no longer also sent to the parent as a `done` message; the child still gets its `github` merged message. The digest cursor is `sessions/<pm>/digest.json`; a PM without one starts from the server's start, so older history is never replayed. A PM whose last child ended keeps its digest.
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. It is read-only: answering stays a dashboard user action.
 
@@ -380,6 +381,7 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | Nudge kinds | `messages.nudge` | none | At once |
 | Nudge delay | `messages.nudge_after` | none | At once |
 | Batch window | `messages.batch_window` | none | At once |
+| Prompt wake delay | `messages.waiting_after` | none | At once |
 | Theme | `appearance.theme` | none | At once |
 | Density | `appearance.density` | none | At once |
 | Update mode | `updates.mode` | `DEVBOX_UPDATES_MODE` | At once |
