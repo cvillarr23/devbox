@@ -37,7 +37,7 @@ function useTodo(ctx, setBadge) {
   const patch = async (ops, done) => {
     setSaving(true);
     const r = await call(ctx, {method: 'PATCH', body: {ops}});
-    if (r.ok) { accept(r.data); setStatus(done || ''); }
+    if (r.ok) { ticket.current++; accept(r.data); setStatus(done || ''); }  // a read still in flight is older than this write
     else if (r.status === 409) { setStatus('It changed meanwhile (probably the agent), so it was reloaded. Try again.'); await load(); }
     else setStatus('Not saved: ' + failure(r));
     setSaving(false);
