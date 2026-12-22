@@ -2,8 +2,11 @@ name: macOS
 # The helper bundle also runs natively on macOS (a Mac reached as an SSH environment, #251).
 # Its own workflow so GitHub's often-saturated macOS runners never hold up main's image build
 # (ci.yaml runs one at a time on main) or a release, which needs ci.yaml green.
+# It does not run on pull requests: the runners are slow, and a PR's session waits on every check
+# before it looks at review comments. Main and a manual dispatch still run it.
 on:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - 'app/**'
       - 'tests/**'
