@@ -56,7 +56,10 @@
     addEventListener('devbox:display', () => { lastText = {}; rerender(); syncFrames(); });
     // The phone's children list is phone-only. Maximize follows the window's own resize listener; no
     // rerender here, which would discard an unsent message in the composer.
-    matchMedia('(max-width:700px)').addEventListener('change', () => document.body.classList.remove('ws-open'));
+    matchMedia('(max-width:700px)').addEventListener('change', () => {
+      document.body.classList.remove('ws-open');
+      if (state) renderTabs();  // the Children tab's highlight follows ws-open
+    });
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
     // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
