@@ -9,7 +9,8 @@ title, dashboard badge, notifications).
 Wired into /etc/claude-code/managed-settings.json and /etc/codex/requirements.toml.
 `hook` also delivers devbox messages: on SessionStart and UserPromptSubmit it
 prints unread messages as additionalContext, and on Stop it blocks while
-urgent ones are unread. That JSON is the only thing it ever writes to stdout
+urgent ones are unread. It also injects the session's hand-off status, open Needs-me
+items and closed-item notices (see devbox.messaging.hook_context). That JSON is the only thing it ever writes to stdout
 (agents parse or inject hook stdout), and it always exits 0, so a bug here
 can never break an agent. Set DEVBOX_STATUS_DEBUG=1 to see errors.
 """
@@ -21,7 +22,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from devbox.store import devbox_store as store  # noqa: E402
-from devbox.messaging import messages  # noqa: E402
+from devbox.messaging import hook_context, messages  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402
@@ -70,22 +71,44 @@ def cmd_hook(agent):
     _deliver_messages(payload, session, pane)
 
 
-def _hook_output(payload, unread):
-    """Hook JSON delivering UNREAD for this event, and the messages it delivers."""
+def _hook_output(payload, unread, state=None, reminder=None):
+    """Hook JSON delivering UNREAD for this event, and the messages it delivers. STATE is the
+    structured-state text for a start or prompt; REMINDER is the journal reminder for a Stop."""
     event = payload.get("hook_event_name")
-    if event in ("SessionStart", "UserPromptSubmit") and unread:
-        return {"hookSpecificOutput": {"hookEventName": event,
-                                       "additionalContext": messages.context_text(unread)}}, unread
+    if event in ("SessionStart", "UserPromptSubmit") and (unread or state):
+        text = "\n".join(([state] if state else []) + ([messages.context_text(unread)] if unread else []))
+        return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}, unread
     urgent = [m for m in unread if messages.is_urgent(m)]
     # stop_hook_active means this Stop already follows one of our blocks.
-    if event == "Stop" and urgent and not payload.get("stop_hook_active"):
+    if event == "Stop" and (urgent or reminder) and not payload.get("stop_hook_active"):
         reason = "Unread urgent devbox messages arrived; handle them before stopping.\n"
-        return {"decision": "block", "reason": reason + messages.context_text(urgent)}, urgent
+        text = (reason + messages.context_text(urgent)) if urgent else reminder
+        return {"decision": "block", "reason": text}, urgent
     return None, []
 
 
+def _state_text(payload, session, pane):
+    """The structured-state injection for this event (see hook_context), or None. A failure here
+    must not stop messages from being delivered."""
+    event = payload.get("hook_event_name")
+    try:
+        if event == "SessionStart":
+            return hook_context.session_start(session)
+        if event == "UserPromptSubmit":
+            return hook_context.needs_notice(session, pane)
+        if event == "Stop" and not payload.get("stop_hook_active"):
+            return hook_context.journal_reminder(session)
+    except Exception:
+        if os.environ.get("DEVBOX_STATUS_DEBUG"):
+            traceback.print_exc()
+    return None
+
+
 def _deliver_messages(payload, session, pane):
-    output, delivered = _hook_output(payload, messages.pending(session, pane))
+    text = _state_text(payload, session, pane)
+    is_stop = payload.get("hook_event_name") == "Stop"
+    output, delivered = _hook_output(payload, messages.pending(session, pane),
+                                     None if is_stop else text, text if is_stop else None)
     if output:
         messages.ack(session, pane, [m["id"] for m in delivered])
         sys.stdout.write(json.dumps(output) + "\n")
