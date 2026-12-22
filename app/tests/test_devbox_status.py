@@ -213,3 +213,9 @@ class StructuredStateHookTest(DevboxStatusCliTest):
         reason = json.loads(self.hook({"hook_event_name": "Stop"}, env=on).stdout)["reason"]
         self.assertIn("A or B?", reason)
         self.assertIn("devbox journal add", reason)
+
+    def test_a_tick_before_the_first_prompt_is_reported(self):
+        self.write("needs", [{"op": "add", "fields": {"text": "pick"}}])
+        self.hook({"hook_event_name": "SessionStart"})
+        self.write("needs", [{"op": "update", "id": "n1", "fields": {"state": "done"}}], self.api().actor(self.api().USER))
+        self.assertIn("n1 done: pick", self.context("UserPromptSubmit"))

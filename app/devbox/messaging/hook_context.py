@@ -120,6 +120,12 @@ def needs_notice(name):
     return _clip_block(["[devbox state] Needs-me items closed since your last turn: " + "; ".join(lines)], NOTICE_BUDGET)
 
 
+def start_cursor(name, now=None):
+    """Set the closed-item cursor at session start (once), so a tick before the first prompt is seen."""
+    now = time.time() if now is None else now
+    _update_state(name, lambda state: state.setdefault("needs_seen", now))
+
+
 def start_clock(name, now=None):
     """Start the quiet-journal timer for a session that has no entry yet (once), so a long first
     turn is measured from its start."""

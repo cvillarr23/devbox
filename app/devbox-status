@@ -95,6 +95,7 @@ def _state_text(payload, session, pane):
     try:
         if event == "SessionStart":
             hook_context.start_clock(session)
+            hook_context.start_cursor(session)
             return hook_context.session_start(session)
         if event == "UserPromptSubmit":
             hook_context.start_clock(session)
