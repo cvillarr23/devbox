@@ -242,6 +242,12 @@ const ctx = {
     applyMeta(r.data);
     return r.data;
   },
+  // Reads the stored meta again (title, work item, PRs can change outside this page) and applies it.
+  async refreshMeta() {
+    const r = await api('/meta');
+    if (r.ok) applyMeta(r.data);
+    return r;
+  },
   onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
   // Agent status (Claude Code / Codex hooks via devbox-status):
   // {state: idle|working|waiting|done, agents: [{pane, agent, state, since, acked}]}
@@ -652,8 +658,8 @@ async function watchForChildren() {
   });
   selectClient();
   term.addEventListener('load', focusTerminal);
-  const {title, description, cwd, color} = s;
-  applyMeta({title, description, cwd, color});
+  const {title, description, cwd, color, work_item, prs} = s;
+  applyMeta({title, description, cwd, color, work_item, prs});
 
   await startWidgets();
   await loadScript('/static/browser-panel.js');
