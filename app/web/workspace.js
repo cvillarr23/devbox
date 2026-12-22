@@ -13,5 +13,5 @@
   });
   const ready = homeModel.then(() => import(new URL('pm-workspace/index.js', here).href));
   const later = (name) => (...args) => ready.then(() => window.devboxWorkspace[name](...args));
-  window.devboxWorkspace = {start: later('start'), select: later('select'), openMessages: later('openMessages'), registerPrBadge: later('registerPrBadge')};
+  window.devboxWorkspace = {start: later('start'), select: later('select'), openMessages: later('openMessages'), registerPrBadge() {}};  // PR pills are the overridable pr-badge now
 })();

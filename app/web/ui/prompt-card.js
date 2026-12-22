@@ -50,7 +50,7 @@ function Plan({text, draft, full, onFull, onSeen}) {
     if (ro) ro.observe(el);
     const t = setTimeout(check, 0);
     return () => { el.removeEventListener('scroll', check); if (ro) ro.disconnect(); clearTimeout(t); };
-  }, []);
+  }, [draft]);  // a stale answer brings a new prompt and draft: watch for that one
   useEffect(() => { if (full && box.current) box.current.scrollTop = 0; }, [full]);
   return html`${!full && html`<span class="review"><${Button} size="sm" onClick=${() => onFull(true)}>Review plan ›<//></span>`}
     <div class="plan" ref=${box}><${Markdown} src=${text}/></div>`;

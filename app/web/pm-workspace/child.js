@@ -40,8 +40,8 @@ function TypingChip({n}) {
 
 function renderCards(n) {
   if (!cardsOn()) { render(null, ws.cards); return; }
-  const prompts = (n.prompts || []).filter(shownPrompt);
-  takeFocus(prompts);
+  const prompts = (n.prompts || []).filter((p) => shownPrompt(n, p));
+  takeFocus(n, prompts);
   render(prompts.length ? prompts.map((p) => html`<${Prompt} key=${n.name + '/' + p.id} prompt=${p} node=${n}/>`)
     : html`<${Empty} title="No pending prompt."/>`, ws.cards);
 }
@@ -137,20 +137,28 @@ function NewChild() {
 
 // --- links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session ---
 // Read again whenever the child's link count moves; a response for a child no longer shown is dropped.
+// A failed read keeps the links it had and offers Retry.
 function Links({child, count}) {
   const [links, setLinks] = useState([]);
+  const [error, setError] = useState('');
   const [again, setAgain] = useState(0);
   useEffect(() => {
     let live = true;
-    if (!count) { setLinks([]); return undefined; }
-    fetch('/api/sessions/' + encodeURIComponent(child) + '/links?viewer=' + viewer + '&active=1')
-      .then((r) => r.json()).catch(() => ({links: []}))
-      .then((data) => { if (live) setLinks(data.links || []); });
+    if (!count) { setLinks([]); setError(''); return undefined; }
+    readLinks(child).then((list) => { if (live) { setLinks(list); setError(''); } },
+      (e) => { if (live) setError('Could not read the links from agents (' + ((e && e.message) || 'network error') + ').'); });
     return () => { live = false; };
   }, [child, count, again]);
-  if (!links.length) return null;
-  return html`<div class="muted">Links from agents</div>${links.map((item) => html`<div key=${item.id} class="ws-link"><span>${item.url}</span>
+  const retry = html`<${Button} size="sm" onClick=${() => setAgain(again + 1)}>Retry<//>`;
+  return html`${error && html`<${Empty} err title=${error} action=${retry}/>`}
+    ${links.length > 0 && html`<div class="muted">Links from agents</div>`}${links.map((item) => html`<div key=${item.id} class="ws-link"><span>${item.url}</span>
     <${Button} size="sm" onClick=${() => openLink(child, item).then(() => setAgain(again + 1))}>Open link<//></div>`)}`;
+}
+
+async function readLinks(child) {
+  const r = await fetch('/api/sessions/' + encodeURIComponent(child) + '/links?viewer=' + viewer + '&active=1');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return (await r.json()).links || [];
 }
 
 async function openLink(child, item) {

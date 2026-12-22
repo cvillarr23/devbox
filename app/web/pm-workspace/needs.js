@@ -16,7 +16,7 @@ export function renderQueue() {
 
 // The prompts, oldest first, each with an Open button for its child.
 function renderQueueCards(all) {
-  const shown = all.filter(([, p]) => shownPrompt(p));
+  const shown = all.filter(([n, p]) => shownPrompt(n, p));
   render(html`${shown.length > 0 && html`<${ListGroup} label=${'Prompts · ' + shown.length + ' · oldest first'}/>`}
     <div class="ws-queue-cards">${shown.map(([n, p]) => html`<${Prompt} key=${n.name + '/' + p.id} prompt=${p} node=${n} open=${{label: 'Open ' + (n.title || n.name), run: () => select(n.name)}}/>`)}</div>`, ws.promptBox);
 }

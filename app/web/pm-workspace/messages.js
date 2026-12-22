@@ -45,19 +45,21 @@ function ThreadView({thread}) {
   };
   usePoll(load, 5000);
   const recipients = thread === root ? [{value: root, label: 'PM (this session)'}] : [{value: thread, label: thread}, {value: 'children', label: 'Send to all children'}];
+  // The fields stay editable while it sends: on success only the text clears, and only if it is still what was sent.
   const submit = async () => {
+    const sent = draft;
     setSend({busy: true, note: '', error: ''});
     try {
-      const r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages', M.messageBody(draft.to, root, draft.kind, draft.text, draft.urgency));
+      const r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages', M.messageBody(sent.to, root, sent.kind, sent.text, sent.urgency));
       if (!live.current) return;
       setSend({busy: false, note: r.ok ? 'Sent' : '', error: r.ok ? '' : (r.data && r.data.error) || 'Failed'});
-      if (r.ok) { setDraft({...draft, text: ''}); load(); }
+      if (r.ok) { setDraft((now) => (now.text === sent.text ? {...now, text: ''} : now)); load(); }
     } catch (e) {
       if (live.current) setSend({busy: false, note: '', error: 'Not sent: ' + ((e && e.message) || 'network error')});
     }
   };
   return html`${rows === null ? html`<${Empty} title="Loading…"/>` : html`<${Thread} rows=${rows.map(threadRow)}/>`}
-    <${Compose} value=${draft} recipients=${recipients} kinds=${KINDS} urgencies=${URGENCY} onChange=${(patch) => setDraft({...draft, ...patch})}
+    <${Compose} value=${draft} recipients=${recipients} kinds=${KINDS} urgencies=${URGENCY} onChange=${(patch) => setDraft((now) => ({...now, ...patch}))}
       onSend=${submit} busy=${send.busy} note=${send.note} error=${send.error}/>`;
 }
 
