@@ -306,7 +306,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
     prompts = _prompts(status)
     stamps = [a.get('updated_at', a.get('since')) for a in status.get('agents', [])]
     stamps = [s for s in stamps if isinstance(s, (int, float))]
-    return {'name': name, 'title': meta.get('title', ''), 'parent': parent, 'parent_gone': bool(parent_gone),
+    return {'name': name, 'uid': meta.get('uid', ''), 'title': meta.get('title', ''), 'parent': parent, 'parent_gone': bool(parent_gone),
             'kind': meta.get('kind', ''), 'handoff': meta.get('handoff', 'on'), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),

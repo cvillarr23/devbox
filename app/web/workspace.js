@@ -4,6 +4,7 @@
 (function () {
   const M = window.devboxWorkspaceModel;
   const N = window.devboxNeeds;
+  const B = window.devboxBoard;
   let prBadgeHook = null;
 
   window.devboxWorkspace = {
@@ -25,7 +26,7 @@
   const isPhone = () => matchMedia('(max-width:700px)').matches;
   let ctx, state = null, selected = null, mode = 'pm', stream = null;
   const expanded = new Set();
-  let promptBox, needsBox, msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
+  let promptBox, needsBox, boardBox, msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
   let leases, typingHolder;  // this tab's typing leases (ctx.leases, shared with the page's own terminal) and its holder id
   let tabAt = 0;  // when Tab was last pressed on this page: moving focus into a terminal by keyboard is allowed
@@ -58,6 +59,7 @@
     matchMedia('(max-width:700px)').addEventListener('change', () => {
       document.body.classList.remove('ws-open');
       if (state) renderTabs();  // the Children tab's highlight follows ws-open
+      if (state && mode === 'board') renderBoard();  // the layout changes, and a read missed while covered starts
     });
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
@@ -123,6 +125,16 @@
     syncFrames();
   }
 
+  function showBoard() {
+    if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
+    selected = null;
+    mode = 'board';
+    setUrl(null);
+    ctx.onMode && ctx.onMode(mode);
+    render();
+    syncFrames();
+  }
+
   function showMessages(child) {
     if (!state) return;
     if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
@@ -146,15 +158,17 @@
     renderRail();
     renderTabs();
     const browserOpen = !!ctx.panel && !ctx.panel.hidden;
+    if (browserOpen) B.clearBoard(boardBox);  // nothing in a covered board (a retry countdown) keeps running
     pane.hidden = mode === 'pm' || browserOpen;
     term.hidden = mode !== 'pm' || browserOpen;
     if (browserOpen) return;
     const shell = mode === 'child' && state.nodes[selected] && state.nodes[selected].kind === 'shell';
     sections({head: mode === 'child' && !shell, cards: mode === 'child' && !shell, links: mode === 'child' && !shell,
-      term: mode === 'child' && !shell, queue: mode === 'prompts', messages: mode === 'messages', shell, form: mode === 'new'});
+      term: mode === 'child' && !shell, queue: mode === 'prompts', board: mode === 'board', messages: mode === 'messages', shell, form: mode === 'new'});
     if (shell) renderShell();
     else if (mode === 'child') renderChild();
     else if (mode === 'prompts') renderQueue();
+    else if (mode === 'board') renderBoard();
     else if (mode === 'messages') renderMessages();
     else if (mode === 'new') renderForm();
   }
@@ -167,11 +181,14 @@
     const count = M.promptCount(state.nodes, state.root) + N.treeCount(state.nodes, state.root);
     const widgets = document.body.classList.contains('sv-widgets');
     term.inert = widgets;
-    const active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
+    const manager = B.hasBoard(state.nodes, state.root);
+    let active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
+    if (manager && active === 'children') active = 'board';  // a work manager's Board tab stands in for Children
     const leaveWidgets = () => { document.body.classList.remove('sv-widgets'); term.inert = false; };
     const leave = (fn) => () => { leaveWidgets(); fn(); };
     const defs = [['prompts', '⚑ Needs me', count, leave(showQueue)],
-      ['children', '☰ Children', unread, () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
+      manager ? ['board', '▦ Board', unread, () => { leaveWidgets(); document.body.classList.remove('ws-open'); showBoard(); }]
+        : ['children', '☰ Children', unread, () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
       ['terminal', '>_ Terminal', 0, leave(() => select(null))],
       ['widgets', 'Widgets', window.devboxNeedsOpen || 0, () => document.body.classList.add('sv-widgets')]];
     const out = defs.map(([id, label, n, fn]) => {
@@ -183,6 +200,7 @@
       return b;
     });
     bar.replaceChildren(...out);
+    if (mode === 'board' && widgets) B.clearBoard(boardBox);  // the Widgets tab covers the board
   }
 
   for (const type of ['devbox:needs-count', 'devbox:phone-tab']) addEventListener(type, () => { if (ctx && state) renderTabs(); });
@@ -194,6 +212,8 @@
     termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && cardsOn());
     queue.hidden = !show.queue;
     msgBox.hidden = !show.messages;
+    boardBox.hidden = !show.board;
+    if (!show.board) B.clearBoard(boardBox);
     if (!show.messages) stopMessagePoll();
     shellBox.hidden = !show.shell;
     formBox.hidden = !show.form;
@@ -254,6 +274,7 @@
   function renderRail() {
     const now = Date.now() / 1000;
     const out = document.createDocumentFragment();
+    if (B.hasBoard(state.nodes, state.root)) out.append(boardRailRow());
     out.append(needsRailRow());
     const unread = M.messageThreads(state).reduce((sum, t) => sum + t.unread, 0);
     const mb = railButton(null, mode === 'messages', () => showMessages(null));
@@ -342,6 +363,15 @@
     pruneMenus();
   }
 
+  // A work manager's first rail row: its board of efforts, with the decisions waiting once it has loaded.
+  function boardRailRow() {
+    const b = railButton(null, mode === 'board', showBoard);
+    const n = boardSig === B.signature(state.nodes, state.root) ? B.decisionCount(board) : 0;  // a stale count shows nothing
+    b.append(el('span', '▦', 'ws-dot'), el('span', 'Board', 'ws-name'), el('span', n ? String(n) : '', 'ws-count'));
+    if (n) b.title = n + ' decision' + (n === 1 ? '' : 's') + ' waiting on you';
+    return b;
+  }
+
   // The rail's first row: the subtree's prompts plus its open Needs-me items.
   function needsRailRow() {
     const prompts = M.promptCount(state.nodes, state.root);
@@ -365,6 +395,7 @@
     needsBox = el('div', undefined, 'dx-section');
     queue.append(promptBox, needsBox);
     msgBox = el('div', undefined, 'ws-messages');
+    boardBox = el('div', undefined, 'ws-board');
     termBox = el('div', undefined, 'ws-term');
     frameNote = el('div', '', 'muted ws-note');
     frameSlot = el('div', undefined, 'ws-frame-slot');  // where the selected child's frame is laid over
@@ -395,7 +426,7 @@
     shellFrame.allow = 'clipboard-read; clipboard-write';
     shellBox.append(shellTitle, shellFrame);
     formBox = el('div', undefined, 'ws-form');
-    pane.append(header, linksBox, cards, queue, msgBox, termBox, shellBox, formBox);
+    pane.append(header, linksBox, cards, queue, boardBox, msgBox, termBox, shellBox, formBox);
   }
 
   const hideKey = () => 'ws.' + ctx.pm + '.hideTerminal';
@@ -591,6 +622,116 @@
     needsAgain = true;
     await loadNeeds();
     renderNeeds(M.promptCount(state.nodes, state.root));
+  }
+
+  // --- the work-manager board: read again whenever the tree stream moves what it shows ---------
+  // boardSig: the tree signature the shown board was read at; triedSig: the last one a read was tried at,
+  // so a failed read is retried on a real change or Retry, not on every tree patch.
+  let board = null, boardSig = '', triedSig = '', boardLoading = false, boardAgain = false, boardTicket = 0;
+  let boardBusy = false, boardNote = null, boardError = '', boardView = 'Board';
+
+  function renderBoard() {
+    if (boardVisible()) drawBoard();
+    loadBoard();
+  }
+
+  // The board is on screen: its mode, and neither the shared browser nor the phone's Widgets tab over it.
+  const boardVisible = () => mode === 'board' && !(ctx.panel && !ctx.panel.hidden) && !document.body.classList.contains('sv-widgets');
+
+  // One read at a time, through the `board` operation; a stream change or a write during it asks for
+  // one more. The ticket drops a response that a later read has superseded.
+  async function loadBoard() {
+    if (!boardVisible()) return;
+    const sig = B.signature(state.nodes, state.root);
+    if (sig === triedSig && !boardAgain) return;
+    if (boardLoading) { boardAgain = true; return; }
+    triedSig = sig;
+    boardLoading = true;
+    boardAgain = false;
+    const ticket = ++boardTicket;
+    try {
+      const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/board', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data && data.error) || 'HTTP ' + r.status);
+      if (!B.isBoard(data)) throw new Error('an unreadable response');
+      if (ticket === boardTicket) { board = data; boardSig = sig; boardError = ''; }
+    } catch (e) {
+      if (ticket === boardTicket) boardError = 'Could not load the board (' + (e && e.message || e) + ').';
+    } finally { boardLoading = false; }
+    // The tree moved on during the read (even back to an earlier state): read once more for where it is now.
+    if (!boardError && B.signature(state.nodes, state.root) !== sig) boardAgain = true;
+    if (boardVisible()) drawBoard();
+    renderRail();  // the Board row's decision count
+    renderTabs();
+    if (boardAgain && boardVisible()) loadBoard();
+  }
+
+  function drawBoard() {
+    const phone = isPhone();
+    B.renderBoard(boardBox, {board, error: boardError, note: boardNote, busy: boardBusy, now: Date.now() / 1000, phone, view: boardView,
+      onView: (v) => { boardView = v; drawBoard(); }, onMove: moveEffort, onTick: tickDecision, onOpen: openSession,
+      onRetry: () => { if (boardVisible()) { boardAgain = true; loadBoard(); } },
+      onChildren: phone ? () => { document.body.classList.add('ws-open'); renderTabs(); } : null});
+  }
+
+  // A session the workspace streams opens in place; one deeper than the stream (a prompt far down the
+  // tree) opens its own page.
+  function openSession(name) {
+    if (name === state.root) select(null);  // the work manager's own prompt: its terminal, already here
+    else if (M.selectable(state, name)) select(name);
+    else location.href = '/view/' + encodeURIComponent(name);
+  }
+
+  // Swap an effort with its neighbour: the whole order, written against the rev the board was read at.
+  // An effort without a uid (ending) can't be named in the write: read the board again instead.
+  function moveEffort(at, dir) {
+    const names = board && B.moved(board, at, dir);
+    if (!names) return;
+    const unnamed = B.unnamed(board);
+    if (unnamed.length) {
+      boardNote = {text: 'Not saved: ' + unnamed.join(', ') + ' is ending, so the order can\'t name it. The board was reloaded: try again.', error: true};
+      boardAgain = true;
+      loadBoard();
+      return;
+    }
+    writeBoard(async () => {
+      const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/widgets/board', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({items: B.orderItems(board, names), base_rev: board.rev})});
+      if (r.status === 409) return {text: 'The board changed meanwhile, so the order was not saved. It was reloaded: try again.', error: true};
+      if (!r.ok) return {text: 'Not saved: ' + ((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status), error: true};
+      return {text: 'Order saved.'};
+    });
+  }
+
+  // A row may hold items of several sessions, written one session at a time: a failure part way names
+  // the sessions already written and the one that failed.
+  function tickDecision(row, checked) {
+    writeBoard(async () => {
+      const written = [];
+      for (const [session, ops] of Object.entries(N.stateOps(row.items, checked ? 'done' : 'open'))) {
+        const failed = await N.apply(Object.fromEntries([[session, ops]]));
+        if (failed) return {text: B.partialNote(written, session, (failed.data && failed.data.error) || failed.status), error: true};
+        written.push(session);
+      }
+      return {text: checked ? 'Done. The agents that asked were told.' : 'Reopened.'};
+    });
+  }
+
+  // Run WRITE (which resolves to the note to show, {text, error}), then read the board again whatever happened, so a
+  // refused or failed write shows the real state and the controls come back.
+  async function writeBoard(write) {
+    if (boardBusy) return;
+    boardBusy = true;
+    drawBoard();
+    try {
+      boardNote = await write();
+    } catch (e) {
+      boardNote = {text: 'Not saved: could not reach devbox (' + (e && e.message || e) + ').', error: true};
+    }
+    boardBusy = false;
+    boardAgain = true;
+    await loadBoard();
+    if (boardVisible()) drawBoard();
   }
 
   // --- messages: the PM's threads with its children, sent as the user ---------

@@ -170,7 +170,8 @@ def _ended_names(item, live_uids):
 def _decisions(root, names, nodes, needs):
     """The decision list: one group per effort in priority order, then "across efforts" (the work
     manager's own, and anything not under an effort), each with its open decide items and pending
-    prompts. Items that share a key are one row, under the highest-priority effort among them."""
+    prompts. Items that share a key are one row, under the highest-priority effort among them; open
+    do and check items with a decision's key join its row, as they do in Needs me."""
     order = names + [None]
     groups = {name: {'session': name, 'title': nodes[name].get('title', '') if name else 'across efforts', 'rows': [], 'prompts': []}
               for name in order}
@@ -185,6 +186,9 @@ def _decisions(root, names, nodes, needs):
                     by_key[row['key']] = row
             row['items'].append(item)
             row['efforts'].add(_group_of(item['session'], root, nodes, groups))
+    for item in needs:  # a do or check item that shares a decision's key is the same thing: one tick closes it too
+        if item.get('kind') != 'decide' and item.get('state') == 'open' and item.get('key') in by_key:
+            by_key[item['key']]['items'].append(item)
     for row in rows:
         home = min(row.pop('efforts'), key=order.index)
         groups[home]['rows'].append(row)

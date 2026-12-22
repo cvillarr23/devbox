@@ -16,10 +16,10 @@ The tree is `work manager -> PMs -> workers`. devbox allows any depth; nothing r
 6. Leave the old sessions running until the user says to close them.
 
 ## The board
-`devbox board show` (MCP `board_show`) prints your board, generated from records: your PMs in the user's priority order, each with its status block (the PM's `devbox handoff write`), its Needs-me count, its workers' todo progress, PRs and blockers, and what it waits on, then one decision list (the subtree's open `decide` items and pending prompts, highest-priority effort first, with shared keys as one row). Don't keep a board in your notes.
+`devbox board show` (MCP `board_show`) prints your board, generated from records: your PMs in the user's priority order, each with its status block (the PM's `devbox handoff write`), its Needs-me count, its workers' todo progress, PRs and blockers, and what it waits on, then one decision list (the subtree's open `decide` items and pending prompts, highest-priority effort first, with shared keys as one row). The user sees the same board in your dashboard workspace. Don't keep a board in your notes.
 
 You keep only two things on it:
-- **The order.** `devbox board order <pm> [<pm>...]` (MCP `board_order`) puts those PMs first, in that order. Set it when the user tells you the priorities, and tell the PMs when it changes.
+- **The order.** `devbox board order <pm> [<pm>...]` (MCP `board_order`) puts those PMs first, in that order. Set it when the user tells you the priorities, and tell the PMs when it changes. The user can also reorder it from the dashboard.
 - **Cross-effort dependencies.** `devbox board dep add <pm> --on <other-pm> --note "Wix test orders wait on dev Salesforce 500s"` (MCP `board_dep`), and `devbox board dep rm <pm> --on <other-pm>` when the dependency is resolved. Recording them stops two PMs from chasing the same problem.
 
 Ask PMs to keep their status block current with `devbox handoff write`, and to give a shared ask (a secret, a deploy) a Needs-me `--key`, so the decision list shows it once.

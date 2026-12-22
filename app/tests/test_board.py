@@ -307,3 +307,13 @@ async def test_a_board_read_never_recreates_the_work_manager_s_folder(rt):
     shutil.rmtree(store.session_dir('wm'))  # the work manager itself was just archived
     board.snapshot('wm', rt.tree, list(rt.sessions))
     assert not os.path.exists(store.session_dir('wm'))
+
+
+@pytest.mark.asyncio
+async def test_a_do_item_sharing_a_decision_s_key_joins_its_row(rt):
+    add_need('pm-api', 'Pick the v2 date?', key='api-v2')
+    add_need('api-467', 'Tell us the v2 date', kind='do', key='api-v2')
+    add_need('api-467', 'Unrelated do', kind='do')
+    shown = await rt.operation('wm', 'board', {})
+    [group] = shown['decisions']
+    assert [(i['session'], i['kind']) for i in group['rows'][0]['items']] == [('pm-api', 'decide'), ('api-467', 'do')]

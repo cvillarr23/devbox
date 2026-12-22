@@ -24,6 +24,7 @@ export {ActivityFeed} from './activity.js';
 export {NotesPad} from './notes.js';
 export {NeedRow, NeedsList, PmNeeds} from './needs.js';
 export {TodoList} from './todo.js';
+export {WorkBoard, Effort, Decisions} from './board.js';
 export {Markdown} from './markdown.js';
 export {usePoll, pollScheduler, browserEnv} from './use-poll.js';
 export {LegacyWidget, mountLegacy} from './legacy-widget.js';

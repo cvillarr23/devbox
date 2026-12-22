@@ -237,3 +237,12 @@ def sync_pr(session, ref, url, title, stage):
     else:
         op = {'op': 'add', 'fields': {'type': 'pr', 'pr': ref, 'text': title, 'link': url, 'state': stage}}
     return widgets.patch(session, 'journal', [op], widgets.actor(widgets.AUTO))
+
+
+def sync_release(session, ref, tag, url):
+    """Add a `release` entry TAG for the PR REF to SESSION's journal, unless one for the release is there
+    already. Returns the patch result, or None when the journal has it."""
+    if any(e.get('link') == url for e in widgets.read(session, 'journal', 'release', 0)['items']):
+        return None
+    fields = {'type': 'release', 'text': tag, 'link': url, 'pr': ref}
+    return widgets.patch(session, 'journal', [{'op': 'add', 'fields': fields}], widgets.actor(widgets.AUTO))

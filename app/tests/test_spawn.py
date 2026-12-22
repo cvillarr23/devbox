@@ -226,11 +226,14 @@ async def test_failed_start_discards_session_and_worktree(gateway, monkeypatch):
     def boom(*args):
         raise RuntimeError('zellij failed')
     monkeypatch.setattr(spawn, 'start_agent', boom)
-    async def fake_kill(name):
+    killed_by = []
+    async def fake_kill(name, by=None):
+        killed_by.append(by)
         rt.sessions.pop(name)
     rt.kill = fake_kill
     response = await client.post('/api/sessions/boss/spawn', json={'worktree': 'feat/z', 'origin_cwd': str(repo)})
     assert response.status == 503
+    assert killed_by == ['boss']  # the PM's own rollback is not an ending to wake it for
     assert 'boss-1' not in rt.sessions and not (repo.parent / 'proj-feat-z').exists()
 
 

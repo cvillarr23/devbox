@@ -81,7 +81,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
-| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`) |
+| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/board-model.js`) |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
 Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list.
@@ -141,4 +141,4 @@ A mount widget uses `ctx.poll` instead of `setInterval`, so a folded widget stop
 
 ### Widgets on a phone
 
-At 700px and narrower a session page has a bottom tab bar, Terminal and Widgets. The Widgets tab shows the widget host full screen with the same fold state, and its label carries the Needs-me open count. The widgets cover the terminal and never hide it with `display:none`, because a zero-size terminal frame would resize the shared session. On a PM page the same tab joins Needs me, Children and Terminal.
+At 700px and narrower a session page has a bottom tab bar, Terminal and Widgets. The Widgets tab shows the widget host full screen with the same fold state, and its label carries the Needs-me open count. The widgets cover the terminal and never hide it with `display:none`, because a zero-size terminal frame would resize the shared session. On a PM page the same tab joins Needs me, Children and Terminal. On a work manager's page, Board takes the Children tab's place; the board's **All children** button opens the rail.
