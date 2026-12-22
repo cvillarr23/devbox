@@ -25,14 +25,15 @@ UNITS = {'m': 60, 'h': 3600, 'd': 86400, 'w': 7 * 86400}
 REPO_RE = re.compile(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$')
 
 
-def add(call, type, text=None, **fields):
+def add(call, type, text=None, at=None, **fields):
     """Add one entry of TYPE to the caller's journal; returns it. A `pr` entry for a PR the journal
-    already has (devbox's own one, say) updates that entry instead, so each PR shows once."""
+    already has (devbox's own one, say) updates that entry instead, so each PR shows once. AT
+    back-dates a new entry (epoch seconds; the journal importer's)."""
     given = {'type': type, 'text': text, **fields}
     clean = {k: v for k, v in given.items() if v not in (None, '')}
     existing = _pr_entry(call('get', widget='journal', type='pr', limit=0)['items'], clean['pr']) \
         if type == 'pr' and clean.get('pr') else None
-    op = {'op': 'update', 'id': existing['id'], 'fields': _without(clean, 'type')} if existing else {'op': 'add', 'fields': clean}
+    op = {'op': 'update', 'id': existing['id'], 'fields': _without(clean, 'type')} if existing else {'op': 'add', 'fields': clean, **({'at': at} if at else {})}
     return call('patch', widget='journal', ops=[op])['changes'][0]['after']
 
 

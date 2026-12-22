@@ -116,8 +116,9 @@ export function KillDialog({session, sessions, onClose, onKilled}) {
 // The ⋯ menu for SESSION plus the dialog it can open.
 // urls: {open, terminal}; extra: [{id, icon, label, run}]; hide: ids left out; sessions: the list, for the hand-up target.
 // onKill(session), when given, takes over the Kill dialog so a page can host it outside a list that regroups.
+// beforeInput(session) runs before Hand off types into the session (a page's typing-lease release).
 // onChanged() runs after Restart; onKilled() after Kill; onError(message) reports a failed action.
-export function SessionActions({session, sessions = [], urls = {}, extra = [], hide = [], onChanged, onKilled, onKill, onError}) {
+export function SessionActions({session, sessions = [], urls = {}, extra = [], hide = [], onChanged, onKilled, onKill, onError, beforeInput}) {
   const [killing, setKilling] = useState(false);
   const fail = (e) => { if (onError) onError(e.message || String(e)); };
   const pick = async (id) => {
@@ -126,7 +127,7 @@ export function SessionActions({session, sessions = [], urls = {}, extra = [], h
     try {
       if (id === 'open') open(urls.open || '/view/' + enc(session.name));
       if (id === 'terminal') open(urls.terminal);
-      if (id === 'handoff') await post(session.name, '/input', {text: HANDOFF_PROMPT});
+      if (id === 'handoff') { if (beforeInput) await beforeInput(session); await post(session.name, '/input', {text: HANDOFF_PROMPT}); }
       if (id === 'restart' && !restarting.has(session.name)) {
         restarting.add(session.name);
         try { await post(session.name, '/reconnect', {force: true}); if (onChanged) onChanged(); } finally { restarting.delete(session.name); }

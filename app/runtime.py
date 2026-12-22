@@ -310,12 +310,14 @@ class Runtime:
         store._atomic_write(str(self.path.parent / 'sessions.json'),
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
-    async def ensure(self, name, target='local', cwd='', restoring=False):
+    async def ensure(self, name, target='local', cwd='', restoring=False, expect_target=None):
         if not (store.valid_name(name) if restoring else store.valid_new_name(name)):
             raise ValueError('Invalid session or environment')
         async with self.lock:
             if target not in self.targets:  # under the lock, so a DELETE of the environment cannot slip in after
                 raise ValueError('Invalid session or environment')
+            if expect_target is not None and not _same_target(expect_target, self.targets[target]):
+                raise ValueError('Its environment was retargeted; kill the session and start a new one')  # checked under the lock, so an edit cannot slip in after
             old = self.sessions.get(name)
             if old and self.children.get(name) and self.children[name].returncode is None:
                 if old['connection'] == 'connected':

@@ -185,6 +185,7 @@ body.ws-max .ws-frame-host{z-index:7}
   <button class="ws-tab" type="button" data-tab="widgets">Widgets<span class="sv-count" id="sv-count"></span></button>
 </nav>
 <script src="/static/workspace-model.js"></script>
+<script src="/static/typing-lease.js"></script>
 <script src="/static/client-mode.js"></script>
 <script src="/static/usage-chip.js"></script>
 <script src="/static/browser-clipboard.js"></script>
@@ -226,9 +227,16 @@ async function api(path, opts = {}) {
 const widgets = [];
 const metaListeners = new Set();
 let meta = {};
+let metaGen = 0;
 const term = document.getElementById('term');
 // A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
 const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
+
+// This tab's typing leases: typing in this page's own terminal holds this session's, so its message
+// nudges wait; the PM workspace takes its children's through the same holder.
+const leases = devboxTypingLease.create({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
+term.addEventListener('load', () => leases.watchFrame(NAME, term));
+addEventListener('pagehide', () => leases.releaseAll());
 
 window.devbox = {
   registerWidget(w) {
@@ -246,8 +254,18 @@ const ctx = {
   async setMeta(patch) {
     const r = await api('/meta', {method: 'PATCH', body: patch});
     if (!r.ok) throw new Error((r.data && r.data.error) || 'save failed');
+    metaGen++;
     applyMeta(r.data);
     return r.data;
+  },
+  // Reads the stored meta again (title, work item, PRs can change outside this page) and applies it.
+  // A read that a newer write or read overtook is dropped, so it can't bring back old values.
+  async refreshMeta() {
+    const mine = ++metaGen;
+    const r = await api('/meta');
+    if (!r.ok) throw new Error((r.data && r.data.error) || 'could not read the session');
+    if (mine === metaGen) applyMeta(r.data);
+    return r;
   },
   onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
   // Agent status (Claude Code / Codex hooks via devbox-status):
@@ -601,7 +619,7 @@ async function activateWorkspace() {
   document.getElementById('ws-toggle').classList.add('on');
   document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
   document.body.classList.add('ws');
-  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term,
+  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
     panel: document.getElementById('browser-panel'),
     showBrowser: () => document.getElementById('browser-toggle').click(),
     hideBrowser: () => document.getElementById('browser-hide').click(),
@@ -617,6 +635,7 @@ async function drawSessionMenu(s) {
   sessionMenuModule = sessionMenuModule || await import('/static/ui/session-actions.js');
   sessionMenuModule.mount(document.getElementById('session-menu'), {
     session: {...s, name: NAME}, hide: ['open', 'terminal'],
+    beforeInput: () => leases.event(NAME, 'blur'),  // this tab's own typing must not make the request busy
     onChanged: () => { error.textContent = ''; reloadTerminal(); },
     onKilled: () => { location.href = '/'; },
     onError: (message) => { error.textContent = message; }});
@@ -669,8 +688,8 @@ async function watchForChildren() {
   });
   selectClient();
   term.addEventListener('load', focusTerminal);
-  const {title, description, cwd, color} = s;
-  applyMeta({title, description, cwd, color});
+  const {title, description, cwd, color, work_item, prs} = s;
+  applyMeta({title, description, cwd, color, work_item, prs});
 
   await startWidgets();
   await loadScript('/static/browser-panel.js');

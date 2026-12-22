@@ -27,11 +27,7 @@
   const expanded = new Set();
   let promptBox, needsBox, msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
-  const typingHolder = 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random());  // this tab, on every child's typing lease
-  const leases = new Map();  // child -> {state, timer}: this tab's typing lease (M.typingLease)
-  const leaseChain = new Map();  // child -> its last lease request, so a take never lands after its release
-  const leaseSeq = new Map();  // child -> the number of its latest lease request
-  const LEASE_TIMEOUT = 5000;  // ms: a stalled request gives up, so later ones in the chain still go out
+  let leases, typingHolder;  // this tab's typing leases (ctx.leases, shared with the page's own terminal) and its holder id
   let tabAt = 0;  // when Tab was last pressed on this page: moving focus into a terminal by keyboard is allowed
   let focusedFrame = null;  // the frame the user put focus in, until it loses focus
   let typingChip;
@@ -44,7 +40,10 @@
   const cardsOn = () => M.cardsEnabled(ctx.prefs.get('promptCards', 'auto'), ctx.clientMode && ctx.clientMode());
 
   function start(options) {
-    ctx = options;  // {pm, prefs, term, rail, pane, panel, showBrowser, hideBrowser, onMode}
+    ctx = options;  // {pm, prefs, term, rail, pane, panel, leases, showBrowser, hideBrowser, onMode}
+    leases = ctx.leases;
+    typingHolder = leases.holder;
+    leases.onChange = () => syncChip();
     rail = ctx.rail;
     pane = ctx.pane;
     term = ctx.term;
@@ -434,7 +433,7 @@
       {id: 'hide-terminal', icon: 'terminal', label: hidden ? 'Show terminal' : 'Hide terminal', run: () => { ctx.prefs.set(hideKey(), !hidden); lastText = {}; render(); syncFrames(); }},
       {id: 'message', icon: 'message', label: 'Message', run: () => showMessages(n.name)},
       window.devboxMembership && n.kind !== 'shell' && {id: 'detach', icon: 'handoff', label: 'Detach', run: () => devboxMembership.detach(n.name, ctx.pm)}].filter(Boolean) : [];
-    window.devboxSessionActions.mount(host, {session: n, extra, urls: {terminal: M.terminalHref(n.name, ctx.pm, isPhone())},
+    window.devboxSessionActions.mount(host, {session: n, extra, urls: {terminal: M.terminalHref(n.name, ctx.pm, isPhone())}, beforeInput: (s) => leases.event(s.name, 'blur'),
       onError: (message) => alert(message)});
     return host;
   }
@@ -807,32 +806,8 @@
   // idle or when the terminal loses focus (M.typingLease has the timing). While anyone holds it, the
   // child's message nudges wait and other tabs pause its prompt buttons. Several tabs may hold it at
   // once. Taking it is audited once per burst of typing.
-  function leaseEvent(child, event) {
-    const cur = leases.get(child);
-    if (event !== 'key' && !(cur && cur.state.holding)) return leaseChain.get(child) || Promise.resolve();
-    const r = M.typingLease(cur && cur.state, event, Date.now());
-    if (cur) clearTimeout(cur.timer);
-    const timer = r.wakeAt === null ? null : setTimeout(() => leaseEvent(child, 'tick'), r.wakeAt - Date.now());
-    leases.set(child, {state: r.state, timer});
-    if (r.state.holding !== !!(cur && cur.state.holding)) syncChip();
-    if (r.send) {
-      const seq = (leaseSeq.get(child) || 0) + 1;
-      leaseSeq.set(child, seq);
-      leaseChain.set(child, (leaseChain.get(child) || Promise.resolve()).then(() => leaseRequest(child, r.send, seq)));
-    }
-    return leaseChain.get(child) || Promise.resolve();
-  }
-
-  // One lease request, bounded by LEASE_TIMEOUT. A failed take counts only while it is still the
-  // latest request: an older one must not undo a newer burst of typing.
-  async function leaseRequest(child, send, seq) {
-    const ok = await fetch('/api/sessions/' + encodeURIComponent(child) + '/' + (send === 'take' ? 'typing' : 'typing/release'), {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({holder: typingHolder, via: ctx.pm}),
-      signal: AbortSignal.timeout(LEASE_TIMEOUT)}).then((res) => res.ok, () => false);
-    if (send === 'take' && !ok && leaseSeq.get(child) === seq) leaseEvent(child, 'failed');  // released; the next key tries again
-  }
-
-  const holding = (child) => !!(leases.get(child) && leases.get(child).state.holding);
+  const leaseEvent = (child, event) => leases.event(child, event);
+  const holding = (child) => leases.holding(child);
 
   // Keys and taps in a terminal frame never reach this document. The frame is same-origin, so this
   // listens inside it, again on each load (a reconnect is a new document). The soft keyboard on a
@@ -850,7 +825,7 @@
         frameHost.dataset.focus = '';
       }, true);
       win.addEventListener('blur', () => setTimeout(() => {  // after a refused steal has handed focus back
-        if (document.activeElement === f.iframe) return;
+        if (document.activeElement === f.iframe && document.hasFocus()) return;
         if (focusedFrame === f) { focusedFrame = null; delete frameHost.dataset.focus; }
         leaseEvent(child, 'blur');
       }));
@@ -881,14 +856,7 @@
     typingChip.title = t.note || (t.mine ? 'Your keys go to this child; its message nudges wait until you stop.' : '');
   }
 
-  // A page that goes away releases its leases; otherwise they lapse on their own.
-  addEventListener('pagehide', () => {
-    for (const child of leases.keys()) {
-      if (!holding(child)) continue;
-      fetch('/api/sessions/' + encodeURIComponent(child) + '/typing/release', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({holder: typingHolder, via: ctx.pm}), keepalive: true});
-    }
-  });
+  addEventListener('pagehide', () => leases.releaseAll());
 
   // --- child terminals ---------------------------------------------------
   // Each child has one writable terminal frame (/s/N/), loaded once and kept connected: the PM's

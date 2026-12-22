@@ -153,7 +153,7 @@ app/web/
              settings.html settings.js settings-environments.js settings-updates.js
              catalog.html catalog.js view.html
   legacy/    pre-framework shared scripts: browser-clipboard browser-panel
-             client-mode home-model membership needs pr-badge report-dialog
+             client-mode home-model membership needs pr-badge report-dialog typing-lease
              session-cards update-banner usage-chip widget-host workspace-model
   ui/        component framework (unchanged)
   widgets/   (unchanged)

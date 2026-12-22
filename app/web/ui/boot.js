@@ -1,9 +1,9 @@
 // Sets the root's data-theme and data-density before components render. Theme: the stored
-// choice (light, dark, hc), else the OS — tokens.css follows prefers-color-scheme by itself and
+// choice (light, dark, hc, grove), else the OS — tokens.css follows prefers-color-scheme by itself and
 // this adds hc for prefers-contrast: more. With no stored choice the gateway default applies. Density: the stored choice, else compact for a fine
 // pointer wider than 700px and comfortable otherwise. Settings › Appearance calls the setters.
 const root = document.documentElement;
-const THEMES = ['light', 'dark', 'hc'];
+const THEMES = ['light', 'dark', 'hc', 'grove'];
 const DENSITIES = ['compact', 'comfortable'];
 const contrast = matchMedia('(prefers-contrast: more)');
 const desk = matchMedia('(pointer: fine) and (min-width: 700.02px)');

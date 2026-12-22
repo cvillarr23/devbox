@@ -124,6 +124,19 @@ def session_prompt_answer(args):
                        'choice': choice, 'text': text})
 
 
+def session_set(args):
+    import cli
+    for key in ('add_pr', 'remove_pr'):
+        refs = args.get(key)
+        if refs is not None and not (isinstance(refs, list) and all(isinstance(r, str) for r in refs)):
+            raise ValueError(f'{key} must be a list of strings')
+    for key in ('title', 'issue'):
+        if args.get(key) is not None and not isinstance(args[key], str):
+            raise ValueError(f'{key} must be a string')
+    data = {k: args[k] for k in ('title', 'issue', 'add_pr', 'remove_pr') if args.get(k) not in (None, [])}
+    return cli.invoke(cli.current_session()['session'], 'session-set', data)
+
+
 def _widget_call(action, args, **extra):
     """One `widget` operation as this session (or, with `session`, for a descendant)."""
     import cli
@@ -177,6 +190,19 @@ def journal_list(args):
     from devbox.messaging import journal
     return journal.entries(cli.widget_request, args.get('type'), args.get('since'), args.get('author'),
                            args.get('scope'), args.get('limit', 50))
+
+
+def journal_import(args):
+    import cli
+    from devbox.messaging import journal_import as importer
+    target = args.get('session') or cli.widget_caller(None)[0]
+    notes = cli.widget_request('get', session=target, widget='notes')['content']
+    if not args.get('proposal'):
+        return importer.extract(notes, cli._target_origin(target))
+    checked = importer.check(notes, args['proposal'], cli._target_origin(target))
+    if args.get('apply'):
+        return importer.apply(importer.bound(cli.widget_request, target), checked)
+    return {**checked, 'review': importer.lines(checked), 'written': False}
 
 
 def handoff_write(args):
@@ -247,6 +273,13 @@ def _tools():
                   'state': _string('State to wait for', enum=['done', 'idle', 'waiting', 'working', 'ended']),
                   'timeout_seconds': {'type': 'number', 'description': 'Give up after this long (default 600)'}},
                  ['names', 'state']), session_wait),
+        ('session_set', "Record this session's title, work item and PRs, shown on its dashboard card and in the PM rail. "
+                        'Only the fields you pass change; PRs are added or removed individually.',
+         _schema({'title': _string('A human title, at most 80 characters'),
+                  'issue': _string('The work item: 12, owner/repo#12 or a Jira key like ACME-123; empty clears it'),
+                  'add_pr': {'type': 'array', 'items': {'type': 'string'}, 'description': 'PRs to track, as OWNER/REPO#N'},
+                  'remove_pr': {'type': 'array', 'items': {'type': 'string'},
+                                'description': 'PRs to stop tracking, as OWNER/REPO#N'}}), session_set),
         ('widget_get', 'Read a devbox session widget: needs (what the user must do), todo (your plan), '
                        'journal (what happened) or notes. Items carry id and version v.',
          _schema({'widget': _string('Widget name', enum=sorted(widgets.REGISTRY)),
@@ -303,6 +336,14 @@ def _tools():
                   'scope': _string('session (default), curated or subtree', enum=['session', 'curated', 'subtree']),
                   'limit': {'type': 'integer', 'description': 'The newest N after filtering (default 50, 0: all)'}}),
          journal_list),
+        ('journal_import', "Turn a session's notes.md hand-offs into journal entries and Needs-me items. Without proposal, "
+                           'returns the notes as sections (date, PRs, URLs, commands) and the proposal schema: classify them '
+                           'yourself. With proposal, validates it and returns a review plus what it leaves uncovered; nothing '
+                           'is written until apply is true, which you set only after the user has reviewed the proposal.',
+         _schema({'session': _string("Whose notes to read and whose journal and Needs me get the items: yours or a descendant's (default: yours)"),
+                  'proposal': {'type': 'object', 'description': 'entries, needs and skip, as in the schema'},
+                  'apply': {'type': 'boolean', 'description': 'Write the proposal (after the user reviewed it)'}}),
+         journal_import),
         ('handoff_write', 'Write your hand-off before a /clear or when your PM asks: replaces your status block (goal, '
                           'state, next steps) and adds one handoff journal entry. Put facts in the journal and the '
                           "user's to-dos in Needs me first; never copy them here.",
@@ -324,10 +365,11 @@ def _tools():
                   'choice': _string('yes_auto, yes_manual or feedback', enum=['yes_auto', 'yes_manual', 'feedback']),
                   'text': _string('What to change (required with feedback)')},
                  ['child', 'prompt_id', 'choice']), session_prompt_answer),
-        ('ci_wait', "Hand a PR's CI wait to devbox instead of polling (gh pr checks --watch, sleep loops): returns "
-                    'at once, then devbox sends you one github message when the checks finish or one fails, with '
-                    'the failed jobs\' log tails. End your turn after calling it.',
-         _schema({'pr': _string("OWNER/REPO#N, a PR URL or N; default: this session's PR"),
+        ('ci_wait', "Hand a PR's or commit's CI wait to devbox instead of polling (gh pr checks --watch, sleep "
+                    'loops): returns at once, then devbox sends you one github message when the checks finish or '
+                    'one fails, with the failed jobs\' log tails. End your turn after calling it.',
+         _schema({'pr': _string("OWNER/REPO#N, a PR URL or N, or a commit as OWNER/REPO@SHA, BRANCH or TAG "
+                                "(the main build after a merge); default: this session's PR"),
                   'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
                   'action': _string('add (default), list or cancel', enum=['add', 'list', 'cancel'])}), ci_wait),
     ]

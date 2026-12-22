@@ -37,8 +37,7 @@ Engineering rules that ride along:
 
 Mono is for things a person might copy or scan in a column: times, refs, branches, commands and kinds.
 
-**Themes.** Light is the default. Dark follows `prefers-color-scheme`. High contrast is chosen automatically under `prefers-contrast: more`. `data-theme="light|dark|hc"` on the root overrides the OS. `app/web/ui/boot.js` sets it from the stored choice (`setTheme`), which Settings › Appearance will offer. `app/web/ui/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or the OS scheme changes; the terminal stays dark in the light theme.
-
+**Themes.** Light is the default. Dark follows `prefers-color-scheme`. High contrast is chosen automatically under `prefers-contrast: more`. `data-theme="light|dark|hc|grove"` on the root overrides the OS. Grove (cream and green, Figtree) is a tokens-only proof of concept; it follows `prefers-color-scheme` for its light and dark variants. `app/web/ui/boot.js` sets it from the stored choice (`setTheme`), which Settings › Appearance will offer. `app/web/ui/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or the OS scheme changes; the terminal stays dark in the light theme.
 **Sizes (density).** There is one design language at two sizes, and only the metrics change. `data-density="compact"` (15px text, 32px controls, 36px rows) applies with a fine pointer wider than 700px. `comfortable` (16px, 44px, 48px) applies on touch and phones. `boot.js` sets it, with a stored override (`setDensity`). Any element can set `data-density` to size its subtree, as the catalog does.
 
 ## Framework

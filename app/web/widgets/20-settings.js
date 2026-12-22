@@ -1,5 +1,4 @@
-// Settings: display title (also the browser tab title), description, the
-// directory a (re)created session starts in, an accent color, and kill.
+// Settings: description, the directory a (re)created session starts in, an accent color, and kill.
 // The zellij session name itself never changes - see devbox_store.py.
 devbox.registerWidget({
   id: 'settings',
@@ -8,8 +7,6 @@ devbox.registerWidget({
   mount(el, ctx) {
     const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#a855f7', '#ec4899', '#14b8a6', '#64748b'];
     el.innerHTML = `
-      <label>Title <span class="muted">(shown on the dashboard and browser tab)</span></label>
-      <input data-field="title" maxlength="80" placeholder="${ctx.session}">
       <label>Description</label>
       <textarea data-field="description" rows="2" maxlength="500"></textarea>
       <label>Working directory <span class="muted">(used when the session is (re)created)</span></label>
