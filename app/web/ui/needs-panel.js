@@ -1,6 +1,6 @@
-// The PM workspace's bridge to the Needs-me components: workspace.js is a classic script, so
-// view.html imports this module and hands it over as window.devboxNeeds. It carries the model's
-// functions (rows, treeCount, apply …) and renderPanel, which draws PmNeeds into a plain element.
+// The PM workspace's bridge to the Needs-me components: the workspace modules draw into plain
+// elements, so this carries the model's functions (rows, treeCount, apply …) and renderPanel,
+// which draws PmNeeds into a plain element.
 import {h, render} from 'preact';
 import {PmNeeds} from './needs.js';
 

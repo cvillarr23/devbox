@@ -619,12 +619,8 @@ async function activateWorkspace() {
   if (widgetHost) widgetHost.setLevel('pm');
   document.getElementById('pm-view-btn').hidden = true;
   await loadScript('/static/workspace-model.js');
-  // The Needs-me model and panel are ES modules; workspace.js (a classic script) reaches them through this global.
-  window.devboxNeeds = await import('/static/ui/needs-panel.js');
-  window.devboxSessionActions = await import('/static/ui/session-actions.js');
-  window.devboxBoard = await import('/static/ui/board-panel.js');
   await loadScript('/static/membership.js');
-  await loadScript('/static/workspace.js');
+  await import('/static/pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
   await loadScript('/static/pr-badge.js');
   const rail = document.getElementById('ws-rail');
   rail.hidden = false;
