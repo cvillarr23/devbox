@@ -2,8 +2,20 @@ name: macOS
 # The helper bundle also runs natively on macOS (a Mac reached as an SSH environment, #251).
 # Its own workflow so GitHub's often-saturated macOS runners never hold up main's image build
 # (ci.yaml runs one at a time on main) or a release, which needs ci.yaml green.
+# It runs after merge on main, not on every PR: queued macOS jobs kept PRs (and the agents
+# watching them) waiting long after the Linux checks passed. A PR that changes macOS-specific
+# code opts in with the ci:macos label.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'tests/**'
+      - 'requirements*.txt'
+      - 'scripts/install-macos.sh'
+      - '.github/workflows/macos.yaml'
   pull_request:
+    types: [opened, labeled, synchronize, reopened]
     paths:
       - 'app/**'
       - 'tests/**'
@@ -18,6 +30,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test-macos:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:macos')
     runs-on: macos-latest  # Apple Silicon
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +59,7 @@ jobs:
           ssh -o BatchMode=yes localhost 'echo "non-interactive PATH: $PATH"; python3 --version'
       - run: python tests/mac_target_smoke.py --host localhost --path "$(dirname "$(command -v python3)")" --path "$(brew --prefix)/bin"
   native-install:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:macos')
     # scripts/install-macos.sh as a user runs it: Homebrew deps, launchd gateway, the user's own
     # ~/.claude merged with devbox's and restored by --uninstall (#287).
     runs-on: macos-latest  # Apple Silicon
