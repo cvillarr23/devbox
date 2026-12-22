@@ -171,6 +171,7 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-prompt .plan { max-height: 16rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-ctl) }
 .dx-prompt .cmd { margin: 0; padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-ctl); font: var(--fs-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto }
 .dx-prompt .choices { display: grid; gap: var(--s-2) }
+.dx-prompt .choice .dx-btn { white-space: normal; height: auto; min-height: var(--ctl-h); padding-block: var(--s-2); text-align: left; justify-content: flex-start; max-width: 100% }
 .dx-prompt .choice, .dx-prompt .free { display: flex; gap: var(--s-2); align-items: flex-start }
 .dx-prompt .choice .dx-textarea, .dx-prompt .free .dx-textarea { flex: 1; min-height: 0 }
 .dx-prompt .steps { display: flex; flex-wrap: wrap; gap: var(--s-2) }

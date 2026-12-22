@@ -161,15 +161,23 @@ async function readLinks(child) {
   return (await r.json()).links || [];
 }
 
+// Claims the link, sends the tab opened in the click there, then acknowledges it. A tab that never
+// got the page is closed; a failed acknowledgment leaves the opened page and says so.
 async function openLink(child, item) {
   const tab = window.open('about:blank', '_blank');  // inside the click, so it isn't blocked
+  let claim;
   try {
-    const claim = await post('/api/sessions/' + encodeURIComponent(child) + '/links/claim', {id: item.id, viewer});
-    if (!claim.ok || !claim.data.claimed) { if (tab) tab.close(); return; }
-    if (tab) { tab.opener = null; tab.location = claim.data.url; }
-    await post('/api/sessions/' + encodeURIComponent(child) + '/links/ack', {id: item.id, viewer, status: tab ? 'opened' : 'blocked'});
+    claim = await post('/api/sessions/' + encodeURIComponent(child) + '/links/claim', {id: item.id, viewer});
   } catch (e) {
     if (tab) tab.close();
     showRailError('Could not open the link: ' + ((e && e.message) || 'network error'));
+    return;
+  }
+  if (!claim.ok || !claim.data.claimed) { if (tab) tab.close(); return; }
+  if (tab) { tab.opener = null; tab.location = claim.data.url; }
+  try {
+    await post('/api/sessions/' + encodeURIComponent(child) + '/links/ack', {id: item.id, viewer, status: tab ? 'opened' : 'blocked'});
+  } catch (e) {
+    showRailError('The link opened, but devbox was not told (' + ((e && e.message) || 'network error') + ').');
   }
 }

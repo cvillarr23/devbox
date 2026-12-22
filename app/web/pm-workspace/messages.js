@@ -37,11 +37,15 @@ function ThreadView({thread}) {
   const [draft, setDraft] = useState({to: thread, kind: 'update', urgency: '', text: ''});
   const [send, setSend] = useState({busy: false, note: '', error: ''});
   const live = useRef(true);
+  const ticket = useRef(0);
   useEffect(() => () => { live.current = false; }, []);
+  // A failed read keeps the rows shown; a read that a later one started after is dropped.
   const load = async () => {
+    const mine = ++ticket.current;
     const res = await fetch('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages?with=' + encodeURIComponent(thread === root ? 'user' : thread));
-    const data = await res.json().catch(() => ({}));
-    if (live.current) setRows(M.threadRows(data.messages || [], ws.ctx.pm));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (live.current && mine === ticket.current) setRows(M.threadRows(data.messages || [], ws.ctx.pm));
   };
   usePoll(load, 5000);
   const recipients = thread === root ? [{value: root, label: 'PM (this session)'}] : [{value: thread, label: thread}, {value: 'children', label: 'Send to all children'}];
@@ -53,7 +57,7 @@ function ThreadView({thread}) {
       const r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages', M.messageBody(sent.to, root, sent.kind, sent.text, sent.urgency));
       if (!live.current) return;
       setSend({busy: false, note: r.ok ? 'Sent' : '', error: r.ok ? '' : (r.data && r.data.error) || 'Failed'});
-      if (r.ok) { setDraft((now) => (now.text === sent.text ? {...now, text: ''} : now)); load(); }
+      if (r.ok) { setDraft((now) => (now.text === sent.text ? {...now, text: ''} : now)); load().catch(() => {}); }  // the poll retries
     } catch (e) {
       if (live.current) setSend({busy: false, note: '', error: 'Not sent: ' + ((e && e.message) || 'network error')});
     }
