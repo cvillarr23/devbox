@@ -2,14 +2,14 @@
 
 Start with the [README](../README.md) for what devbox is and the quickstarts.
 
-## Install
+## [Install](install/README.md)
 
 - [Native macOS install](install/macos-native.md): the gateway and sessions on a Mac, without Docker.
 - [Mac target](install/mac-target.md): a Mac as an SSH environment for native sessions.
 - [Work machine](install/work-machine.md): a work laptop with a corporate proxy, CA bundle and dotfiles.
 - [Host Chrome](install/host-chrome.md): agents driving the host's Chrome, and devbox's own remote Chrome.
 
-## Guide
+## [Guide](guide/README.md)
 
 - [Session widgets](guide/session-widgets.md): notes, needs, todo, journal and the widget store.
 - [Messaging](guide/messaging.md): messages between sessions and their urgency.
@@ -21,11 +21,11 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 - [Session usage](guide/usage.md): token usage and the cost estimate.
 - [Cheap restarts](guide/cheap-restarts.md): hand-off, then `/clear`.
 
-## Reference
+## [Reference](reference/README.md)
 
 - [Configuration](reference/configuration.md): environment variables, settings, mounts, bootstrap, network, agents.
 
-## Operations
+## [Operations](operations/README.md)
 
 - [Operations](operations/README.md): storage, backup and restore, upgrades, the two-pod deployment, releasing and the release gate.
 - [Validation](operations/validation.md): the smoke and acceptance checks, and the manual checklists.
