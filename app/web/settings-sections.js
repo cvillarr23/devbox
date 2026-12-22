@@ -66,9 +66,14 @@ function EnvItem({env, files, onEdit, onListing}) {
   const [output, setOutput] = useState('');
   const [asking, setAsking] = useState(null);
   const path = `/api/environments/${encodeURIComponent(env.name)}`;
+  const busy = useRef(false);
+  // One action at a time per environment: a second click while one runs is ignored.
   const run = async (label, fn) => {
+    if (busy.current) return;
+    busy.current = true;
     setStatus({text: label + '...'});
     try { await fn(); setStatus(null); } catch (e) { setStatus({text: label + ': ' + e.message, err: true}); }
+    busy.current = false;
   };
   const bootstrap = () => run('Bootstrap', async () => setOutput((await api(path + '/bootstrap', 'POST', {})).message || 'Bootstrapped.'));
   const remove = () => run('Remove', async () => onListing(await api(path, 'DELETE')));
@@ -113,7 +118,7 @@ function EnvEditor({env, listing, onSaved, onCancel}) {
     <${Field} id="env-type" label="Type"><${Select} id="env-type" value=${values.type} disabled=${!!env} options=${['ssh', 'kubernetes']} onChange=${set('type')}/><//>
     ${FIELDS[values.type].map((key) => html`<div key=${key}>${text(key, key, HINTS[key])}</div>`)}
     <${Field} id="env-path" label="path" hint="Directories put ahead of PATH on the target, one per line (e.g. /opt/homebrew/bin on a Mac)"><${Textarea} id="env-path" rows=${2} value=${values.path} onInput=${set('path')}/><//>
-    <${Field} id="env-auto" label="auto_bootstrap" hint="Reinstall the helper when it is another release. It writes agent hooks into your home on the target."><${Switch} label="auto_bootstrap" checked=${values.auto_bootstrap} onChange=${set('auto_bootstrap')}/><//>
+    <${Field} id="env-auto" label="auto_bootstrap" hint="Reinstall the helper when it is another release. It writes agent hooks into your home on the target."><${Switch} id="env-auto" label="auto_bootstrap" checked=${values.auto_bootstrap} onChange=${set('auto_bootstrap')}/><//>
     ${PREFS.map(([key, label]) => html`<${Field} key=${key} id=${'env-' + key} label=${label} hint="Set when this target is bootstrapped"><${Select} id=${'env-' + key} value=${values[key]} options=${PREF_OPTIONS} onChange=${set(key)}/><//>`)}
     <div class="dx-actions"><${Button} variant="primary" type="submit">Save<//><${Button} onClick=${onCancel}>Cancel<//></div><${Status} status=${status}/></form>`;
 }

@@ -1,0 +1,35 @@
+name: UI screenshots
+# Renders /dev/components in headless Chromium for review. Not a merge gate: it is its own
+# workflow, so a failure here never blocks the Test and publish run.
+on:
+  pull_request:
+    paths:
+      - 'app/web/**'
+      - 'scripts/render_catalog.py'
+      - '.github/workflows/ui-screenshots.yaml'
+permissions:
+  contents: read
+concurrency:
+  group: ui-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: python scripts/render_catalog.py catalog-screenshots
+      - uses: actions/upload-artifact@v4
+        id: upload
+        if: always()
+        with:
+          name: ui-catalog-screenshots
+          path: catalog-screenshots
+          retention-days: 14
+          if-no-files-found: ignore
+      - if: always() && steps.upload.outputs.artifact-url
+        run: echo "[Download the catalog screenshots](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"

@@ -29,7 +29,7 @@ function Control({setting, onSave}) {
   const disabled = setting.read_only;
   const [text, setText] = useState(String(setting.value ?? ''));
   useEffect(() => setText(String(setting.value ?? '')), [setting.value]);
-  if (setting.type === 'bool') return html`<${Switch} label=${setting.key} checked=${setting.value} disabled=${disabled} onChange=${onSave}/>`;
+  if (setting.type === 'bool') return html`<${Switch} id=${id} label=${setting.key} checked=${setting.value} disabled=${disabled} onChange=${onSave}/>`;
   if (setting.type === 'choice') {
     return setting.choices.length <= 4
       ? html`<${Seg} label=${setting.key} options=${setting.choices} value=${setting.value} onChange=${disabled ? null : onSave}/>`
@@ -118,7 +118,7 @@ function App() {
   return html`<${TopBar} crumb="Settings"><a href="/">Sessions</a><//>
     <main class="dx-page"><p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>
     ${pending.size > 0 && html`<${RestartBar}/>`}
-    ${error && html`<${Empty} err title=${error}/>`}
+    ${error && html`<div role="alert"><${Empty} err title=${error}/></div>`}
     ${sections ? html`<${Stack}>
       ${[...ORDER_BEFORE, ...middle].map(registry)}
       <${Section} title="Environments" heading=${2}><${EnvironmentsSection}/><//>

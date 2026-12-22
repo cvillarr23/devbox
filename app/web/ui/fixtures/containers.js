@@ -14,8 +14,10 @@ const actions = () => html`<${Button} size="sm" variant="ghost" icon="terminal">
 
 export const card = {name: 'Session card', note: 'Overridable session-card: title, then name, work item and age, then progress, attention badges and a PR block', states: {
   waiting: () => html`<${SessionCard} session=${SESSIONS.waiting} actions=${actions()}/>`,
-  'blocked, PRs in two repos': () => html`<${SessionCard} session=${SESSIONS.blocked}/>`,
-  working: () => html`<${SessionCard} session=${SESSIONS.working}/>`,
+  'PR checks failing, PRs in two repos': () => html`<${SessionCard} session=${SESSIONS.blocked}/>`,
+  'PR checks passing': () => html`<${SessionCard} session=${SESSIONS.working}/>`,
+  'with its card actions and notes': () => html`<${SessionCard} session=${SESSIONS.working} actions=${html`<${Badge}>2 children<//>${actions()}`}/>`,
+  narrow: () => html`<div style=${{maxWidth: '260px'}}><${SessionCard} session=${SESSIONS.blocked} actions=${actions()}/></div>`,
   idle: () => html`<${SessionCard} session=${SESSIONS.idle}/>`,
   done: () => html`<${SessionCard} session=${SESSIONS.done}/>`,
   'long name': () => html`<${SessionCard} session=${SESSIONS.longName}/>`,

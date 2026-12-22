@@ -76,12 +76,13 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last) |
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
-| Lists | `List`, `Row` (lead column, title, meta line, trail), `Check`, `Chip`, `FilterBar` |
+| Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` |
 | Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` |
 | States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
+| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`) |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
 Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list.
@@ -93,7 +94,7 @@ Choosing a picker: use a segmented control (`Seg`) for up to four fixed options,
 3. **Add fixtures** in `app/web/ui/fixtures/`: one named state per case that matters (default, empty, loading, error, long text, narrow, hostile text). Use generic examples such as `acme/web` and `JIRA-214`. Register the group in `fixtures/index.js`. The catalog, the snapshot tests and the CI screenshots all read this one list.
 4. **Export it** from `app/web/ui/index.js`.
 5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test app/tests/ui/` writes `app/tests/ui/__snapshots__/<group>.html`. Review the diff and commit it.
-6. **Look at it** at `/dev/components` in each theme, at both sizes, and at phone and desktop widths.
+6. **Look at it** at `/dev/components` in each theme, at both sizes, and at phone and desktop widths. A PR touching `app/web/` gets the same views as the `ui-catalog-screenshots` artifact (linked from the *UI screenshots* job summary), rendered by `scripts/render_catalog.py`. It is not a merge gate.
 
 Tests run with `node --test 'app/tests/**/*.test.{cjs,mjs}'`, with no npm dependencies and no DOM. `app/tests/ui/_load.mjs` resolves the import map for node. Import it first, then import the components dynamically.
 
@@ -103,7 +104,7 @@ Plugins may replace exactly four components. Core always renders them through `r
 
 | Name | Contract | Props |
 |---|---|---|
-| `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?, needs?, age?, prs?}` |
+| `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?: true or a count, needs?, age?, prs?}` |
 | `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), heading?: 2–6, children}` |
 | `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended}` |
 | `pr-badge` | 1 | `{pr: {repo, n, state: open\|draft\|merged\|closed, checks?, title?, url?}}` |
@@ -114,13 +115,17 @@ window.devbox.ui.override('session-card', {contract: 1, component: CompactSessio
 
 An override declares the contract it implements. It is refused if its major doesn't match the core's. If it throws while rendering, an error boundary renders the default instead. Both cases are recorded in `registry.errors()` for Settings › Plugins, and the catalog shows installed overrides beside their defaults. A contract's major changes only when its props change incompatibly.
 
+## Home page
+
+`app/web/home.js` renders the sessions page from `/api/sessions`. `app/web/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
+
 ## Widgets
 
 A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidget(...)`. The session view lists that directory and imports each file as an ES module, in name order, so a new widget needs no other edit and may import from `devbox/ui`. A file that fails to load is logged and skipped. A component widget that throws while rendering shows its own "Widget failed:" line, and the other widgets keep working. The widget host (`app/web/widget-host.js`) renders each one, in `order`, inside the `widget-shell` component, with a header badge and a fold state remembered per browser (`closed.<id>`).
 
 A widget comes in one of two forms:
 
-- **Component:** `registerWidget({id, title, order, component})`. It renders as `<component ctx open setBadge/>`. Poll with `usePoll(fn, ms, {enabled: open})` and clean up in effects, since unmounting is the teardown.
+- **Component:** `registerWidget({id, title, order, component})`. It renders as `<component ctx open setBadge/>`. Subscribe and poll in effects keyed on `open` (`ctx.watchWidget`, `ctx.poll`), returning the unsubscribe, so a folded widget makes no requests. Unmounting is the teardown. `widgets/08-activity.js` is the reference.
 - **Mount:** `registerWidget({id, title, order, mount(el, ctx)})`, for today's widgets. `LegacyWidget` runs `mount` once into the shell's body. A function it returns, or `widget.unmount(el, ctx)`, runs on teardown, and a throw or a rejected promise shows the "Widget failed:" line. These hooks are optional: `refresh(ctx)` runs when the tab is visible again or the session reconnects, and `onCollapse(ctx)` and `onExpand(ctx)` run on fold and unfold.
 
 Each widget gets its own `ctx`, built on the page's shared one (`session`, `meta`, `status`, `api`, `setMeta`, `prefs`, `focusTerminal`). It undoes everything the widget set up when the widget unmounts:
