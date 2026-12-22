@@ -7,7 +7,7 @@
 // mounted by LegacyWidget. A mount widget may also define refresh(ctx) (the tab is visible again
 // or the session reconnected), onCollapse(ctx), onExpand(ctx) and unmount(el, ctx).
 import {html, render, Component, Badge, Stack, LegacyWidget, Menu, Empty, Button, pollScheduler, browserEnv, registry, useState, useEffect, useMemo, useRef} from 'devbox/ui';
-import {resolveLayout, overrideOf, withFold, withHidden, moved} from './ui/layout-model.js';
+import {resolveLayout, overrideOf, saveLayout, withFold, withHidden, moved} from './ui/layout-model.js';
 
 // A per-widget ctx on top of the page's shared BASE ctx (whose getters stay live).
 // widget: the registered widget, for its optional hooks. open: the starting fold state.
@@ -182,16 +182,13 @@ function useLayout(widgets, base, level) {
     setOverride(literal || overrideOf(change(rows))); setFailed(null);
     saving.current++;
     queue.current = queue.current.then(async () => {
-      let next = literal;
       try {
-        if (!next) {
-          try { await base.refreshMeta(); } catch { /* save against what the page already has */ }
-          next = overrideOf(change(resolveLayout(widgets, level, (base.meta || {}).layout || {})));
-        }
-        await base.setMeta({layout: next}); confirmed.current = next;
+        const next = await saveLayout({change, literal, widgets, level, refresh: () => base.refreshMeta(), stored: () => (base.meta || {}).layout, write: (layout) => base.setMeta({layout})});
+        confirmed.current = next;
         if (saving.current === 1) setOverride(next);  // the last save shows what the server holds, even after an earlier one failed
       } catch (e) {
-        if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), change, literal}); }
+        // Retry sends the override this save computed, not the relative change: the write may have committed.
+        if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), change, literal: e.next || literal}); }
       } finally { saving.current--; }
     });
   };

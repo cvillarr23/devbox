@@ -46,3 +46,29 @@ export function moved(rows, id, step) {
   [next[at], next[to]] = [next[to], next[at]];
   return next;
 }
+
+// The override that applying CHANGE to the stored layout gives. refresh() reads the stored meta and
+// returns its response, which is used rather than the page's copy: a read that a newer one overtook
+// is not applied to the page, so the page's copy can be older than this response.
+// A read that fails falls back to what the page has (stored()).
+async function nextOverride({change, widgets, level, refresh, stored}) {
+  let layout;
+  try { layout = ((await refresh()).data || {}).layout; } catch { layout = stored(); }
+  return overrideOf(change(resolveLayout(widgets, level, layout || {})));
+}
+
+// Saves one layout edit: LITERAL as it is, or CHANGE applied to the stored layout. Resolves with
+// the override written. A failure carries `next`, the override the save tried to write, so a retry
+// can send that same absolute layout instead of applying a relative move a second time.
+export async function saveLayout({change, literal, widgets, level, refresh, stored, write}) {
+  let next = literal;
+  try {
+    if (!next) next = await nextOverride({change, widgets, level, refresh, stored});
+    await write(next);
+    return next;
+  } catch (e) {
+    const error = e instanceof Error ? e : new Error(String(e));
+    error.next = next;
+    throw error;
+  }
+}
