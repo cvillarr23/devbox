@@ -424,8 +424,8 @@ async def test_the_dashboard_reads_the_board_and_a_stale_reorder_is_409(dashboar
     await rt.hub.tick()
     board = await _json(await client.post('/api/sessions/pm/board', json={}))
     assert [e['session'] for e in board['efforts']] == ['worker'] and board['rev'] == 0
-    entry = {'kind': 'effort', 'session': 'worker', 'uid': board['efforts'][0]['uid']}
+    entry = {'kind': 'effort', 'effort': 'worker', 'uid': board['efforts'][0]['uid']}
     saved = await _json(await client.put('/api/sessions/pm/widgets/board', json={'items': [entry], 'base_rev': 0}))
     assert saved['items'][0]['updated_by'] == {'session': 'user'}
     await _json(await client.put('/api/sessions/pm/widgets/board', json={'items': [], 'base_rev': 0}), 409)
-    assert (await _json(await client.post('/api/sessions/pm/board', json={})))['items'][0]['session'] == 'worker'
+    assert (await _json(await client.post('/api/sessions/pm/board', json={})))['items'][0]['effort'] == 'worker'

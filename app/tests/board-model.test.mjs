@@ -7,11 +7,11 @@ const node = (name, extra = {}) => ({name, title: '', kind: '', state: 'working'
 const BOARD = {
   root: 'wm', rev: 4,
   items: [
-    {id: 'b1', v: 1, kind: 'effort', session: 'pm-api', uid: 'u-api'},
-    {id: 'b2', v: 1, kind: 'dep', session: 'pm-api', uid: 'u-api', on: 'pm-ui', on_uid: 'u-ui', note: 'keys'},
-    {id: 'b3', v: 1, kind: 'effort', session: 'pm-gone', uid: 'u-gone'},
+    {id: 'b1', v: 1, kind: 'effort', effort: 'pm-api', uid: 'u-api'},
+    {id: 'b2', v: 1, kind: 'dep', effort: 'pm-api', uid: 'u-api', on: 'pm-ui', on_uid: 'u-ui', note: 'keys'},
+    {id: 'b3', v: 1, kind: 'effort', effort: 'pm-gone', uid: 'u-gone'},
   ],
-  stale: [{id: 'b3', v: 1, kind: 'effort', session: 'pm-gone', uid: 'u-gone'}],
+  stale: [{id: 'b3', v: 1, kind: 'effort', effort: 'pm-gone', uid: 'u-gone'}],
   efforts: [{session: 'pm-api', uid: 'u-api', priority: 1}, {session: 'pm-docs', uid: 'u-docs', priority: 2}, {session: 'pm-ui', uid: 'u-ui', priority: 3}],
   decisions: [],
 };
@@ -74,6 +74,6 @@ test('moving an effort swaps it with its neighbour, and not past either end', ()
 
 test('the order write lists every effort, keeps ids and live deps, and drops ended entries', () => {
   const items = B.orderItems(BOARD, ['pm-ui', 'pm-api', 'pm-docs']);
-  assert.deepEqual(items.map((i) => [i.id, i.kind, i.session, i.uid]), [
+  assert.deepEqual(items.map((i) => [i.id, i.kind, i.effort, i.uid]), [
     [undefined, 'effort', 'pm-ui', 'u-ui'], ['b1', 'effort', 'pm-api', 'u-api'], [undefined, 'effort', 'pm-docs', 'u-docs'], ['b2', 'dep', 'pm-api', 'u-api']]);
 });

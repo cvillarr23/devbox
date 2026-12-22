@@ -104,7 +104,7 @@ export function orderItems(board, names) {
   const stale = new Set(board.stale.map((i) => i.id));
   const entry = (e) => {
     const found = board.items.find((i) => i.kind === 'effort' && i.uid === e.uid);
-    return {...(found || {}), kind: 'effort', session: e.session, uid: e.uid};
+    return {...(found || {}), kind: 'effort', effort: e.session, uid: e.uid};
   };
   const efforts = names.map((n) => byName.get(n)).filter(Boolean).map(entry);
   const deps = board.items.filter((i) => i.kind === 'dep' && !stale.has(i.id));
