@@ -1158,7 +1158,7 @@ def test_pr_for_prefers_an_open_pr_over_a_closed_one(env):
 
 def test_closing_issue_dependencies_come_from_the_same_query():
     assert "blockedBy(first: 10)" in pr_watcher.PR_FIELDS and "blocking(first: 10)" in pr_watcher.PR_FIELDS
-    nodes = json.loads((Path(__file__).parent / "fixtures/pr_status_graphql.json").read_text())["data"]["search"]["nodes"]
+    nodes = json.loads((Path(__file__).resolve().parents[2] / "fixtures/pr_status_graphql.json").read_text())["data"]["search"]["nodes"]
     pr = next(n for n in nodes if n.get("closingIssuesReferences", {}).get("nodes"))
     closing = pr["closingIssuesReferences"]["nodes"][0]
     assert pr_watcher.summary(pr)["issue"]["links"] == []
