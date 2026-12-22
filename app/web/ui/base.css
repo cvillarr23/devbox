@@ -90,10 +90,14 @@
 .dx-section > .hd .tg { flex: 1; min-width: 0; display: grid; grid-template-columns: var(--check) minmax(0, 1fr); column-gap: var(--gap); align-items: center; min-height: var(--hit); padding: 0 0 0 var(--pad-x); background: none; border: 0; color: var(--fg); font: 600 var(--fs)/1.2 var(--font-sans); text-align: left; cursor: pointer }
 .dx-section > .hd .tw { color: var(--muted); display: grid; place-items: center; transition: transform var(--dur-2) var(--ease) }
 .dx-section.closed > .hd .tw { transform: rotate(-90deg) }
+.dx-section > .hd > .hl { flex: 1; min-width: 0; display: flex; margin: 0; font: inherit }
 .dx-section > .hd .badge { display: flex; gap: var(--s-2); align-items: center }
 .dx-section > .bd { border-top: 1px solid var(--line-soft) }
 .dx-section.closed > .bd { display: none }
 .dx-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); align-content: start }
+/* LegacyWidget: a mount(el, ctx) widget's own DOM inside the widget shell. */
+.dx-legacy > .body { padding: var(--s-3) var(--pad-x) var(--s-4); font-size: var(--fs-sm) }
+.dx-legacy > .widget-error { padding: var(--s-3) var(--pad-x) 0; color: var(--bad); white-space: pre-wrap; font: var(--fs-xs) var(--font-mono) }
 
 .dx-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); padding: var(--s-4) var(--pad-x); display: grid; gap: var(--s-3); min-width: 0 }
 .dx-card.waiting { border-color: color-mix(in srgb, var(--waiting) 60%, var(--line)) }

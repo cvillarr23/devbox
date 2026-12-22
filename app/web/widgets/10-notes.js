@@ -36,6 +36,8 @@ devbox.registerWidget({
     let remote = null;    // {content, version} waiting in the conflict banner
     let timer = null;
     let pendingTick = null;  // {line, label, checked} while the only unsaved change is a ticked box
+    let gone = false;     // unmounted: one last save may still run, but nothing schedules more
+    let lastSave = false; // that last save has been started
     let mode = ctx.prefs.get('notesMode', 'view') === 'edit' ? 'edit' : 'view';
     const foldKey = 'notesFolded.' + ctx.session;
 
@@ -74,7 +76,14 @@ devbox.registerWidget({
       } finally {
         saving = false;
       }
-      if (dirty && banner.hidden) schedule();
+      if (dirty && banner.hidden) { if (!gone) schedule(); else finalSave(); }
+    }
+
+    // On teardown, save what is left once: now, or after the PUT in flight if there is one.
+    function finalSave() {
+      if (lastSave || saving) return;
+      lastSave = true;
+      save();
     }
 
     // A ticked box is a one-line change, so when the file moved under it, tick the same task in
@@ -109,6 +118,7 @@ devbox.registerWidget({
     }
 
     function schedule() {
+      if (gone) return;
       clearTimeout(timer);
       timer = setTimeout(save, 800);
     }
@@ -275,6 +285,8 @@ devbox.registerWidget({
     if (!r.ok) throw new Error('could not load notes (' + r.status + ')');
     setText(r.data.content, r.data.version);
     applyMode();
-    setInterval(poll, 3000);
+    ctx.poll(poll, 3000);
+    // An edit still waiting for its debounced save is saved now rather than dropped.
+    ctx.onDispose(() => { gone = true; clearTimeout(timer); if (dirty) finalSave(); });
   },
 });

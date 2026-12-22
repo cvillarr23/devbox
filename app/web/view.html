@@ -6,6 +6,8 @@
 <title>devbox</title>
 <link id="favicon" rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/ui/tokens.css">
+<link rel="stylesheet" href="/static/ui/base.css">
+<!--devbox-importmap-->
 <script type="module" src="/static/ui/boot.js"></script>
 <style>
 /* Old names for the design tokens (ui/tokens.css), until this page moves onto the components.
@@ -37,15 +39,7 @@ header .titles{flex:1;min-width:0}
 #h-name{color:var(--muted);font-size:.85em}
 header a,header button{color:var(--muted);background:none;border:0;cursor:pointer;font:inherit;text-decoration:none;padding:.2rem .35rem}
 header a:hover,header button:hover{color:var(--fg)}
-#widgets{flex:1;overflow:auto}
-.widget{border-bottom:1px solid var(--border)}
-.widget>h2{margin:0;font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-.widget>h2 button{all:unset;display:block;width:100%;padding:.55rem .6rem;cursor:pointer}
-.widget>h2 button::before{content:"▾ ";display:inline-block;width:1em}
-.widget.closed>h2 button::before{content:"▸ "}
-.widget.closed>.body{display:none}
-.widget>.body{padding:0 .6rem .7rem}
-.widget-error{color:var(--danger);white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:.85em}
+#widgets{flex:1;overflow:auto;background:var(--surface-2);padding:var(--s-3);display:grid;gap:var(--s-3);align-content:start}
 input,textarea,select{width:100%;background:var(--panel-2);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.35rem .45rem;font:inherit}
 textarea{resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 label{display:block;margin:.5rem 0 .2rem;color:var(--muted);font-size:.85em}
@@ -124,7 +118,7 @@ body.ws #browser-panel{position:static!important;flex:1;min-width:0;z-index:auto
 .ws-pr-badge{border-radius:10px;padding:0 .5rem;font-size:.85em;border:1px solid var(--border);color:var(--muted);text-decoration:none;white-space:nowrap}
 .ws-usage-chip{border-radius:10px;padding:0 .5rem;font-size:.85em;border:1px solid var(--border);color:var(--muted);white-space:nowrap}
 .ws-usage-chip[data-tone=good]{color:var(--done);border-color:var(--done)}.ws-usage-chip[data-tone=warn]{color:var(--waiting);border-color:var(--waiting)}.ws-usage-chip[data-tone=bad]{color:var(--bad);border-color:var(--bad)}
-.widget [data-tone=good]{color:var(--done)}.widget [data-tone=warn]{color:var(--waiting)}.widget [data-tone=bad]{color:var(--bad)}
+.dx-legacy [data-tone=good]{color:var(--done)}.dx-legacy [data-tone=warn]{color:var(--waiting)}.dx-legacy [data-tone=bad]{color:var(--bad)}
 .ws-pr-badge[data-tone=good]{color:var(--done);border-color:var(--done)}.ws-pr-badge[data-tone=bad]{color:var(--bad);border-color:var(--bad)}.ws-pr-badge[data-tone=info]{color:var(--accent);border-color:var(--accent)}.ws-pr-badge[data-tone=done]{color:var(--merged);border-color:var(--merged)}
 .ws-ended{margin:.5rem .5rem;color:var(--muted)}
 .ws-head{display:flex;flex-direction:column;gap:.3rem}
@@ -207,7 +201,7 @@ body.ws-max .ws-frame-host{z-index:7}
       <div class="titles"><div id="h-title"></div><div id="h-name"></div></div>
       <button id="close-btn" title="Hide sidebar">▸</button>
     </header>
-    <div id="widgets"></div>
+    <div id="widgets"><div id="widget-stack"></div></div>
   </aside>
 </div>
 <nav id="ws-tabs" aria-label="Workspace"></nav>
@@ -252,18 +246,20 @@ async function api(path, opts = {}) {
 // A widget is a file in web/widgets/ that calls devbox.registerWidget({...});
 // the dashboard lists that directory, so adding one needs no other edit.
 const widgets = [];
-const metaListeners = [];
+const metaListeners = new Set();
 let meta = {};
 const term = document.getElementById('term');
 const focusTerminal = () => { try { term.contentWindow.focus(); } catch {} term.focus(); };
 
 window.devbox = {
   registerWidget(w) {
-    if (!w || !w.id || typeof w.mount !== 'function') throw new Error('registerWidget needs {id, mount}');
+    if (!w || !w.id || (typeof w.mount !== 'function' && typeof w.component !== 'function')) throw new Error('registerWidget needs {id, mount} or {id, component}');
     widgets.push(w);
   },
 };
 
+// The ctx every widget shares; the widget host gives each widget its own on top of it, which
+// undoes the widget's subscriptions when it unmounts.
 const ctx = {
   session: NAME,
   get meta() { return {...meta}; },
@@ -274,13 +270,13 @@ const ctx = {
     applyMeta(r.data);
     return r.data;
   },
-  onMetaChange(cb) { metaListeners.push(cb); },
+  onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
   // Agent status (Claude Code / Codex hooks via devbox-status):
   // {state: idle|working|waiting|done, agents: [{pane, agent, state, since, acked}]}
   get status() { return JSON.parse(JSON.stringify(status)); },
-  onStatusChange(cb) { statusListeners.push(cb); },
+  onStatusChange(cb) { statusListeners.add(cb); return () => { statusListeners.delete(cb); }; },
   // Widget state (GET/PATCH ctx.api('/widgets/<name>')): cb(rev) runs once with the current rev
-  // and again each time the record changes. Returns a function that stops watching.
+  // and again each time the record changes. Each of these three returns a function that stops it.
   watchWidget,
   prefs,
   focusTerminal,
@@ -302,8 +298,13 @@ function watchWidget(name, cb) {
     widgetTimer = setInterval(pollWidgetRevs, WIDGET_POLL_MS);
     pollWidgetRevs();
   }
-  return () => widgetWatchers[name].delete(cb);
+  return () => {
+    widgetWatchers[name].delete(cb);
+    if (!hasWidgetWatchers()) { clearInterval(widgetTimer); widgetTimer = null; }
+  };
 }
+
+const hasWidgetWatchers = () => Object.values(widgetWatchers).some((set) => set.size);
 
 async function pollWidgetRevs() {
   if (document.hidden || widgetPolling) return;
@@ -336,7 +337,7 @@ function applyMeta(m) {
 // --- agent status: favicon badge, title prefix, ack, notifications ------
 const STATUS_PREFIX = {working: '⏳ ', waiting: '❗ ', done: '✓ '};
 const NOTIFY_TEXT = {waiting: 'is waiting for input', done: 'finished'};
-const statusListeners = [];
+const statusListeners = new Set();
 let status = {state: 'idle', agents: []};
 let statusLoaded = false;
 let spinFrame = 0;
@@ -403,6 +404,7 @@ async function reconnect() {
     if (r.ok || /already connected/i.test(msg)) {
       status = {...status, connection: 'connected'};
       reloadTerminal();
+      dispatchEvent(new Event('devbox:reconnected'));
     } else {
       reconnectError = msg || 'Reconnect failed (' + r.status + ')';
       lastFailure = Date.now();
@@ -491,33 +493,29 @@ function notifyTransitions(prev, next) {
   }
 }
 
-function mountWidget(w) {
-  const sec = document.createElement('section');
-  sec.className = 'widget';
-  const h = document.createElement('h2');
-  const btn = document.createElement('button');
-  btn.textContent = w.title || w.id;
-  h.appendChild(btn);
-  const body = document.createElement('div');
-  body.className = 'body';
-  sec.append(h, body);
-  const key = 'closed.' + w.id;
-  sec.classList.toggle('closed', prefs.get(key, false));
-  btn.onclick = () => prefs.set(key, sec.classList.toggle('closed'));
-  document.getElementById('widgets').appendChild(sec);
+// Widget files load as modules, so a component widget can import from devbox/ui. A widget or a
+// host that fails to load shows in the sidebar and leaves the rest of the page running.
+async function startWidgets() {
+  const stack = document.getElementById('widget-stack');
   try {
-    const p = w.mount(body, ctx);
-    if (p && p.catch) p.catch((e) => showWidgetError(body, e));
+    const list = await (await fetch('/api/widgets')).json();
+    for (const f of list) {
+      try { await import('/static/widgets/' + encodeURIComponent(f)); } catch (e) { console.error('failed to load widget', f, e); }
+    }
+    const order = (w) => (typeof w.order === 'number' ? w.order : 100);
+    widgets.sort((a, b) => order(a) - order(b));
+    const host = await import('/static/widget-host.js');
+    host.startWidgetHost(stack, {widgets, base: ctx, prefs});
   } catch (e) {
-    showWidgetError(body, e);
+    console.error(e);
+    const box = document.createElement('div');
+    box.className = 'dx-legacy';
+    const div = document.createElement('div');
+    div.className = 'widget-error';
+    div.textContent = 'Widgets failed to load: ' + (e && e.message || e);
+    box.append(div);
+    stack.replaceChildren(box);
   }
-}
-
-function showWidgetError(body, e) {
-  const div = document.createElement('div');
-  div.className = 'widget-error';
-  div.textContent = 'Widget failed: ' + (e && e.message || e);
-  body.prepend(div);
 }
 
 function loadScript(src) {
@@ -619,7 +617,7 @@ async function watchForChildren() {
   if (!r.ok) { document.body.textContent = 'No such session: ' + NAME; return; }
   const s = r.data;
   handoffBtn.hidden = s.handoff === 'off';
-  metaListeners.push((m) => { handoffBtn.hidden = m.handoff === 'off'; });
+  metaListeners.add((m) => { handoffBtn.hidden = m.handoff === 'off'; });
   const offset = s.port - C.portStart;
   const selector = document.getElementById('client-mode');
   const validModes = ['auto', 'desktop', 'mobile'];
@@ -653,11 +651,7 @@ async function watchForChildren() {
   const {title, description, cwd, color} = s;
   applyMeta({title, description, cwd, color});
 
-  const list = await (await fetch('/api/widgets')).json();
-  for (const f of list) await loadScript('/static/widgets/' + encodeURIComponent(f));
-  const order = (w) => (typeof w.order === 'number' ? w.order : 100);
-  widgets.sort((a, b) => order(a) - order(b));
-  widgets.forEach(mountWidget);
+  await startWidgets();
   await loadScript('/static/browser-panel.js');
   pollStatus();
   setInterval(pollStatus, 2000);

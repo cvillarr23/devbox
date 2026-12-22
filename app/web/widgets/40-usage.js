@@ -40,6 +40,6 @@ devbox.registerWidget({
     const take = (st) => { usage = (st && st.usage) || null; render(); };
     take(ctx.status);
     ctx.onStatusChange(take);
-    setInterval(() => { if (!document.hidden) render(); }, 15000); // warmth moves with the clock
+    ctx.poll(render, 15000); // warmth moves with the clock
   },
 });

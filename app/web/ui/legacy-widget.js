@@ -1,5 +1,5 @@
-// Today's widgets (registerWidget({id, title, mount})) as a component, so the coming widget host
-// can render them in a widget-shell unchanged. mount(el, ctx) runs once into this element; a
+// Today's widgets (registerWidget({id, title, mount})) as a component, so the widget host
+// (app/web/widget-host.js) renders them in a widget-shell unchanged. mount(el, ctx) runs once into this element; a
 // function it returns, or widget.unmount, runs on teardown. A throw or rejected promise shows
 // the same "Widget failed:" line the view page shows.
 import {useEffect, useRef, useState} from 'preact/hooks';
