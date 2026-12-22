@@ -104,16 +104,42 @@
     return body;
   }
 
-  // Type here: the lease is per child. MINE is whether this page holds it. Prompt cards lock for
-  // everyone while anyone types, so a keystroke and a button never race on the same dialog.
-  function typing(node, mine) {
-    const held = !!(node && node.typing);
+  // The user-typing lease on a child: any number of tabs may hold it, each under its own holder id.
+  // HOLDER is this tab's and HOLDING whether it holds the lease now (known here before the tree says
+  // so). Prompt cards pause only while someone else types, so a keystroke there and a button here
+  // never race on the same dialog; this tab's own lease is dropped before it answers.
+  function typing(node, holder, holding) {
+    const mine = !!holding;
+    const others = ((node && node.typing_by) || []).some((h) => h !== holder);
     return {
-      canType: !!node && node.kind !== 'shell' && node.connection === 'connected' && (!held || !!mine),
-      locked: held,
-      note: !held ? '' : mine ? 'You are typing into this child; its prompt buttons are off until you stop typing.'
-        : 'Someone is typing into this child in another view; its prompt buttons are off for now.',
+      mine, locked: others,
+      chip: mine ? '⌨ typing' : others ? '⌨ typing elsewhere' : '',
+      note: others ? 'Paused: someone is typing into this child in another view.' : '',
     };
+  }
+
+  // When this tab takes and drops its typing lease. Only a key or a tap in the terminal takes it
+  // (focus alone never does); it is renewed at most every TYPING_RENEW while keys keep coming and
+  // dropped after TYPING_IDLE without one, or on blur. The server's lease outlives a renewal by
+  // the idle time, so a page that dies lets it lapse on its own. EVENT is 'key', 'tick', 'blur' or
+  // 'failed' (the latest take got no answer or an error); NOW is in ms. Returns the next state, the request to send
+  // ('take', 'release' or null) and when to tick next (null: no timer).
+  const TYPING_RENEW = 5000, TYPING_IDLE = 10000;
+  function typingLease(state, event, now) {
+    const s = {holding: false, lastSend: 0, lastKey: 0, ...state};
+    const idleAt = () => s.holding ? s.lastKey + TYPING_IDLE : null;
+    if (event === 'key') {
+      s.lastKey = now;
+      const send = !s.holding || now - s.lastSend >= TYPING_RENEW ? 'take' : null;
+      if (send) Object.assign(s, {holding: true, lastSend: now});
+      return {state: s, send, wakeAt: idleAt()};
+    }
+    if (!s.holding) return {state: s, send: null, wakeAt: null};
+    // A take that failed may still have landed (or an earlier one is live): release, so a lease this
+    // tab no longer counts can't make its own answer busy.
+    if (event === 'failed') return {state: {...s, holding: false}, send: 'release', wakeAt: null};
+    if (event === 'blur' || now >= s.lastKey + TYPING_IDLE) return {state: {...s, holding: false}, send: 'release', wakeAt: null};
+    return {state: s, send: null, wakeAt: idleAt()};
   }
 
   // --- answering cards (doc section 7) ------------------------------------------
@@ -181,7 +207,7 @@
     if (status === 423) return {kind: 'busy', message: data.reason === 'user typing' ? 'Someone is typing into this child, so it can’t be answered now.' : 'Another tab is answering this prompt.'};
     if (status === 503) return {kind: 'offline', message: 'The child’s target is offline.'};
     if (status === 501) return {kind: 'old', message: 'The target’s helper is too old to answer prompts; upgrade it.'};
-    return {kind: 'error', message: data.error || 'Could not send the answer.'};
+    return {kind: 'error', message: data.error || 'Could not send the answer (HTTP ' + status + ').'};
   }
 
   // The children whose terminals the user can ask for: the selection must exist in the subtree.
@@ -406,14 +432,14 @@
     return top.filter((n) => frameKeep(state, n) && !order.includes(n)).slice(0, room);
   }
 
-  // How NAME's frame shows: 'typing' (writable, focused), 'readonly' (shown, inert) or 'hidden'.
-  function frameView(name, {selected, typingChild, shown}) {
-    if (name !== selected || !shown) return 'hidden';
-    return typingChild === name ? 'typing' : 'readonly';
+  // How NAME's frame shows: 'live' (the selected, shown terminal: a click goes straight in) or
+  // 'hidden' (inert, so a key can never reach a terminal the user can't see).
+  function frameView(name, {selected, shown}) {
+    return name === selected && shown ? 'live' : 'hidden';
   }
 
   // The terminal's height is the pane's height less a reserve for the fixed chrome above it (header,
-  // typing bar, note). Cards, links, queued and messages scroll the pane instead, so they never refit it.
+  // the frame note). Cards, links, queued and messages scroll the pane instead, so they never refit it.
   function frameSlotHeight(paneHeight, reserve = 96, min = 192) {
     return Math.max(min, Math.round((paneHeight || 0) - reserve));
   }
@@ -448,7 +474,7 @@
 
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
-  root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
+  root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, TYPING_RENEW, TYPING_IDLE, typingLease, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
     ago, prLabel, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, setTask, locateTask, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

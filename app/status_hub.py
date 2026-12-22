@@ -122,7 +122,7 @@ class StatusHub:
                     # A helper without the prompts and branch features sends neither: show none.
                     status = {'branch': '', **remote_states.get(name, UNAVAILABLE)}
                     status['unread'] = status.get('unread', 0) + message_router.queued_count(name)
-                status['typing'] = bool(store.typing_held(name))  # the lease lives in the gateway's store
+                status['typing'] = store.typing_holders(name)  # the lease lives in the gateway's store
                 metas[name] = store.read_meta(name)
                 counts[name] = widgets.counters(name)
             except Exception as exc:  # one broken session must not stop the others
@@ -311,6 +311,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'state': status.get('state', 'unavailable'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': _usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
+            'typing_by': list(status.get('typing') or []),
             'last_remote_open': last_open, 'links': links,
             'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, **_widget_badges(counts)}
 

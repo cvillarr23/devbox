@@ -237,16 +237,45 @@ def test_nudge_never_lands_between_a_digit_and_its_enter(monkeypatch):
 
 # --- user-typing lease -------------------------------------------------------
 
-def test_typing_lease_take_renew_release():
+def test_typing_lease_has_any_number_of_holders_each_releasing_its_own():
     lease = store.take_typing("s1", "tab-a")
     assert lease["holder"] == "tab-a" and lease["until"] > time.time()
-    assert store.take_typing("s1", "tab-b") is None
-    assert store.renew_typing("s1", "tab-a")["holder"] == "tab-a"
-    assert store.renew_typing("s1", "tab-b") is None
-    assert store.release_typing("s1", "tab-b") is False
-    assert store.release_typing("s1", "tab-a") is True and store.typing_held("s1") is None
+    assert store.take_typing("s1", "tab-b")["holder"] == "tab-b"  # another tab is never refused
+    assert store.typing_holders("s1") == ["tab-a", "tab-b"]
+    assert store.release_typing("s1", "tab-c") is False
+    assert store.release_typing("s1", "tab-a") is True and store.typing_held("s1")["holder"] == "tab-b"
+    assert store.release_typing("s1", "tab-b") is True and store.typing_held("s1") is None
+    assert not os.path.exists(store._typing_path("s1"))
+
+
+def test_typing_lease_lapses_per_holder_after_its_ttl():
     store.take_typing("s1", "tab-a", ttl=-1)
-    assert store.typing_held("s1") is None and store.take_typing("s1", "tab-b")["holder"] == "tab-b"
+    assert store.typing_held("s1") is None and store.typing_holders("s1") == []
+    store.take_typing("s1", "tab-a", ttl=store.TYPING_LEASE)
+    store.take_typing("s1", "tab-b", ttl=-1)
+    assert store.typing_holders("s1") == ["tab-a"]
+    renewed = store.take_typing("s1", "tab-a", ttl=60)  # a renewal pushes the end out
+    assert store.typing_held("s1") == renewed
+
+
+def test_typing_held_is_the_longest_lived_holder():
+    store.take_typing("s1", "tab-a", ttl=5)
+    store.take_typing("s1", "tab-b", ttl=10)
+    assert store.typing_held("s1")["holder"] == "tab-b"
+
+
+def test_typing_lease_reads_the_older_single_holder_file():
+    store._ensure_dir("s1")
+    store._atomic_write(store._typing_path("s1"), json.dumps({"holder": "tab-a", "until": time.time() + 10}))
+    assert store.typing_holders("s1") == ["tab-a"]
+    store.take_typing("s1", "tab-b")
+    assert store.typing_holders("s1") == ["tab-a", "tab-b"]
+
+
+def test_typing_lease_rejects_a_bad_holder():
+    for bad in ("", None, "x" * 129):
+        with pytest.raises(ValueError):
+            store.take_typing("s1", bad)
 
 
 def test_answer_and_nudge_wait_while_the_user_types(monkeypatch):
@@ -301,6 +330,20 @@ def test_helper_answers_over_rpc(monkeypatch):
     term = FakeTerm("permission-bash")
     monkeypatch.setattr(pane_input, "attached", term.attach)
     result = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"}})
+    assert result["result"] == "delivered" and term.keys == ["1"]
+
+
+def test_helper_takes_the_lease_from_the_answer_not_a_stale_snapshot(monkeypatch):
+    """A tab that stops typing and answers at once: the helper's mirror still holds its lease."""
+    record = permission()
+    term = FakeTerm("permission-bash")
+    monkeypatch.setattr(pane_input, "attached", term.attach)
+    store.set_typing("s1", {"holder": "tab-a", "ttl": 10})  # mirrored by the last snapshot
+    busy = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"},
+                       "typing": {"holder": "tab-b", "ttl": 10}})
+    assert busy == {"result": "busy", "reason": "user typing"} and term.keys == []
+    result = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"},
+                         "typing": None})
     assert result["result"] == "delivered" and term.keys == ["1"]
 
 
@@ -481,8 +524,12 @@ async def test_remote_answer_goes_to_a_helper_that_names_the_feature(dashboard):
     assert r.status == 200
     rt.remotes["far"].call.assert_awaited_once()
     sent = rt.remotes["far"].call.await_args.args[0]
-    assert sent == {"operation": "answer", "session": "far", "prompt_id": "0-3", "answer": {"choice": "yes_manual"}}
+    assert sent == {"operation": "answer", "session": "far", "prompt_id": "0-3", "answer": {"choice": "yes_manual"},
+                    "typing": None}  # the gateway's lease now, so a just-released one does not refuse it on the helper
     assert audit("far")[0]["prompt_type"] == "plan"
+    rt.remotes["far"] = FakeRemote(set(release.FEATURES) - {"typing"}, {"result": "delivered"})
+    await post(client, "/api/sessions/far/prompts/0-3/answer", {"choice": "yes"})
+    assert "typing" not in rt.remotes["far"].call.await_args.args[0]  # an older helper gets what it knows
 
 
 @pytest.mark.asyncio

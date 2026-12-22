@@ -1133,9 +1133,12 @@ def ack_done(name):
 # user in a writable terminal. Answers and nudges serialize on typing_lock, so a
 # nudge never lands between a digit and its Enter. The user-typing lease
 # (sessions/<name>/typing.json) marks a session the user is typing into: while it
-# is held, nudges wait and answers are refused as busy.
+# is held, nudges wait and answers are refused as busy. The page takes it on a key
+# or a tap in the terminal and drops it after a short idle or on blur. Each tab is
+# its own holder, and any number may hold it at once: it only says "someone is
+# typing", never who may.
 
-TYPING_LEASE = 30  # seconds; the page renews every 10
+TYPING_LEASE = 15  # seconds; a typing page renews at most every 5 and releases after 10 idle
 
 
 @contextlib.contextmanager
@@ -1156,41 +1159,58 @@ def _typing_path(name):
     return os.path.join(session_dir(name), "typing.json")
 
 
-def _typing_locked(name):
+def _live_holders(name):
+    """{holder: until} for the live holders of NAME's lease. Reads the older
+    single-holder file ({"holder", "until"}) too."""
     lease = _load(_typing_path(name), {})
-    return lease if lease.get("holder") and lease.get("until", 0) > time.time() else None
+    if not isinstance(lease, dict):
+        return {}
+    holders = lease.get("holders")
+    if not isinstance(holders, dict):
+        holders = {lease["holder"]: lease.get("until", 0)} if isinstance(lease.get("holder"), str) else {}
+    now = time.time()
+    return {h: until for h, until in holders.items()
+            if isinstance(until, (int, float)) and not isinstance(until, bool) and until > now}
+
+
+def _write_holders(name, holders):
+    if holders:
+        _atomic_write(_typing_path(name), json.dumps({"holders": holders}) + "\n")
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(_typing_path(name))
+
+
+def _check_holder(holder):
+    if not isinstance(holder, str) or not 1 <= len(holder) <= 128:
+        raise ValueError("holder must be a string of 1-128 characters")
 
 
 def typing_held(name):
-    """The live user-typing lease on NAME ({"holder", "until"}), or None."""
+    """The longest-lived live user-typing lease on NAME ({"holder", "until"}), or None."""
     with _locked(name):
-        return _typing_locked(name)
+        holders = _live_holders(name)
+    if not holders:
+        return None
+    holder = max(holders, key=holders.get)
+    return {"holder": holder, "until": holders[holder]}
+
+
+def typing_holders(name):
+    """The ids of everyone typing into NAME now, sorted."""
+    with _locked(name):
+        return sorted(_live_holders(name))
 
 
 def take_typing(name, holder, ttl=TYPING_LEASE):
-    """Take (or renew) the user-typing lease for HOLDER, an id the page picks per
-    modal. Returns the lease, or None while another holder's lease is live."""
-    if not isinstance(holder, str) or not 1 <= len(holder) <= 128:
-        raise ValueError("holder must be a string of 1-128 characters")
+    """Take or renew HOLDER's user-typing lease, an id the page picks per tab. Never
+    refused: others typing too only keeps the session held. Returns HOLDER's lease."""
+    _check_holder(holder)
     with _locked(name):
-        current = _typing_locked(name)
-        if current and current["holder"] != holder:
-            return None
-        lease = {"holder": holder, "until": time.time() + ttl}
-        _atomic_write(_typing_path(name), json.dumps(lease) + "\n")
-        return lease
-
-
-def renew_typing(name, holder, ttl=TYPING_LEASE):
-    """Extend HOLDER's live lease; None when it lapsed or someone else holds it
-    (take it again to start a new one)."""
-    with _locked(name):
-        current = _typing_locked(name)
-        if not current or current["holder"] != holder:
-            return None
-        lease = {"holder": holder, "until": time.time() + ttl}
-        _atomic_write(_typing_path(name), json.dumps(lease) + "\n")
-        return lease
+        holders = _live_holders(name)
+        holders[holder] = time.time() + ttl
+        _write_holders(name, holders)
+        return {"holder": holder, "until": holders[holder]}
 
 
 def set_typing(name, lease):
@@ -1202,19 +1222,17 @@ def set_typing(name, lease):
         ttl = lease.get("ttl") if isinstance(lease, dict) else None
         if (isinstance(holder, str) and 1 <= len(holder) <= 128
                 and isinstance(ttl, (int, float)) and not isinstance(ttl, bool) and ttl > 0):
-            _atomic_write(_typing_path(name), json.dumps(
-                {"holder": holder, "until": time.time() + min(ttl, TYPING_LEASE)}) + "\n")
+            _write_holders(name, {holder: time.time() + min(ttl, TYPING_LEASE)})
         else:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(_typing_path(name))
+            _write_holders(name, {})
 
 
 def release_typing(name, holder):
-    """End HOLDER's lease; True if it held one."""
+    """End HOLDER's lease; True if it held one. Other holders keep theirs."""
     with _locked(name):
-        current = _load(_typing_path(name), {})
-        if current.get("holder") != holder:
+        holders = _live_holders(name)
+        if holder not in holders:
             return False
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(_typing_path(name))
+        del holders[holder]
+        _write_holders(name, holders)
         return True
