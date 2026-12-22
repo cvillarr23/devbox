@@ -31,6 +31,19 @@ test('PR state comes from the lifecycle and checks from the rollup, independentl
   assert.equal(M.cardPr({ref:'not a ref',lifecycle:'ready'}),null);
 });
 
+test('a PR card keeps its review state and failing checks',()=>{
+  const pr=(lifecycle,extra)=>M.cardPr({ref:'acme/api#7',lifecycle,...extra});
+  assert.equal(pr('ready').review,'in_review');
+  assert.equal(pr('changes_requested').review,'changes_requested');
+  assert.equal(pr('approved').review,'approved');
+  assert.equal(pr('merge_ready').review,'merge_ready');
+  assert.equal(pr('draft').review,undefined);
+  assert.equal(pr('merged').review,undefined);
+  assert.equal(pr('checks_failed').checks,'fail');
+  assert.deepEqual(pr('checks_failed',{failed:['lint','test']}).failed,['lint','test']);
+  assert.equal(pr('ready',{failed:[]}).failed,undefined);
+});
+
 test('the blocker count is kept',()=>{
   assert.equal(M.cardSession(entry({blockers:3}),[],NOW).blocked,3);
   assert.equal(M.cardSession(entry({blockers:0}),[],NOW).blocked,undefined);

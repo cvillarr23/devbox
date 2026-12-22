@@ -139,7 +139,7 @@ export function SessionActions({session, sessions = [], urls = {}, extra = [], h
     ${killing && html`<${KillDialog} session=${session} sessions=${sessions} onClose=${() => setKilling(false)} onKilled=${() => { setKilling(false); if (onKilled) onKilled(); }}/>`}`;
 }
 
-// For classic scripts (workspace.js, view.html): draw the menu into a plain element.
+// For code that draws plain elements (the workspace modules, view.html): draw the menu into one.
 export function mount(el, props) {
   render(h(SessionActions, props), el);
 }

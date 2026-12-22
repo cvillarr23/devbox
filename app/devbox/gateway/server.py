@@ -247,10 +247,16 @@ def _import_map():
 
 
 def _page_config():
-    """window.DEVBOX_CONFIG, and the gateway's theme and density defaults for ui/boot.js, which applies them where a browser has no choice of its own."""
+    """window.DEVBOX_CONFIG, and the gateway's theme, mode and density defaults for ui/boot.js, which applies them where a browser has no choice of its own.
+
+    The mode is None while it is at its default, so boot.js can tell a theme saved before modes (light,
+    dark, system) from one paired with a mode set since.
+    """
     config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
               'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
     appearance = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
+    mode = settings_registry.resolve('appearance.mode')
+    appearance['mode'] = None if mode['source'] == 'default' else mode['value']
     return f'window.DEVBOX_CONFIG={json.dumps(config)};window.devboxAppearance={json.dumps(appearance)};'
 
 

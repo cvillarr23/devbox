@@ -6,7 +6,8 @@
 // <component ctx open setBadge/>, or the older registerWidget({id, title, order, mount}),
 // mounted by LegacyWidget. A mount widget may also define refresh(ctx) (the tab is visible again
 // or the session reconnected), onCollapse(ctx), onExpand(ctx) and unmount(el, ctx).
-import {html, render, Component, Badge, Stack, LegacyWidget, pollScheduler, browserEnv, registry, useState, useEffect, useMemo} from 'devbox/ui';
+import {html, render, Component, Badge, Stack, LegacyWidget, Menu, Empty, Button, pollScheduler, browserEnv, registry, useState, useEffect, useMemo, useRef} from 'devbox/ui';
+import {resolveLayout, overrideOf, withFold, withHidden, moved} from './ui/layout-model.js';
 
 // A per-widget ctx on top of the page's shared BASE ctx (whose getters stay live).
 // widget: the registered widget, for its optional hooks. open: the starting fold state.
@@ -118,16 +119,15 @@ function refreshOnReturn(ctx) {
 
 const badgeNode = (badge) => badge && html`<${Badge} tone=${badge.tone}>${badge.text}<//>`;
 
-// One widget in its shell. The fold state is kept per browser under prefs `closed.<id>`.
-export function WidgetSlot({widget, base, prefs, env, onBadge}) {
-  const key = 'closed.' + widget.id;
-  const [open, setOpen] = useState(() => !prefs.get(key, widget.defaultOpen === false));
+// One widget in its shell. Its fold state comes from the session's layout, which the host saves.
+export function WidgetSlot({widget, base, closed, onFold, env, onBadge}) {
   const [badge, setBadgeState] = useState(null);
   const setBadge = (next) => { setBadgeState(next); if (onBadge) onBadge(widget.id, next); };
-  const toggle = (next) => { prefs.set(key, !next); setOpen(next); };
+  // A hidden widget leaves no count behind in what mirrors its badge.
+  useEffect(() => () => { if (onBadge) onBadge(widget.id, null); }, []);
   const Shell = registry.get('widget-shell');
-  return html`<${Shell} title=${widget.title || widget.id} heading=${2} badge=${badgeNode(badge)} open=${open} onToggle=${toggle}>
-    <${WidgetBoundary} key=${widget.id}><${WidgetBody} widget=${widget} base=${base} open=${open} setBadge=${setBadge} env=${env}/><//><//>`;
+  return html`<${Shell} title=${widget.title || widget.id} heading=${2} badge=${badgeNode(badge)} open=${!closed} onToggle=${(next) => onFold(widget.id, !next)}>
+    <${WidgetBoundary} key=${widget.id}><${WidgetBody} widget=${widget} base=${base} open=${!closed} setBadge=${setBadge} env=${env}/><//><//>`;
 }
 
 // The widget itself, which owns its ctx: if the shell is swapped (a failing override falls back
@@ -152,9 +152,75 @@ class WidgetBoundary extends Component {
   }
 }
 
-// Renders WIDGETS (already in order) into EL. Returns stop(), which unmounts them all.
+// The menu items for ROWS: show or hide each widget, move it, or go back to the defaults.
+function layoutItems(rows) {
+  const per = rows.flatMap((r, i) => {
+    const title = r.widget.title || r.widget.id;
+    return [{id: 'toggle:' + r.widget.id, label: (r.hidden ? 'Show ' : 'Hide ') + title},
+      ...(i > 0 ? [{id: 'up:' + r.widget.id, label: 'Move ' + title + ' up'}] : []),
+      ...(i < rows.length - 1 ? [{id: 'down:' + r.widget.id, label: 'Move ' + title + ' down'}] : [])];
+  });
+  return [...per, '-', {id: 'reset', label: 'Reset to default layout'}];
+}
+
+// The layout in effect: the saved override on the session's meta, resolved against the level's
+// defaults. Edits show at once and save the whole override; a save that fails puts the saved layout
+// back and says so, and a response that a newer save overtook is dropped.
+function useLayout(widgets, base, level) {
+  const [override, setOverride] = useState(() => (base.meta || {}).layout || {});
+  const [failed, setFailed] = useState(null);  // {text, next}: the save that failed, for Retry
+  const confirmed = useRef(override);  // the last layout the server accepted: what a failed save returns to
+  const saving = useRef(0);
+  const queue = useRef(Promise.resolve());
+  useEffect(() => base.onMetaChange((m) => { confirmed.current = m.layout || {}; if (!saving.current) setOverride(confirmed.current); }), []);
+  const rows = useMemo(() => resolveLayout(widgets, level, override), [widgets, level, override]);
+  // Saves run one after another, so the newest edit is the last one the server stores. Each reads the
+  // stored layout first and applies its change to that, so a change made on another device (which a
+  // folded widget's poll would not have shown) isn't undone. A failure returns to the confirmed
+  // layout, unless a newer edit is still waiting to be saved.
+  const save = (change, literal) => {
+    setOverride(literal || overrideOf(change(rows))); setFailed(null);
+    saving.current++;
+    queue.current = queue.current.then(async () => {
+      let next = literal;
+      try {
+        if (!next) {
+          try { await base.refreshMeta(); } catch { /* save against what the page already has */ }
+          next = overrideOf(change(resolveLayout(widgets, level, (base.meta || {}).layout || {})));
+        }
+        await base.setMeta({layout: next}); confirmed.current = next;
+        if (saving.current === 1) setOverride(next);  // the last save shows what the server holds, even after an earlier one failed
+      } catch (e) {
+        if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), change, literal}); }
+      } finally { saving.current--; }
+    });
+  };
+  const edit = (change) => save(change);
+  const fold = (id, closed) => edit((r) => withFold(r, id, closed));
+  const pick = (action) => {
+    const [verb, id] = action.split(':');
+    if (verb === 'reset') save(null, {});
+    else if (verb === 'toggle') { const hide = !rows.find((x) => x.widget.id === id).hidden; edit((r) => withHidden(r, id, hide)); }
+    else edit((r) => moved(r, id, verb === 'up' ? -1 : 1));
+  };
+  return {rows, failed, fold, pick, retry: () => failed && save(failed.change, failed.literal)};
+}
+
+export function WidgetHost({widgets, base, env, onBadge, level}) {
+  const layout = useLayout(widgets, base, level);
+  return html`<${Stack}>
+    <div class="widget-layout-bar"><${Menu} label="Widget layout" items=${layoutItems(layout.rows)} onPick=${layout.pick}/></div>
+    ${layout.failed && html`<div role="alert"><${Empty} err title=${layout.failed.text} action=${html`<${Button} size="sm" onClick=${layout.retry}>Retry<//>`}/></div>`}
+    ${layout.rows.filter((r) => !r.hidden).map((r) => html`<${WidgetSlot} key=${r.widget.id} widget=${r.widget} base=${base} closed=${r.closed} onFold=${layout.fold} env=${env} onBadge=${onBadge}/>`)}<//>`;
+}
+
+// Renders WIDGETS into EL, in the session's saved layout. Returns stop(), which unmounts them all;
+// stop.setLevel('pm' | 'worker') switches the defaults once the session turns out to be a PM.
 // onBadge(id, badge) lets the page mirror widget badges elsewhere, such as the phone's Widgets tab.
-export function startWidgetHost(el, {widgets, base, prefs, onBadge}) {
-  render(html`<${Stack}>${widgets.map((w) => html`<${WidgetSlot} key=${w.id} widget=${w} base=${base} prefs=${prefs} onBadge=${onBadge}/>`)}<//>`, el);
-  return () => render(null, el);
+export function startWidgetHost(el, {widgets, base, onBadge, env, level = 'worker'}) {
+  const paint = (lvl) => render(html`<${WidgetHost} widgets=${widgets} base=${base} env=${env} onBadge=${onBadge} level=${lvl}/>`, el);
+  paint(level);
+  const stop = () => render(null, el);
+  stop.setLevel = paint;
+  return stop;
 }

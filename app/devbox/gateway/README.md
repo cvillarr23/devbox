@@ -11,7 +11,7 @@ The HTTP and WebSocket server:
 
 **May import:** every package below it (`remote`, `runtime`, `install`, `messaging`, `secrets`, `store`, `agents`), and nothing above (see [the package README](../README.md)). Nothing in the remote helper bundle imports the gateway.
 
-**Tests:** `app/tests/test_dashboard.py`, `test_access_auth.py`, `test_public_url.py`, `test_token_port.py`, `test_report.py`, `test_redact.py`, `report-dialog.test.cjs`. They move to `tests/unit/gateway/` and `tests/web/` with the test moves.
+**Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_public_url.py`, `test_redact.py`, `test_report.py`, `test_token_port.py`, `test_widget_api.py`. JS: `app/tests/report-dialog.test.cjs` (moving to `tests/web/` with the web move).
 
 **Docs:** [Configuration: network behavior](../../../docs/configuration.md#network-behavior), [Token port](../../../docs/configuration.md#token-port), [Acting as the user](../../../docs/configuration.md#acting-as-the-user), [Design: UI](../../../docs/design/ui.md).
 

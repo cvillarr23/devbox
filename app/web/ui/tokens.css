@@ -1,5 +1,8 @@
 /* Design tokens: every colour, type, space, radius, size and motion value the dashboard uses.
-   A theme is a set of overrides for these tokens and nothing else. See docs/design/ui.md.
+   A theme is a set of overrides for these tokens and nothing else: one rule per mode it declares in
+   theme-model.js, :root[data-theme="x"] for its first mode and :root[data-theme="x"][data-mode="dark"]
+   for the dark mode of a two-mode theme. Graphite is the default, :root and :root[data-mode="dark"].
+   See docs/design/ui.md.
    Palette: graphite neutrals with one blue accent; colour otherwise only carries state
    (amber needs you, green done, red failed, purple merged PR). */
 
@@ -30,21 +33,23 @@
   --dur-1: 120ms; --dur-2: 180ms; --ease: cubic-bezier(.2, .7, .3, 1);
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme]) {
+/* Until boot.js sets data-mode, follow the OS so a dark one does not flash light. */
+@media (prefers-color-scheme: dark) { :root:not([data-mode]) {
   --bg: #0f1113; --surface: #171a1d; --surface-2: #1e2226; --line: #30353b; --line-soft: #262a2f;
   --fg: #e7e9ec; --muted: #9ba2aa; --accent: #4f9bff; --accent-fg: #0f1113; --accent-soft: #15273e;
   --waiting: #e6a43c; --waiting-soft: #332610; --done: #43b95a; --done-soft: #12291a;
   --bad: #f5574e; --bad-soft: #3a1716; --bad-fg: #0f1113; --merged: #a77cf5; --merged-soft: #261d3d;
   --focus: #4f9bff; --scrim: rgba(0,0,0,.6); --term-bg: #0b0c0e; --term-fg: #d3d7dc;
   --shadow-1: 0 1px 2px rgba(0,0,0,.45); --shadow-2: 0 18px 48px -12px rgba(0,0,0,.8); color-scheme: dark } }
-:root[data-theme="dark"] {
+:root[data-mode="dark"] {
   --bg: #0f1113; --surface: #171a1d; --surface-2: #1e2226; --line: #30353b; --line-soft: #262a2f;
   --fg: #e7e9ec; --muted: #9ba2aa; --accent: #4f9bff; --accent-fg: #0f1113; --accent-soft: #15273e;
   --waiting: #e6a43c; --waiting-soft: #332610; --done: #43b95a; --done-soft: #12291a;
   --bad: #f5574e; --bad-soft: #3a1716; --bad-fg: #0f1113; --merged: #a77cf5; --merged-soft: #261d3d;
   --focus: #4f9bff; --scrim: rgba(0,0,0,.6); --term-bg: #0b0c0e; --term-fg: #d3d7dc;
   --shadow-1: 0 1px 2px rgba(0,0,0,.45); --shadow-2: 0 18px 48px -12px rgba(0,0,0,.8); color-scheme: dark }
-/* High contrast: boot.js also picks it when the OS asks for more contrast and no theme is chosen. */
+/* High contrast declares dark only, so boot.js always pairs it with data-mode="dark"; it comes after the
+   Graphite dark rule to win over it. boot.js also picks it for Graphite following an OS that asks for more contrast. */
 :root[data-theme="hc"] {
   --bg: #000000; --surface: #000000; --surface-2: #111111; --line: #ffffff; --line-soft: #8c8c8c;
   --fg: #ffffff; --muted: #e2e2e2; --accent: #ffd60a; --accent-fg: #000000; --accent-soft: #262000;
@@ -54,7 +59,7 @@
   --shadow-1: none; --shadow-2: 0 0 0 2px #ffffff; color-scheme: dark }
 
 /* Grove: a theme proof of concept from the portfolio site's palette and face. Tokens only, plus
-   --font-sans. Light by default and dark under prefers-color-scheme, like the unthemed default. */
+   --font-sans. Light and dark modes, like Graphite. */
 :root[data-theme="grove"] {
   --bg: #f5efdf; --surface: #fbf8ef; --surface-2: #ebe2c8; --line: #d3c7a3; --line-soft: #e2d8bb;
   --fg: #1e2b22; --muted: #55604a; --accent: #2f6b45; --accent-fg: #f5efdf; --accent-soft: #dde7d0;
@@ -64,13 +69,13 @@
   --shadow-1: 0 1px 2px rgba(30,43,34,.08), 0 3px 10px -4px rgba(30,43,34,.14);
   --shadow-2: 0 18px 48px -14px rgba(30,43,34,.4);
   --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: light }
-@media (prefers-color-scheme: dark) { :root[data-theme="grove"] {
+:root[data-theme="grove"][data-mode="dark"] {
   --bg: #142019; --surface: #1d2b22; --surface-2: #213328; --line: #34473a; --line-soft: #2a3a2f;
   --fg: #efe7d2; --muted: #b3b597; --accent: #8fcf9a; --accent-fg: #142019; --accent-soft: #24402d;
   --waiting: #e8bd4f; --waiting-soft: #3a3016; --done: #6cc3bd; --done-soft: #183431;
   --bad: #e88a52; --bad-soft: #3d2416; --bad-fg: #142019; --merged: #a3b25a; --merged-soft: #2c3218;
   --focus: #8fcf9a; --scrim: rgba(0,0,0,.55); --term-bg: #0e1712; --term-fg: #efe7d2;
-  --shadow-1: 0 1px 2px rgba(0,0,0,.45); --shadow-2: 0 18px 48px -12px rgba(0,0,0,.8); color-scheme: dark } }
+  --shadow-1: 0 1px 2px rgba(0,0,0,.45); --shadow-2: 0 18px 48px -12px rgba(0,0,0,.8); color-scheme: dark }
 
 /* Density: one design language at two sizes. Only metrics change, never shapes or type faces.
    The root's data-density comes from boot.js: compact for a fine pointer wider than 700px. */

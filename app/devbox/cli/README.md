@@ -14,6 +14,6 @@ Each one runs through a launcher at `app/` with its old name: `cli.py`, `mcp_ser
 
 **Remote helper bundle:** `cli`, `mcp_server` and `devbox_status` ship to SSH targets with their launchers. `scripts/check_skills.py` reads `cli.py` and `mcp_server.py` here to check the skills' commands and tools.
 
-**Tests:** `tests/test_cli.py`, `tests/test_check_skills.py`, `tests/test_launchers.py`, and `app/tests/test_mcp_server.py`, `test_devbox_msg.py`, `test_devbox_status.py`, `test_devbox_notes.py`, `test_current_session.py`, `test_terminal.py`. They move to `tests/unit/cli/` and `tests/repo/` with the test move.
+**Tests:** `tests/unit/cli/`: `test_cli.py`, `test_devbox_notes.py`, `test_devbox_status.py`, `test_mcp_server.py`, `test_terminal.py`. Also `tests/repo/` `test_check_skills.py`, `test_launchers.py`.
 
 **Docs:** [Configuration: MCP server](../../../docs/configuration.md#mcp-server), [Current-session detection](../../../docs/configuration.md#current-session-detection), [Hooks and bootstrap](../../../docs/configuration.md#hooks-and-bootstrap), [Validation](../../../docs/validation.md).

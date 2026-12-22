@@ -1,6 +1,6 @@
-// The PM workspace's bridge to the board components: workspace.js is a classic script, so
-// view.html imports this module and hands it over as window.devboxBoard. It carries the model's
-// functions (hasBoard, signature, orderItems …) and renderBoard, which draws WorkBoard into a plain element.
+// The PM workspace's bridge to the board components: the workspace modules draw into plain
+// elements, so this carries the model's functions (hasBoard, signature, orderItems …) and
+// renderBoard, which draws WorkBoard into a plain element.
 import {h, render} from 'preact';
 import {WorkBoard} from './board.js';
 

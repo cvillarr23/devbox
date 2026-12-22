@@ -10,5 +10,7 @@ import {notes} from './notes.js';
 import {needs} from './needs.js';
 import {board} from './board.js';
 import {graph} from './graph.js';
+import {rail, tabbar} from './rail.js';
+import {promptCard, thread} from './prompts.js';
 
-export const FIXTURES = {topbar, button, badge, pr, progress, chip, row, section, activity, notes, needs, board, card, graph, states, fields, select, menu, sessionActions, overlay, cmd, markdown, icons, registry, legacy};
+export const FIXTURES = {topbar, button, badge, pr, progress, chip, row, section, rail, tabbar, promptCard, thread, activity, notes, needs, board, card, graph, states, fields, select, menu, sessionActions, overlay, cmd, markdown, icons, registry, legacy};

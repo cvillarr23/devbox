@@ -62,7 +62,26 @@ class GithubProvider:
         issue = (pr or {}).get("issue")
         if not isinstance(issue, dict) or not issue.get("ref"):
             return None
-        return item(self.name, issue["ref"], issue.get("title") or "", (issue.get("state") or "").lower(), issue.get("url") or "")
+        found = item(self.name, issue["ref"], issue.get("title") or "", (issue.get("state") or "").lower(), issue.get("url") or "")
+        return {**found, "links": issue["links"]} if issue.get("links") else found
+
+
+MAX_LINKS = 20
+
+
+def _jira_links(issuelinks):
+    """Jira's issuelinks as [{type: blocks|blocked_by|relates, key}]. A "Blocks" link reads by its direction
+    (outward: this issue blocks the other); every other link type shows as relates."""
+    links = []
+    for link in issuelinks if isinstance(issuelinks, list) else []:
+        if not isinstance(link, dict):
+            continue
+        blocks = str((link.get("type") or {}).get("name") or "").lower() == "blocks"
+        for side, kind in (("outwardIssue", "blocks"), ("inwardIssue", "blocked_by")):
+            key = (link.get(side) or {}).get("key")
+            if isinstance(key, str) and JIRA_KEY_RE.fullmatch(key):
+                links.append({"type": kind if blocks else "relates", "key": key})
+    return links[:MAX_LINKS]
 
 
 class JiraProvider:
@@ -115,12 +134,12 @@ class JiraProvider:
         return self._find((pr or {}).get("title"))
 
     def enrich(self, work_item):
-        """WORK_ITEM with the cached title and state, and a URL if it had none. Marks the key wanted,
+        """WORK_ITEM with the cached title, state and links, and a URL if it had none. Marks the key wanted,
         so the next refresh() looks it up. Never calls out."""
         key = work_item["key"]
         self.wanted[key] = time.time()
         cached = self.cache.get(key) or {}
-        filled = {"title": cached.get("title", ""), "state": cached.get("state", "")}
+        filled = {"title": cached.get("title", ""), "state": cached.get("state", ""), "links": cached.get("links") or []}
         # The link follows the current `jira.base_url`: a stored one may name a site since changed or cleared.
         return {**work_item, **{k: v for k, v in filled.items() if v and not work_item.get(k)}, "url": self.url(key)}
 
@@ -136,8 +155,9 @@ class JiraProvider:
             return ""
 
     def fetch(self, key, config, token):
-        """(title, state) of KEY, or None when Jira has no such issue. Raises on any other failure."""
-        url = "%s/rest/api/3/issue/%s?fields=summary,status" % (config["api_url"], key)
+        """(title, state, links) of KEY, or None when Jira has no such issue. Raises on any other failure.
+        The links come in the same request (fields=issuelinks), so they cost no extra call."""
+        url = "%s/rest/api/3/issue/%s?fields=summary,status,issuelinks" % (config["api_url"], key)
         auth = base64.b64encode(("%s:%s" % (config["email"], token)).encode()).decode()
         request = urllib.request.Request(url, headers={"Authorization": "Basic " + auth, "Accept": "application/json"})
         try:
@@ -148,7 +168,8 @@ class JiraProvider:
                 return None
             raise
         status = fields.get("status") if isinstance(fields.get("status"), dict) else {}
-        return str(fields.get("summary") or "")[:MAX_LEN["title"]], str(status.get("name") or "").lower()[:MAX_LEN["state"]]
+        return (str(fields.get("summary") or "")[:MAX_LEN["title"]], str(status.get("name") or "").lower()[:MAX_LEN["state"]],
+                _jira_links(fields.get("issuelinks")))
 
     def refresh_now(self):
         """Look up the wanted keys whose cache is stale. Blocking; refresh() runs it off the event loop.
@@ -181,8 +202,8 @@ class JiraProvider:
                 return
             if found is None:
                 self._warn("missing-" + key, "no issue %s (or no access to it)" % key)
-                found = ("", "")
-            self.cache[key] = {"title": found[0], "state": found[1], "at": now}
+                found = ("", "", [])
+            self.cache[key] = {"title": found[0], "state": found[1], "links": found[2], "at": now}
 
 
 PROVIDERS = {p.name: p for p in (GithubProvider(), JiraProvider())}

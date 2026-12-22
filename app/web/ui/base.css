@@ -29,6 +29,8 @@ a.dx-btn { text-decoration: none }
 .dx-badge.accent { background: var(--accent-soft); color: var(--accent) }
 .dx-badge.done { background: var(--done-soft); color: var(--done) }
 .dx-badge.bad { background: var(--bad-soft); color: var(--bad) }
+.dx-badge .rv { font-weight: 400 }
+.dx-badge .rv::before { content: "· " }
 .dx-badge.merged { background: var(--merged-soft); color: var(--merged) }
 :root[data-theme="hc"] .dx-badge { border: 1px solid currentColor }
 .dx-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; display: inline-block }
@@ -120,6 +122,98 @@ a.dx-btn { text-decoration: none }
 .dx-cmd { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: var(--ctl-sm); font: var(--fs-xs) var(--font-mono); background: var(--surface-2); color: var(--fg); border-radius: var(--r-ctl); padding-left: var(--s-3) }
 .dx-cmd code { background: none; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 1em }
 
+/* PM rail: tw (fold) | lead | title | count, time and menu, then the meta line and todo bar under the title.
+   A tree row indents by --depth. The title is the row's button; the row shows its hover and current state. */
+.dx-rr { position: relative; display: grid; grid-template-columns: 16px var(--check) minmax(0, 1fr) auto; column-gap: var(--s-3); row-gap: 5px; align-items: center;
+  padding: var(--s-3) var(--s-3) var(--s-3) calc(var(--s-2) + var(--depth, 0) * 16px); border-radius: var(--r-ctl); color: var(--fg) }
+.dx-rr.clickable { cursor: pointer }
+.dx-rr.clickable:hover { background: var(--surface-2) }
+.dx-rr.current { background: var(--accent-soft) }
+.dx-rr.ended { opacity: .6 }
+.dx-rr > .tw, .dx-rr > .lead { display: grid; place-items: center; color: var(--muted); min-height: var(--icon) }
+.dx-rr > .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-sm)/1.3 var(--font-sans); color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: inherit }
+.dx-rr > .end { display: flex; gap: var(--s-2); align-items: center }
+.dx-rr > .sb { grid-column: 3 / 5; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0 }
+.dx-rr .sbl { display: flex; flex-wrap: wrap; gap: 4px var(--s-3); align-items: center; color: var(--muted); font-size: var(--fs-xs); min-width: 0 }
+.dx-rr .sbl .mono { font-family: var(--font-mono); min-width: 0; max-width: 100%; overflow-wrap: anywhere }
+.dx-rr .sbl a { color: inherit; min-width: 0; max-width: 100% }
+.dx-rr .sbl .dx-badge { min-width: 0; max-width: 100%; height: auto; min-height: 1.75em; white-space: normal; overflow-wrap: anywhere }
+.dx-rr .sbl .dx-wi { color: var(--accent); max-width: 16em; overflow: hidden; text-overflow: ellipsis }
+.dx-rr-twist { width: 16px; height: 16px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer }
+.dx-rr-twist:hover { color: var(--fg); background: var(--line-soft) }
+.dx-rr-twist .dx-icon { width: 12px; height: 12px; transition: transform var(--dur-1) var(--ease) }
+.dx-rr-twist[aria-expanded="true"] .dx-icon { transform: rotate(90deg) }
+.dx-rr-menu { display: inline-flex; margin: -4px -4px -4px 0 }
+.dx-rr-group { display: grid; gap: 2px }
+.dx-rr-sec { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted); padding: var(--s-4) var(--s-3) var(--s-2) }
+summary.dx-rr-sec { cursor: pointer }
+.dx-rr-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; padding: var(--s-3) var(--s-2) }
+.dx-rr-actions .dx-select { width: 100% }
+
+/* Phone tab bar: equal tabs, icon over label; the current one is accent with a bar on top. */
+.dx-tab { position: relative; flex: 1; min-width: 0; min-height: 52px; display: grid; justify-items: center; align-content: center; gap: 3px; padding: var(--s-2) 0; border: 0; background: none;
+  color: var(--muted); font: 500 var(--fs-xs)/1.2 var(--font-sans); cursor: pointer }
+.dx-tab[aria-current="page"] { color: var(--accent); font-weight: 600; box-shadow: inset 0 3px 0 var(--accent) }
+.dx-tab:focus-visible { outline-offset: -2px }
+.dx-tab .n { position: absolute; top: 4px; left: calc(50% + 6px); font: 600 11px/1.5 var(--font-sans); border-radius: 999px; padding: 0 6px }
+.dx-tab .n.waiting { background: var(--waiting-soft); color: var(--waiting) }
+.dx-tab .n.accent { background: var(--accent-soft); color: var(--accent) }
+
+/* Prompt card: a dx-card with the plan in its own scroll box, the command, the choices and question steps.
+   On a phone the choices stick to the bottom and a plan opens full screen (.full). */
+.dx-prompt .hd .acts { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: flex-end }
+.dx-prompt .hd .meta { color: var(--muted); font-size: var(--fs-xs) }
+.dx-prompt .note { color: var(--muted); font-size: var(--fs-sm) }
+.dx-prompt .note.err { color: var(--bad) }
+.dx-prompt.sent { opacity: .6 }
+.dx-prompt.locked { opacity: .7 }
+.dx-prompt.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) }
+.dx-prompt .why summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm) }
+.dx-prompt .plan { max-height: 16rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-ctl) }
+.dx-prompt .cmd { margin: 0; padding: var(--s-3); background: var(--surface-2); border-radius: var(--r-ctl); font: var(--fs-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto }
+.dx-prompt .choices { display: grid; gap: var(--s-2) }
+.dx-prompt .choice .dx-btn { white-space: normal; height: auto; min-height: var(--ctl-h); padding-block: var(--s-2); text-align: left; justify-content: flex-start; max-width: 100% }
+.dx-prompt .choice, .dx-prompt .free { display: flex; gap: var(--s-2); align-items: flex-start }
+.dx-prompt .choice .dx-textarea, .dx-prompt .free .dx-textarea { flex: 1; min-height: 0 }
+.dx-prompt .steps { display: flex; flex-wrap: wrap; gap: var(--s-2) }
+.dx-prompt .steps [aria-pressed="true"] { border-color: var(--fg) }
+.dx-prompt .q { font-weight: 600; font-size: var(--fs-sm) }
+.dx-prompt .opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--s-3); width: 100%; text-align: left; padding: var(--s-3) var(--s-4); border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--surface-2); color: var(--fg); font: var(--fs-sm)/1.35 var(--font-sans); cursor: pointer }
+.dx-prompt .opt[aria-pressed="true"] { border-color: var(--fg) }
+.dx-prompt .opt:disabled { opacity: .85; cursor: default }
+.dx-prompt .opt .desc { grid-column: 2; color: var(--muted); font-size: var(--fs-xs) }
+.dx-prompt .digit { color: var(--muted); font-family: var(--font-mono) }
+.dx-prompt .free .digit { padding-top: var(--s-3) }
+.dx-prompt .review { display: none }
+@media (max-width: 700px) {
+  .dx-prompt { border-radius: 0; border-left: 0; border-right: 0 }
+  .dx-prompt .plan { max-height: 7.5rem }
+  .dx-prompt .review { display: block }
+  .dx-prompt .choices { position: sticky; bottom: 0; background: var(--surface); padding: var(--s-2) 0; z-index: 1 }
+  .dx-prompt .choice { flex-direction: column; align-items: stretch }
+  .dx-prompt .choice .dx-btn { width: 100%; min-height: 48px }
+  .dx-prompt .choice [data-off="1"] { opacity: .45 }
+  .dx-prompt.full { position: fixed; inset: 0; z-index: 15; border: 0; overflow: auto; align-content: start; padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom)) }
+  .dx-prompt.full .plan { max-height: none; min-height: 0 }
+  .dx-prompt.full .choices { margin-top: auto }
+}
+
+/* Message thread and compose box. */
+.dx-thread { display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--s-2) 0 }
+.dx-msg { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--pad-x) }
+.dx-msg .av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--muted) }
+.dx-msg.me .av { background: var(--accent-soft); color: var(--accent) }
+.dx-msg .who { display: flex; flex-wrap: wrap; gap: 2px var(--s-3); align-items: baseline; font-weight: 600; font-size: var(--fs-sm) }
+.dx-msg .who .dx-time { font-weight: 400 }
+.dx-msg .body { font-size: var(--fs-sm); margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere }
+.dx-compose { display: grid; gap: var(--s-3); padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line); background: var(--surface) }
+.dx-compose .row { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center }
+.dx-compose .row .dx-select { width: auto; flex: 1 1 8rem; min-width: 0 }
+.dx-compose .as { color: var(--muted); font-size: var(--fs-xs); flex-basis: 100% }
+.dx-compose .note { color: var(--muted); font-size: var(--fs-sm) }
+.dx-compose .note.err { color: var(--bad) }
+
 /* Section: the widget-shell. A card whose header uses the same lead column as rows, so titles align with row text. */
 .dx-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel) }
 /* No overflow clip, so menus and suggestions inside a section can open past its edge. */
@@ -176,6 +270,7 @@ a.dx-btn { text-decoration: none }
 .dx-switch { appearance: none; width: var(--sw-w); height: var(--sw-h); border-radius: 999px; background: var(--line); position: relative; cursor: pointer; flex: none; margin: 0; transition: background var(--dur-1) var(--ease) }
 .dx-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: var(--sw-knob); height: var(--sw-knob); border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform var(--dur-1) var(--ease) }
 .dx-switch:checked { background: var(--accent) }
+.dx-switch:disabled { opacity: .45; cursor: default }
 .dx-switch:checked::after { transform: translateX(calc(var(--sw-w) - var(--sw-knob) - 4px)) }
 /* High contrast's track is white unchecked and yellow checked; a black thumb shows on both. */
 :root[data-theme="hc"] .dx-switch::after { background: var(--accent-fg) }
@@ -183,6 +278,9 @@ a.dx-btn { text-decoration: none }
 .dx-seg button { font: 500 var(--fs-sm) var(--font-sans); border: 0; background: var(--surface); color: var(--muted); padding: 0 var(--s-4); cursor: pointer }
 .dx-seg button + button { border-left: 1px solid var(--line) }
 .dx-seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg) }
+/* A locked control keeps its pressed option readable and dims the rest. */
+.dx-seg button:disabled { cursor: default }
+.dx-seg button:disabled[aria-pressed="false"] { opacity: .45 }
 .dx-seg.sm { height: var(--ctl-sm) } .dx-seg.sm button { font-size: var(--fs-xs); padding: 0 var(--s-3) }
 
 .dx-modal { background: var(--surface); border-radius: calc(var(--r-panel) + 2px); box-shadow: var(--shadow-2); width: min(460px, 100%); display: grid; overflow: visible }
@@ -193,7 +291,7 @@ a.dx-btn { text-decoration: none }
 .dx-modal .boxed { border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden }
 .dx-modal > .mf { display: flex; gap: var(--s-3); justify-content: flex-end; padding: var(--s-4) var(--s-5); background: var(--surface-2); border-top: 1px solid var(--line-soft) }
 .dx-modal > .mf .sp { flex: 1 }
-.dx-sheet { background: var(--surface); width: 100%; border-radius: 16px 16px 0 0; padding: var(--s-3) var(--s-5) var(--s-5); display: grid; gap: var(--s-4); box-shadow: var(--shadow-2) }
+.dx-sheet { max-height: 85dvh; overflow-y: auto; background: var(--surface); width: 100%; border-radius: 16px 16px 0 0; padding: var(--s-3) var(--s-5) var(--s-5); display: grid; gap: var(--s-4); box-shadow: var(--shadow-2) }
 .dx-sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); justify-self: center }
 .dx-sheet .acts { display: grid; gap: var(--s-3) }
 

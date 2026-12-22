@@ -1,0 +1,183 @@
+// The child pane: the child's header, its prompt cards and links, a scratch shell's view, and the
+// New child form, drawn with the components into the pane's boxes.
+import {html, render, useState, useEffect, Badge, Button, Empty, Field, Input, Select, Textarea, StateDot} from 'devbox/ui';
+import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
+import {post} from './dom.js';
+import {select, showMessages} from './index.js';
+import {holding} from './typing.js';
+import {Prompt, takeFocus, shownPrompt} from './prompt-cards.js';
+import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
+import {confirmModal} from './confirm.js';
+import {showRailError} from './rail.js';
+
+let shellShown = null;
+const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
+
+export function renderChild() {
+  const n = ws.state.nodes[ws.selected];
+  render(html`<${Header} n=${n}/>`, ws.header);
+  ws.termBox.hidden = !!ws.ctx.prefs.get(hideKey(), false) && cardsOn();
+  render(html`<${Links} key=${n.name} child=${n.name} count=${n.links || 0}/>`, ws.linksBox);
+  renderCards(n);
+}
+
+// Title, name and ⋯, then state, agent and branch, PRs, the typing chip, work item and unread mail.
+function Header({n}) {
+  const parts = [n.state + (n.agents && n.agents[0] ? ' · ' + n.agents[0].agent : '')];
+  if (n.branch) parts.push(n.branch);
+  return html`<div class="ws-title"><${StateDot} state=${n.state}/><strong>${n.title || n.name}</strong>${n.title && html`<span class="muted">${n.name}</span>`}
+      <div class="ws-actions"><${SessionMenu} key=${n.name} n=${n} inHeader/></div></div>
+    <div class="ws-bar"><span>${parts.join(' · ')}</span><${PrPills} node=${n}/><${TypingChip} n=${n}/><${WorkItemPill} item=${n.work_item}/>
+      ${n.unread > 0 && html`<${Button} size="sm" icon="message" title="Open the message thread" onClick=${() => showMessages(n.name)}>${n.unread}<//>`}</div>`;
+}
+
+// The one typing signal. Its slot is always there (hidden, not removed), so it never moves the layout.
+function TypingChip({n}) {
+  const t = M.typing(n, ws.typingHolder, holding(n.name));
+  return html`<span class="ws-typing-chip" style=${{visibility: t.chip ? 'visible' : 'hidden'}}>
+    <${Badge} tone=${t.mine ? 'accent' : undefined} title=${t.note || (t.mine ? 'Your keys go to this child; its message nudges wait until you stop.' : '')}>${t.chip || '⌨ typing'}<//></span>`;
+}
+
+function renderCards(n) {
+  if (!cardsOn()) { render(null, ws.cards); return; }
+  const prompts = (n.prompts || []).filter((p) => shownPrompt(n, p));
+  takeFocus(n, prompts);
+  render(prompts.length ? prompts.map((p) => html`<${Prompt} key=${n.name + '/' + p.id} prompt=${p} node=${n}/>`)
+    : html`<${Empty} title="No pending prompt."/>`, ws.cards);
+}
+
+// Opens a scratch shell and shows it; resolves to the error to show, or '' when it opened.
+export async function openShell() {
+  let r;
+  try { r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/shell'); } catch (e) { r = {ok: false, data: {error: (e && e.message) || 'network error'}}; }
+  if (!r.ok) return 'Could not open a shell: ' + ((r.data && r.data.error) || 'failed');
+  select(r.data.name);
+  return '';
+}
+
+// A scratch shell: its name and environment with Open full page, Close view and End shell over its
+// own terminal frame, which loads once per shell shown.
+export async function renderShell() {
+  const name = ws.selected;
+  render(html`<${ShellHead} name=${name} sh=${ws.state.nodes[name]}/>`, ws.shellTitle);
+  if (shellShown === name) return;
+  shellShown = name;
+  ws.shellFrame.removeAttribute('src');
+  const res = await fetch('/api/sessions/' + encodeURIComponent(name));
+  const info = await res.json().catch(() => ({}));
+  if (shellShown === name && res.ok) ws.shellFrame.src = '/s/' + (info.port - 7690) + '/';
+}
+
+function ShellHead({name, sh}) {
+  return html`<strong>${name}</strong>${sh.environment && html`<span class="muted">${sh.environment}</span>`}
+    <a class="dx-btn sm" href=${M.terminalHref(name, ws.ctx.pm, isPhone())}>Open full page ↗</a>
+    <${Button} size="sm" title="The shell keeps running; open it again from Shells" onClick=${() => select(null)}>Close view<//>
+    <${Button} size="sm" variant="danger" onClick=${() => endShell(name)}>End shell<//>`;
+}
+
+async function endShell(name) {
+  if (!(await confirmModal('End shell "' + name + '"? Its terminal and anything running in it are closed.', {confirm: 'End shell', danger: true}))) return;
+  try {
+    const r = await fetch('/api/sessions/' + encodeURIComponent(name), {method: 'DELETE'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    showRailError('Could not end shell ' + name + ': ' + ((e && e.message) || 'network error'));
+    return;
+  }
+  shellShown = null;
+  ws.shellFrame.removeAttribute('src');
+  select(null);
+}
+
+// --- New child -------------------------------------------------------------
+export function renderForm() {
+  render(html`<${NewChild}/>`, ws.formBox);
+}
+
+// Leaving the form drops what was typed in it.
+function closeForm(next) {
+  render(null, ws.formBox);
+  select(next);
+}
+
+const AGENTS = [{value: 'claude', label: 'Claude'}, {value: 'codex', label: 'Codex'}];
+const MODES = [{value: '', label: 'default'}, {value: 'plan', label: 'plan'}, {value: 'auto', label: 'auto'}];
+
+// Only what was filled in is sent, checked the way `devbox spawn` checks it (M.spawnBody).
+function NewChild() {
+  const [f, setF] = useState({name: '', agent: 'claude', model: '', permission_mode: '', worktree: '', cwd: '', prompt: ''});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (v) => setF({...f, [k]: v, ...(k === 'agent' && v !== 'claude' ? {permission_mode: ''} : {})});
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    let body;
+    try { body = M.spawnBody(ws.ctx.pm, f); } catch (err) { setError(err.message); return; }
+    setBusy(true);
+    try {
+      const r = await post('/api/spawn', body);
+      if (!r.ok) { setError((r.data && r.data.error) || 'Could not start the child'); return; }
+      closeForm(r.data.name);
+    } catch (err) {
+      setError('Could not start the child (' + ((err && err.message) || 'network error') + ').');
+    } finally { setBusy(false); }
+  };
+  return html`<form class="ws-newform" onSubmit=${submit}><strong>New child of ${ws.ctx.pm}</strong>
+    <${Field} id="nc-name" label="Name (optional)"><${Input} id="nc-name" value=${f.name} onInput=${set('name')} placeholder="generated from the parent when empty"/><//>
+    <${Field} id="nc-agent" label="Agent"><${Select} id="nc-agent" value=${f.agent} options=${AGENTS} onChange=${set('agent')}/><//>
+    <${Field} id="nc-model" label="Model (optional)"><${Input} id="nc-model" value=${f.model} onInput=${set('model')} placeholder="opus, sonnet, haiku or a codex model"/><//>
+    <${Field} id="nc-mode" label="Permission mode"><${Select} id="nc-mode" value=${f.permission_mode} options=${MODES} disabled=${f.agent !== 'claude'} onChange=${set('permission_mode')}/><//>
+    <${Field} id="nc-worktree" label="Worktree branch (optional)"><${Input} id="nc-worktree" value=${f.worktree} onInput=${set('worktree')} placeholder="feat/x: a new worktree beside the parent’s repository"/><//>
+    <${Field} id="nc-cwd" label="Working directory (optional)"><${Input} id="nc-cwd" value=${f.cwd} onInput=${set('cwd')} placeholder="instead of a worktree"/><//>
+    <${Field} id="nc-prompt" label="Prompt"><${Textarea} id="nc-prompt" value=${f.prompt} onInput=${set('prompt')}/><//>
+    <div class="ws-actions"><${Button} type="submit" variant="primary" loading=${busy}>Start child<//><${Button} onClick=${() => closeForm(null)}>Cancel<//></div>
+    ${error && html`<${Empty} err title=${error}/>`}</form>`;
+}
+
+// --- links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session ---
+// Read again whenever the child's link count moves; a response for a child no longer shown is dropped.
+// A failed read keeps the links it had and offers Retry.
+function Links({child, count}) {
+  const [links, setLinks] = useState([]);
+  const [error, setError] = useState('');
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (!count) { setLinks([]); setError(''); return undefined; }
+    readLinks(child).then((list) => { if (live) { setLinks(list); setError(''); } },
+      (e) => { if (live) setError('Could not read the links from agents (' + ((e && e.message) || 'network error') + ').'); });
+    return () => { live = false; };
+  }, [child, count, again]);
+  const retry = html`<${Button} size="sm" onClick=${() => setAgain(again + 1)}>Retry<//>`;
+  return html`${error && html`<${Empty} err title=${error} action=${retry}/>`}
+    ${links.length > 0 && html`<div class="muted">Links from agents</div>`}${links.map((item) => html`<div key=${item.id} class="ws-link"><span>${item.url}</span>
+    <${Button} size="sm" onClick=${() => openLink(child, item).then(() => setAgain(again + 1))}>Open link<//></div>`)}`;
+}
+
+async function readLinks(child) {
+  const r = await fetch('/api/sessions/' + encodeURIComponent(child) + '/links?viewer=' + viewer + '&active=1');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return (await r.json()).links || [];
+}
+
+// Claims the link, sends the tab opened in the click there, then acknowledges it. A tab that never
+// got the page is closed; a failed acknowledgment leaves the opened page and says so.
+async function openLink(child, item) {
+  const tab = window.open('about:blank', '_blank');  // inside the click, so it isn't blocked
+  let claim;
+  try {
+    claim = await post('/api/sessions/' + encodeURIComponent(child) + '/links/claim', {id: item.id, viewer});
+  } catch (e) {
+    if (tab) tab.close();
+    showRailError('Could not open the link: ' + ((e && e.message) || 'network error'));
+    return;
+  }
+  if (!claim.ok || !claim.data.claimed) { if (tab) tab.close(); return; }
+  if (tab) { tab.opener = null; tab.location = claim.data.url; }
+  try {
+    await post('/api/sessions/' + encodeURIComponent(child) + '/links/ack', {id: item.id, viewer, status: tab ? 'opened' : 'blocked'});
+  } catch (e) {
+    showRailError('The link opened, but devbox was not told (' + ((e && e.message) || 'network error') + ').');
+  }
+}
