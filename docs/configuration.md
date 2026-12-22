@@ -128,6 +128,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `needs_add`, `needs_list`, `needs_done` | `devbox needs add`, `list`, `done` / `dismiss` |
 | `journal_add`, `journal_list` | `devbox journal add`, `list` |
 | `handoff_write`, `handoff_show` | `devbox handoff write`, `show` |
+| `ci_wait` | `devbox wait-ci` (`action`: `add`, `list` or `cancel`) |
 
 Delegated-control tools are not exposed yet.
 
@@ -271,6 +272,18 @@ Each session has a title (80 characters), a work item and a list of PRs that may
 - `devbox spawn --issue ACME-123` sets the work item at the start; `devbox session set [--title T] [--issue REF] [--pr OWNER/REPO#N]... [--remove-pr OWNER/REPO#N]...` changes them later (`--issue ""` clears the work item). The dashboard sets the same fields through `PATCH /api/sessions/<name>/meta` (`title`, `work_item`, `prs`).
 - The PR watcher tracks every PR it matches to the session (view URL in the body, or the checked-out branch) plus every PR in the session's `prs` list, whichever repo or author. A listed PR is shown only: the watcher sends no messages for it and never merges it.
 
+## CI waits (`devbox wait-ci`)
+
+An agent hands a CI wait to devbox instead of running `gh pr checks --watch`, a sleep loop or a monitor: `devbox wait-ci [PR]` (MCP `ci_wait`) stores the wait in `<state>/ci-waits.json`, returns at once, and the agent ends its turn. PR is `OWNER/REPO#N`, a PR URL or a number in the repository of the session's own PR; without one it is the session's PR (the one the watcher matched, else the last in its `prs` list). `--timeout DUR` (default `2h`, at most `24h`), `--list` and `--cancel [PR]`.
+
+While any wait is pending, the PR watcher fetches each waited PR every 15 seconds (the full pass stays at once a minute) and ends the wait with one `github` message, which is urgent, so an idle agent gets the usual nudge line:
+
+- `CI passed on o/r#12 at abc1234: 6 checks (URL)` once every check of the head commit completed and none failed.
+- `CI failed on o/r#12 at abc1234: test (2 still running) (URL)` as soon as one check fails, without waiting for the slower ones. Each failed GitHub Actions job (the first three) follows with its link and log tail, read server-side from the job's log: the lines up to its first `##[error]`, at most 12 lines or 800 characters each. The watcher's own `Failed checks` blocker is not sent for checks a wait reported, nor while the session waits on that PR.
+- `Stopped waiting for CI on o/r#12 after 2h with build still running (URL)` when the timeout passes; `No checks reported on o/r#12 …` when the head commit still has no checks five minutes after the wait began; `o/r#12 was closed; stopped waiting for its CI` (or merged, for a session that is not the PR's owner: the owner's merged message already says so).
+
+A push while waiting moves the wait to the new head commit. Waits of ended sessions are dropped. Reviews and merges keep arriving as before, with or without a wait.
+
 ## The PM digest
 
 A PM hears about its children from devbox code instead of running `gh` or reading every child's inbox. The PR watcher, the status hub and the runtime write these events to the PM's event log (`devbox events`):
@@ -283,7 +296,7 @@ Every few seconds the server sends each PM one `update` message from `devbox` th
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. Answering stays a dashboard user action, with one opt-in exception: while `pm.approve_child_plans` is on (Settings › Agents, `DEVBOX_PM_APPROVE_CHILD_PLANS`, off by default), `devbox prompts answer CHILD PROMPT_ID --choice yes_auto|yes_manual|feedback [--text ...]` (MCP `session_prompt_answer`) lets a session answer a descendant's **plan** prompt on the user's behalf, so children can start in plan mode and still run unattended. The gateway checks the setting, that CHILD is a descendant and that the prompt is a pending plan, on every path; otherwise it answers 403. Permission, question, trust and idle-input prompts stay the user's. The answer goes through the same claim and screen check as the dashboard's, and is recorded as a `user_action` with `actor` set to the PM and `via: delegated` in both sessions' logs, plus a `plan` journal entry in the child with the plan text and who answered it. The PM's digest names the PM, not the user, as the one who approved.
 
-Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, for repositories where Copilot review waits for ready PRs.
+Children are told to open PRs as drafts, mark them ready when they are done from their side, and hand CI waits to `devbox wait-ci` (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, for repositories where Copilot review waits for ready PRs.
 
 ### Merge policy
 

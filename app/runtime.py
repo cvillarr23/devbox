@@ -18,6 +18,7 @@ from devbox.store import events
 import spawn as child_session
 from devbox.secrets import auth_relay
 import bootstrap
+import ci_waits
 import diagnostics
 from devbox.messaging import message_router
 from devbox.messaging import messages
@@ -260,7 +261,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer')
+                  'prompt-answer', 'wait-ci')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -977,6 +978,8 @@ class Runtime:
             return self.widget_command(name, args)
         if operation == 'session-set':
             return await self.session_set(name, args)
+        if operation == 'wait-ci':
+            return self.wait_ci(name, args)
         if operation == 'notes':
             action = args['action']
             if action == 'cat':
@@ -999,6 +1002,20 @@ class Runtime:
             await self.sync_meta(name)
         meta = store.read_meta(name)
         return {'title': meta['title'], 'work_item': meta['work_item'], 'prs': meta['prs']}
+
+    @staticmethod
+    def wait_ci(name, args):
+        """`devbox wait-ci`: start, list or cancel NAME's CI waits. The PR defaults to the session's own."""
+        action = args.get('action') or 'add'
+        if action == 'list':
+            return {'waits': ci_waits.listing(name)}
+        known = pr_watcher.pr_for(name) or next(reversed(store.read_meta(name).get('prs') or []), None)
+        ref = ci_waits.parse_ref(args['pr'], known) if args.get('pr') else None
+        if action == 'cancel':
+            return {'cancelled': ci_waits.cancel(name, ref)}
+        if not (ref or known):
+            raise ValueError('this session has no known PR; give one as owner/repo#N or a PR URL')
+        return {'wait': ci_waits.add(name, ref or known, args.get('timeout'), args.get('pane'))}
 
     def widget_command(self, caller, args):
         """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant.
@@ -1325,6 +1342,9 @@ class Runtime:
             if ticks % 2 == 0 and self.notifier.enabled:
                 with contextlib.suppress(Exception):
                     await self.notifier.cycle(self)
+            if ticks % pr_watcher.WAIT_TICKS == 0 and ci_waits.pending():
+                with contextlib.suppress(Exception):
+                    await pr_watcher.wait_cycle(self)
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)

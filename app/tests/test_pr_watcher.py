@@ -631,3 +631,171 @@ def test_listed_fetches_start_with_the_least_recently_fetched(env, monkeypatch):
     monkeypatch.setattr(pr_watcher, "_fetch", fetch)
     cycle(rt)
     assert order == ["acme/a#1", "acme/b#2"]
+
+
+# --- CI waits -----------------------------------------------------------------
+
+JOB = "https://github.com/o/r/actions/runs/7/job/%d"
+
+
+def run_node(name, status="COMPLETED", conclusion="SUCCESS", job=None):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+            "detailsUrl": JOB % job if job else ""}
+
+
+def ci_pr(nodes, sha="a1b2c3d4", **extra):
+    pr = make_pr("", sha=sha, created_at=NOW, **extra)
+    pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = {"state": "X", "contexts": {"nodes": nodes}} if nodes else None
+    return pr
+
+
+@pytest.fixture
+def waits(env, monkeypatch):
+    """ENV whose gh answers the one-PR query with `node[0]` and a job's log with `logs[job id]`."""
+    rt, sent, prs = env
+    node, logs, calls = [None], {}, []
+
+    async def fake_run(argv, data=None, timeout=20):
+        calls.append(argv)
+        if argv[:2] == ["gh", "api"] and argv[2].endswith("/logs"):
+            return logs[argv[2].split("/")[-2]].encode()
+        if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
+            return json.dumps({"data": {"repository": {"pullRequest": node[0]}}}).encode()
+        if argv[0] == "gh":
+            return json.dumps({"data": {"search": {"nodes": prs}}}).encode()
+        raise RuntimeError("no git")
+
+    monkeypatch.setattr(environments, "run", fake_run)
+    return rt, sent, prs, node, logs, calls
+
+
+def wait_cycle(rt, now=None):
+    asyncio.run(pr_watcher.wait_cycle(rt, now))
+
+
+def test_a_wait_ends_with_one_message_when_ci_passes(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", pane="2")
+    assert pr_watcher.ci_waits.pending()
+    node[0] = ci_pr([run_node("lint"), run_node("test", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.waiting("c1", "O/R#5")
+    node[0] = ci_pr([run_node("lint"), run_node("test")])
+    wait_cycle(rt)
+    wait_cycle(rt)
+    assert sent == [("c1", "github", "CI passed on o/r#5 at a1b2c3d: 2 checks (https://github.com/o/r/pull/5)")]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_failed_check_ends_the_wait_with_its_log_tail_and_no_blocker_follows(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    logs["9"] = ("2026-12-21T10:00:00.1234567Z ##[group]Run pytest\n"
+                 "2026-12-21T10:00:01.0000000Z \x1b[31mE   assert 1 == 2\x1b[0m\n"
+                 "2026-12-21T10:00:02.0000000Z ##[error]Process completed with exit code 1.\n"
+                 "2026-12-21T10:00:03.0000000Z Post job cleanup.\n")
+    failing = [run_node("lint"), run_node("test", conclusion="FAILURE", job=9),
+               run_node("e2e", status="IN_PROGRESS", conclusion=None)]
+    prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": "https://d.example/view/c1"})
+    cycle(rt)
+    prs[:] = [{**ci_pr(failing), "body": "https://d.example/view/c1"}]
+    cycle(rt)  # the watcher's own pass sees the failure first: the pending wait reports it, not a blocker
+    node[0] = ci_pr(failing)
+    wait_cycle(rt)
+    cycle(rt)
+    [(name, kind, body)] = sent
+    assert (name, kind) == ("c1", "github")
+    assert body.startswith("CI failed on o/r#5 at a1b2c3d: test (1 still running) (https://github.com/o/r/pull/5)")
+    assert "test: " + JOB % 9 in body
+    assert "  E   assert 1 == 2\n  ##[error]Process completed with exit code 1." in body and "cleanup" not in body
+
+
+def test_failed_checks_still_send_a_blocker_without_a_wait(waits):
+    rt, sent, prs, node, logs, calls = waits
+    prs.append({**ci_pr([run_node("lint")]), "body": "https://d.example/view/c1"})
+    cycle(rt)
+    prs[:] = [{**ci_pr([run_node("lint", conclusion="FAILURE")]), "body": "https://d.example/view/c1"}]
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("c1", "blocker")]
+
+
+def test_a_push_while_waiting_waits_for_the_new_head(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test", status="QUEUED", conclusion=None)], sha="aaaaaaa1")
+    wait_cycle(rt)
+    node[0] = ci_pr([run_node("test", status="QUEUED", conclusion=None)], sha="bbbbbbb2")
+    wait_cycle(rt)
+    assert pr_watcher.ci_waits.listing("c1")[0]["sha"] == "bbbbbbb2"
+    node[0] = ci_pr([run_node("test")], sha="bbbbbbb2")
+    wait_cycle(rt)
+    assert "at bbbbbbb:" in sent[0][2]
+
+
+def test_a_wait_that_runs_out_of_time_says_what_is_still_running(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", timeout=600, now=1000)
+    node[0] = ci_pr([run_node("build", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt, now=1500)
+    assert sent == []
+    wait_cycle(rt, now=1600)
+    assert sent == [("c1", "github", "Stopped waiting for CI on o/r#5 after 0.2h with build still running "
+                                     "(https://github.com/o/r/pull/5)")]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_commit_with_no_checks_ends_the_wait_after_the_grace(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+    node[0] = ci_pr([])
+    wait_cycle(rt, now=1000)
+    wait_cycle(rt, now=1000 + pr_watcher.ci_waits.NO_CHECKS_GRACE - 1)
+    assert sent == []
+    wait_cycle(rt, now=1000 + pr_watcher.ci_waits.NO_CHECKS_GRACE)
+    assert sent[0][2].startswith("No checks reported on o/r#5 at a1b2c3d")
+
+
+def test_a_merge_ends_the_owners_wait_quietly_and_a_close_says_so(waits):
+    rt, sent, prs, node, logs, calls = waits
+    prs.append({**ci_pr([run_node("t", status="IN_PROGRESS", conclusion=None)]), "body": "https://d.example/view/c1"})
+    cycle(rt)  # the watcher now knows c1 owns o/r#5
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    pr_watcher.ci_waits.add("c10", "o/r#5")
+    node[0] = {**ci_pr([]), "merged": True, "state": "MERGED"}
+    wait_cycle(rt)
+    assert sent == [("c10", "github", "o/r#5 was merged; stopped waiting for its CI (https://github.com/o/r/pull/5)")]
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = {**ci_pr([]), "state": "CLOSED"}
+    wait_cycle(rt)
+    assert sent[-1][0] == "c1" and "was closed" in sent[-1][2]
+
+
+def test_the_waits_of_ended_sessions_go(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("gone", "o/r#5")
+    node[0] = ci_pr([run_node("t")])
+    wait_cycle(rt)
+    assert sent == [] and not pr_watcher.ci_waits.pending()
+
+
+def test_wait_ci_defaults_to_the_sessions_pr_and_takes_a_bare_number(env):
+    rt, sent, prs = env
+    with pytest.raises(ValueError, match="no known PR"):
+        rt.wait_ci("c10", {})
+    store.update_meta("c10", {"prs": ["o/r#4"]})
+    assert rt.wait_ci("c10", {"pane": "1"})["wait"]["ref"] == "o/r#4"
+    assert rt.wait_ci("c10", {"pr": "7", "timeout": 90})["wait"]["ref"] == "o/r#7"
+    assert rt.wait_ci("c10", {"pr": "https://github.com/o/r/pull/8"})["wait"]["ref"] == "o/r#8"
+    assert [w["ref"] for w in rt.wait_ci("c10", {"action": "list"})["waits"]] == ["o/r#4", "o/r#7", "o/r#8"]
+    assert rt.wait_ci("c10", {"action": "cancel", "pr": "#7"}) == {"cancelled": ["o/r#7"]}
+    assert rt.wait_ci("c10", {"action": "cancel"}) == {"cancelled": ["o/r#4", "o/r#8"]}
+
+
+def test_parse_ref_forms():
+    parse = pr_watcher.ci_waits.parse_ref
+    assert parse("o/r.js#12") == parse("https://github.com/o/r.js/pull/12/checks") == "o/r.js#12"
+    assert parse("#3", known="o/r#1") == "o/r#3"
+    with pytest.raises(ValueError):
+        parse("12")
+    with pytest.raises(ValueError):
+        parse("not a pr")
