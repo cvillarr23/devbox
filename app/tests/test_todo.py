@@ -135,3 +135,22 @@ async def test_add_start_on_a_full_list_parks_nothing(rt, monkeypatch):
     with pytest.raises(Exception):
         todo.add(cli.widget_request, 'b', start=True)
     assert states(rt) == {'t1': 'in_progress'}
+
+
+@pytest.mark.asyncio
+async def test_complete_reports_a_conflict_and_other_failures_pass_through(rt, monkeypatch):
+    todo.add(cli.widget_request, 'a')
+    real_items = todo.items
+
+    def stale(call):
+        found = real_items(call)
+        widgets.patch('worker', 'todo', [{'op': 'update', 'id': 't1', 'fields': {'text': 'b'}}], widgets.actor('user'))
+        return found
+
+    monkeypatch.setattr(todo, 'items', stale)
+    with pytest.raises(ValueError, match='changed meanwhile'):
+        todo.complete(cli.widget_request)
+    monkeypatch.setattr(todo, 'items', real_items)
+    monkeypatch.setattr(widgets, 'MAX_ITEMS', 1)
+    with pytest.raises(ValueError, match='^at most 1 items'):
+        todo.add(cli.widget_request, 'c')

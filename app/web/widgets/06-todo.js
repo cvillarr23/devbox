@@ -27,9 +27,12 @@ function useTodo(ctx, setBadge) {
     setItems(doc.items || []);
     setError(null);
   };
+  const ticket = useRef(0);
+  // A read that failed after a newer one started (or a newer one's success) must not put the error back.
   const load = async () => {
+    const mine = ++ticket.current;
     const r = await call(ctx);
-    if (r.ok) accept(r.data); else setError('Could not load: ' + failure(r));
+    if (r.ok) accept(r.data); else if (mine === ticket.current) setError('Could not load: ' + failure(r));
   };
   const patch = async (ops, done) => {
     setSaving(true);

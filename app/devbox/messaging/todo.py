@@ -7,6 +7,8 @@ call(action, session=None, **args) -> the operation's result, as the calling ses
 Every write names the item's `base_v`, so a tick the user made meanwhile is not overwritten:
 a stale item raises a ValueError telling the caller to read the list again.
 """
+import re
+
 from devbox.messaging import widgets
 
 STATES = ('pending', 'in_progress', 'done', 'blocked')
@@ -51,7 +53,7 @@ def complete(call):
     found = items(call)
     finishing = [i for i in found if i['state'] in ('pending', 'in_progress')]
     if finishing:
-        call('patch', widget='todo', ops=[_update(i, {'state': 'done'}) for i in finishing])
+        _write(call, [_update(i, {'state': 'done'}) for i in finishing], None)
     return {'completed': [i['id'] for i in finishing], 'still_blocked': [i['id'] for i in found if i['state'] == 'blocked']}
 
 
@@ -82,11 +84,18 @@ def _update(item, fields):
 
 def _write(call, ops, target):
     """Apply OPS, returning the patch result (its `items` hold TARGET as stored). A conflict (an item
-    changed since the read) is a ValueError."""
+    changed since the read) is a ValueError; any other failure propagates unchanged."""
     try:
         return call('patch', widget='todo', ops=ops)
-    except (widgets.ItemConflict, RuntimeError) as exc:  # the CLI and relay turn a conflict into a RuntimeError
+    except (widgets.ItemConflict, RuntimeError) as exc:
+        if not _is_conflict(exc):
+            raise
         raise ValueError('todo changed meanwhile (%s). Read the list again and retry' % exc) from exc
+
+
+def _is_conflict(exc):
+    """The CLI and relay turn the server's 409 into a RuntimeError carrying only its text ("todo item t1 changed")."""
+    return isinstance(exc, widgets.ItemConflict) or bool(re.fullmatch(r'todo item \S+ changed', str(exc)))
 
 
 def _find(found, ref):
