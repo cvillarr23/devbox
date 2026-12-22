@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-import user_config
+from devbox.store import user_config
 
 # Same kinds as messages.URGENT; test_settings_registry keeps the two in step.
 MESSAGE_KINDS = ('question', 'blocker', 'contract', 'review', 'github', 'update', 'done')

@@ -55,7 +55,7 @@ UUID = '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10'
 
 
 def _resume(monkeypatch, tmp_path, **fields):
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
     store.write_spawn('stale', {'agent': fields.get('agent', 'claude')})
     resume = {'agent': 'claude', 'session_id': UUID, 'model': 'opus', 'permission_mode': 'plan',
@@ -94,7 +94,7 @@ def test_bad_or_missing_resume_uses_default_layout(monkeypatch, tmp_path):
 
 
 def test_hook_records_resume_for_primary_agent_only(monkeypatch, tmp_path):
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
     store.write_spawn('s', {'agent': 'claude', 'model': 'sonnet'})
     event = {'hook_event_name': 'Stop', 'session_id': UUID, 'cwd': '/w', 'permission_mode': 'default'}
@@ -117,7 +117,7 @@ def _report(store, event, session_id=UUID, **fields):
 
 @pytest.fixture
 def state(monkeypatch, tmp_path):
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
     return store
 

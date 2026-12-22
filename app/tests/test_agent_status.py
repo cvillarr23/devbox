@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import devbox_store as store  # noqa: E402
+from devbox.store import devbox_store as store  # noqa: E402
 
 ME = os.getpid()
 

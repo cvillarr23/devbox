@@ -14,7 +14,7 @@ import time
 
 import aiohttp
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 
 HOLD = 5            # seconds a state must persist before it is announced
 MIN_GAP = 30        # seconds between two notifications for one session

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import release
-import settings_registry
+from devbox.store import settings_registry
 
 
 ROOT = Path(__file__).resolve().parent
@@ -536,7 +536,7 @@ def remaining(home):
     return sorted(installs(home))
 
 
-BUNDLE_APP_FILES = ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox_store.py', 'agent_process.py', 'proc_info.py', 'codex_daemon.py', 'devbox-status', 'cli.py', 'current_session.py', 'spawn.py', 'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'prompt_answer.py', 'work_items.py', 'mcp_server.py', 'user_config.py', 'settings_registry.py', 'release.py', 'usage.py', 'devbox/__init__.py', 'devbox/secrets/__init__.py', 'devbox/secrets/vault_token.py', 'devbox/secrets/secrets_config.py', 'widgets.py', 'needs.py', 'journal.py')
+BUNDLE_APP_FILES = ('remote.py', 'diagnostics.py', 'bootstrap.py', 'devbox/store/devbox_store.py', 'devbox/agents/agent_process.py', 'devbox/agents/proc_info.py', 'devbox/agents/codex_daemon.py', 'devbox-status', 'cli.py', 'devbox/agents/current_session.py', 'spawn.py', 'messages.py', 'devbox/store/events.py', 'devbox/agents/pane_input.py', 'devbox/agents/prompt_templates.py', 'devbox/agents/prompt_answer.py', 'devbox/store/work_items.py', 'mcp_server.py', 'devbox/store/user_config.py', 'devbox/store/settings_registry.py', 'release.py', 'devbox/agents/usage.py', 'devbox/__init__.py', 'devbox/secrets/__init__.py', 'devbox/store/__init__.py', 'devbox/agents/__init__.py', 'devbox/secrets/vault_token.py', 'devbox/secrets/secrets_config.py', 'widgets.py', 'needs.py', 'journal.py')
 
 
 def bundle_sources():
@@ -580,7 +580,7 @@ def install_flags(config):
 
 
 async def bootstrap(config):
-    from environments import run, transport, with_path
+    from devbox.store.environments import run, transport, with_path
     payload = archive()
     # Fixed program; data is transferred on stdin, never interpolated in shell commands.
     program = (ROOT / 'remote_install.py').read_text()

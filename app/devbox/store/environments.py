@@ -10,8 +10,8 @@ from pathlib import Path
 
 import yaml
 
-import devbox_store as store
-import settings_registry
+from devbox.store import devbox_store as store
+from devbox.store import settings_registry
 
 NAME = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 HELPER = '.local/share/devbox/remote.py'

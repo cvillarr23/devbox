@@ -9,7 +9,7 @@ import json
 import time
 from pathlib import Path
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 import messages
 
 RELATIONS = ("parent", "children", "siblings")

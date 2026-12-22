@@ -122,7 +122,7 @@ echo 'export CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/claude-token 2>/dev/null)"
 
 ## What differs from a Linux target
 
-- Agent processes are found through `sysctl` and `libproc` instead of `/proc` (`app/proc_info.py`). Agents must run as the SSH user, which they do.
+- Agent processes are found through `sysctl` and `libproc` instead of `/proc` (`app/devbox/agents/proc_info.py`). Agents must run as the SSH user, which they do.
 - `devbox doctor` shows no AppArmor or seccomp confinement for a Mac target; macOS has neither. Codex uses its macOS Seatbelt sandbox.
 - Claude Code's managed settings path is `/Library/Application Support/ClaudeCode/managed-settings.json`; bootstrap still installs only user-level hooks.
 

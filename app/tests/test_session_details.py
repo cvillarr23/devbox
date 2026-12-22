@@ -7,8 +7,8 @@ from unittest.mock import patch
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import devbox_store as store
-import session_details as details
+from devbox.store import devbox_store as store
+from devbox.agents import session_details as details
 
 
 class DetailsTest(unittest.TestCase):

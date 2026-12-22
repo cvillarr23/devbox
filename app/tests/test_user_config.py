@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import user_config
+from devbox.store import user_config
 
 
 @pytest.fixture(autouse=True)

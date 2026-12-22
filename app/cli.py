@@ -307,7 +307,7 @@ def widget_parser(sub):
 
 
 def current_session(explicit=None):
-    from current_session import detect, SessionDetectionError
+    from devbox.agents.current_session import detect, SessionDetectionError
     try:
         return detect(explicit)
     except SessionDetectionError as exc:
@@ -439,7 +439,7 @@ def run_report(args):
 
 
 def with_view_url(result):
-    import devbox_store
+    from devbox.store import devbox_store
     view_url = devbox_store.public_view_url(result['session'])
     return {**result, 'view_url': view_url} if view_url else result
 
@@ -850,7 +850,7 @@ def main():
     if command == 'devbox' and sys.argv[2:3] == ['ssh-elevated']:
         sys.exit(run_ssh_elevated(sys.argv[3:]))
     if command == 'devbox' and sys.argv[2:3] == ['migrate-sessions']:
-        import migrate_sessions
+        from devbox.store import migrate_sessions
         return migrate_sessions.run(sys.argv[3:])
     parser = argparse.ArgumentParser(prog=command)
     if command == 'devbox-open':
@@ -878,7 +878,7 @@ def main():
         if args.action == 'path':
             if os.environ.get('DEVBOX_REMOTE') == '1':
                 raise ValueError('Notes live in devbox; use devbox-notes cat')
-            import devbox_store
+            from devbox.store import devbox_store
             print(devbox_store.notes_path(args.session))
             return
         content = args.text if args.text not in (None, '-') else sys.stdin.read() if args.action in ('append', 'write') else ''

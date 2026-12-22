@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode
 
-import devbox_store
-import events
+from devbox.store import devbox_store
+from devbox.store import events
 import release
 from redact import redact
 

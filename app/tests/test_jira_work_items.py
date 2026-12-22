@@ -12,7 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pr_watcher
 import spawn
-import work_items
+from devbox.store import work_items
 
 JIRA = work_items.PROVIDERS["jira"]
 GITHUB_PR = {"ref": "acme/billing#44", "title": "ACME-9 totals",

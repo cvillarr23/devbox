@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import browser
 from browser import Browser, resolve_target, validate_url
-import environments
+from devbox.store import environments
 import runtime
 import server
 
@@ -346,9 +346,9 @@ async def test_remote_bootstrap_program_compiles(state, monkeypatch):
     compile(captured['program'], '<bootstrap>', 'exec')
     import base64,io,tarfile
     with tarfile.open(fileobj=io.BytesIO(base64.b64decode(captured['data']))) as tar:
-        assert 'agent_process.py' in tar.getnames()
+        assert 'devbox/agents/agent_process.py' in tar.getnames()
         assert 'plugins/devbox/skills/devbox-browser/SKILL.md' in tar.getnames()
-        assert {'messages.py', 'events.py', 'pane_input.py', 'prompt_templates.py', 'plugins/devbox/skills/devbox-msg/SKILL.md', '.claude-plugin/marketplace.json'} <= set(tar.getnames())
+        assert {'messages.py', 'devbox/store/events.py', 'devbox/agents/pane_input.py', 'devbox/agents/prompt_templates.py', 'plugins/devbox/skills/devbox-msg/SKILL.md', '.claude-plugin/marketplace.json'} <= set(tar.getnames())
 
 
 def test_browser_vnc_fits_whole_desktop():
@@ -361,7 +361,7 @@ def test_browser_vnc_fits_whole_desktop():
 
 
 def _kill_runtime(state, states, links):
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     rt = runtime.Runtime()
     for name in ('pm', 'a', 'b', 'c', 'other'):
         rt.sessions[name] = {'name': name, 'port': 1, 'connection': 'stopped', 'environment': 'local',
@@ -685,7 +685,7 @@ async def test_hanging_relay_request_does_not_stall_others(state, monkeypatch):
 @pytest.mark.asyncio
 async def test_relayed_kill_of_remote_child_completes(state):
     """A remote parent spawns a remote child, then kills it over the relay (#166)."""
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     rt = _relay_runtime(state, 'pm', 'probe')
     store.update_meta('probe', {'parent': 'pm'})
     kill = _request('c', 'pm', 'kill', {'names': ['probe']})
@@ -775,7 +775,7 @@ async def test_kill_disconnected_remote_session_always_succeeds(state, monkeypat
 
 @pytest.mark.asyncio
 async def test_kill_logs_child_ended_to_the_parent_with_state_and_pr(state, monkeypatch):
-    import events
+    from devbox.store import events
     import pr_watcher
     rt = runtime.Runtime()
     for name in ('pm', 'kid'):

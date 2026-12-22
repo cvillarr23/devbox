@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-import events
+from devbox.store import events
 import report
 from redact import redact
 

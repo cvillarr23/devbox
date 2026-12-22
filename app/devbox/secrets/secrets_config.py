@@ -5,7 +5,7 @@ Values come from the [secrets] settings, which keep the older DEVBOX_BAO_* names
 """
 import os
 
-import settings_registry
+from devbox.store import settings_registry
 
 LABELS = {'openbao': 'OpenBao', 'vault': 'Vault'}
 CLIS = {'openbao': 'bao', 'vault': 'vault'}

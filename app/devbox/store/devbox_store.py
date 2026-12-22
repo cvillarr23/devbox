@@ -17,11 +17,11 @@ import time
 import traceback
 import urllib.parse
 import uuid
-import agent_process
-import codex_daemon
-import proc_info
-import prompt_templates
-import work_items
+from devbox.agents import agent_process
+from devbox.agents import codex_daemon
+from devbox.agents import proc_info
+from devbox.agents import prompt_templates
+from devbox.store import work_items
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")

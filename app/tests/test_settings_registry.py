@@ -15,9 +15,9 @@ import messages
 import runtime
 import server
 from devbox.secrets import secrets_config
-import settings_registry
+from devbox.store import settings_registry
 import spawn
-import user_config
+from devbox.store import user_config
 
 ENV_VARS = ("DEVBOX_DEFAULT_ENVIRONMENT", "DEVBOX_WORKSPACE", "DEVBOX_OPEN_TARGET", "DEVBOX_LOGIN_DAYS", "DEVBOX_NATIVE",
             "DEVBOX_SECRETS_ADDR", "DEVBOX_BAO_ADDR", "VAULT_ADDR", "VAULT_NAMESPACE", "BAO_NAMESPACE", "BAO_ADDR",
@@ -141,7 +141,7 @@ def test_login_days_and_default_environment_follow_the_registry(home, monkeypatc
     assert server._login_max_age() is None
     (home / "local.toml").write_text('[general]\nlogin_days = 2\ndefault_environment = "work"\n')
     assert server._login_max_age() == 2 * 86400
-    import environments
+    from devbox.store import environments
     assert environments.default_name({"local": {}, "work": {}}) == "work"
     with pytest.raises(ValueError, match="work"):
         environments.default_name({"local": {}})

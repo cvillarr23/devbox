@@ -33,9 +33,9 @@ from pathlib import Path
 APP = os.environ.get('MSGCHK_APP') or ('/opt/devbox/app' if os.path.isdir('/opt/devbox/app') else str(Path(__file__).resolve().parents[1] / 'app'))
 sys.path.insert(0, APP)
 
-import devbox_store as store  # noqa: E402
+from devbox.store import devbox_store as store  # noqa: E402
 import messages  # noqa: E402
-import pane_input  # noqa: E402
+from devbox.agents import pane_input  # noqa: E402
 
 A, B, C = 'msgchk-a', 'msgchk-b', 'msgchk-c'
 HOME_DIR = Path.home() / 'msgchk'

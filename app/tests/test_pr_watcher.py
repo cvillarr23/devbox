@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import devbox_store as store
-import environments
-import events
+from devbox.store import devbox_store as store
+from devbox.store import environments
+from devbox.store import events
 import pr_watcher
 import runtime
 import widgets

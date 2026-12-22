@@ -2,7 +2,7 @@
 import os
 import time
 
-import proc_info
+from devbox.agents import proc_info
 
 
 def identity(pid):

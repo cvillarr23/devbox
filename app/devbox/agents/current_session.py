@@ -4,8 +4,8 @@ import json
 import os
 from pathlib import Path
 
-import agent_process
-import devbox_store as store
+from devbox.agents import agent_process
+from devbox.store import devbox_store as store
 
 
 class SessionDetectionError(ValueError):

@@ -10,8 +10,8 @@ import threading
 import time
 from pathlib import Path
 
-import devbox_store as store
-import proc_info
+from devbox.store import devbox_store as store
+from devbox.agents import proc_info
 
 _lock = threading.Lock()
 _cache = (0, [])

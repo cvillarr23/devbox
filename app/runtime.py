@@ -12,9 +12,9 @@ import time
 import uuid
 from pathlib import Path
 
-import devbox_store as store
-import environments
-import events
+from devbox.store import devbox_store as store
+from devbox.store import environments
+from devbox.store import events
 import spawn as child_session
 from devbox.secrets import auth_relay
 import bootstrap
@@ -23,14 +23,14 @@ import message_router
 import messages
 import notify
 import release
-import settings_registry
+from devbox.store import settings_registry
 import pr_watcher
-import prompt_answer
+from devbox.agents import prompt_answer
 import status_hub
 import updates
-import user_config
+from devbox.store import user_config
 import widgets
-import work_items
+from devbox.store import work_items
 from browser import Browser
 
 ROOT = Path(__file__).resolve().parent

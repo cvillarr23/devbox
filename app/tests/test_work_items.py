@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 import spawn
-import work_items
+from devbox.store import work_items
 
 PR = {"ref": "acme/billing#44", "issue": {"ref": "acme/billing#12", "url": "https://github.com/acme/billing/issues/12",
                                           "title": "Fix totals", "state": "OPEN"}}

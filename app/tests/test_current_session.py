@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import agent_process
-import current_session
+from devbox.agents import agent_process
+from devbox.agents import current_session
 
 
 class CurrentSessionTest(unittest.TestCase):

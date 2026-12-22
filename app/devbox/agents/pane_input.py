@@ -19,8 +19,8 @@ import termios
 import threading
 import time
 
-import devbox_store as store
-import prompt_templates
+from devbox.store import devbox_store as store
+from devbox.agents import prompt_templates
 
 # Panes per tab in a devbox session are few; this bounds the focus search.
 MAX_FOCUS_STEPS = 8

@@ -3,7 +3,7 @@ import os
 import time
 from urllib.parse import parse_qs, urlsplit
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 
 CALLBACK_PATH = '/oidc/callback'
 TTL_SECONDS = 300

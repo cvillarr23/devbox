@@ -9,8 +9,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import agent_process
-import devbox_store as store
+from devbox.agents import agent_process
+from devbox.store import devbox_store as store
 
 
 class ProcessTest(unittest.TestCase):
@@ -76,7 +76,7 @@ class ProcessTest(unittest.TestCase):
 
 class DaemonStatusTest(ProcessTest):
     def test_daemon_working_waiting_completion_ack(self):
-        import codex_daemon
+        from devbox.agents import codex_daemon
         self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
         thread = {'id': 'thread-1', 'cwd': '/workspace', 'status': {'type': 'active', 'activeFlags': []}, 'updatedAt': 1}
         with patch.object(codex_daemon, 'threads', return_value=[thread]):
@@ -91,7 +91,7 @@ class DaemonStatusTest(ProcessTest):
             self.assertEqual(store.session_status('work')['state'], 'working')
 
     def test_daemon_waiting_writes_a_typed_prompt_until_it_resolves(self):
-        import codex_daemon
+        from devbox.agents import codex_daemon
         self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
         thread = {'id': 'thread-1', 'cwd': '/workspace', 'status': {'type': 'active', 'activeFlags': ['waitingOnApproval']}}
         with patch.object(codex_daemon, 'threads', return_value=[thread]):
@@ -107,7 +107,7 @@ class DaemonStatusTest(ProcessTest):
             self.assertEqual((prompt['type'], prompt['id']), ('input', '0-2'))
 
     def test_daemon_leaves_hook_prompts_alone(self):
-        import codex_daemon
+        from devbox.agents import codex_daemon
         self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
         store.record_agent_event('work', '0', 'codex', {'hook_event_name': 'PermissionRequest', 'tool_name': 'Bash',
                                                         'tool_input': {'command': 'ls'}}, os.getpid())
@@ -117,7 +117,7 @@ class DaemonStatusTest(ProcessTest):
         self.assertEqual((prompt['source'], prompt['permission']['input']), ('hook', {'command': 'ls'}))
 
     def test_ambiguous_daemon_threads_keep_status_unavailable(self):
-        import codex_daemon
+        from devbox.agents import codex_daemon
         self.process(os.getpid())
         threads = [{'id': name, 'cwd': '/workspace', 'status': {'type': 'active'}} for name in ('a', 'b')]
         with patch.object(codex_daemon, 'threads', return_value=threads):
@@ -125,7 +125,7 @@ class DaemonStatusTest(ProcessTest):
 
 class FreshThreadTest(unittest.TestCase):
     def test_fresh_terminal_excludes_stale_loaded_threads(self):
-        import codex_daemon
+        from devbox.agents import codex_daemon
         process = {'agent': 'codex', 'cwd': '/workspace', 'fresh': True, 'started_at': 1000}
         threads = [{'id': 'old', 'cwd': '/workspace', 'createdAt': 500},
                    {'id': 'new', 'cwd': '/workspace', 'createdAt': 1002}]

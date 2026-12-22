@@ -116,7 +116,7 @@ def test_message_flag_overrides_the_kind():
 
 
 def test_session_setting_beats_user_config_and_quiet_beats_nudge(state):
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     write_config(state, '[messages]\nnudge = ["update", "review"]\n')
     store.update_meta("a", {"messages": {"nudge": ["done", "question"], "quiet": ["question", "review"]}})
     assert urgent(kind="done") is True       # session nudge, not in the user config
@@ -131,14 +131,14 @@ def test_user_config_replaces_the_default_set(state):
 
 
 def test_message_flag_beats_session_setting(state):
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     store.update_meta("a", {"messages": {"quiet": ["blocker"]}})
     assert urgent(kind="blocker") is False
     assert urgent(kind="blocker", urgency="urgent") is True
 
 
 def test_a_parent_session_nudges_on_done_by_default():
-    import devbox_store as store
+    from devbox.store import devbox_store as store
     assert urgent("pm", "done") is False
     store.update_meta("kid", {"parent": "pm"})
     assert urgent("pm", "done") is True
@@ -209,8 +209,8 @@ def test_nudge_after_and_batch_window_come_from_user_config(state):
 
 import os
 
-import devbox_store as store
-import events
+from devbox.store import devbox_store as store
+from devbox.store import events
 
 PERMISSION = {"choices": {"yes": "Yes", "always": "Yes, and always allow", "no": "No"}, "options": []}
 

@@ -13,9 +13,9 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 from devbox.secrets import secrets_config
-import settings_registry
+from devbox.store import settings_registry
 
 DEFAULT_JWT = '/etc/devbox-bao/token'
 ROUND_SECONDS = 30

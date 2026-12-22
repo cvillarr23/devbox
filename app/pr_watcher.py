@@ -13,13 +13,13 @@ import sys
 import time
 from pathlib import Path
 
-import devbox_store as store
-import environments
-import events
+from devbox.store import devbox_store as store
+from devbox.store import environments
+from devbox.store import events
 import journal
 import message_router
 import messages
-import work_items
+from devbox.store import work_items
 
 CYCLE_TICKS = 60
 MERGED_WINDOW = 24 * 3600

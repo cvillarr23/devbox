@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import events
-import devbox_store as store
+from devbox.store import events
+from devbox.store import devbox_store as store
 
 
 @pytest.fixture(autouse=True)

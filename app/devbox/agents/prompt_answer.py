@@ -27,9 +27,9 @@ None, "reason"}, {"result": "busy", "reason"} or {"result": "failed",
 """
 import time
 
-import devbox_store as store
-import pane_input
-import prompt_templates as templates
+from devbox.store import devbox_store as store
+from devbox.agents import pane_input
+from devbox.agents import prompt_templates as templates
 
 SETTLE = 0.3  # seconds after typing before the next look, for the screen to redraw
 LOOK_TRIES = 6  # looks per step before a mismatch counts (the screen may still be redrawing)

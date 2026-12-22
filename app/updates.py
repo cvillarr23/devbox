@@ -19,10 +19,10 @@ from pathlib import Path
 
 import aiohttp
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 import message_router
 import release
-import settings_registry
+from devbox.store import settings_registry
 
 API = 'https://api.github.com/repos/cvillarr23/devbox'
 SENDER = {'session': 'devbox', 'pane': None}

@@ -13,14 +13,14 @@ import json
 import time
 from pathlib import Path
 
-import agent_process
-import devbox_store as store
-import events
+from devbox.agents import agent_process
+from devbox.store import devbox_store as store
+from devbox.store import events
 import message_router
 import messages
-import usage
+from devbox.agents import usage
 import widgets
-import work_items
+from devbox.store import work_items
 
 DEPTH = 2           # default subtree depth below the root
 STALE = 5           # seconds after the last good tick when readers stop trusting the cache
