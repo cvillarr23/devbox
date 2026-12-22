@@ -19,8 +19,8 @@ def call(action, **args):
     if action == 'get':
         return widgets.read('s', args['widget'])
     try:
-        return widgets.patch('s', args['widget'], args['ops'], 'agent')
-    except widgets.ItemConflict as exc:
+        return widgets.patch('s', args['widget'], args['ops'], 'agent', args.get('base_rev'))
+    except (widgets.ItemConflict, widgets.RevConflict) as exc:
         raise RuntimeError(str(exc))
 
 
@@ -138,6 +138,36 @@ def test_a_concurrent_start_makes_the_mirror_retry_instead_of_leaving_two_in_pro
     todo.mirror_claude(racy, plan(('c', 'in_progress')))
     states = [i['state'] for i in widgets.read('s', 'todo')['items'] if i['state'] == 'in_progress']
     assert len(states) == 1
+
+
+def test_an_add_that_lands_after_the_read_makes_the_mirror_retry():
+    racing = {'once': True}
+
+    def racy(action, **args):
+        out = call(action, **args)
+        if action == 'get' and racing.pop('once', False):
+            widgets.patch('s', 'todo', [{'op': 'add', 'fields': {'text': 'own', 'state': 'in_progress'}}], 'agent')
+        return out
+    todo.mirror_claude(racy, plan(('c', 'in_progress')))
+    assert {i['text']: i['state'] for i in widgets.read('s', 'todo')['items']} == {'own': 'pending', 'c': 'in_progress'}
+
+
+def test_two_mirrors_that_read_an_empty_list_do_not_both_add():
+    stale = widgets.read('s', 'todo')
+    todo.mirror_claude(call, plan(('c', 'pending')))
+    reads = iter([stale])
+    todo.mirror_claude(lambda a, **k: next(reads, None) or call(a, **k) if a == 'get' else call(a, **k), plan(('c', 'pending')))
+    assert [i['text'] for i in widgets.read('s', 'todo')['items']] == ['c']
+
+
+def test_the_hook_switches_to_the_relay_before_it_calls(monkeypatch):
+    from devbox.cli import cli
+    seen = []
+    monkeypatch.setattr(cli, 'use_relay_without_socket', lambda: seen.append('relay'))
+    monkeypatch.setattr(cli, 'invoke', lambda session, op, args: seen.append('invoke') or call(args.pop('action'), **args))
+    devbox_status._mirror_todos('claude', {'hook_event_name': 'PostToolUse', 'tool_name': 'TodoWrite',
+                                            'tool_input': {'todos': plan(('a', 'pending'))}}, 's')
+    assert seen[0] == 'relay' and 'invoke' in seen
 
 
 def test_only_claudes_posttooluse_todowrite_reaches_the_widget(monkeypatch):

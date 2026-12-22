@@ -95,7 +95,8 @@ def _write(call, ops, target):
 
 def _is_conflict(exc):
     """The CLI and relay turn the server's 409 into a RuntimeError carrying only its text ("todo item t1 changed")."""
-    return isinstance(exc, widgets.ItemConflict) or bool(re.fullmatch(r'todo item \S+ changed', str(exc)))
+    return (isinstance(exc, (widgets.ItemConflict, widgets.RevConflict))
+            or bool(re.fullmatch(r'todo item \S+ changed|todo changed since base_rev', str(exc))))
 
 
 def _find(found, ref):
@@ -134,14 +135,15 @@ def mirror_claude(call, todos):
     since survives a TodoWrite that did not move that step. Items without `src` are never touched.
     Returns the number of ops written."""
     wanted = _claude_steps(todos)
-    for _ in range(2):
-        ops = _mirror_ops(items(call), wanted)
+    for _ in range(3):
+        doc = call('get', widget='todo')
+        ops = _mirror_ops(doc['items'], wanted)
         if not ops:
             return 0
         try:
-            call('patch', widget='todo', ops=ops)
+            call('patch', widget='todo', ops=ops, base_rev=doc.get('rev'))
             return len(ops)
-        except (widgets.ItemConflict, RuntimeError) as exc:
+        except (widgets.ItemConflict, widgets.RevConflict, RuntimeError) as exc:
             if not _is_conflict(exc):
                 raise
     return 0  # still racing a user: the next TodoWrite reconciles

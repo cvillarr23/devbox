@@ -79,6 +79,7 @@ def _mirror_todos(agent, payload, session, pane=None):
     tool_input = payload.get("tool_input")
     try:
         from devbox.cli import cli
+        cli.use_relay_without_socket()
 
         def call(action, **args):  # as this session, through the gateway (or the relay on a remote target)
             return cli.invoke(session, 'widget', {'action': action, 'session': session, 'pane': pane, **args})

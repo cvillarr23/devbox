@@ -360,8 +360,10 @@ def _items_doc(name, widget):
 
 # --- item writes ------------------------------------------------------------
 
-def patch(name, widget, ops, by):
-    """Apply OPS to NAME's WIDGET as BY (see actor()), all or none. Returns
+def patch(name, widget, ops, by, base_rev=None):
+    """Apply OPS to NAME's WIDGET as BY (see actor()), all or none; with BASE_REV (an items widget), only
+    if nothing was written since that rev (RevConflict), which is what guards a patch against additions
+    made after its read. Returns
     {rev, items, changes}; CHANGES is [{op, before, after}] for the hooks that react to writes."""
     s = spec(widget)
     if not isinstance(ops, list) or not ops:
@@ -372,6 +374,8 @@ def patch(name, widget, ops, by):
         if s.shape == "log":
             return _log_patch(name, widget, s, ops, by)
         doc = _items_doc(name, widget)
+        if base_rev is not None and base_rev != doc["rev"]:
+            raise RevConflict(widget, {"rev": doc["rev"], "items": doc["items"]})
         changes = [_apply(widget, s, doc, op, by) for op in ops]
         doc["rev"] += 1
         _write_json(name, _path(name, widget), doc)
