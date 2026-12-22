@@ -12,13 +12,13 @@ import time
 from pathlib import Path
 
 import bootstrap
-import devbox_store as store
-import work_items
-import pane_input
-import prompt_templates
+from devbox.store import devbox_store as store
+from devbox.store import work_items
+from devbox.agents import pane_input
+from devbox.agents import prompt_templates
 from devbox.secrets import secrets_config
-import settings_registry
-import user_config
+from devbox.store import settings_registry
+from devbox.store import user_config
 
 ROOT = Path(__file__).resolve().parent
 AGENTS = ("claude", "codex")

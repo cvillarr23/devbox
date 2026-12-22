@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-import user_config
+from devbox.store import user_config
 
 FIELDS = ("provider", "key", "title", "state", "url")
 MAX_LEN = {"provider": 32, "key": 128, "title": 300, "state": 32, "url": 2048}

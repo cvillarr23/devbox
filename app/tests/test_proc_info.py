@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import pane_input  # noqa: E402
-import proc_info  # noqa: E402
+from devbox.agents import pane_input  # noqa: E402
+from devbox.agents import proc_info  # noqa: E402
 
 CHILD = '''
 import os, sys, time

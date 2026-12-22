@@ -10,7 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import environments
+from devbox.store import environments
 import runtime
 import server
 

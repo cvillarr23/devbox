@@ -15,9 +15,9 @@ import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import agent_process
-import devbox_store as store
-import events
+from devbox.agents import agent_process
+from devbox.store import devbox_store as store
+from devbox.store import events
 import messages
 import notify
 import release
@@ -639,7 +639,7 @@ def test_bundle_hash_follows_helper_files(monkeypatch, tmp_path):
     extra = tmp_path / 'events.py'
     extra.write_text('changed')
     sources = bootstrap.bundle_sources()
-    monkeypatch.setattr(bootstrap, 'bundle_sources', lambda: [(n, extra if n == 'events.py' else p) for n, p in sources])
+    monkeypatch.setattr(bootstrap, 'bundle_sources', lambda: [(n, extra if n == 'devbox/store/events.py' else p) for n, p in sources])
     assert bootstrap.bundle_hash.__wrapped__() != before
 
 

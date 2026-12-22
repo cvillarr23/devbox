@@ -3,7 +3,7 @@ import json
 import os
 import sys
 from pathlib import Path
-import environments
+from devbox.store import environments
 import remote
 import spawn
 

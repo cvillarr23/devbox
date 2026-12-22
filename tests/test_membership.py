@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import devbox_store as store
-import events
+from devbox.store import devbox_store as store
+from devbox.store import events
 import message_router
 import runtime
 import server

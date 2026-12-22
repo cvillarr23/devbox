@@ -20,7 +20,7 @@ import re
 import time
 import urllib.parse
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 
 ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 MAX_ITEMS = 500

@@ -19,20 +19,20 @@ import access_auth
 from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
 import bootstrap
-import devbox_store as store
-import environments
-import events
+from devbox.store import devbox_store as store
+from devbox.store import environments
+from devbox.store import events
 import message_router
 import messages
 import diagnostics
-import prompt_answer
+from devbox.agents import prompt_answer
 import release
 import report
 from devbox.secrets import secrets_config
-import session_details
-import settings_registry
+from devbox.agents import session_details
+from devbox.store import settings_registry
 import status_hub
-import work_items
+from devbox.store import work_items
 import updates
 import widgets
 from runtime import HelperTooOld, Runtime, TargetOffline

@@ -9,7 +9,7 @@ OpenBao/Vault access for sessions:
 - `bao_elevate`: `devbox bao-elevate`, short-lived elevated tokens.
 - `ssh_elevated`: `devbox ssh-elevated`, privileged SSH with an elevated secret.
 
-**May import:** `devbox.store` and `devbox.agents`, and nothing above them (see [the package README](../README.md)). Until `store` moves, that means the flat `devbox_store`, `settings_registry` and `user_config` modules.
+**May import:** `devbox.store` and `devbox.agents`, and nothing above them (see [the package README](../README.md)). `secrets_config` reads `devbox.store.settings_registry`.
 
 **Remote helper bundle:** `vault_token` and `secrets_config` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 

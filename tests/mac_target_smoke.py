@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
 import bootstrap  # noqa: E402
-import environments  # noqa: E402
+from devbox.store import environments  # noqa: E402
 
 NAME = 'mac-smoke'
 # argv[0] must read `claude` for process discovery, as a real install's does.
@@ -61,7 +61,7 @@ def live(config):
 PROBE = """
 import os, subprocess, sys
 sys.path.insert(0, os.path.expanduser('~/.local/share/devbox'))
-import proc_info as P
+from devbox.agents import proc_info as P
 print(subprocess.run(['zellij', 'list-sessions', '-n'], capture_output=True, text=True).stdout)
 print(subprocess.run(['ps', '-axo', 'pid,ppid,stat,command'], capture_output=True, text=True).stdout)
 for pid in P.pids():

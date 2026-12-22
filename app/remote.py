@@ -16,11 +16,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
 sys.path.insert(0, str(ROOT))
-import agent_process
-import devbox_store as store
+from devbox.agents import agent_process
+from devbox.store import devbox_store as store
 import spawn as child_session
 import messages
-import usage
+from devbox.agents import usage
 
 
 def relay_wait():
@@ -244,7 +244,7 @@ def rpc(request):
             return vault_token.status(request['addr'], request.get('namespace') or '', request.get('label') or 'OpenBao')
         raise ValueError('Unknown bao-token action')
     if op in USER_OPERATIONS:
-        import prompt_answer
+        from devbox.agents import prompt_answer
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')
         if 'typing' in request:  # the gateway's lease right now, newer than the last snapshot's

@@ -26,7 +26,7 @@ import json
 import os
 import time
 
-import devbox_store as store
+from devbox.store import devbox_store as store
 
 FILE = "events.jsonl"
 MAX_BYTES = 1024 * 1024

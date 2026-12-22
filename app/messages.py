@@ -12,9 +12,9 @@ import sys
 import threading
 import time
 
-import devbox_store as store
-import events
-import user_config
+from devbox.store import devbox_store as store
+from devbox.store import events
+from devbox.store import user_config
 
 KINDS = store.MESSAGE_KINDS
 # By default update and done only wait in the inbox; the rest interrupt the
@@ -299,7 +299,7 @@ def nudge_due(name, get_status, type_line=None, now=None):
         return []
     _mark_nudged(name, {i for ids in by_pane.values() for i in ids}, now)
     if type_line is None:
-        import pane_input
+        from devbox.agents import pane_input
         type_line = pane_input.type_line
     for pane, ids in by_pane.items():
         line = "%d devbox message%s: run devbox-msg inbox --unread" % (len(ids), "" if len(ids) == 1 else "s")

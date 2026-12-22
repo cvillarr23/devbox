@@ -9,7 +9,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import devbox_store as store
+from devbox.store import devbox_store as store
 import messages
 import runtime
 import server

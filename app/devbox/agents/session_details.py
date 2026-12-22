@@ -3,8 +3,8 @@ import json
 import os
 from pathlib import Path
 
-import devbox_store as store
-import proc_info
+from devbox.store import devbox_store as store
+from devbox.agents import proc_info
 
 def valid_gitdir(gitdir, common_dir):
     # A leftover .git directory is not enough. Linked worktrees keep HEAD

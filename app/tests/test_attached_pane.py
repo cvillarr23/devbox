@@ -7,7 +7,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-import devbox_store as store  # noqa: E402
+from devbox.store import devbox_store as store  # noqa: E402
 
 SID = "0ed0a90c-e81c-424d-ae00-3e89adf4fbeb"
 

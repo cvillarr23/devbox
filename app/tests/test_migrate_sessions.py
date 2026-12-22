@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import environments
-import migrate_sessions
+from devbox.store import environments
+from devbox.store import migrate_sessions
 
 POD = {'type': 'kubernetes', 'namespace': 'ns', 'selector': 'app=w', 'container': 'c', 'pod': 'w-1', 'pod_uid': 'u'}
 

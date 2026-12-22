@@ -1,0 +1,19 @@
+# devbox.store
+
+Persistent state and configuration:
+
+- `devbox_store`: sessions, their metadata and state files under the state directory.
+- `environments`: SSH environments (targets) and the transport commands to reach them.
+- `user_config`: the user's `config.toml`.
+- `settings_registry`: every setting the Settings page and `config.toml` know, with validation.
+- `work_items`: GitHub and Jira work items attached to sessions.
+- `events`: the append-only event log.
+- `migrate_sessions`: moving sessions between environments.
+
+**May import:** `devbox.agents` only, and nothing above (see [the package README](../README.md)). `devbox_store` uses `agents` to describe a session's agent, and several `agents` modules read the store. That cycle is known, and breaking it is a follow-up. Keep both packages' `__init__.py` empty so neither side runs code at import time.
+
+**Remote helper bundle:** `devbox_store`, `events`, `work_items`, `user_config` and `settings_registry` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
+
+**Tests:** `app/tests/test_devbox_store.py`, `test_settings_environments.py`, `test_user_config.py`, `test_settings_registry.py`, `test_work_items.py`, `test_jira_work_items.py`, `test_events.py`, `test_migrate_sessions.py`. They move to `tests/unit/store/` with the test move.
+
+**Docs:** [Configuration: persistent directories](../../../docs/configuration.md#persistent-directories), [Jira work items](../../../docs/configuration.md#jira-work-items), [Settings page](../../../docs/configuration.md#settings-page), [Operations: moving sessions between environments](../../../docs/operations.md#moving-sessions-between-environments).

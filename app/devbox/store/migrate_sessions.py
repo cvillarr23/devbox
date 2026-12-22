@@ -14,8 +14,8 @@ import sys
 import time
 from pathlib import Path
 
-import devbox_store as store
-import environments
+from devbox.store import devbox_store as store
+from devbox.store import environments
 
 
 def server_running():

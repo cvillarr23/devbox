@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 
 from devbox.secrets import secrets_config
-import settings_registry
+from devbox.store import settings_registry
 from devbox.secrets.auth_relay import CALLBACK_PATH, Expired, Unknown
 from devbox.secrets.vault_token import read_token, summarize, write_token
 

@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli
-import devbox_store as store
+from devbox.store import devbox_store as store
 import runtime
 
 
