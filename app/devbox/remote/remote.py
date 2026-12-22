@@ -20,7 +20,7 @@ os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox
 sys.path.insert(0, str(ROOT))
 from devbox.agents import agent_process
 from devbox.store import devbox_store as store
-import spawn as child_session
+from devbox.runtime import spawn as child_session
 from devbox.messaging import messages
 from devbox.agents import usage
 

@@ -2,8 +2,8 @@
 
 Devbox runs Claude and Codex sessions in Zellij behind ttyd. Its parts:
 
-- **Gateway** (`app/server.py`): aiohttp on one asyncio event loop. It serves the dashboard and the HTTP and Unix-socket APIs.
-- **Runtime** (`app/runtime.py`): spawns, kills and polls sessions, and owns `rt.lock`.
+- **Gateway** (`app/devbox/gateway/server.py`, launched by `app/server.py`): aiohttp on one asyncio event loop. It serves the dashboard and the HTTP and Unix-socket APIs.
+- **Runtime** (`app/devbox/runtime/runtime.py`): spawns, kills and polls sessions, and owns `rt.lock`.
 - **Store** (`app/devbox/store/devbox_store.py`, `app/devbox/messaging/widgets.py`, `app/devbox/messaging/journal.py`, `app/devbox/messaging/needs.py`): versioned session state on disk.
 - **Remote helper**: a bundle of `app/` files run on SSH and Kubernetes targets.
 - **Web UI** (`app/web/`): Preact and htm, no build step.

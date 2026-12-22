@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 /opt/devbox/app/clipboard.py wl-copy "$@"
+PYTHONPATH=/opt/devbox/app exec python3 -P -m devbox.runtime.clipboard wl-copy "$@"

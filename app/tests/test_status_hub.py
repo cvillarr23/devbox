@@ -19,12 +19,12 @@ from devbox.agents import agent_process
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.messaging import messages
-import notify
+from devbox.runtime import notify
 from devbox.install import release
 from devbox.remote import remote
-import runtime
-import server
-import status_hub
+from devbox.runtime import runtime
+from devbox.gateway import server
+from devbox.runtime import status_hub
 
 ME = os.getpid()
 

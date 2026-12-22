@@ -14,7 +14,7 @@ import cli
 from devbox.store import devbox_store as store
 from devbox.messaging import journal
 import mcp_server
-import runtime
+from devbox.runtime import runtime
 from devbox.messaging import widgets
 
 

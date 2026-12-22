@@ -502,7 +502,7 @@ def test_nudge_defers_while_the_user_types_and_dropped_digests_do_not_count_towa
 
 
 def test_a_watched_prompt_is_matched_by_id_and_unknown_children_still_need_the_pm():
-    import runtime
+    from devbox.runtime import runtime
     rt = runtime.Runtime.__new__(runtime.Runtime)
     rt.hub = type("Hub", (), {"nodes": {"c": {"state": "waiting", "prompts": [{"id": "0-2", "type": "plan"}]},
                                          "u": {"state": "unavailable", "prompts": []}}})()

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import spawn
+from devbox.runtime import spawn
 
 LISTING = ('live [Created 2m ago] (current)\n'
            'stale [Created 1h ago] (EXITED - attach to resurrect)\n')

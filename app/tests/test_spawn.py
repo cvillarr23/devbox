@@ -10,9 +10,9 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.store import devbox_store as store
-import runtime
-import server
-import spawn
+from devbox.runtime import runtime
+from devbox.gateway import server
+from devbox.runtime import spawn
 
 
 def test_plan_defaults_and_validation():
@@ -257,7 +257,7 @@ def test_bootstrap_ships_spawn_module():
     import base64, io, tarfile
     from devbox.install import bootstrap
     names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
-    assert 'spawn.py' in names and 'plugins/devbox/skills/devbox-spawn/SKILL.md' in names
+    assert 'devbox/runtime/spawn.py' in names and 'plugins/devbox/skills/devbox-spawn/SKILL.md' in names
 
 
 def test_color_env_defaults_and_respects_operator():

@@ -10,8 +10,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from unittest.mock import AsyncMock
 
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 
 TEAM = 'team.cloudflareaccess.com'
 AUD = 'aud-one'

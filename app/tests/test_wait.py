@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli
 from devbox.store import devbox_store as store
-import runtime
+from devbox.runtime import runtime
 
 
 @pytest.fixture

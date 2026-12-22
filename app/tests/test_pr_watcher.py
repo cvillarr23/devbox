@@ -12,7 +12,7 @@ from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
 from devbox.messaging import pr_watcher
-import runtime
+from devbox.runtime import runtime
 from devbox.messaging import widgets
 
 
@@ -609,7 +609,7 @@ def test_gh_failure_keeps_status_file(recorded, monkeypatch):
 
 
 def test_hub_reads_the_file_the_watcher_wrote(recorded):
-    import status_hub
+    from devbox.runtime import status_hub
     rt, _ = recorded
     cycle(rt)
     hub = status_hub.StatusHub.__new__(status_hub.StatusHub)

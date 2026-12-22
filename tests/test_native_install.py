@@ -158,7 +158,7 @@ def test_uninstall_keeps_a_helper_on_the_same_account(mac):
 
 
 def test_sessions_get_the_native_shims_that_outlive_an_upgrade(mac, monkeypatch):
-    import spawn
+    from devbox.runtime import spawn
     monkeypatch.setenv('DEVBOX_BIN_DIR', str(mac.bin))
     assert spawn.bin_dir() == mac.bin and spawn.devbox_open() == str(mac.bin / 'devbox-open')
 

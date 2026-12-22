@@ -17,8 +17,8 @@ import cli
 from devbox.store import devbox_store as store
 from devbox.messaging import message_router
 from devbox.messaging import messages
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 from devbox.messaging import widgets
 
 

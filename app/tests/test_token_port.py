@@ -11,8 +11,8 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from unittest.mock import AsyncMock
 
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 from test_access_auth import AUD, TEAM, Clock, Jwks, Signer, headers
 
 

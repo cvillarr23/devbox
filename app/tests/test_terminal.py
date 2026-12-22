@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import runtime
+from devbox.runtime import runtime
 
 
 def test_a_remote_session_attaches_through_its_transport(tmp_path):
