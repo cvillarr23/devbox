@@ -23,7 +23,8 @@ function Prs({prs}) {
   return prs.map(prProps).filter(Boolean).map((pr) => html`<${PrBadge} key=${pr.repo + pr.n} pr=${pr}/>`);
 }
 
-// One worker line: its state, progress, needs, blockers and PRs; a click opens it.
+// One worker line: its state, progress, needs, blockers and PRs; a click opens it. A PR link inside
+// opens only the PR, not the worker as well.
 function WorkerRow({worker, onOpen}) {
   const todo = worker.todo || {};
   const waiting = worker.needs_open + worker.prompts;
@@ -33,7 +34,7 @@ function WorkerRow({worker, onOpen}) {
       ${todo.total > 0 && html`<${Progress} thin done=${todo.done} total=${todo.total} blocked=${worker.blockers}/>`}
       ${waiting > 0 && html`<${Badge} tone="waiting" icon="flag">${waiting}<span class="dx-sr"> waiting on you</span><//>`}
       ${worker.blockers > 0 && html`<${Badge} tone="bad" icon="alert">${worker.blockers} blocked<//>`}
-      <${Prs} prs=${worker.prs}/>`}/></div>`;
+      <span class="dx-acts" onClick=${(e) => e.stopPropagation()}><${Prs} prs=${worker.prs}/></span>`}/></div>`;
 }
 
 function Waits({dep}) {
