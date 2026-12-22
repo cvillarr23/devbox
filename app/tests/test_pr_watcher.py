@@ -810,16 +810,16 @@ def test_a_commit_wait_pins_the_branch_head_and_reports_its_ci(waits):
     node[1] = commit_node([run_node("image")])
     wait_cycle(rt)
     revs = [a for argv in calls for a in argv if a.startswith("rev=")]
-    assert revs == ["rev=main", "rev=c0ffee1234"]  # pinned: a later push to main does not move the wait
+    assert revs == ["rev=main^{commit}", "rev=c0ffee1234^{commit}"]  # pinned: a later push to main does not move the wait
     assert sent == [("c1", "github", "CI passed on o/r@main at c0ffee1: 1 checks "
                                      "(https://github.com/o/r/commit/c0ffee1234)")]
 
 
-def test_a_commit_wait_reports_a_failed_job_and_follows_a_tag_to_its_commit(waits):
+def test_a_commit_wait_reports_a_failed_job_of_a_tag(waits):
     rt, sent, prs, node, logs, calls = waits
     pr_watcher.ci_waits.add("c1", "o/r@v1.2.0")
     logs["4"] = "##[error]push denied\n"
-    node[1] = {"target": commit_node([run_node("release", conclusion="FAILURE", job=4)])}
+    node[1] = commit_node([run_node("release", conclusion="FAILURE", job=4)])  # GitHub peels the tag (^{commit})
     wait_cycle(rt)
     assert sent[0][2].startswith("CI failed on o/r@v1.2.0 at c0ffee1: release (https://github.com/o/r/commit/c0ffee1234)")
     assert sent[0][2].endswith("release: %s\n  ##[error]push denied" % (JOB % 4))
@@ -837,6 +837,7 @@ def test_an_unknown_commit_times_out(waits):
 def test_parse_ref_forms():
     parse = pr_watcher.ci_waits.parse_ref
     assert parse("O/R@Feature/X") == "O/R@Feature/X" and parse("o/r@0123abc", known="o/r#1") == "o/r@0123abc"
+    assert parse("o/r@v1.2.3+build.1") == "o/r@v1.2.3+build.1" and parse("o/r@feature/fix#123") == "o/r@feature/fix#123"
     assert parse("o/r.js#12") == parse("https://github.com/o/r.js/pull/12/checks") == "o/r.js#12"
     assert parse("#3", known="o/r#1") == "o/r#3"
     with pytest.raises(ValueError):

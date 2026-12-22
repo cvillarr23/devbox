@@ -23,7 +23,7 @@ NO_CHECKS_GRACE = 5 * 60  # a commit with no checks this long after the wait beg
 REF_RE = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].*)?$")
 NUMBER_RE = re.compile(r"^#?(\d+)$")
-COMMIT_RE = re.compile(r"^([\w.-]+/[\w.-]+)@([\w./-]+)$")
+COMMIT_RE = re.compile(r"^([\w.-]+/[\w.-]+)@(\S+)$")  # any ref: tags like v1.2.3+build.1, branches like fix#12
 
 
 def _path():

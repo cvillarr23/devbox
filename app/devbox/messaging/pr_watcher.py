@@ -48,11 +48,11 @@ PR_QUERY = """
 query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
   pullRequest(number: $number) {""" + PR_FIELDS + """} } }
 """
-# One commit by SHA, branch or tag (a tag through its target), for a CI wait on a commit.
+# One commit by SHA, branch or tag, for a CI wait on a commit. `_fetch_commit` asks for REV^{commit}, which
+# peels a tag, or a chain of annotated tags, to its commit.
 COMMIT_QUERY = """
 query($owner: String!, $name: String!, $rev: String!) { repository(owner: $owner, name: $name) {
-  object(expression: $rev) { ... on Commit { """ + COMMIT_FIELDS + """ }
-    ... on Tag { target { ... on Commit { """ + COMMIT_FIELDS + """ } } } } } }
+  object(expression: $rev) { ... on Commit { """ + COMMIT_FIELDS + """ } } } }
 """
 LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved", "merge_ready", "merged", "closed")
 MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
@@ -601,12 +601,11 @@ async def _fetch_commit(repo, rev):
     owner_name, name = repo.split("/")
     try:
         out = await environments.run(["gh", "api", "graphql", "-f", "query=" + COMMIT_QUERY, "-f", "owner=" + owner_name,
-                                      "-f", "name=" + name, "-f", "rev=" + rev], timeout=FETCH_TIMEOUT)
-        found = json.loads(out)["data"]["repository"]["object"]
+                                      "-f", "name=" + name, "-f", "rev=%s^{commit}" % rev], timeout=FETCH_TIMEOUT)
+        commit = json.loads(out)["data"]["repository"]["object"]
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError):
         return None
-    commit = found.get("target", found) if found else None
-    return commit if commit and "oid" in commit else None  # a tag of a tree or blob has no CI
+    return commit if commit and "oid" in commit else None
 
 
 async def wait_cycle(rt, now=None):
