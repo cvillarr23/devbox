@@ -1180,7 +1180,7 @@ class Runtime:
                 if digest:
                     body, urgent = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
-                                                'urgent' if urgent else None)
+                                                'urgent' if urgent else 'quiet')
             except (OSError, ValueError) as exc:
                 print('Could not send the digest to %s: %s' % (name, exc), flush=True)
 

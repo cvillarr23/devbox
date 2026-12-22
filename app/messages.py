@@ -415,9 +415,9 @@ def _undecided(e, waiting, ended, now, unknown=()):
     child = e.get("child")
     if e["type"] != "prompt" or e.get("action") != "opened" or (child, e.get("prompt_id")) in ended:
         return False
-    if child in unknown:
-        return True  # out of reach, not cleared: wait until its state is known
-    return e.get("prompt_type") in waiting.get(child, ()) and now - e["at"] < waiting_after()
+    if child not in unknown and e.get("prompt_type") not in waiting.get(child, ()):
+        return False
+    return now - e["at"] < waiting_after()  # an unreachable child's prompt is held no longer than a reachable one's
 
 
 def _settled(batch, waiting, now, unknown=()):
@@ -462,7 +462,7 @@ def _ended_wakes(e, pm):
     return e.get("by") != pm and not _reported_done(pm, e)
 
 
-def _digest_lines(events_, waiting, messaged, pm=None):
+def _digest_lines(events_, waiting, messaged, pm=None, unknown=()):
     """(lines, urgent) for a batch of EVENTS_. WAITING is {child: [prompt types]} still pending,
     MESSAGED {child: [unread message ids from it in the PM's inbox]}. A child's prompt events fold
     into one line; only a prompt still pending (settled by _settled), a child that ended without a
@@ -475,7 +475,8 @@ def _digest_lines(events_, waiting, messaged, pm=None):
             kind = "opened" if e.get("action") == "opened" else "answered"
             if kind == "opened" and (e.get("child"), e.get("prompt_id")) in ended:
                 continue  # answered within the batch: its ending says enough
-            if kind == "opened" and e.get("prompt_type") not in waiting.get(e.get("child"), ()):
+            if (kind == "opened" and e.get("child") not in unknown
+                    and e.get("prompt_type") not in waiting.get(e.get("child"), ())):
                 continue  # gone already; its ending comes in a later batch
             prompts.setdefault(e.get("child") or "?", {"opened": [], "answered": []})[kind].append(e)
     for e in events_:
@@ -507,7 +508,7 @@ def _digest_lines(events_, waiting, messaged, pm=None):
     return lines, urgent
 
 
-def digest_due(name, waiting=None, now=None, since=None, unknown=()):
+def _batch_digest(name, waiting, now, since, unknown):
     """The digest to send to PM session NAME, or None when nothing is due: (body, urgent).
 
     Batched like the nudge: due once the oldest event has waited nudge_after and nothing
@@ -516,7 +517,7 @@ def digest_due(name, waiting=None, now=None, since=None, unknown=()):
     batch, so each event is reported once; a first digest covers events after SINCE (default NOW)."""
     now = now or time.time()
     batch, stamp = _digest_events(name, now if since is None else since)
-    batch, held = _settled(batch, waiting or {}, now, unknown)
+    batch, held = _settled(batch, waiting, now, unknown)
     if not batch:
         if held and _digest_cursor(name)[0] is None:
             _set_digest_cursor(name, now if since is None else since, None)  # a held first batch survives a restart
@@ -528,8 +529,60 @@ def digest_due(name, waiting=None, now=None, since=None, unknown=()):
     messaged = {}
     for message in inbox(name, unread=True):
         messaged.setdefault(message["from"]["session"], []).append(message["id"])
-    lines, urgent = _digest_lines(batch, waiting or {}, messaged, name)
+    lines, urgent = _digest_lines(batch, waiting, messaged, name, unknown)
     _set_digest_cursor(name, batch[-1]["at"], None if held else stamp)  # held events must be read again
+    _owe_wakes(name, batch, waiting)
     if not lines:
         return None
     return " · ".join(lines), urgent
+
+
+def _wake_path(name):
+    return os.path.join(store.session_dir(name), "digest_wake.json")
+
+
+def _read_wake(name):
+    try:
+        return json.loads(store._read(_wake_path(name)) or "{}")
+    except ValueError:
+        return {}
+
+
+def _owe_wakes(name, batch, waiting):
+    """Remember prompts reported quietly because the user was typing in the child: if the user stops
+    without answering, no new event comes, so the PM is owed a wake (see _owed_wakes)."""
+    owed = _read_wake(name)
+    for e in batch:
+        child, kind = e.get("child"), e.get("prompt_type")
+        if (e["type"] == "prompt" and e.get("action") == "opened" and kind in waiting.get(child, ())
+                and store.typing_held(child) and kind not in owed.get(child, [])):
+            owed.setdefault(child, []).append(kind)
+    if owed != _read_wake(name):
+        store._atomic_write(_wake_path(name), json.dumps(owed) + "\n")
+
+
+def _owed_wakes(name, waiting):
+    """Lines for quietly reported prompts that are still pending with nobody typing now; settles the record."""
+    owed, kept, lines = _read_wake(name), {}, []
+    for child, kinds in owed.items():
+        pending = [k for k in kinds if k in waiting.get(child, ())]
+        if pending and store.typing_held(child):
+            kept[child] = pending
+        elif pending:
+            lines.append("%s is still waiting on %s" % (child, " and ".join(PROMPT_PHRASES.get(k, "a prompt") for k in pending)))
+    if kept != owed:
+        store._atomic_write(_wake_path(name), json.dumps(kept) + "\n")
+    return lines
+
+
+def digest_due(name, waiting=None, now=None, since=None, unknown=()):
+    """The digest to send to PM session NAME, or None when nothing is due: (body, urgent).
+    A prompt reported while the user was typing in its child wakes the PM later if it is still pending
+    once the typing stops (see _owed_wakes)."""
+    now, waiting = now or time.time(), waiting or {}
+    owed = _owed_wakes(name, waiting)
+    digest = _batch_digest(name, waiting, now, since, unknown)
+    if not owed:
+        return digest
+    body, urgent = digest or ("", False)
+    return " · ".join(([body] if body else []) + owed), True
