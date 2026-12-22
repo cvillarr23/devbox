@@ -114,6 +114,9 @@ SETTINGS = (
     Setting('agents.claude_in_chrome', 'bool', True, 'Agents', 'restart',
             'Turn on Claude in Chrome in the local home at each start, only when its key is absent. '
             'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_IN_CHROME'),
+    Setting('spawn.limit', 'int', 5, 'Agents', 'live',
+            'Live child sessions one session may have at once; 0 means no limit. A spawn past it is refused.',
+            env='DEVBOX_SPAWN_LIMIT'),
     Setting('spawn.pr_flow', 'choice', 'ready_when_done', 'Agents', 'live',
             'When a spawned session marks its PR ready: ready_when_done (once the work is done from its side) or '
             'ready_when_green (also waits for passing checks; for repositories where Copilot review waits for ready PRs). '
