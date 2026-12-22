@@ -150,12 +150,12 @@ def _effort_of(name, root, nodes):
 
 
 def _add_row(rows, item):
-    """ITEM as a decision row, or into the row that already holds its key."""
+    """ITEM (a needs item tagged with its session) as a decision row, or into the row that already holds its key."""
     row = next((r for r in rows if item.get('key') and r['key'] == item['key']), None)
     if row is None:
         rows.append({'key': item.get('key', ''), 'text': item.get('text', ''), 'items': []})
         row = rows[-1]
-    row['items'].append({'session': item['session'], 'id': item['id'], 'v': item['v']})
+    row['items'].append(item)
 
 
 # --- the agent's side: order and dependencies ---------------------------------
