@@ -536,7 +536,7 @@ def wait_ci_request(action, pr=None, timeout=None, session=None):
 
 
 def run_wait_ci(args):
-    """`devbox wait-ci`: hand a PR's CI wait to devbox, then end the turn instead of polling."""
+    """`devbox wait-ci`: hand a PR's or commit's CI wait to devbox, then end the turn instead of polling."""
     import time
     if args.list:
         waits = wait_ci_request('list', session=args.session)['waits']
@@ -552,8 +552,9 @@ def run_wait_ci(args):
 
 
 def wait_ci_parser(sub):
-    wait_ci = sub.add_parser('wait-ci', help="hand a PR's CI wait to devbox: it messages you when checks finish or one fails")
-    wait_ci.add_argument('pr', nargs='?', metavar='PR', help="owner/repo#N, a PR URL or a number; default: this session's PR")
+    wait_ci = sub.add_parser('wait-ci', help="hand a CI wait to devbox: it messages you when checks finish or one fails")
+    wait_ci.add_argument('pr', nargs='?', metavar='PR', help="owner/repo#N, a PR URL or a number, or a commit as "
+                         "owner/repo@SHA, BRANCH or TAG; default: this session's PR")
     wait_ci.add_argument('--timeout', metavar='DUR', help='give up and say so after DUR (5m, 2h); default 2h, at most 24h')
     wait_ci.add_argument('--list', action='store_true', help="list this session's CI waits")
     wait_ci.add_argument('--cancel', action='store_true', help='cancel the wait on PR, or all of them without PR')

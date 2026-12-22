@@ -651,14 +651,17 @@ def ci_pr(nodes, sha="a1b2c3d4", **extra):
 
 @pytest.fixture
 def waits(env, monkeypatch):
-    """ENV whose gh answers the one-PR query with `node[0]` and a job's log with `logs[job id]`."""
+    """ENV whose gh answers the one-PR query with `node[0]`, the commit query with `node[1]` and a job's log
+    with `logs[job id]`."""
     rt, sent, prs = env
-    node, logs, calls = [None], {}, []
+    node, logs, calls = [None, None], {}, []
 
     async def fake_run(argv, data=None, timeout=20):
         calls.append(argv)
         if argv[:2] == ["gh", "api"] and argv[2].endswith("/logs"):
             return logs[argv[2].split("/")[-2]].encode()
+        if argv[0] == "gh" and any(a.startswith("rev=") for a in argv):
+            return json.dumps({"data": {"repository": {"object": node[1]}}}).encode()
         if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
             return json.dumps({"data": {"repository": {"pullRequest": node[0]}}}).encode()
         if argv[0] == "gh":
@@ -788,8 +791,52 @@ def test_wait_ci_defaults_to_the_sessions_pr_and_takes_a_bare_number(env):
     assert rt.wait_ci("c10", {"action": "cancel"}) == {"cancelled": ["o/r#4", "o/r#8"]}
 
 
+def test_wait_ci_takes_a_commit_and_cancels_it_by_any_case_of_its_repository(env):
+    rt, sent, prs = env
+    assert rt.wait_ci("c10", {"pr": "O/R@release/1.2"})["wait"]["ref"] == "O/R@release/1.2"
+    assert rt.wait_ci("c10", {"action": "cancel", "pr": "o/r@release/1.2"}) == {"cancelled": ["O/R@release/1.2"]}
+
+
+def commit_node(nodes, sha="c0ffee1234"):
+    return {"oid": sha, "statusCheckRollup": {"state": "X", "contexts": {"nodes": nodes}} if nodes else None}
+
+
+def test_a_commit_wait_pins_the_branch_head_and_reports_its_ci(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@main")
+    node[1] = commit_node([run_node("image", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt)
+    assert pr_watcher.ci_waits.listing("c1")[0]["sha"] == "c0ffee1234"
+    node[1] = commit_node([run_node("image")])
+    wait_cycle(rt)
+    revs = [a for argv in calls for a in argv if a.startswith("rev=")]
+    assert revs == ["rev=main", "rev=c0ffee1234"]  # pinned: a later push to main does not move the wait
+    assert sent == [("c1", "github", "CI passed on o/r@main at c0ffee1: 1 checks "
+                                     "(https://github.com/o/r/commit/c0ffee1234)")]
+
+
+def test_a_commit_wait_reports_a_failed_job_and_follows_a_tag_to_its_commit(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@v1.2.0")
+    logs["4"] = "##[error]push denied\n"
+    node[1] = {"target": commit_node([run_node("release", conclusion="FAILURE", job=4)])}
+    wait_cycle(rt)
+    assert sent[0][2].startswith("CI failed on o/r@v1.2.0 at c0ffee1: release (https://github.com/o/r/commit/c0ffee1234)")
+    assert sent[0][2].endswith("release: %s\n  ##[error]push denied" % (JOB % 4))
+
+
+def test_an_unknown_commit_times_out(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@nope", timeout=60, now=1000)
+    wait_cycle(rt, now=1030)
+    assert sent == []
+    wait_cycle(rt, now=1060)
+    assert sent[0][2].startswith("Stopped waiting for CI on o/r@nope after ")
+
+
 def test_parse_ref_forms():
     parse = pr_watcher.ci_waits.parse_ref
+    assert parse("O/R@Feature/X") == "O/R@Feature/X" and parse("o/r@0123abc", known="o/r#1") == "o/r@0123abc"
     assert parse("o/r.js#12") == parse("https://github.com/o/r.js/pull/12/checks") == "o/r.js#12"
     assert parse("#3", known="o/r#1") == "o/r#3"
     with pytest.raises(ValueError):

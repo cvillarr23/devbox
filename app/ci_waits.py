@@ -1,8 +1,9 @@
 """CI waits an agent handed to devbox: `devbox wait-ci` stores one, the PR watcher ends it.
 
-A wait names a session, its pane and a PR ("owner/repo#N"). The watcher polls the waited PRs fast while any is
-pending (pr_watcher.wait_cycle) and, when the head commit's CI finishes or a check fails, sends that pane one
-`github` message and drops the wait. The agent ends its turn instead of polling GitHub.
+A wait names a session, its pane and a PR ("owner/repo#N") or a commit ("owner/repo@REV": a SHA, branch or tag,
+pinned to its commit when first seen, such as the main build after a merge). The watcher polls what is waited on
+fast while any wait is pending (pr_watcher.wait_cycle) and, when the commit's CI finishes or a check fails, sends
+that pane one `github` message and drops the wait. The agent ends its turn instead of polling GitHub.
 
 Every function here reads and writes the file without awaiting, so the runtime's event loop never interleaves
 two of them. A wait has an id: the watcher updates or ends a wait only while the stored one still has that id,
@@ -22,6 +23,7 @@ NO_CHECKS_GRACE = 5 * 60  # a commit with no checks this long after the wait beg
 REF_RE = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].*)?$")
 NUMBER_RE = re.compile(r"^#?(\d+)$")
+COMMIT_RE = re.compile(r"^([\w.-]+/[\w.-]+)@([\w./-]+)$")
 
 
 def _path():
@@ -44,8 +46,13 @@ def _save(data):
 
 
 def _key(ref):
-    """GitHub owner and repository names are case-insensitive."""
-    return ref.lower()
+    """GitHub owner and repository names are case-insensitive; a commit's branch or tag name is not."""
+    repo, sep, rev = ref.partition("@")
+    return repo.lower() + sep + rev
+
+
+def is_commit(ref):
+    return "@" in ref
 
 
 def _wait_key(ref, pane):
@@ -54,9 +61,12 @@ def _wait_key(ref, pane):
 
 
 def parse_ref(text, known=None):
-    """"owner/repo#N" from TEXT: that form, a PR URL, or a bare number in KNOWN's repository (KNOWN is the
-    session's own PR ref). Raises ValueError when TEXT names no PR."""
+    """"owner/repo#N" or "owner/repo@REV" from TEXT: those forms, a PR URL, or a bare number in KNOWN's repository
+    (KNOWN is the session's own PR ref). Raises ValueError when TEXT names no PR or commit."""
     text = (text or "").strip()
+    found = COMMIT_RE.match(text)
+    if found:
+        return "%s@%s" % found.groups()
     for pattern in (REF_RE, URL_RE):
         found = pattern.match(text)
         if found:
@@ -66,7 +76,7 @@ def parse_ref(text, known=None):
         return "%s#%s" % (known.rsplit("#", 1)[0], found.group(1))
     if found:
         raise ValueError("this session has no known PR to take the repository from; give owner/repo#%s" % found.group(1))
-    raise ValueError("give the PR as owner/repo#N, a PR URL or a number")
+    raise ValueError("give a PR as owner/repo#N, a PR URL or a number, or a commit as owner/repo@SHA, BRANCH or TAG")
 
 
 def add(session, ref, timeout=None, pane=None, uid="", now=None):

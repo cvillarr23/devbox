@@ -85,6 +85,8 @@ run on cheaper models, so structured reports beat chatter.
   and end your turn. Don't run `gh pr checks --watch`, sleep loops or monitors. devbox sends
   one `github` message when the checks pass or one fails, with the failed jobs' log tails,
   so you can start fixing without `gh run view --log`.
+  After a merge, `devbox wait-ci OWNER/REPO@SHA` (or `@main`, `@v1.2.0`) waits the same way for
+  the build on that commit.
 - Finish with `--kind done` to the parent: what shipped, the PR, anything left.
 - Need a second PR before the first merges? Stack it on the first (`gh pr create --draft --base <first branch>`,
   `Stacked on #N` in the body; see the devbox-spawn skill) and send a `done` for each.
