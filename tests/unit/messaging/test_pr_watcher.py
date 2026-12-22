@@ -783,6 +783,14 @@ def waits(env, monkeypatch):
         raise RuntimeError("no git")
 
     monkeypatch.setattr(environments, "run", fake_run)
+    monkeypatch.setattr(environments, "run_tail", lambda argv, limit, timeout=20: environments.run(argv, timeout=timeout))
+    add = pr_watcher.ci_waits.add
+
+    def add_with_uid(session, ref, timeout=None, pane=None, uid=None, now=None):
+        """A wait of a live session carries its uid, as Runtime.wait_ci stores it."""
+        return add(session, ref, timeout, pane, store.ensure_uid(session, create=True) if uid is None else uid, now)
+
+    monkeypatch.setattr(pr_watcher.ci_waits, "add", add_with_uid)
     return rt, sent, prs, node, logs, calls
 
 
@@ -1137,7 +1145,7 @@ def test_a_job_log_is_read_without_the_escape_flag_on_an_older_gh(monkeypatch):
             raise RuntimeError("unknown flag: --allow-escape-sequences")
         return b"x\tstill one line\n##[error]boom\n"
 
-    monkeypatch.setattr(environments, "run", old_gh)
+    monkeypatch.setattr(environments, "run_tail", lambda argv, limit, timeout=20: old_gh(argv))
     tail = asyncio.run(pr_watcher._job_log(JOB % 3))
     assert tail == "  x\tstill one line\n  ##[error]boom" and len(tried) == 2  # tabs in the raw log are kept
     assert tried[1] == ["gh", "api", "repos/o/r/actions/jobs/3/logs"]
@@ -1165,3 +1173,122 @@ def test_closing_issue_dependencies_come_from_the_same_query():
     closing["blocking"] = {"nodes": [{"number": 30, "repository": {"nameWithOwner": "acme/web"}}]}
     closing["blockedBy"] = {"nodes": [{"number": 3, "repository": {"nameWithOwner": "acme/billing"}}, {"number": None}]}
     assert pr_watcher.summary(pr)["issue"]["links"] == [{"type": "blocks", "key": "acme/web#30"}, {"type": "blocked_by", "key": "acme/billing#3"}]
+
+def test_a_job_log_is_read_only_at_its_end():
+    argv = [sys.executable, "-c", "import sys; sys.stdout.write('x' * 1000000 + 'THE END')"]
+    out = asyncio.run(environments.run_tail(argv, 1000))
+    assert len(out) == 1000 and out.endswith(b"THE END")
+
+
+def test_a_wait_with_no_uid_or_a_replaced_uid_goes(waits):
+    rt, sent, prs, node, logs, calls = waits
+    uid = store.ensure_uid("c1", create=True)
+    pr_watcher.ci_waits.add("c1", "o/r#5", uid="")
+    pr_watcher.ci_waits.add("c1", "o/r#6", uid="other")
+    pr_watcher.ci_waits.add("c1", "o/r#7", uid=uid)
+    node[0] = ci_pr([run_node("test", status="QUEUED", conclusion=None)])
+    wait_cycle(rt)
+    assert [w["ref"] for w in pr_watcher.ci_waits.listing("c1")] == ["o/r#7"]
+
+
+def test_a_session_recreated_during_the_fetches_gets_no_message(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test")])
+    real = environments.run
+
+    async def recreate(argv, data=None, timeout=20):
+        store.update_meta("c1", {"uid": "recreated"})  # killed and made again while the poll runs
+        return await real(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", recreate)
+    wait_cycle(rt)
+    assert sent == []
+
+
+def test_killing_a_session_drops_its_waits(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    pr_watcher.ci_waits.add("c10", "o/r#5")
+    pr_watcher.ci_waits.drop_session("c1")
+    assert not pr_watcher.ci_waits.listing("c1") and pr_watcher.ci_waits.listing("c10")
+
+
+def test_the_default_pr_is_not_a_predecessors(env):
+    Path(store.state_dir()).mkdir(parents=True, exist_ok=True)
+    pr_watcher._state_path().write_text(json.dumps({"o/r#1": {"session": "c1", "merged": False, "lifecycle": "ready",
+                                                              "uid": "old"}}))
+    assert pr_watcher.pr_for("c1", "old") == "o/r#1" and pr_watcher.pr_for("c1", "new") is None
+
+
+def test_an_expired_wait_ends_though_other_fetches_never_finish(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#6", timeout=10, now=1000)
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+
+    async def hang(argv, data=None, timeout=20):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(environments, "run", hang)
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(asyncio.wait_for(pr_watcher.wait_cycle(rt, now=1100), 0.3))
+    assert [m[2][:12] for m in sent] == ["Stopped wait"]
+    assert [w["ref"] for w in pr_watcher.ci_waits.listing("c1")] == ["o/r#5"]
+
+
+def test_a_fetched_wait_ends_when_a_slow_one_is_cut_off(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    pr_watcher.ci_waits.add("c1", "o/r#6")
+    real = environments.run
+
+    async def slow_six(argv, data=None, timeout=20):
+        if "number=6" in argv:
+            await asyncio.sleep(60)
+        return await real(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", slow_six)
+    node[0] = ci_pr([run_node("test")])
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(asyncio.wait_for(pr_watcher.wait_cycle(rt), 0.5))
+    assert [m[2][:9] for m in sent] == ["CI passed"]
+
+
+def test_a_failed_delivery_retries_the_first_outcome(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    down = [True]
+
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+        if down[0]:
+            raise ValueError("pane gone")
+        sent.append((name, kind, body))
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", route)
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE")])
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.pending()
+    down[0] = False
+    node[0] = ci_pr([run_node("test")])  # a rerun passed meanwhile
+    wait_cycle(rt)
+    assert [m[2][:9] for m in sent] == ["CI failed"]
+
+
+def test_a_recovered_check_that_fails_again_at_the_same_sha_is_news(env):
+    ci_waits = pr_watcher.ci_waits
+    ci_waits.mark_told("o/r#5", "abc", ["test"])
+    ci_waits.settle_told("o/r#5", "abc", ["test"])
+    assert ci_waits.told("o/r#5", "abc") == ["test"]
+    ci_waits.settle_told("o/r#5", "abc", [])  # the rerun is running: the check no longer fails
+    assert ci_waits.told("o/r#5", "abc") == []
+
+
+def test_a_closed_pr_with_failed_checks_marks_nothing_told(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = {**ci_pr([run_node("test", conclusion="FAILURE")]), "state": "CLOSED"}
+    Path(store.state_dir()).mkdir(parents=True, exist_ok=True)
+    pr_watcher._state_path().write_text(json.dumps({"o/r#5": {"session": "c1"}}))
+    wait_cycle(rt)
+    assert sent and sent[0][2].startswith("o/r#5 was closed")
+    assert pr_watcher.ci_waits.told("o/r#5", "a1b2c3d4") == []

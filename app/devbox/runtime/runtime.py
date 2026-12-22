@@ -539,6 +539,7 @@ class Runtime:
             if shell in self.sessions:
                 await self.kill(shell)
         self.cancel_restore(name)
+        ci_waits.drop_session(name)
         entry = self.sessions[name]
         last_state = self.status(name)['state']  # before the agent processes and folder go away
         if entry['target']['type'] == 'local':
@@ -1062,15 +1063,17 @@ class Runtime:
         """`devbox wait-ci`: start, list or cancel NAME's CI waits. The PR defaults to the session's own; a cancel
         from a pane cancels only that pane's waits."""
         action = args.get('action') or 'add'
+        if action not in ('add', 'list', 'cancel'):
+            raise ValueError('action must be add, list or cancel')
         if action == 'list':
             return {'waits': ci_waits.listing(name)}
-        known = pr_watcher.pr_for(name) or next(reversed(store.read_meta(name).get('prs') or []), None)
+        uid = store.ensure_uid(name, create=True)
+        known = pr_watcher.pr_for(name, uid) or next(reversed(store.read_meta(name).get('prs') or []), None)
         ref = ci_waits.parse_ref(args['pr'], known) if args.get('pr') else None
         if action == 'cancel':
             return {'cancelled': ci_waits.cancel(name, ref, args.get('pane'))}
         if not (ref or known):
             raise ValueError('this session has no known PR; give one as owner/repo#N or a PR URL')
-        uid = store.read_meta(name).get('uid')
         return {'wait': ci_waits.add(name, ref or known, args.get('timeout'), args.get('pane'), uid)}
 
     def widget_command(self, caller, args):

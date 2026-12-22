@@ -146,6 +146,30 @@ async def run(argv, data=None, timeout=20):
     return out
 
 
+async def run_tail(argv, limit, timeout=20):
+    """Like run, but keeps only the last LIMIT bytes of stdout, so a huge output never sits in memory whole."""
+    proc = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
+                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    tail = bytearray()
+
+    async def read():
+        while chunk := await proc.stdout.read(65536):
+            tail.extend(chunk)
+            del tail[:-limit]
+        return (await proc.stderr.read())[-2000:]
+
+    try:
+        err = await asyncio.wait_for(read(), timeout)
+        await proc.wait()
+    except BaseException:
+        proc.kill()
+        await proc.wait()
+        raise
+    if proc.returncode:
+        raise RuntimeError(err.decode(errors='replace') or f'{argv[0]} exited {proc.returncode}')
+    return bytes(tail)
+
+
 SA_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')
 _incluster_kubeconfig = None
 

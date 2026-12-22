@@ -64,6 +64,7 @@ TRAILER_RE = re.compile(r"^\s*(co-authored-by:|claude-session:|🤖 generated wi
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR", "ACTION_REQUIRED", "STALE"}
 PENDING_STATUSES = {"PENDING", "EXPECTED"}
 WAIT_BUDGET = 120  # seconds for one fast CI-wait poll, fetches and log tails included
+LOG_READ_BYTES = 256 * 1024  # of a job log only its end is read: the failure lines are near it
 DELIVERY_GRACE = 3600  # a finished wait whose message cannot be delivered is retried this long past its deadline
 JOB_URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\d+/job/(\d+)")
 LOG_STAMP_RE = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
@@ -325,10 +326,12 @@ async def owner(rt, pr):
     return None
 
 
-def pr_for(session):
+def pr_for(session, uid=""):
     """"owner/repo#N" of the PR the watcher last matched to SESSION, preferring an open one; None if unknown.
-    Reads only the watcher's stored state, so it makes no GitHub calls."""
-    mine = [(ref, st) for ref, st in _load().items() if st.get("session") == session]
+    A PR recorded for another session uid than UID is skipped, so a session reusing the name does not default
+    to its predecessor's PR. Reads only the watcher's stored state, so it makes no GitHub calls."""
+    mine = [(ref, st) for ref, st in _load().items()
+            if st.get("session") == session and (not uid or not st.get("uid") or st["uid"] == uid)]
     mine.sort(key=lambda item: not item[1].get("merged") and item[1].get("lifecycle") != "closed")  # open ones last
     return mine[-1][0] if mine else None
 
@@ -486,6 +489,7 @@ async def _handle(rt, pr, seen, session):
             if review["id"] not in seen.get("reviews", []):
                 who = (review.get("author") or {}).get("login", "someone")
                 await _send(rt, session, "review", "%s %s %s: %s" % (who, REVIEW_STATES[review["state"]], ref, pr["url"]))
+        ci_waits.settle_told(ref, oid, failed)
         old, told = seen.get("failed", {}), ci_waits.told(ref, oid)
         new = [n for n in failed if (old.get("sha") != oid or n not in old.get("names", [])) and n not in told]
         if new and ci_waits.waiting(session, ref):
@@ -548,10 +552,10 @@ async def _job_log(url):
     path = "repos/%s/actions/jobs/%s/logs" % JOB_URL_RE.match(url).groups()
     for argv in (["gh", "api", path, "--allow-escape-sequences"], ["gh", "api", path]):
         try:
-            out = await environments.run(argv, timeout=FETCH_TIMEOUT)
+            out = await environments.run_tail(argv, LOG_READ_BYTES, timeout=FETCH_TIMEOUT)
         except (RuntimeError, OSError, asyncio.TimeoutError):
             continue
-        return _log_tail(out.decode(errors="replace"))
+        return await asyncio.to_thread(_log_tail, out.decode(errors="replace"))
     return ""
 
 
@@ -594,7 +598,8 @@ async def _finished_text(ref, url, ci):
 
 def _timeout_text(ref, wait, ci, url):
     hours = round((wait["deadline"] - wait["since"]) / 3600, 1)
-    running = " with %s still running" % _names(ci["running"]) if ci and ci["running"] else ""
+    names = _names(ci["running"]) if ci and ci["running"] else (ci is None and wait.get("running")) or ""
+    running = " with %s still running" % names if names else ""
     return "Stopped waiting for CI on %s after %gh%s (%s)" % (ref, hours, running, url)
 
 
@@ -604,6 +609,17 @@ def _follow_head(session, wait, ci, now):
     if wait.get("sha") == ci["sha"]:
         return wait
     wait = {**wait, "sha": ci["sha"], "sha_since": now}
+    ci_waits.update(session, wait)
+    return wait
+
+
+def _note_running(session, wait, ci):
+    """Keep the names of the checks still running on WAIT, so a wait that times out before its next fetch can
+    say what it was waiting for."""
+    names = _names(ci["running"])
+    if wait.get("running", "") == names:
+        return wait
+    wait = {**wait, "running": names}
     ci_waits.update(session, wait)
     return wait
 
@@ -635,13 +651,13 @@ async def _wait_outcome(session, wait, node, now):
         return now >= wait["deadline"], _timeout_text(ref, wait, None, _web_url(ref, wait.get("sha"))), wait
     if ci_waits.is_commit(ref):
         ci = ci_state(node)
-        wait = _follow_head(session, wait, ci, now)
+        wait = _note_running(session, _follow_head(session, wait, ci, now), ci)
         return (*await _ci_outcome(ref, wait, ci, _web_url(ref, ci["sha"]), now), wait)
     pr = node
     if pr["merged"] or pr.get("state") == "CLOSED":
         return True, _ended_text(ref, pr), wait
     ci = ci_state(_head(pr))
-    wait = _follow_head(session, wait, ci, now)
+    wait = _note_running(session, _follow_head(session, wait, ci, now), ci)
     return (*await _ci_outcome(ref, wait, ci, pr["url"], now), wait)
 
 
@@ -653,6 +669,10 @@ def _mark_told(session, pr):
     ci = ci_state(_head(pr))
     if ci["state"] == "failed":
         ci_waits.mark_told(_canonical(pr), ci["sha"], [c["name"] for c in ci["failed"]])
+
+
+def _reports_failure(text):
+    return text.startswith("CI failed on ")
 
 
 async def _deliver(rt, session, text, pane):
@@ -668,16 +688,34 @@ async def _deliver(rt, session, text, pane):
         return False
 
 
+def _live_uid(rt, name):
+    """NAME's uid while it is a live session, else ""; a session without one gets it now."""
+    if name not in rt.sessions:
+        return ""
+    try:
+        return store.ensure_uid(name, create=True)
+    except (OSError, ValueError):
+        return ""
+
+
 async def _settle(rt, session, wait, pr, now):
     """End one wait whose outcome is in: send its message, then drop it, unless it was cancelled or restarted
-    during the fetches."""
+    during the fetches or its session was replaced. The first decided text is kept on the wait, so a failed
+    delivery retries that text, not a recomputed outcome."""
     if not ci_waits.current(session, wait):
         return
-    ended, text, wait = await _wait_outcome(session, wait, pr, now)
+    if wait.get("outcome"):
+        ended, text = True, wait["outcome"]
+    else:
+        ended, text, wait = await _wait_outcome(session, wait, pr, now)
     if not ended or not ci_waits.current(session, wait):
         return
+    if not ci_waits.owned_by(session, wait, _live_uid(rt, session)):
+        return  # killed or recreated under the same name during the fetches; drop_stale ends the wait
+    if not wait.get("outcome"):
+        wait = ci_waits.record_outcome(session, wait, text)
     if await _deliver(rt, session, text, wait.get("pane")):
-        if not ci_waits.is_commit(wait["ref"]):
+        if not ci_waits.is_commit(wait["ref"]) and _reports_failure(text):
             _mark_told(session, pr)
     elif now < wait["deadline"] + DELIVERY_GRACE:
         return
@@ -686,13 +724,7 @@ async def _settle(rt, session, wait, pr, now):
 
 def _live_uids(rt):
     """{session: uid} for the live sessions that have waits, so a wait never outlives its session."""
-    live = {}
-    for name in {s for s, _ in ci_waits.all_waits()} & set(rt.sessions):
-        try:
-            live[name] = store.read_meta(name).get("uid") or ""
-        except (OSError, ValueError):
-            live[name] = ""
-    return live
+    return {name: _live_uid(rt, name) for name in {s for s, _ in ci_waits.all_waits()} & set(rt.sessions)}
 
 
 def _target(wait):
@@ -715,21 +747,40 @@ async def _fetch_commit(repo, rev):
     return commit if commit and "oid" in commit else None
 
 
+def _expired(wait, now):
+    """True when WAIT needs no fetch: it ran out of time, or its outcome is decided and only awaits delivery."""
+    return now >= wait["deadline"] or bool(wait.get("outcome"))
+
+
 async def wait_cycle(rt, now=None):
     """Poll each PR and commit an agent waits on, a few at a time, and end the waits whose CI finished, failed
-    or ran out of time. The runtime runs it in the background, one at a time, within WAIT_BUDGET."""
+    or ran out of time. Each wait settles as its own fetch completes, so a budget that cuts the cycle short keeps
+    what was settled; a wait past its deadline ends without a fetch. The runtime runs it in the background, one
+    at a time, within WAIT_BUDGET."""
     ci_waits.drop_stale(_live_uids(rt))
+    now = now or time.time()
     waits = ci_waits.all_waits()
-    targets = sorted({_target(w) for _, w in waits})
+    for session, wait in waits:
+        if _expired(wait, now):
+            await _settle(rt, session, wait, None, now)
+    waits = [(s, w) for s, w in waits if not _expired(w, now)]
+    by_target = {}
+    for session, wait in waits:
+        by_target.setdefault(_target(wait), []).append((session, wait))
     gate = asyncio.Semaphore(FETCH_CONCURRENCY)
 
     async def one(target):
         async with gate:
-            return await (_fetch(target[1], MISSING) if target[0] == "pr" else _fetch_commit(target[1], target[2]))
+            node = await (_fetch(target[1], MISSING) if target[0] == "pr" else _fetch_commit(target[1], target[2]))
+        for session, wait in by_target[target]:
+            await _settle(rt, session, wait, node, now)
 
-    nodes = dict(zip(targets, await asyncio.gather(*(one(t) for t in targets))))
-    for session, wait in waits:
-        await _settle(rt, session, wait, nodes[_target(wait)], now or time.time())
+    pending = [asyncio.ensure_future(one(t)) for t in sorted(by_target)]
+    try:
+        await asyncio.gather(*pending)
+    finally:
+        for task in pending:
+            task.cancel()
 
 
 def merge_policy(rt, session):

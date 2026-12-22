@@ -158,18 +158,38 @@ def finish(session, wait):
 
 
 def drop_stale(live):
-    """Drop the waits of sessions not in LIVE ({session: uid}), and of an earlier session of the same name."""
+    """Drop the waits of sessions not in LIVE ({session: uid}), and any whose uid is not exactly the live session's
+    non-empty one: an earlier session of the same name, or a wait stored with no uid."""
     data = _load()
     changed = False
     for session in list(data["waits"]):
         uid = live.get(session)
-        kept = {k: w for k, w in data["waits"][session].items()
-                if session in live and not (uid and w.get("uid") and w["uid"] != uid)}
+        kept = {k: w for k, w in data["waits"][session].items() if uid and w.get("uid") == uid}
         if kept != data["waits"][session]:
             data["waits"][session] = kept
             changed = True
     if changed:
         _save(data)
+
+
+def drop_session(session):
+    """Drop all of SESSION's waits, when the session is killed."""
+    data = _load()
+    if data["waits"].pop(session, None):
+        _save(data)
+
+
+def owned_by(session, wait, uid):
+    """True while WAIT is still SESSION's stored registration and was made by the session whose uid is UID."""
+    return bool(uid) and wait.get("uid") == uid and current(session, wait)
+
+
+def record_outcome(session, wait, text):
+    """Keep the terminal TEXT of WAIT until it is delivered, so a retry sends what was first decided, not a
+    recomputed outcome (a rerun may have turned a failure into a pass). Returns the wait as stored."""
+    wait = {**wait, "outcome": text}
+    update(session, wait)
+    return wait
 
 
 def mark_told(ref, sha, names):
@@ -184,3 +204,20 @@ def told(ref, sha):
     """The failed checks of REF at SHA a wait already reported to the PR's owner."""
     entry = _load()["told"].get(_key(ref)) or {}
     return entry.get("names", []) if entry.get("sha") == sha else []
+
+
+def settle_told(ref, sha, failed):
+    """Forget the told checks of REF that are no longer failing at SHA (FAILED: the names failing now), so a
+    rerun that fails again at the same SHA is news. Drops the entry for another SHA."""
+    data = _load()
+    entry = data["told"].get(_key(ref))
+    if not entry:
+        return
+    names = [n for n in entry["names"] if n in failed] if entry["sha"] == sha else []
+    if names == entry["names"]:
+        return
+    if names:
+        entry["names"] = names
+    else:
+        del data["told"][_key(ref)]
+    _save(data)
