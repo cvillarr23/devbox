@@ -310,6 +310,7 @@ class Runtime:
         self.browser = Browser()
         self.notifier = notify.Notifier()
         self._ci_wait_task = None
+        self._release_task = None
         self.hub = status_hub.StatusHub(self)
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
@@ -1379,10 +1380,17 @@ class Runtime:
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
+                if self._release_task is None or self._release_task.done():
+                    self._release_task = asyncio.ensure_future(self._release_cycle())
             if ticks % updates.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await updates.cycle(self)
             await asyncio.sleep(1)
+
+    async def _release_cycle(self):
+        """One pass of release discovery, off the poll loop so slow GitHub reads never hold up the sessions."""
+        with contextlib.suppress(Exception):
+            await pr_watcher.release_cycle(self)
 
     def _ci_wait_due(self):
         """A fast CI-wait poll is due while a wait is pending and the last poll has finished."""
