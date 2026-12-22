@@ -96,6 +96,8 @@ Some paths outside the image name files in `app/` directly: users' agent setting
 | `app/release_gate.py` | the release-gate Jobs, which run `python -m release_gate` with `workingDir: /opt/devbox/app` (`deploy/kubernetes/components/release-gate/jobs.yaml`), and deployments that pin those manifests separately from the image |
 | `app/remote_install.py` | `bootstrap.bootstrap()`, which reads it as text and runs it on the target with `python3 -c`, `bin/worker-entrypoint`, the `macos.yaml` bundle smoke |
 
+The `remote.py` and `bootstrap.py` launchers also re-export their module when imported, because a helper process started before an upgrade keeps its old code. That code still imports them by their old names: `cli.py` calls `remote.queue_request`, and `diagnostics.py` calls `bootstrap.managed_link`.
+
 `agent-entry` dispatches on a file name in whichever install started the session (`$DEVBOX_APP_DIR/$tool`). A session started by an older gateway can therefore run the newer install's file, and the reverse. The launcher names keep that working across versions.
 
 `remote_install.py` is the exception: it is not a launcher but the program itself, because `bootstrap.bootstrap()` sends its text over SSH. It belongs to the `remote` package but stays a self-contained file at `app/remote_install.py`.
