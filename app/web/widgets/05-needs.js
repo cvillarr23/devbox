@@ -58,7 +58,8 @@ function useDraft(rows) {
   useEffect(() => { if (draft && rows && !rows.some((row) => row.items[0].id === draft.id)) setDraft(null); }, [rows]);
   const latest = useRef(null);
   latest.current = draft;
-  return {draft, saveError, setSaveError, setDraft: (d) => { setSaveError(''); setDraft(d); }, isCurrent: (d) => latest.current === d};
+  return {draft, saveError, setSaveError, setDraft: (d) => { setSaveError(''); setDraft(d); }, isCurrent: (d) => latest.current === d,
+    rebase: (id, v) => setDraft((d) => (d && d.id === id ? {...d, v} : d))};
 }
 
 function Needs({ctx, open, setBadge}) {
@@ -81,6 +82,11 @@ function Needs({ctx, open, setBadge}) {
     const r = await needs.patch([{op: 'update', id: draft.id, base_v: draft.v, fields}], 'Saved.');
     // Only the draft that was submitted closes; text typed while Save was pending stays.
     if ((r.ok || r.status === 409) && edit.isCurrent(draft)) edit.setDraft(null);
+    else if (r.ok) {
+      // Text typed while Save was pending stays; it now builds on the version just saved, so its own Save is not a 409.
+      const saved = ((r.data && r.data.items) || []).find((i) => i.id === draft.id);
+      if (saved) edit.rebase(draft.id, saved.v);
+    }
   };
   const setDone = (v) => { ctx.prefs.set('needsDoneOpen', v); setDoneOpen(v); };
   // A folded shell keeps its body mounted, so the error line's countdown would keep calling this.
