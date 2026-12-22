@@ -118,16 +118,17 @@ async def _route(rt, sender, session, pane, kind, body, urgency=None, watch=None
     if watch:
         record["watch"] = watch
     address = session + (":" + pane if pane else "")
-    result = await _deliver(rt, session, pane, kind, body, sender, record, address)
-    if kind == "done" and sender["session"] != messages.USER:
-        _record_done(session, sender["session"])
+    reporter = store.ensure_uid(sender["session"]) if kind == "done" and sender["session"] != messages.USER else None
+    result = await _deliver(rt, session, pane, kind, body, sender, record, address)  # the sender's name may be reused meanwhile
+    if reporter is not None:
+        _record_done(session, sender["session"], reporter)
     return result
 
 
-def _record_done(pm, child):
+def _record_done(pm, child, uid):
     """The digest's evidence that CHILD reported done to PM, local or remote; best effort, after delivery."""
     try:
-        events.append(pm, "child_done", child=child, child_uid=store.ensure_uid(child))
+        events.append(pm, "child_done", child=child, child_uid=uid)
     except (OSError, ValueError) as exc:
         print("Could not record the done from %s to %s: %s" % (child, pm, exc), flush=True)
 

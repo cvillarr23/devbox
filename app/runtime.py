@@ -67,6 +67,14 @@ def _typing_mirror(name):
     lease = store.typing_held(name)
     return lease and {'holder': lease['holder'], 'ttl': lease['until'] - time.time()}
 
+
+def _same_prompt(watched, prompt):
+    """Whether PROMPT, pending now, is the one a digest was urgent about (by id when it recorded one)."""
+    if watched.get('prompt_id') is not None:
+        return prompt.get('id') == watched['prompt_id']
+    return prompt.get('type') == watched['type']
+
+
 class Remote:
     def __init__(self, config):
         self.config = config
@@ -593,7 +601,7 @@ class Runtime:
         try:
             meta = store.read_meta(name)
             parent = meta['parent'].partition(':')[0]
-            if parent and meta['kind'] != 'shell' and os.path.isdir(store.session_dir(parent)):
+            if parent and meta['kind'] != 'shell' and store.link_valid(meta):
                 events.append(parent, 'child_ended', child=name, child_uid=store.ensure_uid(name), state=state, by=by,
                               pr=pr_watcher.pr_for(name))
                 messages.start_digest(parent, self.started_at)  # the PM reports this ending even with no child left
@@ -1310,11 +1318,20 @@ class Runtime:
                 messages.nudge_due(name, functools.partial(self.status, name), still_needed=self._digest_prompts_pending)
 
     def _digest_prompts_pending(self, watch):
-        """Whether any of the WATCH prompts ({child, type}) of an urgent digest is still pending in a child
-        nobody is typing in: only then does the digest still need the PM."""
-        nodes = self.hub.nodes
-        return any(w['type'] in [p.get('type') for p in nodes.get(w['child'], {}).get('prompts', ())]
-                   and not store.typing_held(w['child']) for w in watch)
+        """Whether the WATCH prompts ({child, type, prompt_id}) of an urgent digest still need the PM:
+        "needed" while one is pending (or its child's state is unknown) and nobody types in the child,
+        "typing" while one is pending but the user is typing there, else "gone". A prompt with an id
+        is matched by it, so a replacement prompt of the same type is a different prompt."""
+        nodes, verdict = self.hub.nodes, 'gone'
+        for w in watch:
+            node = nodes.get(w['child'])
+            if node is None or node.get('state') == 'unavailable':
+                return 'needed'  # no news is not an answer
+            if any(_same_prompt(w, p) for p in node.get('prompts', ())):
+                if not store.typing_held(w['child']):
+                    return 'needed'
+                verdict = 'typing'
+        return verdict
 
     async def send_digests(self):
         """One digest message to each parent whose children's events are due (messages.digest_due)."""

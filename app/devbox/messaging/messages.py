@@ -234,12 +234,15 @@ NUDGE_RETRY = 30
 _retry_at = {}
 
 
-def _nudge_candidates(name, now):
+def _nudge_candidates(name, now, still_needed=None):
     """Unnudged urgent unread messages, once the batch is due: the oldest has
     waited nudge_after and nothing new arrived within batch_window (or the
-    oldest has waited both, so a steady stream can't delay the nudge forever)."""
+    oldest has waited both, so a steady stream can't delay the nudge forever).
+    Digests the STILL_NEEDED check drops don't count towards the deadline."""
     waiting = [m for m in _all(name) if not m["read_at"] and not m["nudged_at"] and is_urgent(m)
                and _retry_at.get((name, m["id"]), 0) <= now]
+    if still_needed:
+        waiting = _still_needed(name, waiting, still_needed, now)
     if not waiting:
         return []
     after, window = nudge_after(), batch_window()
@@ -249,12 +252,14 @@ def _nudge_candidates(name, now):
 
 
 def _still_needed(name, candidates, still_needed, now):
-    """CANDIDATES without the digests whose watched prompts were answered or taken over by the
-    user typing meanwhile. Those stay unread, but are marked nudged so nothing types for them."""
-    stale = [m["id"] for m in candidates if m.get("watch") and not still_needed(m["watch"])]
-    if stale:
-        _mark_nudged(name, set(stale), now)
-    return [m for m in candidates if m["id"] not in stale]
+    """CANDIDATES without the digests whose watched prompts no longer need the PM. STILL_NEEDED(watch)
+    answers "needed", "typing" (pending, but the user is typing in the child: try again later, so the
+    nudge is not spent) or "gone" (answered: marked nudged, so nothing types for it; it stays unread)."""
+    verdicts = {m["id"]: still_needed(m["watch"]) if m.get("watch") else "needed" for m in candidates}
+    gone = {i for i, v in verdicts.items() if v == "gone"}
+    if gone:
+        _mark_nudged(name, gone, now)
+    return [m for m in candidates if verdicts[m["id"]] == "needed"]
 
 
 def _idle_pane(status, target):
@@ -304,9 +309,7 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
     now = now or time.time()
     if store.typing_held(name):
         return []  # the user is typing into this session: nudge once the lease ends
-    candidates = _nudge_candidates(name, now)
-    if still_needed:
-        candidates = _still_needed(name, candidates, still_needed, now)
+    candidates = _nudge_candidates(name, now, still_needed)
     if not candidates:
         return []
     status = get_status()
@@ -372,9 +375,15 @@ def _set_digest_cursor(name, at, stamp):
 
 def start_digest(name, since):
     """Give NAME a digest cursor at SINCE unless it has one, so the ending of its only child is
-    still reported: with no children and no cursor, send_digests would skip it."""
-    if _digest_cursor(name)[0] is None:
-        _set_digest_cursor(name, since, None)
+    still reported: with no children and no cursor, send_digests would skip it. Created exclusively,
+    so a digest running meanwhile that saved its own cursor first is never reset."""
+    try:
+        fd = os.open(_digest_path(name), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except OSError:
+        return  # it has one (or the session is gone)
+    with os.fdopen(fd, "w") as f:
+        f.write(json.dumps({"at": since, "log": None}) + "\n")
+    store._hand_to_owner(_digest_path(name))
 
 
 def has_digest(name):
@@ -546,7 +555,8 @@ def _digest_lines(events_, waiting, messaged, pm=None, unknown=(), held=()):
             if group:
                 if group["opened"] and not store.typing_held(child):
                     urgent = True
-                    watch += [{"child": child, "type": t} for t in dict.fromkeys(e.get("prompt_type") for e in group["opened"])]
+                    watch += [{"child": child, "type": e.get("prompt_type"), "prompt_id": e.get("prompt_id")}
+                              for e in group["opened"]]
                 if group["opened"]:
                     mentioned.add(child)
                 lines.append(_prompt_line(child, group["opened"], group["answered"], waiting, messaged))

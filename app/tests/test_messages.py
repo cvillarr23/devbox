@@ -393,13 +393,20 @@ def test_an_unreachable_childs_prompt_does_not_block_other_events_past_waiting_a
 
 
 def test_replaced_prompts_cannot_hold_a_child_and_what_follows_it_forever():
-    now = started_digest()
-    t0 = time.time()
-    for i in range(3):  # each prompt answered and replaced before the next digest
-        events.append("pm", "prompt", child="c", action="opened", prompt_id="0-%d" % i, prompt_type="plan")
-    events.append("pm", "child_ended", child="d")
-    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=t0 + 100) is None  # held within the bound
-    body, urgent, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=t0 + 2 * messages.waiting_after() + 1)
+    started_digest()
+    t0 = time.time() + 1
+    cap = 2 * messages.waiting_after()
+
+    def prompt(action, ident, at):
+        events.append("pm", "prompt", child="c", action=action, prompt_id=ident, prompt_type="plan", labels={}, at=at)
+    prompt("opened", "0-1", t0)
+    events.append("pm", "child_ended", child="d", at=t0 + 5)
+    prompt("ended", "0-1", t0 + 100)
+    prompt("opened", "0-2", t0 + 250)
+    prompt("ended", "0-2", t0 + 400)
+    prompt("opened", "0-3", t0 + cap - 50)  # the newest is still younger than waiting_after at the cap
+    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=t0 + cap - 1) is None
+    body, urgent, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=t0 + cap + 1)
     assert urgent and "d ended" in body
 
 
@@ -443,7 +450,7 @@ def test_a_prompt_only_digest_names_the_prompts_that_made_it_urgent():
     now = started_digest()
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
     _, urgent, watch = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
-    assert urgent and watch == [{"child": "c", "type": "plan"}]
+    assert urgent and watch == [{"child": "c", "type": "plan", "prompt_id": "0-1"}]
 
 
 def test_a_digest_urgent_for_another_reason_has_nothing_to_drop():
@@ -461,11 +468,46 @@ def test_nudge_drops_a_digest_whose_prompts_are_no_longer_pending():
     typed = []
     status = {"agents": [{"pane": "1", "state": "idle"}]}
     now = time.time() + 600
-    messages.nudge_due("pm", lambda: status, lambda *a: typed.append(a), now=now, still_needed=lambda w: False)
+    messages.nudge_due("pm", lambda: status, lambda *a: typed.append(a), now=now, still_needed=lambda w: "gone")
     time.sleep(0.1)
     assert typed == [] and messages.pending("pm", None)[0]["nudged_at"]
     other = messages.deliver("pm", {"session": "devbox"}, None, "update", "again", urgent=True,
                              watch=[{"child": "c", "type": "plan"}])
-    messages.nudge_due("pm", lambda: status, lambda *a: typed.append(a), now=now + 100, still_needed=lambda w: True)
+    messages.nudge_due("pm", lambda: status, lambda *a: typed.append(a), now=now + 100, still_needed=lambda w: "needed")
     time.sleep(0.1)
     assert len(typed) == 1 and ident != other
+
+
+def test_a_digest_watch_names_the_prompt_ids():
+    now = started_digest()
+    events.append("pm", "prompt", child="c", action="opened", prompt_id="0-7", prompt_type="plan")
+    _, _, watch = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    assert watch == [{"child": "c", "type": "plan", "prompt_id": "0-7"}]
+
+
+def test_nudge_defers_while_the_user_types_and_dropped_digests_do_not_count_towards_the_deadline():
+    os.makedirs(store.session_dir("pm"), exist_ok=True)
+    now = time.time()
+    watch = [{"child": "c", "type": "plan"}]
+    stale = messages.deliver("pm", {"session": "devbox"}, None, "update", "old", urgent=True, watch=watch)
+    waiting = messages.deliver("pm", {"session": "devbox"}, None, "update", "later", urgent=True, watch=watch)
+    typed = []
+    status = {"agents": [{"pane": "1", "state": "idle"}]}
+    messages.nudge_due("pm", lambda: status, lambda *a: typed.append(a), now=now + 100, still_needed=lambda w: "typing")
+    time.sleep(0.1)
+    assert typed == [] and not any(m["nudged_at"] for m in messages.inbox("pm"))  # the nudge is kept for later
+    messages.nudge_due("pm", lambda: status, lambda *a: typed.append(a), now=now + 100, still_needed=lambda w: "gone")
+    time.sleep(0.1)
+    assert typed == [] and all(m["nudged_at"] for m in messages.inbox("pm")) and stale != waiting
+
+
+def test_a_watched_prompt_is_matched_by_id_and_unknown_children_still_need_the_pm():
+    import runtime
+    rt = runtime.Runtime.__new__(runtime.Runtime)
+    rt.hub = type("Hub", (), {"nodes": {"c": {"state": "waiting", "prompts": [{"id": "0-2", "type": "plan"}]},
+                                         "u": {"state": "unavailable", "prompts": []}}})()
+    assert rt._digest_prompts_pending([{"child": "c", "type": "plan", "prompt_id": "0-1"}]) == "gone"  # replaced
+    assert rt._digest_prompts_pending([{"child": "c", "type": "plan", "prompt_id": "0-2"}]) == "needed"
+    assert rt._digest_prompts_pending([{"child": "u", "type": "plan", "prompt_id": "0-1"}]) == "needed"
+    store.take_typing("c", "dash")
+    assert rt._digest_prompts_pending([{"child": "c", "type": "plan", "prompt_id": "0-2"}]) == "typing"
