@@ -4,7 +4,7 @@ The unit suite covers session notes/conflicts, Claude attachment mapping, PID id
 
 ```sh
 python -m pytest tests -q
-node --test app/tests/*.test.cjs
+node --test 'tests/web/**/*.test.{cjs,mjs}'
 python scripts/check_skills.py
 ```
 

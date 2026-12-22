@@ -206,7 +206,7 @@ def _appearance_defaults():
 def page(name):
     config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
               'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
-    text = (WEB / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
+    text = (WEB / 'pages' / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
     text = text.replace(IMPORT_MAP_MARKER, _import_map()).replace('</head>', _appearance_defaults() + '</head>', 1)
     return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
@@ -228,10 +228,30 @@ async def view(request):
     return page('view.html')
 
 
+# Old paths of the files that moved into web/pages/ and web/legacy/. A page opened before the move
+# still loads some of them lazily (PM view: workspace-model, membership, home-model, widget-host);
+# static() redirects them to the new path.
+# TODO: drop once no page from before the move can still be open.
+MOVED_STATIC = {name: 'pages/' + name for name in (
+    'index.html', 'home.js', 'view.html', 'widget-host.js', 'settings.html', 'settings.js',
+    'settings-api.js', 'settings-sections.js', 'settings-environments.js', 'settings-updates.js',
+    'catalog.html', 'catalog.js', 'graph.html', 'graph.js',
+)} | {name: 'legacy/' + name for name in (
+    'browser-clipboard.js', 'browser-panel.js', 'client-mode.js', 'home-model.js', 'membership.js',
+    'report-dialog.js', 'session-cards.js', 'typing-lease.js', 'update-banner.js', 'usage-chip.js',
+    'workspace-model.js',
+)}
+
+
 async def static(request):
     name = request.match_info['path']
+    tag = ''
     if name.startswith('v-'):
-        name = name.partition('/')[2]
+        tag, _, name = name.partition('/')
+        tag += '/'
+    if name in MOVED_STATIC:
+        # Redirect rather than serve: an ES module resolves its relative imports against its own URL.
+        raise web.HTTPFound(f'/static/{tag}{MOVED_STATIC[name]}', headers={'Cache-Control': 'no-cache'})
     path = (WEB / name).resolve()
     if not path.is_relative_to(WEB) or not path.is_file():
         raise web.HTTPNotFound()

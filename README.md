@@ -309,7 +309,7 @@ How the code is organised (processes, Python packages, what may import what) is 
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest tests
-node --test app/tests/*.test.cjs
+node --test 'tests/web/**/*.test.{cjs,mjs}'
 ```
 
 Container integration tests exercise real ttyd/Zellij connections, Chrome/VNC, helper bootstrapping, remote notes/link relaying, and localhost forwarding. See [validation](docs/operations/validation.md).

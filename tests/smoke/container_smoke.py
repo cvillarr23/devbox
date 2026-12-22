@@ -64,8 +64,8 @@ async def check(args):
             assert isinstance(listed['agent_names'], list)
             for path, marker in [('/', 'session-cards.js'),
                                  (f'/view/{name}', 'client-mode.js'),
-                                 ('/static/session-cards.js', 'devboxCards'),
-                                 ('/static/client-mode.js', 'devboxClientMode'),
+                                 ('/static/legacy/session-cards.js', 'devboxCards'),
+                                 ('/static/legacy/client-mode.js', 'devboxClientMode'),
                                  (f'/mobile/{name}?backend=https://example.com',
                                   f'<meta name="devbox-terminal-base" content="/s/{entry["port"] - 7690}">')]:
                 async with client.get(base + path) as response:
