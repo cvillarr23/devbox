@@ -25,6 +25,11 @@ devbox todo complete                         # the plan is finished: every pendi
 The MCP tools `todo_add`, `todo_start`, `todo_done`, `todo_block`, `todo_list` and `todo_complete`
 do the same.
 
+In Claude Code, the TodoWrite list is mirrored into this widget by the status hooks, so you need
+not write the plan twice. A step takes TodoWrite's state only when TodoWrite moves it: a tick,
+a `block` or a `devbox todo` write since then stays. Steps you add with `devbox todo add` are
+never changed or removed by the mirror.
+
 Rules:
 - Write the plan before you start multi-step work: one step per line, in the order you will do
   them. Skip it for a one-step task.

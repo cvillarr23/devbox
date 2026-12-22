@@ -125,6 +125,8 @@ REGISTRY = {
         "text": Field(required=True),
         "state": Field("choice", choices=("pending", "in_progress", "done", "blocked"), default="pending"),
         "note": Field(),  # why a step is blocked
+        "src": Field("choice", choices=("claude", "")),  # set on steps mirrored from Claude Code's TodoWrite
+        "cc": Field("choice", choices=("pending", "in_progress", "completed", "")),  # the status Claude last reported
     }, prefix="t", state_field="state", open_states=("pending", "in_progress", "blocked")),
     "journal": Spec("log", {
         "type": Field("choice", choices=JOURNAL_TYPES, default="note"),

@@ -120,3 +120,76 @@ def lines(found):
         if item.get('note') and item['state'] == 'blocked':
             out.append('        blocked: %s' % item['note'])
     return out
+
+
+CC_STATE = {'pending': 'pending', 'in_progress': 'in_progress', 'completed': 'done'}
+
+
+def mirror_claude(session, todos):
+    """Reconcile Claude Code's TodoWrite list TODOS ({content, status}) into SESSION's todo widget, on
+    the agent's side, under the widget's own versions. Steps added here carry `src: claude` and `cc`, the
+    status Claude last reported. A step takes Claude's state only when Claude's status for it changed, so a
+    tick, a block or a `devbox todo` write the user or agent made since survives a TodoWrite that did not
+    move that step. Items without `src` are never touched. Returns the number of ops written."""
+    wanted = _claude_steps(todos)
+    for _ in range(2):
+        try:
+            ops = _mirror_ops(widgets.read(session, 'todo')['items'], wanted)
+            if ops:
+                widgets.patch(session, 'todo', ops, widgets.actor(session))
+            return len(ops)
+        except widgets.ItemConflict:
+            continue  # a tick landed between the read and the write: reconcile against it
+    return 0
+
+
+def _claude_steps(todos):
+    """[(text, status)] of the well-formed steps in a TodoWrite list."""
+    steps = [(t.get('content'), t.get('status')) for t in todos if isinstance(t, dict)] if isinstance(todos, list) else []
+    return [(text.strip(), status) for text, status in steps
+            if isinstance(text, str) and text.strip() and status in CC_STATE]
+
+
+def _mirror_ops(found, wanted):
+    mirrored = [i for i in found if i.get('src') == 'claude']
+    pool = list(mirrored)
+    ops, in_progress = [], None
+    for text, status in wanted:
+        item = next((i for i in pool if i.get('text') == text), None)
+        if item is None:
+            ops.append({'op': 'add', 'fields': {'text': text, 'state': CC_STATE[status], 'src': 'claude', 'cc': status}})
+        else:
+            pool.remove(item)
+            ops.extend(_follow(item, status))
+        if status == 'in_progress':
+            in_progress = text
+    ops.extend(_leaving(i) for i in pool)
+    return ops + _park_others(found, in_progress, ops)
+
+
+def _follow(item, status):
+    """Ops moving a known mirrored step to Claude's STATUS, when Claude moved it."""
+    if item.get('cc') == status:
+        return []
+    return [{'op': 'update', 'id': item['id'], 'base_v': item['v'], 'fields': {'state': CC_STATE[status], 'cc': status, 'note': ''}}]
+
+
+def _leaving(item):
+    """The op for a step Claude dropped: removed while it still has the state Claude gave it, else kept as a
+    plain step, since someone changed it after."""
+    untouched = item.get('state') == CC_STATE.get(item.get('cc'))
+    if untouched:
+        return {'op': 'remove', 'id': item['id'], 'base_v': item['v']}
+    return {'op': 'update', 'id': item['id'], 'base_v': item['v'], 'fields': {'src': '', 'cc': ''}}
+
+
+def _park_others(found, in_progress, ops):
+    """When Claude starts a step, the other steps in progress (the agent's own `devbox todo start`) go back
+    to pending, so one step stays in progress."""
+    started = {o['fields'].get('text') for o in ops if o['op'] == 'add' and o['fields']['state'] == 'in_progress'}
+    moved = {o['id'] for o in ops if o['op'] == 'update' and o['fields'].get('state') == 'in_progress'}
+    if not started and not moved:
+        return []
+    touched = {o.get('id') for o in ops}
+    return [{'op': 'update', 'id': i['id'], 'base_v': i['v'], 'fields': {'state': 'pending'}}
+            for i in found if i['state'] == 'in_progress' and i['id'] not in touched and i['id'] not in moved]
