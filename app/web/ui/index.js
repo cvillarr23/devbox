@@ -20,6 +20,7 @@ export {Menu} from './menu.js';
 export {Modal, Sheet, Overlay} from './overlay.js';
 export {Cmd} from './cmd.js';
 export {ActivityFeed} from './activity.js';
+export {NotesPad} from './notes.js';
 export {Markdown} from './markdown.js';
 export {usePoll, pollScheduler, browserEnv} from './use-poll.js';
 export {LegacyWidget, mountLegacy} from './legacy-widget.js';

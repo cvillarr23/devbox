@@ -4,6 +4,8 @@
 // loads it before its modules; node tests require() it onto globalThis.
 import {html} from './html.js';
 import {Check} from './list.js';
+import {Button} from './button.js';
+import {useState} from 'preact/hooks';
 
 const model = () => globalThis.devboxWorkspaceModel;
 
@@ -29,19 +31,66 @@ function table(b, i) {
     <tbody>${b.rows.map((r, j) => html`<tr key=${j}>${r.map((c, k) => html`<td key=${k}>${inline(c)}</td>`)}</tr>`)}</tbody></table>`;
 }
 
-function block(b, i, onToggleTask) {
-  if (b.t === 'h') return html`<h4 key=${i}>${inline(b.inline)}</h4>`;
-  if (b.t === 'pre') return html`<pre key=${i}><code>${b.text}</code></pre>`;
+// Clipboard write with the execCommand fallback for pages without the async API.
+function copyText(text) {
+  const fallback = () => {
+    const t = document.createElement('textarea');
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    try { return document.execCommand('copy'); } finally { t.remove(); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(fallback);
+  return Promise.resolve(fallback());
+}
+
+function CodeBlock({text}) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await copyText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return html`<div class="dx-code"><${Button} size="sm" onClick=${copy}>${copied ? 'Copied' : 'Copy'}<//><pre><code>${text}</code></pre></div>`;
+}
+
+// A level-2 heading and the blocks under it, folded by a stored title list.
+function Fold({head, folds, onFold, children}) {
+  const open = !folds.includes(head.text);
+  return html`<details class="dx-fold" open=${open} onToggle=${(e) => e.target.open !== open && onFold(head.text, e.target.open)}>
+    <summary><span>${inline(head.inline)}</span></summary>${children}</details>`;
+}
+
+function block(b, i, opts) {
+  const {onToggleTask, copyable} = opts;
+  if (b.t === 'h') { const H = 'h' + Math.min(b.level + 2, 6); return html`<${H} key=${i}>${inline(b.inline)}<//>`; }
+  if (b.t === 'pre') return copyable ? html`<${CodeBlock} key=${i} text=${b.text}/>` : html`<pre key=${i}><code>${b.text}</code></pre>`;
   if (b.t === 'hr') return html`<hr key=${i}/>`;
   if (b.t === 'table') return table(b, i);
   if (b.t === 'list') {
-    const items = b.items.map((toks, j) => item(toks, b.tasks[j], j, onToggleTask));
+    const items = b.items.map((toks, j) => item(toks, b.tasks[j], j, opts.onToggleTask));
     return b.ordered ? html`<ol key=${i}>${items}</ol>` : html`<ul key=${i}>${items}</ul>`;
   }
   return html`<p key=${i}>${inline(b.inline)}</p>`;
 }
 
-// onToggleTask(task, checked), where task is {checked, line, label} for setTask().
-export function Markdown({src, onToggleTask}) {
-  return html`<div class="dx-md">${model().parseMarkdown(src || '').map((b, i) => block(b, i, onToggleTask))}</div>`;
+// Blocks grouped so each level-2 heading folds everything up to the next heading of level 1 or 2.
+function folded(blocks, opts) {
+  const out = [];
+  let fold = null;
+  blocks.forEach((b, i) => {
+    if (b.t === 'h' && b.level <= 2) fold = null;
+    if (b.t === 'h' && b.level === 2) { fold = {head: b, key: i, kids: []}; out.push(fold); return; }
+    (fold ? fold.kids : out).push(block(b, i, opts));
+  });
+  return out.map((n) => (n.head ? html`<${Fold} key=${n.key} head=${n.head} folds=${opts.folds} onFold=${opts.onFold}>${n.kids}<//>` : n));
+}
+
+// onToggleTask(task, checked), where task is {checked, line, label} for setTask(). With onFold
+// (and folds, the folded level-2 titles) each level-2 section folds; copyable adds a Copy button
+// to code blocks.
+export function Markdown({src, onToggleTask, folds = [], onFold, copyable}) {
+  const blocks = model().parseMarkdown(src || '');
+  const opts = {onToggleTask, copyable, folds, onFold};
+  return html`<div class="dx-md">${onFold ? folded(blocks, opts) : blocks.map((b, i) => block(b, i, opts))}</div>`;
 }
