@@ -34,5 +34,5 @@ export function Switch({id, checked, onChange, label, disabled}) {
 
 // A segmented control, for up to four fixed options.
 export function Seg({options, value, onChange, label, size, disabled}) {
-  return html`<div class=${cx('dx-seg', size)} role="group" aria-label=${label}>${options.map((o) => html`<button type="button" key=${o} aria-pressed=${String(value === o)} disabled=${disabled} onClick=${() => onChange && onChange(o)}>${o}</button>`)}</div>`;
+  return html`<div class=${cx('dx-seg', size)} role="group" aria-label=${label}>${options.map((o, i) => html`<button type="button" key=${i} aria-pressed=${String(value === o)} disabled=${disabled} onClick=${() => onChange && onChange(o)}>${o}</button>`)}</div>`;
 }

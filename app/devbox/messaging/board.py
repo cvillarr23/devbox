@@ -189,6 +189,7 @@ def _decisions(root, names, nodes, needs):
     for item in needs:  # a do or check item that shares a decision's key is the same thing: one tick closes it too
         if item.get('kind') != 'decide' and item.get('state') == 'open' and item.get('key') in by_key:
             by_key[item['key']]['items'].append(item)
+            by_key[item['key']]['efforts'].add(_group_of(item['session'], root, nodes, groups))
     for row in rows:
         home = min(row.pop('efforts'), key=order.index)
         groups[home]['rows'].append(row)
