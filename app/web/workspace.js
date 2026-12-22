@@ -492,7 +492,7 @@
 
   // --- Needs-me items: the subtree's, read again whenever a session's needs rev moves ---------
   let needsItems = null, needsRevs = '', needsLoading = false, needsAgain = false, needsRetry = null;
-  let needsShowDone = false, merging = null, needsNote = '', needsError = '';
+  let needsBusy = false, needsShowDone = false, merging = null, needsNote = '', needsError = '';
 
   // One read at a time; a rev that moves during it, or a write, asks for one more read after it.
   async function loadNeeds() {
@@ -512,7 +512,7 @@
       needsError = 'Could not load the Needs-me items (' + (e && e.message || e) + '). Retrying…';
       needsRetry = setTimeout(() => { needsAgain = true; loadNeeds(); }, 5000);
     } finally { needsLoading = false; }
-    if (mode === 'prompts') renderNeeds(M.promptCount(state.nodes, state.root));
+    renderNeeds(M.promptCount(state.nodes, state.root));
     if (needsAgain) loadNeeds();
   }
 
@@ -528,8 +528,8 @@
     // The row picked with Merge… was closed or removed meanwhile: drop the pick so the normal controls return.
     if (merging && !N.rows(needsItems || []).some((r) => r.id === merging)) merging = null;
     N.renderPanel(needsBox, {
-      rows: needsItems && N.rows(needsItems), closed: needsShowDone ? N.closed(needsItems || []) : [], prompts, error: needsError, note: needsNote,
-      showDone: needsShowDone, merging, onRetry: () => { needsAgain = true; loadNeeds(); },
+      rows: needsItems && N.rows(needsItems), closed: needsShowDone ? N.closed(needsItems || []) : [], prompts, error: needsError, busy: needsBusy, note: needsNote,
+      showDone: needsShowDone, merging, onRetry: () => { if (mode === 'prompts') { needsAgain = true; loadNeeds(); } },
       onShowDone: (on) => { needsShowDone = on; renderNeeds(M.promptCount(state.nodes, state.root)); },
       onTick: tickNeeds, onDismiss: (row) => writeNeeds(N.stateOps(row.items, 'dismissed'), 'Dismissed.'), onMerge: mergeNeeds});
   }
@@ -551,7 +551,11 @@
   // Write OPS (by owning session) as the user, then read the list again whatever happened, so a
   // failed or partly applied write shows its real outcome and the checkbox comes back.
   async function writeNeeds(ops, done, conflict) {
+    if (needsBusy) return;
+    needsBusy = true;
+    renderNeeds(M.promptCount(state.nodes, state.root));
     const failed = await N.apply(ops);
+    needsBusy = false;
     needsNote = !failed ? done : failed.status === 409 && conflict ? conflict : 'Not saved: ' + ((failed.data && failed.data.error) || failed.status);
     needsAgain = true;
     await loadNeeds();

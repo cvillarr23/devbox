@@ -18,9 +18,12 @@ function OpenLink({href}) {
   return html`<a class="dx-ibtn" href=${href} target="_blank" rel="noopener noreferrer" aria-label="Open link" title=${href}><${Icon} n="ext"/></a>`;
 }
 
-// A button with a glyph for sighted users and a name for screen readers.
-function Act({glyph, label, onClick, disabled}) {
-  return html`<${Button} variant="ghost" size="sm" title=${label} disabled=${disabled} onClick=${onClick}><span aria-hidden="true">${glyph}</span><span class="dx-sr">${label}</span><//>`;
+// A row action. A text action is named by its visible text (label is only the tooltip), so speech
+// input can say what it sees; a symbol has no text to say, so its label is the name.
+function Act({glyph, label, onClick, disabled, symbol = false}) {
+  return symbol
+    ? html`<${Button} variant="ghost" size="sm" title=${label} disabled=${disabled} onClick=${onClick}><span aria-hidden="true">${glyph}</span><span class="dx-sr">${label}</span><//>`
+    : html`<${Button} variant="ghost" size="sm" title=${label} disabled=${disabled} onClick=${onClick}>${glyph}<//>`;
 }
 
 function rowMeta(row, facts) {
@@ -80,9 +83,9 @@ function EditForm({draft, onChange, onSave, onCancel, error}) {
 }
 
 function EditActions({row, at, last, onMove, onEdit, onDismiss, disabled}) {
-  return html`<${Act} glyph="↑" label="Move up" disabled=${disabled || at === 0} onClick=${() => onMove(row, at, -1)}/>
-    <${Act} glyph="↓" label="Move down" disabled=${disabled || last} onClick=${() => onMove(row, at, 1)}/>
-    <${Act} glyph="✎" label="Edit" disabled=${disabled} onClick=${() => onEdit(row)}/>
+  return html`<${Act} symbol glyph="↑" label="Move up" disabled=${disabled || at === 0} onClick=${() => onMove(row, at, -1)}/>
+    <${Act} symbol glyph="↓" label="Move down" disabled=${disabled || last} onClick=${() => onMove(row, at, 1)}/>
+    <${Act} symbol glyph="✎" label="Edit" disabled=${disabled} onClick=${() => onEdit(row)}/>
     <${Act} glyph="Dismiss" label="No longer needed" disabled=${disabled} onClick=${() => onDismiss(row)}/>`;
 }
 
@@ -123,9 +126,9 @@ function PmActions({row, merging, onDismiss, onMerge}) {
 // rows: open rows across the subtree, or null while loading. prompts: how many pending prompts sit above (they
 // make "Nothing needs you" untrue). merging: the id of the row picked with Merge…; onMerge(row) picks,
 // onMerge(row, true) merges the pick into ROW, onMerge(null) cancels.
-export function PmNeeds({rows, closed = [], now, prompts = 0, error, note, showDone = false, onShowDone, merging = null, onTick, onDismiss, onMerge, onRetry}) {
+export function PmNeeds({rows, closed = [], now, prompts = 0, error, note, showDone = false, onShowDone, merging = null, onTick, onDismiss, onMerge, onRetry, busy = false}) {
   const {decide, work} = sections(rows || []);
-  const group = (label, list) => list.length > 0 && html`<${ListGroup} label=${label + ' · ' + list.length}>${list.map((row) => html`<${NeedRow} key=${row.id} row=${row} source now=${now}
+  const group = (label, list) => list.length > 0 && html`<${ListGroup} label=${label + ' · ' + list.length}>${list.map((row) => html`<${NeedRow} key=${row.id} row=${row} source now=${now} disabled=${busy}
     merging=${merging === row.id} onTick=${onTick} actions=${html`<${PmActions} row=${row} merging=${merging} onDismiss=${onDismiss} onMerge=${onMerge}/>`}/>`)}<//>`;
   const closedRows = closed.map(closedRow);
   return html`<div class="dx-filter"><${Chip} icon="check" pressed=${showDone} onClick=${() => onShowDone && onShowDone(!showDone)}>Show done<//></div>
@@ -133,6 +136,6 @@ export function PmNeeds({rows, closed = [], now, prompts = 0, error, note, showD
     ${rows === null && !error && html`<${Loading}/>`}
     ${rows && !rows.length && !prompts && html`<${Empty} title="Nothing needs you."/>`}
     ${group('Decide', decide)}${group('Do / check', work)}
-    ${showDone && html`<${ListGroup} label=${'Done · ' + closed.length + (closed.length ? ' · newest first' : '')}>${closedRows.map((row) => html`<${NeedRow} key=${row.id} row=${row} source now=${now} onTick=${onTick}/>`)}<//>`}
+    ${showDone && html`<${ListGroup} label=${'Done · ' + closed.length + (closed.length ? ' · newest first' : '')}>${closedRows.map((row) => html`<${NeedRow} key=${row.id} row=${row} source now=${now} disabled=${busy} onTick=${onTick}/>`)}<//>`}
     ${note && html`<${Status} text=${note}/>`}`;
 }

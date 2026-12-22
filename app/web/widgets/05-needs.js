@@ -56,7 +56,9 @@ function useDraft(rows) {
   const [draft, setDraft] = useState(null);
   const [saveError, setSaveError] = useState('');
   useEffect(() => { if (draft && rows && !rows.some((row) => row.items[0].id === draft.id)) setDraft(null); }, [rows]);
-  return {draft, saveError, setSaveError, setDraft: (d) => { setSaveError(''); setDraft(d); }};
+  const latest = useRef(null);
+  latest.current = draft;
+  return {draft, saveError, setSaveError, setDraft: (d) => { setSaveError(''); setDraft(d); }, isCurrent: (d) => latest.current === d};
 }
 
 function Needs({ctx, open, setBadge}) {
@@ -77,7 +79,8 @@ function Needs({ctx, open, setBadge}) {
     const fields = Object.fromEntries(Object.entries(draft.fields).map(([k, v]) => [k, (v || '').trim()]));
     if (!fields.text) return edit.setSaveError('The text is required.');
     const r = await needs.patch([{op: 'update', id: draft.id, base_v: draft.v, fields}], 'Saved.');
-    if (r.ok || r.status === 409) edit.setDraft(null);
+    // Only the draft that was submitted closes; text typed while Save was pending stays.
+    if ((r.ok || r.status === 409) && edit.isCurrent(draft)) edit.setDraft(null);
   };
   const setDone = (v) => { ctx.prefs.set('needsDoneOpen', v); setDoneOpen(v); };
   // A folded shell keeps its body mounted, so the error line's countdown would keep calling this.
