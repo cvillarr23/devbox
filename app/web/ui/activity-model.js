@@ -1,0 +1,222 @@
+// The Activity widget's model: the session's journal (decisions, fixes, PRs, hand-offs …, from the
+// `journal` log widget) and, behind the System chip, its raw event log (events.jsonl), merged into
+// one newest-first list of rows grouped by day. Pure functions over plain data, so node tests can
+// cover every case without a DOM.
+import {safeUrl} from './safe-url.js';
+
+export const TYPES = ['note', 'command', 'link', 'pr', 'fix', 'decision', 'release', 'handoff',
+  'plan', 'progress', 'blocker', 'question'];
+// What an ancestor sees of its subtree by default (widgets.CURATED_TYPES), and Activity's default view.
+export const CURATED = ['decision', 'pr', 'release', 'fix', 'blocker', 'handoff'];
+export const AUTHORS = ['all', 'agent', 'user', 'auto'];
+export const AUTHOR_LABELS = {all: 'All', agent: 'Agent', user: 'You', auto: 'devbox'};
+export const TYPE_LABELS = {note: 'Notes', command: 'Commands', link: 'Links', pr: 'PRs', fix: 'Fixes', decision: 'Decisions',
+  release: 'Releases', handoff: 'Hand-offs', plan: 'Plans', progress: 'Progress', blocker: 'Blockers', question: 'Questions'};
+const TYPE_ICONS = {note: 'message', command: 'terminal', link: 'ext', pr: 'pr', fix: 'wrench', decision: 'split', release: 'send',
+  handoff: 'handoff', plan: 'list', progress: 'bot', blocker: 'alert', question: 'help'};
+
+// --- journal entries --------------------------------------------------------
+
+export function authorKind(entry) {
+  const session = (entry.added_by || {}).session;
+  return session === 'user' ? 'user' : session === 'auto' ? 'auto' : 'agent';
+}
+
+// "you", "devbox", or SESSION:PANE for an agent.
+export function authorLabel(entry) {
+  const kind = authorKind(entry);
+  if (kind !== 'agent') return kind === 'user' ? 'you' : 'devbox';
+  const by = entry.added_by || {};
+  return by.pane ? by.session + ':' + by.pane : by.session || 'agent';
+}
+
+const SEARCHED = ['text', 'command', 'output', 'pr', 'link', 'problem', 'why', 'tags', 'session', 'type'];
+
+// Every word of QUERY appears somewhere in HAY (case-insensitive); an empty query matches all.
+function matchesWords(hay, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  const text = String(hay).toLowerCase();
+  return q.split(/\s+/).every((word) => text.includes(word));
+}
+
+export function matchesQuery(entry, query) {
+  return matchesWords(SEARCHED.map((k) => entry[k] || '').concat(authorLabel(entry)).join('\n'), query);
+}
+
+// The types VIEW shows: curated, all, or one type.
+function viewTypes(view) {
+  if (view === 'all') return null;
+  return new Set(TYPES.includes(view) ? [view] : CURATED);
+}
+
+// ENTRIES (oldest first, as the store returns them) filtered and newest first.
+// opts: {view: curated|all|<type>, author: all|agent|user|auto, query}
+export function filter(entries, opts = {}) {
+  const types = viewTypes(opts.view || 'curated');
+  const author = opts.author || 'all';
+  return (entries || [])
+    .filter((e) => e && typeof e === 'object')
+    .filter((e) => !types || types.has(e.type))
+    .filter((e) => author === 'all' || authorKind(e) === author)
+    .filter((e) => matchesQuery(e, opts.query))
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+// The type chips worth offering: the types present, in TYPES order, plus the one selected.
+export function chipTypes(entries, selected) {
+  const present = new Set((entries || []).map((e) => e && e.type).concat(selected || []));
+  return TYPES.filter((t) => present.has(t));
+}
+
+// "#412" for owner/repo#412.
+export function prNumber(ref) {
+  const m = /#(\d+)$/.exec(String(ref || ''));
+  return m ? '#' + m[1] : String(ref || '');
+}
+
+// A line of Markdown as plain text: emphasis and code marks dropped, a link as its text.
+export function plain(line) {
+  return String(line).replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*\s][^*]*)\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/^\s*#{1,6}\s+/, '');
+}
+
+// The one-line summary a collapsed entry shows, as plain text. A fix reads "problem → fix".
+export function headline(entry) {
+  const first = (s) => plain(String(s || '').split('\n').find((l) => l.trim()) || '');
+  if (entry.type === 'fix' && entry.problem) return first(entry.problem) + ' → ' + first(entry.text);
+  return first(entry.text) || first(entry.command) || (entry.pr ? prNumber(entry.pr) : '') || first(entry.link);
+}
+
+const PR_STATE = {draft: 'draft', merged: 'merged', closed: 'closed'};
+const PR_CHECKS = {checks_failed: 'fail', merge_ready: 'pass'};
+
+// PRBadge props for an entry's PR ref (owner/repo#N) and the lifecycle devbox keeps live
+// (pr_watcher.LIFECYCLES): draft, merged and closed show as such, every other stage as open, and
+// failing or passing checks as a check mark. null when the ref is not owner/repo#N.
+export function prBadge(entry) {
+  const m = /^([^\s#]+\/[^\s#]+)#(\d+)$/.exec(String(entry.pr || '').trim());
+  if (!m) return null;
+  const pr = {repo: m[1], n: Number(m[2]), state: PR_STATE[entry.state] || 'open'};
+  if (PR_CHECKS[entry.state]) pr.checks = PR_CHECKS[entry.state];
+  if (entry.type === 'pr' && safeUrl(entry.link)) pr.url = entry.link;
+  return pr;
+}
+
+const PR_STAGES = {checks_failed: ['checks failed', 'bad'], changes_requested: ['changes requested', 'bad'], approved: ['approved', 'done'],
+  merge_ready: ['ready to merge', 'done']};
+
+// The review stage a PR badge can't show (it knows only open, draft, merged and closed), as
+// {text, tone} for a Badge beside it, or null.
+export function prStage(entry) {
+  const stage = entry.type === 'pr' && PR_STAGES[entry.state];
+  return stage ? {text: stage[0], tone: stage[1]} : null;
+}
+
+// Whether expanding ENTRY shows more than its row: text beyond the headline, or another field.
+export function hasDetail(entry) {
+  const text = String(entry.text || '').trim();
+  return !!(entry.problem || entry.why || entry.output || entry.tags || (text && plain(text) !== headline(entry)));
+}
+
+function prIcon(entry) {
+  return {merged: 'merged', closed: 'prclosed', draft: 'prdraft'}[entry.state] || 'pr';
+}
+
+// A journal entry as an Activity row.
+export function journalRow(entry) {
+  return {
+    key: 'j:' + (entry.session ? entry.session + ':' : '') + entry.id,
+    at: entry.at,
+    source: 'journal',
+    kind: entry.type,
+    icon: entry.type === 'pr' ? prIcon(entry) : TYPE_ICONS[entry.type] || 'circle',
+    title: headline(entry),
+    who: authorLabel(entry),
+    session: entry.session || null,
+    pr: prBadge(entry),
+    stage: prStage(entry),
+    command: entry.command || '',
+    link: entry.type === 'pr' ? '' : safeUrl(entry.link),
+    entry,
+  };
+}
+
+// --- system events (events.jsonl) -------------------------------------------
+
+export const TIMELINE_TYPES = ['user_action', 'membership', 'child_ended', 'pr', 'prompt', 'pr_merge'];
+const EVENT_ICONS = {user_action: 'user', membership: 'plus', child_ended: 'check', pr: 'pr', prompt: 'help', pr_merge: 'merged'};
+
+export function eventSummary(e) {
+  const who = e.child ? e.child + ': ' : '';
+  switch (e.type) {
+    case 'user_action': return [e.actor || 'user', e.action, e.target && '→ ' + e.target, e.result && '(' + e.result + ')'].filter(Boolean).join(' ');
+    case 'membership': return [e.actor, e.action, e.child].filter(Boolean).join(' ');
+    case 'child_ended': return e.child + ' ended' + (e.state ? ' (' + e.state + ')' : '') + (e.pr ? ' · ' + (e.pr.ref || e.pr) : '');
+    case 'pr': return who + (e.ref || 'PR') + ' ' + (e.from ? e.from + ' → ' : '') + e.to;
+    case 'prompt': return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
+    case 'pr_merge': return who + (e.ref || 'PR') + ' merge ' + (e.result || '');
+    default: return e.type;
+  }
+}
+
+// Event-log records as timeline rows, newest first. `type` limits to one record type; unknown
+// types still show (as their type name) so a newer server's records are never hidden.
+export function timelineRows(events, type) {
+  return (Array.isArray(events) ? events : [])
+    .filter((e) => e && typeof e === 'object' && typeof e.type === 'string' && (!type || e.type === type))
+    .map((e) => ({at: e.at, type: e.type, text: eventSummary(e), url: safeUrl(e.url)}))
+    .reverse();
+}
+
+// A timeline row as an Activity row. The index keeps keys apart for records in the same second.
+export function systemRow(r, i) {
+  return {key: 's:' + r.at + ':' + i, at: r.at, source: 'system', kind: 'system', label: r.type.replace(/_/g, ' '),
+    icon: EVENT_ICONS[r.type] || 'pulse', title: r.text, who: 'system', link: r.url};
+}
+
+// --- the merged list ----------------------------------------------------------
+
+// Activity's rows, newest first: the journal ENTRIES the view, author and query keep, plus every
+// event-log record matching the query while SYSTEM is on. The author filter is the journal's, so
+// it leaves system rows alone.
+export function activityRows({entries, events, view, system, author, query} = {}) {
+  const rows = filter(entries, {view, author, query}).map(journalRow);
+  if (system) rows.push(...timelineRows(events).filter((r) => matchesWords(r.text + '\n' + r.type, query)).map(systemRow));
+  return rows.sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+// The day header for AT (unix seconds), in local time: Today, Yesterday, "Mon 14 Dec", or with
+// the year when it is not this year's.
+export function dayLabel(at, now = Date.now() / 1000) {
+  const d = new Date(at * 1000), today = new Date(now * 1000);
+  const days = Math.round((dayStart(today) - dayStart(d)) / 86400000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const label = DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+  return d.getFullYear() === today.getFullYear() ? label : label + ' ' + d.getFullYear();
+}
+
+// ROWS (newest first) as [{label, rows}], one group per local day.
+export function dayGroups(rows, now = Date.now() / 1000) {
+  const groups = [];
+  for (const row of rows || []) {
+    const label = typeof row.at === 'number' ? dayLabel(row.at, now) : 'Undated';
+    const last = groups.at(-1);
+    if (last && last.label === label) last.rows.push(row);
+    else groups.push({label, rows: [row]});
+  }
+  return groups;
+}
+
+// HH:MM in local time; the day header carries the date.
+export function when(at) {
+  if (typeof at !== 'number') return '';
+  const d = new Date(at * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return pad(d.getHours()) + ':' + pad(d.getMinutes());
+}

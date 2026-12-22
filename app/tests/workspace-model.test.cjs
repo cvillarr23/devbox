@@ -321,25 +321,6 @@ test('a task-looking line in a code block is not ticked in its place',()=>{
   assert.equal(M.setTask('- [ ] two\n```\n- [ ] two\n```\n',3,'two',true),'- [x] two\n```\n- [ ] two\n```\n');
 });
 
-test('a child_ended record shows its PR string',()=>{
-  const [row]=M.timelineRows([{at:1,type:'child_ended',child:'a',state:'done',pr:'o/r#9'}],'');
-  assert.equal(row.text,'a ended (done) · o/r#9');
-});
-
-test('timeline rows are newest first, filter by type and keep unknown types',()=>{
-  const ev=[{at:1,type:'pr',child:'a',ref:'o/r#5',from:null,to:'open',url:'https://x/5'},
-    {at:2,type:'user_action',actor:'user',action:'merge',target:'a',result:'merged'},
-    {at:3,type:'future_kind'},{at:4,type:'pr',ref:'o/r#6',to:'ready',url:'javascript:alert(1)'},null];
-  const rows=M.timelineRows(ev);
-  assert.deepEqual(rows.map(r=>r.at),[4,3,2,1]);
-  assert.equal(rows[1].text,'future_kind');
-  assert.equal(rows[2].text,'user merge → a (merged)');
-  assert.equal(rows[3].text,'a: o/r#5 open');
-  assert.equal(rows[0].url,'','a non-http url is dropped');
-  assert.deepEqual(M.timelineRows(ev,'pr').map(r=>r.at),[4,1]);
-  assert.deepEqual(M.timelineRows(undefined),[]);
-});
-
 test('prList gives every PR of a node, falling back to its one pr',()=>{
   const a={ref:'acme/web#1'},b={ref:'acme/api#2'};
   assert.deepEqual(M.prList({prs:[a,b],pr:a}),[a,b]);

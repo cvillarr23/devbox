@@ -446,33 +446,9 @@
     return clientMode === 'mobile';
   }
 
-  const TIMELINE_TYPES = ['user_action', 'membership', 'child_ended', 'pr', 'prompt', 'pr_merge'];
-
-  function eventSummary(e) {
-    const who = e.child ? e.child + ': ' : '';
-    switch (e.type) {
-      case 'user_action': return [e.actor || 'user', e.action, e.target && '→ ' + e.target, e.result && '(' + e.result + ')'].filter(Boolean).join(' ');
-      case 'membership': return [e.actor, e.action, e.child].filter(Boolean).join(' ');
-      case 'child_ended': return e.child + ' ended' + (e.state ? ' (' + e.state + ')' : '') + (e.pr ? ' · ' + (e.pr.ref || e.pr) : '');
-      case 'pr': return who + (e.ref || 'PR') + ' ' + (e.from ? e.from + ' → ' : '') + e.to;
-      case 'prompt': return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
-      case 'pr_merge': return who + (e.ref || 'PR') + ' merge ' + (e.result || '');
-      default: return e.type;
-    }
-  }
-
-  // Event-log records as timeline rows, newest first. `type` limits to one record type; unknown
-  // types still show (as their type name) so a newer server's records are never hidden.
-  function timelineRows(events, type) {
-    return (Array.isArray(events) ? events : [])
-      .filter(e => e && typeof e === 'object' && typeof e.type === 'string' && (!type || e.type === type))
-      .map(e => ({at: e.at, type: e.type, text: eventSummary(e), url: safeUrl(e.url)}))
-      .reverse();
-  }
-
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, timelineRows, TIMELINE_TYPES, setTask, locateTask, safeUrl, descendants, GLYPH};
+    ago, prLabel, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, setTask, locateTask, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);
