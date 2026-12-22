@@ -67,7 +67,7 @@ Hooks in users' agent settings, MCP entries, launchd, wrapper scripts, ttyd and 
 
 ## The remote helper bundle
 
-What runs on a target is the subset of the package listed in `BUNDLE_APP_FILES` (`app/devbox/install/bootstrap.py`), plus the launchers, the plugin and skills, and the zellij config. Anything the CLI, the MCP server or `devbox-status` imports must be in that list, and must run on Python 3.10. The gateway reinstalls the helper whenever the bundle's content hash changes.
+What runs on a target is the subset of the package listed in `BUNDLE_APP_FILES` (`app/devbox/install/bootstrap.py`), plus the launchers, the plugin and skills, and the zellij config. Anything the CLI, the MCP server or `devbox-status` imports must be in that list, and must run on Python 3.10. When a target's helper reports a different release or bundle hash, the gateway reinstalls it only for an environment with `auto_bootstrap: true` (default `false`, because bootstrap writes hook settings into the target's home). Otherwise it logs the mismatch and connects to the existing helper, until someone runs `devbox env bootstrap` ([Hooks and bootstrap](../reference/configuration.md#hooks-and-bootstrap)).
 
 ## Web UI
 
