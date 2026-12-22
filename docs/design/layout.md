@@ -190,9 +190,10 @@ docs/
   design/          # architecture.md (module map), layout.md, session-runtime.md,
                    # pm-workspace.md, ui.md
   configuration.md # stub: the old headings, each linking to its new page
+  *.md             # one-line stubs at the other old paths, pointing to the new pages
 ```
 
-`configuration.md` was split section by section, with every heading kept, so anchors only changed file: settings sections went to `reference/configuration.md`, feature sections to one `guide/` page per feature. The stub keeps the old headings, so an old link lands on a pointer instead of a 404. The other moved pages have no stub; every link in the repo was rewritten, and `test_every_registry_env_var_is_documented` reads the reference and the guide.
+`configuration.md` was split section by section, with every heading kept, so anchors only changed file: settings sections went to `reference/configuration.md`, feature sections to one `guide/` page per feature. The stub keeps the old headings, so an old link lands on a pointer instead of a 404. Every other moved page (`operations.md`, `validation.md`, `usage.md`, `cheap-restarts.md` and the four install pages) leaves a one-line stub at its old path that points to the new one, so outside links still resolve. The stubs can go once nothing outside the repo links to them. Every link in the repo was rewritten, and `test_every_registry_env_var_is_documented` reads the reference and the guide.
 
 `design/architecture.md` is a short page with the processes, the package table and the dependency graph, kept in step with the tree. The README and `AGENTS.md` link to it.
 
