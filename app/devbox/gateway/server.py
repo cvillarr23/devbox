@@ -73,6 +73,7 @@ async def boundary(request, handler):
     if policy != 'unix' and request.path not in _unauthenticated_paths(policy):
         denied = await _denied(request, policy)
         if denied:
+            _add_csp(denied)
             return denied
         origin = request.headers.get('Origin')
         if origin and urlsplit(origin).netloc != request.host:
@@ -103,9 +104,10 @@ async def boundary(request, handler):
 
 
 # Scripts come from this origin only. The few inline ones (the import map, the login form, a
-# vendored page's bundle) are allowed by hash, so injected markup cannot run script. Styles stay
+# vendored page's bundle) are allowed by hash, so injected markup cannot run script. WebAssembly
+# may compile (the mobile terminal's sixel decoder), JavaScript eval may not. Styles stay
 # open to inline until the pages' style attributes are gone.
-CSP_BASE = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; "
+CSP_BASE = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; "
             "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; "
             "form-action 'self'; object-src 'none'; worker-src 'self' blob:; manifest-src 'self'")
 _INLINE_SCRIPT = re.compile(r'<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>', re.S | re.I)
@@ -121,7 +123,7 @@ def _inline_script_hashes(html):
 
 
 def _csp(html):
-    return f"{CSP_BASE}; script-src 'self' {' '.join(sorted(set(_inline_script_hashes(html))))}".replace('  ', ' ')
+    return f"{CSP_BASE}; script-src 'self' 'wasm-unsafe-eval' {' '.join(sorted(set(_inline_script_hashes(html))))}".replace('  ', ' ')
 
 
 def _add_csp(response):
@@ -277,6 +279,9 @@ async def static(request):
     if not path.is_relative_to(WEB) or not path.is_file():
         raise web.HTTPNotFound()
     # Revalidate every time (a 304 when unchanged), for any URL loaded without the tag.
+    if path.suffix == '.html':
+        # Read, not streamed, so the policy can hash the page's inline scripts like any other page.
+        return web.Response(text=path.read_text(), content_type='text/html', headers={'Cache-Control': 'no-cache'})
     return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
 
 

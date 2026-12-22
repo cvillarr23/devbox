@@ -118,7 +118,7 @@ async def test_a_stored_login_is_what_the_dashboard_and_vault_see(vault_env):
     vault_token.write_token(token)
     app = server.create_app(runtime.Runtime())
     async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
-        assert '"baoLabel": "Vault"' in await (await client.get('/')).text()
+        assert '"baoLabel": "Vault"' in await (await client.get('/page-config.js')).text()
         status = await (await client.get('/api/bao')).json()
     assert status['logged_in'] is True and status['display_name'] == 'userpass-me'
     stored = vault_token.read_token()
