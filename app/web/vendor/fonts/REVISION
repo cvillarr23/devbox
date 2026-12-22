@@ -1,3 +1,4 @@
 @fontsource-variable/ibm-plex-sans@5.3.1: ibm-plex-sans-latin-wght-normal.woff2
 @fontsource-variable/jetbrains-mono@5.3.1: jetbrains-mono-latin-wght-normal.woff2
 Latin subset, variable weight axis, upright only.
+@fontsource-variable/figtree@5.3.1: figtree-latin-wght-normal.woff2 (used by the Grove theme)

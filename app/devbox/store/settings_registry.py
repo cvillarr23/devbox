@@ -139,7 +139,8 @@ SETTINGS = (
             check=parse_url),
     Setting('appearance.theme', 'choice', 'system', 'Appearance', 'live',
             'Colour theme for browsers that have not chosen their own on the Appearance card: system follows the '
-            'OS, hc is high contrast.', choices=('system', 'light', 'dark', 'hc')),
+            'OS, hc is high contrast, grove is a green and cream theme.',
+            choices=('system', 'light', 'dark', 'hc', 'grove')),
     Setting('appearance.density', 'choice', 'auto', 'Appearance', 'live',
             'Control size for browsers that have not chosen their own: auto is compact with a mouse on a wide '
             'screen and comfortable on touch.', choices=('auto', 'compact', 'comfortable')),

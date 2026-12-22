@@ -3,7 +3,7 @@
 
 Usage: scripts/render_catalog.py [OUT_DIR]   (default: catalog-screenshots)
 
-One full-page shot per theme (light, dark, high contrast) and screen (desktop 1280x800,
+One full-page shot per theme (light, dark, high contrast, grove) and screen (desktop 1280x800,
 phone 390x844). Exits 1 if the page logs a console error or a fixture fails to render, but
 the CI job that runs it is not a merge gate. Needs `pip install playwright`.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / 'app/web'
 IMPORT_MAP_MARKER = '<!--devbox-importmap-->'
-THEMES = {'light': 'light', 'dark': 'dark', 'hc': 'hc'}
+THEMES = {'light': 'light', 'dark': 'dark', 'hc': 'hc', 'grove': 'grove'}
 # name -> (viewport, density, the fixture frame width)
 SCREENS = {
     'desktop': ({'width': 1280, 'height': 800}, 'compact', '1040px'),

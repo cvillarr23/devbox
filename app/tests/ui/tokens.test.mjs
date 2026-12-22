@@ -15,7 +15,16 @@ function block(selector) {
 }
 
 const light = block(':root');
-const THEMES = {light, dark: {...light, ...block(':root[data-theme="dark"]')}, hc: {...light, ...block(':root[data-theme="hc"]')}};
+
+// The Grove overrides inside its prefers-color-scheme: dark rule.
+function groveDark() {
+  const at = CSS.indexOf('@media (prefers-color-scheme: dark) { :root[data-theme="grove"]');
+  assert.ok(at >= 0, 'tokens.css has no dark Grove rule');
+  const body = CSS.slice(CSS.indexOf('{', CSS.indexOf('{', at) + 1) + 1, CSS.indexOf('} }', at));
+  return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+const THEMES = {light, dark: {...light, ...block(':root[data-theme="dark"]')}, hc: {...light, ...block(':root[data-theme="hc"]')},
+  grove: {...light, ...block(':root[data-theme="grove"]')}, 'grove dark': {...light, ...groveDark()}};
 
 function luminance(hex) {
   const v = hex.replace('#', '');
@@ -41,7 +50,7 @@ function pairs(body) {
     ...['--fg', '--muted'].flatMap((fg) => SURFACES.map((bg) => [fg, bg, body])),
     ['--accent-fg', '--accent', 4.5],
     ['--accent', '--surface', 4.5], ['--accent', '--bg', 4.5], ['--accent', '--accent-soft', 4.5],
-    ...STATES.flatMap((s) => [[s, s + '-soft', 4.5], [s, '--surface', 4.5]]),
+    ...STATES.flatMap((s) => [[s, s + '-soft', 4.5], [s, '--surface', 4.5], [s, '--surface-2', 4.5]]),
     ['--bad-fg', '--bad', 4.5],
     ['--fg', '--accent-soft', 4.5],
     ['--term-fg', '--term-bg', body],
