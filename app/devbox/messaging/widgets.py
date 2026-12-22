@@ -226,10 +226,11 @@ def read(name, widget, type=None, limit=None):
     return {"widget": widget, "shape": shape, "rev": rev, "items": entries[-limit:] if limit else entries}
 
 
-def items_now(name, widget):
-    """An items widget's items, read without the session lock: writes are atomic, so one read is
-    consistent, and a folder that is being archived is not recreated by the read."""
-    return _items_doc(name, widget)["items"]
+def document_now(name, widget):
+    """An items widget's {rev, items}, read without the session lock: writes are atomic, so one read
+    is consistent, and a folder that is being archived is not recreated by the read."""
+    doc = _items_doc(name, widget)
+    return {"rev": doc["rev"], "items": doc["items"]}
 
 
 def revs(name):

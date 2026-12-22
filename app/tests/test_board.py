@@ -208,14 +208,14 @@ async def test_the_decision_list_groups_by_effort_priority_and_shared_key(rt, mo
     groups = [(g['session'], [r['text'] for r in g['rows']], [p['session'] for p in g['prompts']]) for g in shown['decisions']]
     assert groups == [('pm-ui', ['Journal edits: append-only or rewrite?'], ['helper', 'relay']),
                       ('pm-api', ['Ship the v2 API?'], []),
-                      (None, ['Kill pm-docs?'], ['scratch', 'wm'])]
+                      (None, ['Kill pm-docs?'], ['wm'])]
     assert sorted(i['session'] for i in shown['decisions'][1]['rows'][0]['items']) == ['api-467', 'pm-api', 'wm']
     text = board.lines(shown)
-    assert text[text.index('Decisions for you: 7'):] == [
-        'Decisions for you: 7', '  pm-ui', '    ui-369/n1 Journal edits: append-only or rewrite?  [ui-369]',
+    assert text[text.index('Decisions for you: 6'):] == [
+        'Decisions for you: 6', '  pm-ui', '    ui-369/n1 Journal edits: append-only or rewrite?  [ui-369]',
         '    prompt: helper (plan)', '    prompt: relay (plan)',
         '  pm-api', '    pm-api/n1 Ship the v2 API? x3  [api-467, pm-api, wm]', '  across efforts', '    n1 Kill pm-docs?  [wm]',
-        '    prompt: scratch (permission)', '    prompt: wm (input)']
+        '    prompt: wm (input)']
 
 
 @pytest.mark.asyncio
@@ -293,8 +293,17 @@ async def test_a_subtree_read_of_the_board_keeps_each_entry_s_effort(rt, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_a_scratch_shell_s_decision_reaches_across_efforts(rt):
+async def test_scratch_shells_stay_off_the_board_as_they_stay_out_of_devbox_needs(rt):
     add_need('scratch', 'Asked from a shell')
+    rt.tree = nodes(scratch={'prompts': [{'id': '0-1', 'type': 'permission'}]})
     shown = await rt.operation('wm', 'board', {})
-    across = next(g for g in shown['decisions'] if g['session'] is None)
-    assert [r['text'] for r in across['rows']] == ['Asked from a shell']
+    assert shown['decisions'] == []
+    assert all(i['session'] != 'scratch' for i in cli.widget_request('get', widget='needs', scope='subtree')['items'])
+
+
+@pytest.mark.asyncio
+async def test_a_board_read_never_recreates_the_work_manager_s_folder(rt):
+    import shutil
+    shutil.rmtree(store.session_dir('wm'))  # the work manager itself was just archived
+    board.snapshot('wm', rt.tree, list(rt.sessions))
+    assert not os.path.exists(store.session_dir('wm'))

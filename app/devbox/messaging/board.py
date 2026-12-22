@@ -39,10 +39,10 @@ def snapshot(root, nodes, live):
             live_uids.setdefault(uid, name)
     efforts = _effort_names(root, nodes)
     statuses = {name: _status(name) for name in efforts}
-    # Every session in the tree, scratch shells too (read_subtree leaves them out), read without the lock.
-    needs = sorted(({**i, 'session': name} for name in nodes for i in widgets.items_now(name, 'needs')),
+    # The sessions `devbox needs` reaches (scratch shells left out, as read_subtree does), read without the lock.
+    needs = sorted(({**i, 'session': name} for name in _without_shells(root, nodes) for i in widgets.document_now(name, 'needs')['items']),
                    key=lambda i: (i.get('created_at') or 0, i['session'], i['id']))  # oldest first: the first asker names a row
-    return build(root, nodes, {name: _uid(name) for name in efforts}, widgets.read(root, 'board'), statuses, needs, live_uids)
+    return build(root, nodes, {name: _uid(name) for name in efforts}, widgets.document_now(root, 'board'), statuses, needs, live_uids)
 
 
 def _uid(name):
@@ -53,7 +53,7 @@ def _uid(name):
 
 
 def _status(name):
-    return next((i for i in widgets.items_now(name, 'status') if i.get('id') == widgets.STATUS_ID), None)
+    return next((i for i in widgets.document_now(name, 'status')['items'] if i.get('id') == widgets.STATUS_ID), None)
 
 
 # --- the board, from its records (pure) --------------------------------------
@@ -62,7 +62,10 @@ def build(root, nodes, uids, doc, statuses, needs, live_uids):
     """The board as {root, title, rev, items, efforts, stale, ended, decisions}. DOC is the board
     widget ({rev, items}), UIDS {effort: uid}, STATUSES {effort: status item or None}, NEEDS the
     subtree's needs items tagged with session, LIVE_UIDS {uid: name} over every live session.
-    ITEMS is the widget's items as read, for a writer's base_rev round trip."""
+    ITEMS is the widget's items as read, for a writer's base_rev round trip. Scratch shells and what
+    runs under them are left out, as `devbox needs` leaves them out, so every decision shown can be
+    closed from the CLI too."""
+    nodes = {n: nodes[n] for n in _without_shells(root, nodes)}
     names = _ordered(_effort_names(root, nodes), uids, doc['items'])
     by_uid = {uids[n]: n for n in names if uids.get(n)}
     efforts = [_effort(n, i + 1, nodes, uids, statuses, needs) for i, n in enumerate(names)]
@@ -101,8 +104,18 @@ def _effort(name, priority, nodes, uids, statuses, needs):
             'status': _status_fields(statuses.get(name)), 'workers': _workers(name, nodes)}
 
 
+def _without_shells(root, nodes):
+    """ROOT and the sessions under it in NODES that are reached without passing a scratch shell."""
+    found, level = set(), [root]
+    while level:
+        found.update(n for n in level if n in nodes)
+        level = [c for n in level if n in nodes for c in nodes[n].get('children', ())
+                 if c in nodes and c not in found and nodes[c].get('kind') != 'shell']
+    return found
+
+
 def _below(name, nodes, seen=None):
-    """Every session under NAME in NODES, shells included: what its counts cover."""
+    """Every session under NAME in NODES: what its counts cover."""
     seen = set() if seen is None else seen
     for child in nodes[name].get('children', ()):
         if child in nodes and child not in seen:
