@@ -8,6 +8,7 @@ phone 390x844). Exits 1 if the page logs a console error or a fixture fails to r
 the CI job that runs it is not a merge gate. Needs `pip install playwright`.
 """
 import http.server
+import mimetypes
 import os
 import sys
 import threading
@@ -40,7 +41,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(catalog_html().encode(), 'text/html; charset=utf-8')
         target = (WEB / path[len('/static/'):]).resolve() if path.startswith('/static/') else None
         if target and WEB in target.parents and target.is_file():
-            return self._send(target.read_bytes(), self.guess_type(str(target)))
+            return self._send(target.read_bytes(), mimetypes.guess_type(target.name)[0] or 'application/octet-stream')
         self.send_error(404)
 
     def _send(self, body, content_type):
