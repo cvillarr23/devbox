@@ -35,7 +35,7 @@ import status_hub
 from devbox.store import work_items
 import updates
 from devbox.messaging import widgets
-from runtime import HelperTooOld, Refused, Runtime, TargetOffline
+from runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -368,11 +368,14 @@ async def session(request):
             return web.Response(status=204)
     if action == 'reconnect' and method == 'POST':
         entry = rt.sessions[name]
-        if entry['connection'] == 'connected':
+        if entry['connection'] == 'connected' and not data.get('force'):  # force: the dashboard's Restart
             raise ValueError('Session is already connected')
+        configured = rt.targets.get(entry['environment'])
+        if entry['connection'] == 'connected' and (configured is None or not _same_target(entry['target'], configured)):
+            raise ValueError('Its environment was retargeted; kill the session and start a new one')  # ensure() would record the new host
         rt.cancel_restore(name)  # the manual reconnect replaces any automatic retry
         await rt.disconnect(name)
-        await rt.ensure(name, entry['environment'], entry['cwd'])
+        await rt.ensure(name, entry['environment'], entry['cwd'], expect_target=entry['target'])
         return web.json_response(public_entry(rt, name))
     if action == 'meta':
         if method == 'GET':

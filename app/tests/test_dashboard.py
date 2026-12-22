@@ -182,6 +182,37 @@ async def test_report_preview_for_one_session_and_guards(dashboard):
     assert (await client.post('/api/report', json={})).status == 403
 
 
+@pytest.mark.asyncio
+async def test_reconnect_of_a_connected_session_needs_force(dashboard):
+    """The dashboard's Restart sends force; a plain reconnect still refuses a connected session."""
+    client, rt = dashboard
+    rt.sessions['one']['connection'] = 'connected'
+    rt.targets['local'] = {'type': 'local'}
+    rt.cancel_restore = lambda name: None
+    rt.disconnect = AsyncMock()
+    rt.ensure = AsyncMock()
+    refused = await client.post('/api/sessions/one/reconnect', json={})
+    assert refused.status == 400
+    rt.disconnect.assert_not_called()
+    forced = await client.post('/api/sessions/one/reconnect', json={'force': True})
+    assert forced.status == 200
+    rt.disconnect.assert_awaited_once_with('one')
+    rt.ensure.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_forced_reconnect_refuses_a_retargeted_environment(dashboard):
+    """Restart must not move a session recorded on one host to the host its environment now names."""
+    client, rt = dashboard
+    rt.sessions['one']['connection'] = 'connected'
+    rt.targets['local'] = {'type': 'ssh', 'host': 'b'}
+    rt.sessions['one']['target'] = {'type': 'ssh', 'host': 'a'}
+    rt.disconnect = AsyncMock()
+    response = await client.post('/api/sessions/one/reconnect', json={'force': True})
+    assert response.status == 400
+    rt.disconnect.assert_not_called()
+
+
 class _FakeUpstream:
     def __init__(self, html):
         self.html, self.status, self.headers = html, 200, {'Content-Type': 'text/html'}
