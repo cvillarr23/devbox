@@ -47,11 +47,16 @@ def env(tmp_path, monkeypatch):
     meta.parent.mkdir(parents=True)
     meta.write_text(json.dumps({"parent": "pm"}))
     sent, prs = [], []
+    rt.releases = []
 
     async def route(rt_, sender, name, pane, kind, body, urgency=None):
         sent.append((name, kind, body))
 
     async def fake_run(argv, data=None, timeout=20):
+        if argv[:2] == ["gh", "api"] and argv[2].startswith("repos/"):
+            if rt.releases is None:
+                raise RuntimeError("gh: HTTP 502")
+            return json.dumps(rt.releases).encode()
         if argv[0] == "gh":
             return json.dumps({"data": {"search": {"nodes": prs}}}).encode()
         raise RuntimeError("no git")
@@ -111,6 +116,50 @@ def test_the_owners_journal_keeps_one_pr_entry_that_follows_the_lifecycle(env):
     assert entry["link"] == "https://github.com/o/r/pull/5" and entry["v"] == 2
     assert entry["added_by"] == {"session": widgets.AUTO}
     assert widgets.read("pm", "journal")["items"] == []  # the parent reads it through its subtree
+
+
+def release(tag, *numbers):
+    return {"tag_name": tag, "html_url": "https://github.com/o/r/releases/tag/" + tag, "draft": False,
+            "body": "Changes since the last: %d merged PRs.\n\n" % len(numbers)
+                    + "".join("- Title (#%d)\n" % n for n in numbers)}
+
+
+def test_a_release_listing_the_merged_pr_adds_one_release_entry_to_its_session(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)  # merged, no release yet
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]] == ["pr"]
+    rt.releases = [release("v1.1.0", 4, 5, 9)]
+    cycle(rt)
+    cycle(rt)
+    [pr_entry, entry] = widgets.read("c1", "journal")["items"]
+    assert (entry["type"], entry["text"], entry["pr"]) == ("release", "v1.1.0", "o/r#5")
+    assert entry["link"] == "https://github.com/o/r/releases/tag/v1.1.0"
+    assert entry["added_by"] == {"session": widgets.AUTO}
+    assert json.loads(pr_watcher._state_path().read_text())["o/r#5"]["released"] == "v1.1.0"
+
+
+def test_a_release_without_the_pr_or_an_unreadable_listing_adds_nothing_and_is_retried(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    rt.releases = [release("v1.0.0", 4, 50)]  # (#50) must not match #5
+    cycle(rt)
+    rt.releases = None
+    cycle(rt)
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]] == ["pr"]
+    rt.releases = [release("v1.1.0", 5)]
+    cycle(rt)
+    assert [e["text"] for e in widgets.read("c1", "journal")["items"] if e["type"] == "release"] == ["v1.1.0"]
+
+
+def test_a_release_the_journal_already_has_is_not_added_twice(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    rt.releases = [release("v1.1.0", 5)]
+    cycle(rt)
+    pr_watcher._state_path().unlink()  # the watcher forgets that it told the journal
+    cycle(rt)
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]].count("release") == 1
 
 
 def test_a_pr_tracked_before_the_journal_gets_its_entry_on_the_next_pass(env):
@@ -450,7 +499,7 @@ def test_status_file_from_recorded_response(recorded):
 def test_status_costs_no_extra_gh_calls_and_is_not_rewritten(recorded):
     rt, calls = recorded
     cycle(rt)
-    assert len([c for c in calls if c[0] == "gh"]) == 1
+    assert len([c for c in calls if c[:3] == ["gh", "api", "graphql"]]) == 1  # the release reads are separate
     path = Path(store.state_dir()) / "pr-status.json"
     mtime = path.stat().st_mtime_ns
     cycle(rt)
