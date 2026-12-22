@@ -163,11 +163,17 @@ const POLICIES = [{value: 'off', label: 'Merge: off'}, {value: 'auto-merge', lab
 const EFFECT = {'auto-merge': 'turn on GitHub auto-merge for', 'merge-when-ready': 'merge, with the repository\'s default method,'};
 
 // The picker is off until the policy has loaded and while a change is being confirmed or saved, so
-// changes never overlap and a cancelled or refused one goes back to what the server holds.
+// changes never overlap and a cancelled or refused one goes back to what the server holds. A failed
+// read is not taken for "off": the picker stays off and offers Retry until the policy is known.
 function MergePolicy() {
   const [current, setCurrent] = useState(null);  // null until loaded
   const [pending, setPending] = useState(null);
-  useEffect(() => { loadPolicy().then(setCurrent); }, []);
+  const [loadError, setLoadError] = useState('');
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    setLoadError('');
+    loadPolicy().then(setCurrent, (e) => setLoadError('Could not read the merge policy (' + ((e && e.message) || 'network error') + ').'));
+  }, [again]);
   const pick = async (want) => {
     setPending(want);
     const saved = await savePolicy(want);
@@ -175,11 +181,16 @@ function MergePolicy() {
     setPending(null);
   };
   return html`<${Select} value=${pending || current || 'off'} options=${POLICIES} onChange=${pick} label="Merge policy" disabled=${current === null || pending !== null}
-    title="What devbox does with this PM's children's PRs once they are ready. Branch protection still applies."/>`;
+    title="What devbox does with this PM's children's PRs once they are ready. Branch protection still applies."/>
+    ${loadError && html`<div role="alert"><${Empty} err title=${loadError} action=${html`<${Button} size="sm" onClick=${() => setAgain(again + 1)}>Retry<//>`}/></div>`}`;
 }
 
-const loadPolicy = () => fetch('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/meta').then((r) => r.json())
-  .then((m) => m.merge_policy || 'off').catch(() => 'off');
+// The policy the server holds; rejects when it can't be read.
+async function loadPolicy() {
+  const r = await fetch('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/meta');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return (await r.json()).merge_policy || 'off';
+}
 
 // Confirms a policy that merges, then saves it; resolves to the saved policy, or null when it was cancelled or refused.
 async function savePolicy(want) {
