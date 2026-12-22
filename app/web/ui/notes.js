@@ -14,11 +14,11 @@ function Conflict({onTheirs, onMine}) {
     <div class="acts"><${Button} size="sm" onClick=${onTheirs}>Load theirs<//><${Button} size="sm" onClick=${onMine}>Keep mine<//></div></div>`;
 }
 
-export function NotesPad({content, edit, onEdit, onInput, onToggleTask, folds, onFold, conflict, onTheirs, onMine, status, onEscape}) {
+export function NotesPad({content, edit, onEdit, onInput, onToggleTask, folds, onFold, conflict, onTheirs, onMine, status, rev, onEscape}) {
   const body = edit
     ? html`<${Textarea} rows=${16} value=${content} label="Notes" placeholder=${PLACEHOLDER} spellcheck="false" autofocus onKeyDown=${(e) => e.key === 'Escape' && onEscape && onEscape()} onInput=${onInput}/>`
     : content.trim()
-      ? html`<${Markdown} src=${content} onToggleTask=${onToggleTask} folds=${folds} onFold=${onFold} copyable/>`
+      ? html`<${Markdown} key=${rev} src=${content} onToggleTask=${onToggleTask} folds=${folds} onFold=${onFold} copyable/>`
       : html`<${Empty} title="No notes yet. Press Edit to write some."/>`;
   return html`<div class="dx-notes">
     ${conflict && html`<${Conflict} onTheirs=${onTheirs} onMine=${onMine}/>`}

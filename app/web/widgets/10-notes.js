@@ -15,6 +15,7 @@ function useNotes(ctx) {
   const [text, setTextState] = useState(null);
   const [status, setStatus] = useState('');
   const [conflict, setConflict] = useState(null);   // {content, version} waiting in the banner
+  const [rev, setRev] = useState(0);                // bumped to remount the view after a refused tick
   const s = useRef({text: '', version: null, dirty: false, saving: false, pendingTick: null, timer: null, gone: false, lastSave: false, conflict: null});
   const st = s.current;
   const show = (t) => { st.text = t; setTextState(t); };
@@ -50,13 +51,14 @@ function useNotes(ctx) {
     st.timer = setTimeout(save, SAVE_MS);
   }
   async function poll() {
-    if (document.hidden || st.saving || st.conflict) return;
+    // Before the first load there is no version to compare: the load itself is the first read.
+    if (document.hidden || st.saving || st.conflict || st.version === null) return;
     const r = await ctx.api('/notes');
     if (!r.ok || r.data.version === st.version) return;
     if (st.dirty) showConflict(r.data); else load(r.data.content, r.data.version);
   }
   return {
-    text, status, conflict,
+    text, status, conflict, rev,
     async start() {
       const r = await ctx.api('/notes');
       if (!r.ok) throw new Error('could not load notes (' + r.status + ')');
@@ -66,7 +68,7 @@ function useNotes(ctx) {
     poll,
     edit(t) { show(t); st.dirty = true; st.pendingTick = null; setStatus('Editing...'); schedule(); },
     async tick(task, checked) {
-      if (st.saving || st.conflict) { setStatus('Not saved - wait for the save or resolve the change above.'); show(st.text); return; }
+      if (st.saving || st.conflict) { setStatus('Not saved - wait for the save or resolve the change above.'); setRev((n) => n + 1); return; }
       const next = M().setTask(st.text, task.line, task.label, checked);
       if (next === null) return;
       // Only a tick on a saved draft may merge on conflict; with typed edits pending, the banner decides.
@@ -98,7 +100,7 @@ function Notes({ctx}) {
   if (notes.text === null) return html`<${Loading}/>`;
   const toggleMode = () => { ctx.prefs.set('notesMode', edit ? 'view' : 'edit'); setEdit(!edit); };
   const fold = (title, open) => { const next = setFold(folds, title, open); ctx.prefs.set(foldKey, next); setFolds(next); };
-  return html`<${NotesPad} content=${notes.text} edit=${edit} onEdit=${toggleMode} onInput=${notes.edit} onToggleTask=${notes.tick} folds=${folds} onFold=${fold}
+  return html`<${NotesPad} content=${notes.text} edit=${edit} onEdit=${toggleMode} onInput=${notes.edit} onToggleTask=${notes.conflict ? undefined : notes.tick} rev=${notes.rev} folds=${folds} onFold=${fold}
     conflict=${notes.conflict} onTheirs=${notes.theirs} onMine=${notes.mine} status=${notes.status} onEscape=${ctx.focusTerminal}/>`;
 }
 
