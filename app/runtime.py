@@ -239,6 +239,15 @@ def _append_audit(name, audit, result):
         print('Could not audit %s on %s: %s' % (audit.get('action'), name, exc), flush=True)
 
 
+def _answer_target(child, prompt_id):
+    """CHILD:PANE for the audit, with `?` for a malformed id: the checks refuse it, but only after the
+    setting and the ancestry, and the refusal is still logged."""
+    try:
+        return '%s:%s' % (child, prompt_answer.pane_of(prompt_id))
+    except ValueError:
+        return '%s:?' % child
+
+
 def _chunks(text, size):
     return [text[i:i + size] for i in range(0, len(text), size)] or ['']
 
@@ -1097,7 +1106,7 @@ class Runtime:
         child, prompt_id = args.get('child'), args.get('prompt_id')
         given = {k: args[k] for k in ('choice', 'text') if args.get(k) not in (None, '')}
         audit = {'actor': caller, 'via': 'delegated', 'viewer': None, 'policy': None, 'action': 'answer',
-                 'target': '%s:%s' % (child, prompt_answer.pane_of(prompt_id)), 'prompt_id': prompt_id,
+                 'target': _answer_target(child, prompt_id), 'prompt_id': prompt_id,
                  'prompt_type': 'plan', 'choice': given.get('choice'), 'text': given.get('text')}
         try:
             record = self._delegable_plan(caller, child, prompt_id, given)

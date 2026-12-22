@@ -77,6 +77,8 @@ async def test_refused_while_the_setting_is_off(rt, term):
     assert term.keys == [] and answers("child") == []
     assert answers("pm")[0]["result"].startswith("refused:")
     assert store.read_prompt("child", "0")["status"] == "pending"
+    with pytest.raises(runtime.Refused, match="pm.approve_child_plans"):  # a malformed id is refused the same way
+        await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": "bad", "choice": "yes_auto"})
 
 
 @pytest.mark.asyncio
@@ -135,6 +137,9 @@ async def test_permission_prompts_and_other_choices_stay_the_users(rt, term, mon
         await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes"})
     with pytest.raises(runtime.Refused, match="no pending prompt"):
         await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": "0-99", "choice": "yes_auto"})
+    with pytest.raises(runtime.Refused, match="no pending prompt"):
+        await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": "bad", "choice": "yes_auto"})
+    assert answers("pm")[-1]["target"] == "child:?"
     assert term.keys == [] and answers("child") == []
 
 
