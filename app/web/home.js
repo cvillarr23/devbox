@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
-import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, PageActions, NewSessionModal, Badge, Button, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;
@@ -126,36 +126,6 @@ function ViewControls({view, set}) {
     <${Field} id="group" label="Group by"><${Select} id="group" value=${view.group} options=${asOptions(GROUPS)} onChange=${change('group')}/><//></div>`;
 }
 
-function NewSessionModal({onClose, onCreated}) {
-  const [envs, setEnvs] = useState([]);
-  const [form, setForm] = useState({name: '', environment: '', cwd: ''});
-  const [error, setError] = useState('');
-  const set = (key) => (value) => setForm((f) => ({...f, [key]: value}));
-  useEffect(() => {
-    api('/api/environments').then((items) => {
-      setEnvs(items);
-      const first = items.find((i) => i.default) || items[0];
-      if (first) setForm((f) => ({...f, environment: first.name}));
-    }).catch(() => {});
-  }, []);
-  const create = async (e) => {
-    e.preventDefault();
-    if (!form.name.trim()) return;
-    const body = {name: form.name.trim(), environment: form.environment, ...(form.cwd.trim() && {cwd: form.cwd.trim()})};
-    try {
-      const s = await api('/api/sessions', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-      open(viewUrl(s.name));
-      onCreated();
-    } catch (err) { setError(err.message); }
-  };
-  return html`<${Overlay} onClose=${onClose}><form onSubmit=${create}><${Modal} title="New session" sub="Starts an agent in a fresh session." onClose=${onClose}
-    footer=${html`<${Button} variant="ghost" onClick=${onClose}>Cancel<//><${Button} variant="primary" type="submit">Create<//>`}>
-    <${Field} id="new-name" label="Name"><${Input} id="new-name" value=${form.name} onInput=${set('name')} placeholder="acme-web-fix"/><//>
-    <${Field} id="new-environment" label="Environment"><${Select} id="new-environment" value=${form.environment} options=${envs.map((e) => ({value: e.name, label: `${e.name} (${e.type})`}))} onChange=${set('environment')}/><//>
-    <${Field} id="new-cwd" label="Working directory" hint="Optional, such as /workspace/project"><${Input} id="new-cwd" value=${form.cwd} onInput=${set('cwd')}/><//>
-    ${error && html`<${Empty} err title=${error}/>`}<//></form><//>`;
-}
-
 // The OpenBao sign-in. The token stays on the server: the browser only sees the sign-in URL and a status.
 function baoText(s) {
   if (s.error) return s.error;
@@ -215,9 +185,7 @@ function Home() {
   return html`<${TopBar} crumb=${html`<b>Sessions</b>${needing > 0 && html`<${Badge} tone="waiting" icon="flag">${needing} need you<//>`}`}>
     <span class="tgrp"><${Seg} size="sm" label="View" options=${['List', 'Graph']} value="List" onChange=${(v) => { if (v === 'Graph') location.href = '/graph'; }}/>
     <${Input} id="home-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${view.filter} onInput=${(filter) => setView({...view, filter})}/>
-    <${Button} variant="primary" icon="plus" onClick=${() => setCreating(true)}>New session<//>
-    <${IconButton} icon="sliders" label="Settings" onClick=${() => { location.href = '/settings'; }}/>
-    <${IconButton} icon="flag" label="Report a problem" onClick=${() => window.devboxReport.open()}/></span><//>
+    <${PageActions} onNew=${() => setCreating(true)}/></span><//>
     <main class="home">
       ${C.bao && html`<${BaoLogin}/>`}
       <${ViewControls} view=${view} set=${setView}/>

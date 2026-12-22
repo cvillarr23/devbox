@@ -16,7 +16,7 @@ Today one pod runs everything: the HTTP server, ttyd, Chrome, and every session'
 On startup devbox restores what it can:
 
 - It recreates each session that was connected.
-- It resumes the agent's last conversation from `sessions/<name>/resume.json` (see [Operations](../operations.md#what-persists)).
+- It resumes the agent's last conversation from `sessions/<name>/resume.json` (see [Operations](../operations/README.md#what-persists)).
 
 Some things are still lost:
 

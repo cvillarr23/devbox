@@ -1,0 +1,33 @@
+# Messaging
+
+## Message urgency
+
+Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent message blocks the receiver's `Stop` until it has seen the message, and an idle agent gets a typed pointer line. Other messages wait for the receiver's next prompt. Urgency is resolved when the message is delivered, and the first match wins:
+
+1. The message flag: `devbox msg send ... --urgent` or `--quiet`.
+2. The recipient session's setting, kept in its meta as `messages: {"nudge": [kinds], "quiet": [kinds]}`. Set it with `devbox msg config SESSION --nudge done,update --quiet github` (`--reset` clears it), or `PATCH /api/sessions/{name}/meta`. `quiet` beats `nudge`.
+3. The user config file, `$DEVBOX_CONFIG` or `~/.config/devbox/config.toml`, read by the devbox server:
+
+   ```toml
+   [messages]
+   nudge = ["question", "blocker", "contract", "review", "github", "done"]  # replaces the default set
+   nudge_after = 30    # seconds an urgent message waits before the nudge
+   batch_window = 10   # wait this long after the newest message so a burst gets one line
+   waiting_after = 300 # seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken
+   ```
+
+   A missing or invalid file means the defaults.
+
+   The same file sets the spawn limit, re-read on change so no restart is needed; Settings › Agents edits it too (`spawn.limit`). `DEVBOX_SPAWN_LIMIT` wins when set; a value that is not a whole number of 0 or more is ignored:
+
+   ```toml
+   [spawn]
+   limit = 10   # live children per parent; 0 = no limit
+   ```
+
+   A `local.toml` in the same directory (untracked, for this machine only) is read over it: a key set in both takes the `local.toml` value, and tables merge key by key. A missing or invalid `local.toml` changes nothing. This applies to every table of the user config, not only `[messages]`. Environment variables still win over both files.
+4. The defaults: `question`, `blocker`, `contract`, `review` and `github` are urgent. `update` and `done` are not, except that a session which has spawned children (a PM) also nudges on `done`.
+
+A message gets one pointer line per pane per batch, never one per message. An idle PM wakes within `nudge_after` + `batch_window` of a child's `done`. On a managed target the server resolves each message's urgency and the target stores it, but `nudge_after` and `batch_window` use the defaults there. The server also copies the session's `meta.json` (parent link, title, message settings) to the target when it connects, when it spawns a child and after every change, so the target's own copy matches the server's. If typing a nudge fails (no focusable pane, `zellij` unavailable), the message is nudged again after 30 seconds.
+
+

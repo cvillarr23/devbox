@@ -95,7 +95,8 @@ def _write(call, ops, target):
 
 def _is_conflict(exc):
     """The CLI and relay turn the server's 409 into a RuntimeError carrying only its text ("todo item t1 changed")."""
-    return isinstance(exc, widgets.ItemConflict) or bool(re.fullmatch(r'todo item \S+ changed', str(exc)))
+    return (isinstance(exc, (widgets.ItemConflict, widgets.RevConflict))
+            or bool(re.fullmatch(r'todo item \S+ changed|todo changed since base_rev', str(exc))))
 
 
 def _find(found, ref):
@@ -120,3 +121,99 @@ def lines(found):
         if item.get('note') and item['state'] == 'blocked':
             out.append('        blocked: %s' % item['note'])
     return out
+
+
+CC_STATE = {'pending': 'pending', 'in_progress': 'in_progress', 'completed': 'done'}
+
+
+def mirror_claude(call, todos):
+    """Reconcile Claude Code's TodoWrite list TODOS ({content, status}) into the todo widget, through CALL
+    (cli.widget_request's shape, so a remote target reaches the gateway's widget store like `devbox todo`).
+    Steps added here carry `src: claude`, `cc` (the status Claude last reported) and `cc_text` (the content
+    they were added for, which is what a later TodoWrite matches on; the user may reword `text`). A step takes
+    Claude's state only when Claude's status for it changed, so a tick, a block or a `devbox todo` write made
+    since survives a TodoWrite that did not move that step. Items without `src` are never touched.
+    Returns the number of ops written."""
+    wanted = _claude_steps(todos)
+    for _ in range(3):
+        doc = call('get', widget='todo')
+        ops = _mirror_ops(doc['items'], wanted)
+        if not ops:
+            return 0
+        try:
+            call('patch', widget='todo', ops=ops, base_rev=doc.get('rev'))
+            return len(ops)
+        except (widgets.ItemConflict, widgets.RevConflict, RuntimeError) as exc:
+            if not _is_conflict(exc):
+                raise
+    return 0  # still racing a user: the next TodoWrite reconciles
+
+
+def _claude_steps(todos):
+    """[(text, status)] of the well-formed steps in a TodoWrite list."""
+    steps = [(t.get('content'), t.get('status')) for t in todos if isinstance(t, dict)] if isinstance(todos, list) else []
+    return [(text.strip(), status) for text, status in steps
+            if isinstance(text, str) and text.strip() and status in CC_STATE]
+
+
+def _mirror_ops(found, wanted):
+    """The patch for one TodoWrite: removals first (a full list takes the replacement), then updates, then
+    adds placed in Claude's order. Each item appears once, so a step Claude starts can park the one the
+    agent had in progress inside the op that already touches it."""
+    pool = [i for i in found if i.get('src') == 'claude']
+    matched = [(text, status, _take(pool, text)) for text, status in wanted]
+    removals = [{'op': 'remove', 'id': i['id'], 'base_v': i['v']} for i in pool if _untouched(i)]
+    updates = {i['id']: _update(i, {'src': '', 'cc': '', 'cc_text': ''}) for i in pool if not _untouched(i)}
+    for text, status, item in matched:
+        if item and item.get('cc') != status:
+            updates[item['id']] = _update(item, {'state': CC_STATE[status], 'cc': status, 'note': ''})
+    started = any(status == 'in_progress' and (item is None or item.get('cc') != status) for _, status, item in matched)
+    removed = {o['id'] for o in removals}
+    if started:
+        _park_others(found, updates, removed)
+    return removals + list(updates.values()) + _adds(matched)
+
+
+def _take(pool, text):
+    """The mirrored step added for TEXT, taken out of POOL so a repeated line pairs with its own step."""
+    item = next((i for i in pool if i.get('cc_text') == text), None)
+    if item:
+        pool.remove(item)
+    return item
+
+
+def _untouched(item):
+    """A mirrored step nobody changed since the mirror wrote it: same state as Claude gave it, same words."""
+    return item.get('state') == CC_STATE.get(item.get('cc')) and item.get('text') == item.get('cc_text')
+
+
+def _update(item, fields):
+    return {'op': 'update', 'id': item['id'], 'base_v': item['v'], 'fields': fields}
+
+
+def _park_others(found, updates, removed):
+    """Claude started a step: every other step in progress (the agent's own `devbox todo start`) goes back
+    to pending, merged into any update already planned for it, and every remaining item is guarded at its
+    version, so a concurrent start conflicts instead of leaving two steps in progress."""
+    for item in found:
+        if item['id'] in removed:
+            continue
+        planned = updates.get(item['id'])
+        if planned and planned['fields'].get('state') == 'in_progress':
+            continue  # the step Claude started
+        fields = planned['fields'] if planned else {}
+        parked = {'state': 'pending'} if item['state'] == 'in_progress' and 'state' not in fields else {}
+        updates[item['id']] = _update(item, {**fields, **parked})
+
+
+def _adds(matched):
+    """Add ops for the steps Claude has and the widget lacks, each in front of the next step it already has."""
+    ops, pending = [], []
+    for text, status, item in matched:
+        if item is None:
+            pending.append({'op': 'add', 'fields': {'text': text, 'state': CC_STATE[status], 'src': 'claude',
+                                                      'cc': status, 'cc_text': text}})
+            continue
+        ops.extend({**op, 'before': item['id']} for op in pending)
+        pending = []
+    return ops + pending
