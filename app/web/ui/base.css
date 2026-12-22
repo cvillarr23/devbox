@@ -91,6 +91,14 @@
 .dx-add .dx-select { width: auto; height: var(--ctl-sm) }
 .dx-add .dx-input { flex: 1; min-width: 9rem; height: var(--ctl-sm) }
 .dx-add .err { flex-basis: 100%; color: var(--bad); font-size: var(--fs-xs) }
+/* Needs me: a row's actions sit under its meta line; the row picked for a merge is outlined. */
+.dx-acts { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center }
+.dx-needrow.merging { outline: 2px solid var(--waiting); outline-offset: -2px; border-radius: var(--r-ctl) }
+.dx-note { padding: var(--s-3) var(--pad-x); color: var(--muted); font-size: var(--fs-xs); border-top: 1px solid var(--line-soft) }
+.dx-note-q { font-style: italic }
+.dx-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); padding: var(--row-y) var(--pad-x); border-top: 1px solid var(--line-soft) }
+.dx-edit .err { color: var(--bad); font-size: var(--fs-xs) }
+.dx-edit .dx-select { width: auto; justify-self: start }
 .dx-group > .gh { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted); padding: var(--s-4) var(--pad-x) var(--s-2); border-top: 1px solid var(--line-soft) }
 .dx-group:first-child > .gh { border-top: 0 }
 .dx-kind { font: 600 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .05em }

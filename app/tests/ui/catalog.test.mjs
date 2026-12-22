@@ -35,7 +35,8 @@ test('every fixture state renders untrusted text as text', () => {
     for (const [name, fn] of Object.entries(fixture.states)) {
       const out = renderState(fn);
       assert.doesNotMatch(out, /<(img|script)\b/i, `${key} / ${name} rendered markup from text`);
-      assert.doesNotMatch(out, /<[^>]*\son[a-z]+=/i, `${key} / ${name} rendered an inline handler`);
+      // Quoted attribute values are blanked first: escaped text in an aria-label may read "onerror=" and is inert.
+      assert.doesNotMatch(out.replace(/"[^"]*"/g, '""'), /<[^>]*\son[a-z]+=/i, `${key} / ${name} rendered an inline handler`);
       assert.doesNotMatch(out, /href="(?!https?:)/i, `${key} / ${name} rendered a non-http(s) link`);
     }
   }

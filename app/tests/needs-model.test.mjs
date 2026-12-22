@@ -1,6 +1,6 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const N=require('../web/needs.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as N from '../web/ui/needs-model.js';
 
 const item=(session,id,extra={})=>({session,id,v:1,text:id,kind:'do',state:'open',...extra});
 
@@ -59,16 +59,22 @@ test('closed items newest first, all of them unless limited',()=>{
   assert.deepEqual(out.map(i=>i.id),['n2','n1']);
 });
 
-test('a keyed row shows each member\'s distinct link and command, and the checkbox names the item',()=>{
-  const made=[];
-  const fake=(tag)=>{const e={tag,children:[],dataset:{},className:'',textContent:'',attrs:{},append(...c){this.children.push(...c);},setAttribute(k,v){this.attrs[k]=v;}};made.push(e);return e;};
-  global.document={createElement:fake,createTextNode:(t)=>({text:t})};
-  const [row]=N.rows([item('a','n1',{key:'k',link:'https://x.test/1',command:'make a'}),item('b','n1',{key:'k',link:'https://x.test/2',command:'make a'})]);
-  N.renderRow(row,{source:true});
-  assert.deepEqual(made.filter(e=>e.tag==='a').map(e=>e.href),['https://x.test/1','https://x.test/2']);
-  assert.deepEqual(made.filter(e=>e.tag==='code').map(e=>e.textContent),['make a']);
-  assert.equal(made.find(e=>e.tag==='input').attrs['aria-label'],'Done: n1');
-  delete global.document;
+test('a keyed row shows each member\'s distinct link and command, and who added them',()=>{
+  const [row]=N.rows([item('a','n1',{key:'k',link:'https://x.test/1',command:'make a'}),item('b','n1',{key:'k',link:'https://x.test/2',command:'make a',added_by:{session:'user'},created_at:100})]);
+  const facts=N.rowFacts(row,{now:160});
+  assert.deepEqual(facts.links,['https://x.test/1','https://x.test/2']);
+  assert.deepEqual(facts.commands,['make a']);
+  assert.deepEqual(facts.who,['agent','you']);
+  assert.equal(N.rowFacts(row,{source:true}).key,'k');
+  assert.deepEqual(N.rowFacts(row,{source:true}).sessions,['a','b']);
+  assert.equal(N.rowFacts({...row,items:[{...row.items[0],link:'javascript:alert(1)'}]}).links.length,0);
+});
+
+test('a closed row shows when it was closed, and ages read as the rail shows them',()=>{
+  const [row]=[N.closedRow(item('s','n1',{state:'done',done_at:100,created_at:0}))];
+  assert.equal(N.rowFacts(row,{now:100+7200}).when,'2h');
+  assert.equal(N.ago(100,130),'just now');
+  assert.equal(N.ago(undefined,130),'');
 });
 
 test('a write that cannot reach devbox is a failure result, not a rejection',async()=>{

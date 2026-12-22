@@ -354,7 +354,7 @@
     cards = el('div', undefined, 'ws-cards');
     queue = el('div', undefined, 'ws-queue');
     promptBox = el('div', undefined, 'ws-prompts');
-    needsBox = el('div', undefined, 'ws-needs');
+    needsBox = el('div', undefined, 'dx-section');
     queue.append(promptBox, needsBox);
     msgBox = el('div', undefined, 'ws-messages');
     termBox = el('div', undefined, 'ws-term');
@@ -462,7 +462,7 @@
 
   function renderQueueCards(all) {
     const head = 'Prompts · ' + all.length + ' · oldest first';
-    reconcile(promptBox, [...(all.length ? [{key: '#head', sig: head, build: () => el('div', head, 'ws-needs-group')}] : []),
+    reconcile(promptBox, [...(all.length ? [{key: '#head', sig: head, build: () => { const g = el('div', undefined, 'dx-group'); g.append(el('div', head, 'gh')); return g; }}] : []),
       ...all.map(([n, p]) => ({key: n.name + '/' + p.id, sig: JSON.stringify([n.title, p, lockedFor(n)]), build: () => queueItem(n, p)}))]);
   }
 
@@ -523,64 +523,26 @@
     return items.filter((i) => shown.has(i.session));
   }
 
+  // The panel's props: the open rows, the done ones when asked for, and what each control does.
   function renderNeeds(prompts) {
     // The row picked with Merge… was closed or removed meanwhile: drop the pick so the normal controls return.
     if (merging && !N.rows(needsItems || []).some((r) => r.id === merging)) merging = null;
-    const sig = JSON.stringify([needsItems, merging, needsShowDone, needsNote, needsError, prompts]);
-    if (sig === lastText.needs) return;
-    lastText.needs = sig;
-    const rows = N.rows(needsItems || []);
-    const out = document.createDocumentFragment();
-    const bar = el('div', undefined, 'ws-needs-bar');
-    const summary = needsError || (needsItems === null ? 'Loading Needs-me items…' : !rows.length && !prompts ? 'Nothing needs you.' : '');
-    bar.append(el('span', summary, 'muted'), needsToggle());
-    out.append(bar);
-    const {decide, work} = N.sections(rows);
-    for (const [label, group] of [['Decide', decide], ['Do / check', work]]) {
-      if (!group.length) continue;
-      out.append(el('div', label + ' · ' + group.length, 'ws-needs-group'));
-      for (const row of group) out.append(needsRow(row));
-    }
-    if (needsShowDone) {
-      const closed = N.closed(needsItems || []);
-      out.append(el('div', 'Done · ' + closed.length + (closed.length ? ' · newest first' : ''), 'ws-needs-group'));
-      for (const item of closed) out.append(needsRow(N.closedRow(item)));
-    }
-    if (needsNote) out.append(el('div', needsNote, 'muted'));
-    needsBox.replaceChildren(out);
+    N.renderPanel(needsBox, {
+      rows: needsItems && N.rows(needsItems), closed: needsShowDone ? N.closed(needsItems || []) : [], prompts, error: needsError, note: needsNote,
+      showDone: needsShowDone, merging, onRetry: () => { needsAgain = true; loadNeeds(); },
+      onShowDone: (on) => { needsShowDone = on; renderNeeds(M.promptCount(state.nodes, state.root)); },
+      onTick: tickNeeds, onDismiss: (row) => writeNeeds(N.stateOps(row.items, 'dismissed'), 'Dismissed.'), onMerge: mergeNeeds});
   }
 
-  function needsToggle() {
-    const b = el('button', needsShowDone ? 'Hide done' : 'Show done', 'btn needs-mini');
-    b.type = 'button';
-    b.setAttribute('aria-pressed', String(needsShowDone));
-    b.onclick = () => { needsShowDone = !needsShowDone; renderNeeds(M.promptCount(state.nodes, state.root)); };
-    return b;
+  // Merge… picks a row, then the row to share its key with; null cancels.
+  function mergeNeeds(row, here) {
+    const first = here && N.rows(needsItems || []).find((r) => r.id === merging);
+    merging = row && !here ? row.id : null;
+    if (first) writeNeeds(N.mergeOps(first, row).ops, 'Merged.', 'One of them changed meanwhile, so nothing more was merged; the list was reloaded. Try again.');
+    else renderNeeds(M.promptCount(state.nodes, state.root));
   }
 
-  function needsRow(row) {
-    const node = N.renderRow(row, {source: true, ago: M.ago, onTick: tickNeeds, actions: N.isOpen(row.items[0]) ? needsActions : null});
-    if (merging === row.id) node.dataset.merging = '';
-    return node;
-  }
-
-  // Dismiss, and Merge: pick a row, then the row to share its key with.
-  function needsActions(row) {
-    const dismiss = N.button('Dismiss', 'No longer needed: closes every item in this row', () => writeNeeds(N.stateOps(row.items, 'dismissed'), 'Dismissed.'));
-    if (merging === row.id) return [dismiss, N.button('Cancel merge', '', () => { merging = null; renderNeeds(M.promptCount(state.nodes, state.root)); })];
-    if (merging) {
-      return [dismiss, N.button('Merge here', 'Give both one key: they show as one row and one tick closes both', () => {
-        const first = N.rows(needsItems || []).find((r) => r.id === merging);
-        merging = null;
-        if (first) writeNeeds(N.mergeOps(first, row).ops, 'Merged.', 'One of them changed meanwhile, so nothing more was merged; the list was reloaded. Try again.');
-        else renderNeeds(M.promptCount(state.nodes, state.root));
-      })];
-    }
-    return [dismiss, N.button('Merge…', 'Pick another item that asks for the same thing', () => { merging = row.id; renderNeeds(M.promptCount(state.nodes, state.root)); })];
-  }
-
-  function tickNeeds(row, checked, box) {
-    box.disabled = true;
+  function tickNeeds(row, checked) {
     const n = row.items.length;
     writeNeeds(N.stateOps(row.items, checked ? 'done' : 'open'),
       checked ? (n > 1 ? 'Done: all ' + n + ' closed. ' : 'Done. ') + 'The agents that asked were told.' : 'Reopened.');
@@ -592,9 +554,7 @@
     const failed = await N.apply(ops);
     needsNote = !failed ? done : failed.status === 409 && conflict ? conflict : 'Not saved: ' + ((failed.data && failed.data.error) || failed.status);
     needsAgain = true;
-    lastText.needs = null;
     await loadNeeds();
-    lastText.needs = null;
     renderNeeds(M.promptCount(state.nodes, state.root));
   }
 

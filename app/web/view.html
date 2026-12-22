@@ -48,28 +48,6 @@ button.btn:hover{border-color:var(--muted)}
 button.danger{color:var(--danger);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
 .muted{color:var(--muted);font-size:.85em}
 .banner{background:var(--waiting-soft);border:1px solid var(--warn);border-radius:4px;padding:.45rem;margin-bottom:.5rem}
-.needs-bar{display:flex;align-items:center;justify-content:space-between;gap:.4rem;margin-bottom:.2rem}
-.needs-row{display:flex;gap:.45rem;align-items:flex-start;padding:.35rem 0;border-top:1px dashed var(--border);overflow-wrap:anywhere}
-.needs-row:first-child{border-top:0}
-.needs-row input[type=checkbox]{width:1.05rem;height:1.05rem;margin:.1rem 0 0;padding:0;flex:none}
-.needs-row.done .needs-text{text-decoration:line-through;color:var(--muted)}
-.needs-main{flex:1;min-width:0}
-.needs-kind{font:600 .7rem ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-.needs-sub{display:flex;flex-wrap:wrap;gap:.25rem .5rem;align-items:center;color:var(--muted);font-size:.8rem;margin-top:.15rem}
-.needs-sub a{color:var(--accent)}
-.needs-cmd{display:inline-flex;gap:.3rem;align-items:flex-start;max-width:100%;background:var(--panel-2);border-radius:4px;padding:0 .1rem 0 .35rem}
-.needs-cmd code{font:11.5px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
-button.needs-mini{padding:0 .4rem;font-size:.75rem}
-.needs-badge,.needs-src{border:1px solid var(--border);border-radius:10px;padding:0 .4rem;font-size:.75rem}
-.needs-src{color:var(--fg)}
-.needs-done{margin-top:.3rem}.needs-done>summary{cursor:pointer;color:var(--muted);font-size:.85em;padding:.2rem 0}
-.needs-add,.needs-edit{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.4rem}
-.needs-add input{flex:1 1 8rem;width:auto}.needs-add select{width:auto}
-.needs-edit{flex:1;padding:.3rem 0}.needs-edit input,.needs-edit textarea{flex:1 1 100%}.needs-edit select{width:auto}
-@media (max-width:700px){.needs-row input[type=checkbox]{width:1.4rem;height:1.4rem}button.needs-mini{min-height:36px;min-width:36px}}
-.ws-needs{display:flex;flex-direction:column;gap:.2rem}.ws-needs-group{margin-top:.6rem;color:var(--muted);font-size:.75em;text-transform:uppercase;letter-spacing:.05em}
-.ws-needs-bar{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}.ws-needs-bar .muted{flex:1}
-.needs-row[data-merging]{outline:2px solid var(--warn);outline-offset:2px;border-radius:4px}
 .banner .actions{display:flex;gap:.4rem;margin-top:.35rem}
 #term[hidden],#ws-pane[hidden],#ws-rail[hidden],#ws-pane [hidden]{display:none}
 #back-chip{border:1px solid var(--border);border-radius:12px;padding:.1rem .6rem;font-size:.9em}
@@ -199,7 +177,6 @@ body.ws-max .ws-frame-host{z-index:7}
   <button class="ws-tab" type="button" data-tab="widgets">Widgets<span class="sv-count" id="sv-count"></span></button>
 </nav>
 <script src="/static/workspace-model.js"></script>
-<script src="/static/needs.js"></script>
 <script src="/static/client-mode.js"></script>
 <script src="/static/usage-chip.js"></script>
 <script src="/static/browser-clipboard.js"></script>
@@ -598,6 +575,8 @@ async function activateWorkspace() {
   workspaceOn = true;
   document.getElementById('pm-view-btn').hidden = true;
   await loadScript('/static/workspace-model.js');
+  // The Needs-me model and panel are ES modules; workspace.js (a classic script) reaches them through this global.
+  window.devboxNeeds = await import('/static/ui/needs-panel.js');
   await loadScript('/static/membership.js');
   await loadScript('/static/workspace.js');
   await loadScript('/static/pr-badge.js');
