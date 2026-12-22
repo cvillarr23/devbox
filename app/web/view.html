@@ -256,7 +256,8 @@ const widgets = [];
 const metaListeners = new Set();
 let meta = {};
 const term = document.getElementById('term');
-const focusTerminal = () => { try { term.contentWindow.focus(); } catch {} term.focus(); };
+// A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
+const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
 
 window.devbox = {
   registerWidget(w) {
@@ -548,6 +549,7 @@ document.body.classList.toggle('collapsed', prefs.get('collapsed', false));
 // Phone: Terminal and Widgets are two tabs. Widgets stay mounted, so fold state and polling carry on.
 function setPhoneTab(tab) {
   document.body.classList.toggle('sv-widgets', tab === 'widgets');
+  term.inert = tab === 'widgets';
   for (const b of document.querySelectorAll('#sv-tabs .ws-tab')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
