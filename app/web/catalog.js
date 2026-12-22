@@ -4,7 +4,7 @@ import {html, render, useState, Seg, TopBar, Badge, registry} from 'devbox/ui';
 import {setTheme, theme} from './ui/boot.js';
 import {FIXTURES} from './ui/fixtures/index.js';
 
-const THEMES = {System: 'system', Light: 'light', Dark: 'dark', 'High contrast': 'hc'};
+const THEMES = {System: 'system', Light: 'light', Dark: 'dark', 'High contrast': 'hc', Grove: 'grove'};
 const WIDTHS = {'Phone 380': '380px', 'Sidebar 340': '340px', 'Desktop 1040': '1040px'};
 const DENSITIES = ['Compact', 'Comfortable'];
 

@@ -8,7 +8,7 @@ import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, SecuritySection, Ab
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
 const ORDER_AFTER = ['Environments', 'Appearance', 'Peers', 'Privacy', 'Security', 'About'];
 const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].includes(kind));
-const THEME_LABELS = {system: 'System', light: 'Light', dark: 'Dark', hc: 'High contrast'};
+const THEME_LABELS = {system: 'System', light: 'Light', dark: 'Dark', hc: 'High contrast', grove: 'Grove'};
 const DENSITY_LABELS = {auto: 'Auto', compact: 'Compact', comfortable: 'Comfortable'};
 
 // The picked kinds are kept here too, so two quick ticks both build on the first before it is saved.
