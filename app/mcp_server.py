@@ -105,6 +105,18 @@ def session_prompts(args):
     return cli.invoke(cli.current_session()['session'], 'prompts', {'child': child})['prompts']
 
 
+def session_prompt_answer(args):
+    import cli
+    choice, text = _require_text(args, 'choice'), args.get('text')
+    if text is not None and not isinstance(text, str):
+        raise ValueError('text must be a string')
+    if choice == 'feedback' and not (text or '').strip():
+        raise ValueError('choice feedback needs text')
+    return cli.invoke(cli.current_session()['session'], 'prompt-answer',
+                      {'child': _require_text(args, 'child'), 'prompt_id': _require_text(args, 'prompt_id'),
+                       'choice': choice, 'text': text})
+
+
 def _widget_call(action, args, **extra):
     """One `widget` operation as this session (or, with `session`, for a descendant)."""
     import cli
@@ -293,8 +305,18 @@ def _tools():
         ('handoff_show', 'Read your status block, open Needs-me items and recent journal: the first thing to read '
                          'after a resume.', _schema(), handoff_show),
         ('session_prompts', "Read your child sessions' pending prompts (questions, plans, permissions), keyed by "
-                            'child. Read-only: only the user can answer them, from the dashboard.',
+                            'child. The user answers them from the dashboard; a plan you may approve with '
+                            'session_prompt_answer when the user turned that on.',
          _schema({'child': _string('Only this child (any descendant)')}), session_prompts),
+        ('session_prompt_answer', "Approve a descendant's plan prompt, or send it back with feedback, on the user's "
+                                  'behalf. Works only while the user turned on pm.approve_child_plans, and only '
+                                  'for plan prompts: permissions and questions stay the user\'s. Logged with your '
+                                  'session as the actor.',
+         _schema({'child': _string('The descendant session'),
+                  'prompt_id': _string('The plan prompt id, from session_prompts'),
+                  'choice': _string('yes_auto, yes_manual or feedback', enum=['yes_auto', 'yes_manual', 'feedback']),
+                  'text': _string('What to change (required with feedback)')},
+                 ['child', 'prompt_id', 'choice']), session_prompt_answer),
     ]
 
 

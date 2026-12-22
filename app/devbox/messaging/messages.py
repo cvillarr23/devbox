@@ -381,15 +381,17 @@ def _answer_of(child, prompt):
     kind = PROMPT_PHRASES.get(prompt.get("prompt_type"), "a prompt")
     labels = prompt.get("labels") or {}
     answer = next((e for e in reversed(events.read(child, "user_action", 200))
-                   if e.get("prompt_id") == prompt.get("prompt_id") and e.get("result") == "delivered"), None)
+                   if e.get("prompt_id") == prompt.get("prompt_id") and e.get("result") == "delivered"
+                   and _answer_for(e, child)), None)
     if answer is None:
         return "%s was cleared in the terminal" % kind
     choice = answer.get("choice")
     label = (labels.get("choices") or {}).get(choice)
     if prompt.get("prompt_type") == "plan":
+        who = _answerer(answer)
         if isinstance(choice, str) and choice.startswith("yes"):
-            return "the user approved the plan" + (" (%s)" % label if label else "")
-        return "the user sent feedback on the plan"
+            return "%s approved the plan" % who + (" (%s)" % label if label else "")
+        return "%s sent feedback on the plan" % who
     if prompt.get("prompt_type") == "question":
         options, picked = set(labels.get("options") or ()), []
         for value in (answer.get("answers") or {}).values():
@@ -399,6 +401,19 @@ def _answer_of(child, prompt):
             return "the user answered the question (%s)" % ", ".join(picked)
         return "the user answered the question"
     return "the user answered %s" % kind + (" (%s)" % label if label else "")
+
+
+def _answer_for(answer, child):
+    """Whether ANSWER was to CHILD's own prompt: a PM's log also holds the plans it answered for
+    its children, and prompt ids repeat across sessions. Older records without a target count."""
+    target = answer.get("target")
+    return not isinstance(target, str) or target.partition(":")[0] == child
+
+
+def _answerer(answer):
+    """Who gave ANSWER: the user, or the PM session that approved a plan on the user's behalf."""
+    actor = answer.get("actor")
+    return actor if answer.get("via") == "delegated" and isinstance(actor, str) else "the user"
 
 
 PROMPT_PLURALS = {"plan": "plan approvals", "permission": "permission prompts", "question": "questions",

@@ -304,7 +304,7 @@ Agent-side CLI, over the socket or relay:
 - `devbox detach [CHILD]`: a child detaches itself, or a parent detaches its own child.
 - `devbox events [--type T]`: read the current session's event log.
 
-There is no agent-side command to answer a prompt or to send as the user.
+There is no agent-side command to send as the user. The one agent-side answer is opt-in: while `pm.approve_child_plans` is on, `devbox prompts answer CHILD PROMPT_ID --choice yes_auto|yes_manual|feedback` lets an ancestor answer a descendant's plan prompt (the `prompt-answer` operation). The gateway checks the setting, the ancestry and the prompt type, then runs the same delivery as the dashboard. The audit records the PM as `actor` with `via: delegated`.
 
 ### Server-sent events
 

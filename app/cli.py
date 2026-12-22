@@ -476,6 +476,18 @@ def run_spawn(args):
         print(result['url'])
 
 
+def run_prompt_answer(args):
+    """Answer a descendant's plan prompt; exits 1 unless the answer was delivered."""
+    if args.choice == 'feedback' and not (args.text or '').strip():
+        raise ValueError('--choice feedback needs --text')
+    caller = current_session(args.answer_session or args.session)['session']
+    result = invoke(caller, 'prompt-answer', {'child': args.child, 'prompt_id': args.prompt_id,
+                                              'choice': args.choice, 'text': args.text})
+    print(json.dumps(result, indent=2))
+    if result.get('result') != 'delivered':
+        sys.exit(1)
+
+
 def run_kill(args):
     """End sessions over the control socket; the server enforces the self guard."""
     caller = current_session()['session']
@@ -941,9 +953,17 @@ def main():
         events.add_argument('--type', help='only events of this type, e.g. user_action')
         events.add_argument('--limit', type=int, default=100)
         events.add_argument('--session', help='override automatic detection')
-        prompts = sub.add_parser('prompts', help="show your children's pending prompts (read-only; the user answers them)")
+        prompts = sub.add_parser('prompts', help="show your children's pending prompts; answer a plan with 'answer'")
         prompts.add_argument('--child', metavar='NAME', help='only this child (any descendant)')
         prompts.add_argument('--session', help='override automatic detection')
+        prompt_actions = prompts.add_subparsers(dest='prompts_action')
+        answer = prompt_actions.add_parser('answer', help="approve or send back a descendant's plan prompt "
+                                                          "(only while the user turned on pm.approve_child_plans)")
+        answer.add_argument('child', metavar='CHILD')
+        answer.add_argument('prompt_id', metavar='PROMPT_ID', help="the prompt's id, from devbox prompts")
+        answer.add_argument('--choice', required=True, choices=('yes_auto', 'yes_manual', 'feedback'))
+        answer.add_argument('--text', help='what to change (required with --choice feedback)')
+        answer.add_argument('--session', dest='answer_session', help='override automatic detection')
         widget_parser(sub)
         needs_parser(sub)
         journal_parser(sub)
@@ -981,6 +1001,8 @@ def main():
             for event in invoke(session, 'events', {'type': args.type, 'limit': args.limit})['events']:
                 print(json.dumps(event))
             return
+        if args.command == 'prompts' and args.prompts_action == 'answer':
+            return run_prompt_answer(args)
         if args.command == 'prompts':
             result = invoke(current_session(args.session)['session'], 'prompts', {'child': args.child})
         elif args.command == 'doctor':

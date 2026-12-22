@@ -35,7 +35,7 @@ import status_hub
 from devbox.store import work_items
 import updates
 from devbox.messaging import widgets
-from runtime import HelperTooOld, Runtime, TargetOffline
+from runtime import HelperTooOld, Refused, Runtime, TargetOffline
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -86,7 +86,7 @@ async def boundary(request, handler):
         return web.json_response({'error': 'notes changed', 'content': exc.content, 'version': exc.version}, status=409)
     except widgets.ItemConflict as exc:
         return web.json_response({'error': str(exc), 'widget': exc.widget, 'id': exc.item_id, 'item': exc.item}, status=409)
-    except widgets.AccessDenied as exc:
+    except (widgets.AccessDenied, Refused) as exc:
         return web.json_response({'error': str(exc)}, status=403)
     except widgets.RevConflict as exc:
         return web.json_response({'error': str(exc), 'widget': exc.widget, **exc.document}, status=409)

@@ -122,6 +122,10 @@ SETTINGS = (
             'ready_when_green (also waits for passing checks; for repositories where Copilot review waits for ready PRs). '
             'Sessions started later pick it up.', env='DEVBOX_SPAWN_PR_FLOW',
             choices=('ready_when_done', 'ready_when_green')),
+    Setting('pm.approve_child_plans', 'bool', False, 'Agents', 'live',
+            'Let a PM session approve its descendants\' plan prompts on your behalf (devbox prompts answer), '
+            'so children can start in plan mode and still run unattended. Permission and question prompts '
+            'stay yours. Each answer is logged with the PM that gave it.', env='DEVBOX_PM_APPROVE_CHILD_PLANS'),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
             'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',

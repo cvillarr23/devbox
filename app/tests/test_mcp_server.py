@@ -13,7 +13,7 @@ sys.path.insert(0, APP)
 
 import mcp_server  # noqa: E402
 
-TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts',
+TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done',
          'journal_add', 'journal_list', 'handoff_write', 'handoff_show'}
 
@@ -209,3 +209,18 @@ def test_session_prompts_reads_through_the_prompts_operation(monkeypatch):
     assert not result['isError'] and json.loads(result['content'][0]['text']) == {'kid': []}
     assert calls == [('pm', 'prompts', {'child': 'kid'})]
     assert mcp_server.call_tool(tools, 'session_prompts', {'child': ''})['isError']
+
+
+def test_session_prompt_answer_goes_through_the_prompt_answer_operation(monkeypatch):
+    import cli
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'pm'})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'result': 'delivered', 'prompt_type': 'plan'})
+    tools = mcp_server.tool_table()
+    result = mcp_server.call_tool(tools, 'session_prompt_answer', {'child': 'kid', 'prompt_id': '0-3', 'choice': 'yes_auto'})
+    assert not result['isError'] and json.loads(result['content'][0]['text'])['result'] == 'delivered'
+    assert calls == [('pm', 'prompt-answer', {'child': 'kid', 'prompt_id': '0-3', 'choice': 'yes_auto', 'text': None})]
+    assert mcp_server.call_tool(tools, 'session_prompt_answer', {'child': 'kid', 'prompt_id': '0-3',
+                                                                  'choice': 'feedback'})['isError']
+    assert mcp_server.call_tool(tools, 'session_prompt_answer', {'child': 'kid', 'prompt_id': '0-3',
+                                                                  'choice': 'feedback', 'text': 42})['isError']
