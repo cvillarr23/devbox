@@ -511,3 +511,6 @@ def test_a_watched_prompt_is_matched_by_id_and_unknown_children_still_need_the_p
     assert rt._digest_prompts_pending([{"child": "u", "type": "plan", "prompt_id": "0-1"}]) == "needed"
     store.take_typing("c", "dash")
     assert rt._digest_prompts_pending([{"child": "c", "type": "plan", "prompt_id": "0-2"}]) == "typing"
+    assert rt._digest_prompts_pending([{"child": "c", "type": "plan", "prompt_id": "0-9"}]) == "gone"
+    store.take_typing("u", "dash")
+    assert rt._digest_prompts_pending([{"child": "u", "type": "plan", "prompt_id": "0-1"}]) == "typing"

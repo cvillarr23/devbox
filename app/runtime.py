@@ -1325,9 +1325,8 @@ class Runtime:
         nodes, verdict = self.hub.nodes, 'gone'
         for w in watch:
             node = nodes.get(w['child'])
-            if node is None or node.get('state') == 'unavailable':
-                return 'needed'  # no news is not an answer
-            if any(_same_prompt(w, p) for p in node.get('prompts', ())):
+            unknown = node is None or node.get('state') == 'unavailable'  # no news is not an answer
+            if unknown or any(_same_prompt(w, p) for p in node.get('prompts', ())):
                 if not store.typing_held(w['child']):
                     return 'needed'
                 verdict = 'typing'
