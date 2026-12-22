@@ -302,6 +302,7 @@ class Runtime:
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
+        self._hook_tasks = {}  # session -> its running mirror task
         self._hook_uids = {}  # session -> its uid, allocated before the first hook mirror
         self._hook_sent = {}  # session -> the hook-state mirror text last sent to its target
         self._meta_sent = {}  # session -> the meta.json text last mirrored to its target
@@ -827,6 +828,16 @@ class Runtime:
             await remote.call({'operation': 'meta', 'session': name, 'meta': meta})
             self._meta_sent[name] = text
 
+    HOOK_PREP_TIMEOUT = 3  # seconds the mirror's widget reads may take before this poll goes on without it
+
+    def start_hook_sync(self, name, remote):
+        """Run NAME's mirror in the background, one at a time, so a slow read or write never holds up the
+        poll or any session's status. (A write past Remote.call's timeout still drops the connection, as
+        any hung helper call does; the next connect resends the mirror.)"""
+        task = self._hook_tasks.get(name)
+        if task is None or task.done():
+            self._hook_tasks[name] = asyncio.create_task(self.sync_hook_state(name, remote))
+
     async def sync_hook_state(self, name, remote):
         """Mirror NAME's status, Needs-me items and resolved [hooks] settings to a helper that names
         `hook-state`, where its hooks read them. Sent only when changed; a failure waits for the next poll."""
@@ -837,14 +848,14 @@ class Runtime:
                 return
             if name not in self._hook_uids:  # once per connection: ensure_uid takes the session lock
                 self._hook_uids[name] = store.ensure_uid(name, create=True)  # no await since the check: a kill can't interleave
-            mirror = await asyncio.to_thread(hook_context.mirror_for, name)
+            mirror = await asyncio.wait_for(asyncio.to_thread(hook_context.mirror_for, name), self.HOOK_PREP_TIMEOUT)
             if mirror is None or self.remotes.get(name) is not remote:
                 return
             text = json.dumps(mirror, sort_keys=True)
             if self._hook_sent.get(name) != text:
                 await remote.call({'operation': 'hook-state', 'session': name, 'mirror': {**mirror, 'now': time.time()}})
                 self._hook_sent[name] = text
-        except (RuntimeError, ValueError, OSError) as exc:  # optional: must not drop a healthy relay
+        except (RuntimeError, ValueError, OSError, asyncio.TimeoutError) as exc:  # optional: must not drop a healthy relay
             print('Hook state for %s not mirrored: %s' % (name, exc), flush=True)
 
     async def ack(self, name):
@@ -1436,7 +1447,7 @@ class Runtime:
         try:
             await message_router.flush_outbox(self, name)
             await self.sync_meta(name)
-            await self.sync_hook_state(name, remote)
+            self.start_hook_sync(name, remote)
             request = {'operation': 'snapshot', 'sessions': [name],
                        'responses': self.responses.pop(name, {})}
             if 'typing' in remote.features:

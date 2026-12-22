@@ -1,6 +1,7 @@
 """A remote (workers pod) session: the gateway's meta.json is mirrored to the helper's state,
 and the helper nudges its idle agents. The fake target runs the real helper (remote.rpc)
 against a second state directory."""
+import asyncio
 import json
 import os
 import sys
@@ -542,3 +543,21 @@ async def test_the_uid_lock_is_taken_once_per_connection_not_every_poll(pods, mo
     for _ in range(3):
         await rt.sync_hook_state('child', target)
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_slow_mirror_does_not_hold_up_the_poll(pods, monkeypatch):
+    rt, target = pods
+    release = asyncio.Event()
+
+    async def slow(name, remote):
+        await release.wait()
+    monkeypatch.setattr(rt, 'sync_hook_state', slow)
+    target.call = _with_snapshot(target)
+    await asyncio.wait_for(rt._poll_remote('child', target), 2)  # returns while the mirror is still running
+    task = rt._hook_tasks['child']
+    assert not task.done()
+    rt.start_hook_sync('child', target)  # one at a time
+    assert rt._hook_tasks['child'] is task
+    release.set()
+    await task
