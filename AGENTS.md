@@ -37,7 +37,7 @@ Read this before you write code, and again before `gh pr ready`. Each item below
 
   ```sh
   .venv/bin/python -m pytest tests
-  node --test app/tests/*.test.cjs
+  node --test 'tests/web/**/*.test.{cjs,mjs}'
   python scripts/check_skills.py
   ```
 

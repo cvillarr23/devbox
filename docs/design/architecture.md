@@ -71,13 +71,13 @@ What runs on a target is the subset of the package listed in `BUNDLE_APP_FILES` 
 
 ## Web UI
 
-`app/web/` holds the dashboard pages, the component framework (`ui/`, see [Dashboard UI](ui.md)), the sidebar widgets and vendored libraries. The gateway serves it under `/static/` with release-tagged URLs and an import map.
+`app/web/` holds the dashboard pages and their scripts (`pages/`), the pre-framework shared scripts (`legacy/`), the component framework (`ui/`, see [Dashboard UI](ui.md)), the PM workspace's modules (`pm-workspace/`), the sidebar widgets (`widgets/`) and vendored libraries (`vendor/`). The gateway serves it under `/static/` with release-tagged URLs and an import map.
 
 ## Tests
 
 - `tests/unit/<package>/`: the Python unit tests, one folder per package.
 - `tests/repo/`: tests of files outside `app/` (installers, scripts, compose, `bin/`) and of the launchers.
 - `tests/smoke/`: checks run against a live install.
-- `app/tests/`: the JS tests, which move to `tests/web/` with the web move.
+- `tests/web/`: the JS tests (`node --test`), with the component snapshots in `tests/web/ui/__snapshots__/`.
 
-`pytest tests`, `node --test 'app/tests/**/*.test.{cjs,mjs}'` and `scripts/check_skills.py` run in CI.
+`pytest tests`, `node --test 'tests/web/**/*.test.{cjs,mjs}'` and `scripts/check_skills.py` run in CI.

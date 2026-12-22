@@ -1,6 +1,6 @@
 # Design: repository layout
 
-Status: moves 1 to 7 and 9 done; move 8 (web) waits for the in-flight `app/web` PRs.
+Status: all moves done. The `MOVED_STATIC` aliases and the docs stubs go once nothing still uses the old paths.
 
 This document sets the target layout for the code, tests and docs, and the order of the PRs that move files there. The moves are mechanical: `git mv` plus import and path fixes, with no behaviour change.
 
@@ -134,9 +134,8 @@ tests/
   unit/
     agents/ store/ secrets/ messaging/ install/
     runtime/ remote/ gateway/ cli/
-  web/               # node --test: page and legacy scripts
-    ui/              # component framework tests
-    __snapshots__/
+  web/               # node --test: page, legacy and ui-model tests
+    ui/              # component framework tests, with __snapshots__/
   repo/              # files outside app/: Dockerfile, compose, bin/, config/,
                      # scripts/ (installers, release, backup, check_skills)
   smoke/             # *_smoke.py and *_check.py scripts, work/
@@ -152,24 +151,31 @@ Where a test goes:
 - A fixture that tests in more than one package use goes in `tests/unit/conftest.py` (the gateway's `dashboard` client). A test file can import from a sibling in its own directory, but not from another package's directory: pytest only puts a test file's own directory on the path.
 - A test of a launcher at `app/` goes in `repo/` (`test_launchers.py`, which reuses `test_worker_entrypoint.py`'s installed-helper fixture).
 
-CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`. Until the web move, the JS tests stay in `app/tests/` and CI runs `node --test 'app/tests/**/*.test.{cjs,mjs}'`.
+CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`.
 
 ## Web: `pages/` and `legacy/`
 
 ```
 app/web/
-  pages/     index.html home.js pm-workspace/
-             settings.html settings.js settings-environments.js settings-updates.js
-             catalog.html catalog.js view.html
-  legacy/    pre-framework shared scripts: browser-clipboard browser-panel
-             client-mode home-model membership needs pr-badge report-dialog typing-lease
-             session-cards update-banner usage-chip widget-host workspace-model
-  ui/        component framework (unchanged)
-  widgets/   (unchanged)
-  vendor/    (unchanged)
+  pages/         index.html home.js            the sessions page
+                 view.html widget-host.js       a session's view and its widget host
+                 settings.html settings.js settings-api.js settings-sections.js
+                 settings-environments.js settings-updates.js
+                 graph.html graph.js            the session graph
+                 catalog.html catalog.js        /dev/components
+  legacy/        pre-framework classic scripts: browser-clipboard browser-panel client-mode
+                 home-model membership report-dialog session-cards typing-lease
+                 update-banner usage-chip workspace-model
+  pm-workspace/  the PM workspace's ES modules (a feature tree, like widgets/)
+  ui/            component framework
+  widgets/       sidebar widgets, loaded by name
+  vendor/        vendored libraries
+  workspace.js   shim for pages opened before pm-workspace/ existed; stays at its path
 ```
 
-`legacy/` makes the migration backlog visible. A script is deleted from it once its `ui/` replacement lands. The exact contents of `pages/` and `legacy/` are fixed when the web PR is written, after #430, #434, #439 and #440 merge, because those PRs change this list.
+`pages/` holds each HTML page with its own scripts, whether they're on the framework or not. `legacy/` holds the shared classic scripts (no `import`, no `devbox/ui`) and makes the migration backlog visible: a script is deleted from it once its `ui/` replacement lands. `widget-host.js` is an ES module on `devbox/ui`, so it sits in `pages/` beside `view.html`, not in `legacy/`.
+
+`server.page()` reads pages from `pages/`. A page opened before the move can still load scripts lazily by their old flat paths (PM view loads `workspace-model.js`, `membership.js`, `home-model.js` and `widget-host.js`), so `server.MOVED_STATIC` maps every old flat path to its new one. It goes away, like the docs stubs, once no page from before the move can still be open.
 
 ## Docs: by audience
 
@@ -208,7 +214,7 @@ Each step is one PR containing only `git mv` plus import and path fixes, with no
 5. **Done (#468).** **`runtime/` and `gateway/`**, with the `server.py` launcher and the `python3 -m` callers for `clipboard` and `home_setup`.
 6. **Done (#490).** **`cli/`**, with the `cli.py`, `mcp_server.py` and `devbox-status` launchers. `terminal` kept a launcher too (see Launchers).
 7. **Done (#493).** **Python tests** to `tests/unit/<pkg>/`, `tests/repo/`, `tests/smoke/` and `tests/fixtures/`, with CI paths.
-8. **Web**, after the open `app/web` PRs merge: `web/pages/`, `web/legacy/`, the JS tests to `tests/web/`, static routes and the `ui-screenshots.yaml` filter.
+8. **Done.** **Web**: `web/pages/`, `web/legacy/`, the JS tests to `tests/web/`, static routes and the `ui-screenshots.yaml` filter.
 9. **Done.** **Docs**: the split above, `docs/README.md`, `design/architecture.md`, and a README link.
 
 Each move PR also adds a short `README.md` to every package or major directory it creates or moves (`app/devbox/<pkg>/`, `tests/unit/`, `tests/web/`, `app/web/pages/`, `docs/guide/`, ...). It says what lives there, which packages it may import (from the layer order above), and where its tests and docs are.
