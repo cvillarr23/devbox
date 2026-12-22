@@ -151,11 +151,11 @@ body.ws-max #ws-pane{visibility:hidden}
 body.ws-max .ws-frame-host{z-index:7}
 .ws-thread{display:flex;flex-direction:column;gap:.5rem;margin:.8rem 0}.ws-msg{border-left:3px solid var(--border);padding-left:.6rem}.ws-msg[data-from=user]{border-color:var(--accent)}.ws-compose{display:flex;flex-wrap:wrap;gap:.4rem;align-items:flex-start}.ws-compose textarea{flex:1 1 100%}.ws-compose>div{flex:1 1 100%}
 .ws-queue-item{display:flex;flex-direction:column;gap:.3rem;margin-top:.8rem}
-#ws-tabs,.ws-review,.ws-review-close{display:none}
+#ws-tabs,#sv-tabs,.ws-review,.ws-review-close{display:none}
 @media (max-width:700px){
   #ws-toggle.on{display:none}
   .ws-max-btn,.ws-max-bar{display:none}
-  body.ws #ws-tabs{display:flex;flex:none;background:var(--panel);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
+  body.ws #ws-tabs,body:not(.ws) #sv-tabs{display:flex;flex:none;background:var(--panel);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
   .ws-tab{all:unset;flex:1;box-sizing:border-box;min-height:52px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);cursor:pointer;font-size:.95em}
   .ws-tab[aria-current=page]{color:var(--fg);box-shadow:inset 0 3px 0 var(--accent)}
   #ws-rail{position:absolute;left:0;top:0;bottom:0;z-index:5;width:100%;box-shadow:none}
@@ -175,8 +175,12 @@ body.ws-max .ws-frame-host{z-index:7}
   body:not(.ws-open) #ws-rail{display:none}
 }
 @media (max-width:700px){
-  #sidebar{position:absolute;right:0;top:0;bottom:0;width:min(90vw,360px);z-index:5;box-shadow:var(--shadow-2)}
-  #resizer{display:none}
+  /* The widgets cover the terminal rather than hide it, so the terminal keeps its size and connection. */
+  #sidebar{position:absolute;inset:0;width:auto;z-index:5;border:0;visibility:hidden}
+  body.sv-widgets #sidebar{visibility:visible}
+  body.collapsed #sidebar{display:block}
+  #resizer,#rail,#close-btn{display:none}
+  .sv-count{margin-left:.4em}
 }
 </style>
 </head>
@@ -204,6 +208,10 @@ body.ws-max .ws-frame-host{z-index:7}
   </aside>
 </div>
 <nav id="ws-tabs" aria-label="Workspace"></nav>
+<nav id="sv-tabs" aria-label="Session">
+  <button class="ws-tab" type="button" data-tab="terminal" aria-current="page">&gt;_ Terminal</button>
+  <button class="ws-tab" type="button" data-tab="widgets">Widgets<span class="sv-count" id="sv-count"></span></button>
+</nav>
 <script src="/static/workspace-model.js"></script>
 <script src="/static/needs.js"></script>
 <script src="/static/client-mode.js"></script>
@@ -504,7 +512,7 @@ async function startWidgets() {
     const order = (w) => (typeof w.order === 'number' ? w.order : 100);
     widgets.sort((a, b) => order(a) - order(b));
     const host = await import('/static/widget-host.js');
-    host.startWidgetHost(stack, {widgets, base: ctx, prefs});
+    host.startWidgetHost(stack, {widgets, base: ctx, prefs, onBadge: showNeedsCount});
   } catch (e) {
     console.error(e);
     const box = document.createElement('div');
@@ -535,7 +543,24 @@ function setCollapsed(c) {
 }
 document.getElementById('close-btn').onclick = () => setCollapsed(true);
 document.getElementById('open-btn').onclick = () => setCollapsed(false);
-document.body.classList.toggle('collapsed', prefs.get('collapsed', matchMedia('(max-width:700px)').matches));
+document.body.classList.toggle('collapsed', prefs.get('collapsed', false));
+
+// Phone: Terminal and Widgets are two tabs. Widgets stay mounted, so fold state and polling carry on.
+function setPhoneTab(tab) {
+  document.body.classList.toggle('sv-widgets', tab === 'widgets');
+  for (const b of document.querySelectorAll('#sv-tabs .ws-tab')) {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  prefs.set('phoneTab', tab);
+  if (tab === 'terminal') focusTerminal();
+}
+for (const b of document.querySelectorAll('#sv-tabs .ws-tab')) b.onclick = () => setPhoneTab(b.dataset.tab);
+if (matchMedia('(max-width:700px)').matches) setPhoneTab(prefs.get('phoneTab', 'terminal'));
+function showNeedsCount(id, badge) {
+  if (id !== 'needs') return;
+  const n = badge && parseInt(badge.text, 10);
+  document.getElementById('sv-count').textContent = n ? String(n) : '';
+}
 const setWidth = (w) => document.documentElement.style.setProperty('--sidebar-w', w + 'px');
 setWidth(prefs.get('width', 340));
 document.getElementById('resizer').addEventListener('pointerdown', (e) => {

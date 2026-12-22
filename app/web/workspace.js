@@ -150,10 +150,13 @@
     if (!bar) return;
     const unread = M.messageThreads(state).reduce((sum, t) => sum + t.unread, 0);
     const count = M.promptCount(state.nodes, state.root) + N.treeCount(state.nodes, state.root);
-    const active = M.activeTab(mode, document.body.classList.contains('ws-open'));
-    const defs = [['prompts', '⚑ Needs me', count, showQueue],
-      ['children', '☰ Children', unread, () => document.body.classList.toggle('ws-open')],
-      ['terminal', '>_ Terminal', 0, () => select(null)]];
+    const widgets = document.body.classList.contains('sv-widgets');
+    const active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
+    const leave = (fn) => () => { document.body.classList.remove('sv-widgets'); fn(); };
+    const defs = [['prompts', '⚑ Needs me', count, leave(showQueue)],
+      ['children', '☰ Children', unread, leave(() => document.body.classList.toggle('ws-open'))],
+      ['terminal', '>_ Terminal', 0, leave(() => select(null))],
+      ['widgets', 'Widgets', 0, () => document.body.classList.add('sv-widgets')]];
     const out = defs.map(([id, label, n, fn]) => {
       const b = el('button', label + (n ? ' ' + n : ''), 'ws-tab');
       b.type = 'button';

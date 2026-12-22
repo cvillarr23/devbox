@@ -139,3 +139,7 @@ Each widget gets its own `ctx`, built on the page's shared one (`session`, `meta
 | `open` | Whether the widget is unfolded. |
 
 A mount widget uses `ctx.poll` instead of `setInterval`, so a folded widget stops polling and no timer outlives it. A subscription made after teardown is undone at once, so an async `mount` that finishes late leaks nothing.
+
+### Widgets on a phone
+
+At 700px and narrower a session page has a bottom tab bar, Terminal and Widgets. The Widgets tab shows the widget host full screen with the same fold state, and its label carries the Needs-me open count. The widgets cover the terminal and never hide it with `display:none`, because a zero-size terminal frame would resize the shared session. On a PM page the same tab joins Needs me, Children and Terminal.

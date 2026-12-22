@@ -164,7 +164,7 @@ The dashboard groups session cards by parent. A PM card shows a child count and 
 
 ### Phone
 
-On a phone the rail becomes a bottom tab bar with three tabs: Needs me (prompts and items, one badge), Children and Terminal (the PM's). Cards are full width and actions sit in a sticky bar within thumb reach. A plan approval opens the plan full screen. The approve actions stay disabled until the plan has been scrolled to its end, or the user taps "Show all" and then scrolls it. Children's terminals open in the mobile client at `/view/<child>?display=mobile&from=<pm>`.
+On a phone the rail becomes a bottom tab bar with four tabs: Needs me (prompts and items, one badge), Children, Terminal (the PM's) and Widgets (the session's widget host, full screen). Cards are full width and actions sit in a sticky bar within thumb reach. A plan approval opens the plan full screen. The approve actions stay disabled until the plan has been scrolled to its end, or the user taps "Show all" and then scrolls it. Children's terminals open in the mobile client at `/view/<child>?display=mobile&from=<pm>`.
 
 ```
 ┌─────────────────────────────┐   ┌─────────────────────────────┐   ┌─────────────────────────────┐
