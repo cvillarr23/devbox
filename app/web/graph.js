@@ -81,7 +81,7 @@ function matching(list, text) {
   const keep = new Set();
   for (const s of list) {
     if (!H.matches(s, text)) continue;
-    for (let at = s; at && !keep.has(at.name); at = byName.get(S.parentOf(at))) keep.add(at.name);
+    for (let at = s; at && !keep.has(at.name); at = at.parent_gone ? null : byName.get(S.parentOf(at))) keep.add(at.name);
   }
   return list.filter((s) => keep.has(s.name));
 }
