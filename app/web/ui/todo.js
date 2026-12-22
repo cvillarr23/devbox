@@ -31,7 +31,8 @@ function AddForm({onAdd, disabled}) {
   const submit = async (e) => {
     e.preventDefault();
     const value = text.trim();
-    if (value && (await onAdd(value))) setText('');
+    // Text typed while the add was pending stays.
+    if (value && (await onAdd(value))) setText((now) => (now.trim() === value ? '' : now));
   };
   return html`<form class="dx-add" onSubmit=${submit}>
     <${Input} label="New step" placeholder="Add a step…" value=${text} onInput=${setText} autocomplete="off"/>

@@ -107,3 +107,30 @@ async def test_mcp_tools_share_the_logic(rt):
     assert mcp_server.todo_block({'id': item['id'], 'reason': 'stuck'})['note'] == 'stuck'
     assert mcp_server.todo_complete({}) == {'completed': [], 'still_blocked': [item['id']]}
     assert [i['id'] for i in mcp_server.todo_list({})] == [item['id']]
+
+
+@pytest.mark.asyncio
+async def test_two_starts_from_one_snapshot_leave_one_step_in_progress(rt, monkeypatch):
+    for text in ('a', 'b'):
+        todo.add(cli.widget_request, text)
+    real_items = todo.items
+
+    def raced(call):
+        found = real_items(call)
+        monkeypatch.setattr(todo, 'items', real_items)
+        todo.start(call, 't2')  # another session starts t2 after this one read the list
+        return found
+
+    monkeypatch.setattr(todo, 'items', raced)
+    with pytest.raises(ValueError, match='changed meanwhile'):
+        todo.start(cli.widget_request, 't1')
+    assert states(rt) == {'t1': 'pending', 't2': 'in_progress'}
+
+
+@pytest.mark.asyncio
+async def test_add_start_on_a_full_list_parks_nothing(rt, monkeypatch):
+    todo.add(cli.widget_request, 'a', start=True)
+    monkeypatch.setattr(widgets, 'MAX_ITEMS', 1)
+    with pytest.raises(Exception):
+        todo.add(cli.widget_request, 'b', start=True)
+    assert states(rt) == {'t1': 'in_progress'}

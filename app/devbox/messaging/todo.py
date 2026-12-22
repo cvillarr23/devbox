@@ -14,9 +14,13 @@ BOXES = {'pending': '[ ]', 'in_progress': '[>]', 'done': '[x]', 'blocked': '[!]'
 
 
 def add(call, text, start=False):
-    """Add a pending item (in progress with START, which first parks the item that was); returns it."""
-    parked = _park_active(call) if start else []
-    item = call('patch', widget='todo', ops=[{'op': 'add', 'fields': {'text': text, **({'state': 'in_progress'} if start else {})}}])['changes'][0]['after']
+    """Add a pending item (in progress with START, which parks the item that was, in the same patch,
+    so a full list refuses the add without parking anything); returns it."""
+    found = items(call) if start else []
+    parked = [i['id'] for i in found if i['state'] == 'in_progress']
+    ops = _transition(found, None) if start else []
+    ops.append({'op': 'add', 'fields': {'text': text, **({'state': 'in_progress'} if start else {})}})
+    item = _write(call, ops, None)['changes'][-1]['after']
     return {**item, **({'parked': parked} if parked else {})}
 
 
@@ -28,9 +32,8 @@ def start(call, ref):
     """Make REF the one item in progress; the one that was goes back to pending. Returns the item."""
     found = items(call)
     target = _find(found, ref)
-    ops = [_update(i, {'state': 'pending'}) for i in found if i['state'] == 'in_progress' and i is not target]
-    ops.append(_update(target, {'state': 'in_progress', 'note': ''}))
-    return _write(call, ops, target)
+    result = _write(call, _transition(found, target), target)
+    return next((i for i in result['items'] if i['id'] == target['id']), target)
 
 
 def done(call, ref):
@@ -52,16 +55,25 @@ def complete(call):
     return {'completed': [i['id'] for i in finishing], 'still_blocked': [i['id'] for i in found if i['state'] == 'blocked']}
 
 
-def _park_active(call):
-    active = [i for i in items(call) if i['state'] == 'in_progress']
-    if active:
-        call('patch', widget='todo', ops=[_update(i, {'state': 'pending'}) for i in active])
-    return [i['id'] for i in active]
+def _transition(found, target):
+    """Ops that leave TARGET (None: a new item) the one step in progress: the others in progress go back
+    to pending, and every remaining item is guarded at its version. The guard changes nothing, but a
+    concurrent start that read the same list then conflicts instead of leaving two steps in progress."""
+    ops = []
+    for item in found:
+        if item is target:
+            ops.append(_update(item, {'state': 'in_progress', 'note': ''}))
+        elif item['state'] == 'in_progress':
+            ops.append(_update(item, {'state': 'pending'}))
+        else:
+            ops.append(_update(item, {}))
+    return ops
 
 
 def _set(call, ref, fields):
     target = _find(items(call), ref)
-    return _write(call, [_update(target, fields)], target)
+    result = _write(call, [_update(target, fields)], target)
+    return next((i for i in result['items'] if i['id'] == target['id']), target)
 
 
 def _update(item, fields):
@@ -69,12 +81,12 @@ def _update(item, fields):
 
 
 def _write(call, ops, target):
-    """Apply OPS, returning TARGET as stored. A conflict (an item changed since the read) is a ValueError."""
+    """Apply OPS, returning the patch result (its `items` hold TARGET as stored). A conflict (an item
+    changed since the read) is a ValueError."""
     try:
-        result = call('patch', widget='todo', ops=ops)
+        return call('patch', widget='todo', ops=ops)
     except (widgets.ItemConflict, RuntimeError) as exc:  # the CLI and relay turn a conflict into a RuntimeError
         raise ValueError('todo changed meanwhile (%s). Read the list again and retry' % exc) from exc
-    return next((i for i in result['items'] if i['id'] == target['id']), target)
 
 
 def _find(found, ref):

@@ -25,5 +25,6 @@ export function badge(items) {
 
 // A tick sends only the new state, so it never conflicts with an agent's edit of the same step.
 export const tickOps = (item, checked) => [{op: 'update', id: item.id, fields: {state: checked ? 'done' : 'pending'}}];
-export const removeOps = (item) => [{op: 'remove', id: item.id}];
+// A remove names the version shown, so a step the agent edited meanwhile conflicts (409, reload) instead of vanishing.
+export const removeOps = (item) => [{op: 'remove', id: item.id, base_v: item.v}];
 export const addOps = (text) => [{op: 'add', fields: {text}}];

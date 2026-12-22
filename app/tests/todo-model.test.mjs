@@ -26,3 +26,7 @@ test('a tick sends only the new state, with no base version to conflict with an 
   assert.deepEqual(T.tickOps(step('a','pending'),true),[{op:'update',id:'a',fields:{state:'done'}}]);
   assert.deepEqual(T.tickOps(step('a','done'),false),[{op:'update',id:'a',fields:{state:'pending'}}]);
 });
+
+test('a remove names the version shown, so an agent edit conflicts instead of being deleted',()=>{
+  assert.deepEqual(T.removeOps(step('a','pending',{v:3})),[{op:'remove',id:'a',base_v:3}]);
+});
