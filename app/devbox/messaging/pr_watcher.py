@@ -16,7 +16,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-import ci_waits
+from devbox.messaging import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
@@ -36,7 +36,9 @@ COMMIT_FIELDS = """oid statusCheckRollup { state
 PR_FIELDS = """
   number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
   autoMergeRequest { enabledAt }
-  closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner } } }
+  closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner }
+    blockedBy(first: 10) { nodes { number repository { nameWithOwner } } }
+    blocking(first: 10) { nodes { number repository { nameWithOwner } } } } }
   repository { nameWithOwner viewerDefaultMergeMethod }
   reviews(last: 10) { nodes { id state author { login } } }
   commits(last: 1) { nodes { commit { """ + COMMIT_FIELDS + """ } } }
@@ -117,6 +119,17 @@ def lifecycle(state, draft, review, checks, mergeable):
     return "ready"
 
 
+def _issue_links(issue):
+    """The closing issue's dependencies as [{type: blocks|blocked_by, key: owner/repo#n}], from the
+    same query (the first 10 each way), so the graph view can draw them without another call."""
+    links = []
+    for field, kind in (("blocking", "blocks"), ("blockedBy", "blocked_by")):
+        for node in ((issue.get(field) or {}).get("nodes") or []):
+            if isinstance(node, dict) and node.get("number") and (node.get("repository") or {}).get("nameWithOwner"):
+                links.append({"type": kind, "key": "%s#%d" % (node["repository"]["nameWithOwner"], node["number"])})
+    return links
+
+
 def summary(pr):
     """The `pr` object the status hub puts on a tree node, from one GraphQL PR node."""
     _, failed = _failed_checks(pr)
@@ -130,7 +143,7 @@ def summary(pr):
     issue = None
     if closing:
         issue = {"ref": "%s#%d" % (closing["repository"]["nameWithOwner"], closing["number"]), "url": closing["url"],
-                 "title": closing.get("title") or "", "state": closing.get("state") or ""}
+                 "title": closing.get("title") or "", "state": closing.get("state") or "", "links": _issue_links(closing)}
     return {"ref": "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"]), "url": pr["url"],
             "title": pr.get("title") or "", "state": state, "draft": bool(pr.get("isDraft")), "review": review, "checks": checks,
             "failed": failed, "mergeable": mergeable, "issue": issue, "updated_at": _epoch(pr.get("updatedAt")),

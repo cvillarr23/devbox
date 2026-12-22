@@ -16,7 +16,7 @@ Engineering rules that ride along:
 
 - **Agent and user text is untrusted.** Render it as plain text, or as Markdown through `<Markdown>`, which maps `parseMarkdown`'s token tree to vnodes and keeps only http(s) links (`safeUrl`). `dangerouslySetInnerHTML` is not allowed anywhere, plugins included.
 - **Focus is visible.** Every interactive element shows the `--focus` ring under `:focus-visible`.
-- **Contrast is checked.** Every token pair the components use passes WCAG AA in light and dark, and AAA for body text in high contrast. `app/tests/ui/tokens.test.mjs` enforces this.
+- **Contrast is checked.** Every token pair the components use passes WCAG AA in each theme and mode, and AAA for body text in high contrast. `app/tests/ui/tokens.test.mjs` enforces this.
 - **Motion is functional.** 120–180ms, for changes the eye should follow. There is none under `prefers-reduced-motion`.
 
 ## Tokens
@@ -37,7 +37,7 @@ Engineering rules that ride along:
 
 Mono is for things a person might copy or scan in a column: times, refs, branches, commands and kinds.
 
-**Themes.** Light is the default. Dark follows `prefers-color-scheme`. High contrast is chosen automatically under `prefers-contrast: more`. `data-theme="light|dark|hc|grove"` on the root overrides the OS. Grove (cream and green, Figtree) is a tokens-only proof of concept; it follows `prefers-color-scheme` for its light and dark variants. `app/web/ui/boot.js` sets it from the stored choice (`setTheme`), which Settings › Appearance will offer. `app/web/ui/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or the OS scheme changes; the terminal stays dark in the light theme.
+**Themes and modes.** Each theme declares the modes it supports in `app/web/ui/theme-model.js`: Graphite (the default, graphite and blue) and Grove (cream and green, Figtree, a tokens-only proof of concept) have light and dark; High contrast has dark only. A choice is a theme plus a mode: `light`, `dark` or `system`, which follows `prefers-color-scheme` and is offered only for a theme with both modes. A one-mode theme always shows its mode and keeps the stored one, so leaving it brings back what the user had. Graphite following the system switches to High contrast under `prefers-contrast: more`. `app/web/ui/boot.js` applies the result as `data-theme` and `data-mode` on the root, from this browser's choice (`setAppearance`, stored as `devbox.theme` and `devbox.mode`) or else the gateway default (`appearance.theme`, `appearance.mode`); Settings › Appearance offers Theme, Mode and Follow system. A single stored theme from before modes migrates: `system`, `light` and `dark` become Graphite following the system, light or dark, and `hc` and `grove` keep their theme. In `tokens.css` a theme is `:root[data-theme="x"]` for its first mode plus `:root[data-theme="x"][data-mode="dark"]` for the dark mode of a two-mode theme; the contrast test checks every declared theme and mode. `app/web/ui/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or `data-mode` changes; the terminal stays dark in light mode.
 **Sizes (density).** There is one design language at two sizes, and only the metrics change. `data-density="compact"` (15px text, 32px controls, 36px rows) applies with a fine pointer wider than 700px. `comfortable` (16px, 44px, 48px) applies on touch and phones. `boot.js` sets it, with a stored override (`setDensity`). Any element can set `data-density` to size its subtree, as the catalog does.
 
 ## Framework
@@ -76,12 +76,14 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
 | Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` |
-| Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` |
+| Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar`, `TabBar` (the phone's bottom tabs) |
 | States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
 | Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/board-model.js`) |
+| PM workspace | `PromptCard` (a pending prompt: permission, plan with its read-to-the-end gate, question steps; locked while someone types), `Thread` and `Compose` (a message thread and its compose box) |
+| PM rail | `RailRow` (lead dot or icon, title and time, meta line, todo bar, fold and ⋯), `RailGroup` (a section head, or a folded one), `RailActions`, `StateDot` |
 | Graph | `GraphCanvas` (pan, zoom, Fit, legend), `GraphNode`, `GraphEdge`, `GraphLegend`, `GraphFilters` (node-type chips, Needs me only), `GraphDetail` (the selection panel), `GraphTree` (the phone's rows); the pure model and layout are `ui/graph-model.js` |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
@@ -107,7 +109,7 @@ Plugins may replace exactly four components. Core always renders them through `r
 | `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?: true or a count, needs?, age?, prs?}` |
 | `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), heading?: 2–6, children}` |
 | `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended}` |
-| `pr-badge` | 1 | `{pr: {repo, n, state: open\|draft\|merged\|closed, checks?, title?, url?}}` |
+| `pr-badge` | 1 | `{pr: {repo, n, state: open\|draft\|merged\|closed, checks?, title?, url?, review?: in_review\|changes_requested\|approved\|merge_ready, failed?: [check names]}}`; `review` and `failed` are optional additions, so an override that ignores them still fits |
 
 ```js
 window.devbox.ui.override('session-card', {contract: 1, component: CompactSessionCard, source: 'my-plugin'});
@@ -121,13 +123,17 @@ An override declares the contract it implements. It is refused if its major does
 
 ## Graph page
 
-`/graph` draws the session tree as a layered graph, read left to right: sessions (work manager, PMs, workers), then each session's work item (a GitHub issue or a Jira key), then its PRs inside one box per repo. A work item that several sessions share is one node, and a Jira key whose PRs span repos fans out into each repo's box. Links between work items (blocks, relates to) are dashed arcs, drawn only when both ends are on the graph. `?root=<session>` shows that session and everything below it. The List/Graph switch in the top bar moves between it and the home page.
+`/graph` draws the session tree as a layered graph, read left to right: sessions (work manager, PMs, workers), then each session's work item (a GitHub issue or a Jira key), then its PRs inside one box per repo. A work item that several sessions share is one node, and a Jira key whose PRs span repos fans out into each repo's box. Links between work items (blocks, relates to) are dashed arcs, drawn only when both ends are on the graph. They come from the work item's `links`: for a GitHub issue, the first 10 issues it blocks and is blocked by, read from its PR's closing issue in the PR watcher's existing query; for a Jira key, its issue links, from the same lookup that fills its title. Neither costs a request of its own. `?root=<session>` shows that session and everything below it. The List/Graph switch in the top bar moves between it and the home page.
 
 - **Data.** `app/web/graph.js` polls `/api/sessions` every 5 seconds, as the home page does, and maps each entry with `cardSession` plus its parent link and full work-item key. `ui/graph-model.js` builds the nodes and edges (`build`) and runs dagre (`layout`). The layout runs again only when the graph's structure changes (`structureKey`). A poll that only changes state, such as a session starting to wait or a check going green, redraws every node where it was (`place`).
 - **Filters.** The node-type chips drop a type from the graph and lay it out again. With work items hidden, sessions link straight to their PRs. *Needs me only* dims everything except waiting sessions, sessions with open Needs-me items, and PRs whose checks fail.
 - **Size.** The graph shows at most 200 nodes, sessions first, and says how many it left out.
 - **Selection.** A click or Enter on a node opens it in the panel on the right. A session opens as its `session-card` through the registry, with Terminal and Open. A work item lists its sessions, links and PRs. A PR shows what it was opened for and a GitHub link.
 - **Phone.** At 700px and narrower the page shows an indented tree of rows instead: one section per root with children, the standalone sessions, then the links between issues. *Open graph* switches to the canvas, with the selection under it.
+
+## PM workspace
+
+`app/web/pm-workspace/` draws the PM's page (see [pm-workspace.md](pm-workspace.md)). The rail is `RailRow`s under `RailGroup` heads: Needs me, Messages, this session, then Children (the session tree, folded below a row until its twisty opens it), Shells, the rail's actions and merge policy, Browser, and a folded Ended. A child row shows its state dot, title and age, then its name, prompts, unread messages, Needs-me count, PR pills through `registry.get('pr-badge')`, work item, usage and connection, with the agent's todo as a thin bar. Each row's ⋯ is `SessionActions`. A failed rail action shows as an error line at the top of the rail, and confirmations are `Modal`s. The child pane is the child's header (title, ⋯, state, PRs, typing chip, work item, unread), its `PromptCard`s and the links agents sent. On a phone the header is hidden so the terminal gets the room; the child's actions are on its rail row's ⋯. The Needs me view lists every prompt as a `PromptCard`, oldest first, over the Needs-me panel. Messages is a `FilterBar` of threads over a `Thread` and `Compose`, polled every 5 seconds while it is shown. The New child form is `Field`s. On a phone the bottom tabs are a `TabBar`.
 
 ## Widgets
 

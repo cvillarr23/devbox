@@ -135,6 +135,16 @@ test('max: Infinity keeps every node, so counts taken that way see the types the
   assert.equal(G.build(many, {max: Infinity}).nodes.filter((n) => n.kind === 'pr').length, 30);
 });
 
+test('a link both ends report is one edge: blocked_by reads as blocks from the other end, relates is drawn once', () => {
+  const a = S('a', {key: 'JIRA-1', wi: {kind: 'jira', ref: 'JIRA-1'}, links: [{type: 'blocks', key: 'JIRA-2'}, {type: 'relates', key: 'acme/web#5'}]});
+  const b = S('b', {key: 'JIRA-2', wi: {kind: 'jira', ref: 'JIRA-2'}, links: [{type: 'blocked_by', key: 'JIRA-1'}]});
+  const c = S('c', {key: 'acme/web#5', wi: {kind: 'github', ref: '#5'}, links: [{type: 'relates', key: 'JIRA-1'}]});
+  const relates = G.build([a, b, c]).edges.filter((e) => e.kind === 'relates').map((e) => [e.from, e.to, e.label]);
+  assert.deepEqual(relates, [['w:jira:jira-1', 'w:jira:jira-2', 'blocks'], ['w:jira:jira-1', 'w:github:acme/web#5', 'relates to']]);
+  assert.deepEqual(G.build([b, S('x', {key: 'JIRA-1', wi: {kind: 'jira', ref: 'JIRA-1'}})]).edges.filter((e) => e.kind === 'relates').map((e) => [e.from, e.to]),
+    [['w:jira:jira-1', 'w:jira:jira-2']], 'only the blocked end reporting still draws blocker to blocked');
+});
+
 test('a session started again under a reused name is a new node, so a selection of the old one does not follow it', () => {
   const before = G.build([S('pm', {uid: 'u1'}), S('w', {uid: 'u2', parent: 'pm', key: '#9', wi: {kind: 'github', ref: '#9'}})]);
   const after = G.build([S('pm', {uid: 'u1'}), S('w', {uid: 'u3', parent: 'pm', key: '#9', wi: {kind: 'github', ref: '#9'}})]);
@@ -142,6 +152,18 @@ test('a session started again under a reused name is a new node, so a selection 
   assert.ok(ids(before).includes('s:w#u2') && !ids(after).includes('s:w#u2') && ids(after).includes('s:w#u3'));
   assert.ok(after.edges.some((e) => e.from === 's:pm#u1' && e.to === 's:w#u3' && e.kind === 'parent'), 'the parent link still goes by name');
   assert.ok(ids(after).includes('w:github:#9@w#u3'), 'a repo-less work item stays with that run of the session');
+});
+
+test('a blocking link between two items wins over a relates link for the same pair, in either order', () => {
+  const pairs = (links) => {
+    const a = S('a', {key: 'JIRA-1', wi: {kind: 'jira', ref: 'JIRA-1'}, links});
+    const b = S('b', {key: 'JIRA-2', wi: {kind: 'jira', ref: 'JIRA-2'}});
+    return G.build([a, b]).edges.filter((e) => e.kind === 'relates').map((e) => [e.from, e.to, e.label]);
+  };
+  const blocks = [['w:jira:jira-1', 'w:jira:jira-2', 'blocks']];
+  assert.deepEqual(pairs([{type: 'relates', key: 'JIRA-2'}, {type: 'blocks', key: 'JIRA-2'}]), blocks);
+  assert.deepEqual(pairs([{type: 'blocks', key: 'JIRA-2'}, {type: 'relates', key: 'JIRA-2'}]), blocks);
+  assert.deepEqual(pairs([{type: 'relates', key: 'JIRA-2'}, {type: 'blocked_by', key: 'JIRA-2'}]), [['w:jira:jira-2', 'w:jira:jira-1', 'blocks']]);
 });
 
 test('place takes each edge\'s live label and keeps its cached path', async () => {

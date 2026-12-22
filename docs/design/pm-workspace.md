@@ -189,6 +189,8 @@ On a phone the rail becomes a bottom tab bar with four tabs: Needs me (prompts a
 
 **Sizing.** Zellij sizes a session to its smallest attached client. The kept frames all sit in one box of the same size, so they agree with each other. A hidden frame keeps its last size: frames are laid over the terminal slot and hidden with `visibility`, never `display:none`, because a terminal that loads or resizes with no layout box would report a small size and shrink the child. A client of a different size still shrinks the child for everyone: the child's full page open in a smaller tab or window, or the same PM on a phone. The first version avoided this by closing its read-only listener whenever a full terminal attached. The kept frames don't do that, because they are the full terminal. Whoever views the child in a larger window sees the smaller size until the smaller client goes away.
 
+**Code.** The page is `app/web/pm-workspace/`, ES modules that `view.html` imports. `index.js` holds the stream, the selection and the phone tabs. `rail.js`, `child.js` (header, links, shell view, New child form), `needs.js`, `board.js`, `messages.js` and `prompt-cards.js` each draw one view. `frames.js` and `typing.js` hold the kept terminals and the typing lease. `state.js` holds the state they share. The pure, tested logic stays in `workspace-model.js`.
+
 ## 4. Data model
 
 ### Pending prompt (new)
@@ -243,7 +245,8 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
          "issue": {"ref": "acme/billing#12", "url": "…"}, "updated_at": 1764460050,
          "lifecycle": "ready"},  // draft|ready|checks_failed|changes_requested|approved|merge_ready|merged|closed
   "work_item": {"provider": "github", "key": "acme/billing#12", "title": "Retry failed invoices",
-                "state": "OPEN", "url": "…"},       // provider-neutral; Jira later
+                "state": "OPEN", "url": "…",        // provider-neutral: github or jira
+                "links": [{"type": "blocked_by", "key": "acme/billing#3"}]},  // blocks|blocked_by|relates; absent when none
   "todo": {"done": 3, "total": 7},                    // the todo widget's items; {"done": 0, "total": 0} when empty
   "needs_open": 1, "blockers": 0,                      // open Needs-me items; todo items in state blocked
   "widget_revs": {"needs": 4, "todo": 9, "journal": 12, "notes": "…"},  // see configuration.md, Session widget state

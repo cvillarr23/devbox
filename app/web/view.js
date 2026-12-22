@@ -12,7 +12,7 @@ window.visualViewport?.addEventListener('resize', fitViewport);
 addEventListener('resize', fitViewport);
 fitViewport();
 
-// Per-viewer UI state only (sidebar open/width, collapsed widgets).
+// Per-viewer UI state only (sidebar open/width). Widget layout and folds live in the session's meta.
 const prefs = {
   get(k, d) { try { const v = localStorage.getItem('devbox.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('devbox.' + k, JSON.stringify(v)); } catch {} },
@@ -38,6 +38,7 @@ const widgets = [];
 const metaListeners = new Set();
 let meta = {};
 let metaGen = 0;
+let metaWrites = Promise.resolve();
 const term = document.getElementById('term');
 // A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
 const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
@@ -61,12 +62,19 @@ const ctx = {
   session: NAME,
   get meta() { return {...meta}; },
   api,
-  async setMeta(patch) {
-    const r = await api('/meta', {method: 'PATCH', body: patch});
-    if (!r.ok) throw new Error((r.data && r.data.error) || 'save failed');
-    metaGen++;
-    applyMeta(r.data);
-    return r.data;
+  // Writes go one at a time, so each response is applied in the order the server stored them and
+  // an older snapshot can't land after a newer one.
+  setMeta(patch) {
+    const run = async () => {
+      const r = await api('/meta', {method: 'PATCH', body: patch});
+      if (!r.ok) throw new Error((r.data && r.data.error) || 'save failed');
+      metaGen++;
+      applyMeta(r.data);
+      return r.data;
+    };
+    const result = metaWrites.then(run, run);
+    metaWrites = result.catch(() => {});
+    return result;
   },
   // Reads the stored meta again (title, work item, PRs can change outside this page) and applies it.
   // A read that a newer write or read overtook is dropped, so it can't bring back old values.
@@ -302,6 +310,7 @@ function notifyTransitions(prev, next) {
 
 // Widget files load as modules, so a component widget can import from devbox/ui. A widget or a
 // host that fails to load shows in the sidebar and leaves the rest of the page running.
+let widgetHost = null;
 async function startWidgets() {
   const stack = document.getElementById('widget-stack');
   try {
@@ -312,7 +321,7 @@ async function startWidgets() {
     const order = (w) => (typeof w.order === 'number' ? w.order : 100);
     widgets.sort((a, b) => order(a) - order(b));
     const host = await import(ASSET + 'widget-host.js');
-    host.startWidgetHost(stack, {widgets, base: ctx, prefs, onBadge: showNeedsCount});
+    widgetHost = host.startWidgetHost(stack, {widgets, base: ctx, onBadge: showNeedsCount, level: workspaceOn ? 'pm' : 'worker'});
   } catch (e) {
     console.error(e);
     const box = document.createElement('div');
@@ -416,15 +425,12 @@ let workspaceOn = false;
 async function activateWorkspace() {
   if (workspaceOn) return;
   workspaceOn = true;
+  if (widgetHost) widgetHost.setLevel('pm');
   document.getElementById('pm-view-btn').hidden = true;
   await loadScript(ASSET + 'workspace-model.js');
-  // The Needs-me model and panel are ES modules; workspace.js (a classic script) reaches them through this global.
-  window.devboxNeeds = await import(ASSET + 'ui/needs-panel.js');
-  window.devboxSessionActions = await import(ASSET + 'ui/session-actions.js');
-  window.devboxBoard = await import(ASSET + 'ui/board-panel.js');
   await loadScript(ASSET + 'membership.js');
-  await loadScript(ASSET + 'workspace.js');
-  await loadScript(ASSET + 'pr-badge.js');
+  await loadScript(ASSET + 'home-model.js');  // cardPr: the rail's PR pills
+  await import(ASSET + 'pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
   const rail = document.getElementById('ws-rail');
   rail.hidden = false;
   document.getElementById('ws-toggle').classList.add('on');
@@ -501,8 +507,8 @@ async function watchForChildren() {
   });
   selectClient();
   term.addEventListener('load', focusTerminal);
-  const {title, description, cwd, color, work_item, prs} = s;
-  applyMeta({title, description, cwd, color, work_item, prs});
+  const {title, description, cwd, color, work_item, prs, layout} = s;
+  applyMeta({title, description, cwd, color, work_item, prs, layout});
 
   await startWidgets();
   await loadScript(ASSET + 'browser-panel.js');

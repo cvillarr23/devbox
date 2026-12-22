@@ -306,7 +306,7 @@ No host networking, privileged container, host Docker socket, or preconfigured p
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest app/tests tests
+.venv/bin/python -m pytest tests
 node --test app/tests/*.test.cjs
 ```
 

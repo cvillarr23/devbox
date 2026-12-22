@@ -1,10 +1,13 @@
-// WCAG contrast of every foreground/background token pair the components use, in each theme:
-// AA (4.5:1 text, 3:1 focus ring) in light and dark, and AAA (7:1) for body text in high contrast.
+// WCAG contrast of every foreground/background token pair the components use, in each theme and each
+// mode it declares in theme-model.js: AA (4.5:1 text, 3:1 focus ring), and AAA (7:1) for body text in
+// high contrast.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {ui} from './_load.mjs';
 
 const CSS = readFileSync(new URL('../../web/ui/tokens.css', import.meta.url), 'utf8');
+const {THEMES} = await ui('theme-model.js');
 
 // The custom properties declared in the first rule whose selector is SELECTOR.
 function block(selector) {
@@ -14,17 +17,16 @@ function block(selector) {
   return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }
 
-const light = block(':root');
-
-// The Grove overrides inside its prefers-color-scheme: dark rule.
-function groveDark() {
-  const at = CSS.indexOf('@media (prefers-color-scheme: dark) { :root[data-theme="grove"]');
-  assert.ok(at >= 0, 'tokens.css has no dark Grove rule');
-  const body = CSS.slice(CSS.indexOf('{', CSS.indexOf('{', at) + 1) + 1, CSS.indexOf('} }', at));
-  return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+// The rules that apply, in cascade order, with boot.js's data-theme and data-mode on the root.
+function rules(theme, mode) {
+  const own = theme.id === 'graphite' ? [] : [`:root[data-theme="${theme.id}"]`];
+  const twoModeDark = theme.modes.length === 2 && mode === 'dark' && theme.id !== 'graphite';
+  return [':root', ...(mode === 'dark' ? [':root[data-mode="dark"]'] : []), ...own,
+    ...(twoModeDark ? [`:root[data-theme="${theme.id}"][data-mode="dark"]`] : [])];
 }
-const THEMES = {light, dark: {...light, ...block(':root[data-theme="dark"]')}, hc: {...light, ...block(':root[data-theme="hc"]')},
-  grove: {...light, ...block(':root[data-theme="grove"]')}, 'grove dark': {...light, ...groveDark()}};
+
+const tokens = (theme, mode) => Object.assign({}, ...rules(theme, mode).map(block));
+const PAIRS = THEMES.flatMap((theme) => theme.modes.map((mode) => [theme, mode]));
 
 function luminance(hex) {
   const v = hex.replace('#', '');
@@ -58,18 +60,28 @@ function pairs(body) {
   ];
 }
 
-for (const [name, theme] of Object.entries(THEMES)) {
-  test(`${name} theme token pairs meet WCAG`, () => {
-    const failing = pairs(name === 'hc' ? 7 : 4.5)
-      .map(([fg, bg, min]) => [fg, bg, min, ratio(color(theme, fg), color(theme, bg))])
+for (const [theme, mode] of PAIRS) {
+  test(`${theme.label} ${mode} token pairs meet WCAG`, () => {
+    const values = tokens(theme, mode);
+    const failing = pairs(theme.id === 'hc' ? 7 : 4.5)
+      .map(([fg, bg, min]) => [fg, bg, min, ratio(color(values, fg), color(values, bg))])
       .filter(([, , min, r]) => r < min)
       .map(([fg, bg, min, r]) => `${fg} on ${bg}: ${r.toFixed(2)} < ${min}`);
     assert.deepEqual(failing, []);
   });
 }
 
-test('the dark theme also applies under prefers-color-scheme with no chosen theme', () => {
-  const media = CSS.slice(CSS.indexOf('@media (prefers-color-scheme: dark)'));
+test('a two-mode theme overrides every colour in its dark rule, so none of Graphite dark shows through', () => {
+  const colours = Object.keys(block(':root[data-mode="dark"]'));
+  for (const theme of THEMES.filter((t) => t.modes.length === 2 && t.id !== 'graphite')) {
+    assert.deepEqual(colours.filter((k) => !(k in block(`:root[data-theme="${theme.id}"][data-mode="dark"]`))), [], theme.id);
+  }
+});
+
+test('before boot.js sets data-mode, a dark OS gets Graphite dark', () => {
+  const at = CSS.indexOf('@media (prefers-color-scheme: dark) { :root:not([data-mode])');
+  assert.ok(at >= 0);
+  const media = CSS.slice(at);
   const os = Object.fromEntries([...media.slice(0, media.indexOf('} }')).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
-  assert.deepEqual(os, block(':root[data-theme="dark"]'));
+  assert.deepEqual(os, block(':root[data-mode="dark"]'));
 });
