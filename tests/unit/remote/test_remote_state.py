@@ -470,3 +470,36 @@ async def test_first_mirror_has_the_stable_uid_so_cursors_survive(pods):
     store.ensure_uid('child', create=True)  # a later widget command: the same uid
     await rt.sync_hook_state('child', target)
     assert target.on_workers(hook_context._read_state, 'child')['needs_seen'] == 5
+
+
+@pytest.mark.asyncio
+async def test_helper_clock_skew_does_not_hide_a_user_tick(pods, monkeypatch):
+    from devbox.messaging import hook_context, widgets
+    rt, target = pods
+    clock = {'now': 995.0}
+    real = target.on_workers
+
+    def on_helper(fn, *args):  # the helper's clock is 5 s ahead of the gateway's
+        monkeypatch.setattr(time, 'time', lambda: clock['now'] + 5)
+        try:
+            return real(fn, *args)
+        finally:
+            monkeypatch.setattr(time, 'time', lambda: clock['now'])
+    monkeypatch.setattr(target, 'on_workers', on_helper)
+    monkeypatch.setattr(time, 'time', lambda: clock['now'])
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    on_helper(hook_context.start_cursor, 'child')  # SessionStart, at gateway time 995
+    item = widgets.read('child', 'needs')['items'][0]
+    clock['now'] = 996.0
+    widgets.patch('child', 'needs', [{'op': 'update', 'id': item['id'], 'fields': {'state': 'done'}}], widgets.actor('user', None, 'uid-user'))
+    await rt.sync_hook_state('child', target)
+    assert item['id'] + ' done' in (on_helper(hook_context.needs_notice, 'child') or '')
+
+
+@pytest.mark.asyncio
+async def test_a_killed_session_is_not_recreated_by_the_mirror(pods):
+    rt, target = pods
+    del rt.sessions['child']
+    await rt.sync_hook_state('child', target)
+    assert target.operations == []

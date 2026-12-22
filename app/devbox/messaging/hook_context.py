@@ -42,8 +42,18 @@ def _mirror(name):
     return found if isinstance(found, dict) else None
 
 
+def _now(name):
+    """The time in the gateway's clock when NAME is mirrored (the mirror's item times are the gateway's,
+    and the helper's clock may differ), else this machine's."""
+    mirror = _mirror(name)
+    return time.time() + (mirror.get("offset") or 0) if mirror else time.time()
+
+
 def write_mirror(name, mirror):
-    """Store the gateway's MIRROR for NAME's hooks (helper side)."""
+    """Store the gateway's MIRROR for NAME's hooks (helper side), with this clock's offset from the
+    gateway's, taken from the mirror's `now`."""
+    gateway_now = mirror.get("now")
+    mirror = {**{k: v for k, v in mirror.items() if k != "now"}, "offset": gateway_now - time.time() if gateway_now else 0}
     os.makedirs(store.session_dir(name), exist_ok=True)
     with store._locked(name):
         state = _read_state(name)
@@ -67,14 +77,15 @@ def _setting(name, key, default):
 
 
 def mirror_for(name):
-    """What a remote helper needs to inject NAME's state (gateway side): the resolved hook settings,
+    """Read-only, so it can't recreate a session killed meanwhile; the caller allocates the uid first.
+    What a remote helper needs to inject NAME's state (gateway side): the resolved hook settings,
     the status block, the Needs-me items (open, plus those closed by someone else, which are all a notice reports) and the newest journal time."""
     items = widgets.read(name, "needs")["items"]
     closed = [i for i in items if i.get("state") in ("done", "dismissed") and _closed_by_other(i, name)]
     entries = widgets.read(name, "journal", limit=1)["items"]
     status = journal.status_item(widgets.read(name, "status")["items"]) or {}
     return {
-        "uid": store.ensure_uid(name, create=True),
+        "uid": store.read_meta(name).get("uid") or "",
         "settings": {k: _setting_local(k) for k in SETTING_DEFAULTS},
         "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
         "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed],
@@ -181,7 +192,7 @@ def needs_notice(name):
     cursor moves past everything seen, so each close is shown once."""
     if not _setting(name, "needs_notice", True):
         return None
-    now = time.time()
+    now = _now(name)
     items = _needs(name)
 
     def advance(state):
@@ -205,7 +216,7 @@ def needs_notice(name):
 
 def start_cursor(name, now=None):
     """Set the closed-item cursor at session start (once), so a tick before the first prompt is seen."""
-    now = time.time() if now is None else now
+    now = _now(name) if now is None else now
     _update_state(name, lambda state: state.setdefault("needs_seen", now))
 
 
@@ -213,7 +224,7 @@ def start_clock(name, now=None):
     """Start the quiet-journal timer for a session that has no entry yet (once), so a long first
     turn is measured from its start."""
     if _setting(name, "journal_reminder", False):
-        now = time.time() if now is None else now
+        now = _now(name) if now is None else now
         _update_state(name, lambda state: state.setdefault("clock", now))
 
 
@@ -222,7 +233,7 @@ def journal_reminder(name, now=None):
     newest entry (silent until a new one is written); None when off (the default) or not due."""
     if not _setting(name, "journal_reminder", False):
         return None
-    now = time.time() if now is None else now
+    now = _now(name) if now is None else now
     newest = _journal_newest(name)
 
     def due(state):

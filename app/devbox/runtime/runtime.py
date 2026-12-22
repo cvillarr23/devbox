@@ -831,10 +831,13 @@ class Runtime:
         if 'hook-state' not in remote.features:
             return
         try:
+            if name not in self.sessions:
+                return
+            store.ensure_uid(name, create=True)  # here, with no await since the check: a kill can't interleave
             mirror = await asyncio.to_thread(hook_context.mirror_for, name)
             text = json.dumps(mirror, sort_keys=True)
             if self._hook_sent.get(name) != text:
-                await remote.call({'operation': 'hook-state', 'session': name, 'mirror': mirror})
+                await remote.call({'operation': 'hook-state', 'session': name, 'mirror': {**mirror, 'now': time.time()}})
                 self._hook_sent[name] = text
         except (RuntimeError, ValueError, OSError) as exc:  # optional: must not drop a healthy relay
             print('Hook state for %s not mirrored: %s' % (name, exc), flush=True)
