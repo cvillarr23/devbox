@@ -246,7 +246,7 @@ async def test_settings_page_and_about(dashboard, monkeypatch):
     r = await client.get("/settings")
     text = await r.text()
     assert r.status == 200 and 'id="app"' in text and "settings.js" in text
-    assert 'window.devboxAppearance={"theme": "system", "density": "auto"}' in text
+    assert 'window.devboxAppearance={"theme": "system", "density": "auto"}' in await (await client.get("/page-config.js")).text()
     assert (await client.get("/api/settings/about")).status == 200
     monkeypatch.setenv("DEVBOX_NATIVE", "1")
     r = await client.get("/api/settings/about")

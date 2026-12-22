@@ -14,3 +14,5 @@ The HTTP and WebSocket server:
 **Tests:** `app/tests/test_dashboard.py`, `test_access_auth.py`, `test_public_url.py`, `test_token_port.py`, `test_report.py`, `test_redact.py`, `report-dialog.test.cjs`. They move to `tests/unit/gateway/` and `tests/web/` with the test moves.
 
 **Docs:** [Configuration: network behavior](../../../docs/configuration.md#network-behavior), [Token port](../../../docs/configuration.md#token-port), [Acting as the user](../../../docs/configuration.md#acting-as-the-user), [Design: UI](../../../docs/design/ui.md).
+
+**Content-Security-Policy:** every HTML page the gateway builds carries one (`CSP_BASE` in `server.py`). Scripts load from this origin only; the few inline ones (the import map, the login form, vendored pages) are allowed by sha256 over their exact text, so a page gets no inline script of its own. Page config and appearance defaults arrive from `/page-config.js`, not an inline script. Styles still allow inline until the pages' `style` attributes are gone.

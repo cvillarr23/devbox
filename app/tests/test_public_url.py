@@ -35,10 +35,10 @@ async def test_cookie_secure_flag(dashboard, monkeypatch, env, headers, secure):
 async def test_public_url_in_config_and_session_list(dashboard, monkeypatch):  # noqa: F811
     client, _ = dashboard
     monkeypatch.delenv('DEVBOX_PUBLIC_URL', raising=False)
-    assert '"publicHost": ""' in await (await client.get('/')).text()
+    assert '"publicHost": ""' in await (await client.get('/page-config.js')).text()
     assert 'view_url' not in (await (await client.get('/api/sessions')).json())[0]
     monkeypatch.setenv('DEVBOX_PUBLIC_URL', 'https://devbox.example.com/')
-    assert '"publicHost": "https://devbox.example.com"' in await (await client.get('/')).text()
+    assert '"publicHost": "https://devbox.example.com"' in await (await client.get('/page-config.js')).text()
     assert (await (await client.get('/api/sessions')).json())[0]['view_url'] == 'https://devbox.example.com/view/one'
 
 

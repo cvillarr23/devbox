@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -82,7 +83,8 @@ async def test_session_view_loads_the_widget_host_through_the_tagged_import_map(
     body = await (await client.get('/view/one')).text()
     assert '<script type="importmap">' in body
     assert server.IMPORT_MAP_MARKER not in body
-    assert f"import('{tagged}widget-host.js')" in body
+    assert f'<script src="{tagged}view.js"></script>' in body
+    assert "import(ASSET + 'widget-host.js')" in (await (await client.get(tagged + 'view.js')).text())
     assert (await client.get(tagged + 'widget-host.js')).status == 200
 
 
@@ -257,3 +259,37 @@ async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
     plain_http = SimpleNamespace(path='/s/7/', method='GET', headers={})  # browsers send no Sec-Fetch-Dest off localhost over http
     assert server._is_terminal_page(plain_http)
     assert 'window.top === window' in response.text
+
+
+PAGES = ['/', '/graph', '/settings', '/dev/components', '/view/one']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('path', PAGES)
+async def test_pages_carry_a_csp_that_allows_only_hashed_inline_script(dashboard, path):
+    client, _ = dashboard
+    response = await client.get(path)
+    body = await response.text()
+    csp = response.headers['Content-Security-Policy']
+    script_src = next(d for d in csp.split('; ') if d.startswith('script-src'))
+    assert "'sha256-" in script_src and "'unsafe-inline'" not in script_src and "'unsafe-eval'" not in csp
+    assert "default-src 'none'" in csp and "object-src 'none'" in csp
+    # The only inline script left is the import map, and its hash is the policy's.
+    inline = [m for m in server._INLINE_SCRIPT.finditer(body) if 'src=' not in m['attrs']]
+    assert [m['attrs'] for m in inline] == [' type="importmap"']
+    assert next(iter(server._inline_script_hashes(body))) in csp
+
+
+@pytest.mark.asyncio
+async def test_page_config_script_carries_the_config_the_pages_read(dashboard):
+    client, _ = dashboard
+    body = await (await client.get('/page-config.js')).text()
+    assert body.startswith('window.DEVBOX_CONFIG={') and 'window.devboxAppearance=' in body
+
+
+def test_csp_hashes_the_inline_script_of_a_gzipped_proxied_page():
+    import gzip
+    page = '<html><script>run()</script></html>'
+    response = web.Response(body=gzip.compress(page.encode()), content_type='text/html', headers={'Content-Encoding': 'gzip'})
+    server._add_csp(response)
+    assert next(iter(server._inline_script_hashes(page))) in response.headers['Content-Security-Policy']

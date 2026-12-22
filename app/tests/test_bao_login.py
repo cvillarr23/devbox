@@ -321,7 +321,7 @@ async def test_status_reports_expiry_without_the_token(devbox):
 @pytest.mark.asyncio
 async def test_dashboard_shows_control_when_configured(devbox):
     client, _, _, _ = devbox
-    text = await (await client.get('/')).text()
+    text = await (await client.get('/page-config.js')).text()
     assert '"bao": true' in text and '"baoLabel": "OpenBao"' in text
 
 
@@ -406,7 +406,7 @@ async def unset(tmp_path, monkeypatch):
 async def test_feature_hidden_when_unset(unset):
     client, app = unset
     assert app['bao'] is None
-    assert '"bao": false' in await (await client.get('/')).text()
+    assert '"bao": false' in await (await client.get('/page-config.js')).text()
     assert await (await client.get('/api/bao')).json() == {'enabled': False}
     assert (await start(client)).status == 404
 
@@ -562,7 +562,7 @@ async def test_dashboard_shows_control_when_the_address_comes_from_local_toml(tm
     app = server.create_app(runtime.Runtime())
     assert app['bao'].addr == fake_bao[1]
     async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
-        assert '"bao": true' in await (await client.get('/')).text()
+        assert '"bao": true' in await (await client.get('/page-config.js')).text()
 
 
 @pytest.mark.asyncio
@@ -573,7 +573,7 @@ async def test_vault_provider_words_the_button_and_pages_vault(tmp_path, monkeyp
     app = server.create_app(runtime.Runtime())
     async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
         client.origin = f'http://{client.host}:{client.port}'
-        assert '"baoLabel": "Vault"' in await (await client.get('/')).text()
+        assert '"baoLabel": "Vault"' in await (await client.get('/page-config.js')).text()
         text = await (await callback(client, await start_state(client))).text()
         assert 'Logged in to Vault.' in text and 'OpenBao' not in text
     assert (home / '.vault-token').read_text() == TOKEN
