@@ -6,7 +6,7 @@ const root = document.documentElement;
 const THEMES = ['light', 'dark', 'hc'];
 const DENSITIES = ['compact', 'comfortable'];
 const contrast = matchMedia('(prefers-contrast: more)');
-const desk = matchMedia('(pointer: fine) and (min-width: 701px)');
+const desk = matchMedia('(pointer: fine) and (min-width: 700.02px)');
 
 function load(key) {
   try { return localStorage.getItem(key); } catch { return null; }
