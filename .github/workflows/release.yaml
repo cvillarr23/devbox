@@ -1,5 +1,5 @@
 name: Release
-# Every push to main that passes "Test and publish" is released (docs/operations.md, "Releasing"):
+# Every push to main that passes "Test and publish" is released (docs/operations/README.md, "Releasing"):
 # its PRs' release:* labels pick the bump (patch by default), a "Release vX.Y.Z" commit bumps the
 # pins on main, the image is built from it, then the tag, a draft release, its signed assets, and
 # only then the published release. Dev follows tags, and Macs and trial follow published releases,

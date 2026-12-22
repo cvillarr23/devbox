@@ -239,7 +239,7 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "prompts": [/* Prompt records above, one per waiting pane */],
   "unread": 1, "last_activity_at": 1764460100,
   "branch": "feat/invoice-retry",
-  "usage": {"context": 123456, "ttl": 300, "last_at": "2026-01-01T00:00:00Z"},  // null until a Claude agent has replied; see docs/usage.md
+  "usage": {"context": 123456, "ttl": 300, "last_at": "2026-01-01T00:00:00Z"},  // null until a Claude agent has replied; see docs/guide/usage.md
   "pr": {"ref": "acme/billing#41", "url": "…", "state": "OPEN", "draft": false,
          "review": "REVIEW_REQUIRED", "checks": "PENDING", "failed": [], "mergeable": "MERGEABLE",
          "issue": {"ref": "acme/billing#12", "url": "…"}, "updated_at": 1764460050,
@@ -486,7 +486,7 @@ The cost no longer depends on the number of tabs or children:
 - one unread-count pass per local session per second (directory listings of small inboxes)
 - for each SSE subscriber, a hash comparison of its subtree's nodes; a patch is sent only when a node changed
 
-For each tab, an SSE stream is one idle HTTP response plus a few hundred bytes per change. Browsers allow about six HTTP/1.1 connections per host. Over HTTP/2, which the usual TLS front ends speak, SSE streams share one connection. Over plain HTTP/1.1, several PM tabs plus their terminal WebSockets can hit the per-host limit, and `docs/configuration.md` should say so.
+For each tab, an SSE stream is one idle HTTP response plus a few hundred bytes per change. Browsers allow about six HTTP/1.1 connections per host. Over HTTP/2, which the usual TLS front ends speak, SSE streams share one connection. Over plain HTTP/1.1, several PM tabs plus their terminal WebSockets can hit the per-host limit, and `docs/reference/configuration.md` should say so.
 
 PR data adds no calls: the watcher's one search per minute fills the cache. A per-session branch name is read from the status hub's existing cwd details (local), or from the helper snapshot (remote).
 
@@ -553,7 +553,7 @@ A PM agent today spends tokens on bookkeeping: it runs `gh` to see where PRs sta
 
 Each session has at most one **work item**: `{provider, key, title, state, url}`. It is set by `devbox spawn --issue`, by adopt, or from the UI, or parsed from the branch name (`feat/12-…`) or from the PR's closing reference. It is stored in `meta.json` and reaches remote targets through the meta mirror. GitHub issues are the first provider, and their title and state come from the PR watcher's existing query (`closingIssuesReferences`), so no new polling is added. Jira, or any other tracker, is a second provider behind the same interface (a lookup by key, cached, refreshed with the watcher's cycle). Adding a provider needs no UI change. The rail and the child header show the work item next to the PR badge.
 
-Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta.json`. Otherwise the tree derives it when it builds a node, from the PR's closing reference and then from the branch name, so nothing is written back and nothing new is polled. A stored GitHub item for the same issue as the PR's closing reference takes its title and state from the PR. Jira is the second provider, on when `[jira] base_url` is configured ([configuration](../configuration.md#jira-work-items)): a key such as `ACME-123` comes from `spawn --issue`, the PR title or the branch, after the GitHub sources, and its title and state come from a cached lookup by key that the watcher's cycle refreshes, never from the tree build. The code is `app/devbox/store/work_items.py`.
+Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta.json`. Otherwise the tree derives it when it builds a node, from the PR's closing reference and then from the branch name, so nothing is written back and nothing new is polled. A stored GitHub item for the same issue as the PR's closing reference takes its title and state from the PR. Jira is the second provider, on when `[jira] base_url` is configured ([configuration](../guide/work-items.md#jira-work-items)): a key such as `ACME-123` comes from `spawn --issue`, the PR title or the branch, after the GitHub sources, and its title and state come from a cached lookup by key that the watcher's cycle refreshes, never from the tree build. The code is `app/devbox/store/work_items.py`.
 
 ## 13. Phasing
 
