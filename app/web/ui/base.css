@@ -77,12 +77,20 @@
 .dx-disclose { all: unset; cursor: pointer; overflow-wrap: anywhere }
 .dx-disclose:hover { text-decoration: underline; text-decoration-color: var(--line) }
 .dx-disclose:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px }
-.dx-row .dt { display: grid; gap: var(--s-2); padding-top: var(--s-2) }
+.dx-row .dt { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); padding-top: var(--s-2) }
 .dx-row .dt .dx-md { padding: 0 }
 .dx-row .dt .lbl { font-weight: 600; font-size: var(--fs-xs); color: var(--muted) }
 .dx-row .dt pre { margin: 0; font: var(--fs-xs)/1.5 var(--font-mono); background: var(--surface-2); border-radius: var(--r-ctl); padding: var(--s-3); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 .dx-row .dt .tags { display: flex; flex-wrap: wrap; gap: var(--s-2) }
 .dx-row .dt .tags .dx-badge { white-space: normal; height: auto; min-height: 1.75em; max-width: 100%; overflow-wrap: anywhere }
+.dx-status { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); padding: var(--s-3) var(--pad-x); border-bottom: 1px solid var(--line-soft) }
+.dx-status > .hd { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted) }
+.dx-status > .lbl { font-weight: 600; font-size: var(--fs-xs); margin-top: var(--s-2) }
+.dx-status > .dx-md { padding: 0 }
+.dx-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line-soft) }
+.dx-add .dx-select { width: auto; height: var(--ctl-sm) }
+.dx-add .dx-input { flex: 1; min-width: 9rem; height: var(--ctl-sm) }
+.dx-add .err { flex-basis: 100%; color: var(--bad); font-size: var(--fs-xs) }
 .dx-group > .gh { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted); padding: var(--s-4) var(--pad-x) var(--s-2); border-top: 1px solid var(--line-soft) }
 .dx-group:first-child > .gh { border-top: 0 }
 .dx-kind { font: 600 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .05em }

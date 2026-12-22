@@ -224,3 +224,69 @@ export function when(at) {
   const pad = (n) => String(n).padStart(2, '0');
   return pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
+
+// --- scope, status and the add form -----------------------------------------
+
+// mine: this session's journal. curated: plus its subtree's curated outcomes. subtree: plus every
+// entry below it. Only a session with children offers the last two.
+export const SCOPES = ['mine', 'curated', 'subtree'];
+export const SCOPE_LABELS = {mine: 'This session', curated: 'Curated tree', subtree: 'Whole tree'};
+// The types the add form offers the user; pr entries come from devbox, the agent log from agents.
+export const USER_TYPES = ['note', 'decision', 'fix', 'link', 'command', 'release'];
+
+// The journal read for SCOPE: every retained entry (each log is capped at 1 MB), not the newest N,
+// as the journal CLI reads it. The filters run in the browser, so a run of progress entries must
+// not push older decisions and PRs out of view. A subtree read (curated asks only for CURATED
+// types) comes on top of the session's own, merged by merge().
+export function scopePath(scope) {
+  if (scope === 'curated') return '/widgets/journal?scope=subtree&limit=0&type=' + CURATED.join(',');
+  if (scope === 'subtree') return '/widgets/journal?scope=subtree&limit=0';
+  return '/widgets/journal?limit=0';
+}
+
+// Own entries (untagged) and a subtree read (tagged, depth 0 = own) as one list, oldest first,
+// each own entry once; descendants keep their session tag, which their rows show. An own entry
+// only the subtree read returned (past the own read's limit) is kept, untagged.
+export function merge(own, tree) {
+  const mine = (own || []).map((e) => ({...e, session: null}));
+  const ids = new Set(mine.map((e) => e.id));
+  const theirs = (tree || []).filter((e) => e.depth !== 0 || !ids.has(e.id)).map((e) => (e.depth === 0 ? {...e, session: null} : e));
+  return mine.concat(theirs).sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+
+// Whether ROOT has children in a /tree snapshot's NODES.
+export function hasChildren(nodes, root) {
+  return ((nodes || {})[root] || {}).children?.length > 0;
+}
+
+// A signature of the journal revs of the tree under ROOT: when it moves, a subtree view reloads.
+export function treeRevs(nodes, root) {
+  const out = [], seen = new Set();
+  const walk = (name) => {
+    const n = (nodes || {})[name];
+    if (seen.has(name) || !n || (name !== root && n.kind === 'shell')) return;
+    seen.add(name);
+    out.push(name + ':' + ((n.widget_revs || {}).journal || 0));
+    for (const c of n.children || []) walk(c);
+  };
+  walk(root);
+  return out.join(',');
+}
+
+// The fields the add form's TYPE and TEXT become: a link's URL goes in link, a command in command.
+// null for empty text.
+export function addFields(type, text) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  if (type === 'link' && safeUrl(t)) return {type, link: t};
+  if (type === 'command') return {type, command: t};
+  return {type, text: t};
+}
+
+// The hand-off status block (the `status` widget's one item) as [[label, markdown]], or [] when
+// it has nothing to show.
+export function statusParts(status) {
+  if (!status) return [];
+  return [['Goal', status.goal], ['State', status.state], ['Next', status.next]]
+    .filter(([, v]) => String(v || '').trim());
+}

@@ -153,3 +153,44 @@ test('hostile text stays in plain fields for the view to escape', () => {
   const row = A.journalRow(entry('h', 'note', 1, {text: '<img src=x onerror=alert(1)>'}));
   assert.equal(row.title, '<img src=x onerror=alert(1)>');
 });
+
+test('subtree reads ask for the subtree, curated only its outcome types', () => {
+  assert.equal(A.scopePath('mine'), '/widgets/journal?limit=0');
+  assert.equal(A.scopePath('curated'), '/widgets/journal?scope=subtree&limit=0&type=decision,pr,release,fix,blocker,handoff');
+  assert.equal(A.scopePath('subtree'), '/widgets/journal?scope=subtree&limit=0');
+});
+
+test('merge shows own entries once, untagged, with the descendants tagged, oldest first', () => {
+  const own = [entry('j1', 'note', 100), entry('j3', 'decision', 300)];
+  const tree = [{...entry('j3', 'decision', 300), session: 'pm', depth: 0}, {...entry('j7', 'fix', 200), session: 'ui', depth: 1}];
+  assert.deepEqual(A.merge(own, tree).map((e) => [e.session, e.id]), [[null, 'j1'], ['ui', 'j7'], [null, 'j3']]);
+  const older = [{...entry('j0', 'decision', 50), session: 'pm', depth: 0}];
+  assert.deepEqual(A.merge(own, older).map((e) => [e.session, e.id]), [[null, 'j0'], [null, 'j1'], [null, 'j3']],
+    'an own entry only the subtree read returned is kept, untagged');
+  const rows = A.activityRows({entries: A.merge(own, tree), view: 'all'});
+  assert.deepEqual(rows.map((r) => r.session), [null, 'ui', null]);
+});
+
+test('the tree signature follows each journal rev and leaves shells out', () => {
+  const nodes = {pm: {children: ['ui', 'sh'], widget_revs: {journal: 3}}, ui: {children: [], widget_revs: {journal: 7}}, sh: {kind: 'shell', children: []}};
+  assert.equal(A.treeRevs(nodes, 'pm'), 'pm:3,ui:7');
+  assert.equal(A.treeRevs(nodes, 'gone'), '');
+  assert.equal(A.hasChildren(nodes, 'pm'), true);
+  assert.equal(A.hasChildren(nodes, 'ui'), false);
+  assert.equal(A.hasChildren(undefined, 'pm'), false);
+});
+
+test('the add form puts a URL in link and a command in command; a non-http link stays text', () => {
+  assert.deepEqual(A.addFields('link', ' https://x.dev '), {type: 'link', link: 'https://x.dev'});
+  assert.deepEqual(A.addFields('link', 'javascript:alert(1)'), {type: 'link', text: 'javascript:alert(1)'});
+  assert.deepEqual(A.addFields('command', 'make test'), {type: 'command', command: 'make test'});
+  assert.deepEqual(A.addFields('decision', 'Use A'), {type: 'decision', text: 'Use A'});
+  assert.equal(A.addFields('note', '   '), null);
+  assert.ok(A.USER_TYPES.every((t) => A.TYPES.includes(t)) && !A.USER_TYPES.includes('pr'));
+});
+
+test('the status block shows only the parts the hand-off filled in', () => {
+  assert.deepEqual(A.statusParts({goal: 'Ship it', state: ' ', next: '- tests'}), [['Goal', 'Ship it'], ['Next', '- tests']]);
+  assert.deepEqual(A.statusParts(null), []);
+  assert.deepEqual(A.statusParts({goal: ''}), []);
+});
