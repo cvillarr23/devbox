@@ -20,11 +20,11 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import bao_elevate
+from devbox.secrets import bao_elevate
 import runtime
 import server
-import ssh_elevated
-import vault_token
+from devbox.secrets import ssh_elevated
+from devbox.secrets import vault_token
 
 # Read at import: the tests clear VAULT_* from the environment devbox sees.
 EXTERNAL_ADDR = os.environ.get('VAULT_TEST_ADDR', '').rstrip('/')

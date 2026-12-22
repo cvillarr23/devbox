@@ -14,7 +14,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 import devbox_store as store
-import secrets_config
+from devbox.secrets import secrets_config
 import settings_registry
 
 DEFAULT_JWT = '/etc/devbox-bao/token'

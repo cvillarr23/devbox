@@ -16,7 +16,7 @@ import devbox_store as store
 import work_items
 import pane_input
 import prompt_templates
-import secrets_config
+from devbox.secrets import secrets_config
 import settings_registry
 import user_config
 

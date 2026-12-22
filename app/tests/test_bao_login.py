@@ -13,7 +13,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import bao_login
+from devbox.secrets import bao_login
 import runtime
 import server
 
@@ -543,7 +543,7 @@ def test_bao_token_feature_announced_and_bundled():
     import bootstrap
     import release
     assert 'bao-token' in release.FEATURES
-    assert 'vault_token.py' in bootstrap.BUNDLE_APP_FILES
+    assert 'devbox/secrets/vault_token.py' in bootstrap.BUNDLE_APP_FILES
 
 
 def test_a_malformed_vault_addr_fails_startup_for_the_vault_provider(tmp_path, monkeypatch):

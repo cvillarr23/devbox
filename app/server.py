@@ -16,8 +16,8 @@ from urllib.parse import urlsplit
 import aiohttp
 from aiohttp import web
 import access_auth
-import auth_relay
-import bao_login
+from devbox.secrets import auth_relay
+from devbox.secrets import bao_login
 import bootstrap
 import devbox_store as store
 import environments
@@ -28,7 +28,7 @@ import diagnostics
 import prompt_answer
 import release
 import report
-import secrets_config
+from devbox.secrets import secrets_config
 import session_details
 import settings_registry
 import status_hub

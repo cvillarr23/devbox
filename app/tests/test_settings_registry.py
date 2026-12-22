@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import messages
 import runtime
 import server
-import secrets_config
+from devbox.secrets import secrets_config
 import settings_registry
 import spawn
 import user_config

@@ -10,9 +10,9 @@ import signal
 import subprocess
 import tempfile
 
-import bao_elevate
-import secrets_config
-from bao_elevate import ElevateError
+from devbox.secrets import bao_elevate
+from devbox.secrets import secrets_config
+from devbox.secrets.bao_elevate import ElevateError
 
 NOT_CONFIGURED = (
     'ssh-elevated is not configured: pass --path or set DEVBOX_SSH_ELEVATED_PATH to the KV v2 '
