@@ -5,5 +5,5 @@
 (function () {
   const ready = import('./pm-workspace/index.js');  // resolved against this script's own (tagged) URL
   const later = (name) => (...args) => ready.then(() => window.devboxWorkspace[name](...args));
-  window.devboxWorkspace = {start: later('start'), select: later('select'), openMessages: later('openMessages'), registerPrBadge() {}};
+  window.devboxWorkspace = {start: later('start'), select: later('select'), openMessages: later('openMessages'), registerPrBadge: later('registerPrBadge')};
 })();
