@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
-import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Menu, Modal, Overlay, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;
@@ -57,14 +57,14 @@ function CardNotes({s, sessions}) {
 
 function CardActions({s, sessions, onMenu}) {
   return html`<${CardNotes} s=${s} sessions=${sessions}/>
-    <${Button} size="sm" variant="ghost" icon="terminal" onClick=${() => open(`/s/${s.port - C.portStart}/`)}>Terminal<//>
-    <${Button} size="sm" onClick=${() => open(viewUrl(s.name))}>Open<//>
+    <a class="dx-btn sm ghost" href=${`/s/${s.port - C.portStart}/`} target="_blank" rel="noopener"><${Icon} n="terminal"/>Terminal</a>
+    <a class="dx-btn sm" href=${viewUrl(s.name)} target="_blank" rel="noopener">Open</a>
     <${Menu} items=${menuItems(s)} onPick=${(id) => onMenu(id, s)}/>`;
 }
 
 function Cards({items, sessions, onMenu}) {
   const Card = registry.get('session-card');
-  return html`<div class="home-grid">${items.map((s) => html`<${Card} key=${s.name} session=${H.cardSession(s, sessions)} actions=${html`<${CardActions} s=${s} sessions=${sessions} onMenu=${onMenu}/>`}/>`)}</div>`;
+  return html`<div class="home-grid">${items.map((s) => html`<div class="home-card" key=${s.name} onClick=${openUnlessControl(s.name)}><${Card} session=${H.cardSession(s, sessions)} actions=${html`<${CardActions} s=${s} sessions=${sessions} onMenu=${onMenu}/>`}/></div>`)}</div>`;
 }
 
 // A PR pill that links to the PR; a tap on it does not also open the session.
@@ -75,6 +75,11 @@ function PRLink({pr}) {
 
 // A click on a link inside the row (work item, PR) follows the link and does not open the session.
 const openUnlessLink = (name) => (e) => { if (!e.target.closest('a')) open(viewUrl(name)); };
+
+// A click anywhere on a card opens the session, except on its own links, buttons and menu.
+const openUnlessControl = (name) => (e) => {
+  if (!e.target.closest('a, button, input, select, textarea, [role=menu], [role=menuitem], [role=dialog]')) open(viewUrl(name));
+};
 
 function SessionRow({s, sessions, onMenu}) {
   const c = H.cardSession(s, sessions);
