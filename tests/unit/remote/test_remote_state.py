@@ -415,3 +415,18 @@ async def test_hook_state_is_not_sent_to_a_helper_without_the_feature(pods):
     _state_on_gateway()
     await rt.sync_hook_state('child', target)
     assert target.operations == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_mirror_write_does_not_raise_and_retries(pods, monkeypatch):
+    rt, target = pods
+    _state_on_gateway()
+
+    async def broken(request, timeout=15):
+        raise RuntimeError('read-only')
+    good = target.call
+    target.call = broken
+    await rt.sync_hook_state('child', target)  # swallowed
+    target.call = good
+    await rt.sync_hook_state('child', target)
+    assert target.operations == ['hook-state']

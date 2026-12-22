@@ -358,6 +358,7 @@ class Runtime:
                 self._hook_sent.pop(name, None)
                 with contextlib.suppress(Exception):  # the poll retries it
                     await self.sync_meta(name)
+                    await self.sync_hook_state(name, remote)  # before the agent resumes, so its SessionStart has it
                 if restoring:
                     await self._ensure_remote_session(name, remote, cwd)
             used = {v['port'] for n, v in self.sessions.items() if n != name}
@@ -829,11 +830,14 @@ class Runtime:
         `hook-state`, where its hooks read them. Sent only when changed; a failure waits for the next poll."""
         if 'hook-state' not in remote.features:
             return
-        mirror = await asyncio.to_thread(hook_context.mirror_for, name)
-        text = json.dumps(mirror, sort_keys=True)
-        if self._hook_sent.get(name) != text:
-            await remote.call({'operation': 'hook-state', 'session': name, 'mirror': mirror})
-            self._hook_sent[name] = text
+        try:
+            mirror = await asyncio.to_thread(hook_context.mirror_for, name)
+            text = json.dumps(mirror, sort_keys=True)
+            if self._hook_sent.get(name) != text:
+                await remote.call({'operation': 'hook-state', 'session': name, 'mirror': mirror})
+                self._hook_sent[name] = text
+        except (RuntimeError, ValueError, OSError) as exc:  # optional: must not drop a healthy relay
+            print('Hook state for %s not mirrored: %s' % (name, exc), flush=True)
 
     async def ack(self, name):
         if self.sessions[name]['target']['type'] == 'local':
