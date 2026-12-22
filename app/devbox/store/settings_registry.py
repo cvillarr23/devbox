@@ -4,6 +4,7 @@ Each setting resolves env > local.toml > config.toml > default, and reports whic
 supplied the value. A value set by env is read-only: the UI never writes over it.
 Writes go to local.toml only, never to a tracked config.toml.
 """
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -32,6 +33,7 @@ class Setting:
     choices: tuple = ()
     minimum: int = 0
     check: object = None  # for a str: a function returning the parsed value or raising ValueError
+    hidden: bool = False  # edited by its own control, not by the Settings page
 
 
     @property
@@ -95,6 +97,38 @@ def _ambient_namespace(env):
 
 def _native_default(native, other):
     return lambda env: native if env.get('DEVBOX_NATIVE') else other
+
+
+LAYOUT_LEVELS = ('worker', 'pm')
+LAYOUT_LIMIT = 20000
+
+
+def parse_layout(raw):
+    """A widget layout default, {worker: {order, hidden, closed}, pm: {...}}, from a dict or its JSON text.
+
+    Each level holds only the fields it sets; ids are short strings and closed maps ids to booleans.
+    """
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        raise ValueError('JSON text') from None
+    if not isinstance(value, dict) or set(value) - set(LAYOUT_LEVELS):
+        raise ValueError('an object with only %s' % ' and '.join(LAYOUT_LEVELS))
+    if len(json.dumps(value)) > LAYOUT_LIMIT:
+        raise ValueError('at most %d characters' % LAYOUT_LIMIT)
+    return {level: _layout_level(fields) for level, fields in value.items()}
+
+
+def _layout_level(fields):
+    ids = lambda items: isinstance(items, list) and all(isinstance(i, str) and 0 < len(i) <= 64 for i in items)
+    if not isinstance(fields, dict) or set(fields) - {'order', 'hidden', 'closed'}:
+        raise ValueError('each level an object of order, hidden and closed')
+    closed = fields.get('closed', {})
+    if not ids(fields.get('order', [])) or not ids(fields.get('hidden', [])):
+        raise ValueError('order and hidden as lists of widget ids')
+    if not isinstance(closed, dict) or not ids(list(closed)) or not all(isinstance(v, bool) for v in closed.values()):
+        raise ValueError('closed as widget ids mapped to true or false')
+    return fields
 
 
 SETTINGS = (
@@ -191,6 +225,9 @@ SETTINGS = (
     Setting('secrets.k8s_role', 'str', '', 'Secrets', 'live',
             'Kubernetes auth role devbox bao-elevate logs in with (the role bound to devbox\'s service account).',
             env='DEVBOX_SECRETS_K8S_ROLE', aliases=('DEVBOX_BAO_K8S_ROLE',)),
+    Setting('widgets.layout', 'json', {}, 'Widgets', 'live',
+            'Your default widget layout for worker and PM sessions, saved from a session\'s layout menu. '
+            'A session\'s own layout overrides it.', check=parse_layout, hidden=True),
 )
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
@@ -215,6 +252,11 @@ def coerce(setting, raw):
         if unknown:
             raise ValueError('%s: unknown kind %s' % (setting.key, ', '.join(unknown)))
         return items
+    if setting.type == 'json':
+        try:
+            return setting.check(raw)
+        except ValueError as exc:
+            raise ValueError('%s must be %s' % (setting.key, exc)) from None
     if not isinstance(raw, str) or '\n' in raw or '\0' in raw:
         raise ValueError('%s must be a single line of text' % setting.key)
     value = raw.strip()
@@ -282,10 +324,17 @@ def describe(env=None):
     """Every setting, grouped by section, for GET /api/settings."""
     sections = {}
     for setting in SETTINGS:
+        if setting.hidden:
+            continue
         field = {**resolve(setting.key, env), 'type': setting.type, 'apply': setting.apply,
                  'description': setting.description, 'choices': list(setting.choices)}
         sections.setdefault(setting.section, []).append(field)
     return [{'name': name, 'settings': fields} for name, fields in sections.items()]
+
+
+def hidden_values(env=None):
+    """{key: value} of the settings the Settings page doesn't show, for the controls that edit them."""
+    return {setting.key: get(setting.key, env) for setting in SETTINGS if setting.hidden}
 
 
 def update(changes, env=None):
@@ -301,6 +350,20 @@ def update(changes, env=None):
         setting = BY_KEY[key]
         if resolve(key, env)['read_only']:
             raise ValueError('%s is set by %s; change it where that is set' % (key, resolve(key, env)['env']))
-        tables.setdefault(setting.table, {})[setting.name] = None if raw is None else coerce(setting, raw)
+        if key == 'widgets.layout' and isinstance(raw, dict):
+            raw = _merged_layout(get(key, env), raw)
+        tables.setdefault(setting.table, {})[setting.name] = None if raw is None else _stored(setting, coerce(setting, raw))
     user_config.write_local(tables)
     return [key for key in changes if BY_KEY[key].apply == 'restart']
+
+
+def _stored(setting, value):
+    """VALUE as local.toml holds it: a json setting is one line of JSON text, which the TOML writer can keep."""
+    return json.dumps(value, separators=(',', ':')) if setting.type == 'json' else value
+
+
+def _merged_layout(current, patch):
+    """CURRENT with the levels in PATCH replaced, or removed for null, so saving the worker default
+    from one device doesn't undo the PM default saved from another."""
+    merged = {**current, **patch}
+    return {level: fields for level, fields in merged.items() if fields is not None}
