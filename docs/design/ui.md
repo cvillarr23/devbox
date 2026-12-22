@@ -45,7 +45,7 @@ Mono is for things a person might copy or scan in a column: times, refs, branche
 Preact 10 + htm, vendored with no build step (the #398 ADR):
 
 - `app/web/vendor/preact/` holds `preact.module.js`, `hooks.module.js`, `htm.module.js` and `render-to-string.module.js`. Versions are in `REVISION` and licenses in `LICENSE`. The fonts are in `app/web/vendor/fonts/`.
-- `app/web/ui/importmap.json` maps `preact`, `preact/hooks`, `htm` and `devbox/ui`. A page puts `<!--devbox-importmap-->` in its `<head>`, and `page()` in `app/server.py` replaces it with the import map. That happens before the `/static/` URLs get the release tag, so module URLs are versioned like every other asset.
+- `app/web/ui/importmap.json` maps `preact`, `preact/hooks`, `htm` and `devbox/ui`. A page puts `<!--devbox-importmap-->` in its `<head>`, and `page()` in `app/devbox/gateway/server.py` replaces it with the import map. That happens before the `/static/` URLs get the release tag, so module URLs are versioned like every other asset.
 - Templates are tagged literals, not JSX: ``html`<${Row} title=${t}/>` ``. htm escapes text by default.
 - Old classic scripts (`workspace-model.js` and the rest) keep working. A page loads them before its modules, and modules reach them through their `window` globals.
 

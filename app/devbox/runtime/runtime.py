@@ -15,7 +15,7 @@ from pathlib import Path
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
-import spawn as child_session
+from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
 from devbox.messaging import board
 from devbox.install import bootstrap
@@ -23,19 +23,20 @@ import ci_waits
 from devbox.install import diagnostics
 from devbox.messaging import message_router
 from devbox.messaging import messages
-import notify
+from devbox.runtime import notify
 from devbox.install import release
 from devbox.store import settings_registry
 from devbox.messaging import pr_watcher
 from devbox.agents import prompt_answer
-import status_hub
+from devbox.runtime import status_hub
 from devbox.install import updates
 from devbox.store import user_config
 from devbox.messaging import widgets
 from devbox.store import work_items
-from browser import Browser
+from devbox.runtime.browser import Browser
+from devbox.paths import APP_ROOT
 
-ROOT = Path(__file__).resolve().parent
+ROOT = APP_ROOT
 
 
 def ttyd_client_options():

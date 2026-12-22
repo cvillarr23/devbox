@@ -16,7 +16,7 @@ import mcp_server
 from devbox.messaging import todo
 from devbox.messaging import widgets
 from devbox.messaging import messages
-import runtime
+from devbox.runtime import runtime
 
 
 @pytest_asyncio.fixture

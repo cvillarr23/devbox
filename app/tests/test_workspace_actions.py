@@ -10,8 +10,8 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.store import devbox_store as store
 from devbox.store import events
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 
 
 @pytest_asyncio.fixture

@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.messaging import pr_watcher
-import spawn
+from devbox.runtime import spawn
 from devbox.store import work_items
 
 JIRA = work_items.PROVIDERS["jira"]

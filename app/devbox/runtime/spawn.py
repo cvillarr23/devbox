@@ -19,8 +19,9 @@ from devbox.agents import prompt_templates
 from devbox.secrets import secrets_config
 from devbox.store import settings_registry
 from devbox.store import user_config
+from devbox.paths import APP_ROOT
 
-ROOT = Path(__file__).resolve().parent
+ROOT = APP_ROOT
 AGENTS = ("claude", "codex")
 CLAUDE_MODELS = ("opus", "sonnet", "haiku")
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),

@@ -8,8 +8,8 @@ from aiohttp.test_utils import TestClient, TestServer
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.messaging import message_router
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 
 
 def _runtime(state, *names, spawn_limit=None):

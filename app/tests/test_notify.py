@@ -8,8 +8,8 @@ import pytest_asyncio
 from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import notify
-import status_hub
+from devbox.runtime import notify
+from devbox.runtime import status_hub
 
 
 class Clock:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.remote import remote
-import spawn
+from devbox.runtime import spawn
 
 
 def test_existing_cwd_unchanged(tmp_path, monkeypatch, capsys):

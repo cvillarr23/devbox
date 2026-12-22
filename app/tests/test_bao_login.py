@@ -14,8 +14,8 @@ from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.secrets import bao_login
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 
 PUBLIC = 'https://devbox.example.com'
 TOKEN = 's.SECRET-bao-token-value'

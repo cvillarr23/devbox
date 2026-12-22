@@ -496,7 +496,7 @@ def copy_to_clipboard(text):
             return True
         except (OSError, subprocess.SubprocessError):
             return False
-    import clipboard
+    from devbox.runtime import clipboard
     return len(text.encode()) <= clipboard.MAX_BYTES and clipboard.write_tty(clipboard.osc52(text.encode()))
 
 
@@ -510,7 +510,7 @@ def _confirmed(args):
 
 def file_issue(args, sections):
     """Show the exact issue body, ask, then open the prefilled issue in the user's own browser."""
-    import report
+    from devbox.gateway import report
     selected = [s['id'] for s in sections if s['id'] not in args.skip]
     url, body, full = report.issue(sections, args.title or 'devbox report', selected)
     print(body)
@@ -529,7 +529,7 @@ def file_issue(args, sections):
 
 
 def run_report(args):
-    import report
+    from devbox.gateway import report
     sections = report.build(report_doctor(), parse_duration(args.since) if args.since else None, args.names)
     if args.issue:
         return file_issue(args, sections)

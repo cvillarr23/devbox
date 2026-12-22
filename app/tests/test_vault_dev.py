@@ -21,8 +21,8 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.secrets import bao_elevate
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 from devbox.secrets import ssh_elevated
 from devbox.secrets import vault_token
 

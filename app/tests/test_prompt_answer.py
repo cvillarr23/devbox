@@ -28,8 +28,8 @@ from devbox.agents import pane_input  # noqa: E402
 from devbox.agents import prompt_answer  # noqa: E402
 from devbox.install import release  # noqa: E402
 from devbox.remote import remote  # noqa: E402
-import runtime  # noqa: E402
-import server  # noqa: E402
+from devbox.runtime import runtime  # noqa: E402
+from devbox.gateway import server  # noqa: E402
 
 SCREENS = Path(__file__).parent / "fixtures" / "hooks" / "claude-2.1.289" / "screens"
 ME = os.getpid()

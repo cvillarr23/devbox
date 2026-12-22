@@ -6,11 +6,11 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from unittest.mock import AsyncMock
 
-import browser
-from browser import Browser, resolve_target, validate_url
+from devbox.runtime import browser
+from devbox.runtime.browser import Browser, resolve_target, validate_url
 from devbox.store import environments
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 
 
 def test_environment_validation(state):

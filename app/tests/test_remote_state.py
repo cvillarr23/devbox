@@ -16,7 +16,7 @@ from devbox.messaging import messages
 from devbox.agents import pane_input
 from devbox.install import release
 from devbox.remote import remote
-import runtime
+from devbox.runtime import runtime
 
 
 class FakeTarget:

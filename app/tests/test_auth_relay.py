@@ -132,7 +132,7 @@ from aiohttp.test_utils import TestClient, TestServer
 import pytest_asyncio
 
 from test_dashboard import dashboard  # noqa: F401  (fixture)
-import server
+from devbox.gateway import server
 
 
 @pytest_asyncio.fixture

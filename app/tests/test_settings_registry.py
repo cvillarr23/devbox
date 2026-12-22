@@ -12,11 +12,11 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.messaging import messages
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 from devbox.secrets import secrets_config
 from devbox.store import settings_registry
-import spawn
+from devbox.runtime import spawn
 from devbox.store import user_config
 
 ENV_VARS = ("DEVBOX_DEFAULT_ENVIRONMENT", "DEVBOX_WORKSPACE", "DEVBOX_OPEN_TARGET", "DEVBOX_LOGIN_DAYS", "DEVBOX_NATIVE",
