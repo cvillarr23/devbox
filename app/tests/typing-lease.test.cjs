@@ -30,7 +30,10 @@ test('one holder serves several sessions, each with its own lease',async()=>{
   assert.equal(leases.holding('child'),true);
   leases.releaseAll();
   await new Promise(r=>setImmediate(r));
-  assert.deepEqual(calls.map(c=>c.url.replace('/api/sessions/','')),['pm/typing','child/typing','pm/typing/release','child/typing/release']);
+  assert.deepEqual(calls.map(c=>c.url.replace('/api/sessions/','')),['pm/typing','child/typing','pm/typing/release','child/typing/release','child/typing/release'],'released at once, and again behind any pending take');
+  assert.equal(leases.holding('child'),false);
+  await leases.event('child','key');
+  assert.equal(calls.at(-1).url,'/api/sessions/child/typing','a restored page takes the lease again on its first key');
 });
 
 test('the lease reports when it starts and stops being held',async()=>{

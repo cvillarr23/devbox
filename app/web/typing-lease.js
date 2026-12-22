@@ -42,10 +42,17 @@
       if (send === 'take' && !ok && seqs.get(session) === seq) event(session, 'failed');  // released; the next key tries again
     }
 
-    // A page that goes away releases what it holds; otherwise the leases lapse on their own.
+    // A page that goes away releases what it holds; otherwise the leases lapse on their own. The
+    // release goes out at once (the page may not live to send a queued one), and again behind any
+    // take still in flight, so a late take cannot recreate the lease. The local state is dropped, so
+    // a page restored from the back/forward cache takes the lease afresh on its first key.
     function releaseAll() {
-      for (const session of leases.keys()) {
-        if (holding(session)) request(session, 'release', 0, true);
+      for (const [session, cur] of [...leases]) {
+        if (!cur.state.holding) continue;
+        clearTimeout(cur.timer);
+        leases.delete(session);
+        request(session, 'release', 0, true);
+        chain.set(session, (chain.get(session) || Promise.resolve()).then(() => request(session, 'release', 0, true)));
       }
     }
 
@@ -57,7 +64,7 @@
         const active = () => event(session, 'key');
         for (const type of ['keydown', 'input', 'pointerdown']) doc.addEventListener(type, active, true);
         win.addEventListener('blur', () => setTimeout(() => {  // after focus has moved on
-          if (root.document.activeElement !== iframe) event(session, 'blur');
+          if (root.document.activeElement !== iframe || !root.document.hasFocus()) event(session, 'blur');
         }));
       } catch {}  // not reachable: it takes no lease
     }

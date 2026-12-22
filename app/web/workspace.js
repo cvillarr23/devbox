@@ -846,7 +846,7 @@
         frameHost.dataset.focus = '';
       }, true);
       win.addEventListener('blur', () => setTimeout(() => {  // after a refused steal has handed focus back
-        if (document.activeElement === f.iframe) return;
+        if (document.activeElement === f.iframe && document.hasFocus()) return;
         if (focusedFrame === f) { focusedFrame = null; delete frameHost.dataset.focus; }
         leaseEvent(child, 'blur');
       }));

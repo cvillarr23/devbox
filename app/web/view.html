@@ -622,6 +622,7 @@ const handoffBtn = document.getElementById('handoff-btn');
 handoffBtn.onclick = async () => {
   handoffBtn.disabled = true;
   try {
+    await leases.event(NAME, 'blur');  // this tab's own typing must not make the request busy
     const r = await api('/input', {method: 'POST', body: {text: 'Write a hand-off (devbox-handoff skill).'}});
     handoffBtn.title = r.ok ? 'Hand-off requested; when it is written, /clear and ask the agent to read its hand-off' : 'Could not send: ' + ((r.data && r.data.error) || r.status);
   } finally { setTimeout(() => { handoffBtn.disabled = false; }, 3000); }

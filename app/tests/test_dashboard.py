@@ -210,3 +210,6 @@ async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
     assert response.text.index('typing-lease.js') < response.text.index('</head>')
     framed = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'iframe'})
     assert not server._is_terminal_page(framed)
+    plain_http = SimpleNamespace(path='/s/7/', method='GET', headers={})  # browsers send no Sec-Fetch-Dest off localhost over http
+    assert server._is_terminal_page(plain_http)
+    assert 'window.top === window' in response.text

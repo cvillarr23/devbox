@@ -254,8 +254,9 @@ async def _relay_websocket(request, client, url, protocols):
 
 
 def _is_terminal_page(request):
-    """True for the terminal's own page opened as a tab (the dashboard's Terminal link), not in a frame."""
-    return request.method == 'GET' and request.path.endswith('/') and request.headers.get('Sec-Fetch-Dest') == 'document'
+    """True for the terminal's own page opened as a tab (the dashboard's Terminal link), not in a frame.
+    Browsers omit Sec-Fetch-Dest over plain HTTP off localhost; the page's own top-window check covers that."""
+    return request.method == 'GET' and request.path.endswith('/') and request.headers.get('Sec-Fetch-Dest', 'document') == 'document'
 
 
 async def _terminal_page(request, entry, port):
@@ -267,9 +268,12 @@ async def _terminal_page(request, entry, port):
     base = f'/static/v-{ASSET_TAG}'
     holder = 'tab-' + secrets.token_hex(8)
     snippet = (f'<script src="{base}/workspace-model.js"></script><script src="{base}/typing-lease.js"></script>'
-               f'<script>devboxTypingLease.create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
+               f'<script>if (window.top === window) devboxTypingLease.create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
     body = text.replace('</head>', snippet + '</head>', 1) if '</head>' in text else snippet + text
-    return web.Response(text=body, status=status, headers={'Content-Type': content_type, 'Cache-Control': 'no-store'})
+    response = web.Response(text=body, status=status, headers={'Content-Type': content_type, 'Cache-Control': 'no-store'},
+                            zlib_executor_size=16384)  # compressed off the event loop: the page is 734 KB
+    response.enable_compression()
+    return response
 
 
 async def proxy(request):
