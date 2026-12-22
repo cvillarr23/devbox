@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-import native_install
+from devbox.install import native_install
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -138,7 +138,7 @@ def test_a_helper_session_reaches_its_own_cli_through_the_native_shim(mac, tmp_p
 
 def test_uninstall_keeps_a_helper_on_the_same_account(mac):
     """The Docker gateway's SSH helper and the native install on one Mac account."""
-    import bootstrap
+    from devbox.install import bootstrap
     settings = json.loads((mac.home / '.claude/settings.json').read_text())
     helper = mac.home / '.local/share/devbox'
     (helper / '.claude-plugin').mkdir(parents=True)

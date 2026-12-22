@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from bootstrap import claude_in_chrome_enabled, ensure_remote_control, install_hooks, install_mcp, plugin_base, remote_control_enabled
+from devbox.install.bootstrap import claude_in_chrome_enabled, ensure_remote_control, install_hooks, install_mcp, plugin_base, remote_control_enabled
 
 
 @pytest.mark.parametrize('value,expected', [(None, True), ('1', True), ('yes', True), ('0', False), ('false', False), ('OFF', False), (' no ', False)])
@@ -109,7 +109,7 @@ def test_plain_files_still_get_hooks_and_no_notes(tmp_path):
 
 
 def test_install_mcp_registers_both_agents(tmp_path):
-    from bootstrap import install_mcp
+    from devbox.install.bootstrap import install_mcp
     install_mcp(tmp_path / 'app', tmp_path)
     server = json.loads((tmp_path / '.claude.json').read_text())['mcpServers']['devbox']
     assert server['command'] == '/bin/sh' and server['args'] == [str(tmp_path / '.config/devbox/agent-entry'), 'mcp_server.py']
@@ -118,7 +118,7 @@ def test_install_mcp_registers_both_agents(tmp_path):
 
 
 def test_install_mcp_keeps_existing_registrations(tmp_path):
-    from bootstrap import install_mcp
+    from devbox.install.bootstrap import install_mcp
     (tmp_path / '.claude.json').write_text(json.dumps({'theme': 'dark', 'mcpServers': {'other': {'command': 'x'}}}))
     (tmp_path / '.codex').mkdir()
     (tmp_path / '.codex/config.toml').write_text('model = "gpt"\n[mcp_servers.other]\ncommand = "y"\n')
@@ -131,7 +131,7 @@ def test_install_mcp_keeps_existing_registrations(tmp_path):
 
 
 def test_install_mcp_keeps_user_devbox_entry_and_is_idempotent(tmp_path):
-    from bootstrap import install_mcp
+    from devbox.install.bootstrap import install_mcp
     (tmp_path / '.claude.json').write_text(json.dumps({'mcpServers': {'devbox': {'command': 'mine'}}}))
     (tmp_path / '.codex').mkdir()
     (tmp_path / '.codex/config.toml').write_text('[mcp_servers."devbox"]\ncommand = "mine"\n')
@@ -146,7 +146,7 @@ def test_install_mcp_keeps_user_devbox_entry_and_is_idempotent(tmp_path):
 
 
 def test_install_mcp_leaves_unparseable_claude_json(tmp_path):
-    from bootstrap import install_mcp
+    from devbox.install.bootstrap import install_mcp
     (tmp_path / '.claude.json').write_text('{broken')
     install_mcp(tmp_path / 'app', tmp_path)
     assert (tmp_path / '.claude.json').read_text() == '{broken'
@@ -160,7 +160,7 @@ def test_user_install_hooks_registers_mcp(tmp_path):
 
 @pytest.mark.parametrize('name', ['.claude.json', '.codex/config.toml'])
 def test_install_mcp_skips_symlinked_config(tmp_path, capsys, name):
-    from bootstrap import install_mcp
+    from devbox.install.bootstrap import install_mcp
     target = tmp_path / 'dotfiles/target'
     target.parent.mkdir()
     target.write_text('{}' if name.endswith('json') else '')
@@ -175,7 +175,7 @@ def test_install_mcp_skips_symlinked_config(tmp_path, capsys, name):
 
 
 def test_install_mcp_writes_atomically_and_keeps_mode(tmp_path):
-    from bootstrap import install_mcp
+    from devbox.install.bootstrap import install_mcp
     (tmp_path / '.claude.json').write_text('{"theme": "dark"}')
     (tmp_path / '.claude.json').chmod(0o600)
     install_mcp(tmp_path / 'app', tmp_path)
@@ -196,7 +196,7 @@ def test_marketplace_contract():
     assert entry['name'] == 'devbox'
     plugin = repo / entry['source']
     assert json.loads((plugin / '.claude-plugin/plugin.json').read_text())['name'] == 'devbox'
-    from bootstrap import SKILLS
+    from devbox.install.bootstrap import SKILLS
     assert all((plugin / 'skills' / s / 'SKILL.md').is_file() for s in SKILLS)
 
 
@@ -210,7 +210,7 @@ def make_bundle(tmp_path):
 
 
 def test_enable_plugin_keeps_user_choices(tmp_path):
-    from bootstrap import enable_plugin
+    from devbox.install.bootstrap import enable_plugin
     path = tmp_path / 's.json'
     path.write_text(json.dumps({'enabledPlugins': {'devbox@devbox': False, 'x@y': True}, 'extraKnownMarketplaces': {'y': {}}}))
     assert enable_plugin(path, tmp_path / 'b')
@@ -222,7 +222,7 @@ def test_enable_plugin_keeps_user_choices(tmp_path):
 
 
 def test_enable_plugin_fresh_and_idempotent(tmp_path):
-    from bootstrap import enable_plugin
+    from devbox.install.bootstrap import enable_plugin
     path = tmp_path / '.claude/settings.json'
     enable_plugin(path, tmp_path / 'b')
     first = path.read_text()
@@ -233,7 +233,7 @@ def test_enable_plugin_fresh_and_idempotent(tmp_path):
 
 
 def test_enable_plugin_skips_symlinked_settings(tmp_path):
-    from bootstrap import enable_plugin
+    from devbox.install.bootstrap import enable_plugin
     real = tmp_path / 'dot/settings.json'
     real.parent.mkdir()
     real.write_text('{"a": 1}')
@@ -246,7 +246,7 @@ def test_enable_plugin_skips_symlinked_settings(tmp_path):
 
 
 def test_install_skills_replaces_only_owned_links(tmp_path):
-    from bootstrap import install_skills
+    from devbox.install.bootstrap import install_skills
     base = make_bundle(tmp_path)
     home = tmp_path / 'home'
     codex, claude = home / '.codex/skills', home / '.claude/skills'
@@ -271,7 +271,7 @@ def test_install_skills_replaces_only_owned_links(tmp_path):
 
 
 def test_owned_claude_links_removed_once_plugin_installed(tmp_path):
-    from bootstrap import install_skills
+    from devbox.install.bootstrap import install_skills
     base = make_bundle(tmp_path)
     home = tmp_path / 'home'
     claude = home / '.claude/skills'
@@ -379,7 +379,7 @@ def test_bootstrap_refreshes_its_own_interpreter(tmp_path):
 
 
 def test_remove_restores_the_users_own_setup(tmp_path):
-    from bootstrap import remove
+    from devbox.install.bootstrap import remove
     home = _own_account_home(tmp_path)
     original = {p: json.loads(p.read_text()) for p in (home / '.claude/settings.json', home / '.claude.json')}
     codex = (home / '.codex/config.toml').read_text()
@@ -397,7 +397,7 @@ def test_remove_restores_the_users_own_setup(tmp_path):
 
 
 def test_remove_keeps_preferences_bootstrap_set(tmp_path):
-    from bootstrap import remove
+    from devbox.install.bootstrap import remove
     home = tmp_path / 'home'
     base = make_bundle(tmp_path)
     install_hooks(base, home, remote_control=True, chrome=True)
@@ -413,7 +413,7 @@ def test_remove_keeps_preferences_bootstrap_set(tmp_path):
     ({'claude_in_chrome': True}, {'DEVBOX_CLAUDE_IN_CHROME': '0', 'DEVBOX_CLAUDE_REMOTE_CONTROL': '0'}, ['0', '1']),
 ])
 def test_install_flags_prefer_the_environment(monkeypatch, config, env, expected):
-    from bootstrap import install_flags
+    from devbox.install.bootstrap import install_flags
     for key in ('DEVBOX_CLAUDE_IN_CHROME', 'DEVBOX_CLAUDE_REMOTE_CONTROL'):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
@@ -447,7 +447,7 @@ def _devbox_hooks(home):
 
 @pytest.mark.parametrize('order', [('native', 'helper', 'native'), ('helper', 'native', 'helper')])
 def test_installs_in_either_order_share_one_entry(tmp_path, order):
-    from bootstrap import installs
+    from devbox.install.bootstrap import installs
     home = _own_account_home(tmp_path)
     helper, native = make_bundle(home), _native_bundle(home)
     for name in order:
@@ -464,7 +464,7 @@ def test_installs_in_either_order_share_one_entry(tmp_path, order):
 
 @pytest.mark.parametrize('first,second', [('native', 'helper'), ('helper', 'native')])
 def test_removing_one_install_leaves_the_other_working(tmp_path, first, second):
-    from bootstrap import remove
+    from devbox.install.bootstrap import remove
     home = _own_account_home(tmp_path)
     original = {p: json.loads(p.read_text()) for p in (home / '.claude/settings.json', home / '.claude.json')}
     codex = (home / '.codex/config.toml').read_text()

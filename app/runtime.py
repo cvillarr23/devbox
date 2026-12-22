@@ -18,18 +18,18 @@ from devbox.store import events
 import spawn as child_session
 from devbox.secrets import auth_relay
 from devbox.messaging import board
-import bootstrap
+from devbox.install import bootstrap
 import ci_waits
-import diagnostics
+from devbox.install import diagnostics
 from devbox.messaging import message_router
 from devbox.messaging import messages
 import notify
-import release
+from devbox.install import release
 from devbox.store import settings_registry
 from devbox.messaging import pr_watcher
 from devbox.agents import prompt_answer
 import status_hub
-import updates
+from devbox.install import updates
 from devbox.store import user_config
 from devbox.messaging import widgets
 from devbox.store import work_items

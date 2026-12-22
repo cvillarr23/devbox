@@ -335,7 +335,7 @@ async def test_gateway_auth_csrf_and_session_notes(state):
 
 @pytest.mark.asyncio
 async def test_remote_bootstrap_program_compiles(state, monkeypatch):
-    import bootstrap
+    from devbox.install import bootstrap
     captured = {}
     async def fake_run(argv, data=None, timeout=None):
         captured['program'] = argv[-1]
@@ -438,13 +438,13 @@ async def test_socket_kill_of_non_child_refused_without_client_flag(state, short
     await runner.cleanup()
 
 
-import bootstrap
+from devbox.install import bootstrap
 
 
 def _hello_remote(monkeypatch, hellos, auto=True):
     """A Remote whose helper answers each hello from `hellos`; returns (remote, bootstraps)."""
-    import bootstrap
-    import release
+    from devbox.install import bootstrap
+    from devbox.install import release
     remote = runtime.Remote({'type': 'ssh', 'auto_bootstrap': auto})
     answers = iter(hellos)
     opened, boots = [], []
@@ -463,7 +463,7 @@ def _hello_remote(monkeypatch, hellos, auto=True):
 
 
 def test_matching_version_does_not_bootstrap(monkeypatch):
-    import release
+    from devbox.install import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL}])
     asyncio.run(remote.connect())
@@ -471,7 +471,7 @@ def test_matching_version_does_not_bootstrap(monkeypatch):
 
 
 def test_version_mismatch_bootstraps_once_then_reconnects(monkeypatch):
-    import release
+    from devbox.install import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': '0.0.1', 'protocol': release.PROTOCOL},
         {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL}])
@@ -480,14 +480,14 @@ def test_version_mismatch_bootstraps_once_then_reconnects(monkeypatch):
 
 
 def test_previous_protocol_is_accepted(monkeypatch):
-    import release
+    from devbox.install import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL - 1}])
     asyncio.run(remote.connect())
 
 
 def test_legacy_helper_is_bootstrapped(monkeypatch):
-    import release
+    from devbox.install import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': 1},
         {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL}])
@@ -496,7 +496,7 @@ def test_legacy_helper_is_bootstrapped(monkeypatch):
 
 
 def test_older_protocol_is_refused_with_a_clear_error(monkeypatch):
-    import release
+    from devbox.install import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': release.version(), 'bundle': bootstrap.bundle_hash(), 'protocol': release.PROTOCOL - 2}])
     with pytest.raises(ValueError, match='protocol'):
@@ -504,8 +504,8 @@ def test_older_protocol_is_refused_with_a_clear_error(monkeypatch):
 
 
 def test_helper_reports_release_version():
-    import release
-    import remote
+    from devbox.install import release
+    from devbox.remote import remote
     import shutil
     if not (shutil.which('zellij') and shutil.which('python3')):
         pytest.skip('hello needs zellij')
@@ -514,7 +514,7 @@ def test_helper_reports_release_version():
 
 
 def test_mismatch_without_auto_bootstrap_warns_and_connects(monkeypatch, capsys):
-    import release
+    from devbox.install import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': '0.0.1', 'protocol': release.PROTOCOL}], auto=False)
     asyncio.run(remote.connect())
@@ -523,7 +523,7 @@ def test_mismatch_without_auto_bootstrap_warns_and_connects(monkeypatch, capsys)
 
 
 def test_mismatch_without_auto_bootstrap_still_refuses_old_protocol(monkeypatch):
-    import release
+    from devbox.install import release
     remote, boots, _ = _hello_remote(monkeypatch, [
         {'version': '0.0.1', 'protocol': release.PROTOCOL - 2}], auto=False)
     with pytest.raises(ValueError, match='protocol'):
@@ -714,7 +714,7 @@ async def test_remote_call_that_never_answers_is_bounded():
 
 def test_snapshot_skips_a_request_removed_while_listing(state, monkeypatch):
     """Sessions share the helper's queue, so another snapshot can answer a listed request first."""
-    import remote
+    from devbox.remote import remote
     queue = Path(state / 'state' / 'requests')
     queue.mkdir(parents=True)
     (queue / 'kept.json').write_text(json.dumps({'id': 'k', 'session': 'a'}))
@@ -724,7 +724,7 @@ def test_snapshot_skips_a_request_removed_while_listing(state, monkeypatch):
 
 
 def test_remote_check_defaults_to_workspace_and_trusts_under_roots(tmp_path, monkeypatch):
-    import remote
+    from devbox.remote import remote
     home, workspace = tmp_path / 'home', tmp_path / 'ws'
     home.mkdir(); workspace.mkdir()
     trusted = []
@@ -739,7 +739,7 @@ def test_remote_check_defaults_to_workspace_and_trusts_under_roots(tmp_path, mon
 
 
 def test_remote_check_falls_back_to_existing_parent_only_on_restore(tmp_path):
-    import remote
+    from devbox.remote import remote
     gone = tmp_path / 'removed-worktree'
     with pytest.raises(ValueError, match='does not exist'):
         remote.rpc({'operation': 'check', 'cwd': str(gone)})

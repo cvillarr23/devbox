@@ -240,7 +240,7 @@ async def test_the_mcp_tools(rt):
 
 
 def test_board_ships_to_remote_targets():
-    import bootstrap
+    from devbox.install import bootstrap
     assert 'devbox/messaging/board.py' in bootstrap.BUNDLE_APP_FILES
 
 
@@ -317,3 +317,12 @@ async def test_a_do_item_sharing_a_decision_s_key_joins_its_row(rt):
     shown = await rt.operation('wm', 'board', {})
     [group] = shown['decisions']
     assert [(i['session'], i['kind']) for i in group['rows'][0]['items']] == [('pm-api', 'decide'), ('api-467', 'do')]
+
+
+@pytest.mark.asyncio
+async def test_a_joined_do_item_of_a_higher_priority_effort_moves_the_row_up(rt, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'order', 'pm-ui', 'pm-api')
+    add_need('pm-api', 'Ship the v2 API?', key='api-v2')
+    add_need('ui-369', 'Tell us the v2 date', kind='do', key='api-v2')
+    shown = await rt.operation('wm', 'board', {})
+    assert [(g['session'], [r['text'] for r in g['rows']]) for g in shown['decisions']] == [('pm-ui', ['Ship the v2 API?'])]

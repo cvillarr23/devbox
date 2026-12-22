@@ -20,8 +20,8 @@ from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.messaging import messages
 import notify
-import release
-import remote
+from devbox.install import release
+from devbox.remote import remote
 import runtime
 import server
 import status_hub
@@ -635,7 +635,7 @@ def test_auto_bootstrap_refreshes_a_helper_of_another_build_of_this_release(monk
 
 
 def test_bundle_hash_follows_helper_files(monkeypatch, tmp_path):
-    import bootstrap
+    from devbox.install import bootstrap
     before = bootstrap.bundle_hash()
     extra = tmp_path / 'events.py'
     extra.write_text('changed')
@@ -645,7 +645,8 @@ def test_bundle_hash_follows_helper_files(monkeypatch, tmp_path):
 
 
 def test_archive_stamps_the_bundle_hash():
-    import base64, io, tarfile, bootstrap
+    import base64, io, tarfile
+    from devbox.install import bootstrap
     tar = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz')
     assert tar.extractfile(release.BUNDLE_STAMP).read().decode() == bootstrap.bundle_hash()
     assert 'plugins/devbox/.claude-plugin/plugin.json' in tar.getnames()

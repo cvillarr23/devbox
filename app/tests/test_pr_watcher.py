@@ -374,7 +374,7 @@ def test_local_checkout_still_matches(env, monkeypatch):
 
 def test_helper_checkout_reports_repo_and_branch(tmp_path, monkeypatch):
     import subprocess
-    import remote
+    from devbox.remote import remote
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path / "state"))
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", "-b", "feat/x", str(repo)], check=True)

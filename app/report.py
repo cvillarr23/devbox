@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from devbox.store import devbox_store
 from devbox.store import events
-import release
+from devbox.install import release
 from redact import redact
 
 REPO = 'cvillarr23/devbox'

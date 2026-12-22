@@ -11,8 +11,8 @@ Read this before you write code, and again before `gh pr ready`. Each item below
 
 ## Before coding
 
-- **Agent-side imports.** Will a remote helper import the new module? That covers the CLI, the MCP server and anything they import. If so, add it to `BUNDLE_APP_FILES` in `app/bootstrap.py`.
-- **New skills.** A new skill under `plugins/devbox/skills/` goes in `SKILLS` in `app/bootstrap.py` too. Otherwise Codex never gets it.
+- **Agent-side imports.** Will a remote helper import the new module? That covers the CLI, the MCP server and anything they import. If so, add it to `BUNDLE_APP_FILES` in `app/devbox/install/bootstrap.py`.
+- **New skills.** A new skill under `plugins/devbox/skills/` goes in `SKILLS` in `app/devbox/install/bootstrap.py` too. Otherwise Codex never gets it.
 - **Gateway settings on remote targets.** A setting the remote side needs must be forwarded in the request. Helper code must run on Python 3.10.
 - **New request semantics.** Changing what an existing request means needs a new helper capability.
 - **Retargeted environments.** Work on a session uses the target recorded on that session, not the environment's current config.

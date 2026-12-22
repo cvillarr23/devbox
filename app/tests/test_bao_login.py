@@ -451,12 +451,12 @@ class WorkersHelper:
     """A connected remote session's helper: the real rpc, run with the workers pod's home."""
 
     def __init__(self, home, features=None):
-        import release
+        from devbox.install import release
         self.home, self.requests = home, []
         self.features = frozenset(release.FEATURES if features is None else features)
 
     def _rpc(self, request):
-        import remote
+        from devbox.remote import remote
         old = os.environ['HOME']
         os.environ['HOME'] = str(self.home)
         try:
@@ -529,7 +529,7 @@ async def test_remote_login_with_an_old_helper_says_so(workers):
 @pytest.mark.asyncio
 async def test_agents_cannot_queue_a_bao_token_write(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
-    import remote
+    from devbox.remote import remote
     queue = tmp_path / 'requests'
     queue.mkdir()
     ident = 'a' * 32
@@ -540,8 +540,8 @@ async def test_agents_cannot_queue_a_bao_token_write(tmp_path, monkeypatch):
 
 
 def test_bao_token_feature_announced_and_bundled():
-    import bootstrap
-    import release
+    from devbox.install import bootstrap
+    from devbox.install import release
     assert 'bao-token' in release.FEATURES
     assert 'devbox/secrets/vault_token.py' in bootstrap.BUNDLE_APP_FILES
 
