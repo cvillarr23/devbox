@@ -28,7 +28,7 @@ class StoreTest(unittest.TestCase):
 
     def test_meta_defaults(self):
         self.assertEqual(store.read_meta("s1"), {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}, "uid": "", "parent_uid": "",
-                                                  "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": []})
+                                                  "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": [], "layout": {}})
 
     def test_prs_are_a_list_of_distinct_refs(self):
         store.update_meta("s1", {"prs": ["acme/web#12", "acme/api#7"]})
@@ -51,6 +51,17 @@ class StoreTest(unittest.TestCase):
                 store.update_meta("s1", {"messages": bad})
         store.update_meta("s1", {"messages": {}})
         self.assertEqual(store.read_meta("s1")["messages"], {})
+
+    def test_layout_round_trips_and_is_validated(self):
+        layout = {"order": ["needs", "notes"], "hidden": ["usage"], "closed": {"notes": True}}
+        store.update_meta("s1", {"layout": layout})
+        self.assertEqual(store.read_meta("s1")["layout"], layout)
+        bad = ["x", {"order": "needs"}, {"order": ["a", "a"]}, {"hidden": ["Bad Id"]}, {"closed": {"notes": "yes"}}, {"sort": []}]
+        for value in bad:
+            with self.assertRaises(store.InvalidMeta, msg=value):
+                store.update_meta("s1", {"layout": value})
+        store.update_meta("s1", {"layout": {}})
+        self.assertEqual(store.read_meta("s1")["layout"], {})
 
     def test_update_meta_validation(self):
         bad = [

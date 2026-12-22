@@ -193,7 +193,7 @@ a.dx-btn { text-decoration: none }
 .dx-modal .boxed { border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden }
 .dx-modal > .mf { display: flex; gap: var(--s-3); justify-content: flex-end; padding: var(--s-4) var(--s-5); background: var(--surface-2); border-top: 1px solid var(--line-soft) }
 .dx-modal > .mf .sp { flex: 1 }
-.dx-sheet { background: var(--surface); width: 100%; border-radius: 16px 16px 0 0; padding: var(--s-3) var(--s-5) var(--s-5); display: grid; gap: var(--s-4); box-shadow: var(--shadow-2) }
+.dx-sheet { max-height: 85dvh; overflow-y: auto; background: var(--surface); width: 100%; border-radius: 16px 16px 0 0; padding: var(--s-3) var(--s-5) var(--s-5); display: grid; gap: var(--s-4); box-shadow: var(--shadow-2) }
 .dx-sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); justify-self: center }
 .dx-sheet .acts { display: grid; gap: var(--s-3) }
 

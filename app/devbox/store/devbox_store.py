@@ -29,9 +29,12 @@ PARENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}(:[0-9]+)?$")
 MESSAGE_KINDS = ("update", "question", "blocker", "contract", "review", "done", "github")
 MESSAGE_SETTING_KEYS = ("nudge", "quiet")
 META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {},
-                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": []}
+                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": [], "layout": {}}
 META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16,
                 "uid": 64, "parent_uid": 64, "merge_policy": 16, "handoff": 8}
+LAYOUT_KEYS = ("order", "hidden", "closed")
+WIDGET_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+MAX_LAYOUT_WIDGETS = 40
 PR_REF_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]{1,9}$")
 MAX_PRS = 20
 GONE_UID = "gone"  # a parent_uid no session ever has: the link was found dangling
@@ -184,6 +187,25 @@ def _validate_prs(value):
         raise InvalidMeta("prs must not repeat a PR")
 
 
+def _validate_layout(value):
+    """`layout` is the session's widget override: {"order": [ids], "hidden": [ids], "closed": {id: bool}};
+    {} clears it back to the defaults for the session's level."""
+    if not isinstance(value, dict):
+        raise InvalidMeta("layout must be an object")
+    for key in value:
+        if key not in LAYOUT_KEYS:
+            raise InvalidMeta("unknown layout field: %s" % key)
+    for key in ("order", "hidden"):
+        ids = value.get(key, [])
+        if not isinstance(ids, list) or len(ids) > MAX_LAYOUT_WIDGETS or not all(isinstance(i, str) and WIDGET_ID_RE.match(i) for i in ids):
+            raise InvalidMeta("layout.%s must be a list of widget ids" % key)
+        if len(set(ids)) != len(ids):
+            raise InvalidMeta("layout.%s must not repeat a widget" % key)
+    closed = value.get("closed", {})
+    if not isinstance(closed, dict) or len(closed) > MAX_LAYOUT_WIDGETS or not all(WIDGET_ID_RE.match(k) and isinstance(v, bool) for k, v in closed.items()):
+        raise InvalidMeta("layout.closed must map widget ids to true or false")
+
+
 def _validate(patch):
     for key, value in patch.items():
         if key not in META_DEFAULTS:
@@ -193,6 +215,9 @@ def _validate(patch):
             continue
         if key == "prs":
             _validate_prs(value)
+            continue
+        if key == "layout":
+            _validate_layout(value)
             continue
         if key == "work_item":
             problem = work_items.validate(value)
