@@ -292,7 +292,8 @@ def _write_entries(call, entries, done):
         written = journal.add(call, entry['type'], at=entry['at'], **{**fields, 'tags': IMPORTED_TAG})
         done['entries'].append(written['id'])
         have.add(_identity(entry))
-        have_prs.add(_ref_key(entry.get('pr')))
+        if entry['type'] == 'pr' and entry.get('pr'):
+            have_prs.add(_ref_key(entry['pr']))
         if entry['at'] and abs(written['at'] - entry['at']) > 1:
             raise ValueError('the gateway ignored the entry time: update the devbox gateway before importing')
 
@@ -306,13 +307,18 @@ def _identity(entry):
     return (entry.get('type'), entry.get('text'), entry.get('pr'), entry.get('link'), entry.get('command'))
 
 
+def _need_identity(need):
+    """What makes two Needs-me items the same ask: text, key, link and command, kind aside."""
+    return tuple(need.get(k) or None for k in ('text', 'key', 'link', 'command'))
+
+
 def _write_needs(call, wanted, done):
-    have = {n['text'] for n in needs.items(call, everything=True)}
+    have = {_need_identity(n) for n in needs.items(call, everything=True)}
     for need in wanted:
-        if need['text'] in have:
+        if _need_identity(need) in have:
             done['already'] += 1
             continue
         fields = {k: v for k, v in need.items() if k not in ('section', 'text')}
-        have.add(need['text'])
+        have.add(_need_identity(need))
         done['needs'].append(needs.add(call, need['text'], fields.get('kind'), fields.get('link'),
                                        fields.get('command'), fields.get('key'))['id'])

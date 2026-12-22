@@ -254,7 +254,10 @@ def _stdin_or(value):
 def _target_origin(target):
     """The repository URL to name TARGET's bare PR numbers: this checkout's for the caller's own
     session, none for another's (its checkout is not here, so its numbers stay as written)."""
-    return _origin_url() if target == widget_caller(None)[0] else None
+    try:
+        return _origin_url() if target == widget_caller(None)[0] else None
+    except ValueError:  # no detected session: the explicit target stays usable, its numbers unqualified
+        return None
 
 
 def _origin_url():

@@ -225,3 +225,21 @@ async def test_another_sessions_bare_pr_numbers_stay_unqualified(rt, notes, monk
     as_session(monkeypatch, 'pm')
     out = run_cli(monkeypatch, capsys, 'journal', 'import', '--session', 'worker')
     assert '"#13"' in out and 'acme/widgets#13' not in out
+
+
+@pytest.mark.asyncio
+async def test_unrelated_text_only_prs_and_needs_with_other_keys_are_all_written(rt, notes, monkeypatch, capsys):
+    skips = [{'ref': r, 'why': 'x'} for r in ('acme/widgets#12', 'acme/widgets#13', 'acme/other#7', 'https://example.com/spec')]
+    proposal = {'entries': [{'text': 'a note'}, {'type': 'pr', 'text': 'text-only pr'},
+                            {'type': 'fix', 'text': 'fix', 'pr': '12'}, {'type': 'pr', 'text': 'summary', 'pr': '12'}],
+                'needs': [{'text': 'Approve release', 'key': 'a'}, {'text': 'Approve release', 'key': 'b'}], 'skip': skips}
+    out = run_cli(monkeypatch, capsys, 'journal', 'import', '--proposal', '-', '--apply', stdin=json.dumps(proposal))
+    assert 'wrote 4 journal entries and 2 Needs-me items; 0 already imported' in out
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_session_works_outside_a_detected_session(rt, notes, monkeypatch, capsys):
+    def none(explicit=None):
+        raise ValueError('no session')
+    monkeypatch.setattr(cli, 'current_session', none)
+    assert cli._target_origin('worker') is None
