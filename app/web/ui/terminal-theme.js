@@ -48,7 +48,7 @@ function paint(frame, tries = 40) {
 const paintAll = () => document.querySelectorAll('iframe').forEach((f) => paint(f));
 
 function watch() {
-  new MutationObserver(paintAll).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+  new MutationObserver(paintAll).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-mode']});
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintAll);
   document.addEventListener('load', (e) => { if (e.target instanceof HTMLIFrameElement) paint(e.target); }, true);
   paintAll();

@@ -1,10 +1,12 @@
 // /dev/components: every component in each of its fixture states, with switches for theme,
 // density and width. Plugin overrides show beside the default they replace.
 import {html, render, useState, Seg, Select, TopBar, Badge, registry} from 'devbox/ui';
-import {setTheme, theme} from './ui/boot.js';
+import {appearance, setAppearance} from './ui/boot.js';
 import {FIXTURES} from './ui/fixtures/index.js';
 
-const THEMES = {System: 'system', Light: 'light', Dark: 'dark', 'High contrast': 'hc', Grove: 'grove'};
+// Every theme in each mode it declares, plus Graphite following the system.
+const THEMES = {System: 'graphite/system', Light: 'graphite/light', Dark: 'graphite/dark', Grove: 'grove/light',
+  'Grove dark': 'grove/dark', 'High contrast': 'hc/dark'};
 const WIDTHS = {'Phone 380': '380px', 'Sidebar 340': '340px', 'Desktop 1040': '1040px'};
 const DENSITIES = ['Compact', 'Comfortable'];
 
@@ -33,10 +35,10 @@ function Overrides() {
 }
 
 function Catalog() {
-  const [th, setTh] = useState(keyOf(THEMES, theme()) || 'System');
+  const [th, setTh] = useState(() => keyOf(THEMES, appearance().theme + '/' + appearance().mode) || 'System');
   const [density, setDensity] = useState(document.documentElement.dataset.density === 'comfortable' ? 'Comfortable' : 'Compact');
   const [width, setWidth] = useState('Sidebar 340');
-  const pickTheme = (k) => { setTh(k); setTheme(THEMES[k]); };
+  const pickTheme = (k) => { setTh(k); const [theme, mode] = THEMES[k].split('/'); setAppearance({theme, mode}); };
   return html`<${TopBar} crumb=${html`<b>Components</b><${Badge}>${Object.keys(FIXTURES).length}<//>`}/>
     <div class="cat-controls">
       <label>Theme <${Select} label="Theme" value=${th} options=${Object.keys(THEMES)} onChange=${pickTheme}/></label>

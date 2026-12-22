@@ -15,7 +15,7 @@ def test_catalog_html_has_the_import_map_in_place_of_the_marker():
 
 def test_every_theme_and_screen_has_its_own_file_name():
     names = {render_catalog.shot_name(t, s) for t in render_catalog.THEMES for s in render_catalog.SCREENS}
-    assert len(names) == 8
+    assert len(names) == 10
 
 
 def test_summary_lists_problems():

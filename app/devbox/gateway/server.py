@@ -192,8 +192,8 @@ def _import_map():
 
 
 def _appearance_defaults():
-    """The gateway's theme and density defaults for ui/boot.js, which applies them where a browser has no choice of its own."""
-    values = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
+    """The gateway's theme, mode and density defaults for ui/boot.js, which applies them where a browser has no choice of its own."""
+    values = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'mode', 'density')}
     return '<script>window.devboxAppearance=' + json.dumps(values).replace('<', '\\u003c') + '</script>'
 
 

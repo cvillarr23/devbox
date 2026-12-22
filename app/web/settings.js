@@ -1,14 +1,17 @@
 // The Settings page: sections come from GET /api/settings, so a section added to the registry on
 // the server appears here without a page change. Text from the server goes through htm, which escapes it.
-import {html, render, useState, useEffect, Section, Stack, Field, Input, Select, Switch, Seg, Check, Button, Badge, TopBar, Empty, Loading, ErrorRetry} from 'devbox/ui';
-import {setTheme, setDensity, theme, density} from './ui/boot.js';
+import {html, render, useState, useEffect, useRef, Section, Stack, Field, Input, Select, Switch, Seg, Check, Button, Badge, TopBar, Empty, Loading, ErrorRetry} from 'devbox/ui';
+import {appearance, resolved, setAppearance, setDensity, density} from './ui/boot.js';
+import {THEMES, themeOf, canFollow} from './ui/theme-model.js';
 import {api} from './settings-api.js';
 import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, SecuritySection, AboutSection} from './settings-sections.js';
 
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
 const ORDER_AFTER = ['Environments', 'Appearance', 'Peers', 'Privacy', 'Security', 'About'];
 const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].includes(kind));
-const THEME_LABELS = {system: 'System', light: 'Light', dark: 'Dark', hc: 'High contrast', grove: 'Grove'};
+const modesText = (theme) => (theme.modes.length === 2 ? 'light and dark' : theme.modes[0] + ' only');
+const THEME_OPTIONS = THEMES.map((t) => ({value: t.id, label: `${t.label} · ${modesText(t)}`}));
+const MODE_LABELS = {light: 'Light', dark: 'Dark'};
 const DENSITY_LABELS = {auto: 'Auto', compact: 'Compact', comfortable: 'Comfortable'};
 
 // The picked kinds are kept here too, so two quick ticks both build on the first before it is saved.
@@ -52,25 +55,75 @@ function RegistrySection({section, onSave, children}) {
   return html`<${Section} title=${section.name} heading=${2}>${section.settings.map((s) => html`<${SettingField} key=${s.key} setting=${s} onSave=${onSave}/>`)}${children}<//>`;
 }
 
-// Theme and density apply live. A choice stays in this browser and wins there; the registry keeps
-// the latest one as the gateway default for browsers that have not chosen.
+// Re-renders when boot.js changes the root's theme or mode, as it does when the OS switches; returns a
+// function that re-renders after a choice that leaves both attributes as they were.
+function useRootTheme() {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setTick((t) => t + 1));
+    observer.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-mode']});
+    return () => observer.disconnect();
+  }, []);
+  return () => setTick((t) => t + 1);
+}
+
+// ONSAVE, with each call sent after the one before has finished, so quick clicks reach the gateway
+// default in the order they were made. onSave reports its own errors, so the chain never rejects.
+function useInOrder(onSave) {
+  const last = useRef(Promise.resolve());
+  return (changes) => { last.current = last.current.then(() => onSave(changes)); };
+}
+
+/** Why the theme in effect is not the one picked, or which modes the picked one has. */
+function themeHint(look, shown) {
+  if (shown.theme !== look.theme) return 'Your system asks for more contrast, so High contrast applies while Graphite follows the system.';
+  return `Each theme says which modes it has. ${themeOf(look.theme).label}: ${modesText(themeOf(look.theme))}.`;
+}
+
+function modeHint(look, shown) {
+  if (!canFollow(shown.theme)) return `Fixed: ${themeOf(shown.theme).label} has a ${shown.mode} mode only.`;
+  if (look.mode === 'system') return `Follows the system, which is ${shown.mode} now. Turn off Follow system to pick one.`;
+  return 'Stays this way whatever the system uses.';
+}
+
+function followHint(look) {
+  if (!canFollow(look.theme)) return `${themeOf(look.theme).label} has one mode, so it can't follow the system.`;
+  return 'Switch between light and dark when the system does.';
+}
+
+// Theme, mode and density apply live. A choice stays in this browser and wins there; the registry keeps
+// the latest one as the gateway default for browsers that have not chosen. The mode stays stored under
+// a one-mode theme, so leaving that theme brings back the mode and Follow system the user had.
 function AppearanceSection({settings, onSave}) {
   const byKey = Object.fromEntries(settings.map((s) => [s.key, s]));
-  const [current, setCurrent] = useState({theme: theme(), density: density()});
-  const pick = (key, apply) => (value) => {
-    apply(value);
-    setCurrent((c) => ({...c, [key]: value}));
-    onSave('appearance.' + key, value);
+  const refresh = useRootTheme();
+  const save = useInOrder(onSave);
+  const [dens, setDens] = useState(density);
+  const look = appearance();
+  const shown = resolved();
+  const fixed = !canFollow(look.theme);
+  const commit = (next) => {
+    setAppearance(next);
+    refresh();
+    save({'appearance.theme': next.theme, 'appearance.mode': next.mode});
   };
-  const hint = (key) => byKey['appearance.' + key]?.description;
-  // Theme has five options, so it is a Select; density stays segmented.
-  const themeRow = html`<${Field} id="appearance-theme" label="Theme" hint=${hint('theme')}>
-    <${Select} id="appearance-theme" label="Theme" value=${current.theme} options=${Object.entries(THEME_LABELS).map(([value, label]) => ({value, label}))} onChange=${pick('theme', setTheme)}/><//>`;
-  const densityRow = html`<${Field} id="appearance-density" label="Density" hint=${hint('density')}>
-    <${Seg} label="Density" options=${Object.values(DENSITY_LABELS)} value=${DENSITY_LABELS[current.density]} onChange=${(label) => pick('density', setDensity)(Object.keys(DENSITY_LABELS).find((k) => DENSITY_LABELS[k] === label))}/><//>`;
+  const pickDensity = (label) => {
+    const value = Object.keys(DENSITY_LABELS).find((k) => DENSITY_LABELS[k] === label);
+    setDensity(value);
+    setDens(value);
+    save({'appearance.density': value});
+  };
+  const themeRow = html`<${Field} id="appearance-theme" label="Theme" hint=${themeHint(look, shown)}>
+    <${Select} id="appearance-theme" label="Theme" value=${look.theme} options=${THEME_OPTIONS} onChange=${(theme) => commit({...look, theme})}/><//>`;
+  const modeRow = html`<${Field} id="appearance-mode" label="Mode" hint=${modeHint(look, shown)}>
+    <${Seg} label="Mode" options=${Object.values(MODE_LABELS)} value=${MODE_LABELS[shown.mode]} disabled=${fixed || look.mode === 'system'} onChange=${(label) => commit({...look, mode: label.toLowerCase()})}/><//>`;
+  const followRow = html`<${Field} id="appearance-follow" label="Follow system" hint=${followHint(look)}>
+    <${Switch} id="appearance-follow" label="Follow system" checked=${!fixed && look.mode === 'system'} disabled=${fixed} onChange=${(on) => commit({...look, mode: on ? 'system' : shown.mode})}/><//>`;
+  const densityRow = html`<${Field} id="appearance-density" label="Density" hint=${byKey['appearance.density']?.description}>
+    <${Seg} label="Density" options=${Object.values(DENSITY_LABELS)} value=${DENSITY_LABELS[dens]} onChange=${pickDensity}/><//>`;
   return html`<${Section} title="Appearance" heading=${2}>
     <p class="dx-note">The choice you make here applies in this browser. Browsers that have not chosen use the gateway default, which is the last choice saved here.</p>
-    ${themeRow}${densityRow}<//>`;
+    ${themeRow}${modeRow}${followRow}${densityRow}<//>`;
 }
 
 function Placeholder({name, text}) {
@@ -106,14 +159,16 @@ function App() {
   const [pending, setPending] = useState(() => new Set());
   const load = () => api('/api/settings').then((r) => { setError(''); setSections(r.sections); }, (e) => setError(e.message));
   useEffect(() => { load(); api('/api/settings/about').then(setAbout, () => {}); }, []);
-  const save = async (key, value) => {
+  // CHANGES is {key: value}; Appearance saves its theme and mode in one write.
+  const saveAll = async (changes) => {
     try {
-      const result = await api('/api/settings', 'PATCH', {[key]: value});
+      const result = await api('/api/settings', 'PATCH', changes);
       setPending((p) => new Set([...p, ...(result.restart_required || [])]));
       setSections(result.sections);
       setError('');
-    } catch (e) { setError(key + ': ' + e.message); }
+    } catch (e) { setError(Object.keys(changes).join(', ') + ': ' + e.message); }
   };
+  const save = (key, value) => saveAll({[key]: value});
   const named = (name) => (sections || []).find((s) => s.name === name);
   const known = [...ORDER_BEFORE, ...ORDER_AFTER];
   const middle = (sections || []).filter((s) => !known.includes(s.name)).map((s) => s.name);
@@ -125,7 +180,7 @@ function App() {
     ${sections ? html`<${Stack}>
       ${[...ORDER_BEFORE, ...middle].map(registry)}
       <${Section} title="Environments" heading=${2}><${EnvironmentsSection}/><//>
-      <${AppearanceSection} settings=${named('Appearance').settings} onSave=${save}/>
+      <${AppearanceSection} settings=${named('Appearance').settings} onSave=${saveAll}/>
       <${Placeholder} name="Peers" text="Pairing with other devbox gateways will be set up here once peer pairing ships."/>
       <${Placeholder} name="Privacy" text="Telemetry consent will be set here once it ships."/>
       <${Section} title="Security" heading=${2}><${SecuritySection} about=${about}/><//>
