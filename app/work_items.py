@@ -218,9 +218,13 @@ def session_patch(meta, args):
             raise ValueError("issue must look like 12, owner/repo#12 or a Jira key like ACME-123")
         patch["work_item"] = found
     if args.get("add_pr") or args.get("remove_pr"):
-        gone = set(args.get("remove_pr") or [])
-        prs = [ref for ref in meta.get("prs") or [] if ref not in gone]
-        prs += [ref for ref in args.get("add_pr") or [] if ref not in prs]
+        gone = {ref.lower() for ref in args.get("remove_pr") or []}
+        prs = [ref for ref in meta.get("prs") or [] if ref.lower() not in gone]
+        seen = {ref.lower() for ref in prs}
+        for ref in args.get("add_pr") or []:
+            if ref.lower() not in seen:
+                seen.add(ref.lower())
+                prs.append(ref)
         patch["prs"] = prs
     return patch
 
@@ -232,6 +236,9 @@ def _number(work_item):
 
 def _same(a, b):
     """Whether two items of one provider name the same issue: equal keys, or a GitHub number that matches."""
+    repos = {a["key"].partition("#")[0].lower(), b["key"].partition("#")[0].lower()}
+    if len(repos - {""}) > 1:  # two different repositories name different issues, whatever the numbers
+        return False
     return a["key"] == b["key"] or (_number(a) is not None and _number(a) == _number(b))
 
 

@@ -124,6 +124,7 @@ def _with_all(items):
     return {**ranked[0], "prs": ranked}
 
 
+_fetched = {}  # listed ref (lowercase) -> when it was last fetched
 FETCH_CONCURRENCY = 4
 FETCH_TIMEOUT = 15
 LISTED_BUDGET = 45  # seconds for all listed-PR fetches of one cycle, so the poll loop is never held for long
@@ -154,6 +155,7 @@ async def _listed(rt, matched):
             if _key(ref) not in have:
                 have.add(_key(ref))
                 todo.append((name, ref))
+    todo.sort(key=lambda item: _fetched.get(_key(item[1]), 0))  # least recently fetched first, so none starves
     gate = asyncio.Semaphore(FETCH_CONCURRENCY)
 
     async def one(name, ref):
@@ -168,6 +170,7 @@ async def _listed(rt, matched):
             task.cancel()  # unfinished PRs keep their last summaries until a later cycle
         elif not task.cancelled() and task.exception() is None and task.result()[1]:
             name, found = task.result()
+            _fetched[_key("%s#%d" % (found["repository"]["nameWithOwner"], found["number"]))] = time.time()
             matched.setdefault(name, []).append({**summary(found), "listed": True})
     return wanted
 

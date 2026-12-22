@@ -616,3 +616,18 @@ def test_merge_message_is_explicit_and_drops_attribution_trailers():
         assert pr_watcher.merge_args(pr) == [flag, "--subject", "Retry invoices (#41)", "--body", "Fixes the retry."]
     pr["repository"]["viewerDefaultMergeMethod"] = "REBASE"
     assert pr_watcher.merge_args(pr) == ["--rebase"]  # a rebase keeps the commits and has no message
+
+
+def test_listed_fetches_start_with_the_least_recently_fetched(env, monkeypatch):
+    rt, sent, prs = env
+    monkeypatch.setattr(pr_watcher, "FETCH_CONCURRENCY", 1)
+    monkeypatch.setattr(pr_watcher, "_fetched", {"acme/b#2": 5.0})
+    store.update_meta("c1", {"prs": ["acme/b#2", "acme/a#1"]})
+    order = []
+
+    async def fetch(ref):
+        order.append(ref)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fetch)
+    cycle(rt)
+    assert order == ["acme/a#1", "acme/b#2"]
