@@ -531,3 +531,14 @@ def test_cursors_taken_before_the_first_mirror_move_to_the_gateway_clock(pods, m
     target.on_workers(hook_context.start_cursor, 'child')
     target.on_workers(hook_context.write_mirror, 'child', {'uid': 'u', 'now': 995.0, 'settings': {}, 'status': {}, 'needs': []})
     assert target.on_workers(hook_context._read_state, 'child')['needs_seen'] == 995.0
+
+
+@pytest.mark.asyncio
+async def test_the_uid_lock_is_taken_once_per_connection_not_every_poll(pods, monkeypatch):
+    rt, target = pods
+    calls = []
+    real = store.ensure_uid
+    monkeypatch.setattr(store, 'ensure_uid', lambda *a, **k: calls.append(a) or real(*a, **k))
+    for _ in range(3):
+        await rt.sync_hook_state('child', target)
+    assert len(calls) == 1

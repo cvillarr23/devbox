@@ -302,6 +302,7 @@ class Runtime:
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
+        self._hook_uids = {}  # session -> its uid, allocated before the first hook mirror
         self._hook_sent = {}  # session -> the hook-state mirror text last sent to its target
         self._meta_sent = {}  # session -> the meta.json text last mirrored to its target
         self.responses = {}
@@ -356,6 +357,7 @@ class Runtime:
                 self.remotes[name] = remote
                 self._meta_sent.pop(name, None)
                 self._hook_sent.pop(name, None)
+                self._hook_uids.pop(name, None)
                 with contextlib.suppress(Exception):  # the poll retries it
                     await self.sync_meta(name)
                     await self.sync_hook_state(name, remote)  # before the agent resumes, so its SessionStart has it
@@ -833,7 +835,8 @@ class Runtime:
         try:
             if self.remotes.get(name) is not remote:  # ended or replaced; a new session's remote is set before it is registered
                 return
-            store.ensure_uid(name, create=True)  # here, with no await since the check: a kill can't interleave
+            if name not in self._hook_uids:  # once per connection: ensure_uid takes the session lock
+                self._hook_uids[name] = store.ensure_uid(name, create=True)  # no await since the check: a kill can't interleave
             mirror = await asyncio.to_thread(hook_context.mirror_for, name)
             if mirror is None or self.remotes.get(name) is not remote:
                 return
