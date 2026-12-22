@@ -125,6 +125,9 @@ REGISTRY = {
         "text": Field(required=True),
         "state": Field("choice", choices=("pending", "in_progress", "done", "blocked"), default="pending"),
         "note": Field(),  # why a step is blocked
+        "src": Field("choice", choices=("claude", "")),  # set on steps mirrored from Claude Code's TodoWrite
+        "cc": Field("choice", choices=("pending", "in_progress", "completed", "")),  # the status Claude last reported
+        "cc_text": Field(),  # the TodoWrite content the step was added for; TodoWrite matches on it
     }, prefix="t", state_field="state", open_states=("pending", "in_progress", "blocked")),
     "journal": Spec("log", {
         "type": Field("choice", choices=JOURNAL_TYPES, default="note"),
@@ -357,8 +360,10 @@ def _items_doc(name, widget):
 
 # --- item writes ------------------------------------------------------------
 
-def patch(name, widget, ops, by):
-    """Apply OPS to NAME's WIDGET as BY (see actor()), all or none. Returns
+def patch(name, widget, ops, by, base_rev=None):
+    """Apply OPS to NAME's WIDGET as BY (see actor()), all or none; with BASE_REV (an items widget), only
+    if nothing was written since that rev (RevConflict), which is what guards a patch against additions
+    made after its read. Returns
     {rev, items, changes}; CHANGES is [{op, before, after}] for the hooks that react to writes."""
     s = spec(widget)
     if not isinstance(ops, list) or not ops:
@@ -369,6 +374,8 @@ def patch(name, widget, ops, by):
         if s.shape == "log":
             return _log_patch(name, widget, s, ops, by)
         doc = _items_doc(name, widget)
+        if base_rev is not None and base_rev != doc["rev"]:
+            raise RevConflict(widget, {"rev": doc["rev"], "items": doc["items"]})
         changes = [_apply(widget, s, doc, op, by) for op in ops]
         doc["rev"] += 1
         _write_json(name, _path(name, widget), doc)
