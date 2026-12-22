@@ -26,7 +26,6 @@ JOURNAL_AFTER = 2700
 
 
 MIRROR_FILE = "hook_mirror.json"
-MIRROR_CLOSED = 20
 SETTING_DEFAULTS = {"session_state": True, "needs_notice": True, "journal_reminder": False, "journal_after": JOURNAL_AFTER}
 
 
@@ -46,7 +45,15 @@ def _mirror(name):
 def write_mirror(name, mirror):
     """Store the gateway's MIRROR for NAME's hooks (helper side)."""
     os.makedirs(store.session_dir(name), exist_ok=True)
-    store._atomic_write(_mirror_path(name), json.dumps(mirror, sort_keys=True) + "\n")
+    with store._locked(name):
+        state = _read_state(name)
+        if state.get("uid", mirror.get("uid")) != mirror.get("uid"):
+            # A session recreated under this name: its cursors belong to the one before.
+            store._atomic_write(_state_path(name), json.dumps({"uid": mirror.get("uid")}) + "\n")
+        elif "uid" not in state:
+            state["uid"] = mirror.get("uid")
+            store._atomic_write(_state_path(name), json.dumps(state) + "\n")
+        store._atomic_write(_mirror_path(name), json.dumps(mirror, sort_keys=True) + "\n")
 
 
 def _valid(value, default):
@@ -61,15 +68,16 @@ def _setting(name, key, default):
 
 def mirror_for(name):
     """What a remote helper needs to inject NAME's state (gateway side): the resolved hook settings,
-    the status block, the Needs-me items (open, plus the newest closed) and the newest journal time."""
+    the status block, the Needs-me items (open, plus those closed by someone else, which are all a notice reports) and the newest journal time."""
     items = widgets.read(name, "needs")["items"]
-    closed = sorted((i for i in items if i.get("state") in ("done", "dismissed")), key=lambda i: i.get("done_at") or 0)
+    closed = [i for i in items if i.get("state") in ("done", "dismissed") and _closed_by_other(i, name)]
     entries = widgets.read(name, "journal", limit=1)["items"]
     status = journal.status_item(widgets.read(name, "status")["items"]) or {}
     return {
+        "uid": store.read_meta(name).get("uid") or "",
         "settings": {k: _setting_local(k) for k in SETTING_DEFAULTS},
         "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
-        "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed[-MIRROR_CLOSED:]],
+        "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed],
         "journal_at": max([e.get("at") or 0 for e in entries], default=0),
     }
 

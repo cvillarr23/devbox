@@ -430,3 +430,32 @@ async def test_a_failed_mirror_write_does_not_raise_and_retries(pods, monkeypatc
     target.call = good
     await rt.sync_hook_state('child', target)
     assert target.operations == ['hook-state']
+
+
+@pytest.mark.asyncio
+async def test_a_recreated_session_starts_with_fresh_hook_cursors(pods):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    store.update_meta('child', {'uid': 'one'})
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 5)
+    store.update_meta('child', {'uid': 'two'})
+    await rt.sync_hook_state('child', target)
+    assert target.on_workers(hook_context._read_state, 'child') == {'uid': 'two'}
+
+
+@pytest.mark.asyncio
+async def test_many_agent_closes_do_not_hide_a_user_close(pods):
+    from devbox.messaging import hook_context, widgets
+    rt, target = pods
+    by_agent = widgets.actor('child', None, 'uid-child')
+    for n in range(25):
+        widgets.patch('child', 'needs', [{'op': 'add', 'fields': {'text': 'item %d' % n}}], by_agent)
+    items = widgets.read('child', 'needs')['items']
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 1)
+    widgets.patch('child', 'needs', [{'op': 'update', 'id': items[0]['id'], 'fields': {'state': 'done'}}], widgets.actor('user', None, 'uid-user'))
+    for i in items[1:]:
+        widgets.patch('child', 'needs', [{'op': 'update', 'id': i['id'], 'fields': {'state': 'done'}}], by_agent)
+    await rt.sync_hook_state('child', target)
+    assert items[0]['id'] + ' done' in target.on_workers(hook_context.needs_notice, 'child')
