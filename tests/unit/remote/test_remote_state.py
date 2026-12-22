@@ -506,13 +506,14 @@ async def test_a_killed_session_is_not_recreated_by_the_mirror(pods):
 
 
 @pytest.mark.asyncio
-async def test_mirror_is_sent_before_the_session_is_registered_and_dropped_on_kill(pods):
+async def test_mirror_is_sent_before_the_session_is_registered_and_dropped_on_kill(pods, monkeypatch):
     from devbox.messaging import hook_context
     rt, target = pods
     del rt.sessions['child']  # a new session: its remote is set, its entry not yet
     _state_on_gateway()
     await rt.sync_hook_state('child', target)
     assert 'Goal: Ship it' in target.on_workers(hook_context.session_start, 'child')
+    monkeypatch.setattr(remote.subprocess, 'run', lambda *a, **k: None)  # no zellij here
     target.on_workers(remote.rpc, {'operation': 'kill', 'session': 'child'})
     assert target.on_workers(hook_context._mirror, 'child') is None
 
