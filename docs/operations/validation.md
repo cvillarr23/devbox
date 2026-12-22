@@ -36,7 +36,7 @@ Browser acceptance checks cover desktop terminal rendering, coarse-pointer mobil
 
 Chrome profile persistence is also checked through a forced replacement of a disposable container with a dedicated home volume. Native Codex hook execution is checked with a localhost-only mock provider and no account/model calls.
 
-Replacement, upgrade and rollback use `tests/smoke/replacement_check.py`. `seed` creates a session with notes, a Git project with an uncommitted change, a Chrome-profile file and a running command; replace the container or pod, then `verify` checks all of it persisted, that the session waits for an explicit reconnect, and that pressing Enter in the reconnected terminal doesn't rerun the old command. Backup and restore go through `scripts/devbox-backup.sh` (see [operations.md](README.md)): seed, back up, recreate the volumes empty, restore, verify.
+Replacement, upgrade and rollback use `tests/smoke/replacement_check.py`. `seed` creates a session with notes, a Git project with an uncommitted change, a Chrome-profile file and a running command; replace the container or pod, then `verify` checks all of it persisted, that the session waits for an explicit reconnect, and that pressing Enter in the reconnected terminal doesn't rerun the old command. Backup and restore go through `scripts/devbox-backup.sh` (see [operations](README.md)): seed, back up, recreate the volumes empty, restore, verify.
 
 ```sh
 python tests/smoke/replacement_check.py seed --container devbox-ci

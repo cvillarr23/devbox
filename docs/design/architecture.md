@@ -25,7 +25,7 @@ session panes: agents (Claude Code, Codex) ─► devbox CLI / MCP server ─►
 
 ## Packages
 
-All Python code is in `app/devbox/`, one subpackage per area. Each package's `README.md` lists its modules, what it may import, and where its tests and docs are.
+All package code is in `app/devbox/`, one subpackage per area. The only Python files left directly in `app/` are the path-stable [launchers](#launchers) and `remote_install.py`. Each package's `README.md` lists its modules, what it may import, and where its tests and docs are.
 
 | Package | What it does |
 |---|---|
