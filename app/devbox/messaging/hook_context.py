@@ -4,6 +4,10 @@ SessionStart: the hand-off status and open Needs-me items. UserPromptSubmit: a l
 agent's Needs-me items the user closed since the last notice. Stop (off by default): a reminder to
 journal after a long quiet stretch. Each text has a size budget, so it stays cheap; all of it reads
 the local store only. Settings are the `[hooks]` section of the user config.
+
+A remote SSH or Kubernetes helper has neither the widgets nor the config, so the gateway mirrors
+them there (`mirror_for`, sent by the `hook-state` operation and stored by `write_mirror`); the hooks
+read that mirror when it exists. The helper runs Python 3.10, which can't parse the TOML config.
 """
 import json
 import os
@@ -21,9 +25,96 @@ ITEM_MAX = 100
 JOURNAL_AFTER = 2700
 
 
-def _setting(key, default):
+MIRROR_FILE = "hook_mirror.json"
+SETTING_DEFAULTS = {"session_state": True, "needs_notice": True, "journal_reminder": False, "journal_after": JOURNAL_AFTER}
+
+
+def _mirror_path(name):
+    return os.path.join(store.session_dir(name), MIRROR_FILE)
+
+
+def _mirror(name):
+    """The gateway's mirror of NAME's hook state on a remote target, or None for a local session."""
+    try:
+        found = json.loads(store._read(_mirror_path(name)) or "null")
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def drop_mirror(name):
+    """Forget NAME's mirror (helper side, when the session is killed)."""
+    try:
+        os.remove(_mirror_path(name))
+    except OSError:
+        pass
+
+
+def _now(name):
+    """The time in the gateway's clock when NAME is mirrored (the mirror's item times are the gateway's,
+    and the helper's clock may differ), else this machine's."""
+    mirror = _mirror(name)
+    return time.time() + (mirror.get("offset") or 0) if mirror else time.time()
+
+
+def write_mirror(name, mirror):
+    """Store the gateway's MIRROR for NAME's hooks (helper side), with this clock's offset from the
+    gateway's, taken from the mirror's `now`."""
+    gateway_now = mirror.get("now")
+    mirror = {**{k: v for k, v in mirror.items() if k != "now"}, "offset": gateway_now - time.time() if gateway_now else 0}
+    os.makedirs(store.session_dir(name), exist_ok=True)
+    with store._locked(name):
+        state = _read_state(name)
+        if state.get("uid", mirror.get("uid")) != mirror.get("uid"):
+            # A session recreated under this name: its cursors belong to the one before.
+            store._atomic_write(_state_path(name), json.dumps({"uid": mirror.get("uid")}) + "\n")
+        elif "uid" not in state:
+            # Cursors taken before the first mirror landed are in this helper's clock: move them to the gateway's.
+            for key in ("needs_seen", "clock"):
+                if isinstance(state.get(key), (int, float)):
+                    state[key] += mirror["offset"]
+            state["uid"] = mirror.get("uid")
+            store._atomic_write(_state_path(name), json.dumps(state) + "\n")
+        store._atomic_write(_mirror_path(name), json.dumps(mirror, sort_keys=True) + "\n")
+
+
+def _valid(value, default):
+    return isinstance(value, type(default)) and isinstance(value, bool) == isinstance(default, bool)
+
+
+def _setting(name, key, default):
+    mirror = _mirror(name)
+    value = (mirror.get("settings") or {} if mirror else user_config.section("hooks")).get(key)
+    return value if _valid(value, default) else default
+
+
+def mirror_for(name):
+    """Read-only, so it can't recreate a session killed meanwhile; the caller allocates the uid first.
+    What a remote helper needs to inject NAME's state (gateway side): the resolved hook settings,
+    the status block, the Needs-me items (open, plus those closed by someone else, which are all a notice reports) and the newest journal time."""
+    if not os.path.isdir(store.session_dir(name)):  # killed meanwhile: widget reads would recreate it
+        return None
+    items = widgets.read(name, "needs")["items"]
+    closed = [i for i in items if i.get("state") in ("done", "dismissed") and _closed_by_other(i, name)]
+    entries = widgets.read(name, "journal", limit=1)["items"]
+    status = journal.status_item(widgets.read(name, "status")["items"]) or {}
+    return {
+        "uid": store.read_meta(name).get("uid") or "",
+        "settings": {k: _setting_local(k) for k in SETTING_DEFAULTS},
+        "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
+        "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed],
+        "journal_at": max([e.get("at") or 0 for e in entries], default=0),
+    }
+
+
+def _setting_local(key):
     value = user_config.section("hooks").get(key)
-    return value if isinstance(value, type(default)) else default
+    return value if _valid(value, SETTING_DEFAULTS[key]) else SETTING_DEFAULTS[key]
+
+
+def _need(item, name):
+    return {"id": item["id"], "kind": item.get("kind", "do"), "state": item.get("state"), "text": _clip(item.get("text"), ITEM_MAX),
+            "done_at": item.get("done_at") or 0, "other": _closed_by_other(item, name)}
 
 
 def _clip(text, limit):
@@ -53,12 +144,21 @@ def _update_state(name, change):
     return result
 
 
+def _needs(name):
+    """NAME's Needs-me items, normalized: from the gateway's mirror on a remote target, else the store."""
+    mirror = _mirror(name)
+    if mirror:
+        return mirror.get("needs") or []
+    return [_need(i, name) for i in widgets.read(name, "needs")["items"]]
+
+
 def _open_needs(name):
-    return [i for i in widgets.read(name, "needs")["items"] if i.get("state") == "open"]
+    return [i for i in _needs(name) if i.get("state") == "open"]
 
 
 def _status_lines(name):
-    status = journal.status_item(widgets.read(name, "status")["items"]) or {}
+    mirror = _mirror(name)
+    status = mirror.get("status") or {} if mirror else journal.status_item(widgets.read(name, "status")["items"]) or {}
     return ["%s: %s" % (k.capitalize(), _clip(status[k], FIELD_MAX)) for k in journal.STATUS_FIELDS
             if (status.get(k) or "").strip()]
 
@@ -72,7 +172,7 @@ def _needs_lines(found):
 
 def session_start(name):
     """The status block and open Needs-me items, or None when there is nothing to show."""
-    if not _setting("session_state", True):
+    if not _setting(name, "session_state", True):
         return None
     status, found = _status_lines(name), _open_needs(name)
     if not status and not found:
@@ -93,13 +193,21 @@ def _closed_by_other(item, name):
     return (item.get("updated_by") or {}).get("session") != name
 
 
+def _journal_newest(name):
+    mirror = _mirror(name)
+    if mirror:
+        return mirror.get("journal_at") or 0
+    entries = widgets.read(name, "journal", limit=1)["items"]
+    return max([e.get("at") or 0 for e in entries], default=0)
+
+
 def needs_notice(name):
     """One line per item of NAME's that someone else closed since the last notice, or None. The
     cursor moves past everything seen, so each close is shown once."""
-    if not _setting("needs_notice", True):
+    if not _setting(name, "needs_notice", True):
         return None
-    now = time.time()
-    items = widgets.read(name, "needs")["items"]
+    now = _now(name)
+    items = _needs(name)
 
     def advance(state):
         cursor = state.get("needs_seen")
@@ -111,7 +219,7 @@ def needs_notice(name):
             state["needs_seen"] = max(i["done_at"] for i in closed)
         return sorted(closed, key=lambda i: i["done_at"])
 
-    closed = [i for i in _update_state(name, advance) if _closed_by_other(i, name)]
+    closed = [i for i in _update_state(name, advance) if i.get("other")]
     if not closed:
         return None
     lines = ["%s %s: %s" % (i["id"], i["state"], _clip(i.get("text"), ITEM_MAX)) for i in closed[:MAX_CLOSED]]
@@ -122,30 +230,29 @@ def needs_notice(name):
 
 def start_cursor(name, now=None):
     """Set the closed-item cursor at session start (once), so a tick before the first prompt is seen."""
-    now = time.time() if now is None else now
+    now = _now(name) if now is None else now
     _update_state(name, lambda state: state.setdefault("needs_seen", now))
 
 
 def start_clock(name, now=None):
     """Start the quiet-journal timer for a session that has no entry yet (once), so a long first
     turn is measured from its start."""
-    if _setting("journal_reminder", False):
-        now = time.time() if now is None else now
+    if _setting(name, "journal_reminder", False):
+        now = _now(name) if now is None else now
         _update_state(name, lambda state: state.setdefault("clock", now))
 
 
 def journal_reminder(name, now=None):
     """A one-line reminder when the journal has been quiet for `journal_after` seconds, once per
     newest entry (silent until a new one is written); None when off (the default) or not due."""
-    if not _setting("journal_reminder", False):
+    if not _setting(name, "journal_reminder", False):
         return None
-    now = time.time() if now is None else now
-    entries = widgets.read(name, "journal", limit=1)["items"]
-    newest = max([e.get("at") or 0 for e in entries], default=0)
+    now = _now(name) if now is None else now
+    newest = _journal_newest(name)
 
     def due(state):
         last = newest or state.setdefault("clock", now)
-        if now - last < _setting("journal_after", JOURNAL_AFTER) or state.get("reminded_for") == last:
+        if now - last < _setting(name, "journal_after", JOURNAL_AFTER) or state.get("reminded_for") == last:
             return None
         state["reminded_for"] = last
         return last

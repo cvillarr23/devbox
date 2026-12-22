@@ -13,6 +13,8 @@ export {List, ListGroup, Row, Check} from './list.js';
 export {Section, Stack} from './section.js';
 export {RailRow, RailGroup, RailActions, StateDot} from './rail.js';
 export {TabBar} from './tabbar.js';
+export {PromptCard} from './prompt-card.js';
+export {Thread, Compose} from './thread.js';
 export {Card, SessionCard} from './card.js';
 export {Empty, ErrorRetry, Loading} from './states.js';
 export {TopBar} from './topbar.js';

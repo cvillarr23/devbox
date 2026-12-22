@@ -1,8 +1,8 @@
 import * as N from '../ui/needs-panel.js';
+import {html, render, ListGroup} from 'devbox/ui';
 import {M, ws} from './state.js';
-import {el, reconcile} from './dom.js';
 import {select} from './index.js';
-import {renderCard, lockedFor} from './prompt-cards.js';
+import {Prompt, shownPrompt} from './prompt-cards.js';
 
 // Needs me: the subtree's pending prompts, oldest first, then its open Needs-me items.
 export function renderQueue() {
@@ -14,19 +14,11 @@ export function renderQueue() {
   loadNeeds();
 }
 
+// The prompts, oldest first, each with an Open button for its child.
 function renderQueueCards(all) {
-  const head = 'Prompts · ' + all.length + ' · oldest first';
-  reconcile(ws.promptBox, [...(all.length ? [{key: '#head', sig: head, build: () => { const g = el('div', undefined, 'dx-group'); g.append(el('div', head, 'gh')); return g; }}] : []),
-    ...all.map(([n, p]) => ({key: n.name + '/' + p.id, sig: JSON.stringify([n.title, p, lockedFor(n)]), build: () => queueItem(n, p)}))]);
-}
-
-function queueItem(n, p) {
-  const wrap = el('div', undefined, 'ws-queue-item');
-  const open = el('button', 'Open ' + (n.title || n.name), 'btn');
-  open.type = 'button';
-  open.onclick = () => select(n.name);
-  wrap.append(open, renderCard(p, n));
-  return wrap;
+  const shown = all.filter(([n, p]) => shownPrompt(n, p));
+  render(html`${shown.length > 0 && html`<${ListGroup} label=${'Prompts · ' + shown.length + ' · oldest first'}/>`}
+    <div class="ws-queue-cards">${shown.map(([n, p]) => html`<${Prompt} key=${n.name + '/' + p.id} prompt=${p} node=${n} open=${{label: 'Open ' + (n.title || n.name), run: () => select(n.name)}}/>`)}</div>`, ws.promptBox);
 }
 
 // --- Needs-me items: the subtree's, read again whenever a session's needs rev moves ---------
