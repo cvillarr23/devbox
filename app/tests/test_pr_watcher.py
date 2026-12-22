@@ -318,6 +318,65 @@ def test_a_listed_pr_the_search_already_returned_is_not_fetched_again(env, monke
     assert [p["ref"] for p in got["prs"]] == ["o/r#5"]
 
 
+def listed_pr(**extra):
+    return {**make_pr("", created_at=NOW), "number": 7, "url": "https://github.com/acme/api/pull/7",
+            "repository": {"nameWithOwner": "acme/api"}, "updatedAt": NOW, **extra}
+
+
+def serve_listed(monkeypatch, answer):
+    real = environments.run
+
+    async def run(argv, data=None, timeout=20):
+        if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
+            if isinstance(answer, Exception):
+                raise answer
+            return json.dumps({"data": {"repository": {"pullRequest": answer}}}).encode()
+        return await real(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", run)
+
+
+def listed_status():
+    return json.loads((Path(store.state_dir()) / "pr-status.json").read_text()).get("c1")
+
+
+def test_a_failed_fetch_keeps_the_listed_prs_last_summary_and_taking_it_off_the_list_drops_it(env, monkeypatch):
+    rt, sent, prs = env
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    serve_listed(monkeypatch, listed_pr())
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["acme/api#7"]
+    serve_listed(monkeypatch, RuntimeError("rate limited"))
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["acme/api#7"]
+    store.update_meta("c1", {"prs": []})
+    cycle(rt)
+    assert listed_status() is None
+
+
+def test_listed_refs_match_the_search_without_regard_to_case(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append({**make_pr("https://d.example/view/c1", created_at=NOW), "repository": {"nameWithOwner": "Acme/Web"}})
+    store.update_meta("c1", {"prs": ["acme/web#5"]})
+
+    async def fail(ref):
+        raise AssertionError("fetched " + ref)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fail)
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["Acme/Web#5"]
+
+
+def test_a_merged_pr_that_left_the_search_stays_beside_an_open_one(env, monkeypatch):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    prs.append(make_pr(body, merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    prs[:] = [{**make_pr(body, created_at=NOW), "number": 6, "url": "https://github.com/o/r/pull/6"}]
+    cycle(rt)
+    assert sorted(p["ref"] for p in listed_status()["prs"]) == ["o/r#5", "o/r#6"]
+
+
 FIXTURE = Path(__file__).parent / "fixtures" / "pr_status_graphql.json"
 
 

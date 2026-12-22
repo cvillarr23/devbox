@@ -163,6 +163,10 @@ class StatusHub:
                 except (OSError, ValueError) as exc:
                     print('status hub: %s: could not log a prompt event: %s' % (name, exc), flush=True)
 
+    def branch(self, name):
+        """The branch of session NAME from the last poll ('' when unknown)."""
+        return (self.statuses.get(name) or {}).get('branch') or ''
+
     def pr_list(self, name):
         """Every PR of session NAME with its live state, as the PR watcher last wrote it."""
         return _prs(self._read_prs().get(name))

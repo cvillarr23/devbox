@@ -124,19 +124,50 @@ def _with_all(items):
     return {**ranked[0], "prs": ranked}
 
 
+FETCH_CONCURRENCY = 4
+FETCH_TIMEOUT = 15
+LISTED_BUDGET = 45  # seconds for all listed-PR fetches of one cycle, so the poll loop is never held for long
+
+
+def _key(ref):
+    """GitHub owner and repository names are case-insensitive."""
+    return ref.lower()
+
+
+def _listed_refs(name):
+    try:
+        return list(store.read_meta(name).get("prs") or [])
+    except (OSError, ValueError):
+        return []
+
+
 async def _listed(rt, matched):
-    """Add to MATCHED the PRs each session lists in its meta (any repo, any author) that the search did not return."""
-    for name in rt.sessions:
-        try:
-            refs = store.read_meta(name).get("prs") or []
-        except (OSError, ValueError):
-            continue
-        have = {s["ref"] for s in matched.get(name, [])}
+    """Add to MATCHED the PRs each session lists in its meta (any repo, any author) that the search did not return.
+    Fetches run a few at a time within a time budget; returns session -> the listed refs (lowercase), so a PR whose
+    fetch failed keeps its last summary and a PR taken off the list goes."""
+    wanted, todo = {}, []
+    for name in list(rt.sessions):  # a snapshot: sessions come and go while the fetches are awaited
+        refs = _listed_refs(name)
+        wanted[name] = {_key(r) for r in refs}
+        have = {_key(s["ref"]) for s in matched.get(name, [])}
         for ref in refs:
-            if ref not in have:
-                found = await _fetch(ref)
-                if found:
-                    matched.setdefault(name, []).append(summary(found))
+            if _key(ref) not in have:
+                have.add(_key(ref))
+                todo.append((name, ref))
+    gate = asyncio.Semaphore(FETCH_CONCURRENCY)
+
+    async def one(name, ref):
+        async with gate:
+            return name, await _fetch(ref)
+
+    try:
+        done = await asyncio.wait_for(asyncio.gather(*(one(n, r) for n, r in todo)), LISTED_BUDGET)
+    except asyncio.TimeoutError:
+        done = []  # the listed PRs keep their last summaries until a cycle finishes in time
+    for name, found in done:
+        if found:
+            matched.setdefault(name, []).append({**summary(found), "listed": True})
+    return wanted
 
 
 async def _fetch(ref):
@@ -145,23 +176,41 @@ async def _fetch(ref):
     owner_name, name = repo.split("/")
     try:
         out = await environments.run(["gh", "api", "graphql", "-f", "query=" + PR_QUERY, "-f", "owner=" + owner_name,
-                                      "-f", "name=" + name, "-F", "number=" + number], timeout=30)
+                                      "-f", "name=" + name, "-F", "number=" + number], timeout=FETCH_TIMEOUT)
         return json.loads(out)["data"]["repository"]["pullRequest"]
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError):
         return None
 
 
-def _write_status(rt, matched):
+def _kept(old, current, wanted):
+    """The PRs of an earlier pass that this one did not return and still shows: a merged one that left the query
+    window, and a listed one whose fetch failed (a listed one that was merged only because it was listed goes
+    when it comes off the list)."""
+    seen = {_key(s["ref"]) for s in current}
+    entries = old.get("prs") or [old] if isinstance(old, dict) and old.get("ref") else []
+    keep = []
+    for pr in entries:
+        if not isinstance(pr, dict) or _key(pr.get("ref", "")) in seen:
+            continue
+        listed_now = _key(pr["ref"]) in wanted
+        if listed_now or (pr.get("state") == "MERGED" and not pr.get("listed")):
+            keep.append(pr)
+    return keep
+
+
+def _write_status(rt, matched, wanted):
     """Write pr-status.json: session -> summary of its best PR, with every PR of the session under `prs`.
-    A merged PR outlives the query window while its session lives; one that vanished unmerged is dropped."""
+    Each PR is reconciled by its ref against the last pass (see _kept)."""
     try:
         old = json.loads(_status_path().read_text())
     except (OSError, ValueError):
         old = {}
-    result = {n: s for n, s in old.items() if n in rt.sessions and n not in matched
-              and isinstance(s, dict) and s.get("state") == "MERGED"}
-    for name, items in matched.items():
-        result[name] = _with_all(items)
+    result = {}
+    for name in list(rt.sessions):
+        items = matched.get(name, [])
+        items = items + _kept(old.get(name), items, wanted.get(name, set()))
+        if items:
+            result[name] = _with_all(items)
     text = json.dumps(result, sort_keys=True)
     if text != json.dumps(old, sort_keys=True):
         store._atomic_write(str(_status_path()), text)
@@ -385,7 +434,7 @@ async def _cycle(rt):
         merge = await _apply_policy(rt, pr, result[ref], seen, session)
         if merge:
             result[ref]["merge"] = merge
-    await _listed(rt, matched)
-    _write_status(rt, matched)
+    wanted = await _listed(rt, matched)
+    _write_status(rt, matched, wanted)
     if result != stored:
         store._atomic_write(str(_state_path()), json.dumps(result))

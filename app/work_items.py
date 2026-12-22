@@ -120,8 +120,9 @@ class JiraProvider:
         key = work_item["key"]
         self.wanted[key] = time.time()
         cached = self.cache.get(key) or {}
-        filled = {"title": cached.get("title", ""), "state": cached.get("state", ""), "url": self.url(key)}
-        return {**work_item, **{k: v for k, v in filled.items() if v and not work_item.get(k)}}
+        filled = {"title": cached.get("title", ""), "state": cached.get("state", "")}
+        # The link follows the current `jira.base_url`: a stored one may name a site since changed or cleared.
+        return {**work_item, **{k: v for k, v in filled.items() if v and not work_item.get(k)}, "url": self.url(key)}
 
     def _warn(self, what, message):
         if what not in self._warned:
