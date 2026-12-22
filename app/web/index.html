@@ -10,6 +10,8 @@
 /* Old names for the design tokens (ui/tokens.css), until this page moves onto the components. */
 :root{--panel:var(--surface);--border:var(--line)}
 *{box-sizing:border-box}body{font:var(--fs)/1.5 var(--font-sans);background:var(--bg);color:var(--fg);max-width:1200px;margin:2rem auto;padding:0 1rem}
+.track{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.4rem 0;font-size:.85em}.track .work-item{color:var(--muted);text-decoration:none}
+.ws-pr-badge{border-radius:10px;padding:0 .5rem;border:1px solid var(--border);color:var(--muted);text-decoration:none;white-space:nowrap}.ws-pr-badge[data-tone=good]{color:#22c55e;border-color:#22c55e}.ws-pr-badge[data-tone=bad]{color:#ef4444;border-color:#ef4444}.ws-pr-badge[data-tone=info]{color:#60a5fa;border-color:#60a5fa}.ws-pr-badge[data-tone=done]{color:#a78bfa;border-color:#a78bfa}
 h1{font-size:1.6rem;margin-bottom:.25rem}h2{font-size:1rem;overflow-wrap:anywhere;margin:1.5rem 0 .7rem}
 a{color:var(--accent)}button,input,select{font:inherit;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--fg);padding:.45rem .65rem}button{cursor:pointer}
 .toolbar{display:flex;flex-wrap:wrap;gap:.7rem;margin:1.2rem 0}.toolbar label{display:flex;flex-direction:column;gap:.3rem;font-size:.85rem;color:var(--muted)}
@@ -49,6 +51,7 @@ form{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}input{flex:1;min-widt
 </form></details>
 <p id="error" role="alert"></p>
 <script src="/static/session-cards.js"></script>
+<script src="/static/pr-badge.js"></script>
 <script src="/static/membership.js"></script>
 <script src="/static/update-banner.js"></script>
 <script src="/static/report-dialog.js"></script>
@@ -96,6 +99,17 @@ function addTime(dl,label,stamp,help) {
   const minutes=Math.max(0,Math.floor((Date.now()-date.getTime())/60000));
   dd.append(el('span',minutes<1?'Just now':minutes<60?minutes+' min ago':minutes<1440?Math.floor(minutes/60)+' hr ago':Math.floor(minutes/1440)+' days ago','relative'));
 }
+// The session's work item and one badge per PR (any repo) with its live state.
+function workAndPrs(s){
+  const wi=s.work_item_shown,prs=s.pr_list||[];
+  if(!(wi&&wi.key)&&!prs.length)return null;
+  const box=el('div',undefined,'track');
+  if(wi&&wi.key){const text=String(wi.key).replace(/^.*(?=#)/,'')+(wi.title?' '+wi.title:'');
+    const safe=typeof wi.url==='string'&&/^https?:\/\//i.test(wi.url);
+    const a=el(safe?'a':'span',text,'work-item');if(safe){a.href=wi.url;a.target='_blank';a.rel='noopener';}a.title=wi.key;box.append(a);}
+  for(const pr of prs){const b=window.devboxPrBadge.badge(pr);if(b)box.append(b);}
+  return box;
+}
 function card(s) {
   const li=el('li',undefined,'card');li.dataset.session=s.name;if(s.color)li.style.borderLeftColor=s.color;
   const header=el('header'),heading=el('div'),main=link(viewUrl(s.name),s.title||s.name);main.className='title';heading.append(main);
@@ -107,6 +121,7 @@ function card(s) {
   if(needs){const b=el('span','Needs me: '+needs,'badge');b.dataset.needs='';b.title=needs+' open item'+(needs===1?'':'s')+' only you can do, check or decide'+(below?' ('+below+' in sessions below this one)':'');header.append(b);}
   li.append(header);
   if(s.description)li.append(el('p',s.description,'desc'));
+  const track=workAndPrs(s);if(track)li.append(track);
   const dl=el('dl');
   addTime(dl,'Started',s.started_at,'Start of the current web terminal service; may differ from the original Zellij session start.');
   addTime(dl,'Last activity',s.last_activity_at,'Latest reported agent event or notes edit. Dashboard views and status acknowledgements do not count. Shell keystrokes are not tracked.');

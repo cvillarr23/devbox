@@ -205,6 +205,25 @@ def parse_issue(text):
     return item("jira", key, url=PROVIDERS["jira"].url(key)) if key else None
 
 
+def session_patch(meta, args):
+    """The meta patch for `devbox session set`: a title, a work item (`issue`, "" clears it) and PRs to add or remove."""
+    patch = {}
+    if args.get("title") is not None:
+        patch["title"] = str(args["title"]).strip()
+    if args.get("issue") is not None:
+        text = str(args["issue"]).strip()
+        found = parse_issue(text) if text else {}
+        if found is None:
+            raise ValueError("issue must look like 12, owner/repo#12 or a Jira key like ACME-123")
+        patch["work_item"] = found
+    if args.get("add_pr") or args.get("remove_pr"):
+        gone = set(args.get("remove_pr") or [])
+        prs = [ref for ref in meta.get("prs") or [] if ref not in gone]
+        prs += [ref for ref in args.get("add_pr") or [] if ref not in prs]
+        patch["prs"] = prs
+    return patch
+
+
 def _number(work_item):
     found = re.search(r"#(\d+)$", work_item.get("key", ""))
     return found.group(1) if found else None

@@ -203,6 +203,13 @@
     return {text: (m ? '#' + m[1] : 'PR') + (tag ? ' ' + tag : ''), title: String(pr.ref || ''), url: safeUrl(pr.url)};
   }
 
+  // Every PR of a node, best first: `prs` from the watcher, else the one `pr` of an older node.
+  function prList(node) {
+    if (!node || typeof node !== 'object') return [];
+    const list = Array.isArray(node.prs) && node.prs.length ? node.prs : (node.pr ? [node.pr] : []);
+    return list.filter((pr) => pr && typeof pr === 'object');
+  }
+
   // A work item {provider, key, title, state, url} from any provider; only these generic fields are read.
   function workItemLabel(item) {
     if (!item || typeof item !== 'object' || !item.key) return null;
@@ -466,6 +473,6 @@
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
   root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
-    ago, prLabel, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, timelineRows, TIMELINE_TYPES, setTask, locateTask, safeUrl, descendants, GLYPH};
+    ago, prLabel, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, timelineRows, TIMELINE_TYPES, setTask, locateTask, safeUrl, descendants, GLYPH};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

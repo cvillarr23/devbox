@@ -28,7 +28,14 @@ class StoreTest(unittest.TestCase):
 
     def test_meta_defaults(self):
         self.assertEqual(store.read_meta("s1"), {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}, "uid": "", "parent_uid": "",
-                                                  "merge_policy": "off", "work_item": {}, "handoff": "on"})
+                                                  "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": []})
+
+    def test_prs_are_a_list_of_distinct_refs(self):
+        store.update_meta("s1", {"prs": ["acme/web#12", "acme/api#7"]})
+        self.assertEqual(store.read_meta("s1")["prs"], ["acme/web#12", "acme/api#7"])
+        for bad in ("acme/web#12", ["web#12"], ["acme/web#1", "acme/web#1"], ["acme/web#1"] * 21, [3]):
+            with self.assertRaises(store.InvalidMeta):
+                store.update_meta("s1", {"prs": bad})
 
     def test_update_meta_merges_and_persists(self):
         store.update_meta("s1", {"title": "Fantasy PM"})

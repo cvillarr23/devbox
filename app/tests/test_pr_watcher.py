@@ -280,6 +280,44 @@ def test_helper_without_checkout_operation_is_no_match_not_disconnect(env):
     assert rt.remotes["r1"].calls[0]["operation"] == "checkout"
 
 
+def test_a_session_with_two_prs_in_two_repos_shows_both(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", isDraft=True, created_at=NOW))
+    other = {**make_pr("", created_at=NOW), "number": 7, "url": "https://github.com/acme/api/pull/7",
+                                                            "repository": {"nameWithOwner": "acme/api"}, "updatedAt": NOW}
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    fetched = []
+    real = environments.run
+
+    async def run(argv, data=None, timeout=20):
+        if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
+            fetched.append(argv)
+            return json.dumps({"data": {"repository": {"pullRequest": other}}}).encode()
+        return await real(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", run)
+    cycle(rt)
+    got = json.loads((Path(store.state_dir()) / "pr-status.json").read_text())["c1"]
+    assert [p["ref"] for p in got["prs"]] == ["acme/api#7", "o/r#5"]  # the newest first
+    assert {p["ref"]: p["lifecycle"] for p in got["prs"]} == {"o/r#5": "draft", "acme/api#7": "ready"}
+    assert got["ref"] == got["prs"][0]["ref"] and len(fetched) == 1
+    assert sent == []  # a listed PR is shown, never messaged or merged
+
+
+def test_a_listed_pr_the_search_already_returned_is_not_fetched_again(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", created_at=NOW))
+    store.update_meta("c1", {"prs": ["o/r#5"]})
+
+    async def fail(ref):
+        raise AssertionError("fetched " + ref)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fail)
+    cycle(rt)
+    got = json.loads((Path(store.state_dir()) / "pr-status.json").read_text())["c1"]
+    assert [p["ref"] for p in got["prs"]] == ["o/r#5"]
+
+
 FIXTURE = Path(__file__).parent / "fixtures" / "pr_status_graphql.json"
 
 

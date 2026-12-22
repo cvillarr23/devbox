@@ -163,6 +163,10 @@ class StatusHub:
                 except (OSError, ValueError) as exc:
                     print('status hub: %s: could not log a prompt event: %s' % (name, exc), flush=True)
 
+    def pr_list(self, name):
+        """Every PR of session NAME with its live state, as the PR watcher last wrote it."""
+        return _prs(self._read_prs().get(name))
+
     def _read_prs(self):
         """<state>/pr-status.json (session -> PR summary), read again only when it changes."""
         path = Path(store.state_dir()) / 'pr-status.json'
@@ -285,6 +289,13 @@ def _usage_chip(usage):
     return {k: usage.get(k) for k in ('context', 'ttl', 'last_at')}
 
 
+def _prs(pr):
+    """Every PR of a session (a summary written before `prs` existed counts as its one PR)."""
+    if not isinstance(pr, dict):
+        return []
+    return pr.get('prs') or [pr]
+
+
 def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, links=0, counts=None):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
               for a in status.get('agents', [])]
@@ -297,7 +308,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': _usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'last_remote_open': last_open, 'links': links,
-            'pr': pr if isinstance(pr, dict) else None, 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, **_widget_badges(counts)}
+            'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, **_widget_badges(counts)}
 
 
 def _widget_badges(counts):

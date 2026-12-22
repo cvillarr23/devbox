@@ -183,24 +183,30 @@
     return d;
   }
 
+  // One badge per PR of the session (the PR block); a node from before `prs` existed has its one `pr`.
   function prSlot(node, where) {
     const slot = el('span', undefined, 'ws-pr');
     slot.dataset.slot = 'pr';
-    let made = null;
-    if (prBadgeHook && node.pr) {
-      try { made = prBadgeHook(node.pr, node, where); } catch (e) { console.error(e); }
+    for (const pr of M.prList(node)) {
+      const made = prBadge(pr, node, where);
+      if (made) slot.append(typeof made === 'string' ? document.createTextNode(made) : made);
     }
-    if (made === null || made === undefined) {
-      const label = M.prLabel(node.pr);
-      if (label) {
-        if (label.url) { made = el('a', label.text); made.href = label.url; made.target = '_blank'; made.rel = 'noopener'; }
-        else made = el('span', label.text);
-        made.className = 'ws-pr-label';
-        made.title = label.title;
-      }
-    }
-    if (made) slot.append(typeof made === 'string' ? document.createTextNode(made) : made);
     return slot;
+  }
+
+  function prBadge(pr, node, where) {
+    let made = null;
+    if (prBadgeHook) {
+      try { made = prBadgeHook(pr, node, where); } catch (e) { console.error(e); }
+    }
+    if (made !== null && made !== undefined) return made;
+    const label = M.prLabel(pr);
+    if (!label) return null;
+    if (label.url) { made = el('a', label.text); made.href = label.url; made.target = '_blank'; made.rel = 'noopener'; }
+    else made = el('span', label.text);
+    made.className = 'ws-pr-label';
+    made.title = label.title;
+    return made;
   }
 
   function workItemSlot(node) {

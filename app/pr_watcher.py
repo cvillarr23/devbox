@@ -24,8 +24,7 @@ import work_items
 CYCLE_TICKS = 60
 MERGED_WINDOW = 24 * 3600
 SENDER = {"session": "devbox", "pane": None}
-QUERY = """
-query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
+PR_FIELDS = """
   number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
   autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner } } }
@@ -35,7 +34,14 @@ query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on 
     contexts(first: 50) { nodes { __typename
       ... on CheckRun { name conclusion }
       ... on StatusContext { context state } } } } } } }
-} } } }
+"""
+QUERY = """
+query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {""" + PR_FIELDS + """} } } }
+"""
+# One PR by ref, for the PRs a session lists in its meta that the author/branch search did not return.
+PR_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+  pullRequest(number: $number) {""" + PR_FIELDS + """} } }
 """
 LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved", "merge_ready", "merged", "closed")
 MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
@@ -112,8 +118,41 @@ def summary(pr):
             "lifecycle": lifecycle(state, bool(pr.get("isDraft")), review, checks, mergeable)}
 
 
+def _with_all(items):
+    """The summary the rail shows (an open PR wins, then the newest), plus `prs`: every PR of the session, best first."""
+    ranked = sorted(items, key=lambda s: (s["state"] == "OPEN", s["updated_at"]), reverse=True)
+    return {**ranked[0], "prs": ranked}
+
+
+async def _listed(rt, matched):
+    """Add to MATCHED the PRs each session lists in its meta (any repo, any author) that the search did not return."""
+    for name in rt.sessions:
+        try:
+            refs = store.read_meta(name).get("prs") or []
+        except (OSError, ValueError):
+            continue
+        have = {s["ref"] for s in matched.get(name, [])}
+        for ref in refs:
+            if ref not in have:
+                found = await _fetch(ref)
+                if found:
+                    matched.setdefault(name, []).append(summary(found))
+
+
+async def _fetch(ref):
+    """The GraphQL node of the PR REF ("owner/repo#N"), or None when it cannot be read."""
+    repo, number = ref.rsplit("#", 1)
+    owner_name, name = repo.split("/")
+    try:
+        out = await environments.run(["gh", "api", "graphql", "-f", "query=" + PR_QUERY, "-f", "owner=" + owner_name,
+                                      "-f", "name=" + name, "-F", "number=" + number], timeout=30)
+        return json.loads(out)["data"]["repository"]["pullRequest"]
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError):
+        return None
+
+
 def _write_status(rt, matched):
-    """Write pr-status.json: session -> summary, one PR per session (an open one wins, then the newest).
+    """Write pr-status.json: session -> summary of its best PR, with every PR of the session under `prs`.
     A merged PR outlives the query window while its session lives; one that vanished unmerged is dropped."""
     try:
         old = json.loads(_status_path().read_text())
@@ -122,8 +161,7 @@ def _write_status(rt, matched):
     result = {n: s for n, s in old.items() if n in rt.sessions and n not in matched
               and isinstance(s, dict) and s.get("state") == "MERGED"}
     for name, items in matched.items():
-        items.sort(key=lambda s: (s["state"] == "OPEN", s["updated_at"]))
-        result[name] = items[-1]
+        result[name] = _with_all(items)
     text = json.dumps(result, sort_keys=True)
     if text != json.dumps(old, sort_keys=True):
         store._atomic_write(str(_status_path()), text)
@@ -347,6 +385,7 @@ async def _cycle(rt):
         merge = await _apply_policy(rt, pr, result[ref], seen, session)
         if merge:
             result[ref]["merge"] = merge
+    await _listed(rt, matched)
     _write_status(rt, matched)
     if result != stored:
         store._atomic_write(str(_state_path()), json.dumps(result))
