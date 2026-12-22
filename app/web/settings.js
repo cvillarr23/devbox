@@ -11,6 +11,19 @@ const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].
 const THEME_LABELS = {system: 'System', light: 'Light', dark: 'Dark', hc: 'High contrast'};
 const DENSITY_LABELS = {auto: 'Auto', compact: 'Compact', comfortable: 'Comfortable'};
 
+// The picked kinds are kept here too, so two quick ticks both build on the first before it is saved.
+function Kinds({setting, onSave}) {
+  const initial = () => new Set(setting.value || DEFAULT_KINDS(setting.choices));
+  const [picked, setPicked] = useState(initial);
+  useEffect(() => setPicked(initial()), [setting.value]);
+  const toggle = (kind, on) => {
+    const next = setting.choices.filter((k) => (k === kind ? on : picked.has(k)));
+    setPicked(new Set(next));
+    onSave(next);
+  };
+  return html`<div class="dx-checks">${setting.choices.map((kind) => html`<label key=${kind}><${Check} label=${kind} checked=${picked.has(kind)} disabled=${setting.read_only} onChange=${(on) => toggle(kind, on)}/> ${kind}</label>`)}</div>`;
+}
+
 function Control({setting, onSave}) {
   const id = 'f-' + setting.key.replace(/\./g, '-');
   const disabled = setting.read_only;
@@ -22,11 +35,7 @@ function Control({setting, onSave}) {
       ? html`<${Seg} label=${setting.key} options=${setting.choices} value=${setting.value} onChange=${disabled ? null : onSave}/>`
       : html`<${Select} id=${id} value=${setting.value} options=${setting.choices} disabled=${disabled} onChange=${onSave}/>`;
   }
-  if (setting.type === 'kinds') {
-    const chosen = new Set(setting.value || DEFAULT_KINDS(setting.choices));
-    const toggle = (kind, on) => onSave(setting.choices.filter((k) => (k === kind ? on : chosen.has(k))));
-    return html`<div class="dx-checks">${setting.choices.map((kind) => html`<label key=${kind}><${Check} label=${kind} checked=${chosen.has(kind)} disabled=${disabled} onChange=${(on) => toggle(kind, on)}/> ${kind}</label>`)}</div>`;
-  }
+  if (setting.type === 'kinds') return html`<${Kinds} setting=${setting} onSave=${onSave}/>`;
   const commit = () => onSave(setting.type === 'int' ? Number(text) : text.trim());
   return html`<${Input} id=${id} type=${setting.type === 'int' ? 'number' : 'text'} value=${text} disabled=${disabled} onInput=${setText} onChange=${commit}/>`;
 }
@@ -43,8 +52,8 @@ function RegistrySection({section, onSave, children}) {
   return html`<${Section} title=${section.name} heading=${2}>${section.settings.map((s) => html`<${SettingField} key=${s.key} setting=${s} onSave=${onSave}/>`)}${children}<//>`;
 }
 
-// Theme and density apply live and stay in this browser; the registry keeps them as the gateway
-// default for a browser that has not chosen.
+// Theme and density apply live. A choice stays in this browser and wins there; the registry keeps
+// the latest one as the gateway default for browsers that have not chosen.
 function AppearanceSection({settings, onSave}) {
   const byKey = Object.fromEntries(settings.map((s) => [s.key, s]));
   const [current, setCurrent] = useState({theme: theme(), density: density()});
@@ -57,20 +66,12 @@ function AppearanceSection({settings, onSave}) {
   const row = (key, title, labels, apply) => html`<${Field} id=${'appearance-' + key} label=${title} hint=${byKey['appearance.' + key]?.description}>
     <${Seg} label=${title} options=${Object.values(labels)} value=${labels[current[key]]} onChange=${(label) => pick(key, apply)(label, labels)}/><//>`;
   return html`<${Section} title="Appearance" heading=${2}>
+    <p class="dx-note">The choice you make here applies in this browser. Browsers that have not chosen use the gateway default, which is the last choice saved here.</p>
     ${row('theme', 'Theme', THEME_LABELS, setTheme)}${row('density', 'Density', DENSITY_LABELS, setDensity)}<//>`;
 }
 
 function Placeholder({name, text}) {
   return html`<${Section} title=${name} heading=${2}><${Empty} title=${text}/><//>`;
-}
-
-// A browser with no choice of its own takes the gateway default the registry holds.
-function adoptGatewayDefaults(sections) {
-  const all = sections.flatMap((s) => s.settings);
-  const get = (key) => all.find((s) => s.key === key);
-  const t = get('appearance.theme'), d = get('appearance.density');
-  if (t && t.source !== 'default' && theme() === 'system') setTheme(t.value);
-  if (d && d.source !== 'default' && density() === 'auto') setDensity(d.value);
 }
 
 function RestartBar({onRestart}) {
@@ -100,7 +101,7 @@ function App() {
   const [about, setAbout] = useState({});
   const [error, setError] = useState('');
   const [pending, setPending] = useState(() => new Set());
-  const load = () => api('/api/settings').then((r) => { setError(''); adoptGatewayDefaults(r.sections); setSections(r.sections); }, (e) => setError(e.message));
+  const load = () => api('/api/settings').then((r) => { setError(''); setSections(r.sections); }, (e) => setError(e.message));
   useEffect(() => { load(); api('/api/settings/about').then(setAbout, () => {}); }, []);
   const save = async (key, value) => {
     try {

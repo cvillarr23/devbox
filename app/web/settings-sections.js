@@ -30,9 +30,9 @@ export function UpdatesSection() {
     const ub = window.devboxUpdates;
     if (state && ub && banner.current) { banner.current.replaceChildren(); ub.render(banner.current, ub.describe(state)); }
   }, [state]);
-  if (error) return html`<${Empty} err title=${error}/>`;
-  if (!state) return html`<${Empty} title="Loading…"/>`;
-  return html`<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => load(true)}>Check now<//></div><div ref=${banner}></div>`;
+  const check = (refresh) => { setError(''); load(refresh); };
+  if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${() => check(false)}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
+  return html`${error && html`<${Empty} err title=${error}/>`}<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => check(true)}>Check now<//></div><div ref=${banner}></div>`;
 }
 
 export function SecuritySection({about}) {
