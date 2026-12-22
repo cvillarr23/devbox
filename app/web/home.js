@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
-import {html, render, useState, useEffect, usePoll, registry, TopBar, Badge, Button, IconButton, Menu, Modal, Overlay, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, PRBadge, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, usePoll, registry, TopBar, Badge, Button, IconButton, Menu, Modal, Overlay, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;
@@ -67,15 +67,24 @@ function Cards({items, sessions, onMenu}) {
   return html`<div class="home-grid">${items.map((s) => html`<${Card} key=${s.name} session=${H.cardSession(s, sessions)} actions=${html`<${CardActions} s=${s} sessions=${sessions} onMenu=${onMenu}/>`}/>`)}</div>`;
 }
 
-function SessionRow({s, sessions}) {
-  const c = H.cardSession(s, sessions);
-  return html`<${Row} onClick=${() => open(viewUrl(s.name))} lead=${html`<${Dot} tone=${STATE_DOT[c.state]} pulse=${c.state === 'waiting'}/>`} title=${html`<b>${c.title || c.name}</b>`}
-    meta=${html`<span class="mono">${c.name}</span>${c.wi && html`<${WorkItem} wi=${c.wi}/>`}${c.needs && html`<${Badge} tone="waiting" icon="flag">${c.needs}<//>`}${c.prs.map((pr) => html`<${PRBadge} key=${pr.repo + pr.n} pr=${pr}/>`)}`}
-    trail=${html`<${Time} t=${c.age}/>`}/>`;
+// A PR pill that links to the PR; a tap on it does not also open the session.
+function PRLink({pr}) {
+  const Badge = registry.get('pr-badge');
+  return html`<a class="home-pr" href=${pr.url} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}><${Badge} pr=${pr}/></a>`;
 }
 
-function Rows({items, sessions}) {
-  return html`<${List}>${items.map((s) => html`<${SessionRow} key=${s.name} s=${s} sessions=${sessions}/>`)}<//>`;
+// A click on a link inside the row (work item, PR) follows the link and does not open the session.
+const openUnlessLink = (name) => (e) => { if (!e.target.closest('a')) open(viewUrl(name)); };
+
+function SessionRow({s, sessions, onMenu}) {
+  const c = H.cardSession(s, sessions);
+  return html`<${Row} onClick=${openUnlessLink(s.name)} lead=${html`<${Dot} tone=${STATE_DOT[c.state]} pulse=${c.state === 'waiting'}/>`} title=${html`<b>${c.title || c.name}</b>`}
+    meta=${html`<span class="mono">${c.name}</span>${c.wi && html`<${WorkItem} wi=${c.wi}/>`}${c.needs && html`<${Badge} tone="waiting" icon="flag">${c.needs}<//>`}${c.prs.map((pr) => (pr.url ? html`<${PRLink} key=${pr.repo + pr.n} pr=${pr}/>` : html`<${registry.get('pr-badge')} key=${pr.repo + pr.n} pr=${pr}/>`))}`}
+    trail=${html`<${Time} t=${c.age}/><${Menu} items=${menuItems(s)} onPick=${(id) => onMenu(id, s)}/>`}/>`;
+}
+
+function Rows({items, sessions, onMenu}) {
+  return html`<${List}>${items.map((s) => html`<${SessionRow} key=${s.name} s=${s} sessions=${sessions} onMenu=${onMenu}/>`)}<//>`;
 }
 
 function groupTitle(group, how, count, items) {

@@ -10,24 +10,30 @@ test('a session becomes the card props: title, work item, todo, age and PRs',()=
   const c=M.cardSession(entry({
     todo:{done:2,total:5},blockers:1,
     work_item_shown:{provider:'github',key:'acme/web#12',url:'https://github.com/acme/web/issues/12'},
-    pr_list:[{ref:'acme/web#40',lifecycle:'checks_failed',url:'https://github.com/acme/web/pull/40'}]}),[],NOW);
+    pr_list:[{ref:'acme/web#40',lifecycle:'checks_failed',checks:'FAILURE',url:'https://github.com/acme/web/pull/40'}]}),[],NOW);
   assert.deepEqual(c.todo,[2,5]);
-  assert.equal(c.blocked,true);
+  assert.equal(c.blocked,1);
   assert.equal(c.age,'5m');
   assert.deepEqual(c.wi,{kind:'github',ref:'#12',url:'https://github.com/acme/web/issues/12'});
   assert.deepEqual(c.prs,[{repo:'acme/web',n:40,state:'open',checks:'fail',url:'https://github.com/acme/web/pull/40'}]);
 });
 
-test('PR lifecycle maps to a state and a checks result; a bad ref or url is dropped',()=>{
-  const pr=(lifecycle,extra)=>M.cardPr({ref:'acme/api#7',lifecycle,...extra});
-  assert.equal(pr('draft').state,'draft');
-  assert.equal(pr('merged').state,'merged');
-  assert.equal(pr('closed').state,'closed');
-  assert.equal(pr('merge_ready').checks,'pass');
-  assert.equal(pr('ready').checks,'pending');
-  assert.equal(pr('closed').checks,undefined);
-  assert.equal(pr('ready',{url:'javascript:alert(1)'}).url,undefined);
+test('PR state comes from the lifecycle and checks from the rollup, independently',()=>{
+  const pr=(lifecycle,checks,extra)=>M.cardPr({ref:'acme/api#7',lifecycle,checks,...extra});
+  assert.equal(pr('draft','FAILURE').state,'draft');
+  assert.equal(pr('draft','FAILURE').checks,'fail');
+  assert.equal(pr('approved','PENDING').checks,'pending');
+  assert.equal(pr('changes_requested','SUCCESS').checks,'pass');
+  assert.equal(pr('merged','SUCCESS').state,'merged');
+  assert.equal(pr('closed',null).state,'closed');
+  assert.equal(pr('ready',null).checks,undefined);
+  assert.equal(pr('ready','SUCCESS',{url:'javascript:alert(1)'}).url,undefined);
   assert.equal(M.cardPr({ref:'not a ref',lifecycle:'ready'}),null);
+});
+
+test('the blocker count is kept',()=>{
+  assert.equal(M.cardSession(entry({blockers:3}),[],NOW).blocked,3);
+  assert.equal(M.cardSession(entry({blockers:0}),[],NOW).blocked,undefined);
 });
 
 test('a Jira item keeps its key; no key means no work item',()=>{

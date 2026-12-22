@@ -4,7 +4,8 @@
   const cards = () => root.devboxCards || require('./session-cards.js');
   const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : '');
   const STATE = {draft: 'draft', merged: 'merged', closed: 'closed'};
-  const CHECKS = {checks_failed: 'fail', changes_requested: 'fail', approved: 'pass', merge_ready: 'pass', merged: 'pass', ready: 'pending', draft: 'pending'};
+  // The PR's check rollup (GitHub's statusCheckRollup state), independent of its review state.
+  const CHECKS = {SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending'};
 
   // "acme/web#412" as {repo, n}; null when it is not one.
   function parseRef(ref) {
@@ -16,7 +17,7 @@
     const id = pr && parseRef(pr.ref);
     if (!id) return null;
     const out = {...id, state: STATE[pr.lifecycle] || 'open', url: safeUrl(pr.url) || undefined};
-    if (CHECKS[pr.lifecycle]) out.checks = CHECKS[pr.lifecycle];
+    if (CHECKS[pr.checks]) out.checks = CHECKS[pr.checks];
     return out;
   }
 
@@ -39,7 +40,7 @@
       wi: cardWorkItem(s.work_item_shown), age: age(s.last_activity_at, nowMs === undefined ? Date.now() : nowMs),
       prs: (s.pr_list || []).map(cardPr).filter(Boolean)};
     if (s.todo && s.todo.total) out.todo = [s.todo.done, s.todo.total];
-    if (s.blockers) out.blocked = true;
+    if (s.blockers) out.blocked = s.blockers;
     return out;
   }
 
