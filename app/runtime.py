@@ -228,6 +228,21 @@ class Refused(Exception):
     """An agent asked for something its place in the tree or the settings don't allow (HTTP 403)."""
 
 
+JOURNAL_CHUNK = 7900  # characters of a plan per journal entry: the field holds 8000, less the "[i/n] " marker
+
+
+def _append_audit(name, audit, result):
+    """A user_action in NAME's log; a failed write is printed, never raised, so the other copy still goes."""
+    try:
+        events.append(name, 'user_action', **audit, result=result)
+    except (OSError, ValueError) as exc:
+        print('Could not audit %s on %s: %s' % (audit.get('action'), name, exc), flush=True)
+
+
+def _chunks(text, size):
+    return [text[i:i + size] for i in range(0, len(text), size)] or ['']
+
+
 class Runtime:
     RESTORE_BACKOFF = (15, 30, 60, 120, 375)  # seconds between remote restore tries (~10 min)
     RELAY_TIMEOUT = 90  # seconds one relayed request may run; the client gives up after 30
@@ -1077,7 +1092,8 @@ class Runtime:
         Checked on every path, socket, relay and HTTP alike: the setting is on, the child is CALLER's
         descendant and the prompt is a pending plan. Like kill's descendant check this guards against
         mistakes, not a hostile agent: the socket trusts the caller's name. The answer itself is the
-        dashboard's (claim, screen check, typing lock); both logs get a user_action with actor CALLER."""
+        dashboard's (claim, screen check, typing lock); both logs get a user_action with actor CALLER.
+        Delivery is shielded: a relay that gives up still gets the answer audited and journaled."""
         child, prompt_id = args.get('child'), args.get('prompt_id')
         given = {k: args[k] for k in ('choice', 'text') if args.get(k) not in (None, '')}
         audit = {'actor': caller, 'via': 'delegated', 'viewer': None, 'policy': None, 'action': 'answer',
@@ -1086,20 +1102,16 @@ class Runtime:
         try:
             record = self._delegable_plan(caller, child, prompt_id, given)
         except Refused as exc:
-            events.append(caller, 'user_action', **audit, result='refused:' + str(exc)[:200])  # never the child's log: it may be anyone's
+            _append_audit(caller, audit, 'refused:' + str(exc)[:200])  # never the child's log: it may be anyone's
             raise
-        result = await self._logged_answer(caller, child, prompt_id, given, audit)
-        if result.get('result') == 'delivered':
-            self._journal_plan(caller, child, record, given)
-            self.hub.publish_action({'target': audit['target'], 'prompt_id': prompt_id, 'result': 'delivered',
-                                     'via': 'delegated:' + caller})
-        return result
+        instances = {name: store.ensure_uid(name, create=True) for name in (child, caller)}
+        return await asyncio.shield(self._delegated_delivery(caller, child, record, given, audit, instances))
 
     def _delegable_plan(self, caller, child, prompt_id, given):
         """CHILD's pending plan record PROMPT_ID, if CALLER may answer it with GIVEN; else Refused."""
         if not settings_registry.get('pm.approve_child_plans'):
             raise Refused('Approving child plans is off; the user turns on pm.approve_child_plans in Settings')
-        if child not in self.sessions or child not in self._descendants(caller):
+        if child not in self.sessions or child == caller or caller not in store.ancestors(child):
             raise Refused('%s is not a descendant of %s; a PM answers only its own children\'s plans' % (child, caller))
         record = next((p for p in self.hub.subtree(caller, depth=10).get(child, {}).get('prompts', ())
                        if p.get('id') == prompt_id), None)
@@ -1110,34 +1122,52 @@ class Runtime:
                           % ('/'.join(self.DELEGATED_CHOICES), record.get('type')))
         return record
 
-    async def _logged_answer(self, caller, child, prompt_id, given, audit):
-        """Deliver GIVEN to CHILD's prompt and write the outcome to both sessions' logs."""
-        def log(outcome):
-            for session in (child, caller):
-                events.append(session, 'user_action', **audit, result=outcome)
-        try:
-            result = await self.user_action(child, 'answer', {'prompt_id': prompt_id, 'answer': given})
-        except TargetOffline:
-            log('failed:offline')
-            raise
-        except HelperTooOld:
-            log('failed:helper')
-            raise
-        except Exception:
-            log('failed:error')
-            raise
+    async def _delegated_delivery(self, caller, child, record, given, audit, instances):
+        """Deliver the answer, then audit it in both sessions and journal a delivered plan in the child."""
+        result = await self._delegated_result(child, record['id'], given)
         outcome = result.get('result')
-        log(outcome if outcome in ('delivered', 'stale', 'busy') else 'failed:' + str(result.get('reason') or 'failed'))
+        outcome = outcome if outcome in ('delivered', 'stale', 'busy') else 'failed:' + str(result.get('reason') or 'failed')
+        for name in self._same_instances(instances):
+            _append_audit(name, audit, outcome)
+        if outcome == 'delivered':
+            if child in self._same_instances(instances):
+                self._journal_plan(caller, child, record, given, instances[caller])
+            self.hub.publish_action({'target': audit['target'], 'prompt_id': record['id'], 'result': 'delivered',
+                                     'via': 'delegated:' + caller})
+        if 'error' in result:
+            raise result['error']
         return result
 
-    def _journal_plan(self, caller, child, record, given):
-        """Keep the approved plan's text in the child's journal, with who answered it and how."""
+    async def _delegated_result(self, child, prompt_id, given):
+        """The answer's result, with a raised error kept under `error` so the audit is still written.
+        The typing lease is checked here too: a helper without the `typing` feature never sees it."""
+        if store.typing_held(child):
+            return {'result': 'busy', 'reason': 'user typing', 'prompt_type': 'plan'}
+        try:
+            return await self.user_action(child, 'answer', {'prompt_id': prompt_id, 'answer': given})
+        except TargetOffline as exc:
+            return {'result': 'failed', 'reason': 'offline', 'error': exc}
+        except HelperTooOld as exc:
+            return {'result': 'failed', 'reason': 'helper', 'error': exc}
+        except Exception as exc:
+            return {'result': 'failed', 'reason': 'error', 'error': exc}
+
+    def _same_instances(self, instances):
+        """The sessions of INSTANCES ({name: uid}) still live as the same session: one that ended during
+        the answer must not get its folder back, nor a later session with its name the record."""
+        return [name for name, uid in instances.items()
+                if name in self.sessions and store.ensure_uid(name) == uid]
+
+    def _journal_plan(self, caller, child, record, given, caller_uid):
+        """Keep the answered plan's text in the child's journal, with who answered it and how: one entry
+        per JOURNAL_CHUNK characters, since a captured plan may be longer than one entry holds."""
         verdict = 'Plan approved by %s (%s)' % (caller, given['choice']) if given['choice'] != 'feedback' \
             else 'Plan sent back by %s: %s' % (caller, given.get('text', ''))
-        text = (verdict + '\n\n' + ((record.get('plan') or {}).get('text') or ''))[:8000]
+        chunks = _chunks(verdict + '\n\n' + ((record.get('plan') or {}).get('text') or ''), JOURNAL_CHUNK)
+        ops = [{'op': 'add', 'fields': {'type': 'plan', 'text': chunk if len(chunks) == 1 else
+                                        '[%d/%d] %s' % (i, len(chunks), chunk)}} for i, chunk in enumerate(chunks, 1)]
         try:
-            by = widgets.actor(caller, None, store.ensure_uid(caller, create=True))
-            widgets.patch(child, 'journal', [{'op': 'add', 'fields': {'type': 'plan', 'text': text}}], by)
+            widgets.patch(child, 'journal', ops, widgets.actor(caller, None, caller_uid))
         except (OSError, ValueError) as exc:  # the answer is delivered; a lost journal entry must not undo that
             print('Could not journal the plan answer for %s: %s' % (child, exc), flush=True)
 

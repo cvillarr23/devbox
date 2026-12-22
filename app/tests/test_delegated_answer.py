@@ -1,6 +1,7 @@
 """A PM answering a descendant's plan prompt on the user's behalf (`devbox prompts answer`):
 refused while pm.approve_child_plans is off, for anyone but an ancestor and for anything but a
 plan; delivered through the same claim, look and type as the dashboard, and audited in both logs."""
+import asyncio
 import sys
 from pathlib import Path
 
@@ -165,8 +166,94 @@ async def test_the_socket_route_answers_403_when_refused(rt, term, tmp_path):
     assert term.keys == []
 
 
-def test_the_pm_digest_names_the_pm_that_approved():
-    answer = {"actor": "pm", "via": "delegated", "choice": "yes_auto", "prompt_id": "0-2", "result": "delivered"}
-    events.append("ui", "user_action", **answer)
+def test_the_pm_digest_names_the_pm_that_approved(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
     prompt = {"prompt_id": "0-2", "prompt_type": "plan", "labels": {"choices": {"yes_auto": "Yes, and use auto mode"}}}
-    assert messages._answer_of("ui", prompt) == "pm approved the plan (Yes, and use auto mode)"
+    events.append("ui", "user_action", actor="user", via="dashboard", target="ui:0", choice="yes_manual",
+                  prompt_id="0-2", result="delivered")
+    # ui is itself a PM: its log also holds the plan it approved for its own child, under the same id
+    events.append("ui", "user_action", actor="ui", via="delegated", target="worker:0", choice="yes_auto",
+                  prompt_id="0-2", result="delivered")
+    assert messages._answer_of("ui", prompt) == "the user approved the plan"
+    events.append("worker", "user_action", actor="ui", via="delegated", target="worker:0", choice="yes_auto",
+                  prompt_id="0-2", result="delivered")
+    assert messages._answer_of("worker", prompt) == "ui approved the plan (Yes, and use auto mode)"
+
+
+@pytest.mark.asyncio
+async def test_a_user_typing_lease_makes_it_busy_even_for_a_helper_without_typing(rt, term, monkeypatch):
+    allow(monkeypatch)
+    record = await pending(rt, "child")
+    store.take_typing("child", "tab-a")
+    result = await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes_auto"})
+    assert result["result"] == "busy" and term.keys == []
+    assert [e["result"] for e in answers("child")] == [e["result"] for e in answers("pm")] == ["busy"]
+
+
+@pytest.mark.asyncio
+async def test_a_long_plan_is_journaled_whole_across_entries(rt, term, monkeypatch):
+    allow(monkeypatch)
+    store.record_agent_event("child", "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
+    plan = "".join("line %05d\n" % i for i in range(1500))  # 16500 characters
+    record = store.write_prompt("child", "0", "claude", "plan", plan={"text": plan, "path": ""})
+    await rt.hub.tick()
+    await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes_manual"})
+    items = widgets.read("child", "journal", "plan")["items"]
+    assert [i["text"][:6] for i in items] == ["[1/3] ", "[2/3] ", "[3/3] "]
+    assert "".join(i["text"][6:] for i in items) == "Plan approved by pm (yes_manual)\n\n" + plan
+
+
+@pytest.mark.asyncio
+async def test_a_failed_child_log_still_writes_the_pms_copy_and_the_journal(rt, term, monkeypatch):
+    allow(monkeypatch)
+    record = await pending(rt, "child")
+    real = events.append
+
+    def append(name, type, **fields):
+        if name == "child":
+            raise OSError("disk full")
+        return real(name, type, **fields)
+    monkeypatch.setattr(events, "append", append)
+    result = await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes_auto"})
+    assert result["result"] == "delivered" and answers("pm")[0]["result"] == "delivered"
+    assert widgets.read("child", "journal", "plan")["items"]
+
+
+@pytest.mark.asyncio
+async def test_a_child_that_ended_during_the_answer_gets_no_records(rt, term, monkeypatch):
+    allow(monkeypatch)
+    record = await pending(rt, "child")
+    real = rt.user_action
+
+    async def user_action(name, operation, args):
+        result = await real(name, operation, args)
+        del rt.sessions["child"]  # killed while the answer was on its way
+        return result
+    monkeypatch.setattr(rt, "user_action", user_action)
+    result = await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes_auto"})
+    assert result["result"] == "delivered" and answers("child") == []
+    assert widgets.read("child", "journal", "plan")["items"] == [] and answers("pm")[0]["result"] == "delivered"
+
+
+@pytest.mark.asyncio
+async def test_a_relay_that_gives_up_still_gets_the_answer_audited(rt, term, monkeypatch):
+    allow(monkeypatch)
+    record = await pending(rt, "child")
+    real, release = rt.user_action, asyncio.Event()
+
+    async def user_action(name, operation, args):
+        await release.wait()  # the thread still typing when _relay's timeout cancels the request
+        return await real(name, operation, args)
+    monkeypatch.setattr(rt, "user_action", user_action)
+    request = asyncio.ensure_future(rt.operation("pm", "prompt-answer",
+                                                 {"child": "child", "prompt_id": record["id"], "choice": "yes_auto"}))
+    await asyncio.sleep(0)
+    request.cancel()
+    release.set()
+    for _ in range(50):
+        if answers("pm"):
+            break
+        await asyncio.sleep(0.01)
+    assert request.cancelled() and term.keys == ["1"]
+    assert [e["result"] for e in answers("child")] == [e["result"] for e in answers("pm")] == ["delivered"]
+    assert widgets.read("child", "journal", "plan")["items"]

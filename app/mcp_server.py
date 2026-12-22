@@ -107,12 +107,14 @@ def session_prompts(args):
 
 def session_prompt_answer(args):
     import cli
-    choice = _require_text(args, 'choice')
-    if choice == 'feedback' and not (args.get('text') or '').strip():
+    choice, text = _require_text(args, 'choice'), args.get('text')
+    if text is not None and not isinstance(text, str):
+        raise ValueError('text must be a string')
+    if choice == 'feedback' and not (text or '').strip():
         raise ValueError('choice feedback needs text')
     return cli.invoke(cli.current_session()['session'], 'prompt-answer',
                       {'child': _require_text(args, 'child'), 'prompt_id': _require_text(args, 'prompt_id'),
-                       'choice': choice, 'text': args.get('text')})
+                       'choice': choice, 'text': text})
 
 
 def _widget_call(action, args, **extra):

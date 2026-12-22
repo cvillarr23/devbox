@@ -381,7 +381,8 @@ def _answer_of(child, prompt):
     kind = PROMPT_PHRASES.get(prompt.get("prompt_type"), "a prompt")
     labels = prompt.get("labels") or {}
     answer = next((e for e in reversed(events.read(child, "user_action", 200))
-                   if e.get("prompt_id") == prompt.get("prompt_id") and e.get("result") == "delivered"), None)
+                   if e.get("prompt_id") == prompt.get("prompt_id") and e.get("result") == "delivered"
+                   and _answer_for(e, child)), None)
     if answer is None:
         return "%s was cleared in the terminal" % kind
     choice = answer.get("choice")
@@ -400,6 +401,13 @@ def _answer_of(child, prompt):
             return "the user answered the question (%s)" % ", ".join(picked)
         return "the user answered the question"
     return "the user answered %s" % kind + (" (%s)" % label if label else "")
+
+
+def _answer_for(answer, child):
+    """Whether ANSWER was to CHILD's own prompt: a PM's log also holds the plans it answered for
+    its children, and prompt ids repeat across sessions. Older records without a target count."""
+    target = answer.get("target")
+    return not isinstance(target, str) or target.partition(":")[0] == child
 
 
 def _answerer(answer):

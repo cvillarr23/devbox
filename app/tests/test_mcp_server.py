@@ -222,3 +222,5 @@ def test_session_prompt_answer_goes_through_the_prompt_answer_operation(monkeypa
     assert calls == [('pm', 'prompt-answer', {'child': 'kid', 'prompt_id': '0-3', 'choice': 'yes_auto', 'text': None})]
     assert mcp_server.call_tool(tools, 'session_prompt_answer', {'child': 'kid', 'prompt_id': '0-3',
                                                                   'choice': 'feedback'})['isError']
+    assert mcp_server.call_tool(tools, 'session_prompt_answer', {'child': 'kid', 'prompt_id': '0-3',
+                                                                  'choice': 'feedback', 'text': 42})['isError']
