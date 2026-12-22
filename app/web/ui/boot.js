@@ -45,3 +45,8 @@ applyTheme();
 applyDensity();
 contrast.addEventListener('change', applyTheme);
 desk.addEventListener('change', applyDensity);
+// A choice saved in another tab (Settings) reaches this one as a storage event.
+addEventListener('storage', (e) => {
+  if (e.key === 'devbox.theme' || e.key === null) applyTheme();
+  if (e.key === 'devbox.density' || e.key === null) applyDensity();
+});
