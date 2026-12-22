@@ -182,6 +182,15 @@ def test_sync_pr_adds_once_then_updates_the_newest_entry_for_the_ref(tmp_path, m
     assert (other['pr'], other['state'], other['added_by']) == ('o/r#6', 'draft', {'session': widgets.AUTO})
 
 
+def test_sync_release_adds_one_entry_per_release_link(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    url = 'https://github.com/o/r/releases/tag/v1.0.0'
+    assert journal.sync_release('worker', 'o/r#5', 'v1.0.0', url)
+    assert journal.sync_release('worker', 'o/r#6', 'v1.0.0', url) is None
+    [entry] = widgets.read('worker', 'journal')['items']
+    assert (entry['type'], entry['text'], entry['pr'], entry['link']) == ('release', 'v1.0.0', 'o/r#5', url)
+
+
 @pytest.mark.parametrize('value, origin, expected', [
     ('12', 'https://github.com/o/r.git', 'o/r#12'),
     ('#12', 'git@github.com:o/r.git', 'o/r#12'),

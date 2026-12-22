@@ -202,6 +202,36 @@ def needs_parser(sub):
     merge.add_argument('--key', help='the key to share (default: one the items already have)')
 
 
+def board_request():
+    """The detected session's board, from the `board` operation."""
+    return invoke(widget_caller(None)[0], 'board', {})
+
+
+def run_board(args):
+    from devbox.messaging import board
+    if args.action == 'order':
+        board.order(board_request, widget_request, args.sessions)
+    elif args.action == 'dep':
+        board.dep(board_request, widget_request, 'remove' if args.dep_action == 'rm' else 'add', args.session, args.on, args.note)
+    shown = board_request()
+    print(json.dumps(shown, indent=2) if args.json else '\n'.join(board.lines(shown)))
+
+
+def board_parser(sub):
+    board = sub.add_parser('board', help="a work manager's board: its efforts in priority order, generated from records")
+    actions = board.add_subparsers(dest='action', required=True)
+    show = actions.add_parser('show', help='the efforts (PMs) in order with status, workers, PRs and deps, then the decisions')
+    order = actions.add_parser('order', help='put these efforts first, in this order (the others keep theirs, after them)')
+    order.add_argument('sessions', nargs='+', metavar='PM')
+    dep = actions.add_parser('dep', help='record or remove "effort PM waits on effort OTHER"')
+    dep.add_argument('dep_action', choices=('add', 'rm'), metavar='add|rm')
+    dep.add_argument('session', metavar='PM')
+    dep.add_argument('--on', required=True, metavar='OTHER', help='the effort it waits on')
+    dep.add_argument('--note', help='add: what it waits for, in a few words')
+    for action in (show, order, dep):
+        action.add_argument('--json', action='store_true', help='print the board as JSON')
+
+
 def run_journal(args):
     from devbox.messaging import journal
     if args.action == 'add':
@@ -211,8 +241,28 @@ def run_journal(args):
         entry = journal.add(widget_request, args.type, _stdin_or(args.text), **fields)
         print(json.dumps(entry, indent=2) if args.json else 'added %s (%s)' % (entry['id'], entry['type']))
         return
+    if args.action == 'import':
+        return run_journal_import(args)
     found = journal.entries(widget_request, args.type, args.since, args.author, args.scope, args.limit)
     print(json.dumps(found, indent=2) if args.json else '\n'.join(journal.lines(found)))
+
+
+def run_journal_import(args):
+    """Extraction without --proposal; the review with it; the write only with --apply."""
+    from devbox.messaging import journal_import
+    target = args.session or widget_caller(None)[0]
+    notes = widget_request('get', session=target, widget='notes')['content']
+    if not args.proposal:
+        print(json.dumps(journal_import.extract(notes, _target_origin(target)), indent=2))
+        return
+    proposal = json.loads(sys.stdin.read() if args.proposal == '-' else Path(args.proposal).read_text())
+    checked = journal_import.check(notes, proposal, _target_origin(target))
+    if not args.apply:
+        print('\n'.join(journal_import.lines(checked)) + '\ndry run: nothing written')
+        return
+    done = journal_import.apply(journal_import.bound(widget_request, target), checked)
+    print('wrote %d journal entries and %d Needs-me items; %d already imported' %
+          (len(done['entries']), len(done['needs']), done['already']))
 
 
 def run_handoff(args):
@@ -229,6 +279,15 @@ def run_handoff(args):
 def _stdin_or(value):
     """VALUE, or stdin when VALUE is -."""
     return sys.stdin.read().strip() if value == '-' else value
+
+
+def _target_origin(target):
+    """The repository URL to name TARGET's bare PR numbers: this checkout's for the caller's own
+    session, none for another's (its checkout is not here, so its numbers stay as written)."""
+    try:
+        return _origin_url() if target == widget_caller(None)[0] else None
+    except ValueError:  # no detected session: the explicit target stays usable, its numbers unqualified
+        return None
 
 
 def _origin_url():
@@ -255,6 +314,12 @@ def journal_parser(sub):
     add.add_argument('--why', help='decision: why')
     add.add_argument('--tags', metavar='A,B', help='comma-separated tags')
     add.add_argument('--json', action='store_true')
+    import_ = actions.add_parser('import', help="propose journal entries and Needs-me items from a session's notes (nothing is written without --apply)")
+    import_.add_argument('--session', help='whose notes to read and whose journal and Needs me get the items: yours, or a descendant\'s (default: yours)')
+    import_.add_argument('--proposal', metavar='FILE', help='your classification as JSON (- reads stdin); without it, print the notes as sections to classify')
+    mode = import_.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true', help='review the proposal and write nothing (the default)')
+    mode.add_argument('--apply', action='store_true', help='write the reviewed proposal')
     list_ = actions.add_parser('list', help='entries, oldest first (--scope curated adds your subtree\'s outcomes)')
     list_.add_argument('--type', metavar='A,B', help='only these types; `agent` means plan,progress,blocker,question,handoff')
     list_.add_argument('--since', metavar='WHEN', help='90m, 2h, 3d, 1w or an ISO date')
@@ -525,6 +590,40 @@ def run_session(args):
     result = invoke(caller, 'session-set', {k: v for k, v in data.items() if v not in (None, [])})
     print(json.dumps(result))
     return result
+
+
+def wait_ci_request(action, pr=None, timeout=None, session=None):
+    """One `wait-ci` operation as the detected session (or SESSION), with the caller's pane for the message."""
+    me = current_session(session)
+    pane = me.get('pane') or (None if session else os.environ.get('ZELLIJ_PANE_ID'))  # never ours for another session
+    data = {'action': action, 'pr': pr, 'timeout': timeout, 'pane': pane}
+    return invoke(me['session'], 'wait-ci', {k: v for k, v in data.items() if v is not None})
+
+
+def run_wait_ci(args):
+    """`devbox wait-ci`: hand a PR's or commit's CI wait to devbox, then end the turn instead of polling."""
+    import time
+    if args.list:
+        waits = wait_ci_request('list', session=args.session)['waits']
+        print('\n'.join('%s (until %s)' % (w['ref'], time.strftime('%H:%M', time.localtime(w['deadline'])))
+                        for w in waits) or 'no CI waits')
+    elif args.cancel:
+        cancelled = wait_ci_request('cancel', args.pr, session=args.session)['cancelled']
+        print('cancelled ' + ', '.join(cancelled) if cancelled else 'no CI waits')
+    else:
+        timeout = parse_duration(args.timeout) if args.timeout else None
+        wait = wait_ci_request('add', args.pr, timeout, args.session)['wait']
+        print('devbox will message you when CI on %s finishes or a check fails; end your turn now' % wait['ref'])
+
+
+def wait_ci_parser(sub):
+    wait_ci = sub.add_parser('wait-ci', help="hand a CI wait to devbox: it messages you when checks finish or one fails")
+    wait_ci.add_argument('pr', nargs='?', metavar='PR', help="owner/repo#N, a PR URL or a number, or a commit as "
+                         "owner/repo@SHA, BRANCH or TAG; default: this session's PR")
+    wait_ci.add_argument('--timeout', metavar='DUR', help='give up and say so after DUR (5m, 2h); default 2h, at most 24h')
+    wait_ci.add_argument('--list', action='store_true', help="list this session's CI waits")
+    wait_ci.add_argument('--cancel', action='store_true', help='cancel the wait on PR, or all of them without PR')
+    wait_ci.add_argument('--session', help='override automatic detection')
 
 
 def run_membership(args):
@@ -968,7 +1067,9 @@ def main():
         needs_parser(sub)
         journal_parser(sub)
         handoff_parser(sub)
+        board_parser(sub)
         session_parser(sub)
+        wait_ci_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -992,8 +1093,12 @@ def main():
             return run_journal(args)
         if args.command == 'handoff':
             return run_handoff(args)
+        if args.command == 'board':
+            return run_board(args)
         if args.command == 'session':
             return run_session(args)
+        if args.command == 'wait-ci':
+            return run_wait_ci(args)
         if args.command in ('adopt', 'detach'):
             return run_membership(args)
         if args.command == 'events':

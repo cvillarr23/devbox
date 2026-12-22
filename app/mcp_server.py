@@ -64,6 +64,13 @@ def msg_inbox(args):
     return messages.inbox(session, pane, unread=bool(args.get('unread')))
 
 
+def ci_wait(args):
+    import cli
+    action = args.get('action') or 'add'
+    timeout = cli.parse_duration(args['timeout']) if args.get('timeout') else None
+    return cli.wait_ci_request(action, args.get('pr') or None, timeout)
+
+
 SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue')
 
 
@@ -117,6 +124,19 @@ def session_prompt_answer(args):
                        'choice': choice, 'text': text})
 
 
+def session_set(args):
+    import cli
+    for key in ('add_pr', 'remove_pr'):
+        refs = args.get(key)
+        if refs is not None and not (isinstance(refs, list) and all(isinstance(r, str) for r in refs)):
+            raise ValueError(f'{key} must be a list of strings')
+    for key in ('title', 'issue'):
+        if args.get(key) is not None and not isinstance(args[key], str):
+            raise ValueError(f'{key} must be a string')
+    data = {k: args[k] for k in ('title', 'issue', 'add_pr', 'remove_pr') if args.get(k) not in (None, [])}
+    return cli.invoke(cli.current_session()['session'], 'session-set', data)
+
+
 def _widget_call(action, args, **extra):
     """One `widget` operation as this session (or, with `session`, for a descendant)."""
     import cli
@@ -157,6 +177,29 @@ def needs_done(args):
     return needs.close(cli.widget_request, caller, _require_text(args, 'id'), args.get('state') or 'done', args.get('note'))
 
 
+def board_show(args):
+    import cli
+    return cli.board_request()
+
+
+def board_order(args):
+    import cli
+    from devbox.messaging import board
+    sessions = args.get('sessions')
+    if not isinstance(sessions, list) or not sessions or not all(isinstance(s, str) for s in sessions):
+        raise ValueError('sessions must be a non-empty list of effort names')
+    board.order(cli.board_request, cli.widget_request, sessions)
+    return cli.board_request()
+
+
+def board_dep(args):
+    import cli
+    from devbox.messaging import board
+    board.dep(cli.board_request, cli.widget_request, args.get('action') or 'add', _require_text(args, 'session'),
+              _require_text(args, 'on'), args.get('note'))
+    return cli.board_request()
+
+
 def journal_add(args):
     import cli
     from devbox.messaging import journal
@@ -170,6 +213,19 @@ def journal_list(args):
     from devbox.messaging import journal
     return journal.entries(cli.widget_request, args.get('type'), args.get('since'), args.get('author'),
                            args.get('scope'), args.get('limit', 50))
+
+
+def journal_import(args):
+    import cli
+    from devbox.messaging import journal_import as importer
+    target = args.get('session') or cli.widget_caller(None)[0]
+    notes = cli.widget_request('get', session=target, widget='notes')['content']
+    if not args.get('proposal'):
+        return importer.extract(notes, cli._target_origin(target))
+    checked = importer.check(notes, args['proposal'], cli._target_origin(target))
+    if args.get('apply'):
+        return importer.apply(importer.bound(cli.widget_request, target), checked)
+    return {**checked, 'review': importer.lines(checked), 'written': False}
 
 
 def handoff_write(args):
@@ -240,6 +296,13 @@ def _tools():
                   'state': _string('State to wait for', enum=['done', 'idle', 'waiting', 'working', 'ended']),
                   'timeout_seconds': {'type': 'number', 'description': 'Give up after this long (default 600)'}},
                  ['names', 'state']), session_wait),
+        ('session_set', "Record this session's title, work item and PRs, shown on its dashboard card and in the PM rail. "
+                        'Only the fields you pass change; PRs are added or removed individually.',
+         _schema({'title': _string('A human title, at most 80 characters'),
+                  'issue': _string('The work item: 12, owner/repo#12 or a Jira key like ACME-123; empty clears it'),
+                  'add_pr': {'type': 'array', 'items': {'type': 'string'}, 'description': 'PRs to track, as OWNER/REPO#N'},
+                  'remove_pr': {'type': 'array', 'items': {'type': 'string'},
+                                'description': 'PRs to stop tracking, as OWNER/REPO#N'}}), session_set),
         ('widget_get', 'Read a devbox session widget: needs (what the user must do), todo (your plan), '
                        'journal (what happened) or notes. Items carry id and version v.',
          _schema({'widget': _string('Widget name', enum=sorted(widgets.REGISTRY)),
@@ -275,6 +338,20 @@ def _tools():
          _schema({'id': _string("Item id, or SESSION/ID for a descendant's item"),
                   'state': _string('done (default) or dismissed', enum=['done', 'dismissed']),
                   'note': _string('A note for the agent that added it')}, ['id']), needs_done),
+        ('board_show', "Your work-manager board, generated from records: your efforts (child PMs) in the user's priority "
+                       'order, each with its status block, Needs-me count, workers (todo, PRs, blockers) and what it waits on, '
+                       'then one decision list (open decide items and pending prompts, by effort).',
+         _schema({}), board_show),
+        ('board_order', 'Put these efforts (child PM session names) first on your board, in this order; the others keep '
+                        'their order after them. Returns the board.',
+         _schema({'sessions': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Effort session names, highest priority first'}},
+                 ['sessions']), board_order),
+        ('board_dep', 'Record (add) or remove a dependency between two efforts on your board: SESSION waits on ON. '
+                      'Adding one that exists replaces its note. Returns the board.',
+         _schema({'action': _string('add (default) or remove', enum=['add', 'remove']),
+                  'session': _string('The effort that waits'),
+                  'on': _string('The effort it waits on'),
+                  'note': _string('What it waits for, in a few words')}, ['session', 'on']), board_dep),
         ('journal_add', 'Add an entry to your session journal, the record of what happened that the user and your PM '
                         'scan instead of notes paragraphs: a fix, a decision and why, a command worth rerunning, a link, '
                         'a release, or your own plan, progress, blocker or question. Text is Markdown. PR entries are '
@@ -296,6 +373,14 @@ def _tools():
                   'scope': _string('session (default), curated or subtree', enum=['session', 'curated', 'subtree']),
                   'limit': {'type': 'integer', 'description': 'The newest N after filtering (default 50, 0: all)'}}),
          journal_list),
+        ('journal_import', "Turn a session's notes.md hand-offs into journal entries and Needs-me items. Without proposal, "
+                           'returns the notes as sections (date, PRs, URLs, commands) and the proposal schema: classify them '
+                           'yourself. With proposal, validates it and returns a review plus what it leaves uncovered; nothing '
+                           'is written until apply is true, which you set only after the user has reviewed the proposal.',
+         _schema({'session': _string("Whose notes to read and whose journal and Needs me get the items: yours or a descendant's (default: yours)"),
+                  'proposal': {'type': 'object', 'description': 'entries, needs and skip, as in the schema'},
+                  'apply': {'type': 'boolean', 'description': 'Write the proposal (after the user reviewed it)'}}),
+         journal_import),
         ('handoff_write', 'Write your hand-off before a /clear or when your PM asks: replaces your status block (goal, '
                           'state, next steps) and adds one handoff journal entry. Put facts in the journal and the '
                           "user's to-dos in Needs me first; never copy them here.",
@@ -317,6 +402,13 @@ def _tools():
                   'choice': _string('yes_auto, yes_manual or feedback', enum=['yes_auto', 'yes_manual', 'feedback']),
                   'text': _string('What to change (required with feedback)')},
                  ['child', 'prompt_id', 'choice']), session_prompt_answer),
+        ('ci_wait', "Hand a PR's or commit's CI wait to devbox instead of polling (gh pr checks --watch, sleep "
+                    'loops): returns at once, then devbox sends you one github message when the checks finish or '
+                    'one fails, with the failed jobs\' log tails. End your turn after calling it.',
+         _schema({'pr': _string("OWNER/REPO#N, a PR URL or N, or a commit as OWNER/REPO@SHA, BRANCH or TAG "
+                                "(the main build after a merge); default: this session's PR"),
+                  'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
+                  'action': _string('add (default), list or cancel', enum=['add', 'list', 'cancel'])}), ci_wait),
     ]
 
 

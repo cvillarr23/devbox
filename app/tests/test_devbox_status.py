@@ -4,6 +4,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -14,6 +15,7 @@ class DevboxStatusCliTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.tmp.name,
+                    "DEVBOX_CONFIG": os.path.join(self.tmp.name, "none.toml"), "HOME": self.tmp.name,
                     "ZELLIJ_SESSION_NAME": "s1", "ZELLIJ_PANE_ID": "3"}
 
     def tearDown(self):
@@ -132,3 +134,88 @@ class DevboxStatusCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StructuredStateHookTest(DevboxStatusCliTest):
+    """Hand-off status, Needs-me notices and the journal reminder injected by the hook."""
+
+    def api(self):
+        sys.path.insert(0, os.path.dirname(CLI))
+        from devbox.messaging import widgets
+        return widgets
+
+    def write(self, widget, ops, by=None):
+        widgets = self.api()
+        with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
+            return widgets.patch("s1", widget, ops, by or widgets.actor("s1", "3"))
+
+    def env_with(self, config):
+        path = os.path.join(self.tmp.name, "cfg.toml")
+        with open(path, "w") as f:
+            f.write(config)
+        return {**self.env, "DEVBOX_CONFIG": path}
+
+    def context(self, event, env=None, **extra):
+        r = self.hook({"hook_event_name": event, **extra}, env=env)
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout else ""
+
+    def test_start_shows_status_and_open_needs_within_budget(self):
+        with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
+            self.api().set_items("s1", "status", [{"id": "status", "goal": "G" * 500, "state": "S", "next": "N"}],
+                                 self.api().actor("s1", "3"))
+        self.write("needs", [{"op": "add", "fields": {"text": "review %d" % i}} for i in range(7)])
+        text = self.context("SessionStart")
+        self.assertIn("n1 [do] review 0", text)
+        self.assertIn("+2 more", text)
+        self.assertLessEqual(len(text), 1200)
+
+    def test_start_is_silent_without_state_or_when_off(self):
+        self.assertEqual(self.hook({"hook_event_name": "SessionStart"}).stdout, "")
+        self.write("needs", [{"op": "add", "fields": {"text": "x"}}])
+        off = self.env_with("[hooks]\nsession_state = false\n")
+        self.assertEqual(self.hook({"hook_event_name": "SessionStart"}, env=off).stdout, "")
+
+    def test_prompt_reports_a_user_tick_once(self):
+        self.write("needs", [{"op": "add", "fields": {"text": "approve the plan"}}])
+        self.assertEqual(self.context("UserPromptSubmit"), "")  # first look sets the cursor
+        self.write("needs", [{"op": "update", "id": "n1", "fields": {"state": "done"}}], self.api().actor(self.api().USER))
+        text = self.context("UserPromptSubmit")
+        self.assertIn("n1 done: approve the plan", text)
+        self.assertLessEqual(len(text), 400)
+        self.assertEqual(self.context("UserPromptSubmit"), "")
+
+    def test_prompt_skips_items_the_agent_closed_itself(self):
+        self.write("needs", [{"op": "add", "fields": {"text": "x"}}])
+        self.context("UserPromptSubmit")
+        self.write("needs", [{"op": "update", "id": "n1", "fields": {"state": "dismissed"}}])
+        self.assertEqual(self.context("UserPromptSubmit"), "")
+
+    def test_stop_journal_reminder_is_off_by_default_and_fires_once_when_on(self):
+        self.write("journal", [{"op": "add", "fields": {"type": "note", "text": "early"}}])
+        on = self.env_with("[hooks]\njournal_reminder = true\njournal_after = 0\n")
+        self.assertEqual(self.hook({"hook_event_name": "Stop"}).stdout, "")
+        out = json.loads(self.hook({"hook_event_name": "Stop"}, env=on).stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("devbox journal add", out["reason"])
+        self.assertEqual(self.hook({"hook_event_name": "Stop"}, env=on).stdout, "")  # silent until a new entry
+        self.assertEqual(self.hook({"hook_event_name": "Stop", "stop_hook_active": True}, env=on).stdout, "")
+
+    def test_stop_reminder_measures_a_first_turn_from_its_start(self):
+        on = self.env_with("[hooks]\njournal_reminder = true\njournal_after = 1\n")
+        self.hook({"hook_event_name": "UserPromptSubmit", "prompt": "go"}, env=on)
+        time.sleep(1.1)
+        self.assertIn("devbox journal add", json.loads(self.hook({"hook_event_name": "Stop"}, env=on).stdout)["reason"])
+
+    def test_stop_carries_the_reminder_with_urgent_messages(self):
+        self.write("journal", [{"op": "add", "fields": {"type": "note", "text": "early"}}])
+        on = self.env_with("[hooks]\njournal_reminder = true\njournal_after = 0\n")
+        self.send("question", "A or B?")
+        reason = json.loads(self.hook({"hook_event_name": "Stop"}, env=on).stdout)["reason"]
+        self.assertIn("A or B?", reason)
+        self.assertIn("devbox journal add", reason)
+
+    def test_a_tick_before_the_first_prompt_is_reported(self):
+        self.write("needs", [{"op": "add", "fields": {"text": "pick"}}])
+        self.hook({"hook_event_name": "SessionStart"})
+        self.write("needs", [{"op": "update", "id": "n1", "fields": {"state": "done"}}], self.api().actor(self.api().USER))
+        self.assertIn("n1 done: pick", self.context("UserPromptSubmit"))

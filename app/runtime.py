@@ -17,7 +17,9 @@ from devbox.store import environments
 from devbox.store import events
 import spawn as child_session
 from devbox.secrets import auth_relay
+from devbox.messaging import board
 import bootstrap
+import ci_waits
 import diagnostics
 from devbox.messaging import message_router
 from devbox.messaging import messages
@@ -65,6 +67,14 @@ def _typing_mirror(name):
     """NAME's user-typing lease as a helper mirrors it ({"holder", "ttl"}), or None to clear it."""
     lease = store.typing_held(name)
     return lease and {'holder': lease['holder'], 'ttl': lease['until'] - time.time()}
+
+
+def _same_prompt(watched, prompt):
+    """Whether PROMPT, pending now, is the one a digest was urgent about (by id when it recorded one)."""
+    if watched.get('prompt_id') is not None:
+        return prompt.get('id') == watched['prompt_id']
+    return prompt.get('type') == watched['type']
+
 
 class Remote:
     def __init__(self, config):
@@ -260,7 +270,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer')
+                  'prompt-answer', 'wait-ci', 'board')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -299,6 +309,8 @@ class Runtime:
         self.spawning = 0  # spawns under way; the auto-update waits for them
         self.browser = Browser()
         self.notifier = notify.Notifier()
+        self._ci_wait_task = None
+        self._release_task = None
         self.hub = status_hub.StatusHub(self)
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
@@ -308,12 +320,14 @@ class Runtime:
         store._atomic_write(str(self.path.parent / 'sessions.json'),
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
-    async def ensure(self, name, target='local', cwd='', restoring=False):
+    async def ensure(self, name, target='local', cwd='', restoring=False, expect_target=None):
         if not (store.valid_name(name) if restoring else store.valid_new_name(name)):
             raise ValueError('Invalid session or environment')
         async with self.lock:
             if target not in self.targets:  # under the lock, so a DELETE of the environment cannot slip in after
                 raise ValueError('Invalid session or environment')
+            if expect_target is not None and not _same_target(expect_target, self.targets[target]):
+                raise ValueError('Its environment was retargeted; kill the session and start a new one')  # checked under the lock, so an edit cannot slip in after
             old = self.sessions.get(name)
             if old and self.children.get(name) and self.children[name].returncode is None:
                 if old['connection'] == 'connected':
@@ -584,14 +598,15 @@ class Runtime:
         except Exception as exc:  # the records stay in the archive either way
             print('Could not hand %s widgets up: %s' % (name, exc), flush=True)
 
-    @staticmethod
-    def _log_child_ended(name, state, by=None):
+    def _log_child_ended(self, name, state, by=None):
         """Record in the parent's event log that its child NAME was killed, with its last state and PR (or None)."""
         try:
             meta = store.read_meta(name)
             parent = meta['parent'].partition(':')[0]
-            if parent and meta['kind'] != 'shell' and os.path.isdir(store.session_dir(parent)):
-                events.append(parent, 'child_ended', child=name, state=state, by=by, pr=pr_watcher.pr_for(name))
+            if parent and meta['kind'] != 'shell' and store.link_valid(meta):
+                events.append(parent, 'child_ended', child=name, child_uid=store.ensure_uid(name), state=state, by=by,
+                              pr=pr_watcher.pr_for(name))
+                messages.start_digest(parent, self.started_at)  # the PM reports this ending even with no child left
         except (OSError, ValueError) as exc:
             print('Could not log child_ended for %s: %s' % (name, exc), flush=True)
 
@@ -930,7 +945,7 @@ class Runtime:
         """Undo a half-made spawn: the session if it got far enough, and the worktree we created."""
         if name in self.sessions:
             with contextlib.suppress(Exception):
-                await self.kill(name)
+                await self.kill(name, by=parent)  # the PM's own cleanup: not an ending to wake it for
         if worktree and parent in self.sessions and self.sessions[parent]['target']['type'] == 'local':
             await asyncio.to_thread(child_session.remove_worktree, self.sessions[parent]['cwd'], worktree)
 
@@ -977,6 +992,10 @@ class Runtime:
             return self.widget_command(name, args)
         if operation == 'session-set':
             return await self.session_set(name, args)
+        if operation == 'wait-ci':
+            return self.wait_ci(name, args)
+        if operation == 'board':
+            return await asyncio.to_thread(board.snapshot, name, self.hub.subtree(name, depth=10), list(self.sessions))
         if operation == 'notes':
             action = args['action']
             if action == 'cat':
@@ -999,6 +1018,22 @@ class Runtime:
             await self.sync_meta(name)
         meta = store.read_meta(name)
         return {'title': meta['title'], 'work_item': meta['work_item'], 'prs': meta['prs']}
+
+    @staticmethod
+    def wait_ci(name, args):
+        """`devbox wait-ci`: start, list or cancel NAME's CI waits. The PR defaults to the session's own; a cancel
+        from a pane cancels only that pane's waits."""
+        action = args.get('action') or 'add'
+        if action == 'list':
+            return {'waits': ci_waits.listing(name)}
+        known = pr_watcher.pr_for(name) or next(reversed(store.read_meta(name).get('prs') or []), None)
+        ref = ci_waits.parse_ref(args['pr'], known) if args.get('pr') else None
+        if action == 'cancel':
+            return {'cancelled': ci_waits.cancel(name, ref, args.get('pane'))}
+        if not (ref or known):
+            raise ValueError('this session has no known PR; give one as owner/repo#N or a PR URL')
+        uid = store.read_meta(name).get('uid')
+        return {'wait': ci_waits.add(name, ref or known, args.get('timeout'), args.get('pane'), uid)}
 
     def widget_command(self, caller, args):
         """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant.
@@ -1284,7 +1319,22 @@ class Runtime:
         helper does the same for its sessions inside each snapshot)."""
         for name, entry in list(self.sessions.items()):
             if entry['target']['type'] == 'local':
-                messages.nudge_due(name, functools.partial(self.status, name))
+                messages.nudge_due(name, functools.partial(self.status, name), still_needed=self._digest_prompts_pending)
+
+    def _digest_prompts_pending(self, watch):
+        """Whether the WATCH prompts ({child, type, prompt_id}) of an urgent digest still need the PM:
+        "needed" while one is pending (or its child's state is unknown) and nobody types in the child,
+        "typing" while one is pending but the user is typing there, else "gone". A prompt with an id
+        is matched by it, so a replacement prompt of the same type is a different prompt."""
+        nodes, verdict = self.hub.nodes, 'gone'
+        for w in watch:
+            node = nodes.get(w['child'])
+            unknown = node is None or node.get('state') == 'unavailable'  # no news is not an answer
+            if unknown or any(_same_prompt(w, p) for p in node.get('prompts', ())):
+                if not store.typing_held(w['child']):
+                    return 'needed'
+                verdict = 'typing'
+        return verdict
 
     async def send_digests(self):
         """One digest message to each parent whose children's events are due (messages.digest_due)."""
@@ -1298,9 +1348,9 @@ class Runtime:
                 unknown = {c for c in node['children'] if c in nodes and nodes[c].get('state') == 'unavailable'}
                 digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown)
                 if digest:
-                    body, urgent = digest
+                    body, urgent, watch = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
-                                                'urgent' if urgent else 'quiet')
+                                                'urgent' if urgent else 'quiet', watch)
             except (OSError, ValueError) as exc:
                 print('Could not send the digest to %s: %s' % (name, exc), flush=True)
 
@@ -1325,13 +1375,31 @@ class Runtime:
             if ticks % 2 == 0 and self.notifier.enabled:
                 with contextlib.suppress(Exception):
                     await self.notifier.cycle(self)
+            if ticks % pr_watcher.WAIT_TICKS == 0 and self._ci_wait_due():
+                self._ci_wait_task = asyncio.ensure_future(self._ci_wait_cycle())
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
+                if self._release_task is None or self._release_task.done():
+                    self._release_task = asyncio.ensure_future(self._release_cycle())
             if ticks % updates.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await updates.cycle(self)
             await asyncio.sleep(1)
+
+    async def _release_cycle(self):
+        """One pass of release discovery, off the poll loop so slow GitHub reads never hold up the sessions."""
+        with contextlib.suppress(Exception):
+            await pr_watcher.release_cycle(self)
+
+    def _ci_wait_due(self):
+        """A fast CI-wait poll is due while a wait is pending and the last poll has finished."""
+        return (self._ci_wait_task is None or self._ci_wait_task.done()) and ci_waits.pending()
+
+    async def _ci_wait_cycle(self):
+        """One fast CI-wait poll, off the poll loop so its fetches and log tails never hold up the sessions."""
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(pr_watcher.wait_cycle(self), pr_watcher.WAIT_BUDGET)
 
     async def _poll_remote(self, name, remote):
         """Exchange one snapshot with a remote session and start its new requests."""

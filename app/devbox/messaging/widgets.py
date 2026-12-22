@@ -15,6 +15,7 @@ Every document carries `rev`, which moves on each write, so a reader can poll ch
 Writes take the session lock (devbox_store._locked), shared with notes and meta.
 """
 import json
+import math
 import os
 import re
 import time
@@ -143,6 +144,15 @@ REGISTRY = {
         "state": Field(max_len=3000),
         "next": Field(max_len=3000),
     }, prefix="s"),
+    # A work manager's board: the efforts' priority order and the dependencies between them (board.py).
+    "board": Spec("items", {
+        "kind": Field("choice", choices=("effort", "dep"), default="effort"),
+        "effort": Field(max_len=64, required=True),
+        "uid": Field(max_len=64),
+        "on": Field(max_len=64),
+        "on_uid": Field(max_len=64),
+        "note": Field(max_len=500),
+    }, prefix="b"),
 }
 
 
@@ -214,6 +224,13 @@ def read(name, widget, type=None, limit=None):
         entries = [e for e in entries if e.get("type") in wanted]
     limit = LOG_DEFAULT_LIMIT if limit is None else limit
     return {"widget": widget, "shape": shape, "rev": rev, "items": entries[-limit:] if limit else entries}
+
+
+def document_now(name, widget):
+    """An items widget's {rev, items}, read without the session lock: writes are atomic, so one read
+    is consistent, and a folder that is being archived is not recreated by the read."""
+    doc = _items_doc(name, widget)
+    return {"rev": doc["rev"], "items": doc["items"]}
 
 
 def revs(name):
@@ -318,8 +335,8 @@ def counters(name):
 
 
 def _counted_files(name):
-    return [_path(name, "needs"), _path(name, "todo"), _path(name, "status"), _meta_path(name, "journal"),
-            store.notes_path(name)]
+    return [_path(name, "needs"), _path(name, "todo"), _path(name, "status"), _path(name, "board"),
+            _meta_path(name, "journal"), store.notes_path(name)]
 
 
 def _stamp(path):
@@ -530,7 +547,7 @@ def _log_patch(name, widget, s, ops, by):
             if op.get("id") not in (None, ""):
                 raise ValueError("%s ids are generated: leave id out of an add" % widget)
             seq += 1
-            record = {"op": "add", "id": "%s%d" % (s.prefix or widget[0], seq), "at": time.time(), "by": by,
+            record = {"op": "add", "id": "%s%d" % (s.prefix or widget[0], seq), "at": _entry_time(op), "by": by,
                       **_fields(s, op.get("fields") or {}, defaults=True)}
             changes.append({"op": "add", "before": None, "after": _entry(record)})
         else:
@@ -543,6 +560,18 @@ def _log_patch(name, widget, s, ops, by):
     _append_lines(name, widget, lines)
     _write_json(name, _meta_path(name, widget), {"seq": seq, "rev": rev + 1})
     return {"rev": rev + 1, "items": _log_entries(name, widget)[-LOG_DEFAULT_LIMIT:], "changes": changes}
+
+
+def _entry_time(op):
+    """When an added entry happened: the op's `at` (an import back-dates to a hand-off's date), else now.
+    Never in the future."""
+    now = time.time()
+    at = op.get("at")
+    if at is None:
+        return now
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at > now:
+        raise ValueError("at must be a past time, in seconds since the epoch")
+    return float(at)
 
 
 def _logged_seq(name, widget):
@@ -604,7 +633,7 @@ def _log_entries(name, widget):
                 continue  # a torn line
             if isinstance(record, dict):
                 _fold_into(entries, record)
-    return list(entries.values())
+    return sorted(entries.values(), key=lambda e: e.get("at") or 0)  # a back-dated import sorts into place
 
 
 def _entry(record):

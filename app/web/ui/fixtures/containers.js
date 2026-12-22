@@ -9,6 +9,7 @@ import {Menu} from '../menu.js';
 import {Modal, Sheet} from '../overlay.js';
 import {Cmd} from '../cmd.js';
 import {SESSIONS, MENU} from './data.js';
+import {actionItems, KillBody} from '../session-actions.js';
 
 const actions = () => html`<${Button} size="sm" variant="ghost" icon="terminal">Terminal<//><${Button} size="sm">Open<//><${Menu} items=${MENU}/>`;
 
@@ -55,4 +56,23 @@ export const overlay = {name: 'Modal and sheet', note: 'Desktop modal on a scrim
 export const cmd = {name: 'Command', note: 'A command to copy, with an icon button sized to the field', states: {
   default: () => html`<${Cmd} text="devbox upgrade --restart"/>`,
   long: () => html`<div style=${{maxWidth: '260px'}}><${Cmd} text="node --test 'app/tests/**/*.test.{cjs,mjs}' --test-reporter=spec"/></div>`,
+}};
+
+const PM = {name: 'pm-ui', kind: 'agent'};
+const CHILD = {name: 'ui-414', title: 'Session actions menu', kind: 'agent', parent: 'pm-ui'};
+const PRS = [{repo: 'acme/web', n: 412, state: 'open', title: 'Session actions menu', checks: 'pass'}, {repo: 'acme/web', n: 415, state: 'draft', title: 'Kill dialog copy'}];
+const NEEDS = [{id: 'n1', text: 'Pick a name for the new widget'}, {id: 'n2', text: 'Approve the staging migration'}];
+const kill = (impact) => () => html`<div class="cat-stage"><${Modal} title="Kill Session actions menu?" sub="Ends ui-414 for good."
+  footer=${html`<${Button} variant="ghost">Keep it<//><${Button} variant="danger" icon="trash">Kill session<//>`}>
+  <${KillBody} session=${CHILD} sessions=${[PM, CHILD]} impact=${impact} onRetry=${() => {}}/><//></div>`;
+
+export const sessionActions = {name: 'Session actions', note: 'The ⋯ menu on cards, rail rows, the child view and the top bar; Kill asks first and lists what it hands up and what stays open', states: {
+  'menu, every action': () => html`<div class="cat-menu"><${Menu} label="Session actions" items=${actionItems(CHILD)} defaultOpen/></div>`,
+  'menu on the session\'s own page': () => html`<div class="cat-menu"><${Menu} label="Session actions" items=${actionItems(CHILD, {hide: ['open', 'terminal']})} defaultOpen/></div>`,
+  'menu for a scratch shell': () => html`<div class="cat-menu"><${Menu} label="Session actions" items=${actionItems({name: 'ui-414-sh', kind: 'shell'})} defaultOpen/></div>`,
+  'menu with page entries': () => html`<div class="cat-menu"><${Menu} label="Session actions" items=${actionItems(CHILD, {extra: [{id: 'message', icon: 'message', label: 'Message'}]})} defaultOpen/></div>`,
+  'kill: hand-up items and PRs': kill({loading: false, error: '', needs: NEEDS, prs: PRS}),
+  'kill: nothing open': kill({loading: false, error: '', needs: [], prs: []}),
+  'kill: loading': kill({loading: true, error: '', needs: [], prs: []}),
+  'kill: could not load': kill({loading: false, error: 'Request failed (502)', needs: [], prs: []}),
 }};

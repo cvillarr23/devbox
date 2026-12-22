@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
-import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;
@@ -39,11 +39,12 @@ function usePhone() {
   return phone;
 }
 
-function menuItems(s) {
-  return [s.connection !== 'connected' && {id: 'reconnect', icon: 'refresh', label: 'Reconnect'},
-    {id: 'report', icon: 'flag', label: 'Report a problem'},
-    s.kind !== 'shell' && {id: 'adopt', icon: 'handoff', label: S.parentOf(s) ? 'Move…' : 'Adopt…'},
-    '-', {id: 'kill', icon: 'trash', label: 'Kill session…', danger: true}].filter(Boolean);
+// The ⋯ menu every card and row carries; Report and Adopt are the home page's own entries.
+function SessionMenu({s, sessions, refresh, report, kill}) {
+  const extra = [
+    s.kind !== 'shell' && {id: 'adopt', icon: 'handoff', label: S.parentOf(s) ? 'Move…' : 'Adopt…', run: () => window.devboxMembership.joinPm(s.name, refresh).catch((e) => report(e.message))},
+    {id: 'report', icon: 'flag', label: 'Report a problem', run: () => window.devboxReport.open({session: s.name})}].filter(Boolean);
+  return html`<${SessionActions} session=${s} sessions=${sessions} extra=${extra} urls=${{terminal: `/s/${s.port - C.portStart}/`}} onChanged=${refresh} onKill=${kill} onError=${report}/>`;
 }
 
 // What the card has no slot for: unread messages, an ended parent, children and a disconnect.
@@ -55,16 +56,14 @@ function CardNotes({s, sessions}) {
     ${s.connection !== 'connected' && html`<${Badge} tone="bad">${s.connection}<//>`}`;
 }
 
-function CardActions({s, sessions, onMenu}) {
+function CardActions({s, sessions, menu}) {
   return html`<${CardNotes} s=${s} sessions=${sessions}/>
-    <a class="dx-btn sm ghost" href=${`/s/${s.port - C.portStart}/`} target="_blank" rel="noopener"><${Icon} n="terminal"/>Terminal</a>
-    <a class="dx-btn sm" href=${viewUrl(s.name)} target="_blank" rel="noopener">Open</a>
-    <${Menu} items=${menuItems(s)} onPick=${(id) => onMenu(id, s)}/>`;
+    <${SessionMenu} s=${s} sessions=${sessions} ...${menu}/>`;
 }
 
-function Cards({items, sessions, onMenu}) {
+function Cards({items, sessions, menu}) {
   const Card = registry.get('session-card');
-  return html`<div class="home-grid">${items.map((s) => html`<div class="home-card" key=${s.name} onClick=${openUnlessControl(s.name)}><${Card} session=${H.cardSession(s, sessions)} actions=${html`<${CardActions} s=${s} sessions=${sessions} onMenu=${onMenu}/>`}/></div>`)}</div>`;
+  return html`<div class="home-grid">${items.map((s) => html`<div class="home-card" key=${s.name} onClick=${openUnlessControl(s.name)}><${Card} session=${H.cardSession(s, sessions)} actions=${html`<${CardActions} s=${s} sessions=${sessions} menu=${menu}/>`}/></div>`)}</div>`;
 }
 
 // A PR pill that links to the PR; a tap on it does not also open the session.
@@ -81,15 +80,15 @@ const openUnlessControl = (name) => (e) => {
   if (!e.target.closest('a, button, input, select, textarea, [role=menu], [role=menuitem], [role=dialog]')) open(viewUrl(name));
 };
 
-function SessionRow({s, sessions, onMenu}) {
+function SessionRow({s, sessions, menu}) {
   const c = H.cardSession(s, sessions);
   return html`<${Row} onClick=${openUnlessLink(s.name)} lead=${html`<${Dot} tone=${STATE_DOT[c.state]} pulse=${c.state === 'waiting'}/><span class="dx-sr">${c.state}</span>`} title=${html`<b>${c.title || c.name}</b>`}
     meta=${html`<span class="mono">${c.name}</span>${c.wi && html`<${WorkItem} wi=${c.wi}/>`}${c.needs && html`<${Badge} tone="waiting" icon="flag">${c.needs}<//>`}${c.todo && html`<span class="mono">${c.todo[0]}/${c.todo[1]}</span>`}${c.blocked && html`<${Badge} tone="bad" icon="alert">${c.blocked === true ? 1 : c.blocked} blocked<//>`}<${CardNotes} s=${s} sessions=${sessions}/>${c.prs.map((pr) => (pr.url ? html`<${PRLink} key=${pr.repo + pr.n} pr=${pr}/>` : html`<${registry.get('pr-badge')} key=${pr.repo + pr.n} pr=${pr}/>`))}`}
-    trail=${html`<${Time} t=${c.age}/><${Menu} items=${menuItems(s)} onPick=${(id) => onMenu(id, s)}/>`}/>`;
+    trail=${html`<${Time} t=${c.age}/><${SessionMenu} s=${s} sessions=${sessions} ...${menu}/>`}/>`;
 }
 
-function Rows({items, sessions, onMenu}) {
-  return html`<${List}>${items.map((s) => html`<${SessionRow} key=${s.name} s=${s} sessions=${sessions} onMenu=${onMenu}/>`)}<//>`;
+function Rows({items, sessions, menu}) {
+  return html`<${List}>${items.map((s) => html`<${SessionRow} key=${s.name} s=${s} sessions=${sessions} menu=${menu}/>`)}<//>`;
 }
 
 function groupTitle(group, how, count, items) {
@@ -97,13 +96,13 @@ function groupTitle(group, how, count, items) {
   return (group || 'Sessions') + ' · ' + count;
 }
 
-function Groups({groups, how, sessions, phone, onMenu}) {
+function Groups({groups, how, sessions, phone, menu}) {
   const Body = phone ? Rows : Cards;
   return groups.map(([group, items]) => {
     const title = groupTitle(group, how, items.length, items);
     return phone
-      ? html`<${Section} key=${group} title=${title} heading=${2}><${Body} items=${items} sessions=${sessions} onMenu=${onMenu}/><//>`
-      : html`<section key=${group}><h2 class="home-ghead">${title}</h2><${Body} items=${items} sessions=${sessions} onMenu=${onMenu}/></section>`;
+      ? html`<${Section} key=${group} title=${title} heading=${2}><${Body} items=${items} sessions=${sessions} menu=${menu}/><//>`
+      : html`<section key=${group}><h2 class="home-ghead">${title}</h2><${Body} items=${items} sessions=${sessions} menu=${menu}/></section>`;
   });
 }
 
@@ -125,14 +124,6 @@ function ViewControls({view, set}) {
     <${Field} id="sort" label="Sort by"><${Select} id="sort" value=${view.sort} options=${asOptions(SORTS)} onChange=${change('sort')}/><//>
     <${Field} id="direction" label="Order"><${Select} id="direction" value=${view.direction} options=${asOptions([['desc', 'Descending'], ['asc', 'Ascending']])} onChange=${change('direction')}/><//>
     <${Field} id="group" label="Group by"><${Select} id="group" value=${view.group} options=${asOptions(GROUPS)} onChange=${change('group')}/><//></div>`;
-}
-
-function KillModal({s, sessions, onClose, onKill, error}) {
-  const shells = sessions.filter((o) => o.kind === 'shell' && S.parentOf(o) === s.name).map((o) => o.name);
-  return html`<${Overlay} onClose=${onClose}><${Modal} title=${'Kill ' + (s.title || s.name) + '?'} sub=${'Ends ' + s.name + ' for good.'} onClose=${onClose}
-    footer=${html`<${Button} variant="ghost" onClick=${onClose}>Keep it<//><${Button} variant="danger" icon="trash" onClick=${onKill}>Kill session<//>`}>
-    ${shells.length > 0 && html`<p>Its scratch shells end with it: ${shells.join(', ')}.</p>`}
-    ${error && html`<${Empty} err title=${error}/>`}<//><//>`;
 }
 
 function NewSessionModal({onClose, onCreated}) {
@@ -205,34 +196,22 @@ function useSessions() {
   return [state, refresh];
 }
 
-function Body({state, groups, view, phone, onMenu, refresh}) {
+function Body({state, groups, view, phone, menu, refresh}) {
   if (state.sessions === null) return state.error ? html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>` : html`<${Loading}/>`;
   return html`${state.error && html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>`}
-    ${groups.length ? html`<${Groups} groups=${groups} how=${view.group} sessions=${state.sessions} phone=${phone} onMenu=${onMenu}/>` : html`<${Empty} big title=${view.filter ? 'No session matches.' : 'No registered sessions'} hint=${view.filter ? 'Try a title, issue or repository.' : 'New session starts one.'}/>`}`;
+    ${groups.length ? html`<${Groups} groups=${groups} how=${view.group} sessions=${state.sessions} phone=${phone} menu=${menu}/>` : html`<${Empty} big title=${view.filter ? 'No session matches.' : 'No registered sessions'} hint=${view.filter ? 'Try a title, issue or repository.' : 'New session starts one.'}/>`}`;
 }
 
 function Home() {
   const [state, refresh] = useSessions();
   const phone = usePhone();
   const [view, setView] = useState({filter: '', sort: stored('sort', SORTS.map((o) => o[0]), 'last_activity_at'), direction: stored('direction', ['asc', 'desc'], 'desc'), group: stored('group', GROUPS.map((o) => o[0]), 'state')});
-  const [killing, setKilling] = useState(null);
-  const [killError, setKillError] = useState('');
   const [creating, setCreating] = useState(false);
   const sessions = state.sessions || [];
   const needing = sessions.filter((s) => s.status === 'waiting' || s.needs_open > 0).length;
   const [problem, setProblem] = useState('');
-  const onMenu = async (id, s) => {
-    setProblem('');
-    if (id === 'kill') { setKillError(''); setKilling(s); return; }
-    try {
-      if (id === 'reconnect') { await post('/api/sessions/' + encodeURIComponent(s.name) + '/reconnect'); await refresh(); }
-      if (id === 'report') window.devboxReport.open({session: s.name});
-      if (id === 'adopt') await window.devboxMembership.joinPm(s.name, refresh);
-    } catch (e) { setProblem(e.message); }
-  };
-  const kill = async () => {
-    try { await api('/api/sessions/' + encodeURIComponent(killing.name), {method: 'DELETE'}); setKilling(null); await refresh(); } catch (e) { setKillError(e.message); }
-  };
+  const [killing, setKilling] = useState(null);
+  const menu = {refresh, report: setProblem, kill: setKilling};
   return html`<${TopBar} crumb=${html`<b>Sessions</b>${needing > 0 && html`<${Badge} tone="waiting" icon="flag">${needing} need you<//>`}`}>
     <span class="tgrp"><${Seg} size="sm" label="View" options=${['List', 'Graph']} value="List" onChange=${(v) => { if (v === 'Graph') location.href = '/graph'; }}/>
     <${Input} id="home-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${view.filter} onInput=${(filter) => setView({...view, filter})}/>
@@ -244,9 +223,9 @@ function Home() {
       <${ViewControls} view=${view} set=${setView}/>
       ${problem && html`<${Empty} err title=${problem}/>`}
       <p class="home-count" aria-live="polite">${state.sessions ? (sessions.length ? sessions.length + ' sessions' : '') : 'Loading sessions…'}</p>
-      <${Body} state=${state} groups=${arrange(sessions, view)} view=${view} phone=${phone} onMenu=${onMenu} refresh=${refresh}/>
+      <${Body} state=${state} groups=${arrange(sessions, view)} view=${view} phone=${phone} menu=${menu} refresh=${refresh}/>
     </main>
-    ${killing && html`<${KillModal} s=${killing} sessions=${sessions} error=${killError} onClose=${() => setKilling(null)} onKill=${kill}/>`}
+    ${killing && html`<${KillDialog} session=${killing} sessions=${sessions} onClose=${() => setKilling(null)} onKilled=${() => { setKilling(null); refresh(); }}/>`}
     ${creating && html`<${NewSessionModal} onClose=${() => setCreating(false)} onCreated=${() => { setCreating(false); refresh(); }}/>`}`;
 }
 

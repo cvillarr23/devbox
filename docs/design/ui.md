@@ -37,8 +37,7 @@ Engineering rules that ride along:
 
 Mono is for things a person might copy or scan in a column: times, refs, branches, commands and kinds.
 
-**Themes.** Light is the default. Dark follows `prefers-color-scheme`. High contrast is chosen automatically under `prefers-contrast: more`. `data-theme="light|dark|hc"` on the root overrides the OS. `app/web/ui/boot.js` sets it from the stored choice (`setTheme`), which Settings › Appearance will offer.
-
+**Themes.** Light is the default. Dark follows `prefers-color-scheme`. High contrast is chosen automatically under `prefers-contrast: more`. `data-theme="light|dark|hc|grove"` on the root overrides the OS. Grove (cream and green, Figtree) is a tokens-only proof of concept; it follows `prefers-color-scheme` for its light and dark variants. `app/web/ui/boot.js` sets it from the stored choice (`setTheme`), which Settings › Appearance will offer. `app/web/ui/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or the OS scheme changes; the terminal stays dark in the light theme.
 **Sizes (density).** There is one design language at two sizes, and only the metrics change. `data-density="compact"` (15px text, 32px controls, 36px rows) applies with a fine pointer wider than 700px. `comfortable` (16px, 44px, 48px) applies on touch and phones. `boot.js` sets it, with a stored override (`setDensity`). Any element can set `data-density` to size its subtree, as the catalog does.
 
 ## Framework
@@ -73,7 +72,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 
 | Family | Components |
 |---|---|
-| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last) |
+| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last; an action sheet on a phone), `SessionActions` (the session ⋯: Open, Terminal, Hand off, Restart, Kill with its live Kill dialog; classic scripts use `session-actions.js`'s `mount`) |
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
 | Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` |
@@ -82,7 +81,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
-| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`) |
+| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/board-model.js`) |
 | Graph | `GraphCanvas` (pan, zoom, Fit, legend), `GraphNode`, `GraphEdge`, `GraphLegend`, `GraphFilters` (node-type chips, Needs me only), `GraphDetail` (the selection panel), `GraphTree` (the phone's rows); the pure model and layout are `ui/graph-model.js` |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
@@ -153,4 +152,4 @@ A mount widget uses `ctx.poll` instead of `setInterval`, so a folded widget stop
 
 ### Widgets on a phone
 
-At 700px and narrower a session page has a bottom tab bar, Terminal and Widgets. The Widgets tab shows the widget host full screen with the same fold state, and its label carries the Needs-me open count. The widgets cover the terminal and never hide it with `display:none`, because a zero-size terminal frame would resize the shared session. On a PM page the same tab joins Needs me, Children and Terminal.
+At 700px and narrower a session page has a bottom tab bar, Terminal and Widgets. The Widgets tab shows the widget host full screen with the same fold state, and its label carries the Needs-me open count. The widgets cover the terminal and never hide it with `display:none`, because a zero-size terminal frame would resize the shared session. On a PM page the same tab joins Needs me, Children and Terminal. On a work manager's page, Board takes the Children tab's place; the board's **All children** button opens the rail.

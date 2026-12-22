@@ -4,6 +4,7 @@
 (function () {
   const M = window.devboxWorkspaceModel;
   const N = window.devboxNeeds;
+  const B = window.devboxBoard;
   let prBadgeHook = null;
 
   window.devboxWorkspace = {
@@ -25,13 +26,9 @@
   const isPhone = () => matchMedia('(max-width:700px)').matches;
   let ctx, state = null, selected = null, mode = 'pm', stream = null;
   const expanded = new Set();
-  let promptBox, needsBox, msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
+  let promptBox, needsBox, boardBox, msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
-  const typingHolder = 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random());  // this tab, on every child's typing lease
-  const leases = new Map();  // child -> {state, timer}: this tab's typing lease (M.typingLease)
-  const leaseChain = new Map();  // child -> its last lease request, so a take never lands after its release
-  const leaseSeq = new Map();  // child -> the number of its latest lease request
-  const LEASE_TIMEOUT = 5000;  // ms: a stalled request gives up, so later ones in the chain still go out
+  let leases, typingHolder;  // this tab's typing leases (ctx.leases, shared with the page's own terminal) and its holder id
   let tabAt = 0;  // when Tab was last pressed on this page: moving focus into a terminal by keyboard is allowed
   let focusedFrame = null;  // the frame the user put focus in, until it loses focus
   let typingChip;
@@ -44,7 +41,10 @@
   const cardsOn = () => M.cardsEnabled(ctx.prefs.get('promptCards', 'auto'), ctx.clientMode && ctx.clientMode());
 
   function start(options) {
-    ctx = options;  // {pm, prefs, term, rail, pane, panel, showBrowser, hideBrowser, onMode}
+    ctx = options;  // {pm, prefs, term, rail, pane, panel, leases, showBrowser, hideBrowser, onMode}
+    leases = ctx.leases;
+    typingHolder = leases.holder;
+    leases.onChange = () => syncChip();
     rail = ctx.rail;
     pane = ctx.pane;
     term = ctx.term;
@@ -54,6 +54,13 @@
     mode = selected ? 'child' : 'pm';
     buildPane();
     addEventListener('devbox:display', () => { lastText = {}; rerender(); syncFrames(); });
+    // The phone's children list is phone-only. Maximize follows the window's own resize listener; no
+    // rerender here, which would discard an unsent message in the composer.
+    matchMedia('(max-width:700px)').addEventListener('change', () => {
+      document.body.classList.remove('ws-open');
+      if (state) renderTabs();  // the Children tab's highlight follows ws-open
+      if (state && mode === 'board') renderBoard();  // the layout changes, and a read missed while covered starts
+    });
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
     // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
@@ -118,6 +125,16 @@
     syncFrames();
   }
 
+  function showBoard() {
+    if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
+    selected = null;
+    mode = 'board';
+    setUrl(null);
+    ctx.onMode && ctx.onMode(mode);
+    render();
+    syncFrames();
+  }
+
   function showMessages(child) {
     if (!state) return;
     if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
@@ -141,15 +158,17 @@
     renderRail();
     renderTabs();
     const browserOpen = !!ctx.panel && !ctx.panel.hidden;
+    if (browserOpen) B.clearBoard(boardBox);  // nothing in a covered board (a retry countdown) keeps running
     pane.hidden = mode === 'pm' || browserOpen;
     term.hidden = mode !== 'pm' || browserOpen;
     if (browserOpen) return;
     const shell = mode === 'child' && state.nodes[selected] && state.nodes[selected].kind === 'shell';
     sections({head: mode === 'child' && !shell, cards: mode === 'child' && !shell, links: mode === 'child' && !shell,
-      term: mode === 'child' && !shell, queue: mode === 'prompts', messages: mode === 'messages', shell, form: mode === 'new'});
+      term: mode === 'child' && !shell, queue: mode === 'prompts', board: mode === 'board', messages: mode === 'messages', shell, form: mode === 'new'});
     if (shell) renderShell();
     else if (mode === 'child') renderChild();
     else if (mode === 'prompts') renderQueue();
+    else if (mode === 'board') renderBoard();
     else if (mode === 'messages') renderMessages();
     else if (mode === 'new') renderForm();
   }
@@ -162,11 +181,15 @@
     const count = M.promptCount(state.nodes, state.root) + N.treeCount(state.nodes, state.root);
     const widgets = document.body.classList.contains('sv-widgets');
     term.inert = widgets;
-    const active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
+    syncBoardCover();
+    const manager = B.hasBoard(state.nodes, state.root);
+    let active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
+    if (manager && active === 'children') active = 'board';  // a work manager's Board tab stands in for Children
     const leaveWidgets = () => { document.body.classList.remove('sv-widgets'); term.inert = false; };
     const leave = (fn) => () => { leaveWidgets(); fn(); };
     const defs = [['prompts', '⚑ Needs me', count, leave(showQueue)],
-      ['children', '☰ Children', unread, () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
+      manager ? ['board', '▦ Board', unread, () => { leaveWidgets(); document.body.classList.remove('ws-open'); showBoard(); }]
+        : ['children', '☰ Children', unread, () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
       ['terminal', '>_ Terminal', 0, leave(() => select(null))],
       ['widgets', 'Widgets', window.devboxNeedsOpen || 0, () => document.body.classList.add('sv-widgets')]];
     const out = defs.map(([id, label, n, fn]) => {
@@ -178,6 +201,7 @@
       return b;
     });
     bar.replaceChildren(...out);
+    if (mode === 'board' && widgets) B.clearBoard(boardBox);  // the Widgets tab covers the board
   }
 
   for (const type of ['devbox:needs-count', 'devbox:phone-tab']) addEventListener(type, () => { if (ctx && state) renderTabs(); });
@@ -189,6 +213,8 @@
     termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && cardsOn());
     queue.hidden = !show.queue;
     msgBox.hidden = !show.messages;
+    boardBox.hidden = !show.board;
+    if (!show.board) B.clearBoard(boardBox);
     if (!show.messages) stopMessagePoll();
     shellBox.hidden = !show.shell;
     formBox.hidden = !show.form;
@@ -249,6 +275,7 @@
   function renderRail() {
     const now = Date.now() / 1000;
     const out = document.createDocumentFragment();
+    if (B.hasBoard(state.nodes, state.root)) out.append(boardRailRow());
     out.append(needsRailRow());
     const unread = M.messageThreads(state).reduce((sum, t) => sum + t.unread, 0);
     const mb = railButton(null, mode === 'messages', () => showMessages(null));
@@ -302,7 +329,7 @@
       if (n.connection && n.connection !== 'connected') sub.append(el('span', n.connection));
       main.append(sub);
       b.append(main);
-      wrap.append(b);
+      wrap.append(b, sessionMenu(n, 'rail'));
       out.append(wrap);
     }
     out.append(el('div', 'Shells', 'ws-section'));
@@ -310,7 +337,9 @@
       const b = railButton(null, mode === 'child' && selected === sh.name, () => select(sh.name));
       b.dataset.child = sh.name;
       b.append(el('span', '>_', 'ws-dot'), el('span', sh.name, 'ws-name'));
-      out.append(b);
+      const item = el('div', undefined, 'ws-item');
+      item.append(b, sessionMenu({...sh, kind: 'shell'}, 'rail'));
+      out.append(item);
     }
     const actions = el('div', undefined, 'ws-rail-actions');
     actions.append(action('+ Shell', openShell), action('Adopt…', () => window.devboxMembership && devboxMembership.adopt(ctx.pm)), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncFrames(); }));
@@ -331,7 +360,17 @@
       for (const n of state.ended) d.append(el('div', n.title || n.name, 'ws-sub'));
       out.append(d);
     }
-    rail.replaceChildren(out);
+    keepFocus(() => rail.replaceChildren(out));
+    pruneMenus();
+  }
+
+  // A work manager's first rail row: its board of efforts, with the decisions waiting once it has loaded.
+  function boardRailRow() {
+    const b = railButton(null, mode === 'board', showBoard);
+    const n = boardSig === B.signature(state.nodes, state.root) ? B.decisionCount(board) : 0;  // a stale count shows nothing
+    b.append(el('span', '▦', 'ws-dot'), el('span', 'Board', 'ws-name'), el('span', n ? String(n) : '', 'ws-count'));
+    if (n) b.title = n + ' decision' + (n === 1 ? '' : 's') + ' waiting on you';
+    return b;
   }
 
   // The rail's first row: the subtree's prompts plus its open Needs-me items.
@@ -357,6 +396,7 @@
     needsBox = el('div', undefined, 'dx-section');
     queue.append(promptBox, needsBox);
     msgBox = el('div', undefined, 'ws-messages');
+    boardBox = el('div', undefined, 'ws-board');
     termBox = el('div', undefined, 'ws-term');
     frameNote = el('div', '', 'muted ws-note');
     frameSlot = el('div', undefined, 'ws-frame-slot');  // where the selected child's frame is laid over
@@ -387,10 +427,48 @@
     shellFrame.allow = 'clipboard-read; clipboard-write';
     shellBox.append(shellTitle, shellFrame);
     formBox = el('div', undefined, 'ws-form');
-    pane.append(header, linksBox, cards, queue, msgBox, termBox, shellBox, formBox);
+    pane.append(header, linksBox, cards, queue, boardBox, msgBox, termBox, shellBox, formBox);
   }
 
   const hideKey = () => 'ws.' + ctx.pm + '.hideTerminal';
+
+  // The ⋯ menu of a child or shell, drawn by the shared session-actions component into a host element that
+  // lives as long as the page: the rail and header re-render often, and an open menu must survive that.
+  const menuHosts = new Map();
+
+  // Moving a menu host into a rebuilt container drops focus from an open menu's item; put it back.
+  function keepFocus(rebuild) {
+    const at = document.activeElement;
+    const inMenu = at && at.closest && at.closest('.ws-menu-host');
+    rebuild();
+    if (inMenu && at.isConnected) at.focus();
+  }
+
+  // A child that has gone takes its menu, and any open Kill dialog, with it.
+  function pruneMenus() {
+    const live = new Set([...Object.keys(state.nodes || {}), ...M.shells(state).map((sh) => sh.name)]);
+    for (const [key, host] of menuHosts) {
+      if (live.has(key.slice(key.indexOf(':') + 1))) continue;
+      window.devboxSessionActions.unmount(host);
+      menuHosts.delete(key);
+    }
+  }
+
+  function sessionMenu(n, where) {
+    const key = where + ':' + n.name;
+    if (!menuHosts.has(key)) menuHosts.set(key, el('span', undefined, 'ws-menu-host'));
+    const host = menuHosts.get(key);
+    const header = where === 'header';
+    const hidden = !!ctx.prefs.get(hideKey(), false);
+    const extra = header ? [
+      !isPhone() && {id: 'maximize', icon: 'split', label: 'Maximize', run: () => setMaximized(true)},
+      {id: 'hide-terminal', icon: 'terminal', label: hidden ? 'Show terminal' : 'Hide terminal', run: () => { ctx.prefs.set(hideKey(), !hidden); lastText = {}; render(); syncFrames(); }},
+      {id: 'message', icon: 'message', label: 'Message', run: () => showMessages(n.name)},
+      window.devboxMembership && n.kind !== 'shell' && {id: 'detach', icon: 'handoff', label: 'Detach', run: () => devboxMembership.detach(n.name, ctx.pm)}].filter(Boolean) : [];
+    window.devboxSessionActions.mount(host, {session: n, extra, urls: {terminal: M.terminalHref(n.name, ctx.pm, isPhone())}, beforeInput: (s) => leases.event(s.name, 'blur'),
+      onError: (message) => alert(message)});
+    return host;
+  }
 
   function renderChild() {
     const n = state.nodes[selected];
@@ -415,26 +493,10 @@
       bar.append(mail);
     }
     const actions = el('div', undefined, 'ws-actions');
-    const full = el('a', 'Open full terminal ↗', 'btn');
-    full.href = M.terminalHref(n.name, ctx.pm, isPhone());
-    const hide = el('button', ctx.prefs.get(hideKey(), false) ? 'Show terminal ▾' : 'Hide terminal ▴', 'btn');
-    hide.type = 'button';
-    hide.onclick = () => { ctx.prefs.set(hideKey(), !ctx.prefs.get(hideKey(), false)); lastText = {}; render(); syncFrames(); };
-    const msg = action('Message', () => showMessages(n.name));
-    actions.append(full, hide, msg);
-    if (!isPhone()) {
-      const max = action('Maximize ⤢', () => setMaximized(true));
-      max.classList.add('ws-max-btn');
-      actions.insertBefore(max, hide);
-    }
-    if (window.devboxMembership && n.kind !== 'shell') {
-      const detach = el('button', 'Detach', 'btn');
-      detach.type = 'button';
-      detach.onclick = () => devboxMembership.detach(n.name, ctx.pm);
-      actions.append(detach);
-    }
-    h.append(title, bar, actions);
-    header.replaceChildren(h);
+    actions.append(sessionMenu(n, 'header'));
+    title.append(actions);
+    h.append(title, bar);
+    keepFocus(() => header.replaceChildren(h));
     syncChip();
     termBox.hidden = !!ctx.prefs.get(hideKey(), false) && cardsOn();
     renderLinks(n);
@@ -561,6 +623,127 @@
     needsAgain = true;
     await loadNeeds();
     renderNeeds(M.promptCount(state.nodes, state.root));
+  }
+
+  // --- the work-manager board: read again whenever the tree stream moves what it shows ---------
+  // boardSig: the tree signature the shown board was read at; triedSig: the last one a read was tried at,
+  // so a failed read is retried on a real change or Retry, not on every tree patch.
+  let board = null, boardSig = '', triedSig = '', boardLoading = false, boardAgain = false, boardTicket = 0;
+  let boardBusy = false, boardNote = null, boardError = '', boardView = 'Board';
+
+  function renderBoard() {
+    if (boardVisible()) drawBoard();
+    loadBoard();
+  }
+
+  // The board is on screen: its mode, and neither the shared browser nor the phone's Widgets tab over it.
+  const boardVisible = () => mode === 'board' && !(ctx.panel && !ctx.panel.hidden) && !document.body.classList.contains('sv-widgets') && !railCovers();
+  // On a phone the children rail (All children) covers the board.
+  const railCovers = () => isPhone() && document.body.classList.contains('ws-open');
+  // The covered board takes no focus and shows nothing running; once the rail closes it reads again.
+  function syncBoardCover() {
+    const covered = railCovers();
+    if (boardBox.inert === covered) return;
+    boardBox.inert = covered;
+    if (mode !== 'board') return;
+    if (covered) B.clearBoard(boardBox); else renderBoard();
+  }
+  const boardStale = () => !B.boardIsCurrent(boardSig, B.signature(state.nodes, state.root));
+
+  // One read at a time, through the `board` operation; a stream change or a write during it asks for
+  // one more. The ticket drops a response that a later read has superseded.
+  async function loadBoard() {
+    if (!boardVisible()) return;
+    const sig = B.signature(state.nodes, state.root);
+    if (sig === triedSig && !boardAgain) return;
+    if (boardLoading) { boardAgain = true; return; }
+    triedSig = sig;
+    boardLoading = true;
+    boardAgain = false;
+    const ticket = ++boardTicket;
+    try {
+      const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/board', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data && data.error) || 'HTTP ' + r.status);
+      if (!B.isBoard(data)) throw new Error('an unreadable response');
+      if (ticket === boardTicket) { board = data; boardSig = sig; boardError = ''; }
+    } catch (e) {
+      if (ticket === boardTicket) boardError = 'Could not load the board (' + (e && e.message || e) + ').';
+    } finally { boardLoading = false; }
+    // The tree moved on during the read (even back to an earlier state): read once more for where it is now.
+    if (!boardError && B.signature(state.nodes, state.root) !== sig) boardAgain = true;
+    if (boardVisible()) drawBoard();
+    renderRail();  // the Board row's decision count
+    renderTabs();
+    if (boardAgain && boardVisible()) loadBoard();
+  }
+
+  function drawBoard() {
+    const phone = isPhone();
+    B.renderBoard(boardBox, {board, error: boardError, note: boardNote, busy: boardBusy || boardStale(), now: Date.now() / 1000, phone, view: boardView,
+      onView: (v) => { boardView = v; drawBoard(); }, onMove: moveEffort, onTick: tickDecision, onOpen: openSession,
+      onRetry: () => { if (boardVisible()) { boardAgain = true; loadBoard(); } },
+      onChildren: phone ? () => { document.body.classList.add('ws-open'); renderTabs(); } : null});
+  }
+
+  // A session the workspace streams opens in place; one deeper than the stream (a prompt far down the
+  // tree) opens its own page.
+  function openSession(name) {
+    if (name === state.root) select(null);  // the work manager's own prompt: its terminal, already here
+    else if (M.selectable(state, name)) select(name);
+    else location.href = '/view/' + encodeURIComponent(name);
+  }
+
+  // Swap an effort with its neighbour: the whole order, written against the rev the board was read at.
+  // An effort without a uid (ending) can't be named in the write: read the board again instead.
+  function moveEffort(at, dir) {
+    const names = board && B.moved(board, at, dir);
+    if (!names) return;
+    const unnamed = B.unnamed(board);
+    if (unnamed.length) {
+      boardNote = {text: 'Not saved: ' + unnamed.join(', ') + ' is ending, so the order can\'t name it. The board was reloaded: try again.', error: true};
+      boardAgain = true;
+      loadBoard();
+      return;
+    }
+    writeBoard(async () => {
+      const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/widgets/board', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({items: B.orderItems(board, names), base_rev: board.rev})});
+      if (r.status === 409) return {text: 'The board changed meanwhile, so the order was not saved. It was reloaded: try again.', error: true};
+      if (!r.ok) return {text: 'Not saved: ' + ((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status), error: true};
+      return {text: 'Order saved.'};
+    });
+  }
+
+  // A row may hold items of several sessions, written one session at a time: a failure part way names
+  // the sessions already written and the one that failed.
+  function tickDecision(row, checked) {
+    writeBoard(async () => {
+      const written = [];
+      for (const [session, ops] of Object.entries(N.stateOps(row.items, checked ? 'done' : 'open'))) {
+        const failed = await N.apply(Object.fromEntries([[session, ops]]));
+        if (failed) return {text: B.partialNote(written, session, (failed.data && failed.data.error) || failed.status, failed.status), error: true};
+        written.push(session);
+      }
+      return {text: checked ? 'Done. The agents that asked were told.' : 'Reopened.'};
+    });
+  }
+
+  // Run WRITE (which resolves to the note to show, {text, error}), then read the board again whatever happened, so a
+  // refused or failed write shows the real state and the controls come back.
+  async function writeBoard(write) {
+    if (boardBusy) return;
+    boardBusy = true;
+    drawBoard();
+    try {
+      boardNote = await write();
+    } catch (e) {
+      boardNote = {text: 'Not saved: could not reach devbox (' + (e && e.message || e) + ').', error: true};
+    }
+    boardBusy = false;
+    boardAgain = true;
+    await loadBoard();
+    if (boardVisible()) drawBoard();
   }
 
   // --- messages: the PM's threads with its children, sent as the user ---------
@@ -776,32 +959,8 @@
   // idle or when the terminal loses focus (M.typingLease has the timing). While anyone holds it, the
   // child's message nudges wait and other tabs pause its prompt buttons. Several tabs may hold it at
   // once. Taking it is audited once per burst of typing.
-  function leaseEvent(child, event) {
-    const cur = leases.get(child);
-    if (event !== 'key' && !(cur && cur.state.holding)) return leaseChain.get(child) || Promise.resolve();
-    const r = M.typingLease(cur && cur.state, event, Date.now());
-    if (cur) clearTimeout(cur.timer);
-    const timer = r.wakeAt === null ? null : setTimeout(() => leaseEvent(child, 'tick'), r.wakeAt - Date.now());
-    leases.set(child, {state: r.state, timer});
-    if (r.state.holding !== !!(cur && cur.state.holding)) syncChip();
-    if (r.send) {
-      const seq = (leaseSeq.get(child) || 0) + 1;
-      leaseSeq.set(child, seq);
-      leaseChain.set(child, (leaseChain.get(child) || Promise.resolve()).then(() => leaseRequest(child, r.send, seq)));
-    }
-    return leaseChain.get(child) || Promise.resolve();
-  }
-
-  // One lease request, bounded by LEASE_TIMEOUT. A failed take counts only while it is still the
-  // latest request: an older one must not undo a newer burst of typing.
-  async function leaseRequest(child, send, seq) {
-    const ok = await fetch('/api/sessions/' + encodeURIComponent(child) + '/' + (send === 'take' ? 'typing' : 'typing/release'), {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({holder: typingHolder, via: ctx.pm}),
-      signal: AbortSignal.timeout(LEASE_TIMEOUT)}).then((res) => res.ok, () => false);
-    if (send === 'take' && !ok && leaseSeq.get(child) === seq) leaseEvent(child, 'failed');  // released; the next key tries again
-  }
-
-  const holding = (child) => !!(leases.get(child) && leases.get(child).state.holding);
+  const leaseEvent = (child, event) => leases.event(child, event);
+  const holding = (child) => leases.holding(child);
 
   // Keys and taps in a terminal frame never reach this document. The frame is same-origin, so this
   // listens inside it, again on each load (a reconnect is a new document). The soft keyboard on a
@@ -819,7 +978,7 @@
         frameHost.dataset.focus = '';
       }, true);
       win.addEventListener('blur', () => setTimeout(() => {  // after a refused steal has handed focus back
-        if (document.activeElement === f.iframe) return;
+        if (document.activeElement === f.iframe && document.hasFocus()) return;
         if (focusedFrame === f) { focusedFrame = null; delete frameHost.dataset.focus; }
         leaseEvent(child, 'blur');
       }));
@@ -850,14 +1009,7 @@
     typingChip.title = t.note || (t.mine ? 'Your keys go to this child; its message nudges wait until you stop.' : '');
   }
 
-  // A page that goes away releases its leases; otherwise they lapse on their own.
-  addEventListener('pagehide', () => {
-    for (const child of leases.keys()) {
-      if (!holding(child)) continue;
-      fetch('/api/sessions/' + encodeURIComponent(child) + '/typing/release', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({holder: typingHolder, via: ctx.pm}), keepalive: true});
-    }
-  });
+  addEventListener('pagehide', () => leases.releaseAll());
 
   // --- child terminals ---------------------------------------------------
   // Each child has one writable terminal frame (/s/N/), loaded once and kept connected: the PM's

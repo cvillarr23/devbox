@@ -47,11 +47,17 @@ def env(tmp_path, monkeypatch):
     meta.parent.mkdir(parents=True)
     meta.write_text(json.dumps({"parent": "pm"}))
     sent, prs = [], []
+    rt.releases = []
+    monkeypatch.setattr(pr_watcher, "_released", {})
 
-    async def route(rt_, sender, name, pane, kind, body):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
         sent.append((name, kind, body))
 
     async def fake_run(argv, data=None, timeout=20):
+        if argv[:2] == ["gh", "api"] and argv[2].startswith("repos/"):
+            if rt.releases is None:
+                raise RuntimeError("gh: HTTP 502")
+            return json.dumps(rt.releases).encode()
         if argv[0] == "gh":
             return json.dumps({"data": {"search": {"nodes": prs}}}).encode()
         raise RuntimeError("no git")
@@ -64,6 +70,10 @@ def env(tmp_path, monkeypatch):
 
 def cycle(rt):
     asyncio.run(pr_watcher.cycle(rt))
+
+
+def releases(rt):
+    asyncio.run(pr_watcher.release_cycle(rt))
 
 
 def test_merge_notifies_owner_once_and_logs_for_the_parent_digest(env):
@@ -111,6 +121,110 @@ def test_the_owners_journal_keeps_one_pr_entry_that_follows_the_lifecycle(env):
     assert entry["link"] == "https://github.com/o/r/pull/5" and entry["v"] == 2
     assert entry["added_by"] == {"session": widgets.AUTO}
     assert widgets.read("pm", "journal")["items"] == []  # the parent reads it through its subtree
+
+
+def release(tag, *numbers):
+    return {"tag_name": tag, "html_url": "https://github.com/o/r/releases/tag/" + tag, "draft": False,
+            "body": "Changes since the last: %d merged PRs.\n\n" % len(numbers)
+                    + "".join("- Title (#%d)\n" % n for n in numbers)}
+
+
+def test_a_release_listing_the_merged_pr_adds_one_release_entry_to_its_session(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)  # merged, no release yet
+    releases(rt)
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]] == ["pr"]
+    rt.releases = [release("v1.1.0", 4, 5, 9)]
+    releases(rt)
+    releases(rt)
+    cycle(rt)  # the next watcher pass stores the mark
+    [pr_entry, entry] = widgets.read("c1", "journal")["items"]
+    assert (entry["type"], entry["text"], entry["pr"]) == ("release", "v1.1.0", "o/r#5")
+    assert entry["link"] == "https://github.com/o/r/releases/tag/v1.1.0"
+    assert entry["added_by"] == {"session": widgets.AUTO}
+    assert json.loads(pr_watcher._state_path().read_text())["o/r#5"]["released"] == "v1.1.0"
+
+
+def test_a_pr_number_inside_a_title_is_not_a_shipped_pr(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    rt.releases = [{**release("v1.1.0", 6), "body": '- Revert "Journal (#5)" (#6)\n'}]
+    releases(rt)
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]] == ["pr"]
+
+
+def test_a_release_without_the_pr_or_an_unreadable_listing_adds_nothing_and_is_retried(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    rt.releases = [release("v1.0.0", 4, 50)]  # (#50) must not match #5
+    releases(rt)
+    rt.releases = None
+    releases(rt)
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]] == ["pr"]
+    rt.releases = [release("v1.1.0", 5)]
+    releases(rt)
+    assert [e["text"] for e in widgets.read("c1", "journal")["items"] if e["type"] == "release"] == ["v1.1.0"]
+
+
+def test_a_release_the_journal_already_has_is_not_added_twice(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    rt.releases = [release("v1.1.0", 5)]
+    cycle(rt)
+    releases(rt)
+    pr_watcher._released.clear()  # the watcher forgets that it told the journal
+    releases(rt)
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]].count("release") == 1
+
+
+def test_a_session_replaced_under_the_same_name_gets_no_release(env, monkeypatch):
+    rt, sent, prs = env
+    meta = Path(store.session_dir("c1")) / "meta.json"
+    meta.write_text(json.dumps({"parent": "pm", "uid": "old"}))
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    rt.releases = [release("v1.1.0", 5)]
+    meta.write_text(json.dumps({"parent": "pm", "uid": "new"}))  # killed and its name reused
+    cycle(rt)  # the old PR still matches the name; its recorded UID must stay
+    releases(rt)
+    assert [e["type"] for e in widgets.read("c1", "journal")["items"]] == ["pr"]
+
+
+def test_repositories_read_longest_ago_go_first(env, monkeypatch):
+    rt, sent, prs = env
+    monkeypatch.setattr(pr_watcher, "_attempted", {"o/a": 5, "o/b": 1})
+    order = []
+
+    async def spy(repo, wanted):
+        order.append(repo)
+        return []
+
+    monkeypatch.setattr(pr_watcher, "_releases", spy)
+    monkeypatch.setattr(pr_watcher, "_unreleased", lambda rt_, now: [("o/a#1", "c1", ""), ("o/b#2", "c1", ""),
+                                                                      ("o/c#3", "c1", "")])
+    releases(rt)
+    assert order == ["o/c", "o/b", "o/a"]
+
+
+def test_a_release_beyond_the_first_page_is_found(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    pages = {1: [{**release("v1.%d.0" % n, 100 + n), "draft": n == 0} for n in range(pr_watcher.RELEASES_PER_PAGE)],
+             2: [release("v0.9.0", 5)]}
+    inner = environments.run
+
+    async def paged(argv, data=None, timeout=20):
+        if argv[:2] == ["gh", "api"] and argv[2].startswith("repos/"):
+            return json.dumps(pages.get(int(argv[2].rsplit("page=", 1)[1]), [])).encode()
+        return await inner(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", paged)
+    releases(rt)
+    assert [e["text"] for e in widgets.read("c1", "journal")["items"] if e["type"] == "release"] == ["v0.9.0"]
 
 
 def test_a_pr_tracked_before_the_journal_gets_its_entry_on_the_next_pass(env):
@@ -450,7 +564,7 @@ def test_status_file_from_recorded_response(recorded):
 def test_status_costs_no_extra_gh_calls_and_is_not_rewritten(recorded):
     rt, calls = recorded
     cycle(rt)
-    assert len([c for c in calls if c[0] == "gh"]) == 1
+    assert len([c for c in calls if c[:3] == ["gh", "api", "graphql"]]) == 1  # the release reads are separate
     path = Path(store.state_dir()) / "pr-status.json"
     mtime = path.stat().st_mtime_ns
     cycle(rt)
@@ -631,3 +745,412 @@ def test_listed_fetches_start_with_the_least_recently_fetched(env, monkeypatch):
     monkeypatch.setattr(pr_watcher, "_fetch", fetch)
     cycle(rt)
     assert order == ["acme/a#1", "acme/b#2"]
+
+
+# --- CI waits -----------------------------------------------------------------
+
+JOB = "https://github.com/o/r/actions/runs/7/job/%d"
+
+
+def run_node(name, status="COMPLETED", conclusion="SUCCESS", job=None):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+            "detailsUrl": JOB % job if job else ""}
+
+
+def ci_pr(nodes, sha="a1b2c3d4", **extra):
+    pr = make_pr("", sha=sha, created_at=NOW, **extra)
+    pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = {"state": "X", "contexts": {"nodes": nodes}} if nodes else None
+    return pr
+
+
+@pytest.fixture
+def waits(env, monkeypatch):
+    """ENV whose gh answers the one-PR query with `node[0]`, the commit query with `node[1]` and a job's log
+    with `logs[job id]`."""
+    rt, sent, prs = env
+    node, logs, calls = [None, None], {}, []
+
+    async def fake_run(argv, data=None, timeout=20):
+        calls.append(argv)
+        if argv[:2] == ["gh", "api"] and argv[2].endswith("/logs"):
+            return logs[argv[2].split("/")[-2]].encode()
+        if argv[0] == "gh" and any(a.startswith("rev=") for a in argv):
+            return json.dumps({"data": {"repository": {"object": node[1]}}}).encode()
+        if argv[0] == "gh" and any(a.startswith("number=") for a in argv):
+            return json.dumps({"data": {"repository": {"pullRequest": node[0]}}}).encode()
+        if argv[0] == "gh":
+            return json.dumps({"data": {"search": {"nodes": prs}}}).encode()
+        raise RuntimeError("no git")
+
+    monkeypatch.setattr(environments, "run", fake_run)
+    return rt, sent, prs, node, logs, calls
+
+
+def wait_cycle(rt, now=None):
+    asyncio.run(pr_watcher.wait_cycle(rt, now))
+
+
+def test_a_wait_ends_with_one_message_when_ci_passes(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", pane="2")
+    assert pr_watcher.ci_waits.pending()
+    node[0] = ci_pr([run_node("lint"), run_node("test", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.waiting("c1", "O/R#5")
+    node[0] = ci_pr([run_node("lint"), run_node("test")])
+    wait_cycle(rt)
+    wait_cycle(rt)
+    assert sent == [("c1", "github", "CI passed on o/r#5 at a1b2c3d: 2 checks (https://github.com/o/r/pull/5)")]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_failed_check_ends_the_wait_with_its_log_tail_and_no_blocker_follows(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    logs["9"] = ("2026-12-21T10:00:00.1234567Z ##[group]Run pytest\n"
+                 "2026-12-21T10:00:01.0000000Z \x1b[31mE   assert 1 == 2\x1b[0m\n"
+                 "2026-12-21T10:00:02.0000000Z ##[error]Process completed with exit code 1.\n"
+                 "2026-12-21T10:00:03.0000000Z Post job cleanup.\n")
+    failing = [run_node("lint"), run_node("test", conclusion="FAILURE", job=9),
+               run_node("e2e", status="IN_PROGRESS", conclusion=None)]
+    prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": "https://d.example/view/c1"})
+    cycle(rt)
+    prs[:] = [{**ci_pr(failing), "body": "https://d.example/view/c1"}]
+    cycle(rt)  # the watcher's own pass sees the failure first: the pending wait reports it, not a blocker
+    node[0] = ci_pr(failing)
+    wait_cycle(rt)
+    cycle(rt)
+    [(name, kind, body)] = sent
+    assert (name, kind) == ("c1", "github")
+    assert body.startswith("CI failed on o/r#5 at a1b2c3d: test (1 still running) (https://github.com/o/r/pull/5)")
+    assert "test: " + JOB % 9 in body
+    assert "  E   assert 1 == 2\n  ##[error]Process completed with exit code 1." in body and "cleanup" not in body
+
+
+def test_failed_checks_still_send_a_blocker_without_a_wait(waits):
+    rt, sent, prs, node, logs, calls = waits
+    prs.append({**ci_pr([run_node("lint")]), "body": "https://d.example/view/c1"})
+    cycle(rt)
+    prs[:] = [{**ci_pr([run_node("lint", conclusion="FAILURE")]), "body": "https://d.example/view/c1"}]
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("c1", "blocker")]
+
+
+def test_a_push_while_waiting_waits_for_the_new_head(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test", status="QUEUED", conclusion=None)], sha="aaaaaaa1")
+    wait_cycle(rt)
+    node[0] = ci_pr([run_node("test", status="QUEUED", conclusion=None)], sha="bbbbbbb2")
+    wait_cycle(rt)
+    assert pr_watcher.ci_waits.listing("c1")[0]["sha"] == "bbbbbbb2"
+    node[0] = ci_pr([run_node("test")], sha="bbbbbbb2")
+    wait_cycle(rt)
+    assert "at bbbbbbb:" in sent[0][2]
+
+
+def test_a_wait_that_runs_out_of_time_says_what_is_still_running(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", timeout=600, now=1000)
+    node[0] = ci_pr([run_node("build", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt, now=1500)
+    assert sent == []
+    wait_cycle(rt, now=1600)
+    assert sent == [("c1", "github", "Stopped waiting for CI on o/r#5 after 0.2h with build still running "
+                                     "(https://github.com/o/r/pull/5)")]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_commit_with_no_checks_ends_the_wait_after_the_grace(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+    node[0] = ci_pr([])
+    wait_cycle(rt, now=1000)
+    wait_cycle(rt, now=1000 + pr_watcher.ci_waits.NO_CHECKS_GRACE - 1)
+    assert sent == []
+    wait_cycle(rt, now=1000 + pr_watcher.ci_waits.NO_CHECKS_GRACE)
+    assert sent[0][2].startswith("No checks reported on o/r#5 at a1b2c3d")
+
+
+def test_a_merge_or_close_ends_the_wait_with_a_message(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = {**ci_pr([]), "merged": True, "state": "MERGED"}
+    wait_cycle(rt)  # the owner hears too: its merged message may have gone out before the wait began
+    assert sent == [("c1", "github", "o/r#5 was merged; stopped waiting for its CI (https://github.com/o/r/pull/5)")]
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = {**ci_pr([]), "state": "CLOSED"}
+    wait_cycle(rt)
+    assert "was closed" in sent[-1][2] and not pr_watcher.ci_waits.pending()
+
+
+def test_the_waits_of_ended_sessions_go(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("gone", "o/r#5")
+    node[0] = ci_pr([run_node("t")])
+    wait_cycle(rt)
+    assert sent == [] and not pr_watcher.ci_waits.pending()
+
+
+def test_wait_ci_defaults_to_the_sessions_pr_and_takes_a_bare_number(env):
+    rt, sent, prs = env
+    with pytest.raises(ValueError, match="no known PR"):
+        rt.wait_ci("c10", {})
+    store.update_meta("c10", {"prs": ["o/r#4"]})
+    assert rt.wait_ci("c10", {"pane": "1"})["wait"]["ref"] == "o/r#4"
+    assert rt.wait_ci("c10", {"pr": "7", "timeout": 90})["wait"]["ref"] == "o/r#7"
+    assert rt.wait_ci("c10", {"pr": "https://github.com/o/r/pull/8"})["wait"]["ref"] == "o/r#8"
+    assert [w["ref"] for w in rt.wait_ci("c10", {"action": "list"})["waits"]] == ["o/r#4", "o/r#7", "o/r#8"]
+    assert rt.wait_ci("c10", {"action": "cancel", "pr": "#7"}) == {"cancelled": ["o/r#7"]}
+    assert rt.wait_ci("c10", {"action": "cancel"}) == {"cancelled": ["o/r#4", "o/r#8"]}
+
+
+def test_wait_ci_takes_a_commit_and_cancels_it_by_any_case_of_its_repository(env):
+    rt, sent, prs = env
+    assert rt.wait_ci("c10", {"pr": "O/R@release/1.2"})["wait"]["ref"] == "O/R@release/1.2"
+    assert rt.wait_ci("c10", {"action": "cancel", "pr": "o/r@release/1.2"}) == {"cancelled": ["O/R@release/1.2"]}
+
+
+def commit_node(nodes, sha="c0ffee1234"):
+    return {"oid": sha, "statusCheckRollup": {"state": "X", "contexts": {"nodes": nodes}} if nodes else None}
+
+
+def test_a_commit_wait_pins_the_branch_head_and_reports_its_ci(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@main")
+    node[1] = commit_node([run_node("image", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt)
+    assert pr_watcher.ci_waits.listing("c1")[0]["sha"] == "c0ffee1234"
+    node[1] = commit_node([run_node("image")])
+    wait_cycle(rt)
+    revs = [a for argv in calls for a in argv if a.startswith("rev=")]
+    assert revs == ["rev=main^{commit}", "rev=c0ffee1234^{commit}"]  # pinned: a later push to main does not move the wait
+    assert sent == [("c1", "github", "CI passed on o/r@main at c0ffee1: 1 checks "
+                                     "(https://github.com/o/r/commit/c0ffee1234)")]
+
+
+def test_a_commit_wait_reports_a_failed_job_of_a_tag(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@v1.2.0")
+    logs["4"] = "##[error]push denied\n"
+    node[1] = commit_node([run_node("release", conclusion="FAILURE", job=4)])  # GitHub peels the tag (^{commit})
+    wait_cycle(rt)
+    assert sent[0][2].startswith("CI failed on o/r@v1.2.0 at c0ffee1: release (https://github.com/o/r/commit/c0ffee1234)")
+    assert sent[0][2].endswith("release: %s\n  ##[error]push denied" % (JOB % 4))
+
+
+def test_an_unread_branch_with_a_hash_links_to_the_whole_branch(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@feature/fix#123", timeout=60, now=1000)
+    wait_cycle(rt, now=1060)
+    assert sent[0][2].endswith("(https://github.com/o/r/commit/feature%2Ffix%23123)")
+
+
+def test_an_unknown_commit_times_out(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@nope", timeout=60, now=1000)
+    wait_cycle(rt, now=1030)
+    assert sent == []
+    wait_cycle(rt, now=1060)
+    assert sent[0][2].startswith("Stopped waiting for CI on o/r@nope after ")
+
+
+def test_parse_ref_forms():
+    parse = pr_watcher.ci_waits.parse_ref
+    assert parse("O/R@Feature/X") == "O/R@Feature/X" and parse("o/r@0123abc", known="o/r#1") == "o/r@0123abc"
+    assert parse("o/r@v1.2.3+build.1") == "o/r@v1.2.3+build.1" and parse("o/r@feature/fix#123") == "o/r@feature/fix#123"
+    assert parse("o/r.js#12") == parse("https://github.com/o/r.js/pull/12/checks") == "o/r.js#12"
+    assert parse("#3", known="o/r#1") == "o/r#3"
+    with pytest.raises(ValueError):
+        parse("12")
+    with pytest.raises(ValueError):
+        parse("not a pr")
+
+
+def test_action_required_and_stale_conclusions_fail_the_wait(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("lint"), run_node("deploy", conclusion="ACTION_REQUIRED")])
+    wait_cycle(rt)
+    assert sent[0][2].startswith("CI failed on o/r#5 at a1b2c3d: deploy (")
+
+
+def test_the_rollup_state_covers_checks_past_the_first_50(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("lint")])
+    node[0]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = "PENDING"
+    wait_cycle(rt)
+    assert sent == []
+    node[0]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = "FAILURE"
+    wait_cycle(rt)
+    assert sent[0][2] == "CI failed on o/r#5 at a1b2c3d: a check past the first 50 (https://github.com/o/r/pull/5)"
+
+
+def test_a_cancelled_wait_leaves_its_unreported_failures_to_the_blocker(waits):
+    rt, sent, prs, node, logs, calls = waits
+    body = "https://d.example/view/c1"
+    prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": body})
+    cycle(rt)
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    prs[:] = [{**ci_pr([run_node("test", conclusion="FAILURE")]), "body": body}]
+    cycle(rt)
+    assert sent == []  # the wait will report it
+    pr_watcher.ci_waits.cancel("c1")
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("c1", "blocker")]
+
+
+def test_a_wait_on_another_sessions_pr_leaves_the_owners_blocker(waits):
+    rt, sent, prs, node, logs, calls = waits
+    body = "https://d.example/view/c1"
+    prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": body})
+    cycle(rt)
+    pr_watcher.ci_waits.add("c10", "o/r#5")
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE")])
+    wait_cycle(rt)
+    prs[:] = [{**node[0], "body": body}]
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("c10", "github"), ("c1", "blocker")]
+
+
+def test_a_wait_cancelled_or_restarted_during_its_fetch_is_left_alone(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test")])
+    real = pr_watcher._fetch
+
+    async def restarting(ref, missing=None):
+        pr_watcher.ci_waits.add("c1", "o/r#5", timeout=900)  # the agent restarts its wait meanwhile
+        return await real(ref, missing)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", restarting)
+    wait_cycle(rt)
+    [wait] = pr_watcher.ci_waits.listing("c1")
+    assert sent == [] and wait["deadline"] - wait["since"] == 900
+
+
+def test_a_wait_whose_message_cannot_be_delivered_stays(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+    node[0] = ci_pr([run_node("test")])
+
+    async def refuse(*args):
+        raise ValueError("c1 runs several agents; pick a pane")
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", refuse)
+    wait_cycle(rt, now=1000)
+    assert pr_watcher.ci_waits.pending()
+    wait_cycle(rt, now=1000 + pr_watcher.ci_waits.DEFAULT_TIMEOUT + pr_watcher.DELIVERY_GRACE)
+    assert not pr_watcher.ci_waits.pending()  # given up long after its deadline
+
+
+def test_two_panes_waiting_on_one_pr_are_each_woken(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    routed = []
+
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+        routed.append((name, pane))
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", route)
+    pr_watcher.ci_waits.add("c1", "o/r#5", pane="1")
+    pr_watcher.ci_waits.add("c1", "o/r#5", pane="2")
+    node[0] = ci_pr([run_node("test")])
+    wait_cycle(rt)
+    assert sorted(routed) == [("c1", "1"), ("c1", "2")]
+
+
+def test_a_wait_of_an_earlier_session_with_the_same_name_goes(waits):
+    rt, sent, prs, node, logs, calls = waits
+    store.update_meta("c10", {"uid": "new-uid"})
+    pr_watcher.ci_waits.add("c10", "o/r#5", uid="old-uid")
+    pr_watcher.ci_waits.add("c10", "o/r#6", uid="new-uid")
+    node[0] = ci_pr([run_node("test", status="QUEUED", conclusion=None)])
+    wait_cycle(rt)
+    assert [w["ref"] for w in pr_watcher.ci_waits.listing("c10")] == ["o/r#6"]
+
+
+def test_log_tails_go_to_the_first_actions_jobs_after_other_checks(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    logs["8"] = "##[error]boom\n"
+    external = [{"__typename": "StatusContext", "context": "ext%d" % i, "state": "FAILURE", "targetUrl": ""}
+                for i in range(3)]
+    node[0] = ci_pr(external + [run_node("test", conclusion="FAILURE", job=8)])
+    wait_cycle(rt)
+    assert sent[0][2].endswith("test: %s\n  ##[error]boom" % (JOB % 8))
+
+
+def test_the_runtime_runs_one_ci_wait_poll_at_a_time(env):
+    rt, sent, prs = env
+    assert not rt._ci_wait_due()  # nothing pending
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    assert rt._ci_wait_due()
+
+    async def running():
+        rt._ci_wait_task = asyncio.ensure_future(asyncio.sleep(1))
+        due = rt._ci_wait_due()
+        rt._ci_wait_task.cancel()
+        return due
+
+    assert not asyncio.run(running())
+
+
+def test_a_wait_message_is_urgent_even_where_github_messages_are_quiet(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    urgencies = []
+
+    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+        urgencies.append(urgency)
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", route)
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test")])
+    wait_cycle(rt)
+    assert urgencies == ["urgent"]
+
+
+def test_a_timeout_under_a_minute_is_kept(env):
+    wait = pr_watcher.ci_waits.add("c1", "o/r#5", timeout=10, now=1000)
+    assert wait["deadline"] == 1010
+
+
+def test_a_wait_on_a_pr_github_does_not_have_ends_at_once(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+
+    async def missing(argv, data=None, timeout=20):
+        raise RuntimeError("gh: Could not resolve to a PullRequest with the number of 99.\n")
+
+    monkeypatch.setattr(environments, "run", missing)
+    pr_watcher.ci_waits.add("c1", "o/r#99")
+    wait_cycle(rt)
+    assert sent == [("c1", "github", "GitHub has no PR o/r#99 that devbox can read; stopped waiting for its CI "
+                                     "(https://github.com/o/r/pull/99)")]
+
+
+def test_a_job_log_is_read_without_the_escape_flag_on_an_older_gh(monkeypatch):
+    tried = []
+
+    async def old_gh(argv, data=None, timeout=20):
+        tried.append(argv)
+        if "--allow-escape-sequences" in argv:
+            raise RuntimeError("unknown flag: --allow-escape-sequences")
+        return b"x\tstill one line\n##[error]boom\n"
+
+    monkeypatch.setattr(environments, "run", old_gh)
+    tail = asyncio.run(pr_watcher._job_log(JOB % 3))
+    assert tail == "  x\tstill one line\n  ##[error]boom" and len(tried) == 2  # tabs in the raw log are kept
+    assert tried[1] == ["gh", "api", "repos/o/r/actions/jobs/3/logs"]
+
+
+def test_pr_for_prefers_an_open_pr_over_a_closed_one(env):
+    state = {"o/r#1": {"session": "c1", "merged": False, "lifecycle": "ready"},
+             "o/r#2": {"session": "c1", "merged": False, "lifecycle": "closed"}}
+    Path(store.state_dir()).mkdir(parents=True, exist_ok=True)
+    pr_watcher._state_path().write_text(json.dumps(state))
+    assert pr_watcher.pr_for("c1") == "o/r#1"
+    state["o/r#1"]["lifecycle"] = "merged"
+    state["o/r#1"]["merged"] = True
+    state["o/r#3"] = {"session": "c1", "merged": False, "lifecycle": "draft"}
+    pr_watcher._state_path().write_text(json.dumps(state))
+    assert pr_watcher.pr_for("c1") == "o/r#3"

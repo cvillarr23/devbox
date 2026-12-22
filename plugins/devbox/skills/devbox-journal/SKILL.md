@@ -48,3 +48,24 @@ Rules:
 - Don't write secrets or tokens into entries.
 - Older sessions kept an `## Agent log` section in their notes. Write new progress to the journal;
   leave the old section where it is.
+
+## Importing old notes
+
+To turn a session's `notes.md` hand-offs into journal entries and Needs-me items (the notes stay as
+they are), you classify and the user reviews. `--session NAME` (yours, or a descendant's, so a PM can
+import a child's) reads NAME's notes and writes into NAME's journal and Needs me:
+
+```bash
+devbox journal import --session NAME                       # the notes as sections: date, PRs, URLs, commands, and the schema
+devbox journal import --session NAME --proposal p.json     # review: what would be written, and what it leaves uncovered
+devbox journal import --session NAME --proposal p.json --apply   # write, after the user said yes
+```
+
+The MCP tool `journal_import` does the same.
+
+- Write `p.json` as `{"entries": [...], "needs": [...], "skip": [...]}`: a `decision` for every decision
+  (`why` says why), a `fix`, `pr`, `release`, `command` or `link` for each of those, and a Needs-me item
+  for every open ask only the user can do. Give each its `section` title so it gets that hand-off's date.
+- Cover every PR in the notes: `--apply` refuses while a PR is in no item; put one you leave out under
+  `skip` with a reason. URLs, commands and untouched sections are listed as advice.
+- Show the user the review and wait. Never pass `--apply` without their yes. Re-running skips what was imported.
