@@ -175,13 +175,15 @@ async def test_roll_ups_status_workers_and_prs(rt):
     add_need('pm-api', 'Not counted on pm-ui')
     rt.tree = nodes(ui_369={'title': 'Needs me', 'state': 'waiting', 'todo': {'done': 3, 'total': 7}, 'needs_open': 1,
                             'prompts': [{'id': '0-4', 'type': 'permission'}],
-                            'prs': [{'ref': 'acme/web#412', 'lifecycle': 'draft', 'url': 'https://github.com/acme/web/pull/412'}]},
+                            'prs': [{'ref': 'acme/web#412', 'lifecycle': 'draft', 'url': 'https://github.com/acme/web/pull/412',
+                                     'checks': 'PENDING'}]},
                     relay={'blockers': 1, 'todo': {'done': 0, 'total': 2}}, pm_ui={'title': 'devbox UI'})
     effort = next(e for e in (await rt.operation('wm', 'board', {}))['efforts'] if e['session'] == 'pm-ui')
     assert (effort['title'], effort['needs_open'], effort['prompts']) == ('devbox UI', 2, 1)
     assert effort['status']['state'] == 'Store (#13) in progress' and effort['status']['goal'] == 'Ship the store'
     assert [(w['session'], w['depth']) for w in effort['workers']] == [('ui-368', 1), ('ui-369', 1), ('relay', 2)]
-    assert effort['workers'][1]['prs'] == [{'ref': 'acme/web#412', 'lifecycle': 'draft', 'url': 'https://github.com/acme/web/pull/412'}]
+    assert effort['workers'][1]['prs'] == [{'ref': 'acme/web#412', 'lifecycle': 'draft', 'url': 'https://github.com/acme/web/pull/412',
+                                            'checks': 'PENDING'}]
     text = board.lines(await rt.operation('wm', 'board', {}), now=effort['status']['updated_at'] or 0)
     start = text.index('P3 devbox UI (pm-ui)  working  needs 3')
     assert text[start + 2:start + 5] == ['   - ui-368  working', '   - ui-369  waiting  todo 3/7  needs 2  acme/web#412 draft',

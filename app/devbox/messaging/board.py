@@ -99,7 +99,7 @@ def _worker(name, node, depth):
 
 
 def _prs(node):
-    return [{'ref': p.get('ref', ''), 'lifecycle': p.get('lifecycle', ''), 'url': p.get('url', '')}
+    return [{'ref': p.get('ref', ''), 'lifecycle': p.get('lifecycle', ''), 'url': p.get('url', ''), 'checks': p.get('checks', '')}
             for p in node.get('prs') or () if isinstance(p, dict) and p.get('ref')]
 
 
