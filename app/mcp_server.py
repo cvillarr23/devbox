@@ -198,8 +198,8 @@ def journal_import(args):
     target = args.get('session') or cli.widget_caller(None)[0]
     notes = cli.widget_request('get', session=target, widget='notes')['content']
     if not args.get('proposal'):
-        return importer.extract(notes, cli._origin_url())
-    checked = importer.check(notes, args['proposal'], cli._origin_url())
+        return importer.extract(notes, cli._target_origin(target))
+    checked = importer.check(notes, args['proposal'], cli._target_origin(target))
     if args.get('apply'):
         return importer.apply(importer.bound(cli.widget_request, target), checked)
     return {**checked, 'review': importer.lines(checked), 'written': False}

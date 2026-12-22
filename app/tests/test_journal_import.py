@@ -206,3 +206,22 @@ def test_refs_in_headings_and_proposed_commands_count():
     checked = journal_import.check(notes, {'entries': [{'type': 'command', 'command': 'gh pr view acme/widgets#13'}]})
     assert checked['gaps']['prs'] == ['#12']
     assert [s['title'] for s in journal_import.extract('## Only a heading #3\n')['sections']] == ['Only a heading #3']
+
+
+@pytest.mark.asyncio
+async def test_repeats_inside_one_proposal_and_text_only_prs_are_written_once(rt, notes, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'journal', 'add', '--type', 'pr', 'a text-only pr entry')
+    skips = [{'ref': r, 'why': 'x'} for r in ('acme/widgets#12', 'acme/widgets#13', 'acme/other#7', 'https://example.com/spec')]
+    proposal = {'entries': [{'type': 'pr', 'text': 'first', 'pr': 'Acme/Widgets#12', 'section': 's2'},
+                            {'type': 'pr', 'text': 'second', 'pr': 'acme/widgets#12', 'section': 's3'},
+                            {'type': 'pr', 'text': 'unrelated, no pr'}, {'text': 'same'}, {'text': 'same'}],
+                'needs': [{'text': 'ask'}, {'text': 'ask'}], 'skip': skips}
+    out = run_cli(monkeypatch, capsys, 'journal', 'import', '--proposal', '-', '--apply', stdin=json.dumps(proposal))
+    assert 'wrote 3 journal entries and 1 Needs-me items; 3 already imported' in out
+
+
+@pytest.mark.asyncio
+async def test_another_sessions_bare_pr_numbers_stay_unqualified(rt, notes, monkeypatch, capsys):
+    as_session(monkeypatch, 'pm')
+    out = run_cli(monkeypatch, capsys, 'journal', 'import', '--session', 'worker')
+    assert '"#13"' in out and 'acme/widgets#13' not in out

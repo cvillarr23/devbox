@@ -223,10 +223,10 @@ def run_journal_import(args):
     target = args.session or widget_caller(None)[0]
     notes = widget_request('get', session=target, widget='notes')['content']
     if not args.proposal:
-        print(json.dumps(journal_import.extract(notes, _origin_url()), indent=2))
+        print(json.dumps(journal_import.extract(notes, _target_origin(target)), indent=2))
         return
     proposal = json.loads(sys.stdin.read() if args.proposal == '-' else Path(args.proposal).read_text())
-    checked = journal_import.check(notes, proposal, _origin_url())
+    checked = journal_import.check(notes, proposal, _target_origin(target))
     if not args.apply:
         print('\n'.join(journal_import.lines(checked)) + '\ndry run: nothing written')
         return
@@ -249,6 +249,12 @@ def run_handoff(args):
 def _stdin_or(value):
     """VALUE, or stdin when VALUE is -."""
     return sys.stdin.read().strip() if value == '-' else value
+
+
+def _target_origin(target):
+    """The repository URL to name TARGET's bare PR numbers: this checkout's for the caller's own
+    session, none for another's (its checkout is not here, so its numbers stay as written)."""
+    return _origin_url() if target == widget_caller(None)[0] else None
 
 
 def _origin_url():

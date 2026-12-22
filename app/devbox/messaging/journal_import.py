@@ -217,10 +217,19 @@ def _gaps(sections, items, skipped, origin):
     urls = [u for s in sections for u in s['urls']]
     commands = [c for s in sections for c in s['commands']]
     used = {item.get('section') for item in items}
-    return {'prs': [p for p in _unique(prs) if p.lower() not in covered['prs'] and p.lower() not in skipped],
+    return {'prs': [p for p in _unique(prs) if not _pr_covered(p, covered['prs']) and p.lower() not in skipped],
             'urls': [u for u in _unique(urls) if u.lower() not in covered['urls'] and u.lower() not in skipped],
             'commands': [c for c in _unique(commands) if c not in covered_commands],
             'sections': ['%s %s' % (s['id'], s['title']) for s in sections if s['title'] and s['id'] not in used]}
+
+
+def _pr_covered(ref, covered):
+    """Whether COVERED (lowercase refs) names REF; a bare #N and OWNER/REPO#N match on the number, since
+    another session's bare numbers cannot be qualified."""
+    ref = ref.lower()
+    number = ref.rpartition('#')[2]
+    return any(c == ref or (c.rpartition('#')[2] == number and '' in (c.partition('#')[0], ref.partition('#')[0]))
+               for c in covered)
 
 
 def lines(checked):
@@ -274,16 +283,23 @@ def apply(call, checked):
 def _write_entries(call, entries, done):
     found = journal.entries(call, limit=0)
     have = {_identity(e) for e in found if IMPORTED_TAG in (e.get('tags') or '').split(',')}
-    have_prs = {e.get('pr') for e in found if e.get('type') == 'pr'}
+    have_prs = {_ref_key(e.get('pr')) for e in found if e.get('type') == 'pr'} - {None}
     for entry in entries:
         fields = {k: v for k, v in entry.items() if k not in ('type', 'section', 'at')}
-        if _identity(entry) in have or (entry['type'] == 'pr' and entry.get('pr') in have_prs):
+        if _identity(entry) in have or (entry['type'] == 'pr' and _ref_key(entry.get('pr')) in have_prs):
             done['already'] += 1  # devbox keeps a PR's own entry live: an import leaves it alone
             continue
         written = journal.add(call, entry['type'], at=entry['at'], **{**fields, 'tags': IMPORTED_TAG})
         done['entries'].append(written['id'])
+        have.add(_identity(entry))
+        have_prs.add(_ref_key(entry.get('pr')))
         if entry['at'] and abs(written['at'] - entry['at']) > 1:
             raise ValueError('the gateway ignored the entry time: update the devbox gateway before importing')
+
+
+def _ref_key(ref):
+    """A PR reference compared case-insensitively; None for none."""
+    return str(ref).lower() if ref else None
 
 
 def _identity(entry):
@@ -297,5 +313,6 @@ def _write_needs(call, wanted, done):
             done['already'] += 1
             continue
         fields = {k: v for k, v in need.items() if k not in ('section', 'text')}
+        have.add(need['text'])
         done['needs'].append(needs.add(call, need['text'], fields.get('kind'), fields.get('link'),
                                        fields.get('command'), fields.get('key'))['id'])
