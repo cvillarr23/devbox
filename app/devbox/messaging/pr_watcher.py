@@ -357,6 +357,7 @@ RELEASES_URL = "repos/%s/releases?per_page=%d&page=%d"
 RELEASES_PER_PAGE, RELEASES_PAGES = 30, 4  # a backlog of up to 120 releases is read before a PR is given up on
 RELEASES_BUDGET = 60  # seconds for all release reads of one pass
 RELEASE_LINE_RE = re.compile(r"\(#(\d+)\)\s*$", re.M)
+_attempted = {}  # repo -> when its releases were last read
 _released = {}  # ref -> tag of the PRs journalled as released, merged into the stored state by the next cycle
 
 
@@ -375,11 +376,12 @@ async def _releases(repo, wanted):
         try:
             out = await environments.run(["gh", "api", RELEASES_URL % (repo, RELEASES_PER_PAGE, page)],
                                          timeout=FETCH_TIMEOUT)
-            batch = [r for r in json.loads(out) if isinstance(r, dict) and not r.get("draft")]
+            page_items = json.loads(out)
+            batch = [r for r in page_items if isinstance(r, dict) and not r.get("draft")]
         except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
             break
         found += batch
-        if len(batch) < RELEASES_PER_PAGE or wanted <= set().union(*(_release_prs(r) for r in found)):
+        if len(page_items) < RELEASES_PER_PAGE or wanted <= set().union(*(_release_prs(r) for r in found)):
             break
     return found
 
@@ -419,9 +421,11 @@ async def release_cycle(rt, now=None):
     for item in _unreleased(rt, now or time.time()):
         todo.setdefault(item[0].rsplit("#", 1)[0], []).append(item)
     gate = asyncio.Semaphore(FETCH_CONCURRENCY)
+    order = sorted(todo, key=lambda repo: _attempted.get(repo, 0))  # least recently read first, so none starves
 
     async def one(repo, items):
         async with gate:
+            _attempted[repo] = time.time()
             releases = await _releases(repo, {int(ref.rsplit("#", 1)[1]) for ref, _, _ in items})
         for ref, session, uid in items:
             number = int(ref.rsplit("#", 1)[1])
@@ -429,7 +433,7 @@ async def release_cycle(rt, now=None):
             if release and _journal_release(rt, session, uid, ref, release):
                 _released[ref] = release["tag_name"]
 
-    tasks = [asyncio.ensure_future(one(r, i)) for r, i in todo.items()]
+    tasks = [asyncio.ensure_future(one(r, i)) for r, i in ((r, todo[r]) for r in order)]
     if tasks:
         await asyncio.wait(tasks, timeout=RELEASES_BUDGET)
     for task in tasks:
@@ -446,7 +450,9 @@ async def _handle(rt, pr, seen, session):
     stage = summary(pr)["lifecycle"]
     state = {"session": session, "merged": bool(pr["merged"]), "reviews": sorted(r["id"] for r in reviews),
              "failed": {"sha": oid, "names": failed}, "lifecycle": stage}
-    state["uid"], state["merged_at"] = _uid(session), _epoch(pr["mergedAt"])
+    # The UID of the session that first owned the PR stays, so a name reused later does not inherit its releases.
+    keep = seen.get("uid") if seen.get("session") == session and "uid" in seen else _uid(session)
+    state["uid"], state["merged_at"] = keep, _epoch(pr["mergedAt"])
     if seen.get("released") or ref in _released:
         state["released"] = seen.get("released") or _released[ref]
     # A PR seen for the first time is news only when it was opened (or merged) after we started,

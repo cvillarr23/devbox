@@ -188,15 +188,32 @@ def test_a_session_replaced_under_the_same_name_gets_no_release(env, monkeypatch
     cycle(rt)
     rt.releases = [release("v1.1.0", 5)]
     meta.write_text(json.dumps({"parent": "pm", "uid": "new"}))  # killed and its name reused
+    cycle(rt)  # the old PR still matches the name; its recorded UID must stay
     releases(rt)
     assert [e["type"] for e in widgets.read("c1", "journal")["items"]] == ["pr"]
+
+
+def test_repositories_read_longest_ago_go_first(env, monkeypatch):
+    rt, sent, prs = env
+    monkeypatch.setattr(pr_watcher, "_attempted", {"o/a": 5, "o/b": 1})
+    order = []
+
+    async def spy(repo, wanted):
+        order.append(repo)
+        return []
+
+    monkeypatch.setattr(pr_watcher, "_releases", spy)
+    monkeypatch.setattr(pr_watcher, "_unreleased", lambda rt_, now: [("o/a#1", "c1", ""), ("o/b#2", "c1", ""),
+                                                                      ("o/c#3", "c1", "")])
+    releases(rt)
+    assert order == ["o/c", "o/b", "o/a"]
 
 
 def test_a_release_beyond_the_first_page_is_found(env, monkeypatch):
     rt, sent, prs = env
     prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
     cycle(rt)
-    pages = {1: [release("v1.%d.0" % n, 100 + n) for n in range(pr_watcher.RELEASES_PER_PAGE)],
+    pages = {1: [{**release("v1.%d.0" % n, 100 + n), "draft": n == 0} for n in range(pr_watcher.RELEASES_PER_PAGE)],
              2: [release("v0.9.0", 5)]}
     inner = environments.run
 
