@@ -393,7 +393,11 @@
   const hideKey = () => 'ws.' + ctx.pm + '.hideTerminal';
 
   // The child header's rarely used controls, behind one ⋯ button. Phones get the same menu.
+  let openMenu = null;  // {name, wrap, dispose}: the child's menu while it is open
+
   function childMenu(n) {
+    if (openMenu && openMenu.name === n.name && !openMenu.wrap.querySelector('.dx-menu').hidden) return openMenu.wrap;  // a live patch must not close it
+    if (openMenu) openMenu.dispose();
     const hidden = !!ctx.prefs.get(hideKey(), false);
     const items = [
       ['Open full terminal ↗', () => { location.href = M.terminalHref(n.name, ctx.pm, isPhone()); }],
@@ -413,10 +417,15 @@
     const close = (refocus) => {
       menu.hidden = true;
       trigger.setAttribute('aria-expanded', 'false');
-      document.removeEventListener('click', outside, true);
+      dispose();
       if (refocus) trigger.focus();
     };
     const outside = (e) => { if (!wrap.contains(e.target)) close(false); };
+    const leave = () => close(false);  // focus moving into the terminal iframe: its clicks and keys never reach this document
+    const dispose = () => {
+      document.removeEventListener('click', outside, true);
+      removeEventListener('blur', leave);
+    };
     for (const [label, fn] of items.filter(Boolean)) {
       const b = el('button', label);
       b.type = 'button';
@@ -429,6 +438,7 @@
       menu.hidden = false;
       trigger.setAttribute('aria-expanded', 'true');
       document.addEventListener('click', outside, true);
+      addEventListener('blur', leave);
       menu.querySelector('button').focus();
     };
     menu.onkeydown = (e) => {
@@ -440,6 +450,7 @@
       else if (e.key === 'Tab') close(false);
     };
     wrap.append(trigger, menu);
+    openMenu = {name: n.name, wrap, dispose};
     return wrap;
   }
 
