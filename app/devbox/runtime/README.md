@@ -9,7 +9,7 @@ Running sessions:
 - `browser`: the shared Chrome and its lock.
 - `clipboard`: the `clip`/`xclip`/`xsel`/`wl-copy`/`wl-paste` shims (OSC 52). `bin/` runs it with `python3 -m devbox.runtime.clipboard`.
 
-**May import:** `devbox.install`, `devbox.messaging`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)). `runtime` still starts `app/terminal.py` for ttyd until `terminal` moves to `devbox.cli`.
+**May import:** `devbox.install`, `devbox.messaging`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)). `runtime` starts ttyd with the `app/terminal.py` launcher (`devbox.cli.terminal`).
 
 **Remote helper bundle:** `spawn` ships to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep its imports bundled.
 

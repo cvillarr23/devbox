@@ -1,0 +1,1171 @@
+#!/usr/bin/env python3
+"""Agent-facing CLI. Uses a private Unix socket locally and a relay remotely."""
+import argparse
+import http.client
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+from devbox.paths import APP_ROOT
+
+
+HELPER = Path.home() / '.local/share/devbox/remote.py'
+
+
+def control_socket():
+    return os.environ.get('DEVBOX_SOCKET', '/tmp/devbox-control.sock')
+
+
+def use_relay_without_socket():
+    """Switch to the helper relay when the gateway socket is absent but a helper is installed.
+
+    That is a workers pod: commands run there by absolute path (/opt/devbox/bin/devbox,
+    the image's MCP server) lack the helper shims' DEVBOX_REMOTE=1. Wherever a server
+    listens on the socket (single pod, local), nothing changes. A native Mac gateway sets
+    DEVBOX_NATIVE=1: a helper there belongs to a gateway reaching the Mac over SSH, and a
+    stopped native gateway should say so rather than relay to that one.
+    """
+    if os.environ.get('DEVBOX_NATIVE') == '1':
+        return
+    if os.environ.get('DEVBOX_REMOTE') != '1' and not socket_listening() and HELPER.is_file():
+        os.environ['DEVBOX_REMOTE'] = '1'
+
+
+def socket_listening():
+    """A socket file nobody serves (a crashed server, a test run) counts as absent."""
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.connect(control_socket())
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
+class UnixHTTP(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(control_socket())
+
+
+def request(path, data=None):
+    connection = UnixHTTP('localhost', timeout=75)
+    try:
+        try:
+            connection.request('POST' if data is not None else 'GET', path,
+                               body=json.dumps(data) if data is not None else None,
+                               headers={'Content-Type': 'application/json'})
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise RuntimeError(f'Cannot reach devbox: no server on the control socket {control_socket()} '
+                               f'and no helper relay at {HELPER}; run this inside a devbox session') from None
+        response = connection.getresponse()
+        result = json.loads(response.read())
+        if response.status >= 400:
+            raise RuntimeError(result.get('error', 'Request failed'))
+        return result
+    finally:
+        connection.close()
+
+
+def invoke(session, operation, args):
+    if not session:
+        raise ValueError('No devbox session; use --session NAME')
+    if os.environ.get('DEVBOX_REMOTE') == '1':
+        from devbox.remote import remote
+        os.environ['DEVBOX_SESSION'] = session
+        return remote.queue_request(operation, args)
+    import re
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', session):
+        raise ValueError('Invalid session name')
+    return request(f'/api/sessions/{session}/' + ('notes-command' if operation == 'notes' else operation), args)
+
+
+def open_url(session, url, target):
+    return invoke(session, 'open', {'url': url, 'target': target})
+
+
+def notes_command(session, action, content=''):
+    return invoke(session, 'notes', {'action': action, 'content': content})
+
+
+def widget_caller(target):
+    """(caller session, pane) for `devbox widget`: the detected session, or TARGET when none is detected."""
+    try:
+        found = current_session()
+    except ValueError:
+        if not target:
+            raise
+        return target, None
+    return found['session'], found.get('pane')
+
+
+def _widget_ops(args):
+    """The ops of `devbox widget patch`: JSON (an op or a list of ops, - for stdin), or one op from flags."""
+    if args.ops is not None:
+        ops = json.loads(sys.stdin.read() if args.ops == '-' else args.ops)
+        return ops if isinstance(ops, list) else [ops]
+    fields = dict(_field(f) for f in args.set or [])
+    if args.add:
+        return [{'op': 'add', 'fields': fields, **({'id': args.id} if args.id else {})}]
+    if args.update or args.remove:
+        op = {'op': 'update' if args.update else 'remove', 'id': args.update or args.remove,
+              **({'base_v': args.base_v} if args.base_v is not None else {})}
+        return [{**op, 'fields': fields} if args.update else op]
+    if args.append is not None:
+        return [{'op': 'append', 'text': sys.stdin.read() if args.append == '-' else args.append}]
+    raise ValueError('give OPS as JSON, or one of --add, --update ID, --remove ID, --append TEXT')
+
+
+def _field(text):
+    key, sep, value = text.partition('=')
+    if not sep or not key:
+        raise ValueError('--set takes KEY=VALUE')
+    return key, value
+
+
+def _widget_set_args(args):
+    """`devbox widget set W`: stdin is the notes text, or JSON items (a list, or {items, base_rev}; other keys, such as a pasted `get`'s widget, are dropped)."""
+    body = sys.stdin.read()
+    if args.widget == 'notes':
+        return {'content': body, **({'base_version': args.base_version} if args.base_version else {})}
+    data = json.loads(body)
+    data = {k: v for k, v in data.items() if k in ('items', 'base_rev')} if isinstance(data, dict) else {'items': data}
+    if args.base_rev is not None:
+        data['base_rev'] = args.base_rev
+    return data
+
+
+def run_widget(args):
+    caller, pane = widget_caller(args.session)
+    request_args = {'action': args.action, 'session': args.session or caller, 'pane': pane}
+    if args.action != 'list':
+        request_args['widget'] = args.widget
+    if args.action == 'get':
+        request_args.update(type=args.type, limit=args.limit, scope='subtree' if args.subtree else None)
+    elif args.action == 'patch':
+        request_args['ops'] = _widget_ops(args)
+    elif args.action == 'set':
+        request_args.update(_widget_set_args(args))
+    result = invoke(caller, 'widget', request_args)
+    if args.action == 'get' and 'content' in result and not args.json:
+        print(result['content'], end='')
+        return
+    print(json.dumps(result, indent=2))
+
+
+def widget_request(action, session=None, **args):
+    """One `widget` operation as the detected session (or, with SESSION, on a descendant's widget)."""
+    caller, pane = widget_caller(session)
+    return invoke(caller, 'widget', {'action': action, 'session': session or caller, 'pane': pane, **args})
+
+
+def run_needs(args):
+    from devbox.messaging import needs
+    caller = widget_caller(None)[0]
+    if args.action == 'add':
+        item = needs.add(widget_request, args.text, args.kind, args.link, args.user_command, args.key)
+        print(json.dumps(item, indent=2) if args.json else 'added %s (%s)' % (item['id'], item['kind']))
+    elif args.action == 'list':
+        found = needs.items(widget_request, args.scope == 'subtree', args.all)
+        print(json.dumps(found, indent=2) if args.json else '\n'.join(needs.lines(found, caller)))
+    elif args.action == 'merge':
+        print('merged under key %s' % needs.merge(widget_request, caller, args.ids, args.key))
+    else:
+        closed = needs.close(widget_request, caller, args.id, 'done' if args.action == 'done' else 'dismissed', args.note)
+        print('%s: %s' % ('done' if args.action == 'done' else 'dismissed', ', '.join(needs.ref(i, caller) for i in closed)))
+
+
+def run_todo(args):
+    from devbox.messaging import todo
+    if args.action == 'add':
+        item = todo.add(widget_request, args.text, args.start)
+        print(json.dumps(item, indent=2) if args.json else 'added %s (%s)' % (item['id'], item['state']))
+    elif args.action == 'list':
+        found = todo.items(widget_request)
+        print(json.dumps(found, indent=2) if args.json else '\n'.join(todo.lines(found)))
+    elif args.action == 'complete':
+        result = todo.complete(widget_request)
+        print('completed %d; still blocked: %s' % (len(result['completed']), ', '.join(result['still_blocked']) or 'none'))
+    else:
+        change = {'start': todo.start, 'done': todo.done}
+        item = todo.block(widget_request, args.id, args.reason) if args.action == 'block' else change[args.action](widget_request, args.id)
+        print('%s: %s' % (item['id'], item['state']))
+
+
+def todo_parser(sub):
+    todo = sub.add_parser('todo', help='your plan and progress: the Agent todo list in the session sidebar')
+    actions = todo.add_subparsers(dest='action', required=True)
+    add = actions.add_parser('add', help='add a step')
+    add.add_argument('text')
+    add.add_argument('--start', action='store_true', help='begin it now (the step in progress goes back to pending)')
+    add.add_argument('--json', action='store_true')
+    for name, what in (('start', 'make a step the one in progress'), ('done', 'mark a step done'), ('block', 'mark a step blocked')):
+        change = actions.add_parser(name, help=what)
+        change.add_argument('id', metavar='ID', help='the step id (t3) or its position in the list')
+        if name == 'block':
+            change.add_argument('--reason', help='what blocks it, shown beside the step')
+    actions.add_parser('complete', help='the plan is finished: mark every pending and in-progress step done (blocked ones stay)')
+    list_ = actions.add_parser('list', help='the steps and how many are done')
+    list_.add_argument('--json', action='store_true')
+
+
+def needs_parser(sub):
+    needs = sub.add_parser('needs', help="the user's Needs-me list: things only the user can do, check or decide")
+    actions = needs.add_subparsers(dest='action', required=True)
+    add = actions.add_parser('add', help='ask the user to do, check or decide something')
+    add.add_argument('text')
+    add.add_argument('--kind', choices=('do', 'check', 'decide'), default='do')
+    add.add_argument('--link', metavar='URL', help='an http(s) page the user opens for it')
+    add.add_argument('--command', dest='user_command', metavar='CMD', help='a command the user runs (shown with a copy button)')
+    add.add_argument('--key', help='a shared key, e.g. bao:fantasy/espn-key: items with the same key are one row, closed together')
+    add.add_argument('--json', action='store_true')
+    list_ = actions.add_parser('list', help='open items (yours; --scope subtree adds your descendants\')')
+    list_.add_argument('--scope', choices=('session', 'subtree'), default='session')
+    list_.add_argument('--all', action='store_true', help='include done and dismissed items')
+    list_.add_argument('--json', action='store_true')
+    for name, what in (('done', 'mark an item done'), ('dismiss', 'mark an item dismissed (no longer needed)')):
+        close = actions.add_parser(name, help=what + ', with every open item sharing its key')
+        close.add_argument('id', metavar='ID', help='ID, or SESSION/ID for a descendant\'s item')
+        close.add_argument('--note', help='a note for the agent that added it')
+    merge = actions.add_parser('merge', help='give items one shared key, so they show and close as one')
+    merge.add_argument('ids', nargs='+', metavar='ID')
+    merge.add_argument('--key', help='the key to share (default: one the items already have)')
+
+
+def board_request():
+    """The detected session's board, from the `board` operation."""
+    return invoke(widget_caller(None)[0], 'board', {})
+
+
+def run_board(args):
+    from devbox.messaging import board
+    if args.action == 'order':
+        board.order(board_request, widget_request, args.sessions)
+    elif args.action == 'dep':
+        board.dep(board_request, widget_request, 'remove' if args.dep_action == 'rm' else 'add', args.session, args.on, args.note)
+    shown = board_request()
+    print(json.dumps(shown, indent=2) if args.json else '\n'.join(board.lines(shown)))
+
+
+def board_parser(sub):
+    board = sub.add_parser('board', help="a work manager's board: its efforts in priority order, generated from records")
+    actions = board.add_subparsers(dest='action', required=True)
+    show = actions.add_parser('show', help='the efforts (PMs) in order with status, workers, PRs and deps, then the decisions')
+    order = actions.add_parser('order', help='put these efforts first, in this order (the others keep theirs, after them)')
+    order.add_argument('sessions', nargs='+', metavar='PM')
+    dep = actions.add_parser('dep', help='record or remove "effort PM waits on effort OTHER"')
+    dep.add_argument('dep_action', choices=('add', 'rm'), metavar='add|rm')
+    dep.add_argument('session', metavar='PM')
+    dep.add_argument('--on', required=True, metavar='OTHER', help='the effort it waits on')
+    dep.add_argument('--note', help='add: what it waits for, in a few words')
+    for action in (show, order, dep):
+        action.add_argument('--json', action='store_true', help='print the board as JSON')
+
+
+def run_journal(args):
+    from devbox.messaging import journal
+    if args.action == 'add':
+        fields = {'link': args.link, 'pr': journal.pr_ref(args.pr, _origin_url()) if args.pr else None,
+                  'command': args.user_command, 'output': _stdin_or(args.output), 'problem': args.problem,
+                  'why': args.why, 'tags': args.tags}
+        entry = journal.add(widget_request, args.type, _stdin_or(args.text), **fields)
+        print(json.dumps(entry, indent=2) if args.json else 'added %s (%s)' % (entry['id'], entry['type']))
+        return
+    if args.action == 'import':
+        return run_journal_import(args)
+    found = journal.entries(widget_request, args.type, args.since, args.author, args.scope, args.limit)
+    print(json.dumps(found, indent=2) if args.json else '\n'.join(journal.lines(found)))
+
+
+def run_journal_import(args):
+    """Extraction without --proposal; the review with it; the write only with --apply."""
+    from devbox.messaging import journal_import
+    target = args.session or widget_caller(None)[0]
+    notes = widget_request('get', session=target, widget='notes')['content']
+    if not args.proposal:
+        print(json.dumps(journal_import.extract(notes, _target_origin(target)), indent=2))
+        return
+    proposal = json.loads(sys.stdin.read() if args.proposal == '-' else Path(args.proposal).read_text())
+    checked = journal_import.check(notes, proposal, _target_origin(target))
+    if not args.apply:
+        print('\n'.join(journal_import.lines(checked)) + '\ndry run: nothing written')
+        return
+    done = journal_import.apply(journal_import.bound(widget_request, target), checked)
+    print('wrote %d journal entries and %d Needs-me items; %d already imported' %
+          (len(done['entries']), len(done['needs']), done['already']))
+
+
+def run_handoff(args):
+    from devbox.messaging import journal
+    if args.action == 'write':
+        written = journal.handoff_write(widget_request, _stdin_or(args.goal), _stdin_or(args.state),
+                                        _stdin_or(args.next_steps))
+        print(json.dumps(written, indent=2) if args.json else 'status written; journal entry %s' % written['entry']['id'])
+        return
+    shown = journal.handoff_show(widget_request)
+    print(json.dumps(shown, indent=2) if args.json else '\n'.join(journal.handoff_lines(shown, widget_caller(None)[0])))
+
+
+def _stdin_or(value):
+    """VALUE, or stdin when VALUE is -."""
+    return sys.stdin.read().strip() if value == '-' else value
+
+
+def _target_origin(target):
+    """The repository URL to name TARGET's bare PR numbers: this checkout's for the caller's own
+    session, none for another's (its checkout is not here, so its numbers stay as written)."""
+    try:
+        return _origin_url() if target == widget_caller(None)[0] else None
+    except ValueError:  # no detected session: the explicit target stays usable, its numbers unqualified
+        return None
+
+
+def _origin_url():
+    """The current repository's origin URL, to name a bare PR number; None outside a repository."""
+    try:
+        return subprocess.run(['git', 'remote', 'get-url', 'origin'], capture_output=True, text=True,
+                              timeout=5).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def journal_parser(sub):
+    from devbox.messaging import widgets
+    journal = sub.add_parser('journal', help="the session's journal: timestamped, typed entries of what happened")
+    actions = journal.add_subparsers(dest='action', required=True)
+    add = actions.add_parser('add', help='add an entry (TEXT - reads stdin)')
+    add.add_argument('text', nargs='?', help='Markdown; for a fix, the fix (and --problem the problem)')
+    add.add_argument('--type', choices=widgets.JOURNAL_TYPES, default='note')
+    add.add_argument('--link', metavar='URL', help='an http(s) page the entry points to')
+    add.add_argument('--pr', metavar='N|OWNER/REPO#N', help="a PR; a bare number names one in this checkout's repository")
+    add.add_argument('--command', dest='user_command', metavar='CMD', help='a command (shown with a copy button)')
+    add.add_argument('--output', metavar='TEXT', help="the command's output, a short snippet (- reads stdin)")
+    add.add_argument('--problem', help='fix: the problem it fixed')
+    add.add_argument('--why', help='decision: why')
+    add.add_argument('--tags', metavar='A,B', help='comma-separated tags')
+    add.add_argument('--json', action='store_true')
+    import_ = actions.add_parser('import', help="propose journal entries and Needs-me items from a session's notes (nothing is written without --apply)")
+    import_.add_argument('--session', help='whose notes to read and whose journal and Needs me get the items: yours, or a descendant\'s (default: yours)')
+    import_.add_argument('--proposal', metavar='FILE', help='your classification as JSON (- reads stdin); without it, print the notes as sections to classify')
+    mode = import_.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true', help='review the proposal and write nothing (the default)')
+    mode.add_argument('--apply', action='store_true', help='write the reviewed proposal')
+    list_ = actions.add_parser('list', help='entries, oldest first (--scope curated adds your subtree\'s outcomes)')
+    list_.add_argument('--type', metavar='A,B', help='only these types; `agent` means plan,progress,blocker,question,handoff')
+    list_.add_argument('--since', metavar='WHEN', help='90m, 2h, 3d, 1w or an ISO date')
+    list_.add_argument('--author', metavar='WHO', help='agent, user, auto or a session name')
+    list_.add_argument('--scope', choices=('session', 'curated', 'subtree'), default='session',
+                       help="curated: yours plus your descendants' decisions, PRs, releases, fixes, blockers and hand-offs")
+    list_.add_argument('--limit', type=int, default=50, help='the newest N after filtering (0: all)')
+    list_.add_argument('--json', action='store_true')
+
+
+def handoff_parser(sub):
+    handoff = sub.add_parser('handoff', help="the session's status block: where the work stands, for the next context")
+    actions = handoff.add_subparsers(dest='action', required=True)
+    write = actions.add_parser('write', help='replace the status block and add a handoff journal entry')
+    write.add_argument('--goal', help='what this session is for (- reads stdin)')
+    write.add_argument('--state', help='where the work stands: done, in progress, blocked (- reads stdin)')
+    write.add_argument('--next', dest='next_steps', metavar='NEXT', help='the next steps (- reads stdin)')
+    write.add_argument('--json', action='store_true')
+    show = actions.add_parser('show', help='the status block, open Needs-me items and recent journal: read this after a resume')
+    show.add_argument('--json', action='store_true')
+
+
+def widget_parser(sub):
+    widget = sub.add_parser('widget', help="read and write session widget state (needs, todo, journal, notes)")
+    actions = widget.add_subparsers(dest='action', required=True)
+    actions.add_parser('list', help='the widgets, their fields and current rev')
+    get = actions.add_parser('get', help='print a widget (notes print as text)')
+    get.add_argument('widget', metavar='WIDGET')
+    get.add_argument('--type', help='log widgets: only entries of this type (or several, comma-separated)')
+    get.add_argument('--subtree', action='store_true',
+                     help="items and logs: this session's and every live descendant's, each tagged with its session")
+    get.add_argument('--limit', type=int, help='log widgets: the newest N entries (0: all)')
+    get.add_argument('--json', action='store_true', help='notes: print JSON with its version')
+    set_ = actions.add_parser('set', help='replace a widget from stdin: JSON items, or the notes text')
+    set_.add_argument('widget', metavar='WIDGET')
+    set_.add_argument('--base-rev', type=int, help='refuse if the widget changed since this rev')
+    set_.add_argument('--base-version', help='notes: refuse if they changed since this version')
+    patch = actions.add_parser('patch', help='apply ops: add, update, remove, move (append for notes)')
+    patch.add_argument('widget', metavar='WIDGET')
+    patch.add_argument('ops', nargs='?', help='JSON op or list of ops; - reads stdin')
+    patch.add_argument('--add', action='store_true', help='add one item with the --set fields')
+    patch.add_argument('--id', help='with --add: the new item id')
+    patch.add_argument('--update', metavar='ID', help='update item ID with the --set fields')
+    patch.add_argument('--remove', metavar='ID')
+    patch.add_argument('--base-v', type=int, help='refuse if the item changed since this version')
+    patch.add_argument('--set', action='append', metavar='KEY=VALUE', help='a field value (repeatable)')
+    patch.add_argument('--append', metavar='TEXT', help='notes: append TEXT (- reads stdin)')
+    for action in actions.choices.values():
+        action.add_argument('--session', help="the session whose widget this is (yours or a descendant's)")
+
+
+def current_session(explicit=None):
+    from devbox.agents.current_session import detect, SessionDetectionError
+    try:
+        return detect(explicit)
+    except SessionDetectionError as exc:
+        raise ValueError(str(exc)) from None
+
+
+def doctor_session(explicit):
+    """Detection is optional here: doctor is what you run when detection may be broken."""
+    try:
+        return current_session(explicit)['session']
+    except ValueError:
+        if explicit:
+            raise
+        return None
+
+
+def run_update(args):
+    """devbox update: Update now from a terminal, through the gateway's check and idle gate.
+
+    A native install runs its installer here in the foreground (it may ask for sudo), which
+    verifies the release and rolls back one that does not start. Other installs print what to run.
+    """
+    info = request('/api/updates?refresh=1')
+    latest = info.get('latest') or {}
+    if not info.get('available'):
+        print('devbox %s is up to date%s' % (info['current'], ' (%s)' % info['error'] if info.get('error') else ''))
+        return 0
+    print('devbox %s is available; this is %s. %s' % (latest['version'], info['current'], latest.get('url', '')))
+    if args.check:
+        return 0
+    how = info.get('instructions') or {}
+    if info['kind'] != 'native':
+        print(how.get('text', ''))
+        for command in how.get('commands', []):
+            print('  ' + command)
+        return 0
+    if not info['safe']['ok'] and not args.force:
+        print('Not now: %s. --force updates anyway.' % info['safe']['reason'], file=sys.stderr)
+        return 1
+    if not latest.get('verified') and not args.allow_unverified:
+        raise ValueError('%s has no signed checksums; --allow-unverified installs it anyway' % latest['version'])
+    if not args.yes and input('Install devbox %s now? [y/N] ' % latest['version']).strip().lower() not in ('y', 'yes'):
+        return 1
+    return _run_installer(latest['version'], latest.get('verified'))
+
+
+def _run_installer(version, verified):
+    """The installed release's installer for VERSION, reporting to the file the gateway reads after its restart."""
+    installer = APP_ROOT.parent / 'scripts/install-macos.sh'
+    status = Path(os.environ.get('DEVBOX_STATE_DIR', '/data')) / 'update-status.json'
+    command = ['/bin/bash', str(installer), '--version', version, '--status-file', str(status)]
+    code = subprocess.run(command + (['--require-verified'] if verified else [])).returncode
+    if code == 3:
+        print('devbox %s did not start, so the previous release is back; see the gateway log' % version, file=sys.stderr)
+    return code
+
+
+def run_doctor(args):
+    """Remote targets go through the relay when a session is known, else report the target itself.
+
+    The relay only serves requests from a session the server knows, so with no
+    session the target's own diagnostics are the most it can give.
+    """
+    if os.environ.get('DEVBOX_REMOTE') != '1':
+        return request('/api/doctor')
+    session = doctor_session(args.session)
+    if session:
+        return invoke(session, 'doctor', {})
+    from devbox.install import diagnostics
+    return {**diagnostics.report(), 'session': None}
+
+
+def report_doctor():
+    """Doctor data for the report, from the server when it answers, else this machine's own checks."""
+    from devbox.install import diagnostics
+    try:
+        return {'reachable': True, 'data': run_doctor(argparse.Namespace(session=None))}
+    except (RuntimeError, OSError):
+        return {'reachable': False, 'data': diagnostics.report()}
+
+
+def copy_to_clipboard(text):
+    """Put TEXT on the clipboard: pbcopy on a Mac, else OSC 52 through the terminal. False if neither worked."""
+    if sys.platform == 'darwin':
+        try:
+            subprocess.run(['pbcopy'], input=text.encode(), check=True, timeout=5)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            return False
+    from devbox.runtime import clipboard
+    return len(text.encode()) <= clipboard.MAX_BYTES and clipboard.write_tty(clipboard.osc52(text.encode()))
+
+
+def _confirmed(args):
+    if args.yes:
+        return True
+    if not sys.stdin.isatty():
+        raise ValueError('--issue asks for confirmation; run it in a terminal or pass --yes')
+    return input('Open this as a public GitHub issue in your browser? [y/N] ').strip().lower() in ('y', 'yes')
+
+
+def file_issue(args, sections):
+    """Show the exact issue body, ask, then open the prefilled issue in the user's own browser."""
+    from devbox.gateway import report
+    selected = [s['id'] for s in sections if s['id'] not in args.skip]
+    url, body, full = report.issue(sections, args.title or 'devbox report', selected)
+    print(body)
+    if not _confirmed(args):
+        print('Cancelled; nothing was opened.', file=sys.stderr)
+        return 1
+    if full is not None:
+        print('The report is too long for a link: the issue carries a summary, '
+              + ('the full report is on your clipboard; paste it below.' if copy_to_clipboard(full)
+                 else 'and no clipboard was available; paste the report above into the issue.'), file=sys.stderr)
+    try:
+        open_url(current_session(args.session)['session'], url, 'local')
+    except (ValueError, RuntimeError, OSError):
+        print(f'Open this link in your browser:\n{url}', file=sys.stderr)
+    return 0
+
+
+def run_report(args):
+    from devbox.gateway import report
+    sections = report.build(report_doctor(), parse_duration(args.since) if args.since else None, args.names)
+    if args.issue:
+        return file_issue(args, sections)
+    print(report.render(sections, [s['id'] for s in sections if s['id'] not in args.skip], fence=True))
+    return 0
+
+
+def with_view_url(result):
+    from devbox.store import devbox_store
+    view_url = devbox_store.public_view_url(result['session'])
+    return {**result, 'view_url': view_url} if view_url else result
+
+
+def spawn_request(args):
+    prompt = sys.stdin.read() if args.prompt == '-' else args.prompt
+    fields = {'name': args.name, 'environment': args.environment, 'cwd': args.cwd, 'worktree': args.worktree,
+              'agent': args.agent, 'model': args.model, 'effort': args.effort, 'permission_mode': args.permission_mode, 'prompt': prompt,
+              'issue': args.issue, 'origin_cwd': os.getcwd()}
+    return {k: v for k, v in fields.items() if v}
+
+
+def spawn_session(data):
+    """Spawn a child of the detected session; with no session, a top-level one."""
+    try:
+        parent = current_session()
+    except ValueError:
+        parent = None
+    if parent:
+        return invoke(parent['session'], 'spawn', {**data, 'pane': parent['pane']})
+    if os.environ.get('DEVBOX_REMOTE') == '1':
+        raise ValueError('No devbox session; run inside one')
+    return request('/api/spawn', data)
+
+
+def run_spawn(args):
+    result = spawn_session(spawn_request(args))
+    if result.get('warning'):
+        print('devbox: warning: ' + result['warning'], file=sys.stderr)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(result['name'])
+        print(result['url'])
+
+
+def run_prompt_answer(args):
+    """Answer a descendant's plan prompt; exits 1 unless the answer was delivered."""
+    if args.choice == 'feedback' and not (args.text or '').strip():
+        raise ValueError('--choice feedback needs --text')
+    caller = current_session(args.answer_session or args.session)['session']
+    result = invoke(caller, 'prompt-answer', {'child': args.child, 'prompt_id': args.prompt_id,
+                                              'choice': args.choice, 'text': args.text})
+    print(json.dumps(result, indent=2))
+    if result.get('result') != 'delivered':
+        sys.exit(1)
+
+
+def run_kill(args):
+    """End sessions over the control socket; the server enforces the self guard."""
+    caller = current_session()['session']
+    data = {'names': args.names, 'self': args.self_, 'children': args.children}
+    if not args.names and not args.self_ and not args.children:
+        raise ValueError('Name a session to end, or use --self or --children')
+    if args.self_:
+        data['names'] = [*args.names, caller]
+    if args.children and not args.yes:
+        plan = invoke(caller, 'kill', {**data, 'dry_run': True})['would_end']
+        print('Will end: ' + ', '.join(plan))
+        if input('Continue? [y/N] ').strip().lower() not in ('y', 'yes'):
+            raise ValueError('Cancelled')
+    result = invoke(caller, 'kill', data)
+    for name in result['ended']:
+        print(f'ended {name}')
+    return result
+
+
+def session_parser(sub):
+    session = sub.add_parser('session', help="set this session's title, work item and PRs")
+    actions = session.add_subparsers(dest='action', required=True)
+    set_ = actions.add_parser('set', help='title, work item (--issue) and PRs shown on the session card and rail')
+    set_.add_argument('--title', help='a human title, at most 80 characters')
+    set_.add_argument('--issue', help='12, owner/repo#12 or a Jira key like ACME-123; "" clears it')
+    set_.add_argument('--pr', action='append', default=[], metavar='OWNER/REPO#N', help='track this PR (repeatable)')
+    set_.add_argument('--remove-pr', action='append', default=[], metavar='OWNER/REPO#N', help='stop tracking this PR')
+    set_.add_argument('--session', help='override automatic detection')
+
+
+def run_session(args):
+    """`devbox session set`: change only what the flags name."""
+    caller = current_session(args.session)['session']
+    data = {'title': args.title, 'issue': args.issue, 'add_pr': args.pr, 'remove_pr': args.remove_pr}
+    result = invoke(caller, 'session-set', {k: v for k, v in data.items() if v not in (None, [])})
+    print(json.dumps(result))
+    return result
+
+
+def wait_ci_request(action, pr=None, timeout=None, session=None):
+    """One `wait-ci` operation as the detected session (or SESSION), with the caller's pane for the message."""
+    me = current_session(session)
+    pane = me.get('pane') or (None if session else os.environ.get('ZELLIJ_PANE_ID'))  # never ours for another session
+    data = {'action': action, 'pr': pr, 'timeout': timeout, 'pane': pane}
+    return invoke(me['session'], 'wait-ci', {k: v for k, v in data.items() if v is not None})
+
+
+def run_wait_ci(args):
+    """`devbox wait-ci`: hand a PR's or commit's CI wait to devbox, then end the turn instead of polling."""
+    import time
+    if args.list:
+        waits = wait_ci_request('list', session=args.session)['waits']
+        print('\n'.join('%s (until %s)' % (w['ref'], time.strftime('%H:%M', time.localtime(w['deadline'])))
+                        for w in waits) or 'no CI waits')
+    elif args.cancel:
+        cancelled = wait_ci_request('cancel', args.pr, session=args.session)['cancelled']
+        print('cancelled ' + ', '.join(cancelled) if cancelled else 'no CI waits')
+    else:
+        timeout = parse_duration(args.timeout) if args.timeout else None
+        wait = wait_ci_request('add', args.pr, timeout, args.session)['wait']
+        print('devbox will message you when CI on %s finishes or a check fails; end your turn now' % wait['ref'])
+
+
+def wait_ci_parser(sub):
+    wait_ci = sub.add_parser('wait-ci', help="hand a CI wait to devbox: it messages you when checks finish or one fails")
+    wait_ci.add_argument('pr', nargs='?', metavar='PR', help="owner/repo#N, a PR URL or a number, or a commit as "
+                         "owner/repo@SHA, BRANCH or TAG; default: this session's PR")
+    wait_ci.add_argument('--timeout', metavar='DUR', help='give up and say so after DUR (5m, 2h); default 2h, at most 24h')
+    wait_ci.add_argument('--list', action='store_true', help="list this session's CI waits")
+    wait_ci.add_argument('--cancel', action='store_true', help='cancel the wait on PR, or all of them without PR')
+    wait_ci.add_argument('--session', help='override automatic detection')
+
+
+def run_membership(args):
+    """`devbox adopt` / `devbox detach`: the server decides who may change which link."""
+    caller = current_session(args.session)['session']
+    if args.command == 'adopt' and bool(args.parent) == bool(args.child):
+        raise ValueError('Use either --parent PM (join a PM) or CHILD (ask to adopt it)')
+    data = {'action': args.command, 'session': args.child or '', **({'parent': args.parent} if args.parent else {})}
+    result = invoke(caller, 'membership', data)
+    if result.get('requested'):
+        print(f"asked the user to let {result['child']} join {result['parent']}")
+    elif args.command == 'adopt':
+        print(f"{result['child']} is now a child of {result['parent']}")
+    else:
+        print(f"{result['child']} is detached")
+    return result
+
+
+WAIT_STATES = ('done', 'idle', 'waiting', 'working', 'ended')
+
+
+def parse_duration(text):
+    """Seconds from 90, 90s, 5m, 2h."""
+    match = re.fullmatch(r'(\d+(?:\.\d+)?)([smh]?)', str(text).strip())
+    if not match:
+        raise ValueError(f'Invalid duration: {text} (use 90, 90s, 5m or 2h)')
+    return float(match.group(1)) * {'': 1, 's': 1, 'm': 60, 'h': 3600}[match.group(2)]
+
+
+def wait_sessions(caller, names, state, timeout=None, clock=None):
+    """Wait for NAMES to reach STATE; the server holds each request (a long-poll
+    of at most 20 seconds) and answers when they do, so there is no client
+    sleeping. Returns {reached, states, unknown}; reached False means timeout."""
+    import time
+    clock = clock or time.monotonic
+    deadline = None if timeout is None else clock() + timeout
+    continuing = False
+    while True:
+        remaining = None if deadline is None else max(deadline - clock(), 0)
+        data = {'names': names, 'state': state, 'continuing': continuing}
+        if remaining is not None:
+            data['timeout'] = remaining
+        result = invoke(caller, 'wait', data)
+        if result['reached'] or result['unknown'] or (deadline is not None and clock() >= deadline):
+            return result
+        continuing = True
+
+
+def run_wait(args):
+    """Exit 0 reached, 1 timeout, 2 unknown session, 3 any other error (so 1 stays "timed out")."""
+    try:
+        caller = current_session()['session']
+        result = wait_sessions(caller, args.names, args.state, parse_duration(args.timeout) if args.timeout else None)
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(f'devbox: {exc}', file=sys.stderr)
+        return 3
+    if result['unknown']:
+        print('unknown session: ' + ', '.join(result['unknown']), file=sys.stderr)
+        return 2
+    summary = ' '.join(f'{n}={s}' for n, s in result['states'].items())
+    print(('reached ' if result['reached'] else 'timeout ') + summary)
+    return 0 if result['reached'] else 1
+
+
+def bao_elevate_parser():
+    parser = argparse.ArgumentParser(
+        prog='devbox bao-elevate',
+        usage='devbox bao-elevate --reason TEXT [--paths secret/x/*]... [--ttl 1h|8h] [--exec -- COMMAND...]\n'
+              '       devbox bao-elevate --exec -- COMMAND...   (use the current elevation)\n'
+              '       devbox bao-elevate --revoke')
+    parser.add_argument('--reason', help='why you need access; the approver sees it')
+    parser.add_argument('--paths', nargs='+', metavar='PATH', help='secret/... paths you need (shown to the approver, not enforced)')
+    parser.add_argument('--ttl', help='requested lifetime, for example 1h or 8h (default 1h)')
+    parser.add_argument('--revoke', action='store_true', help="revoke this session's elevated token")
+    parser.add_argument('--exec', dest='exec_', action='store_true',
+                        help='run COMMAND (after --) with BAO_TOKEN/VAULT_TOKEN set from the session token')
+    parser.add_argument('--session', help='override automatic detection')
+    parser.add_argument('--timeout', type=int, default=180, help='seconds to wait for approval (default 180)')
+    return parser
+
+
+def run_bao_elevate(argv):
+    from devbox.secrets import bao_elevate
+    command = []
+    if '--' in argv:
+        i = argv.index('--')
+        argv, command = argv[:i], argv[i + 1:]
+    parser = bao_elevate_parser()
+    args = parser.parse_args(argv)
+    if args.exec_ and not command:
+        parser.error('--exec needs a command after --')
+    if command and not args.exec_:
+        parser.error('a command after -- needs --exec')
+    if args.revoke and (args.reason or args.exec_):
+        parser.error('--revoke stands alone')
+    if not (args.revoke or args.reason or args.exec_):
+        parser.error('give --reason, --exec -- COMMAND, or --revoke')
+    session = current_session(args.session)['session']
+    try:
+        if args.revoke:
+            bao_elevate.run_revoke(session, sys.stdout)
+            return 0
+        if args.reason:
+            path, ttl = bao_elevate.run_elevate(session, args.reason, args.paths or [], args.ttl, sys.stderr,
+                                                total=args.timeout)
+            print(f'elevated token valid for {ttl or "the approved TTL"}, saved to {path} (mode 0600)', file=sys.stderr)
+            if not args.exec_:
+                print(f'export BAO_TOKEN=$(cat {path})')
+                print(f'# or: devbox bao-elevate --exec -- bao kv get secret/...', file=sys.stderr)
+        if args.exec_:
+            bao_elevate.exec_with_token(session, command)
+        return 0
+    except bao_elevate.ElevateError as exc:
+        print(f'devbox: {exc}', file=sys.stderr)
+        return 1
+
+
+def ssh_elevated_parser():
+    parser = argparse.ArgumentParser(
+        prog='devbox ssh-elevated',
+        usage='devbox ssh-elevated [--reason TEXT] [--ttl 1h|8h] [--path KV_PATH] HOST [-- COMMAND...]',
+        description='ssh to HOST with a key read from OpenBao with the elevated token (see devbox bao-elevate)')
+    parser.add_argument('host', help='host alias, from the stored config or your ~/.ssh/config')
+    parser.add_argument('--reason', help='ask for an elevated token first; the approver sees it')
+    parser.add_argument('--ttl', help='requested lifetime with --reason, for example 1h or 8h (default 1h)')
+    parser.add_argument('--path', help='KV v2 path of the key (default: $DEVBOX_SSH_ELEVATED_PATH)')
+    parser.add_argument('--session', help='override automatic detection')
+    parser.add_argument('--timeout', type=int, default=180, help='seconds to wait for approval (default 180)')
+    return parser
+
+
+def run_ssh_elevated(argv):
+    from devbox.secrets import bao_elevate
+    from devbox.secrets import ssh_elevated
+    command = []
+    if '--' in argv:
+        i = argv.index('--')
+        argv, command = argv[:i], argv[i + 1:]
+    args = ssh_elevated_parser().parse_args(argv)
+    session = current_session(args.session)['session']
+    try:
+        return ssh_elevated.run(session, args.host, command, args.path, args.reason, args.ttl,
+                                sys.stderr, args.timeout)
+    except bao_elevate.ElevateError as exc:
+        print(f'devbox: {exc}', file=sys.stderr)
+        return 1
+
+
+AUTH_URL_RE = re.compile(r'https?://\S+')
+
+
+def auth_relay_parser():
+    parser = argparse.ArgumentParser(prog='devbox auth-relay', usage='devbox auth-relay [--port N] [--session S] -- COMMAND...')
+    parser.add_argument('--port', type=int, default=8250, help="loopback port the command's callback listener uses")
+    parser.add_argument('--session', help='override automatic detection')
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    return parser
+
+
+def _auth_url(line):
+    """The authorization URL on a line of the command's output, or None."""
+    match = AUTH_URL_RE.search(line)
+    return match.group(0) if match and 'state=' in match.group(0) else None
+
+
+def _relay_login(session, port, url):
+    """Register the pending login, then open its URL in the viewer's browser."""
+    try:
+        invoke(session, 'auth-register', {'port': port, 'url': url})
+    except (ValueError, RuntimeError) as exc:
+        print(f'devbox: cannot relay this login: {exc}', file=sys.stderr, flush=True)
+        return
+    invoke(session, 'open', {'url': url, 'target': 'local'})
+
+
+def run_auth_relay(args):
+    """Run a loopback-callback login with its callback relayed through devbox's public URL."""
+    command = args.command[1:] if args.command[:1] == ['--'] else args.command
+    if not command:
+        raise SystemExit('devbox auth-relay: give the login command after --')
+    session = current_session(args.session)['session']
+    relayed = False
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as proc:
+        for line in proc.stdout:
+            print(line, end='', flush=True)
+            url = None if relayed else _auth_url(line)
+            if url:
+                relayed = True
+                _relay_login(session, args.port, url)
+    return proc.returncode
+
+
+MSG_USAGE = """devbox-msg send [TO] [--to TO] [--kind KIND] [--urgent | --quiet] TEXT|-
+    TO is SESSION, SESSION:PANE, parent, children or siblings.
+    --urgent nudges an idle receiver; --quiet only waits in its inbox.
+devbox-msg config SESSION [--nudge KIND,...] [--quiet KIND,...] [--reset]
+    Which kinds nudge SESSION's idle agents; no options shows the effective set.
+devbox-msg inbox [--unread] [--follow] [--json]
+devbox-msg ack ID... | --all
+devbox-msg who [--json]"""
+
+
+def _kinds(text):
+    return [k.strip() for k in text.split(',') if k.strip()]
+
+
+def _msg_parser(prog):
+    from devbox.messaging import messages
+    parser = argparse.ArgumentParser(prog=prog, usage=MSG_USAGE)
+    sub = parser.add_subparsers(dest='action', required=True)
+    send = sub.add_parser('send')
+    send.add_argument('words', nargs='+', metavar='[TO] TEXT')
+    send.add_argument('--to')
+    send.add_argument('--kind', choices=messages.KINDS, default='update')
+    urgency = send.add_mutually_exclusive_group()
+    urgency.add_argument('--urgent', dest='urgency', action='store_const', const='urgent')
+    urgency.add_argument('--quiet', dest='urgency', action='store_const', const='quiet')
+    config = sub.add_parser('config')
+    config.add_argument('session')
+    config.add_argument('--nudge', type=_kinds)
+    config.add_argument('--quiet', type=_kinds)
+    config.add_argument('--reset', action='store_true')
+    inbox = sub.add_parser('inbox')
+    inbox.add_argument('--unread', action='store_true')
+    inbox.add_argument('--follow', action='store_true')
+    inbox.add_argument('--json', action='store_true')
+    ack = sub.add_parser('ack')
+    ack.add_argument('ids', nargs='*', type=int)
+    ack.add_argument('--all', action='store_true')
+    sub.add_parser('who').add_argument('--json', action='store_true')
+    return parser
+
+
+def _msg_identity():
+    """Sender identity comes only from detection; send has no --from or --session."""
+    me = current_session()
+    return me['session'], me['pane'] or os.environ.get('ZELLIJ_PANE_ID')
+
+
+def _msg_text(args):
+    """`send parent hi` and `send --to parent hi` both work; `-` reads stdin."""
+    to, words = (args.to, args.words) if args.to else (args.words[0], args.words[1:])
+    if not words:
+        raise ValueError('give TO and TEXT, or --to TO TEXT')
+    return to, sys.stdin.read() if words == ['-'] else ' '.join(words)
+
+
+def msg_send(to, kind, body, urgency=None):
+    """Send as the detected session; the sender is never caller-supplied."""
+    session, pane = _msg_identity()
+    return invoke(session, 'msg-send', {'from_pane': pane, 'to': to, 'kind': kind, 'body': body,
+                                        **({'urgency': urgency} if urgency else {})})
+
+
+def _msg_send(args):
+    to, text = _msg_text(args)
+    result = msg_send(to, args.kind, text, args.urgency)
+    for item in result['delivered']:
+        print(f"{item['to']}: " + (f"#{item['id']} " if item['id'] else '') + item['delivery'])
+
+
+def _msg_config(args):
+    session, _ = _msg_identity()
+    result = invoke(session, 'msg-config', {'session': args.session, 'nudge': args.nudge,
+                                            'quiet': args.quiet, 'reset': args.reset})
+    print(f"{result['session']}: nudges on {', '.join(result['nudges']) or 'nothing'}"
+          + (f"  (session setting: {json.dumps(result['setting'])})" if result['setting'] else ''))
+
+
+def _msg_inbox(args):
+    from devbox.messaging import messages
+    import time
+    session, pane = _msg_identity()
+    shown = set()
+    while True:
+        for message in messages.inbox(session, pane, unread=args.unread):
+            if message['id'] not in shown:
+                shown.add(message['id'])
+                print(json.dumps(message) if args.json else ('  ' if message['read_at'] else '* ') + messages.render(message), flush=True)
+        if not args.follow:
+            return
+        time.sleep(1)
+
+
+def _msg_ack(args):
+    from devbox.messaging import messages
+    if not args.all and not args.ids:
+        raise ValueError('give message ids or --all')
+    session, pane = _msg_identity()
+    acked = messages.ack(session, pane, None if args.all else args.ids)
+    print('acked ' + (', '.join(f'#{i}' for i in acked) if acked else 'nothing'))
+
+
+def _msg_who(args):
+    session, pane = _msg_identity()
+    result = invoke(session, 'msg-who', {'from_pane': pane})
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return
+    rows = {r['name']: r for r in result['sessions']}
+    lines = [('me', result['me']), ('parent', result['parent'])]
+    lines += [('child', c) for c in result['children']] + [('sibling', s) for s in result['siblings']]
+    for role, address in lines:
+        row = rows.get((address or '').partition(':')[0], {})
+        status = row.get('status', 'gone' if address else '')
+        unread = f" {row['unread']} unread" if row.get('unread') else ''
+        print(f"{role:8} {address or '-':28} {status}{unread}")
+
+
+def msg_main(argv, prog='devbox-msg'):
+    if os.environ.get('DEVBOX_REMOTE') == '1':
+        # The inbox is read from this target's own helper state, like the hooks write it.
+        os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
+    parser = _msg_parser(prog)
+    # `send parent --kind question TEXT` leaves TEXT after an option, which
+    # argparse hands back as extras rather than as more `words`.
+    args, extras = parser.parse_known_args(argv)
+    if extras and (args.action != 'send' or any(e.startswith('-') and e != '-' for e in extras)):
+        parser.error('unrecognized arguments: ' + ' '.join(extras))
+    if extras:
+        args.words += extras
+    {'send': _msg_send, 'config': _msg_config, 'inbox': _msg_inbox, 'ack': _msg_ack, 'who': _msg_who}[args.action](args)
+
+
+def main():
+    use_relay_without_socket()
+    command = sys.argv[1]
+    if command == 'devbox-msg' or (command == 'devbox' and sys.argv[2:3] == ['msg']):
+        return msg_main(sys.argv[2:] if command == 'devbox-msg' else sys.argv[3:],
+                        'devbox-msg' if command == 'devbox-msg' else 'devbox msg')
+    if command == 'devbox' and sys.argv[2:3] == ['auth-relay']:
+        sys.exit(run_auth_relay(auth_relay_parser().parse_args(sys.argv[3:])))
+    if command == 'devbox' and sys.argv[2:3] == ['bao-elevate']:
+        sys.exit(run_bao_elevate(sys.argv[3:]))
+    if command == 'devbox' and sys.argv[2:3] == ['ssh-elevated']:
+        sys.exit(run_ssh_elevated(sys.argv[3:]))
+    if command == 'devbox' and sys.argv[2:3] == ['migrate-sessions']:
+        from devbox.store import migrate_sessions
+        return migrate_sessions.run(sys.argv[3:])
+    parser = argparse.ArgumentParser(prog=command)
+    if command == 'devbox-open':
+        parser.add_argument('--target', choices=('local', 'remote', 'auto'), default=os.environ.get('DEVBOX_OPEN_TARGET', 'auto'))
+        parser.add_argument('--session')
+        parser.add_argument('url')
+        args = parser.parse_args(sys.argv[2:])
+        args.session = current_session(args.session)['session']
+        result = open_url(args.session, args.url, args.target)
+    elif command == 'devbox-session':
+        parser.add_argument('--session', help='override automatic detection')
+        parser.add_argument('--json', action='store_true', help='include pane and detection source')
+        args = parser.parse_args(sys.argv[2:])
+        result = current_session(args.session)
+        if args.json:
+            result = with_view_url(result)
+        print(json.dumps(result) if args.json else result['session'])
+        return
+    elif command == 'devbox-notes':
+        parser.add_argument('--session')
+        parser.add_argument('action', choices=('cat', 'append', 'write', 'path'))
+        parser.add_argument('text', nargs='?')
+        args = parser.parse_args(sys.argv[2:])
+        args.session = current_session(args.session)['session']
+        if args.action == 'path':
+            if os.environ.get('DEVBOX_REMOTE') == '1':
+                raise ValueError('Notes live in devbox; use devbox-notes cat')
+            from devbox.store import devbox_store
+            print(devbox_store.notes_path(args.session))
+            return
+        content = args.text if args.text not in (None, '-') else sys.stdin.read() if args.action in ('append', 'write') else ''
+        result = notes_command(args.session, args.action, content)
+        if args.action == 'cat':
+            print(result['content'], end='')
+            return
+    else:
+        sub = parser.add_subparsers(dest='command', required=True)
+        sub.add_parser('doctor').add_argument('--session', help='override automatic detection')
+        report = sub.add_parser('report', help='redacted diagnostics to paste into a chat or a GitHub issue')
+        report.add_argument('--since', metavar='DUR', help='only errors newer than DUR (30m, 2h)')
+        report.add_argument('--issue', action='store_true', help='open a prefilled public GitHub issue in your browser')
+        report.add_argument('--title', help='issue title (with --issue)')
+        report.add_argument('--yes', action='store_true', help='with --issue, skip the confirmation')
+        report.add_argument('--names', action='store_true', help='show real session names instead of session-N')
+        report.add_argument('--no-sessions', dest='skip', action='append_const', const='sessions')
+        report.add_argument('--no-errors', dest='skip', action='append_const', const='errors')
+        report.add_argument('--session', help='override automatic detection (used to open the browser)')
+        report.set_defaults(skip=[])
+        update = sub.add_parser('update', help='check for a new devbox release and install it (native macOS)')
+        update.add_argument('--check', action='store_true', help='only say whether a release is available')
+        update.add_argument('--yes', action='store_true', help='install without asking')
+        update.add_argument('--force', action='store_true', help='install even while an agent is working')
+        update.add_argument('--allow-unverified', action='store_true', help='install a release without signed checksums')
+        env = sub.add_parser('env').add_subparsers(dest='action', required=True)
+        env.add_parser('list')
+        env.add_parser('bootstrap').add_argument('name')
+        forward = sub.add_parser('forward')
+        forward.add_argument('port', type=int)
+        forward.add_argument('--session')
+        spawn = sub.add_parser('spawn', help='start a child session running an agent')
+        spawn.add_argument('--name')
+        spawn.add_argument('--environment')
+        where = spawn.add_mutually_exclusive_group()
+        where.add_argument('--cwd')
+        where.add_argument('--worktree', metavar='BRANCH', help='create a git worktree for BRANCH from the current repo')
+        spawn.add_argument('--agent', choices=('claude', 'codex'))
+        spawn.add_argument('--model')
+        spawn.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
+        spawn.add_argument('--permission-mode', choices=('plan', 'auto'))
+        spawn.add_argument('--prompt', metavar='TEXT|-', help='initial prompt; - reads stdin')
+        spawn.add_argument('--issue', metavar='N|OWNER/REPO#N|KEY-N', help='GitHub issue, or Jira key such as ACME-123, this session works on')
+        spawn.add_argument('--json', action='store_true')
+        kill = sub.add_parser('kill', help='end sessions: NAME..., --self, or --children (your finished children)')
+        kill.add_argument('names', nargs='*', metavar='NAME')
+        kill.add_argument('--self', dest='self_', action='store_true', help='end the calling session')
+        kill.add_argument('--children', action='store_true',
+                          help='end your children that are done or idle with no unread urgent messages')
+        kill.add_argument('--yes', action='store_true', help='skip the --children confirmation')
+        adopt = sub.add_parser('adopt', help='join a PM as its child (--parent PM), or ask the user to let CHILD join you')
+        adopt.add_argument('child', nargs='?', metavar='CHILD', help='a session to adopt; the user confirms it on your page')
+        adopt.add_argument('--parent', metavar='PM', help='link the calling session under PM')
+        detach = sub.add_parser('detach', help='leave your parent, or detach one of your children')
+        detach.add_argument('child', nargs='?', metavar='CHILD')
+        detach.set_defaults(parent=None)  # run_membership reads args.parent for both commands
+        for membership in (adopt, detach):
+            membership.add_argument('--session', help='override automatic detection')
+        events = sub.add_parser('events', help="show this session's event log (newest last)")
+        events.add_argument('--type', help='only events of this type, e.g. user_action')
+        events.add_argument('--limit', type=int, default=100)
+        events.add_argument('--session', help='override automatic detection')
+        prompts = sub.add_parser('prompts', help="show your children's pending prompts; answer a plan with 'answer'")
+        prompts.add_argument('--child', metavar='NAME', help='only this child (any descendant)')
+        prompts.add_argument('--session', help='override automatic detection')
+        prompt_actions = prompts.add_subparsers(dest='prompts_action')
+        answer = prompt_actions.add_parser('answer', help="approve or send back a descendant's plan prompt "
+                                                          "(only while the user turned on pm.approve_child_plans)")
+        answer.add_argument('child', metavar='CHILD')
+        answer.add_argument('prompt_id', metavar='PROMPT_ID', help="the prompt's id, from devbox prompts")
+        answer.add_argument('--choice', required=True, choices=('yes_auto', 'yes_manual', 'feedback'))
+        answer.add_argument('--text', help='what to change (required with --choice feedback)')
+        answer.add_argument('--session', dest='answer_session', help='override automatic detection')
+        widget_parser(sub)
+        needs_parser(sub)
+        todo_parser(sub)
+        journal_parser(sub)
+        handoff_parser(sub)
+        board_parser(sub)
+        session_parser(sub)
+        wait_ci_parser(sub)
+        wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
+        wait.add_argument('names', nargs='+', metavar='SESSION')
+        wait.add_argument('--state', required=True, choices=WAIT_STATES)
+        wait.add_argument('--timeout', metavar='DUR', help='give up after DUR (90, 90s, 5m, 2h); default: wait forever')
+        args = parser.parse_args(sys.argv[2:])
+        if args.command == 'update':
+            sys.exit(run_update(args))
+        if args.command == 'wait':
+            sys.exit(run_wait(args))
+        if args.command == 'report':
+            sys.exit(run_report(args))
+        if args.command == 'spawn':
+            return run_spawn(args)
+        if args.command == 'kill':
+            return run_kill(args)
+        if args.command == 'widget':
+            return run_widget(args)
+        if args.command == 'needs':
+            return run_needs(args)
+        if args.command == 'todo':
+            return run_todo(args)
+        if args.command == 'journal':
+            return run_journal(args)
+        if args.command == 'handoff':
+            return run_handoff(args)
+        if args.command == 'board':
+            return run_board(args)
+        if args.command == 'session':
+            return run_session(args)
+        if args.command == 'wait-ci':
+            return run_wait_ci(args)
+        if args.command in ('adopt', 'detach'):
+            return run_membership(args)
+        if args.command == 'events':
+            session = current_session(args.session)['session']
+            for event in invoke(session, 'events', {'type': args.type, 'limit': args.limit})['events']:
+                print(json.dumps(event))
+            return
+        if args.command == 'prompts' and args.prompts_action == 'answer':
+            return run_prompt_answer(args)
+        if args.command == 'prompts':
+            result = invoke(current_session(args.session)['session'], 'prompts', {'child': args.child})
+        elif args.command == 'doctor':
+            result = run_doctor(args)
+        elif args.command == 'forward':
+            result = invoke(current_session(args.session)['session'], 'forward', {'port': args.port})
+        elif args.action == 'list':
+            result = request('/api/environments')
+        else:
+            import re
+            if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', args.name):
+                raise ValueError('Invalid environment name')
+            result = request(f'/api/environments/{args.name}/bootstrap', {})
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(f'devbox: {exc}', file=sys.stderr)
+        sys.exit(1)

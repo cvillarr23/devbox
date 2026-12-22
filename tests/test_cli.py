@@ -5,10 +5,10 @@ import socket
 
 import pytest
 
-import cli
+from devbox.cli import cli
 from devbox.install import diagnostics
 import io
-import mcp_server
+from devbox.cli import mcp_server
 from devbox.remote import remote
 
 DETECTION_VARS = ('DEVBOX_SESSION', 'ZELLIJ_SESSION_NAME', 'CLAUDE_CODE_SESSION_ID',
@@ -237,7 +237,7 @@ def test_report_issue_prints_the_link_when_the_browser_cannot_be_reached(state, 
 
 def test_spawn_prints_the_server_warning_to_stderr(monkeypatch, capsys):
     import argparse
-    import cli
+    from devbox.cli import cli
     monkeypatch.setattr(cli, 'spawn_session', lambda data: {'name': 'boss-1', 'url': 'u', 'warning': 'codex reports no login'})
     args = argparse.Namespace(prompt='go', name=None, environment=None, cwd=None, worktree=None, agent='codex', model=None,
                               effort=None, permission_mode=None, issue=None, json=False)
@@ -268,6 +268,7 @@ def test_update_runs_the_installed_installer_for_the_offered_release(monkeypatch
     code, ran = run_update(monkeypatch, update_info(), '--yes')
     assert code == 0
     assert ran[0][1].endswith('scripts/install-macos.sh') and ran[0][2:4] == ['--version', '0.3.1']
+    assert Path(ran[0][1]).is_file()  # the release's own installer, wherever cli.py lives
     assert ran[0][4:] == ['--status-file', '/state/update-status.json', '--require-verified']
 
 

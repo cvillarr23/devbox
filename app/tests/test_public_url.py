@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-import cli
+from devbox.cli import cli
 from devbox.store import devbox_store as store
 from test_dashboard import dashboard  # noqa: F401  (fixture)
 
