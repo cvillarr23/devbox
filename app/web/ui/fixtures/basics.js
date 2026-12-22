@@ -28,6 +28,8 @@ export const badge = {name: 'Badge and status', note: 'Tones with icons; status-
 export const pr = {name: 'Pull requests and work items', note: "GitHub's PR colours and icons, a checks icon, GitHub or Jira work items", states: {
   'pr lines': () => html`<div class="cat-col">${PRS.map((p) => html`<${PR} pr=${p}/>`)}</div>`,
   'pr-badge': () => row(...['open', 'draft', 'merged', 'closed'].map((s, i) => html`<${PRBadge} pr=${{repo: 'acme/web', n: 410 + i, state: s}}/>`)),
+  'pr-badge review': () => row(...['in_review', 'changes_requested', 'approved', 'merge_ready'].map((r, i) => html`<${PRBadge} pr=${{repo: 'acme/web', n: 420 + i, state: 'open', review: r}}/>`),
+    html`<${PRBadge} pr=${{repo: 'acme/api', n: 415, state: 'open', checks: 'fail', failed: ['lint', 'unit tests']}}/>`),
   'work items': () => row(html`<${WorkItem} wi=${{kind: 'github', ref: 'acme/web#369', url: 'https://github.com/acme/web/issues/369'}}/>`, html`<${WorkItem} wi=${{kind: 'jira', ref: 'JIRA-214'}}/>`),
   'unsafe url': () => html`<${PR} pr=${{repo: 'acme/web', n: 1, state: 'open', title: 'javascript: link is dropped', url: 'javascript:alert(1)'}}/>`,
 }};

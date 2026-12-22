@@ -77,7 +77,7 @@ function onMaxKey(e) {
   if (e.key !== 'Escape' || e.defaultPrevented || !maxShown()) return;
   const a = document.activeElement;
   if (a && (a.tagName === 'IFRAME' || a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-  if (document.querySelector('.ws-modal')) return;
+  if (document.querySelector('.ws-modal, .ws-dialog')) return;
   setMaximized(false);
 }
 

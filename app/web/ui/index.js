@@ -11,6 +11,8 @@ export {Progress} from './progress.js';
 export {Chip, FilterBar} from './chip.js';
 export {List, ListGroup, Row, Check} from './list.js';
 export {Section, Stack} from './section.js';
+export {RailRow, RailGroup, RailActions, StateDot} from './rail.js';
+export {TabBar} from './tabbar.js';
 export {Card, SessionCard} from './card.js';
 export {Empty, ErrorRetry, Loading} from './states.js';
 export {TopBar} from './topbar.js';

@@ -52,10 +52,13 @@ function renderCards(n) {
   if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); ws.focusPrompt = null; }
 }
 
+// Opens a scratch shell and shows it; resolves to the error to show, or '' when it opened.
 export async function openShell() {
-  const r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/shell');
-  if (!r.ok) { alert('Could not open a shell: ' + ((r.data && r.data.error) || 'failed')); return; }
+  let r;
+  try { r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/shell'); } catch (e) { r = {ok: false, data: {error: (e && e.message) || 'network error'}}; }
+  if (!r.ok) return 'Could not open a shell: ' + ((r.data && r.data.error) || 'failed');
   select(r.data.name);
+  return '';
 }
 
 export async function renderShell() {

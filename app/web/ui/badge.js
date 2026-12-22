@@ -36,10 +36,18 @@ export function PR({pr, noTitle}) {
     ${pr.checks && html`<span class=${cx('ck', pr.checks)} title=${'checks ' + pr.checks}><${Icon} n=${CHECK_ICON[pr.checks]} size="14px"/></span>`}</a>`;
 }
 
-// The default pr-badge (registry contract 1): {pr} as above, as a pill for tight places.
+const REVIEW = {in_review: 'in review', changes_requested: 'changes requested', approved: 'approved', merge_ready: 'ready to merge'};
+
+// The pill's tooltip: ref, state, review and the failing checks by name.
+const prTitle = (pr) => [`${pr.repo}#${pr.n}`, pr.state, REVIEW[pr.review], pr.checks === 'fail' && 'checks failed', pr.failed && pr.failed.length && 'failing: ' + pr.failed.join(', ')].filter(Boolean).join(' · ');
+
+// The default pr-badge (registry contract 1): {pr} as above, as a pill for tight places. Optional
+// (additive) fields: review (in_review | changes_requested | approved | merge_ready) shows after the
+// ref; failed (check names) goes in the tooltip, and failing checks turn an open PR's pill red.
 // The state is in the text for screen readers, since the badge shows it by colour and icon.
 export function PRBadge({pr}) {
-  return html`<${Badge} tone=${PR_TONE[pr.state]} icon=${PR_ICON[pr.state] || 'pr'} title=${`${pr.repo}#${pr.n} · ${pr.state}`}>${prRef(pr)}<span class="dx-sr"> ${pr.state}</span><//>`;
+  const tone = pr.state === 'open' && pr.checks === 'fail' ? 'bad' : PR_TONE[pr.state];
+  return html`<${Badge} tone=${tone} icon=${PR_ICON[pr.state] || 'pr'} title=${prTitle(pr)}>${prRef(pr)}<span class="dx-sr"> ${pr.state}${pr.checks === 'fail' ? ', checks failed' : ''}</span>${REVIEW[pr.review] && html`<span class="rv">${REVIEW[pr.review]}</span>`}<//>`;
 }
 
 // A GitHub issue or Jira key: wi = {kind: github|jira, ref, url?}.
