@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
-import {html, render, useState, useEffect, usePoll, registry, TopBar, Badge, Button, IconButton, Menu, Modal, Overlay, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Menu, Modal, Overlay, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;
@@ -78,8 +78,8 @@ const openUnlessLink = (name) => (e) => { if (!e.target.closest('a')) open(viewU
 
 function SessionRow({s, sessions, onMenu}) {
   const c = H.cardSession(s, sessions);
-  return html`<${Row} onClick=${openUnlessLink(s.name)} lead=${html`<${Dot} tone=${STATE_DOT[c.state]} pulse=${c.state === 'waiting'}/>`} title=${html`<b>${c.title || c.name}</b>`}
-    meta=${html`<span class="mono">${c.name}</span>${c.wi && html`<${WorkItem} wi=${c.wi}/>`}${c.needs && html`<${Badge} tone="waiting" icon="flag">${c.needs}<//>`}${c.prs.map((pr) => (pr.url ? html`<${PRLink} key=${pr.repo + pr.n} pr=${pr}/>` : html`<${registry.get('pr-badge')} key=${pr.repo + pr.n} pr=${pr}/>`))}`}
+  return html`<${Row} onClick=${openUnlessLink(s.name)} lead=${html`<${Dot} tone=${STATE_DOT[c.state]} pulse=${c.state === 'waiting'}/><span class="dx-sr">${c.state}</span>`} title=${html`<b>${c.title || c.name}</b>`}
+    meta=${html`<span class="mono">${c.name}</span>${c.wi && html`<${WorkItem} wi=${c.wi}/>`}${c.needs && html`<${Badge} tone="waiting" icon="flag">${c.needs}<//>`}${c.todo && html`<span class="mono">${c.todo[0]}/${c.todo[1]}</span>`}${c.blocked && html`<${Badge} tone="bad" icon="alert">${c.blocked === true ? 1 : c.blocked} blocked<//>`}<${CardNotes} s=${s} sessions=${sessions}/>${c.prs.map((pr) => (pr.url ? html`<${PRLink} key=${pr.repo + pr.n} pr=${pr}/>` : html`<${registry.get('pr-badge')} key=${pr.repo + pr.n} pr=${pr}/>`))}`}
     trail=${html`<${Time} t=${c.age}/><${Menu} items=${menuItems(s)} onPick=${(id) => onMenu(id, s)}/>`}/>`;
 }
 
@@ -97,7 +97,7 @@ function Groups({groups, how, sessions, phone, onMenu}) {
   return groups.map(([group, items]) => {
     const title = groupTitle(group, how, items.length, items);
     return phone
-      ? html`<${Section} key=${group} title=${title} heading="2"><${Body} items=${items} sessions=${sessions} onMenu=${onMenu}/><//>`
+      ? html`<${Section} key=${group} title=${title} heading=${2}><${Body} items=${items} sessions=${sessions} onMenu=${onMenu}/><//>`
       : html`<section key=${group}><h2 class="home-ghead">${title}</h2><${Body} items=${items} sessions=${sessions} onMenu=${onMenu}/></section>`;
   });
 }
@@ -187,10 +187,15 @@ function BaoLogin() {
 
 function useSessions() {
   const [state, setState] = useState({sessions: null, error: ''});
-  const refresh = () => api('/api/sessions').then((data) => {
-    if (!Array.isArray(data)) throw new Error('Unable to load sessions');
-    setState({sessions: data, error: ''});
-  }).catch((e) => setState((s) => ({...s, error: 'Could not refresh sessions: ' + e.message})));
+  // Every entry point (poll, kill, reconnect, retry) shares one counter, so an older answer never lands after a newer one.
+  const latest = useRef(0);
+  const refresh = () => {
+    const mine = ++latest.current;
+    return api('/api/sessions').then((data) => {
+      if (!Array.isArray(data)) throw new Error('Unable to load sessions');
+      if (mine === latest.current) setState({sessions: data, error: ''});
+    }).catch((e) => { if (mine === latest.current) setState((s) => ({...s, error: 'Could not refresh sessions: ' + e.message})); });
+  };
   usePoll(refresh, 5000);
   return [state, refresh];
 }
