@@ -113,10 +113,12 @@ export function prStage(entry) {
   return stage ? {text: stage[0], tone: stage[1]} : null;
 }
 
-// Whether expanding ENTRY shows more than its row: text beyond the headline, or another field.
+// Whether expanding ENTRY shows more than its row: text beyond the headline (a link counts, since
+// the plain-text headline drops its URL), or another field.
 export function hasDetail(entry) {
   const text = String(entry.text || '').trim();
-  return !!(entry.problem || entry.why || entry.output || entry.tags || (text && plain(text) !== headline(entry)));
+  const more = text && (plain(text) !== headline(entry) || /\]\(https?:\/\//i.test(text));
+  return !!(entry.problem || entry.why || entry.output || entry.tags || more);
 }
 
 function prIcon(entry) {
@@ -125,6 +127,7 @@ function prIcon(entry) {
 
 // A journal entry as an Activity row.
 export function journalRow(entry) {
+  const pr = prBadge(entry);
   return {
     key: 'j:' + (entry.session ? entry.session + ':' : '') + entry.id,
     at: entry.at,
@@ -134,10 +137,11 @@ export function journalRow(entry) {
     title: headline(entry),
     who: authorLabel(entry),
     session: entry.session || null,
-    pr: prBadge(entry),
+    pr,
     stage: prStage(entry),
     command: entry.command || '',
-    link: entry.type === 'pr' ? '' : safeUrl(entry.link),
+    // A PR badge that knows its URL opens it; otherwise the link gets its own button.
+    link: pr && pr.url ? '' : safeUrl(entry.link),
     entry,
   };
 }

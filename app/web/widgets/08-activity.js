@@ -8,6 +8,9 @@ import {html, useState, useEffect, useRef, ActivityFeed} from 'devbox/ui';
 import {TYPES, AUTHORS, activityRows, chipTypes} from '../ui/activity-model.js';
 
 const EVENTS_MS = 10000;
+// Every retained entry (the log is capped at 1 MB), not the newest 200: the filters run here, so a
+// run of progress entries must not push older decisions and PRs out of Curated.
+const JOURNAL = '/widgets/journal?limit=0';
 const failure = (what, r) => 'Could not load ' + what + ': ' + ((r.data && r.data.error) || r.status);
 
 // A stored filter, or FALLBACK when it is missing or no longer valid.
@@ -35,7 +38,7 @@ function useJournal(ctx, open) {
   const latest = useRef(0);
   const load = async () => {
     const ticket = ++latest.current;
-    const r = await get(ctx, '/widgets/journal');
+    const r = await get(ctx, JOURNAL);
     if (ticket !== latest.current) return;
     if (r.ok && r.data && Array.isArray(r.data.items)) { setEntries(r.data.items); setError(null); } else setError(failure('the journal', r));
   };
@@ -69,7 +72,12 @@ function Activity({ctx, open, setBadge}) {
   const entries = journal.entries;
   const rows = entries && activityRows({entries, events: log.events, view, system, author, query});
   const error = journal.error || log.error;
-  const retry = () => { journal.reload(); if (system) log.reload(); };
+  // A folded shell keeps its body mounted, so the error line's countdown would keep calling this.
+  const retry = () => {
+    if (!open || document.hidden) return;
+    journal.reload();
+    if (system) log.reload();
+  };
   return html`<${ActivityFeed} rows=${rows} total=${entries ? entries.length : 0} error=${error} onRetry=${retry} chips=${chipTypes(entries, view)}
     view=${view} onView=${setView} system=${system} onSystem=${setSystem} author=${author} onAuthor=${setAuthor} query=${query} onQuery=${setQuery}/>`;
 }

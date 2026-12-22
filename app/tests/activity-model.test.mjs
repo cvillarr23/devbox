@@ -81,6 +81,7 @@ test('a row expands only when it has more to show than its headline', () => {
   assert.equal(A.hasDetail(entries[4]), true, 'command output');
   assert.equal(A.hasDetail(entries[1]), true, 'a fix with its problem');
   assert.equal(A.hasDetail(entry('d', 'decision', 1, {text: 'A', why: 'B'})), true);
+  assert.equal(A.hasDetail(entry('n', 'note', 1, {text: 'See [the design](https://example.com/design)'})), true, 'the link is only in the detail');
 });
 
 test('journal rows carry the kind, icon, author and the actions the row offers', () => {
@@ -88,6 +89,8 @@ test('journal rows carry the kind, icon, author and the actions the row offers',
   assert.deepEqual(rows.map((r) => r.icon), ['bot', 'wrench', 'message', 'merged', 'terminal', 'split']);
   assert.equal(rows[4].command, 'node --test app/tests');
   assert.equal(rows[3].link, '', 'a PR opens through its badge');
+  assert.equal(A.journalRow(entry('p', 'pr', 1, {pr: '#12', link: 'https://github.com/acme/web/pull/12'})).link, 'https://github.com/acme/web/pull/12',
+    'a PR ref with no repo has no badge, so its link keeps a button');
   assert.equal(A.journalRow(entry('l', 'link', 1, {link: 'javascript:alert(1)'})).link, '');
   assert.equal(A.journalRow(entry('l', 'link', 1, {link: 'https://example.com'})).link, 'https://example.com');
   assert.notEqual(A.journalRow({...entries[0], session: 'ui'}).key, rows[0].key, 'a subtree entry keys by session too');
