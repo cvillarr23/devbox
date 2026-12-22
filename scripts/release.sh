@@ -7,7 +7,7 @@
 # VERSION is X.Y.Z (a leading v is accepted). Run it from a clean checkout of main that matches
 # origin/main, with green CI on that commit. --dry-run runs every check, prints the pin diff, the
 # PR body and the release notes, and changes nothing. The release body is a first draft; edit it
-# on GitHub afterwards. See "Releasing" in docs/operations.md.
+# on GitHub afterwards. See "Releasing" in docs/operations/README.md.
 set -euo pipefail
 
 REPO=${RELEASE_REPO:-cvillarr23/devbox}
@@ -86,7 +86,7 @@ release_notes() {
 gate_checklist() {
   cat <<'GATE'
 
-Release gate ("Release gate" in docs/operations.md). Do all of it before rolling the release
+Release gate ("Release gate" in docs/operations/README.md). Do all of it before rolling the release
 out to a deployment with live sessions, since the rollout restarts the pod and kills them:
   [ ] Deploy the release candidate to a staging instance
   [ ] Start 2+ sessions there, at least one Claude

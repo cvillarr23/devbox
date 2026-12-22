@@ -12,4 +12,4 @@ The helper that runs sessions on an SSH target. The gateway starts `~/.local/sha
 
 **Tests:** `tests/unit/remote/`: `test_attach_missing_cwd.py`, `test_remote_state.py`. Also `tests/smoke/` `mac_target_smoke.py`.
 
-**Docs:** [Mac target](../../../docs/mac-target.md), [Work machine](../../../docs/work-machine.md), [Design: session runtime](../../../docs/design/session-runtime.md).
+**Docs:** [Mac target](../../../docs/install/mac-target.md), [Work machine](../../../docs/install/work-machine.md), [Design: session runtime](../../../docs/design/session-runtime.md).

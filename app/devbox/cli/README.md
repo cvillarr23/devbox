@@ -16,4 +16,4 @@ Each one runs through a launcher at `app/` with its old name: `cli.py`, `mcp_ser
 
 **Tests:** `tests/unit/cli/`: `test_cli.py`, `test_devbox_notes.py`, `test_devbox_status.py`, `test_mcp_server.py`, `test_terminal.py`. Also `tests/repo/` `test_check_skills.py`, `test_launchers.py`.
 
-**Docs:** [Configuration: MCP server](../../../docs/configuration.md#mcp-server), [Current-session detection](../../../docs/configuration.md#current-session-detection), [Hooks and bootstrap](../../../docs/configuration.md#hooks-and-bootstrap), [Validation](../../../docs/validation.md).
+**Docs:** [Configuration: MCP server](../../../docs/reference/configuration.md#mcp-server), [Current-session detection](../../../docs/reference/configuration.md#current-session-detection), [Hooks and bootstrap](../../../docs/reference/configuration.md#hooks-and-bootstrap), [Validation](../../../docs/operations/validation.md).

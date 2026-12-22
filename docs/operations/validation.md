@@ -36,7 +36,7 @@ Browser acceptance checks cover desktop terminal rendering, coarse-pointer mobil
 
 Chrome profile persistence is also checked through a forced replacement of a disposable container with a dedicated home volume. Native Codex hook execution is checked with a localhost-only mock provider and no account/model calls.
 
-Replacement, upgrade and rollback use `tests/smoke/replacement_check.py`. `seed` creates a session with notes, a Git project with an uncommitted change, a Chrome-profile file and a running command; replace the container or pod, then `verify` checks all of it persisted, that the session waits for an explicit reconnect, and that pressing Enter in the reconnected terminal doesn't rerun the old command. Backup and restore go through `scripts/devbox-backup.sh` (see [operations.md](operations.md)): seed, back up, recreate the volumes empty, restore, verify.
+Replacement, upgrade and rollback use `tests/smoke/replacement_check.py`. `seed` creates a session with notes, a Git project with an uncommitted change, a Chrome-profile file and a running command; replace the container or pod, then `verify` checks all of it persisted, that the session waits for an explicit reconnect, and that pressing Enter in the reconnected terminal doesn't rerun the old command. Backup and restore go through `scripts/devbox-backup.sh` (see [operations.md](README.md)): seed, back up, recreate the volumes empty, restore, verify.
 
 ```sh
 python tests/smoke/replacement_check.py seed --container devbox-ci
@@ -55,7 +55,7 @@ kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verif
 
 ## Fresh work Mac
 
-This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with a fresh Docker Desktop install, following only the README's [Work Mac](../README.md#work-mac-released-image-no-build) steps and [work-machine.md](work-machine.md). Use no personal credentials and no dotfiles. CI covers the same compose on `linux/arm64` with a fake proxy and CA (`tests/smoke/work_check.py`). What it can't cover is Docker Desktop itself (no AppArmor, file-sharing ownership), real logins and the corporate network. Post the results, `devbox report` output (secrets, emails and home paths are redacted) and Docker Desktop version on #46.
+This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with a fresh Docker Desktop install, following only the README's [Work Mac](../../README.md#work-mac-released-image-no-build) steps and [work-machine.md](../install/work-machine.md). Use no personal credentials and no dotfiles. CI covers the same compose on `linux/arm64` with a fake proxy and CA (`tests/smoke/work_check.py`). What it can't cover is Docker Desktop itself (no AppArmor, file-sharing ownership), real logins and the corporate network. Post the results, `devbox report` output (secrets, emails and home paths are redacted) and Docker Desktop version on #46.
 
 - [ ] **Install:** the README commands download the three files at the release tag. `docker compose pull` fetches the arm64 image, with no build, and `docker compose up -d` turns healthy (`docker compose ps`).
 - [ ] **Doctor:** `docker compose exec devbox devbox doctor` shows the following, and every tool is `ok`:
@@ -87,7 +87,7 @@ This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with
 python tests/smoke/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
 ```
 
-It installs the helper and hooks into the target user's home, as `devbox env bootstrap` does, and creates and kills only its own `mac-smoke` session. Against your own account, back up the files first as in [Your own account](mac-target.md#your-own-account). To run a checkout's smoke test from a Docker Desktop gateway against the Mac:
+It installs the helper and hooks into the target user's home, as `devbox env bootstrap` does, and creates and kills only its own `mac-smoke` session. Against your own account, back up the files first as in [Your own account](../install/mac-target.md#your-own-account). To run a checkout's smoke test from a Docker Desktop gateway against the Mac:
 
 ```sh
 docker compose exec devbox sh -c 'git clone -q https://github.com/cvillarr23/devbox /tmp/devbox-src &&
@@ -96,7 +96,7 @@ docker compose exec devbox sh -c 'git clone -q https://github.com/cvillarr23/dev
 
 The smoke test installs the checkout's helper. With `auto_bootstrap: true`, the gateway puts its own back on the next connect.
 
-On a real Mac, with the gateway in Docker Desktop and the Mac set up as in [mac-target.md](mac-target.md), check by hand and record the results on #286:
+On a real Mac, with the gateway in Docker Desktop and the Mac set up as in [mac-target.md](../install/mac-target.md), check by hand and record the results on #286:
 
 - `devbox env bootstrap mac` succeeds, and `devbox doctor` shows `platform.system: Darwin`, Zellij and Claude Code for the target.
 - A new session on **mac** opens a terminal whose shell runs on the Mac (`uname -s` prints `Darwin`), in the chosen folder.

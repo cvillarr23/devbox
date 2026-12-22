@@ -13,4 +13,4 @@ The HTTP and WebSocket server:
 
 **Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_public_url.py`, `test_redact.py`, `test_report.py`, `test_token_port.py`, `test_widget_api.py`. JS: `app/tests/report-dialog.test.cjs` (moving to `tests/web/` with the web move).
 
-**Docs:** [Configuration: network behavior](../../../docs/configuration.md#network-behavior), [Token port](../../../docs/configuration.md#token-port), [Acting as the user](../../../docs/configuration.md#acting-as-the-user), [Design: UI](../../../docs/design/ui.md).
+**Docs:** [Configuration: network behavior](../../../docs/reference/configuration.md#network-behavior), [Token port](../../../docs/reference/configuration.md#token-port), [Acting as the user](../../../docs/reference/configuration.md#acting-as-the-user), [Design: UI](../../../docs/design/ui.md).

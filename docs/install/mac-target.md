@@ -1,6 +1,6 @@
 # Mac target: native sessions on macOS
 
-The gateway runs in Docker Desktop as usual ([README](../README.md#macos-apple-silicon-docker-desktop)), and the Mac itself is an `ssh` environment. Sessions created on it run natively on macOS: Zellij and the agent run on the Mac, with the Claude Code (and Codex) installed and logged in there. The browser terminal, status, notes, messages and port forwards work as on any [remote environment](../README.md#environments).
+The gateway runs in Docker Desktop as usual ([README](../../README.md#macos-apple-silicon-docker-desktop)), and the Mac itself is an `ssh` environment. Sessions created on it run natively on macOS: Zellij and the agent run on the Mac, with the Claude Code (and Codex) installed and logged in there. The browser terminal, status, notes, messages and port forwards work as on any [remote environment](../../README.md#environments).
 
 To run the gateway on the Mac too, with no Docker or SSH, use the [native install](macos-native.md) instead.
 
@@ -37,7 +37,7 @@ browser ── gateway container (ttyd, dashboard)
 
 ## In the gateway
 
-Mount the key, an SSH config and `known_hosts` as in [SSH and kubeconfig mounts](configuration.md#ssh-and-kubeconfig-mounts). Docker Desktop resolves `host.docker.internal` to the Mac:
+Mount the key, an SSH config and `known_hosts` as in [SSH and kubeconfig mounts](../reference/configuration.md#ssh-and-kubeconfig-mounts). Docker Desktop resolves `host.docker.internal` to the Mac:
 
 ```
 # credentials/ssh/config
@@ -126,4 +126,4 @@ echo 'export CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/claude-token 2>/dev/null)"
 - `devbox doctor` shows no AppArmor or seccomp confinement for a Mac target; macOS has neither. Codex uses its macOS Seatbelt sandbox.
 - Claude Code's managed settings path is `/Library/Application Support/ClaudeCode/managed-settings.json`; bootstrap still installs only user-level hooks.
 
-CI runs the test suite and `tests/smoke/mac_target_smoke.py` on an Apple Silicon `macos-latest` runner, which SSHes to itself. The checks that need a real Mac (Docker Desktop's `host.docker.internal`, the Keychain) are in [validation](validation.md#native-mac-target).
+CI runs the test suite and `tests/smoke/mac_target_smoke.py` on an Apple Silicon `macos-latest` runner, which SSHes to itself. The checks that need a real Mac (Docker Desktop's `host.docker.internal`, the Keychain) are in [validation](../operations/validation.md#native-mac-target).

@@ -1,6 +1,6 @@
 # Work machine
 
-This profile runs devbox on a work laptop, such as an Apple Silicon MacBook with Docker Desktop, where claude, codex and gh log in with **work** accounts. It differs from the [Docker quickstart](../README.md#docker-quickstart) in four ways:
+This profile runs devbox on a work laptop, such as an Apple Silicon MacBook with Docker Desktop, where claude, codex and gh log in with **work** accounts. It differs from the [Docker quickstart](../../README.md#docker-quickstart) in four ways:
 
 - **No build and no clone.** It pulls the released multi-arch image at a pinned tag. You need three files from the release: `compose.work.yaml`, `config/seccomp-docker.json` and `.env.work.example`.
 - **Separate logins.** The Compose project is named `devbox-work`, so its volumes never mix with a personal devbox on the same machine:
@@ -86,7 +86,7 @@ NO_PROXY=.corp.example
 DEVBOX_CA_CERTS=/etc/devbox/ca.pem
 ```
 
-The pull itself goes through Docker Desktop's own proxy settings (**Settings → Resources → Proxies**). At startup, devbox passes the proxy and the CA to npm, pip, git, curl, Node, Python, Claude Code and Codex in every session ([details and limits](configuration.md#corporate-proxy-and-ca-bundle)). The in-container Chrome doesn't trust the extra CA.
+The pull itself goes through Docker Desktop's own proxy settings (**Settings → Resources → Proxies**). At startup, devbox passes the proxy and the CA to npm, pip, git, curl, Node, Python, Claude Code and Codex in every session ([details and limits](../reference/configuration.md#corporate-proxy-and-ca-bundle)). The in-container Chrome doesn't trust the extra CA.
 
 ## Claude on Bedrock or Vertex
 
@@ -122,7 +122,7 @@ Do each of these once, in a devbox session terminal (create a session in the das
   2. When the browser fails to load `http://localhost:1455/auth/callback?...` after sign-in, copy that whole URL from the address bar.
   3. In another local devbox terminal, run `curl '<that URL>'`.
 
-  With `DEVBOX_PUBLIC_URL` set, [`devbox auth-relay`](configuration.md#loopback-oidc-logins-devbox-auth-relay) can replay the callback instead. Run `codex login status` to check.
+  With `DEVBOX_PUBLIC_URL` set, [`devbox auth-relay`](../guide/secrets.md#loopback-oidc-logins-devbox-auth-relay) can replay the callback instead. Run `codex login status` to check.
 - **GitHub CLI:** run `gh auth login --web --git-protocol https`, adding `--hostname github.example.com` for GitHub Enterprise Server. It uses the device flow: open `https://github.com/login/device` on the Mac and enter the code. Then run `gh auth setup-git` so `git push` over HTTPS uses that token.
 
 **Persistence:**
@@ -152,4 +152,4 @@ With none of these chosen, devbox still serves sessions with claude, codex and g
 
 ## Validation
 
-Run the [fresh work Mac checklist](validation.md#fresh-work-mac) on a new machine. CI runs this profile on `linux/arm64` with a fake proxy and CA. Docker Desktop specifics (no AppArmor, file-sharing ownership) are covered only on a real Mac.
+Run the [fresh work Mac checklist](../operations/validation.md#fresh-work-mac) on a new machine. CI runs this profile on `linux/arm64` with a fake proxy and CA. Docker Desktop specifics (no AppArmor, file-sharing ownership) are covered only on a real Mac.

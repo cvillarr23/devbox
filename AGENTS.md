@@ -4,7 +4,8 @@ Read this before you write code, and again before `gh pr ready`. Each item below
 
 ## Where things are
 
-- Layout and package boundaries: [docs/design/layout.md](docs/design/layout.md). Each package's `README.md` (added as the layout moves land) says what lives there and what it may import.
+- Architecture (processes, packages, what may import what): [docs/design/architecture.md](docs/design/architecture.md). Every doc: [docs/README.md](docs/README.md).
+- Layout and package boundaries: [docs/design/layout.md](docs/design/layout.md). Each package's `README.md` says what lives there and what it may import.
 - Session runtime: [docs/design/session-runtime.md](docs/design/session-runtime.md).
 - Dashboard UI, components, tokens and the registry: [docs/design/ui.md](docs/design/ui.md).
 - PM workspace: [docs/design/pm-workspace.md](docs/design/pm-workspace.md).

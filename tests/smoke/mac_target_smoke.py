@@ -1,6 +1,6 @@
 """Drive a native session host over SSH exactly as the gateway does: bootstrap, rpc, forward.
 
-CI runs it on a macos-latest runner against its own sshd (docs/mac-target.md). From a gateway,
+CI runs it on a macos-latest runner against its own sshd (docs/install/mac-target.md). From a gateway,
 point it at the Mac's ssh host. Its fake claude, repo and echo server live in a temp directory on
 the target, and it creates and kills only its own `mac-smoke` session. It installs the helper and
 the agent hooks into the target user's home, as `devbox env bootstrap` does.

@@ -1,0 +1,297 @@
+# Configuration reference
+
+Environment variables and settings, mounts, bootstrap, and the network and agent knobs. How to use the features these configure is in the [guide](../guide/).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DEVBOX_PORT` | `7680` | Container HTTP port |
+| `DEVBOX_BIND_HOST` | `0.0.0.0` | Address the HTTP listeners bind. The native macOS install sets `127.0.0.1` ([native macOS](../install/macos-native.md)) |
+| `DEVBOX_STATE_DIR` | `/data` | Notes, runtime registry, and generated access token |
+| `DEVBOX_WORKSPACE` | `/workspace` | Setting `general.workspace`. Session starting directory. A remote session with no directory starts in the target's `DEVBOX_WORKSPACE` when set, otherwise its home directory; restoring a remote session whose directory was removed starts in the nearest existing parent |
+| `DEVBOX_ENVIRONMENTS` | `/etc/devbox/environments.yaml` | Named target configuration. Environments added on the Settings page go to `environments.local.yaml` in `DEVBOX_STATE_DIR` and replace entries of the same name |
+| `DEVBOX_OPEN_TARGET` | `auto` (`local` on the native macOS install) | Setting `general.open_target`. Destination used by `BROWSER` and `xdg-open`: `auto` opens localhost and cluster-internal URLs (`*.svc`, `*.cluster.local`, `*.internal`) in devbox's Chrome and everything else in the viewer's browser; `local` or `remote` forces one |
+| `DEVBOX_AUTH_MODE` | `token` | `token` login, `proxy` for externally authenticated access, or `cloudflare-access` to verify the Cloudflare Access JWT |
+| `DEVBOX_ACCESS_TEAM_DOMAIN` | unset | `cloudflare-access` only, required: team domain, e.g. `myteam.cloudflareaccess.com` |
+| `DEVBOX_ACCESS_AUD` | unset | `cloudflare-access` only, required: Access application AUD tag; comma-separated to accept several applications |
+| `DEVBOX_ACCESS_EMAILS` | unset | `cloudflare-access` only, optional: comma-separated allowlist matched case-insensitively against the JWT `email` claim |
+| `DEVBOX_TOKEN_FILE` | `<state>/access-token` | Existing token file or generated token location, used by `token` mode and by `DEVBOX_TOKEN_PORT` |
+| `DEVBOX_TOKEN_PORT` | unset | Optional second HTTP listener that always uses token auth, whatever `DEVBOX_AUTH_MODE` is. For a private fallback ingress only; never expose it publicly ([token port](#token-port)) |
+| `DEVBOX_USER_ACTIONS` | `all` | Where the dashboard may act as the user (answer an agent's prompt, type a line into an idle agent). `all`: on every HTTP listener. `access-only`: only through Cloudflare Access or the auth proxy; the token listener can still view but not act. Recommended with Access ([acting as the user](#acting-as-the-user)) |
+| `DEVBOX_SECURE_COOKIE` | unset | Set `1` when HTTPS terminates at a reverse proxy |
+| `DEVBOX_LOGIN_DAYS` | unset (`365` on the native macOS install) | Setting `general.login_days`. Days the dashboard login cookie lasts. Unset or `0`: until the browser quits. The cookie holds the access token, so it stays valid until the token changes |
+| `DEVBOX_CHROME_SANDBOX` | `0` | Set `1` when the runtime permits Chrome's sandbox namespaces |
+| `PLAYWRIGHT_MCP_SANDBOX` | `false` (image) | Playwright MCP launches Chrome with `--no-sandbox`, because the default Docker seccomp profile blocks Chrome's namespaces and the sandbox chroot crashes it. The container is the sandbox, so don't browse untrusted sites in a session that has credentials mounted. Unset it or set `true` where the runtime allows Chrome's sandbox |
+| `PLAYWRIGHT_MCP_CONFIG` | `/opt/devbox/config/playwright-mcp.json` (image) | Playwright MCP config: headless Google Chrome with `--disable-dev-shm-usage`, for the small `/dev/shm` in containers. Devbox does not register the Playwright MCP: install it as an agent plugin or server. Codex filters the environment of stdio MCP servers, so add `env_vars = ["PLAYWRIGHT_MCP_SANDBOX", "PLAYWRIGHT_MCP_CONFIG"]` to its `[mcp_servers.playwright]` table |
+| `DEVBOX_BROWSER_PANEL` | `1` | Set `0` to turn off the Browser panel (devbox's own Chrome). It is also off when `Xvfb` is missing. Without it the button is hidden and every link opens in the viewer's browser |
+| `DEVBOX_BIN_DIR` | unset | Directory of CLI shims put first on every session's `PATH`, instead of the one beside the code. Set by the native macOS install so shims outlive an upgrade |
+| `DEVBOX_NATIVE` | unset | Set by the native macOS install: links open with macOS `open`, and the CLI never falls back to an SSH helper relay |
+| `DEVBOX_CHROME` | `google-chrome` | Browser executable for a derived image, such as `chromium` on arm64 ([host Chrome](../install/host-chrome.md)) |
+| `DEVBOX_SPAWN_LIMIT` | `5` | Most live child sessions one parent may have (spawned or adopted); `0` disables the limit. When unset, `[spawn] limit` in the user config applies (see below), which survives a native upgrade because the installer rewrites the LaunchAgent's environment |
+| `DEVBOX_DEFAULT_ENVIRONMENT` | unset (`local`) | Setting `general.default_environment`. Environment from `environments.yaml` used by sessions created in the dashboard and by top-level `devbox spawn`; it is preselected in the new-session form. Child sessions still default to their parent's environment, and `local` stays selectable. The server refuses to start if the name isn't configured |
+| `DEVBOX_PUBLIC_URL` | unset (`devbox spawn` prints `http://localhost:$DEVBOX_PORT`) | Public origin, for example `https://devbox.example.com`. Sets `publicHost` in the dashboard config and adds an absolute `view_url` to each session in the API and to `devbox-session --json`; `devbox spawn` prints it too |
+| `DEVBOX_SECRETS_PROVIDER` | `openbao` | Setting `secrets.provider`: `openbao` or `vault` (HashiCorp Vault). Both speak the same HTTP API; the provider picks the labels and whether `VAULT_ADDR` counts |
+| `DEVBOX_SECRETS_ADDR` | unset | Setting `secrets.addr`. Address of the secrets server the server itself calls, for example `http://openbao.openbao.svc:8200`. Turns on the dashboard's **Log in to OpenBao** (or **Vault**) button ([OpenBao login](../guide/secrets.md#openbao-login-from-the-dashboard)); unset hides it and changes nothing else. `DEVBOX_BAO_ADDR` is the older name and still works. With `provider = "vault"`, an unset value falls back to `VAULT_ADDR` |
+| `DEVBOX_SECRETS_NAMESPACE` | unset (`VAULT_NAMESPACE`, else `BAO_NAMESPACE`) | Setting `secrets.namespace`. Sent as `X-Vault-Namespace` on every call to the server (Vault Enterprise, HCP Vault, OpenBao namespaces) |
+| `DEVBOX_SECRETS_OIDC_ROLE` | `admin` | Setting `secrets.oidc_role`. OIDC role for the dashboard login. Older name: `DEVBOX_BAO_ROLE` |
+| `DEVBOX_SECRETS_OIDC_MOUNT` | `oidc` | Setting `secrets.oidc_mount`. Path of the OIDC auth mount (`auth/<mount>`). Older name: `DEVBOX_BAO_MOUNT` |
+| `DEVBOX_BAO_BROKER_URL` | unset | bao-broker API for `devbox bao-elevate`, for example `http://bao-broker-api.bao-broker.svc:8080`. Unset: the command says it isn't configured and does nothing ([Elevated OpenBao access](../guide/secrets.md#elevated-openbao-access-devbox-bao-elevate)) |
+| `DEVBOX_SECRETS_K8S_ROLE` | unset | Setting `secrets.k8s_role`. Kubernetes auth role for the baseline login (`POST /v1/auth/kubernetes/login`). Older name: `DEVBOX_BAO_K8S_ROLE` |
+| `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for that login |
+| `DEVBOX_SSH_ELEVATED_PATH` | unset | KV v2 path of the privileged SSH key for `devbox ssh-elevated`, for example `secret/devbox-admin/ssh`. Unset: the command needs `--path` ([Privileged SSH](../guide/secrets.md#privileged-ssh-devbox-ssh-elevated)) |
+| `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
+| `DEVBOX_CLAUDE_REMOTE_CONTROL` | `1` | Setting `agents.claude_remote_control`. `0`, `false`, `no` or `off` stops devbox from enabling Claude remote control at startup. Devbox sets `remoteControlAtStartup` in `~/.claude/settings.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a value you set is kept, and a pre-existing file is backed up to `settings.json.pre-devbox`. A symlinked `settings.json` (for example from a dotfiles installer) is never written through; see [Hooks and bootstrap](#hooks-and-bootstrap) |
+| `DEVBOX_CLAUDE_IN_CHROME` | `1` | Setting `agents.claude_in_chrome`. `0`, `false`, `no` or `off` stops devbox from turning on Claude in Chrome. Devbox sets `claudeInChromeDefaultEnabled` in `~/.claude.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a choice made with `/chrome` is kept. A symlinked `~/.claude.json` is never written through. See [Claude in Chrome](../install/host-chrome.md#devboxs-remote-chrome) |
+| `DEVBOX_CHROME_DEVICE` | unset | Device ID of the connected browser Claude in Chrome uses by default, exported to sessions as `CLAUDE_CHROME_PAIRED_DEVICE_ID`. Also settable as `paired_device` under `[browser]` in `config.toml`, or `remote_device` / `local_device` to follow `DEVBOX_OPEN_TARGET`. A `CLAUDE_CHROME_PAIRED_DEVICE_ID` already in the environment wins. Remote targets read their own env and config. Find IDs by asking Claude to run `list_connected_browsers`. Choosing your own Chrome widens the trust boundary ([host Chrome](../install/host-chrome.md#choosing-the-browser)) |
+| `DEVBOX_TRUSTED_ROOTS` | `$DEVBOX_WORKSPACE` on Kubernetes (`KUBERNETES_SERVICE_HOST` set), otherwise unset | Colon-separated absolute paths. Before a local session starts its Claude agent (dashboard create, `devbox spawn`, restore after a restart; for a remote target, the target's own roots apply, and its home directory is never trusted), devbox marks the session's working directory trusted in `~/.claude.json` when it is a trusted root or under one, so Claude skips the folder trust dialog (Claude stores trust per exact path and does not inherit it from a parent). Symlinks and `..` are resolved first, so nothing outside the roots is ever trusted. Same safety rules as worktree trust: a missing, unparsable or symlinked `~/.claude.json` is left alone and failures never block the session. Empty disables it; unset elsewhere leaves behaviour unchanged. Does not cover a `cd` inside a running session |
+| `DEVBOX_NTFY_URL` | unset | [ntfy](https://ntfy.sh) server, for example `https://ntfy.sh` or your own. Unset turns push notifications off ([Push notifications](../guide/notifications.md#push-notifications)) |
+| `DEVBOX_NTFY_TOPIC` | unset | ntfy topic to publish to; use a long, unguessable name on a public server. Required together with the URL |
+| `DEVBOX_NTFY_TOKEN` | unset | Optional ntfy access token, sent as a bearer token and never logged |
+| `DEVBOX_NOTIFY_DONE_AFTER` | `120s` | A session that finishes is announced only if it worked at least this long. Accepts `90`, `120s`, `5m`, `1h` |
+| `DEVBOX_NOTIFY_QUIET_HOURS` | unset | `HH:MM-HH:MM` in the server's local time zone, for example `23:00-07:00` (may span midnight). Nothing is sent in this window, and notifications that would have fired are dropped, not delayed |
+| `DEVBOX_SOCKET` | `/tmp/devbox-control.sock` | Private local CLI socket, mode 0600 |
+| `DEVBOX_CODEX_SOCKET` | autodetected | Optional existing local Codex daemon Unix socket |
+| `DEVBOX_CA_CERTS` | unset | Path inside the container to an extra PEM CA bundle, such as a corporate TLS-inspection root, which every tool a session runs then trusts ([Corporate proxy and CA bundle](#corporate-proxy-and-ca-bundle)). Startup fails if it is set but unreadable |
+
+`DEVBOX_HOST_PORT` and `DEVBOX_PROJECTS` are Compose substitutions, not application settings. `.env` is ignored by Git and excluded from image builds.
+
+## Persistent directories
+
+Docker uses a home volume at `/home/devbox` and a state volume at `/data`; projects are a bind mount at `/workspace`. Kubernetes uses the `devbox` PVC for `/data/home` and `/data/state`, and the `devbox-workspace` PVC for `/workspace`. UID/GID 1000 must have write access.
+
+The server generates a random access token only if the configured token file does not exist, in `token` mode or whenever `DEVBOX_TOKEN_PORT` is set. Read it using `docker compose exec` or `kubectl exec`; it is not printed into server logs. Tokens must have at least 24 characters.
+
+Agent login state and browser profiles belong to home. Session definitions and notes belong to state. Live processes, open links, and temporary forwards do not survive container replacement. Remote Zellij sessions may remain on the target; reconnect attaches to them if present.
+
+## SSH and kubeconfig mounts
+
+For Docker, add the required mounts through `compose.override.yaml`, which is local configuration and should not contain secret values:
+
+```yaml
+services:
+  devbox:
+    volumes:
+      - ./credentials/ssh:/home/devbox/.ssh:ro
+      - ./credentials/kubeconfig:/home/devbox/.kube/config:ro
+```
+
+Store only the credentials needed for the configured targets. SSH uses `BatchMode=yes`; password prompts are not supported. Populate `known_hosts` before connecting. Kubeconfig exec-auth plugins must also exist in the image.
+
+A mounted SSH key is readable by every session and agent in the container. Point it at an unprivileged account on the target (no sudo, not in `docker` or `admin`), which `scripts/setup-ssh-target.sh` creates on Linux and macOS, and keep any key that can become root out of the mount: see [Privileged SSH](../guide/secrets.md#privileged-ssh-devbox-ssh-elevated).
+
+For Kubernetes, create a Secret separately and mount its kubeconfig at `$HOME/.kube/config` using an overlay. Do not commit the credential contents. A target role typically needs pod listing, `pods/exec`, and only the namespace(s) you intend to manage.
+
+## Hooks and bootstrap
+
+The container image installs managed agent hooks without changing mounted user config. Remote bootstrap uses user hook configuration and makes a `.pre-devbox` backup of existing JSON settings. If `~/.claude/settings.json` or `~/.codex/hooks.json` (or the `~/.claude` or `~/.codex` directory) is a symlink, bootstrap and startup leave it alone: no hooks, no `remoteControlAtStartup`, no `.pre-devbox` copy next to the link. Bootstrap prints `Skipped: ...` and `devbox doctor` reports `agent_settings.<agent>.state: managed-link` with `hooks: false` and a hint. Add the entries to the file the link points at (see the README's dotfiles section). `devbox doctor` also shows `hooks` and `remote_control` for every target. Review Codex user hooks through `/hooks`; bootstrap does not bypass trust review or approval policies.
+
+Bootstrap is explicit and repeatable. It checks Python/Zellij first, replaces the helper bundle, replaces only hooks whose command invokes devbox-status, and preserves unrelated settings. A settings file whose content would not change is not rewritten, so a second bootstrap leaves it untouched. Remote targets require Python 3.10 or newer. The hooks and the MCP server run the absolute `python3` bootstrap found on the environment's `path`, so agents started outside devbox on the target (where `python3` may be older) still run them.
+
+On a target, `claude_remote_control` and `claude_in_chrome` (`true` or `false`) on an environment in `environments.yaml` override `DEVBOX_CLAUDE_REMOTE_CONTROL` and `DEVBOX_CLAUDE_IN_CHROME` for that environment's bootstrap. Either way, bootstrap only sets the preference when the user hasn't chosen a value.
+
+To undo bootstrap on a target, run `python3 ~/.local/share/devbox/bootstrap.py --remove` there. It removes devbox's hook groups, the `devbox` MCP server (Claude and Codex), the `devbox@devbox` plugin and marketplace, and devbox's skill links. It keeps `remoteControlAtStartup` and the Claude in Chrome keys, which then read like your own choice. The `.pre-devbox` files hold each file as it was before the first bootstrap.
+
+The helper reports its release version and a protocol number when devbox connects. If the version differs from devbox's own, devbox logs a warning and connects anyway. With `auto_bootstrap: true` on the environment in `environments.yaml` (default `false`), devbox instead re-runs bootstrap once before attaching, so upgrading or rolling back devbox needs no manual step; since bootstrap writes agent hook settings into the target's home, enable it only for targets you are happy to have devbox update. A helper whose protocol is the current one or the one before it is accepted. An older one is refused with an error that names the supported protocols; run `devbox env bootstrap <target>` to update it.
+
+Additions that keep the protocol are announced in the same reply as a list of features, so devbox and its targets can be upgraded separately in either order. An older devbox ignores the list. A newer one uses only the features the helper names, and shows sessions on an older helper without the newer detail. With the `typing` feature, the snapshot request carries the gateway's user-typing lease (holder and seconds left), which the helper stores so its message nudges wait. With the `prompts` and `branch` features, the helper's once-a-second status snapshot carries each agent's pending prompt and the session's branch. The snapshot only reads files the agent hooks already wrote, and takes the branch from the checkout's `.git/HEAD`, which it reads again only when the file changes. It never starts `git` or any other process on the target. With the `usage` feature the snapshot also carries a Claude session's token usage (see [usage.md](../guide/usage.md)). With the `bao-token` feature, the dashboard's OpenBao login writes its token into the target's home (see below).
+
+## SSH config under a relocated HOME
+
+On Kubernetes `HOME=/data/home` (the PVC) while the passwd home is `/home/devbox`, and OpenSSH reads `~/.ssh` from the passwd home. At every start `devbox-setup-home` links `/home/devbox/.ssh` to `$HOME/.ssh`, so `~/.ssh/config` on the volume is honored (including `type: ssh` environments). A real directory or a symlink to elsewhere at the passwd home is never replaced; with `HOME` equal to the passwd home (Docker Compose) nothing happens. Other tools that resolve `~` from the passwd home rather than `$HOME` are not covered.
+
+## Skills plugin
+
+The devbox skills (`devbox-browser`, `devbox-msg`, `devbox-notes`, `devbox-spawn`, `devbox-work-manager`, among others in `plugins/devbox/skills/`) ship as a Claude Code plugin from this repository: marketplace `devbox` (`.claude-plugin/marketplace.json`), plugin `devbox`, install id `devbox@devbox`. Both names are a stable public interface. The skills live in `plugins/devbox/skills/` and version with devbox releases.
+
+- **Image:** managed settings declare the marketplace from `/opt/devbox`; startup (`devbox-setup-home`) sets `enabledPlugins["devbox@devbox"]` in `~/.claude/settings.json` only if you have not set it.
+- **Remote targets:** bootstrap unpacks the marketplace under `~/.local/share/devbox` and declares and enables it in `~/.claude/settings.json` the same way. Re-running bootstrap replaces the bundle, which is how upgrades reach the skills.
+- **Codex** has no marketplace, so `~/.codex/skills/devbox-*` are symlinks into the bundle. Bootstrap and startup re-point only symlinks that already point into a devbox bundle; a real directory or a link to elsewhere is left alone. Old devbox-owned links in `~/.claude/skills` are re-pointed at the bundle until Claude Code lists `devbox@devbox` in `~/.claude/plugins/installed_plugins.json`, then removed, so a session never loses its skills mid-upgrade.
+- **Symlinked `settings.json`** (for example managed by dotfiles) is never written through. Add the marketplace and `enabledPlugins` entry there yourself, or install from the published marketplace: `claude plugin marketplace add cvillarr23/devbox` then `claude plugin install devbox@devbox`.
+
+To disable it, run `claude plugin disable devbox@devbox`, or set `"enabledPlugins": {"devbox@devbox": false}` in `~/.claude/settings.json`; devbox keeps that choice. For Codex, delete the `~/.codex/skills/devbox-*` links, though startup recreates any that are missing. Replace a link with your own directory to keep it.
+
+## Current-session detection
+
+`devbox-session` prints the current session name; `devbox-session --json` adds the pane and detection source. `devbox-notes`, `devbox-open`, `devbox forward`, `devbox-msg` and `devbox-status show` use the same resolver, and an explicit `--session NAME` overrides it, except for `devbox-msg send`, whose sender can't be overridden.
+
+Detection tries these in order: the pane a Claude background job is attached from, `DEVBOX_SESSION` (set by the remote relay), `ZELLIJ_SESSION_NAME`, and an exact Codex/Claude thread ID in the session agent registry with a matching live PID and process start time. Missing or ambiguous identity exits nonzero with an actionable error. Working directories and the existence of a single session are never used as guesses. Status hooks keep their silent no-op behavior outside a session.
+
+## MCP server
+
+`app/devbox/cli/mcp_server.py` (run through the `app/mcp_server.py` launcher) is a stdio MCP server that exposes session operations as typed tools. It calls the same functions as the CLI (`devbox/cli/cli.py`), so the control socket, the relay and the validation are shared. The session comes from [current-session detection](#current-session-detection) on every call; outside a devbox session a tool returns an error result.
+
+| Tool | Same as |
+|---|---|
+| `notes_read`, `notes_append` | `devbox-notes cat`, `append` |
+| `open_url` | `devbox-open` |
+| `msg_send`, `msg_inbox` | `devbox msg send`, `inbox` (inbox does not acknowledge) |
+| `session_spawn` | `devbox spawn` |
+| `session_kill` | `devbox kill`, limited to your own descendants and yourself |
+| `widget_get`, `widget_patch` | `devbox widget get`, `patch` |
+| `needs_add`, `needs_list`, `needs_done` | `devbox needs add`, `list`, `done` / `dismiss` |
+| `journal_add`, `journal_list` | `devbox journal add`, `list` |
+| `handoff_write`, `handoff_show` | `devbox handoff write`, `show` |
+| `ci_wait` | `devbox wait-ci` (`action`: `add`, `list` or `cancel`) |
+
+Delegated-control tools are not exposed yet.
+
+## Settings page
+
+`/settings` in the dashboard (`GET`/`PATCH /api/settings`) shows the gateway-wide settings below with each value's source, and saves changes to `local.toml` next to the user config, never to `config.toml`. A value is resolved as environment variable, then `local.toml`, then `config.toml`, then the default. One set by an environment variable is read-only on the page, which names the variable. Where a setting also takes an older variable name, the new name wins and the page names whichever one set it. A wrong-typed value in a file is ignored and the next layer shows through. The page writes with a small TOML writer: other keys stay, hand-written comments in `local.toml` do not, and a `local.toml` that doesn't parse is left untouched and the save is refused. Saving is a dashboard-only user action like the others in [Acting as the user](#acting-as-the-user): an agent on the control socket can read settings but not change them.
+
+| Setting | Key in `local.toml` | Environment variable | Takes effect |
+| --- | --- | --- | --- |
+| Default environment | `general.default_environment` | `DEVBOX_DEFAULT_ENVIRONMENT` | After a gateway restart |
+| Default workspace | `general.workspace` | `DEVBOX_WORKSPACE` | At once |
+| Open target | `general.open_target` | `DEVBOX_OPEN_TARGET` | Sessions started afterwards |
+| Login days | `general.login_days` | `DEVBOX_LOGIN_DAYS` | Next login |
+| Claude remote control | `agents.claude_remote_control` | `DEVBOX_CLAUDE_REMOTE_CONTROL` | After a gateway restart |
+| Spawned PR flow | `spawn.pr_flow` | `DEVBOX_SPAWN_PR_FLOW` | Sessions started afterwards |
+| PMs approve child plans | `pm.approve_child_plans` | `DEVBOX_PM_APPROVE_CHILD_PLANS` | At once |
+| Claude in Chrome | `agents.claude_in_chrome` | `DEVBOX_CLAUDE_IN_CHROME` | After a gateway restart |
+| Nudge kinds | `messages.nudge` | none | At once |
+| Nudge delay | `messages.nudge_after` | none | At once |
+| Batch window | `messages.batch_window` | none | At once |
+| Prompt wake delay | `messages.waiting_after` | none | At once |
+| Show hand-off and open items on start | `hooks.session_state` | none | At once |
+| Tell the agent which items you ticked | `hooks.needs_notice` | none | At once |
+| Journal reminder at Stop (off by default) | `hooks.journal_reminder` | none | At once |
+| Seconds quiet before the reminder | `hooks.journal_after` | none | At once |
+| Theme | `appearance.theme` | none | At once |
+| Mode | `appearance.mode` | none | At once |
+| Density | `appearance.density` | none | At once |
+| Update mode | `updates.mode` | `DEVBOX_UPDATES_MODE` | At once |
+| Update channel | `updates.channel` | `DEVBOX_UPDATES_CHANNEL` | At once |
+| Update check interval | `updates.check_every` | `DEVBOX_UPDATES_CHECK_EVERY` | At once |
+| Update window | `updates.window` | `DEVBOX_UPDATES_WINDOW` | At once |
+| Tell PMs about updates | `updates.notify_pms` | none | At once |
+| Secrets provider | `secrets.provider` | `DEVBOX_SECRETS_PROVIDER` | After a gateway restart |
+| Secrets address | `secrets.addr` | `DEVBOX_SECRETS_ADDR` or `DEVBOX_BAO_ADDR` | After a gateway restart |
+| Secrets namespace | `secrets.namespace` | `DEVBOX_SECRETS_NAMESPACE` | After a gateway restart |
+| OIDC role | `secrets.oidc_role` | `DEVBOX_SECRETS_OIDC_ROLE` or `DEVBOX_BAO_ROLE` | After a gateway restart |
+| OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
+| Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` |
+
+The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out), **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
+
+**Environments** lists every target with the file it comes from and has **Test**, **Bootstrap** and **Doctor** for each one. Test reaches the target (for Kubernetes, finds its one ready pod), prints its `python3` version and greets the helper without installing anything; when the helper is missing or another release it says so, and Bootstrap installs or updates it (the same as `devbox env bootstrap <name>`). Doctor shows `devbox doctor` as the target's helper sees it.
+
+**Add environment** and **Edit** write `$DEVBOX_STATE_DIR/environments.local.yaml`, never `DEVBOX_ENVIRONMENTS`, which is often a read-only mount (compose, a ConfigMap) or a tracked file with comments. An entry there replaces the environments file's entry of the same name; **Copy to edit** on a file entry starts one. Removing it brings the file's entry back. An entry of the environments file itself can't be removed from the page: edit that file. The form covers the keys devbox reads: `host`, or `context`, `namespace`, `selector` and `container`, plus `path`, `auto_bootstrap` and the per-environment `claude_remote_control` and `claude_in_chrome` overrides. Changes apply to new sessions and reconnects at once; connected sessions keep their connection. The page refuses to remove the default environment or one that sessions use. Saving and removing are dashboard-only user actions; Test is dashboard-only, and Bootstrap stays open to `devbox env bootstrap` over the control socket.
+
+**Peers** and **Privacy** are placeholders until gateway pairing and telemetry consent ship.
+
+The native macOS install no longer exports `DEVBOX_OPEN_TARGET` or `DEVBOX_LOGIN_DAYS`; their defaults there are `local` and `365`, so the page can change them. A Mac installed earlier keeps the exported values, which show as set by the environment until the install is upgraded and the launchd job reloaded.
+
+## Acting as the user
+
+Two routes type into an agent's terminal on the user's behalf:
+
+- `POST /api/sessions/{name}/prompts/{id}/answer` answers a pending prompt (a permission, a question, a plan approval, folder trust). Body: `{"choice": "yes"}`, `{"choice": "no_note", "text": "…"}` or `{"answers": {"<question>": "<label>"}}`.
+- `POST /api/sessions/{name}/input` types one line into an agent that is idle or done: `{"text": "…", "pane"?: "0"}`.
+
+Both return `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current prompt or null>}` when the prompt was already answered or the screen no longer shows it, `423 {"error": "busy", "reason"}` while another answer holds the prompt or the user is typing into that session, `503 {"error": "target offline"}` when a remote target isn't connected (never queued), and `501` when the target's helper is too old to answer (update it with `devbox env bootstrap`).
+
+Delivery types only what the screen confirms. It claims the prompt by id, dumps the agent's pane, checks the dialog's text and the label next to the key it is about to press, and repeats that check before every keystroke. A mismatch types nothing more. Answers and message nudges share one lock per session, so a nudge never lands inside an answer. For a remote session the same steps run in the target's helper, next to its Zellij.
+
+Who can call them:
+
+- Both routes are refused on the Unix socket, which agents and the `devbox` CLI use, and need an `Origin` header matching the host, a JSON body and the listener's auth. The `devbox` CLI, the MCP server and the remote helper's request queue have no operation that reaches them, and the helper accepts `answer` and `input` only from the gateway's own connection.
+- An agent that can read the gateway's token file can call the HTTP API as the user. That is the case for sessions in the gateway's own environment (`local`), which run as the same Unix user. With Cloudflare Access or the auth proxy in front, set `DEVBOX_USER_ACTIONS=access-only` so the token listener can't act. Sessions in a separate runtime (a workers pod or an ssh target) never see the token.
+- On a remote target an agent can write any pane's prompt record, so the record is never trusted to describe the screen: without the matching dialog on screen, nothing is typed.
+
+Every attempt, including stale, busy and failed ones, appends a `user_action` record to the target session's event log (`devbox events --type user_action`), with the viewer (the Access email, or `token`/`proxy`), the listener policy, the choice, and any text the user typed (capped at 2 KiB). An answer sent from a PM's page is copied to the PM's log too.
+
+## Network behavior
+
+Only the HTTP gateway is exposed (plus its token port, if `DEVBOX_TOKEN_PORT` is set). Individual ttyd servers, VNC, websockify, and forwarded preview ports listen on container loopback. SSH and Kubernetes exec connections originate from devbox. Remote helpers do not expose an inbound network listener.
+
+Browser requests and remote forwarding use argument lists and quoted SSH commands. Environment targets come from operator-mounted configuration; the API does not accept arbitrary backend addresses. HTTP requests reject cross-origin mutations, and each viewer must claim a link before acknowledging it.
+
+Behind a reverse proxy, forward the public `Host` header unchanged. The cross-origin check compares the `Origin` header's host with `Host`, so a proxy that rewrites `Host` to the upstream address makes every mutation fail with 403. When TLS ends at the proxy, set `DEVBOX_TRUST_PROXY=1` (with the proxy sending `X-Forwarded-Proto`) or `DEVBOX_SECURE_COOKIE=1` so the login cookie is `Secure`.
+
+A PM session's page follows its children through one long-lived server-sent event stream (`GET /api/sessions/{name}/tree/events`). The response sets `X-Accel-Buffering: no` and `Cache-Control: no-store`, and sends a comment line every 25 seconds, under the usual 100-second proxy idle timeout. A proxy that buffers responses regardless of that header delays every update, so turn buffering off for `/api/`. Browsers allow about six HTTP/1.1 connections per host. Over HTTP/2, which most TLS front ends speak, streams share one connection. Over plain HTTP/1.1, several PM tabs plus their terminal WebSockets can reach that limit, and further requests then wait.
+
+In `proxy` authentication mode, protect the whole gateway, including `/s/`, `/browser/`, and `/api/`, with the upstream authentication layer. There is no token form: `/login` redirects to the dashboard (the [token port](#token-port), if set, keeps its own). For local trials, use the default token mode and port-forwarding.
+
+`cloudflare-access` mode removes the token form and verifies the Access JWT on every HTTP request and WebSocket upgrade, including `/s/`, `/browser/`, and `/api/`. The JWT comes from the `Cf-Access-Jwt-Assertion` header, falling back to the `CF_Authorization` cookie. Devbox checks the RS256 signature against the team's keys at `https://<team domain>/cdn-cgi/access/certs`, plus `aud`, `iss=https://<team domain>`, `exp` and `nbf` with 30 seconds of leeway. Keys are cached by `kid`; an unknown `kid` triggers a refetch, at most once every 30 seconds, and devbox rejects every request while it has no keys. Unlike `proxy` mode, a request that bypasses Access, such as one sent straight to the ClusterIP from another pod, gets `401`. `/healthz` stays open for probes. Startup fails if the team domain or AUD is missing. The pod must be able to reach the team domain over HTTPS.
+
+## Corporate proxy and CA bundle
+
+Behind a corporate proxy, set the usual variables in `.env` (Docker) or the pod's `env` (Kubernetes): `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, in either case. Mount the proxy's CA bundle into the container and point `DEVBOX_CA_CERTS` at it:
+
+```yaml
+# compose.override.yaml
+services:
+  devbox:
+    volumes:
+      - ~/certs/corp-root.pem:/etc/devbox/ca.pem:ro
+```
+
+```sh
+# .env
+HTTPS_PROXY=http://proxy.corp.example:3128
+HTTP_PROXY=http://proxy.corp.example:3128
+NO_PROXY=.corp.example
+DEVBOX_CA_CERTS=/etc/devbox/ca.pem
+```
+
+At each start, the entrypoint (and a workers pod's entrypoint) does the following before the server starts. Sessions inherit the result:
+
+- It copies each proxy variable to its other case, since curl reads only lower case and other tools only upper case.
+- It appends `localhost,127.0.0.1,::1` to `NO_PROXY`, because devbox calls itself over loopback.
+- It sets `NODE_USE_ENV_PROXY=1` so plain Node honours the proxy.
+- With `DEVBOX_CA_CERTS`, it writes `<state>/ca-bundle.pem`, the system bundle followed by your PEM, and points the following variables at it:
+  - `SSL_CERT_FILE` (OpenSSL, Python, Codex);
+  - `REQUESTS_CA_BUNDLE` (Python `requests`);
+  - `CURL_CA_BUNDLE`;
+  - `GIT_SSL_CAINFO`;
+  - `PIP_CERT`;
+  - `NPM_CONFIG_CAFILE`;
+  - `CODEX_CA_CERTIFICATE`.
+- `NODE_EXTRA_CA_CERTS` (Claude Code, Node) points at your PEM alone, since Node adds it to its built-in store.
+
+A variable you set yourself is never overridden. Claude Code and Codex read the proxy variables themselves. The CA needs no image rebuild, and nothing is written outside the state directory.
+
+Limits:
+
+- The in-container Chrome uses its own NSS store and does not trust the extra CA. Sites behind TLS inspection show a certificate warning there.
+- `docker compose exec` shells don't run the entrypoint, so they don't get these variables. Session terminals do.
+- Remote SSH and Kubernetes targets use their own environment.
+- Claude in Chrome needs `bridge.claudeusercontent.com:443` allowed by the proxy ([host Chrome](../install/host-chrome.md)).
+
+## Token port
+
+`DEVBOX_TOKEN_PORT` (for example `7681`) opens a second TCP listener next to `DEVBOX_PORT`. It is meant for a private fallback route, such as a Tailscale operator Ingress on the tailnet, that still works when Cloudflare or Access is down. The main port keeps its `DEVBOX_AUTH_MODE`; the token port always uses token auth: the `devbox_session` cookie or an `Authorization: Bearer` header, with the `/login` form for browsers. An Access JWT is neither needed nor accepted there.
+
+Devbox picks the policy from the local port the connection was accepted on, never from `Host`, `X-Forwarded-*` or any other header, so a request to the main port can't reach token auth or `/login` in `cloudflare-access` mode. The cross-origin `Origin` check and the JSON content-type check apply on both ports. Startup creates the token file if needed and fails if the port is invalid or equals `DEVBOX_PORT`. When unset, only `DEVBOX_PORT` listens and nothing changes.
+
+Don't publish the token port through a public ingress, tunnel or `LoadBalancer`: the token is then the only thing between the internet and a shell. Route only a private network to it, and rotate the token by replacing the token file and restarting.
+
+## Runtime profiles
+
+Compose selects `config/seccomp-docker.json` and the named `devbox-workspace`
+AppArmor profile. Kubernetes selects the corresponding OCI profile
+`devbox.json` from the kubelet's seccomp directory and the same AppArmor name.
+The provided installer loads only these named profiles; it does not change
+global kernel settings, add outer capabilities, or bypass agent approval policies.
+
+`DEVBOX_APPARMOR_PROFILE` chooses the Compose AppArmor profile. On hosts without
+AppArmor, use `unconfined`; the custom seccomp filter and Codex's own sandbox
+remain enabled. Kubernetes nodes must have the OCI profile installed before
+scheduling this workload. Docker Desktop on macOS has no AppArmor: use
+`unconfined` there, with the custom seccomp profile, which covers both amd64
+and arm64. `devbox doctor` reports the CPU architecture, the AppArmor label
+and seccomp mode the container actually runs with, whether actual sandbox
+execution succeeds, tool versions and hook permissions. For Codex and Claude
+Code it also shows the latest published npm version and flags a stale pin
+(`latest`/`stale`; omitted when offline).
+
+## Agent versions
+
+The image pins Codex and Claude Code (`CODEX_VERSION`, `CLAUDE_VERSION` in the
+Dockerfile) under the root-owned `/usr/local` npm prefix, and sessions run as
+UID 1000, so agent self-update cannot work. It is disabled instead:
+`DISABLE_AUTOUPDATER=1` in the image environment and in
+`/etc/claude-code/managed-settings.json`, and
+`check_for_update_on_startup = false` in `/etc/codex/config.toml`. To update an
+agent, bump its pin and cut a release; `devbox doctor` shows when a pin is stale.
+

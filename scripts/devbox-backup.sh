@@ -11,7 +11,7 @@
 # quiescent. One gzip tarball per volume plus SHA256SUMS lands in DIR (default
 # ~/backups/devbox/<target>-<UTC timestamp>), readable only by you: archives hold agent
 # logins, Git and SSH configuration and the devbox access token. Restore replaces each
-# volume's contents with its archive. See docs/operations.md.
+# volume's contents with its archive. See docs/operations/README.md.
 #
 # Run it once per Deployment (-d): in the two-pod layout the gateway and the workers each have
 # their own volumes. Each backup directory records its Deployment in MANIFEST, and restore

@@ -12,7 +12,7 @@
 # Running it again upgrades in place and keeps sessions, logins, the access token and settings;
 # a release whose gateway does not come up is rolled back to the one before it (exit status 3).
 # Releases are checked against their signed SHA256SUMS; --require-verified refuses one without them.
-# --unattended never prompts and fails instead of asking for sudo. See docs/macos-native.md.
+# --unattended never prompts and fails instead of asking for sudo. See docs/install/macos-native.md.
 set -euo pipefail
 
 DEVBOX_VERSION=0.24.1
@@ -336,7 +336,7 @@ caddy_ca_ready() {
 wait_for_caddy_ca() {
   local i
   for i in $(seq 1 120); do caddy_ca_ready && return; sleep 0.5; done
-  die "Caddy did not write its local CA under $CADDY_PKI; see \"Friendly URL\" in docs/macos-native.md"
+  die "Caddy did not write its local CA under $CADDY_PKI; see \"Friendly URL\" in docs/install/macos-native.md"
 }
 
 # trust_caddy_ca: caddy trust can still lose a race with Caddy, so retry with a growing pause.
@@ -352,7 +352,7 @@ trust_caddy_ca() {
     log "caddy trust failed (attempt $i of 5); retrying"
     sleep "$((i * 2))"
   done
-  die "caddy trust failed; see \"Friendly URL\" in docs/macos-native.md"
+  die "caddy trust failed; see \"Friendly URL\" in docs/install/macos-native.md"
 }
 
 # hostname_diagnostics: what a reader needs to see why https://NAME/ does not reach devbox.
@@ -382,7 +382,7 @@ check_hostname() {
     sleep "$(( i < 5 ? 1 : 3 ))"
   done
   hostname_diagnostics
-  die "https://$hostname/ does not reach devbox; see \"Friendly URL\" in docs/macos-native.md"
+  die "https://$hostname/ does not reach devbox; see \"Friendly URL\" in docs/install/macos-native.md"
 }
 
 setup_hostname() {
