@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-import home_setup
-from home_setup import main, run_installer, setup
+from devbox.install import home_setup
+from devbox.install.home_setup import main, run_installer, setup
 
 
 @pytest.fixture(autouse=True)

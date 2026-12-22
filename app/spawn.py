@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-import bootstrap
+from devbox.install import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import work_items
 from devbox.agents import pane_input

@@ -7,9 +7,10 @@ import shutil
 import subprocess
 import sys
 
+from devbox.paths import APP_ROOT
 from devbox.secrets import secrets_config
 
-ROOT = Path(__file__).resolve().parent
+ROOT = APP_ROOT
 MANAGED_SETTINGS = {'codex': Path('/etc/codex/requirements.toml'),
                     'claude': Path('/Library/Application Support/ClaudeCode/managed-settings.json'
                                    if sys.platform == 'darwin' else '/etc/claude-code/managed-settings.json')}
@@ -70,7 +71,7 @@ def _agent_settings(agent, home):
     A symlinked user file is reported, not followed for writes: bootstrap leaves it to
     the dotfiles that manage it.
     """
-    from bootstrap import managed_link
+    from devbox.install.bootstrap import managed_link
     user = home / f'.{agent}' / ('hooks.json' if agent == 'codex' else 'settings.json')
     managed = MANAGED_SETTINGS[agent]
     target = managed_link(user)

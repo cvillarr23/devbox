@@ -240,7 +240,7 @@ async def test_the_mcp_tools(rt):
 
 
 def test_board_ships_to_remote_targets():
-    import bootstrap
+    from devbox.install import bootstrap
     assert 'devbox/messaging/board.py' in bootstrap.BUNDLE_APP_FILES
 
 

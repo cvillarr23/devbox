@@ -30,7 +30,7 @@ p=root/"bin/xdg-open"
 p.write_text("#!/bin/sh\nexec "+shlex.quote(str(root/"bin/devbox-open"))+" \"$@\"\n")
 p.chmod(0o755)
 sys.path.insert(0,str(root))
-from bootstrap import install_hooks
+from devbox.install.bootstrap import install_hooks
 notes=install_hooks(root,pathlib.Path.home(),remote_control=(sys.argv[1:2]!=["0"]),chrome=(sys.argv[2:3]!=["0"]),python=shutil.which("python3") or "python3",kind="helper")
 for note in notes:
  print("Skipped: "+note)

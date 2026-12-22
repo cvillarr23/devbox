@@ -21,7 +21,8 @@ import aiohttp
 
 from devbox.store import devbox_store as store
 from devbox.messaging import message_router
-import release
+from devbox.install import release
+from devbox.paths import APP_ROOT
 from devbox.store import settings_registry
 
 API = 'https://api.github.com/repos/cvillarr23/devbox'
@@ -31,7 +32,7 @@ REFRESH_GAP = 60  # seconds a forced check (?refresh=1, devbox update --check) w
 NOTES_LIMIT = 20000
 VERSION = re.compile(r'v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?')
 WORK_FILES = 'https://raw.githubusercontent.com/cvillarr23/devbox/v%s'
-INSTALLER = Path(__file__).resolve().parent.parent / 'scripts/install-macos.sh'
+INSTALLER = APP_ROOT.parent / 'scripts/install-macos.sh'
 STALE_RUN = 1800  # seconds after which a run that never reported is taken to have died
 FINAL = ('ok', 'rolled_back', 'failed')
 

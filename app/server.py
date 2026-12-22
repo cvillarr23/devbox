@@ -18,22 +18,22 @@ from aiohttp import web
 import access_auth
 from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
-import bootstrap
+from devbox.install import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
 from devbox.messaging import message_router
 from devbox.messaging import messages
-import diagnostics
+from devbox.install import diagnostics
 from devbox.agents import prompt_answer
-import release
+from devbox.install import release
 import report
 from devbox.secrets import secrets_config
 from devbox.agents import session_details
 from devbox.store import settings_registry
 import status_hub
 from devbox.store import work_items
-import updates
+from devbox.install import updates
 from devbox.messaging import widgets
 from runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
 
