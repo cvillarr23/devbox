@@ -145,10 +145,14 @@ SETTINGS = (
     Setting('jira.base_url', 'str', '', 'Work items', 'live',
             'Your Jira site, like https://acme.atlassian.net. Jira keys link to it; without it they show as text.',
             check=parse_url),
-    Setting('appearance.theme', 'choice', 'system', 'Appearance', 'live',
-            'Colour theme for browsers that have not chosen their own on the Appearance card: system follows the '
-            'OS, hc is high contrast, grove is a green and cream theme.',
-            choices=('system', 'light', 'dark', 'hc', 'grove')),
+    Setting('appearance.theme', 'choice', 'graphite', 'Appearance', 'live',
+            'Colour theme for browsers that have not chosen their own on the Appearance card: graphite, grove (green '
+            'and cream) or hc (high contrast, dark only). system, light and dark, from before theme modes, still '
+            'read as graphite following the OS, light or dark.',
+            choices=('graphite', 'grove', 'hc', 'system', 'light', 'dark')),
+    Setting('appearance.mode', 'choice', 'system', 'Appearance', 'live',
+            'Light or dark for browsers that have not chosen their own: system follows the OS. A theme with one '
+            'mode always uses it.', choices=('system', 'light', 'dark')),
     Setting('appearance.density', 'choice', 'auto', 'Appearance', 'live',
             'Control size for browsers that have not chosen their own: auto is compact with a mouse on a wide '
             'screen and comfortable on touch.', choices=('auto', 'compact', 'comfortable')),

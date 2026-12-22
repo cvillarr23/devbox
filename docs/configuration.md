@@ -421,6 +421,7 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | Journal reminder at Stop (off by default) | `hooks.journal_reminder` | none | At once |
 | Seconds quiet before the reminder | `hooks.journal_after` | none | At once |
 | Theme | `appearance.theme` | none | At once |
+| Mode | `appearance.mode` | none | At once |
 | Density | `appearance.density` | none | At once |
 | Update mode | `updates.mode` | `DEVBOX_UPDATES_MODE` | At once |
 | Update channel | `updates.channel` | `DEVBOX_UPDATES_CHANNEL` | At once |

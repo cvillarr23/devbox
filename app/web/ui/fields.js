@@ -28,11 +28,11 @@ export function Select({id, value, options, onChange, disabled, label, ...aria})
     ${options.map((o) => (typeof o === 'string' ? {value: o, label: o} : o)).map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}</select>`;
 }
 
-export function Switch({id, checked, onChange, label, disabled}) {
-  return html`<input id=${id} type="checkbox" role="switch" class="dx-switch" aria-label=${label} checked=${!!checked} disabled=${disabled} onChange=${(e) => onChange && onChange(e.target.checked)}/>`;
+export function Switch({id, checked, onChange, label, disabled, ...aria}) {
+  return html`<input id=${id} type="checkbox" role="switch" class="dx-switch" aria-label=${label} checked=${!!checked} disabled=${disabled} ...${aria} onChange=${(e) => onChange && onChange(e.target.checked)}/>`;
 }
 
 // A segmented control, for up to four fixed options.
-export function Seg({options, value, onChange, label, size, disabled}) {
-  return html`<div class=${cx('dx-seg', size)} role="group" aria-label=${label}>${options.map((o, i) => html`<button type="button" key=${i} aria-pressed=${String(value === o)} disabled=${disabled} onClick=${() => onChange && onChange(o)}>${o}</button>`)}</div>`;
+export function Seg({options, value, onChange, label, size, disabled, id, ...aria}) {
+  return html`<div id=${id} class=${cx('dx-seg', size)} role="group" aria-label=${label} ...${aria}>${options.map((o, i) => html`<button type="button" key=${i} aria-pressed=${String(value === o)} disabled=${disabled} onClick=${() => onChange && onChange(o)}>${o}</button>`)}</div>`;
 }
