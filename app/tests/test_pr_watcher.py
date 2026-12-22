@@ -1154,3 +1154,14 @@ def test_pr_for_prefers_an_open_pr_over_a_closed_one(env):
     state["o/r#3"] = {"session": "c1", "merged": False, "lifecycle": "draft"}
     pr_watcher._state_path().write_text(json.dumps(state))
     assert pr_watcher.pr_for("c1") == "o/r#3"
+
+
+def test_closing_issue_dependencies_come_from_the_same_query():
+    assert "blockedBy(first: 10)" in pr_watcher.PR_FIELDS and "blocking(first: 10)" in pr_watcher.PR_FIELDS
+    nodes = json.loads((Path(__file__).parent / "fixtures/pr_status_graphql.json").read_text())["data"]["search"]["nodes"]
+    pr = next(n for n in nodes if n.get("closingIssuesReferences", {}).get("nodes"))
+    closing = pr["closingIssuesReferences"]["nodes"][0]
+    assert pr_watcher.summary(pr)["issue"]["links"] == []
+    closing["blocking"] = {"nodes": [{"number": 30, "repository": {"nameWithOwner": "acme/web"}}]}
+    closing["blockedBy"] = {"nodes": [{"number": 3, "repository": {"nameWithOwner": "acme/billing"}}, {"number": None}]}
+    assert pr_watcher.summary(pr)["issue"]["links"] == [{"type": "blocks", "key": "acme/web#30"}, {"type": "blocked_by", "key": "acme/billing#3"}]
