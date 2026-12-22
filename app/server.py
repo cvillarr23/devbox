@@ -369,6 +369,8 @@ async def session(request):
                 rt.sessions[name]['cwd'] = cwd
                 rt.save()
             return web.json_response({**store.update_meta(name, data), 'cwd': rt.sessions[name]['cwd']})
+    if action == 'work' and method == 'POST':
+        return web.json_response(await rt.session_set(name, data))
     if action == 'notes':
         if method == 'GET':
             content, version = store.read_notes(name)

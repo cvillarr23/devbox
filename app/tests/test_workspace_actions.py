@@ -237,3 +237,24 @@ async def test_typing_route_does_not_block_the_event_loop_on_the_session_lock(cl
         release.set()
         holder.join()
     assert (await req).status == 200
+
+
+@pytest.mark.asyncio
+async def test_work_route_sets_title_work_item_and_prs_and_rejects_bad_input(client, monkeypatch):
+    http, rt = client
+
+    async def sync(name):
+        pass
+    monkeypatch.setattr(rt, 'sync_meta', sync)
+    res = await http.post('/api/sessions/pm/work', json={'title': 'Billing', 'issue': 'acme/web#9', 'add_pr': ['acme/web#12']},
+                          headers=http.origin)
+    body = await res.json()
+    assert res.status == 200 and body['title'] == 'Billing' and body['prs'] == ['acme/web#12']
+    assert body['work_item']['key'] == 'acme/web#9'
+    assert store.read_meta('pm')['prs'] == ['acme/web#12']
+    res = await http.post('/api/sessions/pm/work', json={'issue': 'not an issue'}, headers=http.origin)
+    assert res.status == 400
+    res = await http.post('/api/sessions/pm/work', json={'remove_pr': ['acme/web#12'], 'issue': ''}, headers=http.origin)
+    assert (await res.json())['prs'] == [] and store.read_meta('pm')['work_item'] == {}
+    for body in ({'add_pr': [123]}, {'add_pr': 'acme/web#1'}, {'remove_pr': [None]}, {'title': 5}, {'issue': 9}):
+        assert (await http.post('/api/sessions/pm/work', json=body, headers=http.origin)).status == 400

@@ -64,6 +64,13 @@ def msg_inbox(args):
     return messages.inbox(session, pane, unread=bool(args.get('unread')))
 
 
+def ci_wait(args):
+    import cli
+    action = args.get('action') or 'add'
+    timeout = cli.parse_duration(args['timeout']) if args.get('timeout') else None
+    return cli.wait_ci_request(action, args.get('pr') or None, timeout)
+
+
 SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue')
 
 
@@ -115,6 +122,19 @@ def session_prompt_answer(args):
     return cli.invoke(cli.current_session()['session'], 'prompt-answer',
                       {'child': _require_text(args, 'child'), 'prompt_id': _require_text(args, 'prompt_id'),
                        'choice': choice, 'text': text})
+
+
+def session_set(args):
+    import cli
+    for key in ('add_pr', 'remove_pr'):
+        refs = args.get(key)
+        if refs is not None and not (isinstance(refs, list) and all(isinstance(r, str) for r in refs)):
+            raise ValueError(f'{key} must be a list of strings')
+    for key in ('title', 'issue'):
+        if args.get(key) is not None and not isinstance(args[key], str):
+            raise ValueError(f'{key} must be a string')
+    data = {k: args[k] for k in ('title', 'issue', 'add_pr', 'remove_pr') if args.get(k) not in (None, [])}
+    return cli.invoke(cli.current_session()['session'], 'session-set', data)
 
 
 def _widget_call(action, args, **extra):
@@ -252,6 +272,13 @@ def _tools():
                   'state': _string('State to wait for', enum=['done', 'idle', 'waiting', 'working', 'ended']),
                   'timeout_seconds': {'type': 'number', 'description': 'Give up after this long (default 600)'}},
                  ['names', 'state']), session_wait),
+        ('session_set', "Record this session's title, work item and PRs, shown on its dashboard card and in the PM rail. "
+                        'Only the fields you pass change; PRs are added or removed individually.',
+         _schema({'title': _string('A human title, at most 80 characters'),
+                  'issue': _string('The work item: 12, owner/repo#12 or a Jira key like ACME-123; empty clears it'),
+                  'add_pr': {'type': 'array', 'items': {'type': 'string'}, 'description': 'PRs to track, as OWNER/REPO#N'},
+                  'remove_pr': {'type': 'array', 'items': {'type': 'string'},
+                                'description': 'PRs to stop tracking, as OWNER/REPO#N'}}), session_set),
         ('widget_get', 'Read a devbox session widget: needs (what the user must do), todo (your plan), '
                        'journal (what happened) or notes. Items carry id and version v.',
          _schema({'widget': _string('Widget name', enum=sorted(widgets.REGISTRY)),
@@ -337,6 +364,13 @@ def _tools():
                   'choice': _string('yes_auto, yes_manual or feedback', enum=['yes_auto', 'yes_manual', 'feedback']),
                   'text': _string('What to change (required with feedback)')},
                  ['child', 'prompt_id', 'choice']), session_prompt_answer),
+        ('ci_wait', "Hand a PR's or commit's CI wait to devbox instead of polling (gh pr checks --watch, sleep "
+                    'loops): returns at once, then devbox sends you one github message when the checks finish or '
+                    'one fails, with the failed jobs\' log tails. End your turn after calling it.',
+         _schema({'pr': _string("OWNER/REPO#N, a PR URL or N, or a commit as OWNER/REPO@SHA, BRANCH or TAG "
+                                "(the main build after a merge); default: this session's PR"),
+                  'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
+                  'action': _string('add (default), list or cancel', enum=['add', 'list', 'cancel'])}), ci_wait),
     ]
 
 

@@ -551,6 +551,40 @@ def run_session(args):
     return result
 
 
+def wait_ci_request(action, pr=None, timeout=None, session=None):
+    """One `wait-ci` operation as the detected session (or SESSION), with the caller's pane for the message."""
+    me = current_session(session)
+    pane = me.get('pane') or (None if session else os.environ.get('ZELLIJ_PANE_ID'))  # never ours for another session
+    data = {'action': action, 'pr': pr, 'timeout': timeout, 'pane': pane}
+    return invoke(me['session'], 'wait-ci', {k: v for k, v in data.items() if v is not None})
+
+
+def run_wait_ci(args):
+    """`devbox wait-ci`: hand a PR's or commit's CI wait to devbox, then end the turn instead of polling."""
+    import time
+    if args.list:
+        waits = wait_ci_request('list', session=args.session)['waits']
+        print('\n'.join('%s (until %s)' % (w['ref'], time.strftime('%H:%M', time.localtime(w['deadline'])))
+                        for w in waits) or 'no CI waits')
+    elif args.cancel:
+        cancelled = wait_ci_request('cancel', args.pr, session=args.session)['cancelled']
+        print('cancelled ' + ', '.join(cancelled) if cancelled else 'no CI waits')
+    else:
+        timeout = parse_duration(args.timeout) if args.timeout else None
+        wait = wait_ci_request('add', args.pr, timeout, args.session)['wait']
+        print('devbox will message you when CI on %s finishes or a check fails; end your turn now' % wait['ref'])
+
+
+def wait_ci_parser(sub):
+    wait_ci = sub.add_parser('wait-ci', help="hand a CI wait to devbox: it messages you when checks finish or one fails")
+    wait_ci.add_argument('pr', nargs='?', metavar='PR', help="owner/repo#N, a PR URL or a number, or a commit as "
+                         "owner/repo@SHA, BRANCH or TAG; default: this session's PR")
+    wait_ci.add_argument('--timeout', metavar='DUR', help='give up and say so after DUR (5m, 2h); default 2h, at most 24h')
+    wait_ci.add_argument('--list', action='store_true', help="list this session's CI waits")
+    wait_ci.add_argument('--cancel', action='store_true', help='cancel the wait on PR, or all of them without PR')
+    wait_ci.add_argument('--session', help='override automatic detection')
+
+
 def run_membership(args):
     """`devbox adopt` / `devbox detach`: the server decides who may change which link."""
     caller = current_session(args.session)['session']
@@ -993,6 +1027,7 @@ def main():
         journal_parser(sub)
         handoff_parser(sub)
         session_parser(sub)
+        wait_ci_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -1018,6 +1053,8 @@ def main():
             return run_handoff(args)
         if args.command == 'session':
             return run_session(args)
+        if args.command == 'wait-ci':
+            return run_wait_ci(args)
         if args.command in ('adopt', 'detach'):
             return run_membership(args)
         if args.command == 'events':

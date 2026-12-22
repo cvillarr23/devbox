@@ -13,9 +13,9 @@ sys.path.insert(0, APP)
 
 import mcp_server  # noqa: E402
 
-TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer',
+TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done',
-         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show'}
+         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait'}
 
 
 class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -135,6 +135,23 @@ def test_round_trip_against_control_socket(tmp_path, control):
     assert 'agent' not in sent[4]
 
 
+def test_session_set_sends_only_the_named_fields(tmp_path, control):
+    responses = run_server([call(1, 'session_set', title='Billing', issue='acme/web#9', add_pr=['acme/web#12']),
+                            call(2, 'session_set', issue=''), call(3, 'session_set', remove_pr=['acme/web#12'])],
+                           tmp_path, socket=control.server_address)
+    assert [r['result']['isError'] for r in responses] == [False] * 3
+    assert [p for p, _ in control.requests] == ['/api/sessions/s1/session-set'] * 3
+    assert [d for _, d in control.requests] == [
+        {'title': 'Billing', 'issue': 'acme/web#9', 'add_pr': ['acme/web#12']}, {'issue': ''},
+        {'remove_pr': ['acme/web#12']}]
+
+
+def test_session_set_rejects_wrong_types(tmp_path):
+    responses = run_server([call(1, 'session_set', add_pr='acme/web#1'), call(2, 'session_set', title=5)], tmp_path)
+    assert all(r['result']['isError'] for r in responses)
+    assert 'add_pr must be a list' in result_text(responses[0])
+
+
 def test_msg_inbox_reads_state(tmp_path):
     from devbox.messaging import messages
     old = os.environ.get('DEVBOX_STATE_DIR')
@@ -224,3 +241,26 @@ def test_session_prompt_answer_goes_through_the_prompt_answer_operation(monkeypa
                                                                   'choice': 'feedback'})['isError']
     assert mcp_server.call_tool(tools, 'session_prompt_answer', {'child': 'kid', 'prompt_id': '0-3',
                                                                   'choice': 'feedback', 'text': 42})['isError']
+
+
+def test_ci_wait_starts_a_wait_through_the_wait_ci_operation(monkeypatch):
+    import cli
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'c1', 'pane': '2'})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'wait': {'ref': 'o/r#5'}})
+    tools = mcp_server.tool_table()
+    result = mcp_server.call_tool(tools, 'ci_wait', {'pr': 'o/r#5', 'timeout': '30m'})
+    assert not result['isError']
+    assert calls == [('c1', 'wait-ci', {'action': 'add', 'pr': 'o/r#5', 'timeout': 1800.0, 'pane': '2'})]
+    mcp_server.call_tool(tools, 'ci_wait', {'action': 'list'})
+    assert calls[-1] == ('c1', 'wait-ci', {'action': 'list', 'pane': '2'})
+
+
+def test_wait_ci_for_another_session_never_sends_the_callers_pane(monkeypatch):
+    import cli
+    calls = []
+    monkeypatch.setenv('ZELLIJ_PANE_ID', '7')
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'other', 'pane': None})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {})
+    cli.wait_ci_request('add', 'o/r#5', session='other')
+    assert calls == [('other', 'wait-ci', {'action': 'add', 'pr': 'o/r#5'})]

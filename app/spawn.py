@@ -142,7 +142,8 @@ def child_prompt(prompt, parent):
             "`devbox msg send --to parent --kind question \"...\"` instead of guessing, and "
             "finish with `devbox msg send --to parent --kind done \"...\"`. Open pull requests as drafts "
             "(`gh pr create --draft`) and mark one ready (`gh pr ready`) %s; "
-            "devbox reports its review, checks and merge to `%s`." % (session, _ready_when(), session))
+            "devbox reports its review, checks and merge to `%s`. To wait for a PR's checks, run "
+            "`devbox wait-ci` and end your turn instead of polling." % (session, _ready_when(), session))
     return (prompt.rstrip() + "\n\n" if prompt.strip() else "") + line
 
 
