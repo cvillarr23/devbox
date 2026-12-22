@@ -1,6 +1,7 @@
 """A remote (workers pod) session: the gateway's meta.json is mirrored to the helper's state,
 and the helper nudges its idle agents. The fake target runs the real helper (remote.rpc)
 against a second state directory."""
+import asyncio
 import json
 import os
 import sys
@@ -365,3 +366,198 @@ def test_helper_sessions_name_the_helper_as_their_install(monkeypatch):
     with pytest.raises(ValueError):
         remote.main()
     assert {key: os.environ[key] for key in env} == env
+
+
+# --- hook state mirrored to the helper ---
+
+def _state_on_gateway():
+    from devbox.messaging import widgets
+    by = widgets.actor('child', None, 'uid-child')
+    widgets.set_items('child', 'status', [{'id': widgets.STATUS_ID, 'goal': 'Ship it', 'state': 'testing', 'next': 'merge'}], by, None)
+    widgets.patch('child', 'needs', [{'op': 'add', 'fields': {'text': 'Approve the plan', 'kind': 'decide'}}], by)
+
+
+@pytest.mark.asyncio
+async def test_hook_state_is_mirrored_and_injected_on_the_helper(pods):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    text = target.on_workers(hook_context.session_start, 'child')
+    assert 'Goal: Ship it' in text and 'Approve the plan' in text
+    await rt.sync_hook_state('child', target)  # unchanged: not sent again
+    assert target.operations == ['hook-state']
+
+
+@pytest.mark.asyncio
+async def test_hook_settings_reach_the_helper_and_a_closed_item_is_noticed_once(pods, monkeypatch, tmp_path):
+    from devbox.messaging import hook_context, widgets
+    rt, target = pods
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 1)
+    item = widgets.read('child', 'needs')['items'][0]
+    widgets.patch('child', 'needs', [{'op': 'update', 'id': item['id'], 'fields': {'state': 'done'}}],
+                  widgets.actor('user', None, 'uid-user'))
+    await rt.sync_hook_state('child', target)
+    assert 'done' in target.on_workers(hook_context.needs_notice, 'child')
+    assert target.on_workers(hook_context.needs_notice, 'child') is None
+    (tmp_path / 'config.toml').write_text('[hooks]\nsession_state = false\n')
+    rt_text = hook_context.mirror_for('child')['settings']
+    assert rt_text['session_state'] is False
+    await rt.sync_hook_state('child', target)
+    assert target.on_workers(hook_context.session_start, 'child') is None
+
+
+@pytest.mark.asyncio
+async def test_hook_state_is_not_sent_to_a_helper_without_the_feature(pods):
+    rt, target = pods
+    target.features = frozenset(f for f in release.FEATURES if f != 'hook-state')
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    assert target.operations == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_mirror_write_does_not_raise_and_retries(pods, monkeypatch):
+    rt, target = pods
+    _state_on_gateway()
+
+    async def broken(request, timeout=15):
+        raise RuntimeError('read-only')
+    good = target.call
+    target.call = broken
+    await rt.sync_hook_state('child', target)  # swallowed
+    target.call = good
+    await rt.sync_hook_state('child', target)
+    assert target.operations == ['hook-state']
+
+
+@pytest.mark.asyncio
+async def test_a_recreated_session_starts_with_fresh_hook_cursors(pods):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    store.update_meta('child', {'uid': 'one'})
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 5)
+    store.update_meta('child', {'uid': 'two'})
+    await rt.sync_hook_state('child', target)
+    assert target.on_workers(hook_context._read_state, 'child') == {'uid': 'two'}
+
+
+@pytest.mark.asyncio
+async def test_many_agent_closes_do_not_hide_a_user_close(pods):
+    from devbox.messaging import hook_context, widgets
+    rt, target = pods
+    by_agent = widgets.actor('child', None, 'uid-child')
+    for n in range(25):
+        widgets.patch('child', 'needs', [{'op': 'add', 'fields': {'text': 'item %d' % n}}], by_agent)
+    items = widgets.read('child', 'needs')['items']
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 1)
+    widgets.patch('child', 'needs', [{'op': 'update', 'id': items[0]['id'], 'fields': {'state': 'done'}}], widgets.actor('user', None, 'uid-user'))
+    for i in items[1:]:
+        widgets.patch('child', 'needs', [{'op': 'update', 'id': i['id'], 'fields': {'state': 'done'}}], by_agent)
+    await rt.sync_hook_state('child', target)
+    assert items[0]['id'] + ' done' in target.on_workers(hook_context.needs_notice, 'child')
+
+
+@pytest.mark.asyncio
+async def test_first_mirror_has_the_stable_uid_so_cursors_survive(pods):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 5)
+    store.ensure_uid('child', create=True)  # a later widget command: the same uid
+    await rt.sync_hook_state('child', target)
+    assert target.on_workers(hook_context._read_state, 'child')['needs_seen'] == 5
+
+
+@pytest.mark.asyncio
+async def test_helper_clock_skew_does_not_hide_a_user_tick(pods, monkeypatch):
+    from devbox.messaging import hook_context, widgets
+    rt, target = pods
+    clock = {'now': 995.0}
+    real = target.on_workers
+
+    def on_helper(fn, *args):  # the helper's clock is 5 s ahead of the gateway's
+        monkeypatch.setattr(time, 'time', lambda: clock['now'] + 5)
+        try:
+            return real(fn, *args)
+        finally:
+            monkeypatch.setattr(time, 'time', lambda: clock['now'])
+    monkeypatch.setattr(target, 'on_workers', on_helper)
+    monkeypatch.setattr(time, 'time', lambda: clock['now'])
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    on_helper(hook_context.start_cursor, 'child')  # SessionStart, at gateway time 995
+    item = widgets.read('child', 'needs')['items'][0]
+    clock['now'] = 996.0
+    widgets.patch('child', 'needs', [{'op': 'update', 'id': item['id'], 'fields': {'state': 'done'}}], widgets.actor('user', None, 'uid-user'))
+    await rt.sync_hook_state('child', target)
+    assert item['id'] + ' done' in (on_helper(hook_context.needs_notice, 'child') or '')
+
+
+@pytest.mark.asyncio
+async def test_a_killed_session_is_not_recreated_by_the_mirror(pods):
+    rt, target = pods
+    del rt.sessions['child'], rt.remotes['child']  # killed: its relay is gone
+    await rt.sync_hook_state('child', target)
+    assert target.operations == []
+
+
+@pytest.mark.asyncio
+async def test_mirror_is_sent_before_the_session_is_registered_and_dropped_on_kill(pods, monkeypatch):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    del rt.sessions['child']  # a new session: its remote is set, its entry not yet
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    assert 'Goal: Ship it' in target.on_workers(hook_context.session_start, 'child')
+    monkeypatch.setattr(remote.subprocess, 'run', lambda *a, **k: None)  # no zellij here
+    target.on_workers(remote.rpc, {'operation': 'kill', 'session': 'child'})
+    assert target.on_workers(hook_context._mirror, 'child') is None
+
+
+def test_mirror_is_not_prepared_for_a_session_with_no_directory(pods):
+    from devbox.messaging import hook_context
+    assert hook_context.mirror_for('ghost') is None
+    assert not os.path.exists(store.session_dir('ghost'))
+
+
+def test_cursors_taken_before_the_first_mirror_move_to_the_gateway_clock(pods, monkeypatch):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    monkeypatch.setattr(hook_context.time, 'time', lambda: 1000.0)  # the helper's clock
+    target.on_workers(hook_context.start_cursor, 'child')
+    target.on_workers(hook_context.write_mirror, 'child', {'uid': 'u', 'now': 995.0, 'settings': {}, 'status': {}, 'needs': []})
+    assert target.on_workers(hook_context._read_state, 'child')['needs_seen'] == 995.0
+
+
+@pytest.mark.asyncio
+async def test_the_uid_lock_is_taken_once_per_connection_not_every_poll(pods, monkeypatch):
+    rt, target = pods
+    calls = []
+    real = store.ensure_uid
+    monkeypatch.setattr(store, 'ensure_uid', lambda *a, **k: calls.append(a) or real(*a, **k))
+    for _ in range(3):
+        await rt.sync_hook_state('child', target)
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_slow_mirror_does_not_hold_up_the_poll(pods, monkeypatch):
+    rt, target = pods
+    release = asyncio.Event()
+
+    async def slow(name, remote):
+        await release.wait()
+    monkeypatch.setattr(rt, 'sync_hook_state', slow)
+    target.call = _with_snapshot(target)
+    await asyncio.wait_for(rt._poll_remote('child', target), 2)  # returns while the mirror is still running
+    task = rt._hook_tasks['child']
+    assert not task.done()
+    rt.start_hook_sync('child', target)  # one at a time
+    assert rt._hook_tasks['child'] is task
+    release.set()
+    await task
