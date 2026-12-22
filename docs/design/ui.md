@@ -93,7 +93,7 @@ Choosing a picker: use a segmented control (`Seg`) for up to four fixed options,
 3. **Add fixtures** in `app/web/ui/fixtures/`: one named state per case that matters (default, empty, loading, error, long text, narrow, hostile text). Use generic examples such as `acme/web` and `JIRA-214`. Register the group in `fixtures/index.js`. The catalog, the snapshot tests and the CI screenshots all read this one list.
 4. **Export it** from `app/web/ui/index.js`.
 5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test app/tests/ui/` writes `app/tests/ui/__snapshots__/<group>.html`. Review the diff and commit it.
-6. **Look at it** at `/dev/components` in each theme, at both sizes, and at phone and desktop widths.
+6. **Look at it** at `/dev/components` in each theme, at both sizes, and at phone and desktop widths. A PR touching `app/web/` gets the same views as the `ui-catalog-screenshots` artifact (linked from the *UI screenshots* job summary), rendered by `scripts/render_catalog.py`. It is not a merge gate.
 
 Tests run with `node --test 'app/tests/**/*.test.{cjs,mjs}'`, with no npm dependencies and no DOM. `app/tests/ui/_load.mjs` resolves the import map for node. Import it first, then import the components dynamically.
 
