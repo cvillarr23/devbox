@@ -275,7 +275,7 @@ printf '%s\n' 'Replacement notes' | devbox-notes write
 
 Notes are shared with the sidebar. The widget shows them as rendered Markdown (headings, lists, tables, code blocks with a copy button, http(s) links, no raw HTML); the Edit button switches to the text box, `##` sections fold, and task-list boxes (`- [ ]`) tick in place, merging with an agent's concurrent write. The view mode and folds are remembered per browser. Browser edits use version checks to detect conflicts. Remote CLI notes are relayed to the central store. Killing a session ends its processes and archives its notes/metadata.
 
-The Timeline widget lists the session event log (user actions, adoptions, PR changes, prompts, merges) newest first, filterable by type, and refreshes every 10 s while the tab is visible.
+The Activity widget shows the session's journal newest first, grouped by day: decisions, fixes, PRs, hand-offs, releases and blockers by default, or every entry type under All. Agents write these entries with `devbox journal add`, and devbox keeps PR entries' state live. Type chips, an author filter (agent, you, devbox) and search narrow the list. Click an entry to expand its text, why, command output and tags. The System chip adds the raw event log (user actions, adoptions, PR changes, prompts, merges). The widget reads only while it is unfolded.
 
 ## Messages between sessions
 

@@ -21,6 +21,7 @@
 .dx-ibtn:hover { background: var(--surface-2); color: var(--fg) }
 .dx-ibtn.ok { color: var(--done) }
 
+
 .dx-badge { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; border-radius: 999px; background: var(--surface-2); color: var(--muted); font: 500 var(--fs-xs)/1 var(--font-sans); height: 1.75em; padding: 0 .6em }
 .dx-badge .dx-icon { width: 1.1em; height: 1.1em; vertical-align: 0 }
 .dx-badge.waiting { background: var(--waiting-soft); color: var(--waiting) }
@@ -55,6 +56,8 @@
 .dx-chip .c { opacity: .7; font-family: var(--font-mono) }
 .dx-filter { display: flex; align-items: center; gap: 6px; padding: var(--s-3) var(--pad-x); overflow-x: auto; border-bottom: 1px solid var(--line-soft) }
 .dx-filter .grow { flex: 1 }
+.dx-filter.wrap { flex-wrap: wrap; overflow-x: visible }
+.dx-filter .dx-input { flex: 1; min-width: 9rem; width: auto; height: var(--ctl-sm) }
 
 /* Row: one anatomy everywhere. lead (fixed --check column) | title + meta line | trail (time, actions). */
 .dx-list { display: flex; flex-direction: column }
@@ -63,16 +66,29 @@
 .dx-row > .lead, .dx-row > .trail { height: calc(var(--fs) * var(--lh)); display: flex; align-items: center }
 .dx-row > .lead { justify-content: center; color: var(--muted) }
 .dx-row > .trail { gap: var(--s-3); justify-content: flex-end }
-.dx-row .main { min-width: 0; display: grid; gap: 3px }
+.dx-row .main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px }
 .dx-row .tt { overflow-wrap: anywhere }
 .dx-row .ln { display: flex; flex-wrap: wrap; gap: 4px var(--s-4); align-items: center; color: var(--muted); font-size: var(--fs-sm) }
 .dx-row.done .tt { color: var(--muted); text-decoration: line-through }
 .dx-row.clickable { cursor: pointer }
 .dx-row.clickable:focus-visible { outline-offset: -2px }
 .dx-row.clickable:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent) }
+.dx-plain { display: inline-flex; color: inherit; text-decoration: none }
+.dx-disclose { all: unset; cursor: pointer; overflow-wrap: anywhere }
+.dx-disclose:hover { text-decoration: underline; text-decoration-color: var(--line) }
+.dx-disclose:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px }
+.dx-row .dt { display: grid; gap: var(--s-2); padding-top: var(--s-2) }
+.dx-row .dt .dx-md { padding: 0 }
+.dx-row .dt .lbl { font-weight: 600; font-size: var(--fs-xs); color: var(--muted) }
+.dx-row .dt pre { margin: 0; font: var(--fs-xs)/1.5 var(--font-mono); background: var(--surface-2); border-radius: var(--r-ctl); padding: var(--s-3); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+.dx-row .dt .tags { display: flex; flex-wrap: wrap; gap: var(--s-2) }
+.dx-row .dt .tags .dx-badge { white-space: normal; height: auto; min-height: 1.75em; max-width: 100%; overflow-wrap: anywhere }
+.dx-group > .gh { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted); padding: var(--s-4) var(--pad-x) var(--s-2); border-top: 1px solid var(--line-soft) }
+.dx-group:first-child > .gh { border-top: 0 }
 .dx-kind { font: 600 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .05em }
 .k-do, .k-command, .k-state { color: var(--accent) } .k-check, .k-fix, .k-merged { color: var(--done) } .k-decide, .k-decision, .k-prompt { color: var(--waiting) }
 .k-pr { color: var(--merged) } .k-blocker { color: var(--bad) } .k-note, .k-progress, .k-handoff { color: var(--muted) }
+.k-link, .k-plan { color: var(--accent) } .k-release { color: var(--done) } .k-question { color: var(--waiting) } .k-system { color: var(--muted) }
 .dx-time { font: var(--fs-xs) var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
 .dx-src { font: 500 var(--fs-xs) var(--font-mono); color: var(--accent) }
 

@@ -76,12 +76,13 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last) |
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
-| Lists | `List`, `Row` (lead column, title, meta line, trail), `Check`, `Chip`, `FilterBar` |
+| Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` |
 | Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` |
 | States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
+| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`) |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
 Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list.
@@ -120,7 +121,7 @@ A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidg
 
 A widget comes in one of two forms:
 
-- **Component:** `registerWidget({id, title, order, component})`. It renders as `<component ctx open setBadge/>`. Poll with `usePoll(fn, ms, {enabled: open})` and clean up in effects, since unmounting is the teardown.
+- **Component:** `registerWidget({id, title, order, component})`. It renders as `<component ctx open setBadge/>`. Subscribe and poll in effects keyed on `open` (`ctx.watchWidget`, `ctx.poll`), returning the unsubscribe, so a folded widget makes no requests. Unmounting is the teardown. `widgets/08-activity.js` is the reference.
 - **Mount:** `registerWidget({id, title, order, mount(el, ctx)})`, for today's widgets. `LegacyWidget` runs `mount` once into the shell's body. A function it returns, or `widget.unmount(el, ctx)`, runs on teardown, and a throw or a rejected promise shows the "Widget failed:" line. These hooks are optional: `refresh(ctx)` runs when the tab is visible again or the session reconnects, and `onCollapse(ctx)` and `onExpand(ctx)` run on fold and unfold.
 
 Each widget gets its own `ctx`, built on the page's shared one (`session`, `meta`, `status`, `api`, `setMeta`, `prefs`, `focusTerminal`). It undoes everything the widget set up when the widget unmounts:
