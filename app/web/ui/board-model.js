@@ -97,8 +97,9 @@ export function moved(board, at, dir) {
 }
 
 // The board widget's items for the order NAMES: every effort in that order (keeping an existing
-// entry's id), then the dependencies that still name live efforts. Entries for ended PMs drop
-// out, as `devbox board order` drops them. The write sends the board's rev as base_rev.
+// entry's id), then the entries of live PMs that are briefly not on the board (detached), then the
+// dependencies. Entries for ended PMs drop out, as `devbox board order` drops them. The write sends
+// the board's rev as base_rev.
 export function orderItems(board, names) {
   const byName = new Map(board.efforts.map((e) => [e.session, e]));
   const stale = new Set(board.stale.map((i) => i.id));
@@ -107,8 +108,16 @@ export function orderItems(board, names) {
     return {...(found || {}), kind: 'effort', effort: e.session, uid: e.uid};
   };
   const efforts = names.map((n) => byName.get(n)).filter(Boolean).map(entry);
+  const shown = new Set(efforts.map((e) => e.uid));
+  const away = board.items.filter((i) => i.kind === 'effort' && !stale.has(i.id) && !shown.has(i.uid));
   const deps = board.items.filter((i) => i.kind === 'dep' && !stale.has(i.id));
-  return [...efforts, ...deps];
+  return [...efforts, ...away, ...deps];
+}
+
+// The efforts the board cannot name in a write: no uid, because the PM is ending or its record
+// could not be read.
+export function unnamed(board) {
+  return board.efforts.filter((e) => !e.uid).map((e) => e.session);
 }
 
 // The note for a decision tick that failed at FAILED after the sessions in WRITTEN were saved.

@@ -10,6 +10,7 @@ const BOARD = {
     {id: 'b1', v: 1, kind: 'effort', effort: 'pm-api', uid: 'u-api'},
     {id: 'b2', v: 1, kind: 'dep', effort: 'pm-api', uid: 'u-api', on: 'pm-ui', on_uid: 'u-ui', note: 'keys'},
     {id: 'b3', v: 1, kind: 'effort', effort: 'pm-gone', uid: 'u-gone'},
+    {id: 'b5', v: 1, kind: 'effort', effort: 'pm-away', uid: 'u-away'},
   ],
   stale: [{id: 'b3', v: 1, kind: 'effort', effort: 'pm-gone', uid: 'u-gone'}],
   efforts: [{session: 'pm-api', uid: 'u-api', priority: 1}, {session: 'pm-docs', uid: 'u-docs', priority: 2}, {session: 'pm-ui', uid: 'u-ui', priority: 3}],
@@ -72,10 +73,13 @@ test('moving an effort swaps it with its neighbour, and not past either end', ()
   assert.equal(B.moved(BOARD, 2, 1), null);
 });
 
-test('the order write lists every effort, keeps ids and live deps, and drops ended entries', () => {
+test('the order write lists every effort, keeps ids, detached PMs and live deps, and drops ended entries', () => {
   const items = B.orderItems(BOARD, ['pm-ui', 'pm-api', 'pm-docs']);
   assert.deepEqual(items.map((i) => [i.id, i.kind, i.effort, i.uid]), [
-    [undefined, 'effort', 'pm-ui', 'u-ui'], ['b1', 'effort', 'pm-api', 'u-api'], [undefined, 'effort', 'pm-docs', 'u-docs'], ['b2', 'dep', 'pm-api', 'u-api']]);
+    [undefined, 'effort', 'pm-ui', 'u-ui'], ['b1', 'effort', 'pm-api', 'u-api'], [undefined, 'effort', 'pm-docs', 'u-docs'],
+    ['b5', 'effort', 'pm-away', 'u-away'], ['b2', 'dep', 'pm-api', 'u-api']]);
+  assert.deepEqual(B.unnamed(BOARD), []);
+  assert.deepEqual(B.unnamed({...BOARD, efforts: [...BOARD.efforts, {session: 'pm-ending', uid: ''}]}), ['pm-ending']);
 });
 
 test('a part-way failure names what was already written', () => {

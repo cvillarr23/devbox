@@ -59,7 +59,7 @@
     matchMedia('(max-width:700px)').addEventListener('change', () => {
       document.body.classList.remove('ws-open');
       if (state) renderTabs();  // the Children tab's highlight follows ws-open
-      if (state && mode === 'board') drawBoard();  // one column and the Board/Decide switch on a phone
+      if (state && boardVisible()) drawBoard();  // one column and the Board/Decide switch on a phone
     });
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
@@ -631,7 +631,7 @@
   let boardBusy = false, boardNote = '', boardError = '', boardView = 'Board';
 
   function renderBoard() {
-    drawBoard();
+    if (boardVisible()) drawBoard();
     loadBoard();
   }
 
@@ -668,15 +668,30 @@
   function drawBoard() {
     const phone = isPhone();
     B.renderBoard(boardBox, {board, error: boardError, note: boardNote, busy: boardBusy, now: Date.now() / 1000, phone, view: boardView,
-      onView: (v) => { boardView = v; drawBoard(); }, onMove: moveEffort, onTick: tickDecision, onOpen: (name) => select(name),
+      onView: (v) => { boardView = v; drawBoard(); }, onMove: moveEffort, onTick: tickDecision, onOpen: openSession,
       onRetry: () => { if (boardVisible()) { boardAgain = true; loadBoard(); } },
       onChildren: phone ? () => { document.body.classList.add('ws-open'); renderTabs(); } : null});
   }
 
+  // A session the workspace streams opens in place; one deeper than the stream (a prompt far down the
+  // tree) opens its own page.
+  function openSession(name) {
+    if (M.selectable(state, name)) select(name);
+    else location.href = '/view/' + encodeURIComponent(name);
+  }
+
   // Swap an effort with its neighbour: the whole order, written against the rev the board was read at.
+  // An effort without a uid (ending) can't be named in the write: read the board again instead.
   function moveEffort(at, dir) {
     const names = board && B.moved(board, at, dir);
     if (!names) return;
+    const unnamed = B.unnamed(board);
+    if (unnamed.length) {
+      boardNote = 'Not saved: ' + unnamed.join(', ') + ' is ending, so the order can\'t name it. The board was reloaded: try again.';
+      boardAgain = true;
+      loadBoard();
+      return;
+    }
     writeBoard(async () => {
       const r = await fetch('/api/sessions/' + encodeURIComponent(ctx.pm) + '/widgets/board', {method: 'PUT', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({items: B.orderItems(board, names), base_rev: board.rev})});
