@@ -1,5 +1,5 @@
 import {M, ws, isPhone} from './state.js';
-import {action} from './dom.js';
+import {html, render as renderUi, Button} from 'devbox/ui';
 import {render} from './index.js';
 import {leaseEvent, watchTyping} from './typing.js';
 
@@ -52,7 +52,6 @@ const maxShown = () => maxWanted() && !(ws.ctx.panel && !ws.ctx.panel.hidden);
 
 export function setMaximized(on) {
   maximized = on;
-  ws.lastText = {};
   render();
   syncFrames();
 }
@@ -66,9 +65,7 @@ function syncMax() {
 }
 
 function renderMaxBar() {
-  const restore = action('Restore ⤡', () => setMaximized(false));
-  const parts = [restore];
-  maxBar.replaceChildren(...parts);
+  renderUi(html`<${Button} size="sm" onClick=${() => setMaximized(false)}>Restore ⤡<//>`, maxBar);
 }
 
 // Esc restores unless it is on its way to the agent: key events in the terminal frame never reach
@@ -77,7 +74,7 @@ function onMaxKey(e) {
   if (e.key !== 'Escape' || e.defaultPrevented || !maxShown()) return;
   const a = document.activeElement;
   if (a && (a.tagName === 'IFRAME' || a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-  if (document.querySelector('.ws-modal, .ws-dialog')) return;
+  if (document.querySelector('.ws-dialog')) return;
   setMaximized(false);
 }
 

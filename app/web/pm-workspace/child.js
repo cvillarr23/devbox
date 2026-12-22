@@ -1,55 +1,49 @@
+// The child pane: the child's header, its prompt cards and links, a scratch shell's view, and the
+// New child form, drawn with the components into the pane's boxes.
+import {html, render, useState, useEffect, Badge, Button, Empty, Field, Input, Select, Textarea, StateDot} from 'devbox/ui';
 import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
-import {el, action, post, reconcile} from './dom.js';
-import {dot, prSlot, workItemSlot} from './badges.js';
-import {keepFocus, sessionMenu} from './menus.js';
+import {post} from './dom.js';
 import {select, showMessages} from './index.js';
-import {syncChip} from './typing.js';
-import {renderCard, lockedFor} from './prompt-cards.js';
+import {holding} from './typing.js';
+import {Prompt, takeFocus, shownPrompt} from './prompt-cards.js';
+import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
+import {confirmModal} from './confirm.js';
+import {showRailError} from './rail.js';
 
-// --- child pane ----------------------------------------------------------
 let shellShown = null;
 const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
 export function renderChild() {
   const n = ws.state.nodes[ws.selected];
-  const text = JSON.stringify(n);
-  if (ws.lastText.child === ws.selected && ws.lastText.node === text) return;
-  ws.lastText = {child: ws.selected, node: text};
-
-  const h = document.createDocumentFragment();
-  const title = el('div', undefined, 'ws-title');
-  title.append(dot(n.state), el('strong', n.title || n.name), el('span', n.title ? n.name : '', 'muted'));
-  const bar = el('div', undefined, 'ws-bar');
-  const parts = [n.state + (n.agents && n.agents[0] ? ' · ' + n.agents[0].agent : '')];
-  if (n.branch) parts.push(n.branch);
-  bar.append(el('span', parts.join(' · ')), prSlot(n, 'header'), ws.typingChip);
-  const headerItem = workItemSlot(n);
-  if (headerItem) bar.append(headerItem);
-  if (n.unread) {
-    const mail = el('button', '✉ ' + n.unread, 'btn');
-    mail.type = 'button';
-    mail.title = 'Open the message thread';
-    mail.onclick = () => showMessages(n.name);
-    bar.append(mail);
-  }
-  const actions = el('div', undefined, 'ws-actions');
-  actions.append(sessionMenu(n, 'header'));
-  title.append(actions);
-  h.append(title, bar);
-  keepFocus(() => ws.header.replaceChildren(h));
-  syncChip();
+  render(html`<${Header} n=${n}/>`, ws.header);
   ws.termBox.hidden = !!ws.ctx.prefs.get(hideKey(), false) && cardsOn();
-  renderLinks(n);
+  render(html`<${Links} key=${n.name} child=${n.name} count=${n.links || 0}/>`, ws.linksBox);
   renderCards(n);
 }
 
+// Title, name and ⋯, then state, agent and branch, PRs, the typing chip, work item and unread mail.
+function Header({n}) {
+  const parts = [n.state + (n.agents && n.agents[0] ? ' · ' + n.agents[0].agent : '')];
+  if (n.branch) parts.push(n.branch);
+  return html`<div class="ws-title"><${StateDot} state=${n.state}/><strong>${n.title || n.name}</strong>${n.title && html`<span class="muted">${n.name}</span>`}
+      <div class="ws-actions"><${SessionMenu} key=${n.name} n=${n} inHeader/></div></div>
+    <div class="ws-bar"><span>${parts.join(' · ')}</span><${PrPills} node=${n}/><${TypingChip} n=${n}/><${WorkItemPill} item=${n.work_item}/>
+      ${n.unread > 0 && html`<${Button} size="sm" icon="message" title="Open the message thread" onClick=${() => showMessages(n.name)}>${n.unread}<//>`}</div>`;
+}
+
+// The one typing signal. Its slot is always there (hidden, not removed), so it never moves the layout.
+function TypingChip({n}) {
+  const t = M.typing(n, ws.typingHolder, holding(n.name));
+  return html`<span class="ws-typing-chip" style=${{visibility: t.chip ? 'visible' : 'hidden'}}>
+    <${Badge} tone=${t.mine ? 'accent' : undefined} title=${t.note || (t.mine ? 'Your keys go to this child; its message nudges wait until you stop.' : '')}>${t.chip || '⌨ typing'}<//></span>`;
+}
+
 function renderCards(n) {
-  const items = !cardsOn() ? [] : (n.prompts || []).length
-    ? n.prompts.map((p) => ({key: n.name + '/' + p.id, sig: JSON.stringify([p, lockedFor(n)]), build: () => renderCard(p, n)}))
-    : [{key: '#none', sig: '', build: () => el('div', 'No pending prompt.', 'muted ws-none')}];
-  reconcile(ws.cards, items);
-  const target = ws.focusPrompt && [...ws.cards.children].find((k) => k.dataset.promptId === ws.focusPrompt);
-  if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); ws.focusPrompt = null; }
+  if (!cardsOn()) { render(null, ws.cards); return; }
+  const prompts = (n.prompts || []).filter(shownPrompt);
+  takeFocus(prompts);
+  render(prompts.length ? prompts.map((p) => html`<${Prompt} key=${n.name + '/' + p.id} prompt=${p} node=${n}/>`)
+    : html`<${Empty} title="No pending prompt."/>`, ws.cards);
 }
 
 // Opens a scratch shell and shows it; resolves to the error to show, or '' when it opened.
@@ -61,24 +55,11 @@ export async function openShell() {
   return '';
 }
 
+// A scratch shell: its name and environment with Open full page, Close view and End shell over its
+// own terminal frame, which loads once per shell shown.
 export async function renderShell() {
   const name = ws.selected;
-  const sh = ws.state.nodes[name];
-  const t = document.createDocumentFragment();
-  t.append(el('strong', name), el('span', sh.environment ? ' · ' + sh.environment : '', 'muted'));
-  const end = action('End shell', async () => {
-    if (!confirm('End shell "' + name + '"? Its terminal and anything running in it are closed.')) return;
-    await fetch('/api/sessions/' + encodeURIComponent(name), {method: 'DELETE'});
-    shellShown = null;
-    ws.shellFrame.removeAttribute('src');
-    select(null);
-  });
-  const full = el('a', 'Open full page ↗', 'btn');
-  full.href = M.terminalHref(name, ws.ctx.pm, isPhone());
-  const keep = action('Close view', () => select(null));
-  keep.title = 'The shell keeps running; open it again from Shells';
-  t.append(full, keep, end);
-  ws.shellTitle.replaceChildren(t);
+  render(html`<${ShellHead} name=${name} sh=${ws.state.nodes[name]}/>`, ws.shellTitle);
   if (shellShown === name) return;
   shellShown = name;
   ws.shellFrame.removeAttribute('src');
@@ -87,68 +68,100 @@ export async function renderShell() {
   if (shellShown === name && res.ok) ws.shellFrame.src = '/s/' + (info.port - 7690) + '/';
 }
 
-export function renderForm() {
-  if (ws.formBox.firstChild) return;  // keep what the user typed while the stream updates
-  const f = el('form', undefined, 'ws-newform');
-  f.append(el('strong', 'New child of ' + ws.ctx.pm));
-  const field = (label, node) => { const l = el('label', label); l.append(node); f.append(l); return node; };
-  const input = (name, placeholder) => { const i = el('input'); i.name = name; i.placeholder = placeholder || ''; return i; };
-  const select_ = (name, values) => { const s_ = el('select'); s_.name = name; for (const [v, t] of values) { const o = el('option', t); o.value = v; s_.append(o); } return s_; };
-  field('Name (optional)', input('name', 'generated from the parent when empty'));
-  const agent = field('Agent', select_('agent', [['claude', 'Claude'], ['codex', 'Codex']]));
-  field('Model (optional)', input('model', 'opus, sonnet, haiku or a codex model'));
-  const mode_ = field('Permission mode', select_('permission_mode', [['', 'default'], ['plan', 'plan'], ['auto', 'auto']]));
-  field('Worktree branch (optional)', input('worktree', 'feat/x: a new worktree beside the parent’s repository'));
-  field('Working directory (optional)', input('cwd', 'instead of a worktree'));
-  const prompt = el('textarea'); prompt.name = 'prompt'; prompt.rows = 6;
-  field('Prompt', prompt);
-  agent.onchange = () => { mode_.disabled = agent.value !== 'claude'; if (mode_.disabled) mode_.value = ''; };
-  const msg = el('div', '', 'ws-error');
-  const row = el('div', undefined, 'ws-actions');
-  const go = el('button', 'Start child', 'btn');
-  go.type = 'submit';
-  row.append(go, action('Cancel', () => { ws.formBox.replaceChildren(); select(null); }));
-  f.append(row, msg);
-  f.onsubmit = async (e) => {
-    e.preventDefault();
-    msg.textContent = '';
-    let body;
-    try { body = M.spawnBody(ws.ctx.pm, Object.fromEntries(new FormData(f))); } catch (err) { msg.textContent = err.message; return; }
-    go.disabled = true;
-    try {
-      const r = await post('/api/spawn', body);
-      if (!r.ok) { msg.textContent = (r.data && r.data.error) || 'Could not start the child'; return; }
-      ws.formBox.replaceChildren();
-      select(r.data.name);
-    } finally { go.disabled = false; }
-  };
-  ws.formBox.append(f);
+function ShellHead({name, sh}) {
+  return html`<strong>${name}</strong>${sh.environment && html`<span class="muted">${sh.environment}</span>`}
+    <a class="dx-btn sm" href=${M.terminalHref(name, ws.ctx.pm, isPhone())}>Open full page ↗</a>
+    <${Button} size="sm" title="The shell keeps running; open it again from Shells" onClick=${() => select(null)}>Close view<//>
+    <${Button} size="sm" variant="danger" onClick=${() => endShell(name)}>End shell<//>`;
 }
 
-// Links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session.
-let linksFor = null;
-async function renderLinks(n) {
-  if (!n.links) { linksFor = null; ws.linksBox.replaceChildren(); return; }
-  const child = n.name;
-  linksFor = child;
-  const res = await fetch('/api/sessions/' + encodeURIComponent(child) + '/links?viewer=' + viewer + '&active=1');
-  const data = await res.json().catch(() => ({links: []}));
-  if (linksFor !== child) return;
-  const out = document.createDocumentFragment();
-  if ((data.links || []).length) out.append(el('div', 'Links from agents', 'muted'));
-  for (const item of data.links || []) {
-    const row = el('div', undefined, 'ws-link');
-    row.append(el('span', item.url));
-    const b = action('Open link', async () => {
-      const tab = window.open('about:blank', '_blank');  // inside the click, so it isn't blocked
-      const claim = await post('/api/sessions/' + encodeURIComponent(child) + '/links/claim', {id: item.id, viewer});
-      if (!claim.ok || !claim.data.claimed) { if (tab) tab.close(); return; }
-      if (tab) { tab.opener = null; tab.location = claim.data.url; }
-      await post('/api/sessions/' + encodeURIComponent(child) + '/links/ack', {id: item.id, viewer, status: tab ? 'opened' : 'blocked'});
-      renderLinks(ws.state.nodes[child] || n);
-    });
-    row.append(b);
-    out.append(row);
+async function endShell(name) {
+  if (!(await confirmModal('End shell "' + name + '"? Its terminal and anything running in it are closed.', {confirm: 'End shell', danger: true}))) return;
+  try {
+    const r = await fetch('/api/sessions/' + encodeURIComponent(name), {method: 'DELETE'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    showRailError('Could not end shell ' + name + ': ' + ((e && e.message) || 'network error'));
+    return;
   }
-  ws.linksBox.replaceChildren(out);
+  shellShown = null;
+  ws.shellFrame.removeAttribute('src');
+  select(null);
+}
+
+// --- New child -------------------------------------------------------------
+export function renderForm() {
+  render(html`<${NewChild}/>`, ws.formBox);
+}
+
+// Leaving the form drops what was typed in it.
+function closeForm(next) {
+  render(null, ws.formBox);
+  select(next);
+}
+
+const AGENTS = [{value: 'claude', label: 'Claude'}, {value: 'codex', label: 'Codex'}];
+const MODES = [{value: '', label: 'default'}, {value: 'plan', label: 'plan'}, {value: 'auto', label: 'auto'}];
+
+// Only what was filled in is sent, checked the way `devbox spawn` checks it (M.spawnBody).
+function NewChild() {
+  const [f, setF] = useState({name: '', agent: 'claude', model: '', permission_mode: '', worktree: '', cwd: '', prompt: ''});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (v) => setF({...f, [k]: v, ...(k === 'agent' && v !== 'claude' ? {permission_mode: ''} : {})});
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    let body;
+    try { body = M.spawnBody(ws.ctx.pm, f); } catch (err) { setError(err.message); return; }
+    setBusy(true);
+    try {
+      const r = await post('/api/spawn', body);
+      if (!r.ok) { setError((r.data && r.data.error) || 'Could not start the child'); return; }
+      closeForm(r.data.name);
+    } catch (err) {
+      setError('Could not start the child (' + ((err && err.message) || 'network error') + ').');
+    } finally { setBusy(false); }
+  };
+  return html`<form class="ws-newform" onSubmit=${submit}><strong>New child of ${ws.ctx.pm}</strong>
+    <${Field} id="nc-name" label="Name (optional)"><${Input} id="nc-name" value=${f.name} onInput=${set('name')} placeholder="generated from the parent when empty"/><//>
+    <${Field} id="nc-agent" label="Agent"><${Select} id="nc-agent" value=${f.agent} options=${AGENTS} onChange=${set('agent')}/><//>
+    <${Field} id="nc-model" label="Model (optional)"><${Input} id="nc-model" value=${f.model} onInput=${set('model')} placeholder="opus, sonnet, haiku or a codex model"/><//>
+    <${Field} id="nc-mode" label="Permission mode"><${Select} id="nc-mode" value=${f.permission_mode} options=${MODES} disabled=${f.agent !== 'claude'} onChange=${set('permission_mode')}/><//>
+    <${Field} id="nc-worktree" label="Worktree branch (optional)"><${Input} id="nc-worktree" value=${f.worktree} onInput=${set('worktree')} placeholder="feat/x: a new worktree beside the parent’s repository"/><//>
+    <${Field} id="nc-cwd" label="Working directory (optional)"><${Input} id="nc-cwd" value=${f.cwd} onInput=${set('cwd')} placeholder="instead of a worktree"/><//>
+    <${Field} id="nc-prompt" label="Prompt"><${Textarea} id="nc-prompt" value=${f.prompt} onInput=${set('prompt')}/><//>
+    <div class="ws-actions"><${Button} type="submit" variant="primary" loading=${busy}>Start child<//><${Button} onClick=${() => closeForm(null)}>Cancel<//></div>
+    ${error && html`<${Empty} err title=${error}/>`}</form>`;
+}
+
+// --- links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session ---
+// Read again whenever the child's link count moves; a response for a child no longer shown is dropped.
+function Links({child, count}) {
+  const [links, setLinks] = useState([]);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (!count) { setLinks([]); return undefined; }
+    fetch('/api/sessions/' + encodeURIComponent(child) + '/links?viewer=' + viewer + '&active=1')
+      .then((r) => r.json()).catch(() => ({links: []}))
+      .then((data) => { if (live) setLinks(data.links || []); });
+    return () => { live = false; };
+  }, [child, count, again]);
+  if (!links.length) return null;
+  return html`<div class="muted">Links from agents</div>${links.map((item) => html`<div key=${item.id} class="ws-link"><span>${item.url}</span>
+    <${Button} size="sm" onClick=${() => openLink(child, item).then(() => setAgain(again + 1))}>Open link<//></div>`)}`;
+}
+
+async function openLink(child, item) {
+  const tab = window.open('about:blank', '_blank');  // inside the click, so it isn't blocked
+  try {
+    const claim = await post('/api/sessions/' + encodeURIComponent(child) + '/links/claim', {id: item.id, viewer});
+    if (!claim.ok || !claim.data.claimed) { if (tab) tab.close(); return; }
+    if (tab) { tab.opener = null; tab.location = claim.data.url; }
+    await post('/api/sessions/' + encodeURIComponent(child) + '/links/ack', {id: item.id, viewer, status: tab ? 'opened' : 'blocked'});
+  } catch (e) {
+    if (tab) tab.close();
+    showRailError('Could not open the link: ' + ((e && e.message) || 'network error'));
+  }
 }

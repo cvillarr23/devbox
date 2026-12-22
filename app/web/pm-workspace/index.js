@@ -6,22 +6,16 @@ import * as B from '../ui/board-panel.js';
 import {M, ws, cardsOn, hideKey} from './state.js';
 import {html, render as renderUi, TabBar} from 'devbox/ui';
 import {el} from './dom.js';
-import {registerPrBadge} from './badges.js';
 import {renderRail} from './rail.js';
-import {pruneMenus} from './menus.js';
 import {renderChild, renderShell, renderForm} from './child.js';
 import {renderQueue} from './needs.js';
 import {renderBoard, syncBoardCover} from './board.js';
 import {renderMessages, stopMessagePoll} from './messages.js';
-import {syncChip} from './typing.js';
 import {initFrames, syncFrames} from './frames.js';
 
 let stream = null;
 
 window.devboxWorkspace = {
-  // The slot for PR badges. fn(pr, node, where) -> Node | string | null, where is 'rail' or 'header'.
-  // Return null to fall back to the plain label.
-  registerPrBadge(fn) { registerPrBadge(fn); rerender(); },
   // Open the Messages view on one child's thread (null: the first thread with unread messages).
   openMessages(child) { showMessages(child); },
   start,
@@ -32,7 +26,7 @@ function start(options) {
   ws.ctx = options;
   ws.leases = ws.ctx.leases;
   ws.typingHolder = ws.leases.holder;
-  ws.leases.onChange = () => syncChip();
+  ws.leases.onChange = () => rerender();  // the typing chip and the cards' typing lock
   ws.rail = ws.ctx.rail;
   ws.pane = ws.ctx.pane;
   ws.term = ws.ctx.term;
@@ -41,7 +35,7 @@ function start(options) {
   ws.focusPrompt = q.get('prompt') || null;  // a push link: scroll to and mark this card once
   ws.mode = ws.selected ? 'child' : 'pm';
   buildPane();
-  addEventListener('devbox:display', () => { ws.lastText = {}; rerender(); syncFrames(); });
+  addEventListener('devbox:display', () => { rerender(); syncFrames(); });
   // The phone's children list is phone-only. Maximize follows the window's own resize listener; no
   // rerender here, which would discard an unsent message in the composer.
   matchMedia('(max-width:700px)').addEventListener('change', () => {
@@ -144,7 +138,6 @@ export function render() {
     if (ws.mode === 'child') { ws.mode = 'pm'; setUrl(null); ws.ctx.onMode && ws.ctx.onMode(ws.mode); syncFrames(); }
   }
   renderRail();
-  pruneMenus();
   renderTabs();
   const browserOpen = !!ws.ctx.panel && !ws.ctx.panel.hidden;
   if (browserOpen) B.clearBoard(ws.boardBox);  // nothing in a covered board (a retry countdown) keeps running
@@ -216,7 +209,6 @@ function buildPane() {
   ws.frameNote = el('div', '', 'muted ws-note');
   ws.frameSlot = el('div', undefined, 'ws-frame-slot');  // where the selected child's frame is laid over
   ws.termBox.append(ws.frameNote, ws.frameSlot);
-  ws.typingChip = el('span', '', 'dx-badge ws-typing-chip');
   initFrames();
   ws.linksBox = el('div', undefined, 'ws-links');
   ws.shellBox = el('div', undefined, 'ws-shell');

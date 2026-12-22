@@ -46,12 +46,6 @@ test('selection must be a child in the tree',()=>{
   assert.ok(!M.selectable(s,'gone'));
 });
 
-test('the default PR label reads whatever the node holds',()=>{
-  assert.equal(M.prLabel(null),null);
-  assert.equal(M.prLabel({ref:'o/r#41',url:'https://github.com/o/r/pull/41',state:'OPEN'}).text,'#41 open');
-  assert.equal(M.prLabel({ref:'o/r#41',url:'javascript:alert(1)',lifecycle:'merged'}).url,'');
-});
-
 test('cards: question, plan and permission models',()=>{
   const q=M.cardModel({type:'question',question:{questions:[{header:'H',question:'Which?',multiSelect:true,options:[{label:'A',description:'d'},{label:'B'}]}]}});
   assert.equal(q.questions[0].options[1].digit,2);

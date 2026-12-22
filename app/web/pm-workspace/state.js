@@ -8,13 +8,12 @@ export const ws = {
   selected: null,
   mode: 'pm',  // pm | child | prompts | board | messages | new
   msgThread: null,
-  lastText: {},  // what the child header was last drawn from
   seenOpen: 0,  // the newest shared-browser open the user has seen
   focusPrompt: null,
   leases: null, typingHolder: null,  // this tab's typing leases (ctx.leases, shared with the page's own terminal) and its holder id
   rail: null, pane: null, term: null,
   header: null, cards: null, queue: null, promptBox: null, needsBox: null, msgBox: null, boardBox: null,
-  termBox: null, frameSlot: null, frameHost: null, frameNote: null, typingChip: null,
+  termBox: null, frameSlot: null, frameHost: null, frameNote: null,
   linksBox: null, shellBox: null, shellFrame: null, shellTitle: null, formBox: null,
 };
 

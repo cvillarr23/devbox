@@ -1,74 +1,64 @@
-import {M, ws} from './state.js';
-import {el, post} from './dom.js';
-
-let msgTimer = null;
-
 // --- messages: the PM's threads with its children, sent as the user ---------
-export function stopMessagePoll() { if (msgTimer) { clearInterval(msgTimer); msgTimer = null; } }
+import {html, render, useState, useRef, useEffect, usePoll, FilterBar, Thread, Compose, Empty} from 'devbox/ui';
+import {M, ws} from './state.js';
+import {post} from './dom.js';
+import {rerender} from './index.js';
+
+// Leaving the Messages view unmounts it, which stops its poll.
+export function stopMessagePoll() {
+  render(null, ws.msgBox);
+}
 
 export function renderMessages() {
   const threads = M.messageThreads(ws.state);
-  if (!ws.msgThread || !threads.some(t => t.name === ws.msgThread)) ws.msgThread = (threads.find(t => t.unread) || threads[0] || {}).name || null;
-  const out = document.createDocumentFragment();
-  const tabs = el('div', undefined, 'ws-actions');
-  for (const t of threads) {
-    const b = el('button', (t.name === ws.state.root ? 'PM' : t.title) + (t.unread ? ' ✉ ' + t.unread : ''), 'btn');
-    b.type = 'button';
-    b.classList.toggle('active', t.name === ws.msgThread);
-    b.onclick = () => { ws.msgThread = t.name; renderMessages(); };
-    tabs.append(b);
-  }
-  out.append(tabs);
-  const list = el('div', undefined, 'ws-thread');
-  const form = el('form', undefined, 'ws-compose');
-  out.append(list, form);
-  ws.msgBox.replaceChildren(out);
-  if (!ws.msgThread) { list.append(el('div', 'No children yet.', 'muted')); return; }
-  const thread = ws.msgThread;
-  const load = async () => {
-    const res = await fetch('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages?with=' + encodeURIComponent(thread === ws.state.root ? 'user' : thread));
-    const data = await res.json().catch(() => ({}));
-    if (thread !== ws.msgThread || ws.mode !== 'messages') return;
-    list.replaceChildren(...M.threadRows(data.messages || [], ws.ctx.pm).map(r => {
-      const row = el('div', undefined, 'ws-msg');
-      row.dataset.from = r.from;
-      row.append(el('strong', r.label), el('span', ' ' + r.kind + ' · ' + M.clock(r.at) + ' · ' + r.read, 'muted'), el('div', r.body));
-      return row;
-    }));
-    if (!list.children.length) list.append(el('div', 'No messages yet.', 'muted'));
-  };
-  load();
-  stopMessagePoll();
-  msgTimer = setInterval(load, 5000);
-
-  form.append(el('div', 'Sending as you', 'muted'));
-  const to = document.createElement('select');
-  to.title = 'Recipient';
-  const choices = thread === ws.state.root ? [[ws.state.root, 'PM (this session)']] : [[thread, thread]];
-  if (thread !== ws.state.root) choices.push(['children', 'Send to all children']);
-  for (const [v, l] of choices) { const o = document.createElement('option'); o.value = v; o.textContent = l; to.append(o); }
-  const kind = document.createElement('select');
-  kind.title = 'Kind';
-  for (const k of M.MESSAGE_KINDS) { const o = document.createElement('option'); o.value = k; o.textContent = k; kind.append(o); }
-  kind.value = 'update';
-  const urgency = document.createElement('select');
-  urgency.title = 'Urgency';
-  for (const [v, l] of [['', 'default urgency'], ['urgent', 'urgent'], ['quiet', 'quiet']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; urgency.append(o); }
-  const text = document.createElement('textarea');
-  text.rows = 3;
-  text.placeholder = 'Message';
-  const send = el('button', 'Send', 'btn');
-  send.type = 'submit';
-  const note = el('span', '', 'muted');
-  form.append(to, kind, urgency, text, send, note);
-  form.onsubmit = async e => {
-    e.preventDefault();
-    if (!text.value.trim()) return;
-    send.disabled = true;
-    const r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages',
-      M.messageBody(to.value, ws.state.root, kind.value, text.value, urgency.value));
-    send.disabled = false;
-    note.textContent = r.ok ? 'Sent' : ((r.data && r.data.error) || 'Failed');
-    if (r.ok) { text.value = ''; load(); }
-  };
+  if (!ws.msgThread || !threads.some((t) => t.name === ws.msgThread)) ws.msgThread = (threads.find((t) => t.unread) || threads[0] || {}).name || null;
+  render(html`<${Messages} threads=${threads} current=${ws.msgThread}/>`, ws.msgBox);
 }
+
+function Messages({threads, current}) {
+  const options = threads.map((t) => ({value: t.name, label: t.name === ws.state.root ? 'PM' : t.title, count: t.unread || undefined}));
+  return html`<div class="dx-section">${threads.length > 0 && html`<${FilterBar} label="Threads" value=${current} options=${options} onChange=${pick}/>`}
+    ${current ? html`<${ThreadView} key=${current} thread=${current}/>` : html`<${Empty} title="No children yet."/>`}</div>`;
+}
+
+function pick(name) {
+  ws.msgThread = name;
+  rerender();
+}
+
+const KINDS = M.MESSAGE_KINDS.map((k) => ({value: k, label: k}));
+const URGENCY = [{value: '', label: 'default urgency'}, {value: 'urgent', label: 'urgent'}, {value: 'quiet', label: 'quiet'}];
+
+// One thread, read every 5 seconds while it is shown, and its compose box. Keyed by thread, so a
+// switch starts a fresh read and draft, and a read for a thread no longer shown is dropped.
+function ThreadView({thread}) {
+  const root = ws.state.root;
+  const [rows, setRows] = useState(null);
+  const [draft, setDraft] = useState({to: thread, kind: 'update', urgency: '', text: ''});
+  const [send, setSend] = useState({busy: false, note: '', error: ''});
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+  const load = async () => {
+    const res = await fetch('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages?with=' + encodeURIComponent(thread === root ? 'user' : thread));
+    const data = await res.json().catch(() => ({}));
+    if (live.current) setRows(M.threadRows(data.messages || [], ws.ctx.pm));
+  };
+  usePoll(load, 5000);
+  const recipients = thread === root ? [{value: root, label: 'PM (this session)'}] : [{value: thread, label: thread}, {value: 'children', label: 'Send to all children'}];
+  const submit = async () => {
+    setSend({busy: true, note: '', error: ''});
+    try {
+      const r = await post('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/messages', M.messageBody(draft.to, root, draft.kind, draft.text, draft.urgency));
+      if (!live.current) return;
+      setSend({busy: false, note: r.ok ? 'Sent' : '', error: r.ok ? '' : (r.data && r.data.error) || 'Failed'});
+      if (r.ok) { setDraft({...draft, text: ''}); load(); }
+    } catch (e) {
+      if (live.current) setSend({busy: false, note: '', error: 'Not sent: ' + ((e && e.message) || 'network error')});
+    }
+  };
+  return html`${rows === null ? html`<${Empty} title="Loading…"/>` : html`<${Thread} rows=${rows.map(threadRow)}/>`}
+    <${Compose} value=${draft} recipients=${recipients} kinds=${KINDS} urgencies=${URGENCY} onChange=${(patch) => setDraft({...draft, ...patch})}
+      onSend=${submit} busy=${send.busy} note=${send.note} error=${send.error}/>`;
+}
+
+const threadRow = (r, i) => ({key: i, label: r.label, kind: r.kind, at: M.clock(r.at), read: r.read, body: r.body, mine: r.from === 'user'});
