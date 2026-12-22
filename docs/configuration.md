@@ -115,7 +115,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 
 ## MCP server
 
-`app/mcp_server.py` is a stdio MCP server that exposes session operations as typed tools. It calls the same functions as the CLI (`cli.py`), so the control socket, the relay and the validation are shared. The session comes from [current-session detection](#current-session-detection) on every call; outside a devbox session a tool returns an error result.
+`app/devbox/cli/mcp_server.py` (run through the `app/mcp_server.py` launcher) is a stdio MCP server that exposes session operations as typed tools. It calls the same functions as the CLI (`devbox/cli/cli.py`), so the control socket, the relay and the validation are shared. The session comes from [current-session detection](#current-session-detection) on every call; outside a devbox session a tool returns an error result.
 
 | Tool | Same as |
 |---|---|

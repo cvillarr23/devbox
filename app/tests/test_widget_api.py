@@ -13,7 +13,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import cli
+from devbox.cli import cli
 from devbox.store import devbox_store as store
 from devbox.messaging import message_router
 from devbox.messaging import messages

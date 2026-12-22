@@ -90,6 +90,7 @@ Some paths outside the image name files in `app/` directly: users' agent setting
 | `app/mcp_server.py` | `bin/devbox-mcp`, and the MCP entries in `~/.claude.json` and `~/.codex/config.toml`, which run `agent-entry mcp_server.py` |
 | `app/devbox-status` | the agent hooks in users' settings, which run `agent-entry devbox-status` or `<root>/devbox-status`, `diagnostics`, `bootstrap.default_install`, `tests/worker_smoke.py` |
 | `app/devbox-notes` | `app/tests/test_devbox_notes.py`, `app/tests/test_current_session.py` |
+| `app/terminal.py` | `runtime` starts ttyd with it for every session terminal |
 | `app/remote.py` | `environments.helper_command`, which runs `$HOME/.local/share/devbox/remote.py` on the target, including the version check that decides whether to reinstall the helper |
 | `app/native_install.py` | `scripts/install-macos.sh` (`[ -f "$dest/app/native_install.py" ]`, `current/app/native_install.py install|uninstall`), including older copies of the script |
 | `app/bootstrap.py` | users undoing bootstrap on a target with `python3 ~/.local/share/devbox/bootstrap.py --remove` ([configuration](../configuration.md#hooks-and-bootstrap), [Mac target](../mac-target.md)), the `macos.yaml` uninstall step |
@@ -102,7 +103,9 @@ The `remote.py` and `bootstrap.py` launchers also re-export their module when im
 
 `remote_install.py` is the exception: it is not a launcher but the program itself, because `bootstrap.bootstrap()` sends its text over SSH. It belongs to the `remote` package but stays a self-contained file at `app/remote_install.py`.
 
-Internal entry points that nothing outside the image pins (`terminal.py`, `clipboard.py`, `home_setup.py`) get no launcher. Their callers switch to `python3 -m devbox.<pkg>.<module>` with `PYTHONPATH` set to `app/`: `runtime.py` for ttyd, and `bin/clip`, `bin/xclip`, `bin/xsel` and `bin/devbox-setup-home`.
+Internal entry points that nothing outside the image pins (`clipboard.py`, `home_setup.py`) get no launcher. Their callers in `bin/` switch to `python3 -P -m devbox.<pkg>.<module>` with `PYTHONPATH` set to `app/`; `-P` keeps a `devbox/` in the working directory from shadowing the package. `terminal.py` keeps a launcher after all: ttyd runs it with the gateway's environment, which has no `PYTHONPATH`, so `-m` would need logic changes in `runtime`.
+
+The `cli.py` launcher also re-exports its module, because `mcp_server` imports `cli` inside every tool, and an MCP server started before a helper upgrade still does that by the old name.
 
 ### Other path pins and how each survives
 

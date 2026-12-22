@@ -225,6 +225,7 @@ def test_apply_starts_the_installed_installer_detached_and_unattended(home, monk
     updates.apply("0.3.1")
     command, options = popen[0]
     assert command[1].endswith("scripts/install-macos.sh") and command[2:4] == ["--version", "0.3.1"]
+    assert Path(command[1]).is_file()  # the release's own installer, wherever updates.py lives
     assert "--unattended" in command and "--require-verified" in command
     assert command[command.index("--status-file") + 1] == str(updates.status_path())
     assert options["start_new_session"] is True

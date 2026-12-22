@@ -10,11 +10,11 @@ import pytest
 import pytest_asyncio
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import cli
+from devbox.cli import cli
 from devbox.messaging import board
 from devbox.messaging import widgets
 from devbox.store import devbox_store as store
-import mcp_server
+from devbox.cli import mcp_server
 from devbox.runtime import runtime
 
 TREE = {'wm': None, 'pm-ui': 'wm', 'pm-api': 'wm', 'pm-docs': 'wm', 'ui-369': 'pm-ui', 'ui-368': 'pm-ui',

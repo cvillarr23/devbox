@@ -179,7 +179,7 @@ async def test_message_route_sends_as_user_and_audits(client, monkeypatch):
 async def test_merge_policy_is_set_only_from_the_dashboard_and_audited(client):
     import aiohttp
     from aiohttp import web
-    import mcp_server
+    from devbox.cli import mcp_server
     http, rt = client
     assert store.read_meta('pm')['merge_policy'] == 'off'
     path = '/api/sessions/pm/merge-policy'

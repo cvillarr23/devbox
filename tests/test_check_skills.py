@@ -15,8 +15,8 @@ GOOD = '---\nname: {name}\ndescription: Does a thing.\n---\n\n{body}\n'
 @pytest.fixture
 def repo(tmp_path):
     """A copy of the real app, bin and skills that a test can break."""
-    for part in ('app/cli.py', 'app/mcp_server.py'):
-        (tmp_path / part).parent.mkdir(exist_ok=True)
+    for part in ('app/devbox/cli/cli.py', 'app/devbox/cli/mcp_server.py'):
+        (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / part, tmp_path / part)
     shutil.copytree(ROOT / 'bin', tmp_path / 'bin')
     shutil.copytree(ROOT / 'plugins', tmp_path / 'plugins')

@@ -11,7 +11,7 @@ import pytest
 APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path.insert(0, APP)
 
-import mcp_server  # noqa: E402
+from devbox.cli import mcp_server  # noqa: E402
 
 TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done', 'todo_add', 'todo_list', 'todo_start', 'todo_done', 'todo_block', 'todo_complete', 'board_show', 'board_order', 'board_dep',
@@ -217,7 +217,7 @@ def test_session_wait_sends_wait_request(tmp_path, control):
 
 
 def test_session_prompts_reads_through_the_prompts_operation(monkeypatch):
-    import cli
+    from devbox.cli import cli
     calls = []
     monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'pm'})
     monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'prompts': {'kid': []}})
@@ -229,7 +229,7 @@ def test_session_prompts_reads_through_the_prompts_operation(monkeypatch):
 
 
 def test_session_prompt_answer_goes_through_the_prompt_answer_operation(monkeypatch):
-    import cli
+    from devbox.cli import cli
     calls = []
     monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'pm'})
     monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'result': 'delivered', 'prompt_type': 'plan'})
@@ -244,7 +244,7 @@ def test_session_prompt_answer_goes_through_the_prompt_answer_operation(monkeypa
 
 
 def test_ci_wait_starts_a_wait_through_the_wait_ci_operation(monkeypatch):
-    import cli
+    from devbox.cli import cli
     calls = []
     monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'c1', 'pane': '2'})
     monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'wait': {'ref': 'o/r#5'}})
@@ -257,7 +257,7 @@ def test_ci_wait_starts_a_wait_through_the_wait_ci_operation(monkeypatch):
 
 
 def test_wait_ci_for_another_session_never_sends_the_callers_pane(monkeypatch):
-    import cli
+    from devbox.cli import cli
     calls = []
     monkeypatch.setenv('ZELLIJ_PANE_ID', '7')
     monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'other', 'pane': None})

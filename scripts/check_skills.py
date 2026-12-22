@@ -41,7 +41,7 @@ def _receiver(call):
 
 
 def cli_commands(cli_path):
-    """Top-level `devbox` subcommands and `devbox msg` actions, read from app/cli.py."""
+    """Top-level `devbox` subcommands and `devbox msg` actions, read from app/devbox/cli/cli.py."""
     tree = ast.parse(cli_path.read_text())
     top, msg = set(), set()
     for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
@@ -112,8 +112,8 @@ def _msg_action(label, rest, actions):
 def check(root):
     root = Path(root)
     skills_dir = root / 'plugins/devbox/skills'
-    top, msg = cli_commands(root / 'app/cli.py')
-    tools = mcp_tools(root / 'app/mcp_server.py')
+    top, msg = cli_commands(root / 'app/devbox/cli/cli.py')
+    tools = mcp_tools(root / 'app/devbox/cli/mcp_server.py')
     bins = {p.name for p in (root / 'bin').iterdir()}
     dirs = sorted(p for p in skills_dir.iterdir() if p.is_dir())
     known = (top, msg, tools, bins, {p.name for p in dirs})
