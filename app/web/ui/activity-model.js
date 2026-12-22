@@ -234,13 +234,13 @@ export const SCOPE_LABELS = {mine: 'This session', curated: 'Curated tree', subt
 // The types the add form offers the user; pr entries come from devbox, the agent log from agents.
 export const USER_TYPES = ['note', 'decision', 'fix', 'link', 'command', 'release'];
 
-// The journal read for SCOPE. mine is every retained entry (the log is capped at 1 MB), not the
-// newest 200: the filters run in the browser, so a run of progress entries must not push older
-// decisions and PRs out of Curated. A subtree read (curated asks only for CURATED types) comes on
-// top of the session's own, merged by merge().
+// The journal read for SCOPE: every retained entry (each log is capped at 1 MB), not the newest N,
+// as the journal CLI reads it. The filters run in the browser, so a run of progress entries must
+// not push older decisions and PRs out of view. A subtree read (curated asks only for CURATED
+// types) comes on top of the session's own, merged by merge().
 export function scopePath(scope) {
-  if (scope === 'curated') return '/widgets/journal?scope=subtree&limit=300&type=' + CURATED.join(',');
-  if (scope === 'subtree') return '/widgets/journal?scope=subtree&limit=300';
+  if (scope === 'curated') return '/widgets/journal?scope=subtree&limit=0&type=' + CURATED.join(',');
+  if (scope === 'subtree') return '/widgets/journal?scope=subtree&limit=0';
   return '/widgets/journal?limit=0';
 }
 

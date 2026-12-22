@@ -156,8 +156,8 @@ test('hostile text stays in plain fields for the view to escape', () => {
 
 test('subtree reads ask for the subtree, curated only its outcome types', () => {
   assert.equal(A.scopePath('mine'), '/widgets/journal?limit=0');
-  assert.equal(A.scopePath('curated'), '/widgets/journal?scope=subtree&limit=300&type=decision,pr,release,fix,blocker,handoff');
-  assert.equal(A.scopePath('subtree'), '/widgets/journal?scope=subtree&limit=300');
+  assert.equal(A.scopePath('curated'), '/widgets/journal?scope=subtree&limit=0&type=decision,pr,release,fix,blocker,handoff');
+  assert.equal(A.scopePath('subtree'), '/widgets/journal?scope=subtree&limit=0');
 });
 
 test('merge shows own entries once, untagged, with the descendants tagged, oldest first', () => {

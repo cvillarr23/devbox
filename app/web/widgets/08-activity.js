@@ -14,6 +14,7 @@ const EVENTS_MS = 10000;
 // journal revs that say when to reload.
 const TREE_MS = 20000;
 const TREE_SUBTREE_MS = 4000;
+const STATUS_RETRY_MS = 10000;
 const failure = (what, r) => 'Could not load ' + what + ': ' + ((r.data && r.data.error) || r.status);
 
 // A stored filter, or FALLBACK when it is missing or no longer valid.
@@ -36,33 +37,50 @@ const get = (ctx, path) => call(ctx, path);
 const items = (r) => (r && r.ok && r.data && Array.isArray(r.data.items) ? r.data.items : null);
 
 // The journal's entries for SCOPE (mine, or merged with a subtree read), reloaded on each change
-// while OPEN. A response older than the one already shown is dropped.
+// while OPEN. A response older than the one already shown is dropped, and so is a load still
+// running when its effect ends (a fold or a scope change): it never starts its second read.
 function useJournal(ctx, open, scope) {
   const [entries, setEntries] = useState(null);
   const [error, setError] = useState(null);
   const latest = useRef(0);
   const load = async () => {
     const ticket = ++latest.current;
+    const current = () => ticket === latest.current;
     const own = await get(ctx, scopePath('mine'));
-    const tree = scope === 'mine' ? null : await get(ctx, scopePath(scope));
-    if (ticket !== latest.current) return;
+    const tree = scope === 'mine' || !current() ? null : await get(ctx, scopePath(scope));
+    if (!current()) return;
     const failed = [own, tree].find((r) => r && !items(r));
     if (failed) { setError(failure('the journal', failed)); return; }
     setEntries(tree ? merge(items(own), items(tree)) : items(own));
     setError(null);
   };
-  useEffect(() => (open ? ctx.watchWidget('journal', load) : undefined), [open, scope]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const off = ctx.watchWidget('journal', load);
+    return () => { latest.current++; off(); };
+  }, [open, scope]);
   return {entries, error, reload: load};
 }
 
-// The hand-off status block, while OPEN.
+// The hand-off status block, while OPEN. The watch calls back only when the rev moves, so a failed
+// read retries on its own; a superseded or post-fold response is dropped.
 function useStatus(ctx, open) {
   const [status, setStatus] = useState(null);
+  const latest = useRef(0);
+  const retry = useRef(null);
   const load = async () => {
+    clearTimeout(retry.current);
+    const ticket = ++latest.current;
     const found = items(await get(ctx, '/widgets/status'));
+    if (ticket !== latest.current) return;
     if (found) setStatus(found.find((i) => i.id === 'status') || null);
+    else retry.current = setTimeout(load, STATUS_RETRY_MS);
   };
-  useEffect(() => (open ? ctx.watchWidget('status', load) : undefined), [open]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const off = ctx.watchWidget('status', load);
+    return () => { latest.current++; clearTimeout(retry.current); off(); };
+  }, [open]);
   return status;
 }
 
