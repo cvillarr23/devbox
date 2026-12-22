@@ -229,7 +229,8 @@ async def view(request):
 
 
 # Old paths of the files that moved into web/pages/ and web/legacy/. A page opened before the move
-# still loads some of them lazily (PM view: workspace-model, membership, home-model, widget-host).
+# still loads some of them lazily (PM view: workspace-model, membership, home-model, widget-host);
+# static() redirects them to the new path.
 # TODO: drop once no page from before the move can still be open.
 MOVED_STATIC = {name: 'pages/' + name for name in (
     'index.html', 'home.js', 'view.html', 'widget-host.js', 'settings.html', 'settings.js',
@@ -244,9 +245,13 @@ MOVED_STATIC = {name: 'pages/' + name for name in (
 
 async def static(request):
     name = request.match_info['path']
+    tag = ''
     if name.startswith('v-'):
-        name = name.partition('/')[2]
-    name = MOVED_STATIC.get(name, name)
+        tag, _, name = name.partition('/')
+        tag += '/'
+    if name in MOVED_STATIC:
+        # Redirect rather than serve: an ES module resolves its relative imports against its own URL.
+        raise web.HTTPFound(f'/static/{tag}{MOVED_STATIC[name]}', headers={'Cache-Control': 'no-cache'})
     path = (WEB / name).resolve()
     if not path.is_relative_to(WEB) or not path.is_file():
         raise web.HTTPNotFound()

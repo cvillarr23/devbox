@@ -45,15 +45,20 @@ async def test_pages_load_static_modules_under_the_release_tag(dashboard):
 
 
 @pytest.mark.asyncio
-async def test_old_flat_static_paths_still_serve_the_moved_files(dashboard):
+async def test_old_flat_static_paths_redirect_to_the_moved_files(dashboard):
     """A page opened before web/pages/ and web/legacy/ existed still loads scripts by their old paths (PM view
     loads workspace-model, membership, home-model and widget-host lazily), with its old tag or none."""
     client, _ = dashboard
-    for old, new in [('v-old/workspace-model.js', 'legacy/workspace-model.js'), ('membership.js', 'legacy/membership.js'),
-                     ('v-old/home-model.js', 'legacy/home-model.js'), ('v-old/widget-host.js', 'pages/widget-host.js')]:
+    for old, location in [('v-old/workspace-model.js', '/static/v-old/legacy/workspace-model.js'),
+                          ('membership.js', '/static/legacy/membership.js'),
+                          ('v-old/home-model.js', '/static/v-old/legacy/home-model.js'),
+                          ('v-old/widget-host.js', '/static/v-old/pages/widget-host.js')]:
+        # A redirect that keeps the tag, so a module lands in its new directory and its relative imports resolve.
+        redirect = await client.get('/static/' + old, allow_redirects=False)
+        assert (redirect.status, redirect.headers['Location']) == (302, location), old
         response = await client.get('/static/' + old)
         assert response.status == 200, old
-        assert await response.read() == (server.WEB / new).read_bytes()
+        assert await response.read() == (server.WEB / location.removeprefix('/static/').removeprefix('v-old/')).read_bytes()
     assert (await client.get('/static/v-old/pages/../../server.py')).status == 404
 
 
