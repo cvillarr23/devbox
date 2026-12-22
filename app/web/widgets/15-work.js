@@ -35,7 +35,7 @@ function Work({ctx, open}) {
 
   const edit = (next) => { dirty.current = true; setSaved(false); setForm(next); };
   const addPr = () => {
-    if (!prText.trim()) return;
+    if (saving || !prText.trim()) return;
     const result = withPr(meta, form, prText);
     setPrError(result.error || '');
     if (result.error) return;
@@ -59,17 +59,20 @@ function Work({ctx, open}) {
     if (!result.ok) { setError((result.data && result.data.error) || 'Could not save'); return; }
     dirty.current = false;
     setSaved(true);
-    try { await ctx.refreshMeta(); } catch (e) { setMeta({...meta, ...result.data}); }
-    setForm(emptyForm({...meta, ...result.data}));
+    // The refresh resets an untouched form through onMetaChange; the POST's answer is the fallback.
+    try { await ctx.refreshMeta(); } catch (e) {
+      setMeta({...meta, ...result.data});
+      setForm(emptyForm({...meta, ...result.data}));
+    }
   };
 
   const prs = shownPrs(meta, form);
   return html`<form class="dx-stack" style="padding:var(--s-4) var(--pad-x)" onSubmit=${(e) => { e.preventDefault(); save(); }}>
-    <${Field} id="work-title" label="Title" hint="Shown on the dashboard card and the browser tab"><${Input} id="work-title" value=${form.title} placeholder=${ctx.session} maxlength="80" onInput=${(v) => edit({...form, title: v})}/><//>
-    <${Field} id="work-issue" label="Work item" hint="A GitHub issue (12 or owner/repo#12) or a Jira key such as JIRA-214. Empty clears it."><${Input} id="work-issue" value=${form.issue} placeholder="acme/web#12" onInput=${(v) => edit({...form, issue: v})}/><//>
+    <${Field} id="work-title" label="Title" hint="Shown on the dashboard card and the browser tab"><${Input} id="work-title" value=${form.title} placeholder=${ctx.session} maxlength="80" disabled=${saving} onInput=${(v) => edit({...form, title: v})}/><//>
+    <${Field} id="work-issue" label="Work item" hint="A GitHub issue (12 or owner/repo#12) or a Jira key such as JIRA-214. Empty clears it."><${Input} id="work-issue" value=${form.issue} placeholder="acme/web#12" disabled=${saving} onInput=${(v) => edit({...form, issue: v})}/><//>
     <div class="dx-field"><label for="work-pr">Pull requests</label>
-      ${prs.length ? html`<ul class="dx-list" style="list-style:none;margin:0;padding:0">${prs.map((ref) => html`<li key=${ref} class="dx-row" style="padding-inline:0"><span class="lead"><${Icon} n="pr"/></span><span class="main"><span class="tt dx-pr"><span class="ref">${ref}</span></span></span><span class="trail"><${IconButton} icon="x" label=${'Stop tracking ' + ref} onClick=${() => edit(withoutPr(meta, form, ref))}/></span></li>`)}</ul>` : html`<${Empty} title="No pull requests tracked"/>`}
-      <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-3)"><${Input} id="work-pr" value=${prText} placeholder="owner/repo#N" aria-describedby="work-pr-msg" onInput=${(v) => { setPrText(v); setPrError(''); }} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addPr(); } }}/><${Button} onClick=${addPr}>Add<//></div>
+      ${prs.length ? html`<ul class="dx-list" style="list-style:none;margin:0;padding:0">${prs.map((ref) => html`<li key=${ref} class="dx-row" style="padding-inline:0"><span class="lead"><${Icon} n="pr"/></span><span class="main"><span class="tt dx-pr"><span class="ref">${ref}</span></span></span><span class="trail"><${IconButton} icon="x" label=${'Stop tracking ' + ref} disabled=${saving} onClick=${() => edit(withoutPr(meta, form, ref))}/></span></li>`)}</ul>` : html`<${Empty} title="No pull requests tracked"/>`}
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-3)"><${Input} id="work-pr" value=${prText} placeholder="owner/repo#N" disabled=${saving} aria-describedby="work-pr-msg" onInput=${(v) => { setPrText(v); setPrError(''); }} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); addPr(); } }}/><${Button} disabled=${saving} onClick=${addPr}>Add<//></div>
       <span class=${prError ? 'err' : 'hint'} id="work-pr-msg" role=${prError ? 'alert' : undefined}>${prError || 'Devbox watches each PR\'s checks and review'}</span></div>
     ${error && html`<span class="dx-field"><span class="err" role="alert">${error}</span></span>`}
     <div style="display:flex;gap:var(--s-3);align-items:center"><${Button} variant="primary" type="submit" loading=${saving} disabled=${!body}>Save<//>${saved && html`<span class="hint" role="status">Saved</span>`}</div>

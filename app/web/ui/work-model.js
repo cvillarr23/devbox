@@ -9,7 +9,13 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 // The work item as the user types it: a stored item's key, or ''.
 export const workItemText = (meta) => (meta.work_item && meta.work_item.key) || '';
 
-export const emptyForm = (meta) => ({title: meta.title || '', issue: workItemText(meta), added: [], removed: []});
+// The form opened on META. It keeps the title and work item it started from (was*), so a save
+// sends a field only when the user changed it, not when a poll brought in a newer stored value.
+export const emptyForm = (meta) => {
+  const title = meta.title || '';
+  const issue = workItemText(meta);
+  return {title, issue, wasTitle: title, wasIssue: issue, added: [], removed: []};
+};
 
 // The PRs the form shows: the stored ones minus those removed, then those added.
 export function shownPrs(meta, form) {
@@ -32,11 +38,11 @@ export function withoutPr(meta, form, ref) {
   return {...form, added: form.added.filter((r) => !same(r, ref)), removed: stored ? [...form.removed, ref] : form.removed};
 }
 
-// The request body for the changes in FORM against META, or null when there are none.
+// The request body for the changes in FORM; META only decides which PR changes still apply, or null when there are none.
 export function workBody(meta, form) {
   const body = {};
-  if (form.title.trim() !== (meta.title || '')) body.title = form.title.trim();
-  if (form.issue.trim() !== workItemText(meta)) body.issue = form.issue.trim();
+  if (form.title.trim() !== form.wasTitle.trim()) body.title = form.title.trim();
+  if (form.issue.trim() !== form.wasIssue.trim()) body.issue = form.issue.trim();
   const added = form.added.filter((ref) => !(meta.prs || []).some((r) => same(r, ref)));
   const removed = form.removed.filter((ref) => (meta.prs || []).some((r) => same(r, ref)));
   if (added.length) body.add_pr = added;

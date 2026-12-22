@@ -40,3 +40,9 @@ test('a PR the agent recorded meanwhile is not removed by the save', () => {
   const later = {...meta, prs: [...meta.prs, 'acme/api#8']};
   assert.deepEqual(workBody(later, form), {add_pr: ['acme/api#7']});
 });
+
+test('a title or work item the agent changed meanwhile is not saved back by a PR-only edit', () => {
+  const form = withPr(meta, emptyForm(meta), 'acme/api#7').form;
+  const later = {...meta, title: 'Agent title', work_item: {key: 'acme/web#10'}};
+  assert.deepEqual(workBody(later, form), {add_pr: ['acme/api#7']});
+});
