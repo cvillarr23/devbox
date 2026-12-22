@@ -493,6 +493,31 @@ function notifyTransitions(prev, next) {
   }
 }
 
+// Widget files load as modules, so a component widget can import from devbox/ui. A widget or a
+// host that fails to load shows in the sidebar and leaves the rest of the page running.
+async function startWidgets() {
+  const stack = document.getElementById('widget-stack');
+  try {
+    const list = await (await fetch('/api/widgets')).json();
+    for (const f of list) {
+      try { await import('/static/widgets/' + encodeURIComponent(f)); } catch (e) { console.error('failed to load widget', f, e); }
+    }
+    const order = (w) => (typeof w.order === 'number' ? w.order : 100);
+    widgets.sort((a, b) => order(a) - order(b));
+    const host = await import('/static/widget-host.js');
+    host.startWidgetHost(stack, {widgets, base: ctx, prefs});
+  } catch (e) {
+    console.error(e);
+    const box = document.createElement('div');
+    box.className = 'dx-legacy';
+    const div = document.createElement('div');
+    div.className = 'widget-error';
+    div.textContent = 'Widgets failed to load: ' + (e && e.message || e);
+    box.append(div);
+    stack.replaceChildren(box);
+  }
+}
+
 function loadScript(src) {
   return new Promise((resolve) => {
     const s = document.createElement('script');
@@ -626,12 +651,7 @@ async function watchForChildren() {
   const {title, description, cwd, color} = s;
   applyMeta({title, description, cwd, color});
 
-  const list = await (await fetch('/api/widgets')).json();
-  for (const f of list) await loadScript('/static/widgets/' + encodeURIComponent(f));
-  const order = (w) => (typeof w.order === 'number' ? w.order : 100);
-  widgets.sort((a, b) => order(a) - order(b));
-  const host = await import('/static/widget-host.js');
-  host.startWidgetHost(document.getElementById('widget-stack'), {widgets, base: ctx, prefs});
+  await startWidgets();
   await loadScript('/static/browser-panel.js');
   pollStatus();
   setInterval(pollStatus, 2000);

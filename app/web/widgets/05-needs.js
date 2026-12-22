@@ -25,7 +25,7 @@ devbox.registerWidget({
     const editBtn = el.querySelector('[data-act=edit]');
     const status = el.querySelector('.status');
     const form = el.querySelector('.needs-add');
-    let items = [], rev = -1, editing = false, retry = null;
+    let items = [], rev = -1, editing = false, retry = null, gone = false;
     let draft = null;  // {id, v, fields}: the edit form's values, kept across re-renders until Save, Cancel or a conflict
     let draftForm = null;
     doneBox.open = ctx.prefs.get('needsDoneOpen', false);
@@ -49,7 +49,9 @@ devbox.registerWidget({
     // A failed read retries on its own: the shared poll calls load again only when the rev moves.
     async function load() {
       clearTimeout(retry);
+      if (gone) return;
       const r = await call();
+      if (gone) return;
       if (!r.ok) {
         setStatus('Could not load: ' + failure(r) + '. Retrying…');
         retry = setTimeout(load, 5000);
@@ -155,7 +157,7 @@ devbox.registerWidget({
       if ((await patch([{op: 'add', fields: {text, kind: form.elements.kind.value}}], 'Added.')).ok) form.elements.text.value = '';
     };
 
-    ctx.onDispose(() => clearTimeout(retry));
+    ctx.onDispose(() => { gone = true; clearTimeout(retry); });
     ctx.watchWidget('needs', load);
   },
 });

@@ -36,6 +36,7 @@ devbox.registerWidget({
     let remote = null;    // {content, version} waiting in the conflict banner
     let timer = null;
     let pendingTick = null;  // {line, label, checked} while the only unsaved change is a ticked box
+    let gone = false;     // unmounted: a last save may still run, but nothing schedules another
     let mode = ctx.prefs.get('notesMode', 'view') === 'edit' ? 'edit' : 'view';
     const foldKey = 'notesFolded.' + ctx.session;
 
@@ -109,6 +110,7 @@ devbox.registerWidget({
     }
 
     function schedule() {
+      if (gone) return;
       clearTimeout(timer);
       timer = setTimeout(save, 800);
     }
@@ -277,6 +279,6 @@ devbox.registerWidget({
     applyMode();
     ctx.poll(poll, 3000);
     // An edit still waiting for its debounced save is saved now rather than dropped.
-    ctx.onDispose(() => { clearTimeout(timer); if (dirty) save(); });
+    ctx.onDispose(() => { gone = true; clearTimeout(timer); if (dirty) save(); });
   },
 });

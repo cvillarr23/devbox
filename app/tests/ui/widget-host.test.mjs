@@ -85,10 +85,14 @@ test('onDispose cleanups run once, newest first, and a throwing one does not sto
   assert.deepEqual(ran, ['last', 'first']);
 });
 
-test('a subscription made after dispose is undone at once', () => {
+test('a subscription made after dispose never reaches the base, and a late cleanup runs at once', () => {
   const base = fakeBase();
+  let calls = 0;
+  base.watchWidget = () => { calls++; return () => {}; };
   const ctx = widgetContext(base, {env: fakeEnv()});
   ctx.dispose();
+  ctx.watchWidget('needs', () => {});
+  assert.equal(calls, 0);
   ctx.onStatusChange(() => {});
   let ran = false;
   ctx.onDispose(() => { ran = true; });
@@ -233,6 +237,21 @@ test('refresh reruns running polls at once, but not folded ones or with polls: f
   assert.equal(env.timers.size, 0);
 });
 
+test('a run queued behind one in flight is dropped when the widget folds', async () => {
+  const env = fakeEnv();
+  const ctx = widgetContext(fakeBase(), {env});
+  let n = 0, release;
+  ctx.poll(() => { n++; return new Promise((r) => { release = r; }); }, 1000);
+  await settle();
+  assert.equal(n, 1);
+  ctx.refresh();  // queues a second run behind the first
+  ctx.setOpen(false);
+  release();
+  await settle();
+  await settle();
+  assert.equal(n, 1);
+});
+
 const prefs = (stored = {}) => ({get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { stored[k] = v; }});
 
 test('a slot renders the widget in the shell, folded as the browser last left it', () => {
@@ -250,4 +269,22 @@ test('a slot renders a mount widget through the legacy adapter, titled by its id
   assert.match(out, /dx-section"/);
   assert.match(out, /<span>old<\/span>/);
   assert.match(out, /dx-legacy/);
+});
+
+test('a component widget that throws shows its own failure line inside the shell', () => {
+  const error = console.error;
+  console.error = () => {};
+  let out;
+  try {
+    const Broken = () => { throw new Error('render nope'); };
+    out = renderToString(html`<div>${[{id: 'bad', title: 'Bad', component: Broken}, {id: 'ok', title: 'Fine', component: () => html`<p>still here</p>`}]
+      .map((w) => html`<${WidgetSlot} key=${w.id} widget=${w} base=${fakeBase()} prefs=${prefs()} env=${fakeEnv()}/>`)}</div>`);
+  } finally { console.error = error; }
+  assert.match(out, /Widget failed: render nope/);
+  assert.match(out, /still here/);
+});
+
+test('the slot titles its shell as a level-2 heading', () => {
+  const out = renderToString(html`<${WidgetSlot} widget=${{id: 'h', title: 'Heads', mount() {}}} base=${fakeBase()} prefs=${prefs()} env=${fakeEnv()}/>`);
+  assert.match(out, /<h2 class="hl"><button[^>]*class="tg"/);
 });

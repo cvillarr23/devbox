@@ -104,7 +104,7 @@ Plugins may replace exactly four components. Core always renders them through `r
 | Name | Contract | Props |
 |---|---|---|
 | `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?, needs?, age?, prs?}` |
-| `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), children}` |
+| `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), heading?: 2–6, children}` |
 | `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended}` |
 | `pr-badge` | 1 | `{pr: {repo, n, state: open\|draft\|merged\|closed, checks?, title?, url?}}` |
 
@@ -116,7 +116,7 @@ An override declares the contract it implements. It is refused if its major does
 
 ## Widgets
 
-A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidget(...)`. The session view lists that directory, so a new widget needs no other edit. The widget host (`app/web/widget-host.js`) renders each one, in `order`, inside the `widget-shell` component, with a header badge and a fold state remembered per browser (`closed.<id>`).
+A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidget(...)`. The session view lists that directory and imports each file as an ES module, in name order, so a new widget needs no other edit and may import from `devbox/ui`. A file that fails to load is logged and skipped. A component widget that throws while rendering shows its own "Widget failed:" line, and the other widgets keep working. The widget host (`app/web/widget-host.js`) renders each one, in `order`, inside the `widget-shell` component, with a header badge and a fold state remembered per browser (`closed.<id>`).
 
 A widget comes in one of two forms:
 

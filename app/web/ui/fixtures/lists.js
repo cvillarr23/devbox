@@ -51,4 +51,5 @@ export const section = {name: 'Section (widget shell)', note: 'Open and folded; 
     <${Section} title="Agent todo" defaultOpen=${false} badge=${html`<div style=${{width: '110px'}}><${Progress} done=${3} total=${7} thin/></div>`}/>
     <${Section} title="Notes" defaultOpen=${false} badge=${html`<${Button} size="sm" variant="ghost">Edit<//>`}/><//>`,
   controlled: () => html`<${Section} title="Controlled, folded" open=${false} onToggle=${() => {}}><p>Hidden</p><//>`,
+  'as heading': () => html`<${Section} title="Needs me" heading=${2} badge=${html`<${Badge} tone="waiting">3 open<//>`}><${List}><${NeedRow} kind="do" text="Put the API key in the vault" age="2m"/><//><//>`,
 }};

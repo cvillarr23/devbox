@@ -6,7 +6,7 @@
 // <component ctx open setBadge/>, or the older registerWidget({id, title, order, mount}),
 // mounted by LegacyWidget. A mount widget may also define refresh(ctx) (the tab is visible again
 // or the session reconnected), onCollapse(ctx), onExpand(ctx) and unmount(el, ctx).
-import {html, render, Badge, Stack, LegacyWidget, pollScheduler, browserEnv, registry, useState, useEffect, useMemo} from 'devbox/ui';
+import {html, render, Component, Badge, Stack, LegacyWidget, pollScheduler, browserEnv, registry, useState, useEffect, useMemo} from 'devbox/ui';
 
 // A per-widget ctx on top of the page's shared BASE ctx (whose getters stay live).
 // widget: the registered widget, for its optional hooks. open: the starting fold state.
@@ -28,7 +28,9 @@ export function widgetContext(base, {widget = {}, open = true, setBadge = () => 
     cleanups.add(once);
     return once;
   };
+  // After dispose the base is never called, since watchWidget may call back or fetch at once.
   const subscription = (method) => (...args) => {
+    if (disposed) return () => {};
     const off = base[method](...args);
     return track(typeof off === 'function' ? off : () => {});
   };
@@ -53,6 +55,8 @@ export function widgetContext(base, {widget = {}, open = true, setBadge = () => 
       if (disposed) return;
       setBadge(text === null || text === undefined || text === '' ? null : {text: String(text), tone});
     },
+    // For mount widgets, which don't render through Preact; a component renders from its open prop,
+    // since this changes only after the fold has rendered.
     get open() { return isOpen; },
     setOpen(next) {
       if (disposed || next === isOpen) return;
@@ -81,14 +85,19 @@ function runQuietly(fn) {
 }
 
 // A poll that can stop and start again, keeping one chain so a run started before a fold
-// finishes before the next one starts.
+// finishes before the next one starts. Stopping drops the runs still queued behind it.
 function startablePoll(fn, ms, env) {
   let chain = Promise.resolve();
   let scheduler = null;
-  const run = () => (chain = chain.catch(() => {}).then(fn));
+  let generation = 0;
+  const run = () => {
+    const queued = generation;
+    chain = chain.catch(() => {}).then(() => (queued === generation && env.visible() ? fn() : undefined));
+    return chain;
+  };
   return {
     start() { if (!scheduler) scheduler = pollScheduler(run, ms, env); },
-    stop() { if (scheduler) { scheduler.stop(); scheduler = null; } },
+    stop() { if (scheduler) { generation++; scheduler.stop(); scheduler = null; } },
     // Runs now and restarts the interval, if running.
     restart() { if (scheduler) { this.stop(); this.start(); } },
   };
@@ -110,15 +119,32 @@ export function WidgetSlot({widget, base, prefs, env}) {
   const key = 'closed.' + widget.id;
   const [open, setOpen] = useState(() => !prefs.get(key, false));
   const [badge, setBadge] = useState(null);
+  const toggle = (next) => { prefs.set(key, !next); setOpen(next); };
+  const Shell = registry.get('widget-shell');
+  return html`<${Shell} title=${widget.title || widget.id} heading=${2} badge=${badgeNode(badge)} open=${open} onToggle=${toggle}>
+    <${WidgetBoundary} key=${widget.id}><${WidgetBody} widget=${widget} base=${base} open=${open} setBadge=${setBadge} env=${env}/><//><//>`;
+}
+
+// The widget itself, which owns its ctx: if the shell is swapped (a failing override falls back
+// to the default) the body mounts again with a fresh ctx and the old one is disposed with it.
+function WidgetBody({widget, base, open, setBadge, env}) {
   const ctx = useMemo(() => widgetContext(base, {widget, open, setBadge, env}), [widget]);
   useEffect(() => () => ctx.dispose(), [ctx]);
   useEffect(() => ctx.setOpen(open), [ctx, open]);
   useEffect(() => refreshOnReturn(ctx), [ctx]);
-  const toggle = (next) => { prefs.set(key, !next); setOpen(next); };
-  const Shell = registry.get('widget-shell');
   const Body = widget.component;
-  return html`<${Shell} title=${widget.title || widget.id} badge=${badgeNode(badge)} open=${open} onToggle=${toggle}>
-    ${Body ? html`<${Body} ctx=${ctx} open=${open} setBadge=${ctx.setBadge}/>` : html`<${LegacyWidget} widget=${widget} ctx=${ctx}/>`}<//>`;
+  return Body ? html`<${Body} ctx=${ctx} open=${open} setBadge=${ctx.setBadge}/>` : html`<${LegacyWidget} widget=${widget} ctx=${ctx}/>`;
+}
+
+// Keeps a component widget that throws while rendering to its own "Widget failed:" line, so the
+// other widgets keep working.
+class WidgetBoundary extends Component {
+  static getDerivedStateFromError(error) { return {error}; }
+  componentDidCatch(error) { console.error(error); this.setState({error}); }
+  render({children}, {error}) {
+    if (!error) return children;
+    return html`<div class="dx-legacy"><div class="widget-error">Widget failed: ${(error && error.message) || String(error)}</div></div>`;
+  }
 }
 
 // Renders WIDGETS (already in order) into EL. Returns stop(), which unmounts them all.
