@@ -15,4 +15,4 @@ OpenBao/Vault access for sessions:
 
 **Tests:** `tests/unit/secrets/`: `test_auth_relay.py`, `test_bao_elevate.py`, `test_bao_login.py`, `test_ssh_elevated.py`, `test_vault_dev.py`.
 
-**Docs:** [Configuration: secrets, OpenBao login, bao-elevate, ssh-elevated](../../../docs/configuration.md#secrets-openbao-or-vault).
+**Docs:** [Configuration: secrets, OpenBao login, bao-elevate, ssh-elevated](../../../docs/guide/secrets.md#secrets-openbao-or-vault).

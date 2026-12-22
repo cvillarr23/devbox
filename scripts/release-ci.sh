@@ -9,7 +9,7 @@
 # pick its bump, no label means patch, and the highest bump wins. Nothing to release (only skip
 # PRs, or no commits but release commits) prints skip=true. A release whose commit reached main but
 # was never tagged (its run failed) is finished instead: plan prints resume=<that commit>, and the
-# newer commits wait for the next release. See "Releasing" in docs/operations.md.
+# newer commits wait for the next release. See "Releasing" in docs/operations/README.md.
 set -euo pipefail
 
 # shellcheck source=release.sh

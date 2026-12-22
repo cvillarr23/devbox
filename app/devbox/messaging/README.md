@@ -18,6 +18,6 @@ How sessions, agents and the dashboard talk to each other:
 
 **Remote helper bundle:** `messages`, `widgets`, `needs`, `todo`, `journal`, `journal_import`, `hook_context` and `board` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 
-**Tests:** `tests/unit/messaging/`: `test_board.py`, `test_devbox_msg.py`, `test_journal.py`, `test_journal_import.py`, `test_message_router.py`, `test_messages.py`, `test_needs.py`, `test_pr_watcher.py`, `test_todo.py`, `test_widgets.py`. JS: `app/tests/needs.test.cjs`, `app/tests/pr-badge.test.cjs` (moving to `tests/web/` with the web move).
+**Tests:** `tests/unit/messaging/`: `test_board.py`, `test_devbox_msg.py`, `test_journal.py`, `test_journal_import.py`, `test_message_router.py`, `test_messages.py`, `test_needs.py`, `test_pr_watcher.py`, `test_todo.py`, `test_todo_mirror.py`, `test_widgets.py`.
 
-**Docs:** [Configuration: session widget state](../../../docs/configuration.md#session-widget-state), [Message urgency](../../../docs/configuration.md#message-urgency), [Operations: PR event notifications](../../../docs/operations.md#pr-event-notifications).
+**Docs:** [Configuration: session widget state](../../../docs/guide/session-widgets.md#session-widget-state), [Message urgency](../../../docs/guide/messaging.md#message-urgency), [Operations: PR event notifications](../../../docs/operations/README.md#pr-event-notifications).

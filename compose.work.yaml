@@ -1,10 +1,10 @@
 # Work-machine profile: the released image, no build context, and logins kept in
-# this project's own volumes. See docs/work-machine.md. Download it next to
+# this project's own volumes. See docs/install/work-machine.md. Download it next to
 # config/seccomp-docker.json and save it as compose.yaml (README "Work Mac").
 name: devbox-work
 services:
   devbox:
-    image: ghcr.io/cvillarr23/devbox:0.25.0
+    image: ghcr.io/cvillarr23/devbox:0.26.0
     ports:
       - "127.0.0.1:${DEVBOX_HOST_PORT:-7680}:7680"
     env_file:

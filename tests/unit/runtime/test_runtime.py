@@ -355,7 +355,7 @@ def test_browser_vnc_fits_whole_desktop():
     b = Browser()
     assert b.xvfb_command()[:5] == ['Xvfb', ':99', '-screen', '0', '1440x900x24']
     assert '-xrandr' not in b.x11vnc_command()
-    js = (Path(__file__).resolve().parents[3] / 'app/web/browser-panel.js').read_text()
+    js = (Path(__file__).resolve().parents[3] / 'app/web/legacy/browser-panel.js').read_text()
     assert '/browser/vnc.html?autoconnect=true&resize=scale&path=browser/websockify' in js
     assert 'resize=remote' not in js
 

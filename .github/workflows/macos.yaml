@@ -45,7 +45,7 @@ jobs:
       - run: python -m pytest tests -q
         env:
           TMPDIR: /tmp  # the default /var/folders/... path overflows macOS's 104-byte AF_UNIX limit
-      - run: node --test 'app/tests/**/*.test.{cjs,mjs}'
+      - run: node --test 'tests/web/**/*.test.{cjs,mjs}'
       - name: Let the runner SSH to itself, as the gateway reaches a Mac target
         run: |
           sudo systemsetup -setremotelogin on || sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist

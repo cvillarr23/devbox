@@ -16,4 +16,4 @@ Persistent state and configuration:
 
 **Tests:** `tests/unit/store/`: `test_devbox_store.py`, `test_events.py`, `test_jira_work_items.py`, `test_migrate_sessions.py`, `test_settings_environments.py`, `test_settings_registry.py`, `test_user_config.py`, `test_work_items.py`.
 
-**Docs:** [Configuration: persistent directories](../../../docs/configuration.md#persistent-directories), [Jira work items](../../../docs/configuration.md#jira-work-items), [Settings page](../../../docs/configuration.md#settings-page), [Operations: moving sessions between environments](../../../docs/operations.md#moving-sessions-between-environments).
+**Docs:** [Configuration: persistent directories](../../../docs/reference/configuration.md#persistent-directories), [Jira work items](../../../docs/guide/work-items.md#jira-work-items), [Settings page](../../../docs/reference/configuration.md#settings-page), [Operations: moving sessions between environments](../../../docs/operations/README.md#moving-sessions-between-environments).

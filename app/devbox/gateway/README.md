@@ -11,8 +11,8 @@ The HTTP and WebSocket server:
 
 **May import:** every package below it (`remote`, `runtime`, `install`, `messaging`, `secrets`, `store`, `agents`), and nothing above (see [the package README](../README.md)). Nothing in the remote helper bundle imports the gateway.
 
-**Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_public_url.py`, `test_redact.py`, `test_report.py`, `test_token_port.py`, `test_widget_api.py`. JS: `app/tests/report-dialog.test.cjs` (moving to `tests/web/` with the web move).
+**Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_public_url.py`, `test_redact.py`, `test_report.py`, `test_token_port.py`, `test_widget_api.py`. JS: `tests/web/report-dialog.test.cjs`.
 
-**Docs:** [Configuration: network behavior](../../../docs/configuration.md#network-behavior), [Token port](../../../docs/configuration.md#token-port), [Acting as the user](../../../docs/configuration.md#acting-as-the-user), [Design: UI](../../../docs/design/ui.md).
+**Docs:** [Configuration: network behavior](../../../docs/reference/configuration.md#network-behavior), [Token port](../../../docs/reference/configuration.md#token-port), [Acting as the user](../../../docs/reference/configuration.md#acting-as-the-user), [Design: UI](../../../docs/design/ui.md).
 
 **Content-Security-Policy:** every HTML page the gateway builds carries one (`CSP_BASE` in `server.py`). Scripts load from this origin only; the few inline ones (the import map, the login form, vendored pages) are allowed by sha256 over their exact text, so a page gets no inline script of its own. Page config and appearance defaults arrive from `/page-config.js`, not an inline script. A page's `<style>` blocks are allowed by hash the same way; a `style` attribute in markup (including widget `innerHTML`) is blocked, so widgets use classes. The terminal clients under `/s/`, `/mobile/` and `/browser/` (ttyd, driftty, noVNC) set inline styles at run time, so only their pages keep `'unsafe-inline'` for styles. Setting styles from script (`el.style.x`, Preact's `style` prop) is not affected.

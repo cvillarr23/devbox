@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>devbox · graph</title>
+<link rel="stylesheet" href="/static/ui/tokens.css">
+<link rel="stylesheet" href="/static/ui/base.css">
+<style>
+:root { --panel: var(--surface); --border: var(--line) }
+/* Page layout only: components bring their own look. */
+html, body { height: 100% }
+body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/var(--lh) var(--font-sans) }
+#graph { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh }
+.graph-body { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0 }
+.graph-desk { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0 }
+.graph-main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--surface) }
+.graph-side { border-left: 1px solid var(--line); background: var(--surface-2); padding: var(--s-4); overflow: auto; display: grid; gap: var(--s-3); align-content: start; grid-auto-rows: max-content }
+.graph-side h2 { margin: 0; font: 600 var(--fs-xs) var(--font-sans); color: var(--muted) }
+.graph-phone { overflow: auto; padding: var(--s-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); align-content: start; grid-auto-rows: max-content }
+.graph-phone.canvas { padding: 0; gap: 0; grid-template-rows: auto minmax(0, 1fr) auto; grid-auto-rows: auto; overflow: hidden }
+.graph-pick { max-height: 45dvh; overflow: auto; padding: var(--s-3); border-top: 1px solid var(--line); background: var(--surface-2) }
+.graph-back { padding: var(--s-2) var(--pad-x) 0 }
+.graph-crumb { color: inherit; text-decoration: none }
+#graph-filter { width: 16rem; max-width: 100% }
+</style>
+<!--devbox-importmap-->
+<script type="module" src="/static/ui/boot.js"></script>
+</head>
+<body>
+<div id="graph"></div>
+<script src="/static/legacy/session-cards.js"></script>
+<script src="/static/legacy/home-model.js"></script>
+<script src="/static/legacy/membership.js"></script>
+<script src="/static/legacy/report-dialog.js"></script>
+<script type="module" src="/static/pages/graph.js"></script>
+</body>
+</html>

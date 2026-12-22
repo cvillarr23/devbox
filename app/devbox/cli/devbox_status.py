@@ -21,7 +21,7 @@ import sys
 import traceback
 
 from devbox.store import devbox_store as store  # noqa: E402
-from devbox.messaging import hook_context, messages  # noqa: E402
+from devbox.messaging import hook_context, messages, todo  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402
@@ -67,7 +67,26 @@ def cmd_hook(agent):
     if not session or not pane or not store.valid_name(session):
         return
     store.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
+    _mirror_todos(agent, payload, session, pane)
     _deliver_messages(payload, session, pane)
+
+
+def _mirror_todos(agent, payload, session, pane=None):
+    """Claude's TodoWrite plan, mirrored into the session's todo widget. Extra: a failure never costs the
+    pane its state update or the message delivery."""
+    if agent != "claude" or payload.get("hook_event_name") != "PostToolUse" or payload.get("tool_name") != "TodoWrite":
+        return
+    tool_input = payload.get("tool_input")
+    try:
+        from devbox.cli import cli
+        cli.use_relay_without_socket()
+
+        def call(action, **args):  # as this session, through the gateway (or the relay on a remote target)
+            return cli.invoke(session, 'widget', {'action': action, 'session': session, 'pane': pane, **args})
+        todo.mirror_claude(call, tool_input.get("todos") if isinstance(tool_input, dict) else None)
+    except Exception:
+        if os.environ.get("DEVBOX_STATUS_DEBUG"):
+            traceback.print_exc()
 
 
 def _hook_output(payload, unread, state=None, reminder=None):

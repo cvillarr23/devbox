@@ -1,6 +1,6 @@
 # Design: repository layout
 
-Status: agreed, moves not started.
+Status: all moves done. The `MOVED_STATIC` aliases and the docs stubs go once nothing still uses the old paths.
 
 This document sets the target layout for the code, tests and docs, and the order of the PRs that move files there. The moves are mechanical: `git mv` plus import and path fixes, with no behaviour change.
 
@@ -11,7 +11,7 @@ Most of the repo sits in a few flat folders:
 - `app/` has 53 modules side by side: the gateway, the session runtime, the store, the CLI, the MCP server, messaging, the remote helper, installers and settings.
 - There are two test roots, `app/tests/` (68 files) and `tests/` (27), and the split between them is unclear.
 - `app/web/` mixes pages, page scripts, legacy shared scripts, the component framework and vendored code.
-- `docs/configuration.md` is 627 lines and mixes the settings reference with feature guides.
+- `docs/reference/configuration.md` is 627 lines and mixes the settings reference with feature guides.
 
 A reader can't tell from the tree what a module belongs to or what it may depend on. That makes the code harder to separate, design, maintain and document.
 
@@ -93,7 +93,7 @@ Some paths outside the image name files in `app/` directly: users' agent setting
 | `app/terminal.py` | `runtime` starts ttyd with it for every session terminal |
 | `app/remote.py` | `environments.helper_command`, which runs `$HOME/.local/share/devbox/remote.py` on the target, including the version check that decides whether to reinstall the helper |
 | `app/native_install.py` | `scripts/install-macos.sh` (`[ -f "$dest/app/native_install.py" ]`, `current/app/native_install.py install|uninstall`), including older copies of the script |
-| `app/bootstrap.py` | users undoing bootstrap on a target with `python3 ~/.local/share/devbox/bootstrap.py --remove` ([configuration](../configuration.md#hooks-and-bootstrap), [Mac target](../mac-target.md)), the `macos.yaml` uninstall step |
+| `app/bootstrap.py` | users undoing bootstrap on a target with `python3 ~/.local/share/devbox/bootstrap.py --remove` ([configuration](../reference/configuration.md#hooks-and-bootstrap), [Mac target](../install/mac-target.md)), the `macos.yaml` uninstall step |
 | `app/release_gate.py` | the release-gate Jobs, which run `python -m release_gate` with `workingDir: /opt/devbox/app` (`deploy/kubernetes/components/release-gate/jobs.yaml`), and deployments that pin those manifests separately from the image |
 | `app/remote_install.py` | `bootstrap.bootstrap()`, which reads it as text and runs it on the target with `python3 -c`, `bin/worker-entrypoint`, the `macos.yaml` bundle smoke |
 
@@ -124,7 +124,7 @@ The `cli.py` launcher also re-exports its module, because `mcp_server` imports `
   - `app/tests/test_clipboard.py` runs `app/clipboard.py` as a script, and `app/tests/test_terminal.py` runs `runtime.ROOT / 'terminal.py'`. Neither file keeps a launcher, so both tests switch to `python -m devbox.runtime.clipboard` and `python -m devbox.cli.terminal`, in the PR that moves the module.
   - `app/tests/test_devbox_notes.py` and `app/tests/test_current_session.py` run `app/devbox-notes` through its launcher.
   - The JS tests read `app/web/...` files by relative path.
-- **Docs and skills**: `README.md` (test commands, `app/web/vendor/driftty`, `app/build-driftty.sh`), `docs/design/ui.md`, `docs/usage.md`, `docs/mac-target.md` and the `devbox-journal` skill's `node --test app/tests/*.test.cjs` example.
+- **Docs and skills**: `README.md` (test commands, `app/web/vendor/driftty`, `app/build-driftty.sh`), `docs/design/ui.md`, `docs/guide/usage.md`, `docs/install/mac-target.md` and the `devbox-journal` skill's `node --test app/tests/*.test.cjs` example.
 
 ## Tests: one `tests/` root
 
@@ -134,9 +134,8 @@ tests/
   unit/
     agents/ store/ secrets/ messaging/ install/
     runtime/ remote/ gateway/ cli/
-  web/               # node --test: page and legacy scripts
-    ui/              # component framework tests
-    __snapshots__/
+  web/               # node --test: page, legacy and ui-model tests
+    ui/              # component framework tests, with __snapshots__/
   repo/              # files outside app/: Dockerfile, compose, bin/, config/,
                      # scripts/ (installers, release, backup, check_skills)
   smoke/             # *_smoke.py and *_check.py scripts, work/
@@ -152,62 +151,71 @@ Where a test goes:
 - A fixture that tests in more than one package use goes in `tests/unit/conftest.py` (the gateway's `dashboard` client). A test file can import from a sibling in its own directory, but not from another package's directory: pytest only puts a test file's own directory on the path.
 - A test of a launcher at `app/` goes in `repo/` (`test_launchers.py`, which reuses `test_worker_entrypoint.py`'s installed-helper fixture).
 
-CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`. Until the web move, the JS tests stay in `app/tests/` and CI runs `node --test 'app/tests/**/*.test.{cjs,mjs}'`.
+CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`.
 
 ## Web: `pages/` and `legacy/`
 
 ```
 app/web/
-  pages/     index.html home.js pm-workspace/
-             settings.html settings.js settings-environments.js settings-updates.js
-             catalog.html catalog.js view.html
-  legacy/    pre-framework shared scripts: browser-clipboard browser-panel
-             client-mode home-model membership needs pr-badge report-dialog typing-lease
-             session-cards update-banner usage-chip widget-host workspace-model
-  ui/        component framework (unchanged)
-  widgets/   (unchanged)
-  vendor/    (unchanged)
+  pages/         index.html home.js            the sessions page
+                 view.html widget-host.js       a session's view and its widget host
+                 settings.html settings.js settings-api.js settings-sections.js
+                 settings-environments.js settings-updates.js
+                 graph.html graph.js            the session graph
+                 catalog.html catalog.js        /dev/components
+  legacy/        pre-framework classic scripts: browser-clipboard browser-panel client-mode
+                 home-model membership report-dialog session-cards typing-lease
+                 update-banner usage-chip workspace-model
+  pm-workspace/  the PM workspace's ES modules (a feature tree, like widgets/)
+  ui/            component framework
+  widgets/       sidebar widgets, loaded by name
+  vendor/        vendored libraries
+  workspace.js   shim for pages opened before pm-workspace/ existed; stays at its path
 ```
 
-`legacy/` makes the migration backlog visible. A script is deleted from it once its `ui/` replacement lands. The exact contents of `pages/` and `legacy/` are fixed when the web PR is written, after #430, #434, #439 and #440 merge, because those PRs change this list.
+`pages/` holds each HTML page with its own scripts, whether they're on the framework or not. `legacy/` holds the shared classic scripts (no `import`, no `devbox/ui`) and makes the migration backlog visible: a script is deleted from it once its `ui/` replacement lands. `widget-host.js` is an ES module on `devbox/ui`, so it sits in `pages/` beside `view.html`, not in `legacy/`.
+
+`server.page()` reads pages from `pages/`. A page opened before the move can still load scripts lazily by their old flat paths (PM view loads `workspace-model.js`, `membership.js`, `home-model.js` and `widget-host.js`), so `server.MOVED_STATIC` lists every old flat path, and `static()` redirects it to the new one, keeping any release tag. A redirect rather than serving the file there, because an ES module such as `widget-host.js` resolves its relative imports against its own URL. The table goes away, like the docs stubs, once no page from before the move can still be open.
 
 ## Docs: by audience
 
 ```
 docs/
   README.md        # index: one line per page
-  guide/           # using devbox: messaging and urgency, the PM workspace and digest,
-                   # spawning, work items and Jira, secrets and logins, notifications,
-                   # the settings page, usage
-  install/         # one page per target: container, macOS native, Mac target,
-                   # work machine, host Chrome
-  reference/       # configuration: persistent directories, mounts, environment variables,
-                   # network, proxy, token port, runtime profiles, agent versions;
-                   # CLI and MCP tools
-  operations/      # running it: storage, backup and restore, upgrades, releasing,
-                   # release gate, cheap restarts, validation
+  guide/           # using devbox: session widgets, messaging, work items and CI waits,
+                   # the PM workspace and digest, secrets and logins, updates,
+                   # push notifications, usage, cheap restarts
+  install/         # macos-native, mac-target, work-machine, host-chrome
+                   # (the container quickstarts stay in the README)
+  reference/       # configuration.md: environment variables and settings, mounts,
+                   # hooks and bootstrap, skills plugin, MCP server, the Settings page,
+                   # acting as the user, network, proxy, token port, runtime profiles,
+                   # agent versions
+  operations/      # README.md (storage, backup and restore, upgrades, two-pod deployment,
+                   # releasing, release gate, PR event notifications), validation.md
   design/          # architecture.md (module map), layout.md, session-runtime.md,
                    # pm-workspace.md, ui.md
   configuration.md # stub: the old headings, each linking to its new page
+  *.md             # one-line stubs at the other old paths, pointing to the new pages
 ```
 
-`configuration.md` is split section by section. Feature sections (message urgency, Jira work items, the PM digest, spawning, the PM workspace, secrets, OpenBao login, settings page, updates, acting as the user, push notifications) go to `guide/`. Settings sections (persistent directories, mounts, hooks and bootstrap, skills plugin, MCP server, network, proxy, token port, runtime profiles, agent versions) go to `reference/`. The stub keeps the old anchors, so existing links land on a pointer instead of a 404.
+`configuration.md` was split section by section, with every heading kept, so anchors only changed file: settings sections went to `reference/configuration.md`, feature sections to one `guide/` page per feature. The stub keeps the old headings, so an old link lands on a pointer instead of a 404. Every other moved page (`operations.md`, `validation.md`, `usage.md`, `cheap-restarts.md` and the four install pages) leaves a one-line stub at its old path that points to the new one, so outside links still resolve. The stubs can go once nothing outside the repo links to them. Every link in the repo was rewritten, and `test_every_registry_env_var_is_documented` reads the reference and the guide.
 
-`design/architecture.md` is a short page with the package table and the dependency graph above, kept in step with the tree. The README links to it.
+`design/architecture.md` is a short page with the processes, the package table and the dependency graph, kept in step with the tree. The README and `AGENTS.md` link to it.
 
 ## Move plan
 
 Each step is one PR containing only `git mv` plus import and path fixes, with no logic changes. The PRs are stacked. Each one lands when no open PR touches the same files (check with `gh pr list` and `gh pr diff <n> --name-only`), so in-flight work isn't broken.
 
-1. **Scaffold and `secrets/`.** Add `app/devbox/__init__.py` and `devbox/paths.py`, and move the leaf package `secrets/`. Imports of moved modules elsewhere in `app/` are updated in the same PR.
-2. **`store/` and `agents/`** together, because of their cycle.
-3. **`messaging/`.**
-4. **`install/` and `remote/`**, with the bundle list, the Dockerfile line and the launchers `native_install.py`, `remote.py` and `remote_install.py`. Verify the helper installs and runs on an SSH target, and that `install-macos.sh` upgrades a native install.
-5. **`runtime/` and `gateway/`**, with the `server.py` launcher and the `python3 -m` callers for `clipboard` and `home_setup`.
-6. **`cli/`**, with the `cli.py`, `mcp_server.py` and `devbox-status` launchers and `terminal` via `python3 -m`.
-7. **Python tests** to `tests/unit/<pkg>/`, `tests/repo/`, `tests/smoke/` and `tests/fixtures/`, with CI paths.
-8. **Web**, after #430, #434, #439 and #440 merge: `web/pages/`, `web/legacy/`, the JS tests to `tests/web/`, static routes and the `ui-screenshots.yaml` filter.
-9. **Docs**: the split above, `docs/README.md`, `design/architecture.md`, and a README link.
+1. **Done (#449).** **Scaffold and `secrets/`.** Add `app/devbox/__init__.py` and `devbox/paths.py`, and move the leaf package `secrets/`. Imports of moved modules elsewhere in `app/` are updated in the same PR.
+2. **Done (#450).** **`store/` and `agents/`** together, because of their cycle.
+3. **Done (#457, and #491 for `ci_waits`).** **`messaging/`.**
+4. **Done (#465).** **`install/` and `remote/`**, with the bundle list, the Dockerfile line and the launchers `native_install.py`, `remote.py` and `remote_install.py`. Verify the helper installs and runs on an SSH target, and that `install-macos.sh` upgrades a native install.
+5. **Done (#468).** **`runtime/` and `gateway/`**, with the `server.py` launcher and the `python3 -m` callers for `clipboard` and `home_setup`.
+6. **Done (#490).** **`cli/`**, with the `cli.py`, `mcp_server.py` and `devbox-status` launchers. `terminal` kept a launcher too (see Launchers).
+7. **Done (#493).** **Python tests** to `tests/unit/<pkg>/`, `tests/repo/`, `tests/smoke/` and `tests/fixtures/`, with CI paths.
+8. **Done.** **Web**: `web/pages/`, `web/legacy/`, the JS tests to `tests/web/`, static routes and the `ui-screenshots.yaml` filter.
+9. **Done.** **Docs**: the split above, `docs/README.md`, `design/architecture.md`, and a README link.
 
 Each move PR also adds a short `README.md` to every package or major directory it creates or moves (`app/devbox/<pkg>/`, `tests/unit/`, `tests/web/`, `app/web/pages/`, `docs/guide/`, ...). It says what lives there, which packages it may import (from the layer order above), and where its tests and docs are.
 
