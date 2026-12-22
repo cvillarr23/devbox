@@ -40,6 +40,7 @@ def test_child_prompt_names_parent_and_protocol():
     assert text.startswith('do it\n\n')
     assert '`boss`' in text and '--to parent --kind question' in text and '--kind done' in text
     assert 'gh pr create --draft' in text and 'gh pr ready' in text  # the draft/ready contract
+    assert '`devbox wait-ci` and end your turn' in text  # CI waits go to devbox, not a polling loop
     assert spawn.child_prompt('do it', '') == 'do it'
 
 

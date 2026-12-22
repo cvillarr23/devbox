@@ -1,0 +1,176 @@
+"""CI waits an agent handed to devbox: `devbox wait-ci` stores one, the PR watcher ends it.
+
+A wait names a session, its pane and a PR ("owner/repo#N"). The watcher polls the waited PRs fast while any is
+pending (pr_watcher.wait_cycle) and, when the head commit's CI finishes or a check fails, sends that pane one
+`github` message and drops the wait. The agent ends its turn instead of polling GitHub.
+
+Every function here reads and writes the file without awaiting, so the runtime's event loop never interleaves
+two of them. A wait has an id: the watcher updates or ends a wait only while the stored one still has that id,
+so a cancel or a restart during its fetches wins.
+"""
+import json
+import re
+import time
+import uuid
+from pathlib import Path
+
+from devbox.store import devbox_store as store
+
+DEFAULT_TIMEOUT = 2 * 3600
+MAX_TIMEOUT = 24 * 3600
+NO_CHECKS_GRACE = 5 * 60  # a commit with no checks this long after the wait began has no CI to wait for
+REF_RE = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
+URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].*)?$")
+NUMBER_RE = re.compile(r"^#?(\d+)$")
+
+
+def _path():
+    return Path(store.state_dir()) / "ci-waits.json"
+
+
+def _load():
+    """{"waits": {session: {key: wait}}, "told": {ref key: {sha, names}}}."""
+    try:
+        data = json.loads(_path().read_text())
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    return {"waits": data.get("waits") or {}, "told": data.get("told") or {}}
+
+
+def _save(data):
+    waits = {s: w for s, w in data["waits"].items() if w}
+    store._atomic_write(str(_path()), json.dumps({"waits": waits, "told": data["told"]}, sort_keys=True))
+
+
+def _key(ref):
+    """GitHub owner and repository names are case-insensitive."""
+    return ref.lower()
+
+
+def _wait_key(ref, pane):
+    """One wait per PR and pane: two agents of a session can wait on the same PR, each to be woken."""
+    return "%s|%s" % (_key(ref), pane or "")
+
+
+def parse_ref(text, known=None):
+    """"owner/repo#N" from TEXT: that form, a PR URL, or a bare number in KNOWN's repository (KNOWN is the
+    session's own PR ref). Raises ValueError when TEXT names no PR."""
+    text = (text or "").strip()
+    for pattern in (REF_RE, URL_RE):
+        found = pattern.match(text)
+        if found:
+            return "%s#%s" % found.groups()
+    found = NUMBER_RE.match(text)
+    if found and known:
+        return "%s#%s" % (known.rsplit("#", 1)[0], found.group(1))
+    if found:
+        raise ValueError("this session has no known PR to take the repository from; give owner/repo#%s" % found.group(1))
+    raise ValueError("give the PR as owner/repo#N, a PR URL or a number")
+
+
+def add(session, ref, timeout=None, pane=None, uid="", now=None):
+    """Start (or restart) the wait of SESSION's PANE on REF; returns the stored wait. UID is the session's, so a
+    later session that reuses the name does not inherit it."""
+    now = now or time.time()
+    timeout = DEFAULT_TIMEOUT if timeout is None else min(max(float(timeout), 1), MAX_TIMEOUT)
+    data = _load()
+    wait = {"id": uuid.uuid4().hex[:12], "ref": ref, "pane": pane, "uid": uid or "", "since": now,
+            "deadline": now + timeout, "sha": ""}
+    data["waits"].setdefault(session, {})[_wait_key(ref, pane)] = wait
+    _save(data)
+    return wait
+
+
+def _matches(wait, ref, pane):
+    return (not ref or _key(wait["ref"]) == _key(ref)) and (pane is None or wait.get("pane") == pane)
+
+
+def cancel(session, ref=None, pane=None):
+    """Drop SESSION's waits on REF (all PRs without it) of PANE (all panes without it); returns the refs dropped."""
+    data = _load()
+    mine = data["waits"].get(session, {})
+    keys = [k for k, w in mine.items() if _matches(w, ref, pane)]
+    dropped = sorted({mine.pop(k)["ref"] for k in keys})
+    if dropped:
+        _save(data)
+    return dropped
+
+
+def listing(session):
+    """SESSION's pending waits, oldest first."""
+    return sorted(_load()["waits"].get(session, {}).values(), key=lambda w: w["since"])
+
+
+def pending():
+    """True while any session waits on CI, so the watcher polls fast."""
+    return any(_load()["waits"].values())
+
+
+def waiting(session, ref):
+    """True while any pane of SESSION waits on REF: the wait's message reports failed checks, not the
+    watcher's blocker."""
+    return any(_key(w["ref"]) == _key(ref) for w in _load()["waits"].get(session, {}).values())
+
+
+def all_waits():
+    """[(session, wait)] for every pending wait."""
+    return [(session, wait) for session, waits in _load()["waits"].items() for wait in waits.values()]
+
+
+def _stored(data, session, wait):
+    key = _wait_key(wait["ref"], wait.get("pane"))
+    found = data["waits"].get(session, {}).get(key)
+    return key if found and found.get("id") == wait.get("id") else None
+
+
+def current(session, wait):
+    """True while WAIT is still the stored registration: not cancelled, restarted or ended meanwhile."""
+    return _stored(_load(), session, wait) is not None
+
+
+def update(session, wait):
+    """Store WAIT again (its head commit moved), only while it is still the current registration."""
+    data = _load()
+    key = _stored(data, session, wait)
+    if key:
+        data["waits"][session][key] = wait
+        _save(data)
+
+
+def finish(session, wait):
+    """Drop WAIT once its message went out, only while it is still the current registration."""
+    data = _load()
+    key = _stored(data, session, wait)
+    if key:
+        del data["waits"][session][key]
+        _save(data)
+
+
+def drop_stale(live):
+    """Drop the waits of sessions not in LIVE ({session: uid}), and of an earlier session of the same name."""
+    data = _load()
+    changed = False
+    for session in list(data["waits"]):
+        uid = live.get(session)
+        kept = {k: w for k, w in data["waits"][session].items()
+                if session in live and not (uid and w.get("uid") and w["uid"] != uid)}
+        if kept != data["waits"][session]:
+            data["waits"][session] = kept
+            changed = True
+    if changed:
+        _save(data)
+
+
+def mark_told(ref, sha, names):
+    """Record that a wait reported REF's failed checks NAMES at SHA to the PR's owner, so the watcher's own
+    pass sends no blocker for them. Only the newest commit per PR is kept."""
+    data = _load()
+    data["told"][_key(ref)] = {"sha": sha, "names": sorted(names)}
+    _save(data)
+
+
+def told(ref, sha):
+    """The failed checks of REF at SHA a wait already reported to the PR's owner."""
+    entry = _load()["told"].get(_key(ref)) or {}
+    return entry.get("names", []) if entry.get("sha") == sha else []

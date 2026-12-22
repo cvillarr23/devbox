@@ -18,6 +18,7 @@ from devbox.store import events
 import spawn as child_session
 from devbox.secrets import auth_relay
 import bootstrap
+import ci_waits
 import diagnostics
 from devbox.messaging import message_router
 from devbox.messaging import messages
@@ -260,7 +261,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer')
+                  'prompt-answer', 'wait-ci')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -299,6 +300,7 @@ class Runtime:
         self.spawning = 0  # spawns under way; the auto-update waits for them
         self.browser = Browser()
         self.notifier = notify.Notifier()
+        self._ci_wait_task = None
         self.hub = status_hub.StatusHub(self)
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
@@ -977,6 +979,8 @@ class Runtime:
             return self.widget_command(name, args)
         if operation == 'session-set':
             return await self.session_set(name, args)
+        if operation == 'wait-ci':
+            return self.wait_ci(name, args)
         if operation == 'notes':
             action = args['action']
             if action == 'cat':
@@ -999,6 +1003,22 @@ class Runtime:
             await self.sync_meta(name)
         meta = store.read_meta(name)
         return {'title': meta['title'], 'work_item': meta['work_item'], 'prs': meta['prs']}
+
+    @staticmethod
+    def wait_ci(name, args):
+        """`devbox wait-ci`: start, list or cancel NAME's CI waits. The PR defaults to the session's own; a cancel
+        from a pane cancels only that pane's waits."""
+        action = args.get('action') or 'add'
+        if action == 'list':
+            return {'waits': ci_waits.listing(name)}
+        known = pr_watcher.pr_for(name) or next(reversed(store.read_meta(name).get('prs') or []), None)
+        ref = ci_waits.parse_ref(args['pr'], known) if args.get('pr') else None
+        if action == 'cancel':
+            return {'cancelled': ci_waits.cancel(name, ref, args.get('pane'))}
+        if not (ref or known):
+            raise ValueError('this session has no known PR; give one as owner/repo#N or a PR URL')
+        uid = store.read_meta(name).get('uid')
+        return {'wait': ci_waits.add(name, ref or known, args.get('timeout'), args.get('pane'), uid)}
 
     def widget_command(self, caller, args):
         """`devbox widget` for CALLER: list, get, set or patch a widget of CALLER or of a descendant.
@@ -1325,6 +1345,8 @@ class Runtime:
             if ticks % 2 == 0 and self.notifier.enabled:
                 with contextlib.suppress(Exception):
                     await self.notifier.cycle(self)
+            if ticks % pr_watcher.WAIT_TICKS == 0 and self._ci_wait_due():
+                self._ci_wait_task = asyncio.ensure_future(self._ci_wait_cycle())
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
@@ -1332,6 +1354,15 @@ class Runtime:
                 with contextlib.suppress(Exception):
                     await updates.cycle(self)
             await asyncio.sleep(1)
+
+    def _ci_wait_due(self):
+        """A fast CI-wait poll is due while a wait is pending and the last poll has finished."""
+        return (self._ci_wait_task is None or self._ci_wait_task.done()) and ci_waits.pending()
+
+    async def _ci_wait_cycle(self):
+        """One fast CI-wait poll, off the poll loop so its fetches and log tails never hold up the sessions."""
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(pr_watcher.wait_cycle(self), pr_watcher.WAIT_BUDGET)
 
     async def _poll_remote(self, name, remote):
         """Exchange one snapshot with a remote session and start its new requests."""
