@@ -16,9 +16,9 @@ from pathlib import Path
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
-import journal
-import message_router
-import messages
+from devbox.messaging import journal
+from devbox.messaging import message_router
+from devbox.messaging import messages
 from devbox.store import work_items
 
 CYCLE_TICKS = 60

@@ -7,7 +7,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from devbox.store import devbox_store as store
 from devbox.store import events
-import message_router
+from devbox.messaging import message_router
 import runtime
 import server
 

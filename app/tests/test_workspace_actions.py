@@ -154,7 +154,7 @@ async def test_typing_lease_routes_audit_once_per_holder_and_let_a_second_holder
 @pytest.mark.asyncio
 async def test_message_route_sends_as_user_and_audits(client, monkeypatch):
     http, rt = client
-    import messages
+    from devbox.messaging import messages
     rt.sessions['c1'] = {**rt.sessions['pm'], 'name': 'c1'}
     rt.sessions['c2'] = {**rt.sessions['pm'], 'name': 'c2'}
     store.update_meta('c1', {'parent': 'pm'})

@@ -136,7 +136,7 @@ def test_round_trip_against_control_socket(tmp_path, control):
 
 
 def test_msg_inbox_reads_state(tmp_path):
-    import messages
+    from devbox.messaging import messages
     old = os.environ.get('DEVBOX_STATE_DIR')
     os.environ['DEVBOX_STATE_DIR'] = str(tmp_path)
     try:

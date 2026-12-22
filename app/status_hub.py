@@ -16,10 +16,10 @@ from pathlib import Path
 from devbox.agents import agent_process
 from devbox.store import devbox_store as store
 from devbox.store import events
-import message_router
-import messages
+from devbox.messaging import message_router
+from devbox.messaging import messages
 from devbox.agents import usage
-import widgets
+from devbox.messaging import widgets
 from devbox.store import work_items
 
 DEPTH = 2           # default subtree depth below the root

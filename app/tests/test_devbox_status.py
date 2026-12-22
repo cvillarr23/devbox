@@ -33,7 +33,7 @@ class DevboxStatusCliTest(unittest.TestCase):
 
     def send(self, kind, body="hi", pane=None, **kw):
         sys.path.insert(0, os.path.dirname(CLI))
-        import messages
+        from devbox.messaging import messages
         with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
             return messages.deliver("s1", {"session": "pm", "pane": "2"}, pane, kind, body, **kw)
 

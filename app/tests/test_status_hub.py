@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.agents import agent_process
 from devbox.store import devbox_store as store
 from devbox.store import events
-import messages
+from devbox.messaging import messages
 import notify
 import release
 import remote

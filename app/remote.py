@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 from devbox.agents import agent_process
 from devbox.store import devbox_store as store
 import spawn as child_session
-import messages
+from devbox.messaging import messages
 from devbox.agents import usage
 
 

@@ -348,7 +348,7 @@ async def test_remote_bootstrap_program_compiles(state, monkeypatch):
     with tarfile.open(fileobj=io.BytesIO(base64.b64decode(captured['data']))) as tar:
         assert 'devbox/agents/agent_process.py' in tar.getnames()
         assert 'plugins/devbox/skills/devbox-browser/SKILL.md' in tar.getnames()
-        assert {'messages.py', 'devbox/store/events.py', 'devbox/agents/pane_input.py', 'devbox/agents/prompt_templates.py', 'plugins/devbox/skills/devbox-msg/SKILL.md', '.claude-plugin/marketplace.json'} <= set(tar.getnames())
+        assert {'devbox/messaging/messages.py', 'devbox/store/events.py', 'devbox/agents/pane_input.py', 'devbox/agents/prompt_templates.py', 'plugins/devbox/skills/devbox-msg/SKILL.md', '.claude-plugin/marketplace.json'} <= set(tar.getnames())
 
 
 def test_browser_vnc_fits_whole_desktop():
@@ -398,7 +398,7 @@ async def test_kill_self_replies_before_ending(state):
 
 @pytest.mark.asyncio
 async def test_kill_children_filters_by_parent_and_state(state, monkeypatch):
-    import messages
+    from devbox.messaging import messages
     rt = _kill_runtime(state, {'a': 'done', 'b': 'working', 'c': 'idle', 'other': 'done'},
                        {'a': 'pm', 'b': 'pm', 'c': 'pm:2'})
     monkeypatch.setattr(messages, 'pending', lambda n, pane, urgent_only=False: [1] if n == 'c' else [])
@@ -776,7 +776,7 @@ async def test_kill_disconnected_remote_session_always_succeeds(state, monkeypat
 @pytest.mark.asyncio
 async def test_kill_logs_child_ended_to_the_parent_with_state_and_pr(state, monkeypatch):
     from devbox.store import events
-    import pr_watcher
+    from devbox.messaging import pr_watcher
     rt = runtime.Runtime()
     for name in ('pm', 'kid'):
         rt.sessions[name] = {'name': name, 'port': 7690, 'connection': 'connected', 'environment': 'local',

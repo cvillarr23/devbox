@@ -34,7 +34,7 @@ APP = os.environ.get('MSGCHK_APP') or ('/opt/devbox/app' if os.path.isdir('/opt/
 sys.path.insert(0, APP)
 
 from devbox.store import devbox_store as store  # noqa: E402
-import messages  # noqa: E402
+from devbox.messaging import messages  # noqa: E402
 from devbox.agents import pane_input  # noqa: E402
 
 A, B, C = 'msgchk-a', 'msgchk-b', 'msgchk-c'

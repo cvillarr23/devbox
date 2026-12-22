@@ -164,7 +164,7 @@ def widget_request(action, session=None, **args):
 
 
 def run_needs(args):
-    import needs
+    from devbox.messaging import needs
     caller = widget_caller(None)[0]
     if args.action == 'add':
         item = needs.add(widget_request, args.text, args.kind, args.link, args.user_command, args.key)
@@ -203,7 +203,7 @@ def needs_parser(sub):
 
 
 def run_journal(args):
-    import journal
+    from devbox.messaging import journal
     if args.action == 'add':
         fields = {'link': args.link, 'pr': journal.pr_ref(args.pr, _origin_url()) if args.pr else None,
                   'command': args.user_command, 'output': _stdin_or(args.output), 'problem': args.problem,
@@ -216,7 +216,7 @@ def run_journal(args):
 
 
 def run_handoff(args):
-    import journal
+    from devbox.messaging import journal
     if args.action == 'write':
         written = journal.handoff_write(widget_request, _stdin_or(args.goal), _stdin_or(args.state),
                                         _stdin_or(args.next_steps))
@@ -241,7 +241,7 @@ def _origin_url():
 
 
 def journal_parser(sub):
-    import widgets
+    from devbox.messaging import widgets
     journal = sub.add_parser('journal', help="the session's journal: timestamped, typed entries of what happened")
     actions = journal.add_subparsers(dest='action', required=True)
     add = actions.add_parser('add', help='add an entry (TEXT - reads stdin)')
@@ -720,7 +720,7 @@ def _kinds(text):
 
 
 def _msg_parser(prog):
-    import messages
+    from devbox.messaging import messages
     parser = argparse.ArgumentParser(prog=prog, usage=MSG_USAGE)
     sub = parser.add_subparsers(dest='action', required=True)
     send = sub.add_parser('send')
@@ -783,7 +783,7 @@ def _msg_config(args):
 
 
 def _msg_inbox(args):
-    import messages
+    from devbox.messaging import messages
     import time
     session, pane = _msg_identity()
     shown = set()
@@ -798,7 +798,7 @@ def _msg_inbox(args):
 
 
 def _msg_ack(args):
-    import messages
+    from devbox.messaging import messages
     if not args.all and not args.ids:
         raise ValueError('give message ids or --all')
     session, pane = _msg_identity()

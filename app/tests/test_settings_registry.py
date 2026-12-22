@@ -11,7 +11,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import messages
+from devbox.messaging import messages
 import runtime
 import server
 from devbox.secrets import secrets_config

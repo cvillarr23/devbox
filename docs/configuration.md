@@ -133,7 +133,7 @@ Delegated-control tools are not exposed yet.
 
 ## Session widget state
 
-Sidebar widgets keep their records in one store, so the dashboard, agents and scripts read and write the same data. `app/widgets.py` declares each widget in `REGISTRY` with a shape, its fields and what happens to it when the session ends:
+Sidebar widgets keep their records in one store, so the dashboard, agents and scripts read and write the same data. `app/devbox/messaging/widgets.py` declares each widget in `REGISTRY` with a shape, its fields and what happens to it when the session ends:
 
 | Widget | Shape | Holds |
 |---|---|---|

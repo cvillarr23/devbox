@@ -21,7 +21,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from devbox.store import devbox_store as store  # noqa: E402
-import messages  # noqa: E402
+from devbox.messaging import messages  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402

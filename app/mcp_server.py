@@ -48,7 +48,7 @@ def open_url(args):
 
 def msg_send(args):
     import cli
-    import messages
+    from devbox.messaging import messages
     kind = args.get('kind') or 'update'
     if kind not in messages.KINDS:
         raise ValueError('kind must be one of: ' + ', '.join(messages.KINDS))
@@ -57,7 +57,7 @@ def msg_send(args):
 
 def msg_inbox(args):
     import cli
-    import messages
+    from devbox.messaging import messages
     if os.environ.get('DEVBOX_REMOTE') == '1':
         os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
     session, pane = cli._msg_identity()
@@ -127,27 +127,27 @@ def widget_patch(args):
 
 def needs_add(args):
     import cli
-    import needs
+    from devbox.messaging import needs
     return needs.add(cli.widget_request, _require_text(args, 'text'), args.get('kind'), args.get('link'),
                      args.get('command'), args.get('key'))
 
 
 def needs_list(args):
     import cli
-    import needs
+    from devbox.messaging import needs
     return needs.items(cli.widget_request, args.get('scope') == 'subtree', bool(args.get('all')))
 
 
 def needs_done(args):
     import cli
-    import needs
+    from devbox.messaging import needs
     caller = cli.widget_caller(None)[0]
     return needs.close(cli.widget_request, caller, _require_text(args, 'id'), args.get('state') or 'done', args.get('note'))
 
 
 def journal_add(args):
     import cli
-    import journal
+    from devbox.messaging import journal
     fields = {k: args.get(k) for k in ('link', 'command', 'output', 'problem', 'why', 'tags')}
     pr = journal.pr_ref(args['pr'], cli._origin_url()) if args.get('pr') else None
     return journal.add(cli.widget_request, args.get('type') or 'note', args.get('text'), pr=pr, **fields)
@@ -155,20 +155,20 @@ def journal_add(args):
 
 def journal_list(args):
     import cli
-    import journal
+    from devbox.messaging import journal
     return journal.entries(cli.widget_request, args.get('type'), args.get('since'), args.get('author'),
                            args.get('scope'), args.get('limit', 50))
 
 
 def handoff_write(args):
     import cli
-    import journal
+    from devbox.messaging import journal
     return journal.handoff_write(cli.widget_request, args.get('goal'), args.get('state'), args.get('next'))
 
 
 def handoff_show(args):
     import cli
-    import journal
+    from devbox.messaging import journal
     return journal.handoff_show(cli.widget_request)
 
 
@@ -182,8 +182,8 @@ def _schema(properties=None, required=()):
 
 
 def _tools():
-    import messages
-    import widgets
+    from devbox.messaging import messages
+    from devbox.messaging import widgets
     return [
         ('notes_read', 'Read this devbox session\'s notepad.', _schema(), notes_read),
         ('notes_append', 'Append a line to this devbox session\'s notepad.',

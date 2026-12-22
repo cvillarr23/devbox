@@ -19,7 +19,7 @@ class DevboxMsgCliTest(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name})
         patcher.start()
         self.addCleanup(patcher.stop)
-        import messages
+        from devbox.messaging import messages
         self.messages = messages
 
     def tearDown(self):
