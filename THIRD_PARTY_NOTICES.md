@@ -4,6 +4,7 @@ Devbox's MIT license applies to its own code. Included tools retain their respec
 
 - **Driftty**: https://github.com/mdp/driftty, revision recorded in `app/web/vendor/driftty/REVISION`. Its MIT license is preserved beside the bundled client, including the upstream copyright notices.
 - **Preact, htm and preact-render-to-string**: https://github.com/preactjs/preact (MIT), https://github.com/developit/htm (Apache-2.0) and https://github.com/preactjs/preact-render-to-string (MIT), versions recorded in `app/web/vendor/preact/REVISION`. Their licenses are preserved in `app/web/vendor/preact/LICENSE`.
+- **dagre and graphlib**: https://github.com/dagrejs/dagre and https://github.com/dagrejs/graphlib (MIT), the graph view's layout, versions recorded in `app/web/vendor/dagre/REVISION`. Their licenses are preserved in `app/web/vendor/dagre/LICENSE`.
 - **IBM Plex Sans and JetBrains Mono**: fonts from the Fontsource packages recorded in `app/web/vendor/fonts/REVISION`, under the SIL Open Font License 1.1, preserved in `app/web/vendor/fonts/OFL.txt`.
 - **Lucide icons**: https://github.com/lucide-icons/lucide, ISC. The icon paths in `app/web/ui/icons.js` are drawn from Lucide; its license is preserved in `app/web/vendor/lucide/LICENSE`.
 - **ttyd**: https://github.com/tsl0922/ttyd, commit `2922cb89f518bae4d0fcf4d757a7419638fc71fc`. GPL-3.0; the image includes corresponding source and build inputs at `/usr/local/share/devbox/ttyd-source.tar.gz`. This repository's Dockerfile documents the compilation procedure.

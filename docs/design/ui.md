@@ -45,8 +45,8 @@ Mono is for things a person might copy or scan in a column: times, refs, branche
 
 Preact 10 + htm, vendored with no build step (the #398 ADR):
 
-- `app/web/vendor/preact/` holds `preact.module.js`, `hooks.module.js`, `htm.module.js` and `render-to-string.module.js`. Versions are in `REVISION` and licenses in `LICENSE`. The fonts are in `app/web/vendor/fonts/`.
-- `app/web/ui/importmap.json` maps `preact`, `preact/hooks`, `htm` and `devbox/ui`. A page puts `<!--devbox-importmap-->` in its `<head>`, and `page()` in `app/server.py` replaces it with the import map. That happens before the `/static/` URLs get the release tag, so module URLs are versioned like every other asset.
+- `app/web/vendor/preact/` holds `preact.module.js`, `hooks.module.js`, `htm.module.js` and `render-to-string.module.js`. Versions are in `REVISION` and licenses in `LICENSE`. The fonts are in `app/web/vendor/fonts/`. `app/web/vendor/dagre/` holds dagre's ES module build (with graphlib bundled), which lays out the graph view.
+- `app/web/ui/importmap.json` maps `preact`, `preact/hooks`, `htm`, `dagre` and `devbox/ui`. A page puts `<!--devbox-importmap-->` in its `<head>`, and `page()` in `app/server.py` replaces it with the import map. That happens before the `/static/` URLs get the release tag, so module URLs are versioned like every other asset.
 - Templates are tagged literals, not JSX: ``html`<${Row} title=${t}/>` ``. htm escapes text by default.
 - Old classic scripts (`workspace-model.js` and the rest) keep working. A page loads them before its modules, and modules reach them through their `window` globals.
 
@@ -83,6 +83,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
 | Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`) |
+| Graph | `GraphCanvas` (pan, zoom, Fit, legend), `GraphNode`, `GraphEdge`, `GraphLegend`, `GraphFilters` (node-type chips, Needs me only), `GraphDetail` (the selection panel), `GraphTree` (the phone's rows); the pure model and layout are `ui/graph-model.js` |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
 Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list.
@@ -118,6 +119,16 @@ An override declares the contract it implements. It is refused if its major does
 ## Home page
 
 `app/web/home.js` renders the sessions page from `/api/sessions`. `app/web/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
+
+## Graph page
+
+`/graph` draws the session tree as a layered graph, read left to right: sessions (work manager, PMs, workers), then each session's work item (a GitHub issue or a Jira key), then its PRs inside one box per repo. A work item that several sessions share is one node, and a Jira key whose PRs span repos fans out into each repo's box. Links between work items (blocks, relates to) are dashed arcs, drawn only when both ends are on the graph. `?root=<session>` shows that session and everything below it. The List/Graph switch in the top bar moves between it and the home page.
+
+- **Data.** `app/web/graph.js` polls `/api/sessions` every 5 seconds, as the home page does, and maps each entry with `cardSession` plus its parent link and full work-item key. `ui/graph-model.js` builds the nodes and edges (`build`) and runs dagre (`layout`). The layout runs again only when the graph's structure changes (`structureKey`). A poll that only changes state, such as a session starting to wait or a check going green, redraws every node where it was (`place`).
+- **Filters.** The node-type chips drop a type from the graph and lay it out again. With work items hidden, sessions link straight to their PRs. *Needs me only* dims everything except waiting sessions, sessions with open Needs-me items, and PRs whose checks fail.
+- **Size.** The graph shows at most 200 nodes, sessions first, and says how many it left out.
+- **Selection.** A click or Enter on a node opens it in the panel on the right. A session opens as its `session-card` through the registry, with Terminal and Open. A work item lists its sessions, links and PRs. A PR shows what it was opened for and a GitHub link.
+- **Phone.** At 700px and narrower the page shows an indented tree of rows instead: one section per root with children, the standalone sessions, then the links between issues. *Open graph* switches to the canvas, with the selection under it.
 
 ## Widgets
 

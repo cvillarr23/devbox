@@ -6,6 +6,7 @@
 .dx { font: var(--fs)/var(--lh) var(--font-sans); color: var(--fg) }
 .dx-icon { width: var(--icon); height: var(--icon); flex: none; display: inline-block; vertical-align: -.18em }
 .dx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--ctl-h); padding: 0 var(--pad-x); border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 500 var(--fs-sm)/1 var(--font-sans); cursor: pointer; white-space: nowrap; transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease) }
+a.dx-btn { text-decoration: none }
 .dx-btn:hover { border-color: var(--muted) }
 .dx-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg) }
 .dx-btn.primary:hover { filter: brightness(1.08) }
@@ -274,3 +275,49 @@
 .dx-notes .dx-textarea { height: auto; padding: var(--s-3) var(--s-4); font-family: var(--font-mono); font-size: var(--fs-xs); resize: vertical }
 .dx-notes .dx-banner { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--waiting); border-radius: var(--r-ctl); font-size: var(--fs-sm) }
 .dx-notes .dx-banner .acts { display: flex; gap: var(--s-3); flex-wrap: wrap }
+
+/* Graph view: a scrolling, zoomable plane of absolutely placed nodes over one SVG of edges. Zoom and the
+   legend float in the canvas corners. Links between issues are the only dashed lines. */
+.dx-graph { position: relative; display: grid; min-height: 0; height: 100% }
+.dx-gcanvas { overflow: auto; min-height: 0; background-color: var(--bg); background-image: radial-gradient(var(--line-soft) 1px, transparent 1px); background-size: 16px 16px; cursor: grab; touch-action: pan-x pan-y }
+.dx-gcanvas.panning { cursor: grabbing; user-select: none }
+.dx-gsize { position: relative; margin: var(--s-3) var(--s-3) 64px }
+.dx-gplane { position: absolute; top: 0; left: 0; transform-origin: 0 0; transition: transform var(--dur-2) var(--ease) }
+.dx-gedges { position: absolute; inset: 0; overflow: visible }
+.dx-gedges marker path { fill: var(--muted) }
+.dx-gedge { fill: none; stroke: var(--line); stroke-width: 1.5; transition: opacity var(--dur-2) var(--ease) }
+.dx-gedge.parent { stroke: var(--muted); stroke-width: 1.75 }
+.dx-gedge.relates { stroke: var(--muted); stroke-dasharray: 5 4 }
+:root[data-theme="hc"] .dx-gedge.link { stroke: var(--muted) }
+.dx-gedge.dim { opacity: .25 }
+.dx-gnode { position: absolute; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 10px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--fg); font: 500 var(--fs-xs)/1.2 var(--font-mono); cursor: pointer; text-align: left; box-shadow: var(--shadow-1); transition: opacity var(--dur-2) var(--ease), border-color var(--dur-1) var(--ease) }
+.dx-gnode:hover { border-color: var(--muted) }
+.dx-gnode .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.dx-gnode .dx-icon { width: 14px; height: 14px }
+.dx-gnode.sel { outline: 2px solid var(--accent); outline-offset: 2px }
+.dx-gnode.dim { opacity: .3 }
+.dx-gnode.session { flex-direction: column; align-items: stretch; justify-content: center; gap: 4px; padding: 6px 10px; font-family: var(--font-sans) }
+.dx-gnode.session.waiting { border-color: var(--waiting); box-shadow: 0 0 0 3px var(--waiting-soft) }
+.dx-gnode.session.pm { border-width: 2px }
+.dx-gnode.session .t { display: flex; gap: 5px; align-items: center; min-width: 0; font-weight: 600 }
+.dx-gnode.session .m { display: flex; gap: 6px; align-items: center; min-width: 0; color: var(--muted); font: var(--fs-xs) var(--font-mono) }
+.dx-gnode.session .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.dx-gnode.session .dx-badge { height: 1.5em; font-size: 11px }
+.dx-gnode.wi { color: var(--accent); border-radius: 999px }
+.dx-gnode.pr { border-radius: 999px }
+.dx-gnode.pr .st { display: inline-flex; color: var(--muted) } .dx-gnode.pr .st.open { color: var(--done) } .dx-gnode.pr .st.merged { color: var(--merged) } .dx-gnode.pr .st.closed { color: var(--bad) }
+.dx-gnode.pr .ck { display: inline-flex; margin-left: auto } .dx-gnode.pr .ck.pass { color: var(--done) } .dx-gnode.pr .ck.fail { color: var(--bad) } .dx-gnode.pr .ck.pending { color: var(--waiting) }
+.dx-gnode.repo { align-items: flex-start; padding: 5px 10px; background: color-mix(in srgb, var(--surface-2) 70%, transparent); border: 1px dashed var(--line); box-shadow: none; cursor: default }
+:root[data-theme="hc"] .dx-gnode.repo { border-color: var(--muted) }
+.dx-gnode.repo .rl { font: 600 11px var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dx-gzoom { position: absolute; top: var(--s-3); right: var(--s-3); display: flex; gap: 2px; align-items: center; padding: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); box-shadow: var(--shadow-1) }
+.dx-gzoom .pct { min-width: 3.2em; text-align: center; font: var(--fs-xs) var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums }
+.dx-ibtn:disabled { opacity: .4; cursor: default; background: none }
+.dx-glegend { position: absolute; left: var(--s-3); bottom: var(--s-3); right: var(--s-3); width: max-content; max-width: calc(100% - 2 * var(--s-3)); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: var(--fs-xs); color: var(--muted); pointer-events: none }
+.dx-glegend span { display: inline-flex; gap: 6px; align-items: center }
+.dx-glegend .ln { display: inline-block; width: 22px; border-top: 2px solid var(--line) }
+.dx-glegend .ln.parent { border-color: var(--muted) } .dx-glegend .ln.relates { border-top-style: dashed; border-color: var(--muted) }
+:root[data-theme="hc"] .dx-glegend .ln.link { border-color: var(--muted) }
+.dx-card .st { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted) }
+.dx-gtree { padding-left: calc(var(--depth, 0) * 20px) }
+.dx-gtree + .dx-gtree { border-top: 1px solid var(--line-soft) }

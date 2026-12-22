@@ -1149,6 +1149,7 @@ def create_app(runtime=None):
     app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
     app.router.add_get('/api/doctor', doctor)
     app.router.add_get('/settings', lambda _: page('settings.html'))
+    app.router.add_get('/graph', lambda _: page('graph.html'))
     app.router.add_get('/dev/components', lambda _: page('catalog.html'))
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)
