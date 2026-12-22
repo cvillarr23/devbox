@@ -82,7 +82,8 @@ def _hook_output(payload, unread, state=None, reminder=None):
     # stop_hook_active means this Stop already follows one of our blocks.
     if event == "Stop" and (urgent or reminder) and not payload.get("stop_hook_active"):
         reason = "Unread urgent devbox messages arrived; handle them before stopping.\n"
-        text = (reason + messages.context_text(urgent)) if urgent else reminder
+        text = (reason + messages.context_text(urgent)) if urgent else ""
+        text += ("\n" if text and reminder else "") + (reminder or "")
         return {"decision": "block", "reason": text}, urgent
     return None, []
 
@@ -93,9 +94,11 @@ def _state_text(payload, session, pane):
     event = payload.get("hook_event_name")
     try:
         if event == "SessionStart":
+            hook_context.start_clock(session)
             return hook_context.session_start(session)
         if event == "UserPromptSubmit":
-            return hook_context.needs_notice(session, pane)
+            hook_context.start_clock(session)
+            return hook_context.needs_notice(session)
         if event == "Stop" and not payload.get("stop_hook_active"):
             return hook_context.journal_reminder(session)
     except Exception:

@@ -43,8 +43,14 @@ def _read_state(name):
     return state if isinstance(state, dict) else {}
 
 
-def _write_state(name, **changes):
-    store._atomic_write(_state_path(name), json.dumps({**_read_state(name), **changes}) + "\n")
+def _update_state(name, change):
+    """Merge CHANGE(state) into the state file under the session lock, so hooks from two panes
+    can't overwrite each other's cursors. CHANGE must not read widgets (they take the same lock)."""
+    with store._locked(name):
+        state = _read_state(name)
+        result = change(state)
+        store._atomic_write(_state_path(name), json.dumps(state) + "\n")
+    return result
 
 
 def _open_needs(name):
@@ -82,50 +88,64 @@ def _clip_block(lines, budget):
     return text if len(text) <= budget else text[:budget - 1].rstrip() + "…"
 
 
-def _closed_by_user(item, pane):
-    by = item.get("updated_by") or {}
-    return str(by.get("pane") or "") != str(pane or "")
+def _closed_by_other(item, name):
+    """Someone other than the session itself closed ITEM: the user, or an ancestor."""
+    return (item.get("updated_by") or {}).get("session") != name
 
 
-def needs_notice(name, pane):
+def needs_notice(name):
     """One line per item of NAME's that someone else closed since the last notice, or None. The
     cursor moves past everything seen, so each close is shown once."""
     if not _setting("needs_notice", True):
         return None
     now = time.time()
-    cursor = _read_state(name).get("needs_seen")
-    if not isinstance(cursor, (int, float)):
-        _write_state(name, needs_seen=now)  # first look: earlier closes are history
-        return None
-    closed = [i for i in widgets.read(name, "needs")["items"]
-              if i.get("state") in ("done", "dismissed") and (i.get("done_at") or 0) > cursor]
+    items = widgets.read(name, "needs")["items"]
+
+    def advance(state):
+        cursor = state.get("needs_seen")
+        if not isinstance(cursor, (int, float)):
+            state["needs_seen"] = now  # first look: earlier closes are history
+            return []
+        closed = [i for i in items if i.get("state") in ("done", "dismissed") and (i.get("done_at") or 0) > cursor]
+        if closed:
+            state["needs_seen"] = max(i["done_at"] for i in closed)
+        return sorted(closed, key=lambda i: i["done_at"])
+
+    closed = [i for i in _update_state(name, advance) if _closed_by_other(i, name)]
     if not closed:
         return None
-    _write_state(name, needs_seen=max(i["done_at"] for i in closed))
-    closed = [i for i in closed if _closed_by_user(i, pane)]
-    if not closed:
-        return None
-    closed.sort(key=lambda i: i["done_at"])
     lines = ["%s %s: %s" % (i["id"], i["state"], _clip(i.get("text"), ITEM_MAX)) for i in closed[:MAX_CLOSED]]
     if len(closed) > MAX_CLOSED:
         lines.append("+%d more" % (len(closed) - MAX_CLOSED))
     return _clip_block(["[devbox state] Needs-me items closed since your last turn: " + "; ".join(lines)], NOTICE_BUDGET)
 
 
+def start_clock(name, now=None):
+    """Start the quiet-journal timer for a session that has no entry yet (once), so a long first
+    turn is measured from its start."""
+    if _setting("journal_reminder", False):
+        now = time.time() if now is None else now
+        _update_state(name, lambda state: state.setdefault("clock", now))
+
+
 def journal_reminder(name, now=None):
     """A one-line reminder when the journal has been quiet for `journal_after` seconds, once per
-    quiet stretch; None when off (the default) or not due."""
+    newest entry (silent until a new one is written); None when off (the default) or not due."""
     if not _setting("journal_reminder", False):
         return None
     now = time.time() if now is None else now
-    last = max([e.get("at") or 0 for e in widgets.read(name, "journal", limit=1)["items"]]
-               + [_read_state(name).get("reminded") or 0])
-    if not last:
-        _write_state(name, reminded=now)  # nothing to measure from yet: start the clock
+    entries = widgets.read(name, "journal", limit=1)["items"]
+    newest = max([e.get("at") or 0 for e in entries], default=0)
+
+    def due(state):
+        last = newest or state.setdefault("clock", now)
+        if now - last < _setting("journal_after", JOURNAL_AFTER) or state.get("reminded_for") == last:
+            return None
+        state["reminded_for"] = last
+        return last
+
+    last = _update_state(name, due)
+    if last is None:
         return None
-    after = _setting("journal_after", JOURNAL_AFTER)
-    if now - last < after:
-        return None
-    _write_state(name, reminded=now)
     return ("[devbox state] No journal entry for %d min. If you decided, fixed or opened something worth "
             "keeping, run devbox journal add; otherwise carry on." % ((now - last) // 60))

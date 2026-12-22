@@ -4,6 +4,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -14,6 +15,7 @@ class DevboxStatusCliTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.tmp.name,
+                    "DEVBOX_CONFIG": os.path.join(self.tmp.name, "none.toml"), "HOME": self.tmp.name,
                     "ZELLIJ_SESSION_NAME": "s1", "ZELLIJ_PANE_ID": "3"}
 
     def tearDown(self):
@@ -176,7 +178,7 @@ class StructuredStateHookTest(DevboxStatusCliTest):
     def test_prompt_reports_a_user_tick_once(self):
         self.write("needs", [{"op": "add", "fields": {"text": "approve the plan"}}])
         self.assertEqual(self.context("UserPromptSubmit"), "")  # first look sets the cursor
-        self.write("needs", [{"op": "update", "id": "n1", "fields": {"state": "done"}}], self.api().actor("s1"))
+        self.write("needs", [{"op": "update", "id": "n1", "fields": {"state": "done"}}], self.api().actor(self.api().USER))
         text = self.context("UserPromptSubmit")
         self.assertIn("n1 done: approve the plan", text)
         self.assertLessEqual(len(text), 400)
@@ -195,4 +197,19 @@ class StructuredStateHookTest(DevboxStatusCliTest):
         out = json.loads(self.hook({"hook_event_name": "Stop"}, env=on).stdout)
         self.assertEqual(out["decision"], "block")
         self.assertIn("devbox journal add", out["reason"])
+        self.assertEqual(self.hook({"hook_event_name": "Stop"}, env=on).stdout, "")  # silent until a new entry
         self.assertEqual(self.hook({"hook_event_name": "Stop", "stop_hook_active": True}, env=on).stdout, "")
+
+    def test_stop_reminder_measures_a_first_turn_from_its_start(self):
+        on = self.env_with("[hooks]\njournal_reminder = true\njournal_after = 1\n")
+        self.hook({"hook_event_name": "UserPromptSubmit", "prompt": "go"}, env=on)
+        time.sleep(1.1)
+        self.assertIn("devbox journal add", json.loads(self.hook({"hook_event_name": "Stop"}, env=on).stdout)["reason"])
+
+    def test_stop_carries_the_reminder_with_urgent_messages(self):
+        self.write("journal", [{"op": "add", "fields": {"type": "note", "text": "early"}}])
+        on = self.env_with("[hooks]\njournal_reminder = true\njournal_after = 0\n")
+        self.send("question", "A or B?")
+        reason = json.loads(self.hook({"hook_event_name": "Stop"}, env=on).stdout)["reason"]
+        self.assertIn("A or B?", reason)
+        self.assertIn("devbox journal add", reason)
