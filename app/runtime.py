@@ -588,14 +588,15 @@ class Runtime:
         except Exception as exc:  # the records stay in the archive either way
             print('Could not hand %s widgets up: %s' % (name, exc), flush=True)
 
-    @staticmethod
-    def _log_child_ended(name, state, by=None):
+    def _log_child_ended(self, name, state, by=None):
         """Record in the parent's event log that its child NAME was killed, with its last state and PR (or None)."""
         try:
             meta = store.read_meta(name)
             parent = meta['parent'].partition(':')[0]
             if parent and meta['kind'] != 'shell' and os.path.isdir(store.session_dir(parent)):
-                events.append(parent, 'child_ended', child=name, state=state, by=by, pr=pr_watcher.pr_for(name))
+                events.append(parent, 'child_ended', child=name, child_uid=store.ensure_uid(name), state=state, by=by,
+                              pr=pr_watcher.pr_for(name))
+                messages.start_digest(parent, self.started_at)  # the PM reports this ending even with no child left
         except (OSError, ValueError) as exc:
             print('Could not log child_ended for %s: %s' % (name, exc), flush=True)
 
@@ -934,7 +935,7 @@ class Runtime:
         """Undo a half-made spawn: the session if it got far enough, and the worktree we created."""
         if name in self.sessions:
             with contextlib.suppress(Exception):
-                await self.kill(name)
+                await self.kill(name, by=parent)  # the PM's own cleanup: not an ending to wake it for
         if worktree and parent in self.sessions and self.sessions[parent]['target']['type'] == 'local':
             await asyncio.to_thread(child_session.remove_worktree, self.sessions[parent]['cwd'], worktree)
 
@@ -1306,7 +1307,14 @@ class Runtime:
         helper does the same for its sessions inside each snapshot)."""
         for name, entry in list(self.sessions.items()):
             if entry['target']['type'] == 'local':
-                messages.nudge_due(name, functools.partial(self.status, name))
+                messages.nudge_due(name, functools.partial(self.status, name), still_needed=self._digest_prompts_pending)
+
+    def _digest_prompts_pending(self, watch):
+        """Whether any of the WATCH prompts ({child, type}) of an urgent digest is still pending in a child
+        nobody is typing in: only then does the digest still need the PM."""
+        nodes = self.hub.nodes
+        return any(w['type'] in [p.get('type') for p in nodes.get(w['child'], {}).get('prompts', ())]
+                   and not store.typing_held(w['child']) for w in watch)
 
     async def send_digests(self):
         """One digest message to each parent whose children's events are due (messages.digest_due)."""
@@ -1320,9 +1328,9 @@ class Runtime:
                 unknown = {c for c in node['children'] if c in nodes and nodes[c].get('state') == 'unavailable'}
                 digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown)
                 if digest:
-                    body, urgent = digest
+                    body, urgent, watch = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
-                                                'urgent' if urgent else 'quiet')
+                                                'urgent' if urgent else 'quiet', watch)
             except (OSError, ValueError) as exc:
                 print('Could not send the digest to %s: %s' % (name, exc), flush=True)
 
