@@ -694,8 +694,8 @@ async function watchForChildren() {
   });
   selectClient();
   term.addEventListener('load', focusTerminal);
-  const {title, description, cwd, color, work_item, prs} = s;
-  applyMeta({title, description, cwd, color, work_item, prs});
+  const {title, description, cwd, color, work_item, prs, layout} = s;
+  applyMeta({title, description, cwd, color, work_item, prs, layout});
 
   await startWidgets();
   await loadScript('/static/browser-panel.js');

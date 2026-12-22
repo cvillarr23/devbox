@@ -167,19 +167,22 @@ function layoutItems(rows) {
 function useLayout(widgets, base, level) {
   const [override, setOverride] = useState(() => (base.meta || {}).layout || {});
   const [failed, setFailed] = useState(null);  // {text, next}: the save that failed, for Retry
-  const ticket = useRef(0);
+  const confirmed = useRef(override);  // the last layout the server accepted: what a failed save returns to
   const saving = useRef(0);
-  useEffect(() => base.onMetaChange((m) => { if (!saving.current) setOverride(m.layout || {}); }), []);
+  const queue = useRef(Promise.resolve());
+  useEffect(() => base.onMetaChange((m) => { confirmed.current = m.layout || {}; if (!saving.current) setOverride(confirmed.current); }), []);
   const rows = useMemo(() => resolveLayout(widgets, level, override), [widgets, level, override]);
-  const save = async (next) => {
-    const mine = ++ticket.current;
-    const before = override;
+  // Saves run one after another, so the newest edit is the last one the server stores. A failure
+  // returns to the confirmed layout, unless a newer edit is still waiting to be saved.
+  const save = (next) => {
     setOverride(next); setFailed(null);
     saving.current++;
-    try { await base.setMeta({layout: next}); }
-    catch (e) {
-      if (mine === ticket.current) { setOverride(before); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), next}); }
-    } finally { saving.current--; }
+    queue.current = queue.current.then(async () => {
+      try { await base.setMeta({layout: next}); confirmed.current = next; }
+      catch (e) {
+        if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), next}); }
+      } finally { saving.current--; }
+    });
   };
   const edit = (change) => save(overrideOf(change(rows)));
   const fold = (id, closed) => edit((r) => withFold(r, id, closed));

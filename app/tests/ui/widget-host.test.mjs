@@ -311,3 +311,11 @@ test('the host renders the saved layout: its order, without hidden widgets, with
   assert.equal((out.match(/dx-section closed/g) || []).length, 1);
   assert.doesNotMatch(out, /body c/);
 });
+
+test('the needs list shows no add form until its first read has finished', async () => {
+  const {NeedsList} = await ui('needs.js');
+  const out = (rows) => renderToString(html`<${NeedsList} rows=${rows} onAdd=${async () => true}/>`);
+  assert.doesNotMatch(out(null), /New item/);
+  assert.match(out([]), /Nothing needs you right now/);
+  assert.doesNotMatch(out([]), /New item/);
+});

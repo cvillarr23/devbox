@@ -110,7 +110,7 @@ export function NeedsList({rows, closed: shown = [], now, status, error, saving 
         actions=${editing && isOpen(row.items[0]) && html`<${EditActions} row=${row} at=${at} last=${at === rows.length - 1} onMove=${onMove || noop} onEdit=${edit} onDismiss=${onDismiss || noop} disabled=${saving}/>`}/>`))}<//>`;
   return html`${error && html`<${ErrorRetry} text=${error} onRetry=${onRetry}/>`}${body}
     ${closed.length > 0 && doneOpen && html`<${ListGroup} label=${closed.length + ' done'}>${closed.map((i) => html`<${NeedRow} key=${i.session + '/' + i.id} row=${closedRow(i)} now=${now} onTick=${onTick} disabled=${saving}/>`)}<//>`}
-    ${onAdd && !idle && html`<${AddForm} onAdd=${onAdd} disabled=${saving}/>`}
+    ${onAdd && rows !== null && !idle && html`<${AddForm} onAdd=${onAdd} disabled=${saving}/>`}
     <div class="dx-add">
       ${rows && (rows.length > 0 || editing) && html`<${Button} variant="ghost" size="sm" onClick=${() => onEditing && onEditing(!editing)}>${editing ? 'Done editing' : 'Edit'}<//>`}
       ${closed.length > 0 && html`<${Button} variant="ghost" size="sm" aria-expanded=${String(doneOpen)} onClick=${() => onDoneOpen && onDoneOpen(!doneOpen)}>${doneOpen ? 'Hide done' : closed.length + ' done'}<//>`}</div>
