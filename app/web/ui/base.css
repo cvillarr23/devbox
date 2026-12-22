@@ -274,5 +274,6 @@
 .dx-notes .dx-textarea { height: auto; padding: var(--s-3) var(--s-4); font-family: var(--font-mono); font-size: var(--fs-xs); resize: vertical }
 .dx-notes .dx-banner { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--waiting); border-radius: var(--r-ctl); font-size: var(--fs-sm) }
 .dx-notes .dx-banner .acts { display: flex; gap: var(--s-3); flex-wrap: wrap }
+.dx-step { overflow-wrap: anywhere }
 .dx-step.in_progress .dx-row .tt { font-weight: 600 }
 .dx-step.blocked .dx-row .tt { color: var(--bad) }

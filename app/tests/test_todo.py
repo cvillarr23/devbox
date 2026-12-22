@@ -24,6 +24,7 @@ async def rt(tmp_path, monkeypatch):
     """pm with children worker and core; `cli.invoke` runs the widget operation as the detected session."""
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
     r = runtime.Runtime()
     for name in ('pm', 'worker', 'core'):
         r.sessions[name] = {'name': name, 'port': 7697, 'connection': 'stopped', 'environment': 'local',
