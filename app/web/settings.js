@@ -32,7 +32,7 @@ function Control({setting, onSave}) {
   if (setting.type === 'bool') return html`<${Switch} id=${id} label=${setting.key} checked=${setting.value} disabled=${disabled} onChange=${onSave}/>`;
   if (setting.type === 'choice') {
     return setting.choices.length <= 4
-      ? html`<${Seg} label=${setting.key} options=${setting.choices} value=${setting.value} onChange=${disabled ? null : onSave}/>`
+      ? html`<${Seg} label=${setting.key} options=${setting.choices} value=${setting.value} disabled=${disabled} onChange=${onSave}/>`
       : html`<${Select} id=${id} value=${setting.value} options=${setting.choices} disabled=${disabled} onChange=${onSave}/>`;
   }
   if (setting.type === 'kinds') return html`<${Kinds} setting=${setting} onSave=${onSave}/>`;

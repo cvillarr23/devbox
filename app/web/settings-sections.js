@@ -32,7 +32,7 @@ export function UpdatesSection() {
   }, [state]);
   const check = (refresh) => { setError(''); load(refresh); };
   if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${() => check(false)}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
-  return html`${error && html`<${Empty} err title=${error}/>`}<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => check(true)}>Check now<//></div><div ref=${banner}></div>`;
+  return html`${error && html`<${Empty} err title=${error}/>`}<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => check(true)}>Check now<//></div><div class="dx-update" ref=${banner}></div>`;
 }
 
 export function SecuritySection({about}) {
@@ -139,5 +139,5 @@ export function EnvironmentsSection() {
   return html`<p class="dx-note">Targets new sessions can run on. ${where} Changes apply to new sessions at once; running sessions keep their connection.</p>
     <${List}>${listing.map((env) => html`<${EnvItem} key=${env.name} env=${env} files=${files} onEdit=${setEditing} onListing=${setListing}/>`)}<//>
     ${editing === undefined ? html`<div><${Button} onClick=${() => setEditing(null)}>Add environment<//></div>`
-      : html`<${EnvEditor} key=${editing ? editing.name : 'new'} env=${editing} listing=${listing} onSaved=${saved} onCancel=${() => setEditing(undefined)}/>`}`;
+      : html`<${EnvEditor} key=${editing ? 'edit:' + editing.name : 'add'} env=${editing} listing=${listing} onSaved=${saved} onCancel=${() => setEditing(undefined)}/>`}`;
 }
