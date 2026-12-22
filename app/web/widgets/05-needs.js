@@ -2,7 +2,7 @@
 // Agents add items with `devbox needs add`; the user ticks, adds, edits and reorders them here.
 // A tick sends only the new state, so it never conflicts with an agent's add or edit; an edit
 // names the item's version and reloads on a conflict instead of overwriting the agent's change.
-// It reads only while unfolded: folding drops the watch, so a folded Needs me makes no requests.
+// It keeps watching while folded, since its badge feeds the header and the phone tab count.
 import {html, useState, useEffect, useRef, NeedsList} from 'devbox/ui';
 // Relative, so it resolves under the same release-tagged URL as devbox/ui's own import of it.
 import * as N from '../ui/needs-model.js';
@@ -16,7 +16,7 @@ async function call(ctx, opts) {
 
 // The session's items. Reads and writes can overlap, so a response older than one already shown
 // is dropped. patch returns the response; the caller decides what happens to an open edit.
-function useNeeds(ctx, open) {
+function useNeeds(ctx) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState('');
@@ -47,7 +47,8 @@ function useNeeds(ctx, open) {
     setSaving(false);
     return r;
   };
-  useEffect(() => (open ? ctx.watchWidget('needs', load) : undefined), [open]);
+  // Watched while folded too: the header badge, and the phone Widgets tab's count, come from this read.
+  useEffect(() => ctx.watchWidget('needs', load), []);
   return {items, error, status, setStatus, saving, patch, load};
 }
 
@@ -63,7 +64,7 @@ function useDraft(rows) {
 }
 
 function Needs({ctx, open, setBadge}) {
-  const needs = useNeeds(ctx, open);
+  const needs = useNeeds(ctx);
   const [editing, setEditing] = useState(false);
   const [doneOpen, setDoneOpen] = useState(() => ctx.prefs.get('needsDoneOpen', false));
   const rows = needs.items && N.rows(needs.items, ctx.session);
