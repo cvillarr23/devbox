@@ -230,7 +230,7 @@ Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent messa
 
    A missing or invalid file means the defaults.
 
-   The same file sets the spawn limit, re-read on change so no restart is needed. `DEVBOX_SPAWN_LIMIT` wins when set; a value that is not a whole number of 0 or more is ignored:
+   The same file sets the spawn limit, re-read on change so no restart is needed; Settings › Agents edits it too (`spawn.limit`). `DEVBOX_SPAWN_LIMIT` wins when set; a value that is not a whole number of 0 or more is ignored:
 
    ```toml
    [spawn]
