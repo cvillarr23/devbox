@@ -7,13 +7,14 @@ import {Icon} from './icons.js';
 import {Badge, Kind, Time} from './badge.js';
 import {Chip, FilterBar} from './chip.js';
 import {List, ListGroup, Row} from './list.js';
-import {Input, Seg} from './fields.js';
+import {Input, Select, Seg} from './fields.js';
+import {Button} from './button.js';
 import {Cmd} from './cmd.js';
 import {Markdown} from './markdown.js';
 import {Empty, ErrorRetry, Loading} from './states.js';
 import {safeUrl} from './safe-url.js';
 import * as registry from './registry.js';
-import {AUTHORS, AUTHOR_LABELS, TYPE_LABELS, dayGroups, hasDetail, when} from './activity-model.js';
+import {AUTHORS, AUTHOR_LABELS, SCOPES, SCOPE_LABELS, TYPE_LABELS, USER_TYPES, dayGroups, hasDetail, statusParts, when} from './activity-model.js';
 
 function OpenLink({href, label = 'Open link'}) {
   return html`<a class="dx-ibtn" href=${safeUrl(href)} target="_blank" rel="noopener noreferrer" aria-label=${label} title=${label}><${Icon} n="ext"/></a>`;
@@ -83,11 +84,51 @@ function Body({rows, error, onRetry, ...rest}) {
   return html`${retry}<${Rows} rows=${rows} ...${rest}/>`;
 }
 
+// The hand-off status block: goal, state and next steps, from `devbox handoff write`.
+function StatusBlock({status, now}) {
+  const parts = statusParts(status);
+  if (!parts.length) return null;
+  const ago = status.updated_at ? globalThis.devboxWorkspaceModel.ago(status.updated_at, now === undefined ? Date.now() / 1000 : now) : '';
+  return html`<div class="dx-status" role="group" aria-label="Status"><span class="hd">Status${ago && html` · hand-off ${ago === 'just now' ? ago : ago + ' ago'}`}</span>
+    ${parts.map(([label, src]) => html`<span class="lbl" key=${label}>${label}</span><${Markdown} src=${src}/>`)}</div>`;
+}
+
+// This session, its subtree's curated outcomes, or every entry below it.
+function ScopeBar({scope, onScope}) {
+  const byLabel = Object.fromEntries(SCOPES.map((s) => [SCOPE_LABELS[s], s]));
+  return html`<div class="dx-filter wrap"><${Seg} size="sm" label="Scope" options=${SCOPES.map((s) => SCOPE_LABELS[s])} value=${SCOPE_LABELS[scope]} onChange=${(l) => onScope(byLabel[l])}/></div>`;
+}
+
+// The user's own entry: onAdd(type, text) resolves to an error message, or null once saved. The
+// draft stays until it is saved, so a failed add loses nothing.
+function AddEntry({onAdd}) {
+  const [type, setType] = useState('note');
+  const [text, setText] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const failed = await onAdd(type, text);
+    setBusy(false);
+    setError(failed);
+    if (!failed) setText('');
+  };
+  return html`<form class="dx-add" onSubmit=${submit}>
+    <${Select} label="Entry type" value=${type} options=${USER_TYPES.map((t) => ({value: t, label: t}))} onChange=${setType}/>
+    <${Input} label="New entry" placeholder="Add a note, decision, link…" value=${text} onInput=${setText}/>
+    <${Button} type="submit" size="sm" loading=${busy} disabled=${!text.trim()}>Add<//>
+    ${error && html`<span class="err" role="alert">${error}</span>`}</form>`;
+}
+
 // rows: activityRows(...) or null while loading. total: journal entries before filtering, so an
 // empty journal reads "No activity yet." rather than "Nothing matches". chips: the type chips.
 // expanded: keys open at first (the catalog uses it). now: for day labels (unix seconds).
+// status: the hand-off block, if any. scope with onScope shows the scope switch (a session with
+// children). onAdd(type, text) shows the add form.
 export function ActivityFeed({rows, total = 0, error, onRetry, chips = [], view = 'curated', onView, system = false, onSystem,
-  author = 'all', onAuthor, query = '', onQuery, now, expanded: initial = []}) {
+  author = 'all', onAuthor, query = '', onQuery, now, expanded: initial = [], status, scope, onScope, onAdd}) {
   const [expanded, setExpanded] = useState(() => new Set(initial));
   const toggle = (key) => setExpanded((s) => {
     const next = new Set(s);
@@ -95,7 +136,10 @@ export function ActivityFeed({rows, total = 0, error, onRetry, chips = [], view 
     return next;
   });
   const noop = () => {};
-  return html`<${Filters} chips=${chips} view=${view} onView=${onView || noop} system=${system} onSystem=${onSystem || noop}
+  return html`<${StatusBlock} status=${status} now=${now}/>
+    ${scope && onScope && html`<${ScopeBar} scope=${scope} onScope=${onScope}/>`}
+    <${Filters} chips=${chips} view=${view} onView=${onView || noop} system=${system} onSystem=${onSystem || noop}
       author=${author} onAuthor=${onAuthor || noop} query=${query} onQuery=${onQuery || noop}/>
-    <${Body} rows=${rows} total=${total} error=${error} onRetry=${onRetry} now=${now} expanded=${expanded} toggle=${toggle}/>`;
+    <${Body} rows=${rows} total=${total} error=${error} onRetry=${onRetry} now=${now} expanded=${expanded} toggle=${toggle}/>
+    ${onAdd && html`<${AddEntry} onAdd=${onAdd}/>`}`;
 }

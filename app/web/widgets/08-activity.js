@@ -1,16 +1,19 @@
 // Activity: what happened in this session. The journal (decisions, fixes, PRs, hand-offs …, written
 // with `devbox journal add` and kept live for PRs by devbox) shows curated by default; the System
 // chip adds the raw event log (user actions, membership, prompts, PR changes) that the Timeline
-// widget used to show. It reads only while unfolded: folding drops the journal watch and the
-// event poll, so a folded Activity makes no requests.
+// widget used to show. The hand-off status block sits on top and the user adds entries at the
+// foot. A session with children can widen it to its subtree's curated outcomes or every entry
+// below it. It reads only while unfolded: folding drops every watch and poll, so a folded
+// Activity makes no requests.
 import {html, useState, useEffect, useRef, ActivityFeed} from 'devbox/ui';
 // Relative, so it resolves under the same release-tagged URL as devbox/ui's own import of it.
-import {TYPES, AUTHORS, activityRows, chipTypes} from '../ui/activity-model.js';
+import {TYPES, AUTHORS, SCOPES, activityRows, chipTypes, scopePath, merge, hasChildren, treeRevs, addFields} from '../ui/activity-model.js';
 
 const EVENTS_MS = 10000;
-// Every retained entry (the log is capped at 1 MB), not the newest 200: the filters run here, so a
-// run of progress entries must not push older decisions and PRs out of Curated.
-const JOURNAL = '/widgets/journal?limit=0';
+// The tree is polled for whether this session has children, and, in a subtree scope, for the
+// journal revs that say when to reload.
+const TREE_MS = 20000;
+const TREE_SUBTREE_MS = 4000;
 const failure = (what, r) => 'Could not load ' + what + ': ' + ((r.data && r.data.error) || r.status);
 
 // A stored filter, or FALLBACK when it is missing or no longer valid.
@@ -25,25 +28,66 @@ function usePref(prefs, key, valid, fallback) {
   return [value, (v) => { prefs.set(key, v); setValue(v); }];
 }
 
-// GET PATH through ctx.api; a network error reads as a failed response.
-async function get(ctx, path) {
-  try { return await ctx.api(path); } catch (e) { return {ok: false, status: 0, data: {error: 'could not reach devbox'}}; }
+// PATH through ctx.api; a network error reads as a failed response.
+async function call(ctx, path, opts) {
+  try { return await ctx.api(path, opts); } catch (e) { return {ok: false, status: 0, data: {error: 'could not reach devbox'}}; }
 }
+const get = (ctx, path) => call(ctx, path);
+const items = (r) => (r && r.ok && r.data && Array.isArray(r.data.items) ? r.data.items : null);
 
-// The journal's entries, reloaded on each change while OPEN. A response older than the one
-// already shown is dropped.
-function useJournal(ctx, open) {
+// The journal's entries for SCOPE (mine, or merged with a subtree read), reloaded on each change
+// while OPEN. A response older than the one already shown is dropped.
+function useJournal(ctx, open, scope) {
   const [entries, setEntries] = useState(null);
   const [error, setError] = useState(null);
   const latest = useRef(0);
   const load = async () => {
     const ticket = ++latest.current;
-    const r = await get(ctx, JOURNAL);
+    const own = await get(ctx, scopePath('mine'));
+    const tree = scope === 'mine' ? null : await get(ctx, scopePath(scope));
     if (ticket !== latest.current) return;
-    if (r.ok && r.data && Array.isArray(r.data.items)) { setEntries(r.data.items); setError(null); } else setError(failure('the journal', r));
+    const failed = [own, tree].find((r) => r && !items(r));
+    if (failed) { setError(failure('the journal', failed)); return; }
+    setEntries(tree ? merge(items(own), items(tree)) : items(own));
+    setError(null);
   };
-  useEffect(() => (open ? ctx.watchWidget('journal', load) : undefined), [open]);
+  useEffect(() => (open ? ctx.watchWidget('journal', load) : undefined), [open, scope]);
   return {entries, error, reload: load};
+}
+
+// The hand-off status block, while OPEN.
+function useStatus(ctx, open) {
+  const [status, setStatus] = useState(null);
+  const load = async () => {
+    const found = items(await get(ctx, '/widgets/status'));
+    if (found) setStatus(found.find((i) => i.id === 'status') || null);
+  };
+  useEffect(() => (open ? ctx.watchWidget('status', load) : undefined), [open]);
+  return status;
+}
+
+// Whether the session has children (to SETCHILDREN), polled while OPEN. In a subtree SCOPE, RELOAD
+// runs when a journal anywhere below moves (the tree's widget revs).
+function useTree(ctx, open, scope, reload, setChildren) {
+  const sig = useRef('');
+  const load = async () => {
+    const r = await get(ctx, '/tree?depth=10');
+    const nodes = r.ok && r.data && r.data.nodes;
+    if (!nodes) return;
+    setChildren(hasChildren(nodes, ctx.session));
+    const next = treeRevs(nodes, ctx.session);
+    if (scope !== 'mine' && sig.current && next !== sig.current) reload();
+    sig.current = next;
+  };
+  useEffect(() => (open ? ctx.poll(load, scope === 'mine' ? TREE_MS : TREE_SUBTREE_MS) : undefined), [open, scope]);
+}
+
+// Adds the user's entry; resolves to an error message, or null.
+async function addEntry(ctx, type, text) {
+  const fields = addFields(type, text);
+  if (!fields) return 'Write something to add.';
+  const r = await call(ctx, '/widgets/journal', {method: 'PATCH', body: {ops: [{op: 'add', fields}]}});
+  return r.ok ? null : 'Could not add: ' + ((r.data && r.data.error) || r.status);
 }
 
 // The event log, polled while OPEN and the System chip is on.
@@ -64,8 +108,14 @@ function Activity({ctx, open, setBadge}) {
   const [view, setView] = usePref(ctx.prefs, 'activityView', validView, 'curated');
   const [system, setSystem] = usePref(ctx.prefs, 'activitySystem', (v) => typeof v === 'boolean', false);
   const [author, setAuthor] = usePref(ctx.prefs, 'activityAuthor', (v) => AUTHORS.includes(v), 'all');
+  const [storedScope, setScope] = usePref(ctx.prefs, 'activityScope', (v) => SCOPES.includes(v), 'curated');
   const [query, setQuery] = useState('');
-  const journal = useJournal(ctx, open);
+  // A session without children reads only its own journal, whatever scope was stored.
+  const [children, setChildren] = useState(false);
+  const scope = children ? storedScope : 'mine';
+  const journal = useJournal(ctx, open, scope);
+  useTree(ctx, open, scope, journal.reload, setChildren);
+  const status = useStatus(ctx, open);
   const log = useEvents(ctx, open && system);
   useEffect(() => setBadge(journal.entries ? journal.entries.length : null), [journal.entries]);
 
@@ -79,7 +129,12 @@ function Activity({ctx, open, setBadge}) {
     if (system) log.reload();
   };
   return html`<${ActivityFeed} rows=${rows} total=${entries ? entries.length : 0} error=${error} onRetry=${retry} chips=${chipTypes(entries, view)}
-    view=${view} onView=${setView} system=${system} onSystem=${setSystem} author=${author} onAuthor=${setAuthor} query=${query} onQuery=${setQuery}/>`;
+    view=${view} onView=${setView} system=${system} onSystem=${setSystem} author=${author} onAuthor=${setAuthor} query=${query} onQuery=${setQuery}
+    status=${status} scope=${children ? scope : null} onScope=${setScope} onAdd=${async (type, text) => {
+      const failed = await addEntry(ctx, type, text);
+      if (!failed) journal.reload();
+      return failed;
+    }}/>`;
 }
 
 devbox.registerWidget({id: 'activity', title: 'Activity', order: 8, component: Activity});
