@@ -47,7 +47,7 @@ Home, agent login configuration, Chrome's profile, and session state persist in 
 
 To use `gh`, run `gh auth login` in a session and choose the device-code flow, which needs no loopback callback. The token is stored in `~/.config/gh` and persists in the home volume; nothing is baked into the image.
 
-Images are published for `linux/amd64` and `linux/arm64` under the same tag, so Docker pulls the native build. The image includes pinned Codex, Claude Code, Zellij, ttyd, Node, Python, kubectl, the GitHub CLI (`gh`), the OpenBao CLI (`bao`), Go (`go`, `gofmt`, `gopls`; module cache under `~/go`), and Chrome versions. Agent self-update is disabled; Codex and Claude Code versions change only through a new release (see [configuration](docs/configuration.md#agent-versions)). Extend the Dockerfile for project-specific dependencies.
+Images are published for `linux/amd64` and `linux/arm64` under the same tag, so Docker pulls the native build. The image includes pinned Codex, Claude Code, Zellij, ttyd, Node, Python, kubectl, the GitHub CLI (`gh`), the OpenBao CLI (`bao`), Go (`go`, `gofmt`, `gopls`; module cache under `~/go`), and Chrome versions. Agent self-update is disabled; Codex and Claude Code versions change only through a new release (see [configuration](docs/reference/configuration.md#agent-versions)). Extend the Dockerfile for project-specific dependencies.
 
 Pull requests from branches in this repository also publish `ghcr.io/cvillarr23/devbox:pr-<number>` (plus `sha-<short>`) once CI passes, so a change can run in a real pod before merge. Fork PRs publish nothing. Delete stale `pr-*` tags from the package page.
 
@@ -91,7 +91,7 @@ Open <http://localhost:7680>, enter the token, create a session and log in from 
 - `codex login --device-auth`
 - `gh auth login --web`
 
-Put work repos under `~/work`. [docs/work-machine.md](docs/work-machine.md) covers more:
+Put work repos under `~/work`. [docs/install/work-machine.md](docs/install/work-machine.md) covers more:
 
 - a `compose.override.yaml` for SSH keys, kubeconfig and more project mounts;
 - a corporate proxy and CA bundle;
@@ -99,7 +99,7 @@ Put work repos under `~/work`. [docs/work-machine.md](docs/work-machine.md) cove
 - choosing components;
 - upgrading.
 
-To run sessions natively on the Mac instead, with the Claude Code installed there, add the Mac as an SSH environment: see [Mac target](docs/mac-target.md).
+To run sessions natively on the Mac instead, with the Claude Code installed there, add the Mac as an SSH environment: see [Mac target](docs/install/mac-target.md).
 
 ### Native install (no Docker)
 
@@ -110,7 +110,7 @@ curl -fsSL https://raw.githubusercontent.com/cvillarr23/devbox/main/scripts/inst
 pbcopy < ~/Library/Application\ Support/devbox/data/access-token   # then open http://127.0.0.1:7680
 ```
 
-Add `--hostname devbox.mac` to also serve it on `https://devbox.mac/` through Caddy. The Browser panel and the container's confinement are not available natively. See [Native macOS install](docs/macos-native.md).
+Add `--hostname devbox.mac` to also serve it on `https://devbox.mac/` through Caddy. The Browser panel and the container's confinement are not available natively. See [Native macOS install](docs/install/macos-native.md).
 
 ### Reporting a problem
 
@@ -130,7 +130,7 @@ Open <http://localhost:17860>. The manifests use one replica, a 20Gi ReadWriteOn
 
 A container or pod replacement ends local processes. Project files, notes, browser profile, and session definitions persist; local sessions are restored when devbox starts, with the agent resuming its last conversation. A session still stopped reconnects, and resumes the agent, when you open its page (unless turned off in its settings), or use **Reconnect**. Reconnect never replays previous shell commands.
 
-Back up, restore, upgrade and roll back as described in [docs/operations.md](docs/operations.md).
+Back up, restore, upgrade and roll back as described in [docs/operations/README.md](docs/operations/README.md).
 
 ## Shell and private dotfiles
 
@@ -210,9 +210,9 @@ environments:
     container: workspace
 ```
 
-SSH targets use aliases from the mounted `~/.ssh/config`, strict host-key verification, and key authentication. Kubernetes targets use a supplied kubeconfig. Omit `context` to use devbox's in-cluster ServiceAccount instead. devbox then ignores `KUBECONFIG` and `~/.kube/config` and uses only the pod's ServiceAccount token, so the token must be mounted (`automountServiceAccountToken: true` or a projected token) or the environment fails to connect; `deploy/kubernetes/gateway-exec-role.yaml` is an optional, exec-only Role and binding for it. The [two-pod layout](docs/operations.md#two-pod-deployment-kubernetes) uses it. The selector must match exactly one running pod with the named container ready. Use dedicated credentials scoped to the intended targets.
+SSH targets use aliases from the mounted `~/.ssh/config`, strict host-key verification, and key authentication. Kubernetes targets use a supplied kubeconfig. Omit `context` to use devbox's in-cluster ServiceAccount instead. devbox then ignores `KUBECONFIG` and `~/.kube/config` and uses only the pod's ServiceAccount token, so the token must be mounted (`automountServiceAccountToken: true` or a projected token) or the environment fails to connect; `deploy/kubernetes/gateway-exec-role.yaml` is an optional, exec-only Role and binding for it. The [two-pod layout](docs/operations/README.md#two-pod-deployment-kubernetes) uses it. The selector must match exactly one running pod with the named container ready. Use dedicated credentials scoped to the intended targets.
 
-Remote targets require Python 3.10+, Zellij, and the desired agent CLIs, on Linux or macOS ([Mac target](docs/mac-target.md)). `path: [dirs]` on an environment puts those directories ahead of `PATH` on the target, for tools a non-interactive SSH login doesn't find. Install the user-scoped helper explicitly:
+Remote targets require Python 3.10+, Zellij, and the desired agent CLIs, on Linux or macOS ([Mac target](docs/install/mac-target.md)). `path: [dirs]` on an environment puts those directories ahead of `PATH` on the target, for tools a non-interactive SSH login doesn't find. Install the user-scoped helper explicitly:
 
 ```sh
 docker compose exec devbox devbox env list
@@ -237,15 +237,15 @@ devbox forward 3000                             # Selected remote localhost serv
 
 For a remote preview, open the URL returned by `devbox forward` with `--target remote`. That localhost URL belongs to devbox; it is not a URL for the user's local browser. Forwards listen on devbox's loopback interface and end with the session connection.
 
-`BROWSER` and `xdg-open` use `DEVBOX_OPEN_TARGET`, normally `remote`. Agents can choose either destination using the CLI and bundled `devbox-browser` skill, or the `open_url` MCP tool (see [Configuration](docs/configuration.md#mcp-server)); skills ship as a plugin (see [Skills plugin](docs/configuration.md#skills-plugin)).
+`BROWSER` and `xdg-open` use `DEVBOX_OPEN_TARGET`, normally `remote`. Agents can choose either destination using the CLI and bundled `devbox-browser` skill, or the `open_url` MCP tool (see [Configuration](docs/reference/configuration.md#mcp-server)); skills ship as a plugin (see [Skills plugin](docs/reference/configuration.md#skills-plugin)).
 
 A local link request is queued for the session viewer and claimed once. Browser popup blocking or an absent viewer leaves a clickable pending link in the sidebar. A `pending` CLI result does not claim the page opened. Only HTTP(S) URLs without embedded credentials are accepted.
 
 Chrome's internal sandbox is disabled by default because Docker's default seccomp policy blocks Chrome's namespace setup. It runs as the same unprivileged user inside this trusted single-user container. Set `DEVBOX_CHROME_SANDBOX=1` on a deployment whose namespace policy supports Chrome's sandbox.
 
-Claude Code sessions on any environment can drive this Chrome with Claude in Chrome. Open **Browser**, sign in to the Claude extension once with the same claude.ai account as Claude Code, and new sessions get the browser tools. They reach the extension through Anthropic's bridge, so no native host or socket is involved. Any session or agent with that login can drive the shared, signed-in browser. See [devbox's remote Chrome](docs/host-chrome.md#devboxs-remote-chrome).
+Claude Code sessions on any environment can drive this Chrome with Claude in Chrome. Open **Browser**, sign in to the Claude extension once with the same claude.ai account as Claude Code, and new sessions get the browser tools. They reach the extension through Anthropic's bridge, so no native host or socket is involved. Any session or agent with that login can drive the shared, signed-in browser. See [devbox's remote Chrome](docs/install/host-chrome.md#devboxs-remote-chrome).
 
-On a Mac, agents can also drive the host's own Chrome: Claude Code through Claude in Chrome, and other agents over CDP to a dedicated profile. See [host Chrome](docs/host-chrome.md).
+On a Mac, agents can also drive the host's own Chrome: Claude Code through Claude in Chrome, and other agents over CDP to a dedicated profile. See [host Chrome](docs/install/host-chrome.md).
 
 ## Clipboard
 
@@ -295,22 +295,24 @@ Each message is stored in the recipient's own state directory, so it survives th
 
 ## Configuration and access
 
-See [configuration](docs/configuration.md) for variables, mounts, credential examples, and runtime behavior.
+See [configuration](docs/reference/configuration.md) for variables, mounts, credential examples, and runtime behavior.
 
-Docker binds to localhost by default. Kubernetes exposes a ClusterIP. Token authentication protects the gateway, API, terminal WebSockets, and VNC. For external access, use HTTPS and an authenticated reverse proxy. `DEVBOX_AUTH_MODE=proxy` disables app token checks and is intended only when every route is protected by that proxy. Behind Cloudflare Access, prefer `DEVBOX_AUTH_MODE=cloudflare-access`, which verifies the Access JWT itself (see `docs/configuration.md`).
+Docker binds to localhost by default. Kubernetes exposes a ClusterIP. Token authentication protects the gateway, API, terminal WebSockets, and VNC. For external access, use HTTPS and an authenticated reverse proxy. `DEVBOX_AUTH_MODE=proxy` disables app token checks and is intended only when every route is protected by that proxy. Behind Cloudflare Access, prefer `DEVBOX_AUTH_MODE=cloudflare-access`, which verifies the Access JWT itself (see `docs/reference/configuration.md`).
 
 No host networking, privileged container, host Docker socket, or preconfigured personal secrets are required.
 
 ## Development
 
+How the code is organised (processes, Python packages, what may import what) is in [architecture](docs/design/architecture.md). Every doc is listed in [docs/README.md](docs/README.md).
+
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest tests
-node --test app/tests/*.test.cjs
+node --test 'tests/web/**/*.test.{cjs,mjs}'
 ```
 
-Container integration tests exercise real ttyd/Zellij connections, Chrome/VNC, helper bootstrapping, remote notes/link relaying, and localhost forwarding. See [validation](docs/validation.md).
+Container integration tests exercise real ttyd/Zellij connections, Chrome/VNC, helper bootstrapping, remote notes/link relaying, and localhost forwarding. See [validation](docs/operations/validation.md).
 
 The Driftty mobile client is pinned in `app/web/vendor/driftty`. Rebuild it with `bash app/build-driftty.sh` using Node >=22.12.
 

@@ -13,6 +13,6 @@ Running sessions:
 
 **Remote helper bundle:** `spawn` ships to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep its imports bundled.
 
-**Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_membership.py`, `test_notify.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_wait.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `app/tests/browser-clipboard.test.cjs` (moving to `tests/web/` with the web move).
+**Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_membership.py`, `test_notify.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_wait.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/browser-clipboard.test.cjs`.
 
-**Docs:** [Configuration: spawning child sessions](../../../docs/configuration.md#spawning-child-sessions), [Runtime profiles](../../../docs/configuration.md#runtime-profiles), [Push notifications](../../../docs/configuration.md#push-notifications), [Host Chrome](../../../docs/host-chrome.md), [Design: session runtime](../../../docs/design/session-runtime.md).
+**Docs:** [Configuration: spawning child sessions](../../../docs/guide/pm-workspace.md#spawning-child-sessions), [Runtime profiles](../../../docs/reference/configuration.md#runtime-profiles), [Push notifications](../../../docs/guide/notifications.md#push-notifications), [Host Chrome](../../../docs/install/host-chrome.md), [Design: session runtime](../../../docs/design/session-runtime.md).

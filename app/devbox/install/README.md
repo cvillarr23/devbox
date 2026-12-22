@@ -18,4 +18,4 @@ Putting devbox into a home directory and keeping it current:
 
 **Tests:** `tests/unit/install/`: `test_agent_pins.py`, `test_bootstrap.py`, `test_diagnostics.py`, `test_home_setup.py`, `test_native_install.py`, `test_release_gate.py`, `test_updates.py`. Also `tests/repo/` `test_install_macos.py`, `test_release.py`, `test_worker_entrypoint.py`, `test_launchers.py`.
 
-**Docs:** [Configuration: hooks and bootstrap](../../../docs/configuration.md#hooks-and-bootstrap), [Updates](../../../docs/configuration.md#updates), [macOS native](../../../docs/macos-native.md), [Operations: releasing and the release gate](../../../docs/operations.md#releasing).
+**Docs:** [Configuration: hooks and bootstrap](../../../docs/reference/configuration.md#hooks-and-bootstrap), [Updates](../../../docs/guide/updates.md#updates), [macOS native](../../../docs/install/macos-native.md), [Operations: releasing and the release gate](../../../docs/operations/README.md#releasing).

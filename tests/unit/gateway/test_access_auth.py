@@ -177,7 +177,7 @@ async def test_missing_credentials_get_401_json(access, path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('path', ['/', '/view/one', '/login', '/static/session-cards.js'])
+@pytest.mark.parametrize('path', ['/', '/view/one', '/login', '/static/legacy/session-cards.js'])
 async def test_pages_get_access_sign_in_page(access, path):
     client, _, _ = access
     response = await client.get(path, allow_redirects=False)

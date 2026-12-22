@@ -107,7 +107,7 @@ async def boundary(request, handler):
 # vendored page's bundle) are allowed by hash, so injected markup cannot run script. WebAssembly
 # may compile (the mobile terminal's sixel decoder), JavaScript eval may not. Styles stay
 # open to inline until the pages' style attributes are gone.
-CSP_BASE = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; "
+CSP_BASE = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self'; "
             "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; "
             "form-action 'self'; object-src 'none'; worker-src 'self' blob:; manifest-src 'self'")
 _INLINE_SCRIPT = re.compile(r'<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>', re.S | re.I)
@@ -261,7 +261,7 @@ async def page_config(request):
 
 
 def page(name):
-    text = (WEB / name).read_text()
+    text = (WEB / 'pages' / name).read_text()
     text = text.replace(IMPORT_MAP_MARKER, _import_map()).replace('</head>', '<script src="/page-config.js"></script></head>', 1)
     return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
@@ -283,10 +283,30 @@ async def view(request):
     return page('view.html')
 
 
+# Old paths of the files that moved into web/pages/ and web/legacy/. A page opened before the move
+# still loads some of them lazily (PM view: workspace-model, membership, home-model, widget-host);
+# static() redirects them to the new path.
+# TODO: drop once no page from before the move can still be open.
+MOVED_STATIC = {name: 'pages/' + name for name in (
+    'index.html', 'home.js', 'view.html', 'widget-host.js', 'settings.html', 'settings.js',
+    'settings-api.js', 'settings-sections.js', 'settings-environments.js', 'settings-updates.js',
+    'catalog.html', 'catalog.js', 'graph.html', 'graph.js',
+)} | {name: 'legacy/' + name for name in (
+    'browser-clipboard.js', 'browser-panel.js', 'client-mode.js', 'home-model.js', 'membership.js',
+    'report-dialog.js', 'session-cards.js', 'typing-lease.js', 'update-banner.js', 'usage-chip.js',
+    'workspace-model.js',
+)}
+
+
 async def static(request):
     name = request.match_info['path']
+    tag = ''
     if name.startswith('v-'):
-        name = name.partition('/')[2]
+        tag, _, name = name.partition('/')
+        tag += '/'
+    if name in MOVED_STATIC:
+        # Redirect rather than serve: an ES module resolves its relative imports against its own URL.
+        raise web.HTTPFound(f'/static/{tag}{MOVED_STATIC[name]}', headers={'Cache-Control': 'no-cache'})
     path = (WEB / name).resolve()
     if not path.is_relative_to(WEB) or not path.is_file():
         raise web.HTTPNotFound()

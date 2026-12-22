@@ -9,7 +9,7 @@
 # The key replaces the account's authorized_keys (it is devbox's account, not a person's).
 # The account gets no sudo and no admin rights; it refuses to set up a user that is in a
 # group that amounts to root (sudo, wheel, admin, docker, lxd, ...) unless --allow-privileged.
-# Privileged access belongs behind `devbox ssh-elevated` instead; see docs/configuration.md.
+# Privileged access belongs behind `devbox ssh-elevated` instead; see docs/reference/configuration.md.
 set -euo pipefail
 
 user=devbox

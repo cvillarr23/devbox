@@ -16,4 +16,4 @@ What devbox knows about Claude Code and Codex running in a session's panes:
 
 **Tests:** `tests/unit/agents/`: `test_agent_process.py`, `test_agent_status.py`, `test_current_session.py`, `test_delegated_answer.py`, `test_proc_info.py`, `test_prompt_answer.py`, `test_prompts.py`, `test_session_details.py`, `test_usage.py`.
 
-**Docs:** [Configuration: current-session detection](../../../docs/configuration.md#current-session-detection), [Agent versions](../../../docs/configuration.md#agent-versions), [Usage](../../../docs/usage.md).
+**Docs:** [Configuration: current-session detection](../../../docs/reference/configuration.md#current-session-detection), [Agent versions](../../../docs/reference/configuration.md#agent-versions), [Usage](../../../docs/guide/usage.md).

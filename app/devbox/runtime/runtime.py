@@ -1085,7 +1085,7 @@ class Runtime:
         if action == 'get':
             return self.widget_read(target, widget, args.get('scope'), args.get('type') or None, args.get('limit'))
         if action == 'patch':
-            result = widgets.patch(target, widget, args.get('ops'), by)
+            result = widgets.patch(target, widget, args.get('ops'), by, args.get('base_rev'))
         elif action == 'set' and widgets.spec(widget).shape == 'text':
             return widgets.set_text(target, widget, args.get('content'), args.get('base_version'))
         elif action == 'set':

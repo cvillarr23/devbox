@@ -1,5 +1,5 @@
 name: Release label
-# A PR picks its release's bump with at most one release:* label (docs/operations.md, "Releasing").
+# A PR picks its release's bump with at most one release:* label (docs/operations/README.md, "Releasing").
 on:
   pull_request:
     types: [opened, reopened, labeled, unlabeled, synchronize]

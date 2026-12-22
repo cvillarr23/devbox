@@ -124,7 +124,9 @@ def test_registry_defaults_match_the_code_that_uses_them():
 
 
 def test_every_registry_env_var_is_documented():
-    docs = (Path(__file__).resolve().parents[3] / "docs/configuration.md").read_text()
+    docs_dir = Path(__file__).resolve().parents[3] / "docs"
+    # The configuration reference, plus the guide pages that document a feature's own settings.
+    docs = "".join(p.read_text() for p in [docs_dir / "reference/configuration.md", *sorted((docs_dir / "guide").glob("*.md"))])
     for setting in settings_registry.SETTINGS:
         for name in (setting.env, *setting.aliases):
             assert name is None or "`%s`" % name in docs, name

@@ -14,8 +14,8 @@ from devbox.gateway import server
 async def test_pages_and_shared_modules(dashboard):
     client, _ = dashboard
     for route, expected in [('/', 'session-cards.js'), ('/view/one', 'client-mode.js'),
-                            ('/static/session-cards.js', 'devboxCards'),
-                            ('/static/client-mode.js', 'devboxClientMode')]:
+                            ('/static/legacy/session-cards.js', 'devboxCards'),
+                            ('/static/legacy/client-mode.js', 'devboxClientMode')]:
         response = await client.get(route)
         assert response.status == 200
         assert expected in await response.text()
@@ -25,9 +25,9 @@ async def test_pages_and_shared_modules(dashboard):
 @pytest.mark.asyncio
 async def test_static_modules_revalidate_so_an_upgrade_is_never_served_stale(dashboard):
     client, _ = dashboard
-    response = await client.get('/static/session-cards.js')
+    response = await client.get('/static/legacy/session-cards.js')
     assert response.headers['Cache-Control'] == 'no-cache'
-    again = await client.get('/static/session-cards.js', headers={'If-Modified-Since': response.headers['Last-Modified']})
+    again = await client.get('/static/legacy/session-cards.js', headers={'If-Modified-Since': response.headers['Last-Modified']})
     assert again.status == 304
 
 
@@ -39,10 +39,28 @@ async def test_pages_load_static_modules_under_the_release_tag(dashboard):
         body = await (await client.get(route)).text()
         assert tagged in body
         assert body.count('/static/') == body.count(tagged)
-    response = await client.get(tagged + 'session-cards.js')
+    response = await client.get(tagged + 'legacy/session-cards.js')
     assert response.status == 200
     assert 'devboxCards' in await response.text()
     assert (await client.get('/static/v-old/../../server.py')).status == 404
+
+
+@pytest.mark.asyncio
+async def test_old_flat_static_paths_redirect_to_the_moved_files(dashboard):
+    """A page opened before web/pages/ and web/legacy/ existed still loads scripts by their old paths (PM view
+    loads workspace-model, membership, home-model and widget-host lazily), with its old tag or none."""
+    client, _ = dashboard
+    for old, location in [('v-old/workspace-model.js', '/static/v-old/legacy/workspace-model.js'),
+                          ('membership.js', '/static/legacy/membership.js'),
+                          ('v-old/home-model.js', '/static/v-old/legacy/home-model.js'),
+                          ('v-old/widget-host.js', '/static/v-old/pages/widget-host.js')]:
+        # A redirect that keeps the tag, so a module lands in its new directory and its relative imports resolve.
+        redirect = await client.get('/static/' + old, allow_redirects=False)
+        assert (redirect.status, redirect.headers['Location']) == (302, location), old
+        response = await client.get('/static/' + old)
+        assert response.status == 200, old
+        assert await response.read() == (server.WEB / location.removeprefix('/static/').removeprefix('v-old/')).read_bytes()
+    assert (await client.get('/static/v-old/pages/../../server.py')).status == 404
 
 
 @pytest.mark.asyncio
@@ -65,9 +83,9 @@ async def test_session_view_loads_the_widget_host_through_the_tagged_import_map(
     body = await (await client.get('/view/one')).text()
     assert '<script type="importmap">' in body
     assert server.IMPORT_MAP_MARKER not in body
-    assert f'<script src="{tagged}view.js"></script>' in body
-    assert "import(ASSET + 'widget-host.js')" in (await (await client.get(tagged + 'view.js')).text())
-    assert (await client.get(tagged + 'widget-host.js')).status == 200
+    assert f'<script src="{tagged}pages/view.js"></script>' in body
+    assert "import(ASSET + 'pages/widget-host.js')" in (await (await client.get(tagged + 'pages/view.js')).text())
+    assert (await client.get(tagged + 'pages/widget-host.js')).status == 200
 
 
 @pytest.mark.asyncio
@@ -78,7 +96,7 @@ async def test_graph_page_loads_dagre_through_the_tagged_import_map(dashboard):
     assert f'"dagre": "{tagged}vendor/dagre/dagre.module.js"' in body
     assert server.IMPORT_MAP_MARKER not in body and '__DEVBOX_CONFIG__' not in body
     assert body.count('/static/') == body.count(tagged)
-    for path in ['graph.js', 'ui/graph.js', 'ui/graph-model.js', 'vendor/dagre/dagre.module.js']:
+    for path in ['pages/graph.js', 'ui/graph.js', 'ui/graph-model.js', 'vendor/dagre/dagre.module.js']:
         assert (await client.get(tagged + path)).status == 200
     assert (await client.get('/graph', headers={'Authorization': ''}, allow_redirects=False)).status in (302, 401)
 

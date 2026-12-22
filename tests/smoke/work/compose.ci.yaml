@@ -1,4 +1,4 @@
-# CI override for compose.work.yaml (docs/validation.md "Fresh work Mac"): the image
+# CI override for compose.work.yaml (docs/operations/validation.md "Fresh work Mac"): the image
 # built in the same job, a corporate-style CONNECT proxy and a fake CA. The fake
 # server sits only on the internal `back` network, so devbox reaches it only
 # through the proxy, and only if it trusts the fake CA.

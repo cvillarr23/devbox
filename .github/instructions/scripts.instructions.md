@@ -4,7 +4,7 @@ applyTo: "scripts/**,.github/workflows/**"
 
 # Scripts and workflows review instructions
 
-The release pipeline is `scripts/release-ci.sh`, `scripts/release.sh`, `.github/workflows/release.yaml` and `image.yaml`. The installers are `scripts/install-macos.sh` and `app/native_install.py` (a launcher for `app/devbox/install/native_install.py`). `docs/operations.md` ("Releasing") documents the flow.
+The release pipeline is `scripts/release-ci.sh`, `scripts/release.sh`, `.github/workflows/release.yaml` and `image.yaml`. The installers are `scripts/install-macos.sh` and `app/native_install.py` (a launcher for `app/devbox/install/native_install.py`). `docs/operations/README.md` ("Releasing") documents the flow.
 
 ## Bash pitfalls
 
