@@ -115,7 +115,13 @@ _INLINE_STYLE = re.compile(r'<style(?P<attrs>[^>]*)>(?P<body>.*?)</style>', re.S
 
 
 def _inline_hashes(pattern, html):
-    """The CSP source for each element of this kind that has its code inline: its sha256 over the exact text."""
+    """The CSP source for each element of this kind that has its code inline: its sha256 over the exact text.
+
+    The text is read off the finished page, which is safe only while no page embeds request-controlled
+    markup: pages come from files, the upstream terminal and gateway strings, and the one user-chosen
+    value in a script (a session name) is validated and JSON-encoded. A page that reflects input must
+    not be served through this path.
+    """
     for match in pattern.finditer(html):
         if 'src=' not in match['attrs'] and 'application/json' not in match['attrs']:
             yield "'sha256-" + base64.b64encode(hashlib.sha256(match['body'].encode()).digest()).decode() + "'"
