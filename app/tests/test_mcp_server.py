@@ -14,7 +14,7 @@ sys.path.insert(0, APP)
 import mcp_server  # noqa: E402
 
 TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
-         'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done', 'board_show', 'board_order', 'board_dep',
+         'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done', 'todo_add', 'todo_list', 'todo_start', 'todo_done', 'todo_block', 'todo_complete', 'board_show', 'board_order', 'board_dep',
          'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait'}
 
 
