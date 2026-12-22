@@ -4,7 +4,6 @@ import pytest
 
 from devbox.cli import cli
 from devbox.store import devbox_store as store
-from test_dashboard import dashboard  # noqa: F401  (fixture)
 
 
 async def login(client, **headers):
@@ -23,7 +22,7 @@ async def login(client, **headers):
     ({'DEVBOX_TRUST_PROXY': '1'}, {}, False),
     ({'DEVBOX_SECURE_COOKIE': '1'}, {}, True),
 ])
-async def test_cookie_secure_flag(dashboard, monkeypatch, env, headers, secure):  # noqa: F811
+async def test_cookie_secure_flag(dashboard, monkeypatch, env, headers, secure):
     client, _ = dashboard
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -32,7 +31,7 @@ async def test_cookie_secure_flag(dashboard, monkeypatch, env, headers, secure):
 
 
 @pytest.mark.asyncio
-async def test_public_url_in_config_and_session_list(dashboard, monkeypatch):  # noqa: F811
+async def test_public_url_in_config_and_session_list(dashboard, monkeypatch):
     client, _ = dashboard
     monkeypatch.delenv('DEVBOX_PUBLIC_URL', raising=False)
     assert '"publicHost": ""' in await (await client.get('/')).text()
@@ -67,7 +66,7 @@ def test_state_dir_default(monkeypatch):
     ('30', '2592000'),
     ('365', '31536000'),
 ])
-async def test_login_days_sets_cookie_max_age(dashboard, monkeypatch, days, max_age):  # noqa: F811
+async def test_login_days_sets_cookie_max_age(dashboard, monkeypatch, days, max_age):
     client, _ = dashboard
     if days is None:
         monkeypatch.delenv('DEVBOX_LOGIN_DAYS', raising=False)

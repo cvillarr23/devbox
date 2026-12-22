@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Acceptance check for devbox-msg delivery, run INSIDE a devbox (container or pod).
 
-    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - live < tests/msg_check.py
-    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - seed < tests/msg_check.py
+    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - live < tests/smoke/msg_check.py
+    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - seed < tests/smoke/msg_check.py
     # restart the pod, then:
-    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verify --cleanup < tests/msg_check.py
+    kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verify --cleanup < tests/smoke/msg_check.py
 
 It creates throwaway sessions `msgchk-a` (three agent panes), `msgchk-b` and `msgchk-c` (children of
 msgchk-a's third agent) and sends real messages through the real `devbox-msg` CLI and server.

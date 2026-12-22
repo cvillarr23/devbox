@@ -149,6 +149,7 @@ Where a test goes:
 - A test that spans packages goes with the package of the entry point it drives. `test_dashboard.py` and `test_widget_api.py` drive the server, so they go in `unit/gateway/`.
 - A test of a file outside `app/` goes in `repo/`.
 - A script that CI or a person runs against a live install, rather than through pytest collection, goes in `smoke/`. Its own unit test (`test_msg_check.py`) sits beside it.
+- A fixture that tests in more than one package use goes in `tests/unit/conftest.py` (the gateway's `dashboard` client). A test file can import from a sibling in its own directory, but not from another package's directory: pytest only puts a test file's own directory on the path.
 - A test of a launcher at `app/` goes in `repo/` (`test_launchers.py`, which reuses `test_worker_entrypoint.py`'s installed-helper fixture).
 
 CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`. Until the web move, the JS tests stay in `app/tests/` and CI runs `node --test 'app/tests/**/*.test.{cjs,mjs}'`.

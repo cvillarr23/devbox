@@ -3,9 +3,9 @@
 
 CI runs it on macos-latest after the install script:
 
-    python tests/native_smoke.py spawn      # spawn a claude session, see it in /api/sessions
-    python tests/native_smoke.py survives   # after an upgrade or a crash: still there, agent still found
-    python tests/native_smoke.py crash      # kill the gateway; launchd must bring it back
+    python tests/smoke/native_smoke.py spawn      # spawn a claude session, see it in /api/sessions
+    python tests/smoke/native_smoke.py survives   # after an upgrade or a crash: still there, agent still found
+    python tests/smoke/native_smoke.py crash      # kill the gateway; launchd must bring it back
 """
 import argparse
 import json

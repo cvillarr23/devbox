@@ -131,7 +131,6 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 import pytest_asyncio
 
-from test_dashboard import dashboard  # noqa: F401  (fixture)
 from devbox.gateway import server
 
 
@@ -152,7 +151,7 @@ async def upstream():
 
 
 @pytest_asyncio.fixture
-async def relayed(dashboard, upstream, monkeypatch):  # noqa: F811
+async def relayed(dashboard, upstream, monkeypatch):
     client, rt = dashboard
     monkeypatch.setenv('DEVBOX_PUBLIC_URL', PUBLIC)
     rt.sessions['one']['connection'] = 'connected'
@@ -251,7 +250,7 @@ async def test_register_rejects_foreign_redirect_and_reserved_port(relayed):
 
 
 @pytest.mark.asyncio
-async def test_callback_requires_authentication(dashboard, monkeypatch):  # noqa: F811
+async def test_callback_requires_authentication(dashboard, monkeypatch):
     client, rt = dashboard
     rt.sessions['one']['connection'] = 'connected'
     rt.auth_relay.pending['st1'] = {'session': 'one', 'port': 59999, 'expires': 1e18}

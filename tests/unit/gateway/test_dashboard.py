@@ -4,27 +4,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-import pytest_asyncio
-from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.runtime import runtime
 from devbox.gateway import server
-
-
-@pytest_asyncio.fixture
-async def dashboard(tmp_path, monkeypatch):
-    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
-    rt = runtime.Runtime()
-    rt.sessions['one'] = {'name': 'one', 'port': 7697, 'connection': 'stopped',
-                          'environment': 'local', 'target': {'type': 'local'},
-                          'cwd': str(tmp_path), 'started_at': 123}
-    rt.ensure = AsyncMock(side_effect=AssertionError('Listing must not start a terminal'))
-    rt.save()
-    app = server.create_app(rt)
-    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
-        yield client, rt
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a running work-profile compose (compose.work.yaml + tests/work/compose.ci.yaml).
+"""Check a running work-profile compose (compose.work.yaml + tests/smoke/work/compose.ci.yaml).
 
 - Each tool a session runs reaches https://fake.internal:8443 through the proxy and
   trusts the fake CA. The fake server is reachable only through the proxy.
@@ -101,7 +101,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--container', default='devbox-work-ci')
     parser.add_argument('--proxy', default='devbox-work-ci-proxy')
-    parser.add_argument('--compose', default='docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml')
+    parser.add_argument('--compose', default='docker compose -f compose.work.yaml -f tests/smoke/work/compose.ci.yaml')
     args = parser.parse_args()
     check_network(args.container, args.proxy)
     check_credentials(args.container, args.compose.split())

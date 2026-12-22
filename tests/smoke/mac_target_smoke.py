@@ -5,7 +5,7 @@ point it at the Mac's ssh host. Its fake claude, repo and echo server live in a 
 the target, and it creates and kills only its own `mac-smoke` session. It installs the helper and
 the agent hooks into the target user's home, as `devbox env bootstrap` does.
 
-    python tests/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
+    python tests/smoke/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
 """
 import argparse
 import asyncio
