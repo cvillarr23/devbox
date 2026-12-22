@@ -16,7 +16,7 @@ Engineering rules that ride along:
 
 - **Agent and user text is untrusted.** Render it as plain text, or as Markdown through `<Markdown>`, which maps `parseMarkdown`'s token tree to vnodes and keeps only http(s) links (`safeUrl`). `dangerouslySetInnerHTML` is not allowed anywhere, plugins included.
 - **Focus is visible.** Every interactive element shows the `--focus` ring under `:focus-visible`.
-- **Contrast is checked.** Every token pair the components use passes WCAG AA in each theme and mode, and AAA for body text in high contrast. `app/tests/ui/tokens.test.mjs` enforces this.
+- **Contrast is checked.** Every token pair the components use passes WCAG AA in each theme and mode, and AAA for body text in high contrast. `tests/web/ui/tokens.test.mjs` enforces this.
 - **Motion is functional.** 120–180ms, for changes the eye should follow. There is none under `prefers-reduced-motion`.
 
 ## Tokens
@@ -56,10 +56,10 @@ A page using the components:
 ```html
 <link rel="stylesheet" href="/static/ui/tokens.css">
 <link rel="stylesheet" href="/static/ui/base.css">
-<script src="/static/workspace-model.js"></script>  <!-- only if it renders Markdown -->
+<script src="/static/legacy/workspace-model.js"></script>  <!-- only if it renders Markdown -->
 <!--devbox-importmap-->
 <script type="module" src="/static/ui/boot.js"></script>
-<script type="module" src="/static/my-page.js"></script>
+<script type="module" src="/static/pages/my-page.js"></script>
 ```
 
 ```js
@@ -95,10 +95,10 @@ Choosing a picker: use a segmented control (`Seg`) for up to four fixed options,
 2. **Write the module** in `app/web/ui/<name>.js`: a function component using `html` and `cx`, with props named like its neighbours'. Put its styles in `base.css` as `dx-<name>` rules that use only tokens.
 3. **Add fixtures** in `app/web/ui/fixtures/`: one named state per case that matters (default, empty, loading, error, long text, narrow, hostile text). Use generic examples such as `acme/web` and `JIRA-214`. Register the group in `fixtures/index.js`. The catalog, the snapshot tests and the CI screenshots all read this one list.
 4. **Export it** from `app/web/ui/index.js`.
-5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test app/tests/ui/` writes `app/tests/ui/__snapshots__/<group>.html`. Review the diff and commit it.
+5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test tests/web/ui/` writes `tests/web/ui/__snapshots__/<group>.html`. Review the diff and commit it.
 6. **Look at it** at `/dev/components` in each theme, at both sizes, and at phone and desktop widths. A PR touching `app/web/` gets the same views as the `ui-catalog-screenshots` artifact (linked from the *UI screenshots* job summary), rendered by `scripts/render_catalog.py`. It is not a merge gate.
 
-Tests run with `node --test 'app/tests/**/*.test.{cjs,mjs}'`, with no npm dependencies and no DOM. `app/tests/ui/_load.mjs` resolves the import map for node. Import it first, then import the components dynamically.
+Tests run with `node --test 'tests/web/**/*.test.{cjs,mjs}'`, with no npm dependencies and no DOM. `tests/web/ui/_load.mjs` resolves the import map for node. Import it first, then import the components dynamically.
 
 ## Overridable components (registry)
 
@@ -119,13 +119,13 @@ An override declares the contract it implements. It is refused if its major does
 
 ## Home page
 
-`app/web/home.js` renders the sessions page from `/api/sessions`. `app/web/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
+`app/web/pages/home.js` renders the sessions page from `/api/sessions`. `app/web/legacy/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
 
 ## Graph page
 
 `/graph` draws the session tree as a layered graph, read left to right: sessions (work manager, PMs, workers), then each session's work item (a GitHub issue or a Jira key), then its PRs inside one box per repo. A work item that several sessions share is one node, and a Jira key whose PRs span repos fans out into each repo's box. Links between work items (blocks, relates to) are dashed arcs, drawn only when both ends are on the graph. They come from the work item's `links`: for a GitHub issue, the first 10 issues it blocks and is blocked by, read from its PR's closing issue in the PR watcher's existing query; for a Jira key, its issue links, from the same lookup that fills its title. Neither costs a request of its own. `?root=<session>` shows that session and everything below it. The List/Graph switch in the top bar moves between it and the home page.
 
-- **Data.** `app/web/graph.js` polls `/api/sessions` every 5 seconds, as the home page does, and maps each entry with `cardSession` plus its parent link and full work-item key. `ui/graph-model.js` builds the nodes and edges (`build`) and runs dagre (`layout`). The layout runs again only when the graph's structure changes (`structureKey`). A poll that only changes state, such as a session starting to wait or a check going green, redraws every node where it was (`place`).
+- **Data.** `app/web/pages/graph.js` polls `/api/sessions` every 5 seconds, as the home page does, and maps each entry with `cardSession` plus its parent link and full work-item key. `ui/graph-model.js` builds the nodes and edges (`build`) and runs dagre (`layout`). The layout runs again only when the graph's structure changes (`structureKey`). A poll that only changes state, such as a session starting to wait or a check going green, redraws every node where it was (`place`).
 - **Filters.** The node-type chips drop a type from the graph and lay it out again. With work items hidden, sessions link straight to their PRs. *Needs me only* dims everything except waiting sessions, sessions with open Needs-me items, and PRs whose checks fail.
 - **Size.** The graph shows at most 200 nodes, sessions first, and says how many it left out.
 - **Selection.** A click or Enter on a node opens it in the panel on the right. A session opens as its `session-card` through the registry, with Terminal and Open. A work item lists its sessions, links and PRs. A PR shows what it was opened for and a GitHub link.
@@ -137,7 +137,7 @@ An override declares the contract it implements. It is refused if its major does
 
 ## Widgets
 
-A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidget(...)`. The session view lists that directory and imports each file as an ES module, in name order, so a new widget needs no other edit and may import from `devbox/ui`. A file that fails to load is logged and skipped. A component widget that throws while rendering shows its own "Widget failed:" line, and the other widgets keep working. The widget host (`app/web/widget-host.js`) renders each one, in `order`, inside the `widget-shell` component, with a header badge and a fold state remembered per browser (`closed.<id>`). A widget that sets `defaultOpen: false` starts folded until the user opens it (Agent todo does).
+A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidget(...)`. The session view lists that directory and imports each file as an ES module, in name order, so a new widget needs no other edit and may import from `devbox/ui`. A file that fails to load is logged and skipped. A component widget that throws while rendering shows its own "Widget failed:" line, and the other widgets keep working. The widget host (`app/web/pages/widget-host.js`) renders each one, in `order`, inside the `widget-shell` component, with a header badge and a fold state remembered per browser (`closed.<id>`). A widget that sets `defaultOpen: false` starts folded until the user opens it (Agent todo does).
 
 A widget comes in one of two forms:
 
