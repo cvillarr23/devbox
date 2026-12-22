@@ -1,6 +1,6 @@
 // /dev/components: every component in each of its fixture states, with switches for theme,
 // density and width. Plugin overrides show beside the default they replace.
-import {html, render, useState, Seg, TopBar, Badge, registry} from 'devbox/ui';
+import {html, render, useState, Seg, Select, TopBar, Badge, registry} from 'devbox/ui';
 import {setTheme, theme} from './ui/boot.js';
 import {FIXTURES} from './ui/fixtures/index.js';
 
@@ -39,7 +39,7 @@ function Catalog() {
   const pickTheme = (k) => { setTh(k); setTheme(THEMES[k]); };
   return html`<${TopBar} crumb=${html`<b>Components</b><${Badge}>${Object.keys(FIXTURES).length}<//>`}/>
     <div class="cat-controls">
-      <label>Theme <${Seg} size="sm" label="Theme" options=${Object.keys(THEMES)} value=${th} onChange=${pickTheme}/></label>
+      <label>Theme <${Select} label="Theme" value=${th} options=${Object.keys(THEMES)} onChange=${pickTheme}/></label>
       <label>Size <${Seg} size="sm" label="Size" options=${DENSITIES} value=${density} onChange=${setDensity}/></label>
       <label>Width <${Seg} size="sm" label="Width" options=${Object.keys(WIDTHS)} value=${width} onChange=${setWidth}/></label>
     </div>
