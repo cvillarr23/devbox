@@ -102,15 +102,44 @@ test('the New child form sends only what was filled in and refuses what spawn re
   assert.equal(M.spawnBody('pm',{permission_mode:'plan'}).permission_mode,'plan');
 });
 
-test('Type here is offered unless another view holds the lease, and cards lock for everyone while it is held',()=>{
-  const n=(extra)=>({name:'a',kind:'',connection:'connected',typing:false,...extra});
-  assert.deepEqual(M.typing(n(),false),{canType:true,locked:false,note:''});
-  const other=M.typing(n({typing:true}),false);
-  assert.equal(other.canType,false);assert.equal(other.locked,true);assert.match(other.note,/another view/);
-  const mine=M.typing(n({typing:true}),true);
-  assert.equal(mine.canType,true);assert.equal(mine.locked,true);assert.match(mine.note,/You are typing/);
-  assert.equal(M.typing(n({connection:'disconnected'}),false).canType,false);
-  assert.equal(M.typing(n({kind:'shell'}),false).canType,false);
+test('prompt cards pause only while someone else types, and the chip says who',()=>{
+  const n=(by)=>({name:'a',typing:by.length>0,typing_by:by});
+  assert.deepEqual(M.typing(n([]),'me',false),{mine:false,locked:false,chip:'',note:''});
+  const mine=M.typing(n([]),'me',true);  // this tab's own lease shows before the tree carries it
+  assert.equal(mine.mine,true);assert.equal(mine.locked,false);assert.equal(mine.chip,'⌨ typing');
+  assert.equal(M.typing(n(['me']),'me',false).chip,'');  // released here: the tree catches up later
+  const other=M.typing(n(['them']),'me',false);
+  assert.equal(other.locked,true);assert.equal(other.chip,'⌨ typing elsewhere');assert.match(other.note,/another view/);
+  const both=M.typing(n(['me','them']),'me',true);
+  assert.equal(both.mine,true);assert.equal(both.locked,true);assert.equal(both.chip,'⌨ typing');
+  assert.equal(M.typing(undefined,'me',false).locked,false);
+});
+
+test('the typing lease: a key takes it, keys renew it at most every 5 s, 10 s idle or a blur drop it',()=>{
+  const L=M.typingLease;
+  let r=L(undefined,'tick',0);
+  assert.deepEqual([r.send,r.wakeAt],[null,null]);  // focus or a tick alone never takes it
+  r=L(undefined,'key',1000);
+  assert.deepEqual([r.send,r.wakeAt],['take',11000]);
+  r=L(r.state,'key',3000);
+  assert.deepEqual([r.send,r.wakeAt],[null,13000]);  // within the renew window: no request
+  r=L(r.state,'key',6000);
+  assert.deepEqual([r.send,r.wakeAt],['take',16000]);  // 5 s since the last send: renewed
+  r=L(r.state,'tick',15999);
+  assert.deepEqual([r.send,r.wakeAt],[null,16000]);
+  r=L(r.state,'tick',16000);
+  assert.deepEqual([r.send,r.wakeAt,r.state.holding],['release',null,false]);
+  r=L(r.state,'tick',17000);
+  assert.equal(r.send,null);  // released once
+  r=L(r.state,'key',20000);
+  assert.equal(r.send,'take');  // the next key takes it again at once
+  const blur=L(r.state,'blur',21000);
+  assert.deepEqual([blur.send,blur.state.holding],['release',false]);
+  assert.equal(L(blur.state,'blur',22000).send,null);
+  const failed=L(r.state,'failed',20100);
+  assert.deepEqual([failed.send,failed.state.holding],[null,false]);
+  assert.equal(L(failed.state,'key',20200).send,'take');  // a failed take is retried on the next key
+  assert.ok(M.TYPING_RENEW+M.TYPING_IDLE<=15000);  // the server's lease (TYPING_LEASE) outlives an idle renewal
 });
 
 test('confirmation tiers follow the design table',()=>{
@@ -145,6 +174,8 @@ test('answer outcomes: stale swaps the prompt, busy names the cause',()=>{
   assert.match(M.answerOutcome(423,{reason:'user typing'}).message,/typing/i);
   assert.equal(M.answerOutcome(503,{}).kind,'offline');
   assert.equal(M.answerOutcome(501,{}).kind,'old');
+  assert.equal(M.answerOutcome(403,{}).message,'Could not send the answer (HTTP 403).');  // a plain-text refusal
+  assert.equal(M.answerOutcome(500,{error:'boom'}).message,'boom');
 });
 
 test('a plan counts as scrolled only when laid out',()=>{
@@ -219,10 +250,9 @@ test('prewarm loads the PM\'s connected children in rail order within the cap',(
   assert.deepEqual(M.framePrewarm(s,['b','x'],2),[]);
 });
 
-test('only the selected, shown frame is visible, and only the typing one is writable',()=>{
-  const v=(name,o)=>M.frameView(name,{selected:'a',typingChild:null,shown:true,...o});
-  assert.equal(v('a'),'readonly');
-  assert.equal(v('a',{typingChild:'a'}),'typing');
+test('only the selected, shown frame is visible, and it is live',()=>{
+  const v=(name,o)=>M.frameView(name,{selected:'a',shown:true,...o});
+  assert.equal(v('a'),'live');
   assert.equal(v('b'),'hidden');
   assert.equal(v('a',{shown:false}),'hidden');
 });
@@ -235,7 +265,7 @@ test('the frame slot height follows the pane, not what sits above it',()=>{
 });
 
 test('the slot reserve covers the chrome above the terminal, grows only, and restarts with the pane height',()=>{
-  // Header 110 + typing bar 38 + note 20 = 168 above the slot, plus 40 of cards that scroll instead, plus 8 padding.
+  // Header 130 + frame note 38 = 168 above the slot, plus 40 of cards that scroll instead, plus 8 padding.
   let r = M.slotReserve(800, 208, 40, 8, null);
   assert.deepEqual(r, {height:800, reserve:176});
   assert.equal(M.frameSlotHeight(800, r.reserve), 624);  // the whole terminal fits: 176 + 624 = 800

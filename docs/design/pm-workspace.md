@@ -101,15 +101,16 @@ The main area shows one of three things:
 
 Each child's terminal is loaded once and stays connected, like the PM's own, so switching back to a child shows its screen at once with no reload. The PM's children are loaded ahead, one at a time, and any other child joins when first viewed. The page keeps at most 8 (`FRAME_CAP`) and drops the least recently viewed one past that, or a child that ended or disconnected.
 
-**Typing into a child without leaving the PM tab:** clicking the terminal, or **Type here**, turns the preview *writable in place*: the frame is already the normal terminal connection (the same one the full view uses). Starting to type only lifts its client-side guard, with no reload, under a bar reading "Typing into billing-api · pane 0". A click anywhere on the page outside the terminal, **Stop typing**, or selecting another child returns it to the read-only view. **Esc** is not captured, so it reaches the agent (to interrupt Claude, for example). Rules:
-- While typing, that child's prompt card buttons are disabled, so a keystroke and a button can't race on the same dialog.
-- Keystrokes go straight to the terminal, as in the full view. They are not audited one by one. Starting to type is recorded as a `user_action` (`action: "terminal_input"`).
-- The preview is read-only until clicked, so a stray `1` typed while reading a plan can never approve it. The read-only state is enforced in the page: a non-typing frame is `inert` (no focus, keys or pointer) under a transparent overlay that turns a click into Type here.
-- On a phone, tapping the `>_` view does the same thing full screen.
+**Typing into a child without leaving the PM tab:** the selected child's terminal is live. It is the normal terminal connection (the same one the full view uses), and a click or a tap goes straight into it, so the first key already reaches the agent. There is no typing mode to start or stop. Rules:
+- A key or a tap in the terminal takes this tab's **user-typing lease** on the child, and the lease is dropped 10 seconds after the last key or when the terminal loses focus (see [Typing collisions](#14-behaviour-and-edge-cases)). Focus alone never takes it.
+- The only signal is a "⌨ typing" chip in the child's header and a focus ring on the terminal. The chip's slot is always there, so neither moves the layout. Another tab sees "⌨ typing elsewhere", and its prompt buttons for that child pause until the lease ends. The typing tab's own buttons stay on: pressing one moves focus off the terminal, and the page drops its lease before it sends the answer.
+- Keystrokes go straight to the terminal, as in the full view. They are not audited one by one. Each burst of typing (a new lease) is recorded as a `user_action` (`action: "terminal_input"`).
+- Switching to a child never focuses its terminal by itself, so a stray `1` typed while reading a plan can never approve it. Only the selected, shown terminal takes input: every other frame is `inert` (no focus, keys or pointer).
+- **Esc** is not captured, so it reaches the agent (to interrupt Claude, for example).
 
 **Open full terminal** stays for longer work (resize, scrollback, the child's own sidebar).
 
-**Maximize ⤢** (desktop only) makes the child's terminal fill the window below the top bar, without leaving the workspace. The frame host is laid over the whole area instead of over the slot, so the iframe is resized in place: no reload, scrollback intact. The rail and the pane are hidden (the pane with `visibility:hidden`, so layout and the PM's terminal keep their sizes). A floating **Restore** control (with **Stop typing** while the lease is held) and Esc, when focus is outside the terminal, bring the layout back. Switching children stays maximized; leaving child mode does not. The state is per page and not saved.
+**Maximize ⤢** (desktop only) makes the child's terminal fill the window below the top bar, without leaving the workspace. The frame host is laid over the whole area instead of over the slot, so the iframe is resized in place: no reload, scrollback intact. The rail and the pane are hidden (the pane with `visibility:hidden`, so layout and the PM's terminal keep their sizes). A floating **Restore** control and Esc, when focus is outside the terminal, bring the layout back. Switching children stays maximized; leaving child mode does not. The state is per page and not saved.
 
 **Open full terminal** navigates to `/view/<child>?from=<pm>`. That page shows a "← Back to <pm>" chip in its toolbar, which returns to `/view/<pm>?child=<child>` with the same child selected. The browser's back button does the same. The existing right-hand sidebar (notes, agents, settings) stays and always belongs to the PM.
 
@@ -591,11 +592,11 @@ Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta
 
 ## 14. Behaviour and edge cases
 
-**Typing collisions.** Three things can type into a child's pane: the user typing in the preview (**Type here**), a prompt answer, and a message nudge. Nudges go only to idle agents, which is exactly when the user is likely to be typing. Rules:
-- While the user is typing into a child's preview, the server holds that child as **user-typing**, a lease the page renews every 10 seconds that ends when typing stops or the lease lapses.
-- For a remote target the gateway mirrors the lease to the helper in each `snapshot` request (the `typing` helper feature, as remaining seconds so clock skew does not matter), because the helper runs that child's nudges.
+**Typing collisions.** Three things can type into a child's pane: the user typing in the live terminal, a prompt answer, and a message nudge. Nudges go only to idle agents, which is exactly when the user is likely to be typing. Rules:
+- While the user types into a child's terminal, the server holds that child as **user-typing**. Each tab holds the lease under its own id, and any number of tabs may hold it at once, so a second tab is never refused. The page takes it on the first key or tap, renews it at most every 5 seconds while keys keep coming, and releases it after 10 seconds without a key, on blur, on a switch to another child and when the page goes away. The server's lease lasts 15 seconds (`TYPING_LEASE`), so a page that dies lets it lapse by itself. The timing lives in `typingLease` in `workspace-model.js`.
+- For a remote target the gateway mirrors the lease to the helper in each `snapshot` request (the `typing` helper feature, as the longest-lived holder's remaining seconds so clock skew does not matter), because the helper runs that child's nudges.
 - During the lease, message nudges to that child are deferred (the message still lands in the inbox and is nudged after the lease ends), and the answer route returns `423 busy` with `reason: "user typing"`.
-- Prompt cards for that child are disabled in every open tab, not only the tab that is typing; the tree stream carries the lease as `typing: true` on the node.
+- The tree stream carries the lease as `typing: true` and `typing_by` (the holder ids) on the node. Prompt cards for that child pause in every tab that does not hold the lease itself.
 - A prompt answer holds the same lock for its claim, look and type steps, so a nudge never lands between a digit and its Enter.
 
 **What the PM agent knows about prompts.**

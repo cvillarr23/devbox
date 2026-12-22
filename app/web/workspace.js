@@ -27,9 +27,12 @@
   const expanded = new Set();
   let promptBox, needsBox, msgBox, msgThread = null, msgTimer = null, rail, pane, term, header, cards, termBox, frameSlot, frameHost, frameNote, queue, linksBox, shellBox, shellFrame, shellTitle, formBox, lastText = {};
   let seenOpen = 0, shellShown = null, focusPrompt = null;
-  let typingChild = null, typingHolder = null, typingTimer = null, typingBar;
+  const typingHolder = 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random());  // this tab, on every child's typing lease
+  const leases = new Map();  // child -> {state, timer}: this tab's typing lease (M.typingLease)
+  const leaseChain = new Map();  // child -> its last lease request, so a take never lands after its release
+  let typingChip;
   let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
-  const frames = new Map();  // child -> {iframe, overlay, loaded}: its terminal, loaded once (see syncFrames)
+  const frames = new Map();  // child -> {iframe, loaded}: its terminal, loaded once (see syncFrames)
   let frameOrder = [], warming = null;
   const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
@@ -90,7 +93,6 @@
 
   function select(child, remember = true) {
     if (ctx.panel && !ctx.panel.hidden) ctx.hideBrowser();
-    if (typingChild && typingChild !== child) closeTyping();
     selected = child;
     mode = child ? 'child' : 'pm';
     if (remember) setUrl(child);
@@ -169,7 +171,7 @@
     header.hidden = !show.head;
     cards.hidden = !show.cards || !cardsOn();
     linksBox.hidden = !show.links;
-    termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && !typingChild && cardsOn());
+    termBox.hidden = !show.term || (!!ctx.prefs.get(hideKey(), false) && cardsOn());
     queue.hidden = !show.queue;
     msgBox.hidden = !show.messages;
     if (!show.messages) stopMessagePoll();
@@ -342,15 +344,13 @@
     msgBox = el('div', undefined, 'ws-messages');
     termBox = el('div', undefined, 'ws-term');
     frameNote = el('div', '', 'muted ws-note');
-    typingBar = el('div', undefined, 'ws-typing-bar');  // always there, so the terminal keeps its size
-    readOnlyBar();
     frameSlot = el('div', undefined, 'ws-frame-slot');  // where the selected child's frame is laid over
-    termBox.append(frameNote, typingBar, frameSlot);
+    termBox.append(frameNote, frameSlot);
+    typingChip = el('span', '', 'dx-badge ws-typing-chip');
     frameHost = el('div', undefined, 'ws-frame-host');
     frameHost.style.visibility = 'hidden';
     pane.parentElement.append(frameHost);
     maxBar = el('div', undefined, 'ws-max-bar');
-    maxBar.dataset.typingKeep = '';  // clicking it is not a click outside the terminal
     maxBar.hidden = true;
     pane.parentElement.append(maxBar);
     document.addEventListener('keydown', onMaxKey);
@@ -380,7 +380,7 @@
     const n = state.nodes[selected];
     const text = JSON.stringify(n);
     if (lastText.child === selected && lastText.node === text) return;
-    lastText = {child: selected, node: text};
+    lastText = {child: selected, node: text, cards: lastText.child === selected ? lastText.cards : undefined};
 
     const h = document.createDocumentFragment();
     const title = el('div', undefined, 'ws-title');
@@ -388,7 +388,7 @@
     const bar = el('div', undefined, 'ws-bar');
     const parts = [n.state + (n.agents && n.agents[0] ? ' · ' + n.agents[0].agent : '')];
     if (n.branch) parts.push(n.branch);
-    bar.append(el('span', parts.join(' · ')), prSlot(n, 'header'));
+    bar.append(el('span', parts.join(' · ')), prSlot(n, 'header'), typingChip);
     const headerItem = workItemSlot(n);
     if (headerItem) bar.append(headerItem);
     if (n.unread) {
@@ -404,19 +404,11 @@
     const hide = el('button', ctx.prefs.get(hideKey(), false) ? 'Show terminal ▾' : 'Hide terminal ▴', 'btn');
     hide.type = 'button';
     hide.onclick = () => { ctx.prefs.set(hideKey(), !ctx.prefs.get(hideKey(), false)); lastText = {}; render(); syncFrames(); };
-    const t = M.typing(n, typingChild === n.name);
-    const type = el('button', 'Type here', 'btn');
-    type.type = 'button';
-    type.disabled = !t.canType;
-    type.title = t.canType ? 'Type into this child\'s terminal here; click outside it to stop' : (t.note || 'This child is not connected');
-    type.onclick = () => openTyping(n.name);
-    type.dataset.typingKeep = '';  // pressing it while typing is not a click outside
     const msg = action('Message', () => showMessages(n.name));
-    actions.append(type, full, hide, msg);
+    actions.append(full, hide, msg);
     if (!isPhone()) {
       const max = action('Maximize ⤢', () => setMaximized(true));
       max.classList.add('ws-max-btn');
-      max.dataset.typingKeep = '';  // pressing it while typing keeps the lease
       actions.insertBefore(max, hide);
     }
     if (window.devboxMembership && n.kind !== 'shell') {
@@ -426,17 +418,25 @@
       actions.append(detach);
     }
     h.append(title, bar, actions);
-    h.append(el('div', t.note || '', 'ws-note-typing'));  // always there, so the header keeps its height
     header.replaceChildren(h);
+    syncChip();
+    termBox.hidden = !!ctx.prefs.get(hideKey(), false) && cardsOn();
+    renderLinks(n);
+    renderCards(n);
+  }
 
+  // Cards are rebuilt only when their prompts or lock change, not on every patch to the node
+  // (activity, usage): a rebuild replaces the buttons, and a tap that straddles one is lost.
+  function renderCards(n) {
+    const sig = JSON.stringify([n.name, n.prompts, lockedFor(n), cardsOn()]);
+    if (lastText.cards === sig) return;
+    lastText.cards = sig;
     const c = document.createDocumentFragment();
     if (cardsOn()) for (const p of n.prompts || []) c.append(renderCard(p, n));
     if (cardsOn() && !(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
     cards.replaceChildren(c);
     const target = focusPrompt && [...cards.children].find((k) => k.dataset.promptId === focusPrompt);
     if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); focusPrompt = null; }
-    termBox.hidden = !!ctx.prefs.get(hideKey(), false) && typingChild !== n.name && cardsOn();
-    renderLinks(n);
   }
 
   // Needs me: the subtree's pending prompts, oldest first, then its open Needs-me items.
@@ -444,6 +444,16 @@
     const all = [];
     for (const n of M.descendants(state.nodes, state.root)) for (const p of n.prompts || []) all.push([n, p]);
     all.sort((a, b) => (a[1].created_at || 0) - (b[1].created_at || 0));
+    renderQueueCards(all);
+    renderNeeds(all.length);
+    loadNeeds();
+  }
+
+  // Like renderCards: rebuilt only when a prompt or a lock changes, so a tap is never lost to a patch.
+  function renderQueueCards(all) {
+    const sig = JSON.stringify(all.map(([n, p]) => [n.name, n.title, p, lockedFor(n)]));
+    if (lastText.queue === sig) return;
+    lastText.queue = sig;
     const out = document.createDocumentFragment();
     if (all.length) out.append(el('div', 'Prompts · ' + all.length + ' · oldest first', 'ws-needs-group'));
     for (const [n, p] of all) {
@@ -455,8 +465,6 @@
       out.append(wrap);
     }
     promptBox.replaceChildren(out);
-    renderNeeds(all.length);
-    loadNeeds();
   }
 
   // --- Needs-me items: the subtree's, read again whenever a session's needs rev moves ---------
@@ -775,95 +783,71 @@
     linksBox.replaceChildren(out);
   }
 
-  // --- Type here: the preview turns writable in place ----------------------------
-  // Clicking the read-only view (or Type here) takes the child's user-typing lease and makes its
-  // cached frame writable, with no reload (see syncFrames). The lease is renewed every 10 s and
-  // released on stop. Opening it is audited. A click anywhere on the page outside the terminal
-  // stops typing; Esc goes to the agent. Prompt buttons stay off in every tab while the lease is held.
-  async function lease(child, path = 'typing') {
-    const r = await post('/api/sessions/' + encodeURIComponent(child) + '/' + path, {holder: typingHolder, via: ctx.pm});
-    return r;
+  // --- typing: the selected terminal is live, and typing into it holds the child's lease -------
+  // A key or a tap in the terminal takes this tab's user-typing lease, and it is dropped after a short
+  // idle or when the terminal loses focus (M.typingLease has the timing). While anyone holds it, the
+  // child's message nudges wait and other tabs pause its prompt buttons. Several tabs may hold it at
+  // once. Taking it is audited once per burst of typing.
+  function leaseEvent(child, event) {
+    const cur = leases.get(child);
+    if (event !== 'key' && !(cur && cur.state.holding)) return leaseChain.get(child) || Promise.resolve();
+    const r = M.typingLease(cur && cur.state, event, Date.now());
+    if (cur) clearTimeout(cur.timer);
+    const timer = r.wakeAt === null ? null : setTimeout(() => leaseEvent(child, 'tick'), r.wakeAt - Date.now());
+    leases.set(child, {state: r.state, timer});
+    if (r.state.holding !== !!(cur && cur.state.holding)) syncChip();
+    if (r.send) leaseChain.set(child, (leaseChain.get(child) || Promise.resolve()).then(() => leaseRequest(child, r.send)));
+    return leaseChain.get(child) || Promise.resolve();
   }
 
-  // Clicks inside the writable iframe never reach this document, so any mousedown here is outside it.
-  function onOutside(e) {
-    if (typingBar.contains(e.target) || (e.target.closest && e.target.closest('[data-typing-keep]'))) return;
-    closeTyping();
+  async function leaseRequest(child, send) {
+    const r = await post('/api/sessions/' + encodeURIComponent(child) + '/' + (send === 'take' ? 'typing' : 'typing/release'),
+      {holder: typingHolder, via: ctx.pm}).catch(() => ({ok: false}));
+    if (send === 'take' && !r.ok) leaseEvent(child, 'failed');  // the next key tries again
   }
 
-  async function openTyping(child) {
-    if (typingChild) { focusTyping(); return; }
-    // Writable at once; the lease is taken in the background and rolled back if refused.
-    typingHolder = 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random());
-    typingChild = child;
-    const holder = typingHolder;
-    const node = state.nodes[child] || {};
-    const stop = action('Stop typing', () => closeTyping());
-    typingBar.dataset.typing = '';
-    typingBar.replaceChildren(el('strong', 'Typing into ' + (node.title || child) + ' · pane ' + ((node.agents && node.agents[0] && node.agents[0].pane) || '0')),
-      el('span', 'Click outside the terminal to stop', 'muted'), stop);
-    document.addEventListener('mousedown', onOutside, true);
-    typingTimer = setInterval(async () => {
-      const again = await lease(child).catch(() => ({ok: false}));
-      if (!again.ok && typingChild === child && typingHolder === holder) closeTyping(true);  // the lease lapsed or another view took it
-    }, 10000);
-    lastText = {};
-    render();
-    syncFrames();
-    const r = await lease(child);
-    if (typingHolder !== holder) {  // stopped while the request was in flight: don't leave the lease it took
-      if (r.ok) post('/api/sessions/' + encodeURIComponent(child) + '/typing/release', {holder, via: ctx.pm}).catch(() => {});
-      return;
-    }
-    if (!r.ok) {
-      await closeTyping(true);
-      alert(r.data && r.data.reason === 'user typing' ? 'Someone else is typing into ' + child + ' in another view.' : 'Could not start typing: ' + ((r.data && r.data.error) || 'failed'));
-      return;
-    }
-    if (selected !== child) closeTyping();  // switched away meanwhile: release
+  const holding = (child) => !!(leases.get(child) && leases.get(child).state.holding);
+
+  // Keys and taps in a terminal frame never reach this document. The frame is same-origin, so this
+  // listens inside it, again on each load (a reconnect is a new document). The soft keyboard on a
+  // phone may send only input events.
+  function watchTyping(child, f) {
+    try {
+      const win = f.iframe.contentWindow, doc = win.document;
+      const active = () => leaseEvent(child, 'key');
+      for (const type of ['keydown', 'input', 'pointerdown']) doc.addEventListener(type, active, true);
+      win.addEventListener('focus', () => { frameHost.dataset.focus = ''; });
+      win.addEventListener('blur', () => { delete frameHost.dataset.focus; leaseEvent(child, 'blur'); });
+    } catch {}  // not reachable: it takes no lease
   }
 
-  function readOnlyBar() {
-    delete typingBar.dataset.typing;
-    typingBar.replaceChildren(el('span', 'Read-only · click the terminal to type', 'muted'));
+  // The one typing signal: a chip in the header. Its slot is always there (hidden, not removed),
+  // so it never moves the layout.
+  function syncChip() {
+    if (!typingChip || !state || !selected) return;
+    const t = M.typing(state.nodes[selected], typingHolder, holding(selected));
+    typingChip.textContent = t.chip || '⌨ typing';
+    typingChip.classList.toggle('accent', t.mine);
+    typingChip.style.visibility = t.chip ? 'visible' : 'hidden';
+    typingChip.title = t.note || (t.mine ? 'Your keys go to this child; its message nudges wait until you stop.' : '');
   }
 
-  function focusTyping() {
-    const f = frames.get(typingChild);
-    if (!f) return;
-    f.iframe.focus();
-    try { f.iframe.contentWindow.focus(); } catch {}
-  }
-
-  async function closeTyping(lost) {
-    if (!typingChild) return;
-    const child = typingChild;
-    clearInterval(typingTimer);
-    typingTimer = null;
-    document.removeEventListener('mousedown', onOutside, true);
-    readOnlyBar();
-    const f = frames.get(child);
-    if (f && document.activeElement === f.iframe) f.iframe.blur();
-    typingChild = null;
-    lastText = {};
-    render();
-    syncFrames();  // inert again before the release goes out
-    const holder = typingHolder;
-    if (!lost) await lease(child, 'typing/release').catch(() => {});
-    if (typingHolder === holder) typingHolder = null;
-  }
-  // A page that goes away releases its lease; otherwise it lapses after 30 s.
+  // A page that goes away releases its leases; otherwise they lapse on their own.
   addEventListener('pagehide', () => {
-    if (typingChild) fetch('/api/sessions/' + encodeURIComponent(typingChild) + '/typing/release', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({holder: typingHolder}), keepalive: true});
+    for (const child of leases.keys()) {
+      if (!holding(child)) continue;
+      fetch('/api/sessions/' + encodeURIComponent(child) + '/typing/release', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({holder: typingHolder, via: ctx.pm}), keepalive: true});
+    }
   });
 
   // --- child terminals ---------------------------------------------------
   // Each child has one writable terminal frame (/s/N/), loaded once and kept connected: the PM's
   // children are loaded ahead (up to M.FRAME_CAP), any other viewed child joins the cache, and
   // the least recently viewed is dropped past the cap. A switch or a click-in never reloads.
-  // A frame is read-only on this side: until Type here takes the lease it is `inert` (no focus,
-  // keys or pointer) under an overlay whose click starts typing.
+  // Only the selected, shown frame is live: a click goes straight into it. Every other frame is
+  // `inert` (no focus, keys or pointer). A switch never focuses the terminal by itself, so a stray
+  // key meant for the page can't answer a prompt.
   //
   // Frames sit in frameHost, laid over frameSlot and never hidden with display:none: moving an
   // iframe reloads it, and a terminal that loads or resizes with no layout box would send zellij
@@ -897,7 +881,6 @@
   function renderMaxBar() {
     const restore = action('Restore ⤡', () => setMaximized(false));
     const parts = [restore];
-    if (typingChild) parts.unshift(el('span', 'Typing into ' + typingChild, 'muted'), action('Stop typing', () => closeTyping()));
     maxBar.replaceChildren(...parts);
   }
 
@@ -944,20 +927,15 @@
 
   async function ensureFrame(child) {
     if (frames.has(child)) return frames.get(child);
-    const f = {iframe: document.createElement('iframe'), overlay: el('div', undefined, 'ws-frame-overlay'), loaded: false};
+    const f = {iframe: document.createElement('iframe'), loaded: false};
     frames.set(child, f);
     f.iframe.title = 'Terminal: ' + child;
     f.iframe.className = 'ws-frame';
     f.iframe.allow = 'clipboard-read; clipboard-write';
     f.iframe.inert = true;
-    f.iframe.style.visibility = f.overlay.style.visibility = 'hidden';
-    f.overlay.title = 'Click to type into this terminal';
-    f.overlay.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      if (selected === child && M.typing(state.nodes[child], false).canType) openTyping(child);
-    });
-    f.iframe.addEventListener('load', () => { f.loaded = true; if (typingChild === child) focusTyping(); });
-    frameHost.append(f.iframe, f.overlay);
+    f.iframe.style.visibility = 'hidden';
+    f.iframe.addEventListener('load', () => { f.loaded = true; watchTyping(child, f); });
+    frameHost.append(f.iframe);
     const res = await fetch('/api/sessions/' + encodeURIComponent(child)).catch(() => null);
     const info = res && res.ok ? await res.json().catch(() => ({})) : {};
     if (frames.get(child) !== f) return null;  // dropped while the lookup was in flight
@@ -975,7 +953,7 @@
     if (!f) return;
     frames.delete(child);
     f.iframe.remove();  // closes its connection
-    f.overlay.remove();
+    leaseEvent(child, 'blur');
     frameOrder = frameOrder.filter((n) => n !== child);
     if (warming === child) warming = null;
   }
@@ -999,11 +977,10 @@
       : frames.has(selected) ? frames.get(selected).failed || ''
       : 'Terminal unavailable: the session is ' + (node.connection || 'not connected') + '.';
     for (const [name, f] of frames) {
-      const view = M.frameView(name, {selected, typingChild, shown});
+      const view = M.frameView(name, {selected, shown});
       f.iframe.style.visibility = view === 'hidden' ? 'hidden' : 'visible';
-      f.iframe.inert = view !== 'typing';
-      f.overlay.style.visibility = view === 'readonly' ? 'visible' : 'hidden';
-      if (view === 'typing' && !f.iframe.contains(document.activeElement) && document.activeElement !== f.iframe) focusTyping();
+      f.iframe.inert = view === 'hidden';
+      if (view === 'hidden') leaseEvent(name, 'blur');  // switched away or covered: typing there stopped
     }
     placeHost();
     if (shown || frameHost.style.width) warm();
@@ -1086,7 +1063,7 @@
     });
   }
 
-  const lockedFor = (node) => !!node && M.typing(node, typingChild === node.name).locked;
+  const lockedFor = (node) => !!node && M.typing(node, typingHolder, holding(node.name)).locked;
 
   // POST the answer; map the outcome onto the card. A stale answer typed nothing.
   async function submitAnswer(prompt, node, body, card) {
@@ -1096,10 +1073,11 @@
     card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     let outcome;
     try {
+      await leaseEvent(node.name, 'blur');  // this tab's own typing must not make its answer busy
       const r = await post('/api/sessions/' + encodeURIComponent(node.name) + '/prompts/' + encodeURIComponent(prompt.id) + '/answer', {...body, via_pm: ctx.pm});
       outcome = M.answerOutcome(r.status, r.data);
     } catch (err) {
-      outcome = {kind: 'error', message: 'Could not send the answer.'};
+      outcome = {kind: 'error', message: 'Could not send the answer (' + ((err && err.message) || 'network error') + ').'};
     }
     sending.delete(prompt.id);
     delete card.dataset.sending;
@@ -1137,7 +1115,7 @@
       const wait = tier.needsScrollEnd && !scrolledEnd.has(prompt.id);
       b.disabled = locked || wait;
       b.dataset.off = wait ? '1' : '';
-      b.title = locked ? 'Someone is typing into this child' : wait ? 'Scroll the plan to its end first' : '';
+      b.title = locked ? M.typing(node, typingHolder, false).note : wait ? 'Scroll the plan to its end first' : '';
     };
     const gates = [];
     for (const c of m.choices) {
@@ -1183,7 +1161,6 @@
     const head = el('div', undefined, 'ws-card-head');
     head.append(el('strong', m.title), el('span', [node && (node.title || node.name), m.agent, M.ago(prompt.created_at, Date.now() / 1000)].filter(Boolean).join(' · '), 'muted'));
     card.append(head);
-    if (locked) card.append(el('div', M.typing(node, typingChild === node.name).note, 'muted ws-note-typing'));
     if (m.context) {
       const d = el('details', undefined, 'ws-why');
       d.append(el('summary', 'Why it’s asking'), el('div', m.context));

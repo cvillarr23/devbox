@@ -426,12 +426,10 @@ async def session(request):
         holder = data.get('holder')
         if action == 'typing/release':
             return web.json_response({'released': await asyncio.to_thread(store.release_typing, name, holder)})
-        had = await asyncio.to_thread(store.typing_held, name)  # flock: off the event loop
+        had = await asyncio.to_thread(store.typing_holders, name)  # flock: off the event loop
         lease = await asyncio.to_thread(store.take_typing, name, holder)  # takes it, or renews this holder's own
-        if lease is None:
-            return web.json_response({'error': 'busy', 'reason': 'user typing'}, status=423)
         via = data.get('via')
-        if not (had and had['holder'] == holder):  # opening the modal, not renewing it
+        if holder not in had:  # a burst of typing starts, not a renewal
             sessions = [name] + ([via] if isinstance(via, str) and via in rt.sessions and via != name else [])
             await asyncio.to_thread(_audit_user_action, request, sessions, target=name, action='terminal_input', result='delivered')
         return web.json_response(lease)

@@ -237,16 +237,45 @@ def test_nudge_never_lands_between_a_digit_and_its_enter(monkeypatch):
 
 # --- user-typing lease -------------------------------------------------------
 
-def test_typing_lease_take_renew_release():
+def test_typing_lease_has_any_number_of_holders_each_releasing_its_own():
     lease = store.take_typing("s1", "tab-a")
     assert lease["holder"] == "tab-a" and lease["until"] > time.time()
-    assert store.take_typing("s1", "tab-b") is None
-    assert store.renew_typing("s1", "tab-a")["holder"] == "tab-a"
-    assert store.renew_typing("s1", "tab-b") is None
-    assert store.release_typing("s1", "tab-b") is False
-    assert store.release_typing("s1", "tab-a") is True and store.typing_held("s1") is None
+    assert store.take_typing("s1", "tab-b")["holder"] == "tab-b"  # another tab is never refused
+    assert store.typing_holders("s1") == ["tab-a", "tab-b"]
+    assert store.release_typing("s1", "tab-c") is False
+    assert store.release_typing("s1", "tab-a") is True and store.typing_held("s1")["holder"] == "tab-b"
+    assert store.release_typing("s1", "tab-b") is True and store.typing_held("s1") is None
+    assert not os.path.exists(store._typing_path("s1"))
+
+
+def test_typing_lease_lapses_per_holder_after_its_ttl():
     store.take_typing("s1", "tab-a", ttl=-1)
-    assert store.typing_held("s1") is None and store.take_typing("s1", "tab-b")["holder"] == "tab-b"
+    assert store.typing_held("s1") is None and store.typing_holders("s1") == []
+    store.take_typing("s1", "tab-a", ttl=store.TYPING_LEASE)
+    store.take_typing("s1", "tab-b", ttl=-1)
+    assert store.typing_holders("s1") == ["tab-a"]
+    renewed = store.take_typing("s1", "tab-a", ttl=60)  # a renewal pushes the end out
+    assert store.typing_held("s1") == renewed
+
+
+def test_typing_held_is_the_longest_lived_holder():
+    store.take_typing("s1", "tab-a", ttl=5)
+    store.take_typing("s1", "tab-b", ttl=10)
+    assert store.typing_held("s1")["holder"] == "tab-b"
+
+
+def test_typing_lease_reads_the_older_single_holder_file():
+    store._ensure_dir("s1")
+    store._atomic_write(store._typing_path("s1"), json.dumps({"holder": "tab-a", "until": time.time() + 10}))
+    assert store.typing_holders("s1") == ["tab-a"]
+    store.take_typing("s1", "tab-b")
+    assert store.typing_holders("s1") == ["tab-a", "tab-b"]
+
+
+def test_typing_lease_rejects_a_bad_holder():
+    for bad in ("", None, "x" * 129):
+        with pytest.raises(ValueError):
+            store.take_typing("s1", bad)
 
 
 def test_answer_and_nudge_wait_while_the_user_types(monkeypatch):
