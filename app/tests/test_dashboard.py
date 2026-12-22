@@ -277,7 +277,10 @@ async def test_pages_carry_a_csp_that_allows_only_hashed_inline_script(dashboard
     # The only inline script left is the import map, and its hash is the policy's.
     inline = [m for m in server._INLINE_SCRIPT.finditer(body) if 'src=' not in m['attrs']]
     assert [m['attrs'] for m in inline] == [' type="importmap"']
-    assert next(iter(server._inline_script_hashes(body))) in csp
+    assert ' style="' not in body
+    style_src = next(d for d in csp.split('; ') if d.startswith('style-src'))
+    assert "'unsafe-inline'" not in style_src
+    assert next(iter(server._inline_hashes(server._INLINE_SCRIPT, body))) in csp
 
 
 @pytest.mark.asyncio
@@ -292,7 +295,7 @@ def test_csp_hashes_the_inline_script_of_a_gzipped_proxied_page():
     page = '<html><script>run()</script></html>'
     response = web.Response(body=gzip.compress(page.encode()), content_type='text/html', headers={'Content-Encoding': 'gzip'})
     server._add_csp(response)
-    assert next(iter(server._inline_script_hashes(page))) in response.headers['Content-Security-Policy']
+    assert next(iter(server._inline_hashes(server._INLINE_SCRIPT, page))) in response.headers['Content-Security-Policy']
 
 
 @pytest.mark.asyncio
@@ -306,3 +309,15 @@ async def test_denied_and_static_html_pages_carry_the_csp(dashboard):
     if static_html.status == 200:
         assert "script-src 'self' 'wasm-unsafe-eval' 'sha256-" in static_html.headers['Content-Security-Policy']
     assert "font-src 'self' data:" in server.CSP_BASE
+
+
+def test_csp_allows_a_page_style_block_by_hash_only():
+    csp = server._csp('<style>a{color:red}</style><div style="x:y"></div>')
+    style_src = next(d for d in csp.split('; ') if d.startswith('style-src'))
+    assert "'sha256-" in style_src and "'unsafe-inline'" not in style_src
+
+
+def test_terminal_pages_keep_inline_styles_but_not_inline_script():
+    csp = server._csp('<script>run()</script>', terminal=True)
+    assert "style-src 'self' 'unsafe-inline'" in csp
+    assert "script-src 'self' 'wasm-unsafe-eval' 'sha256-" in csp and "'unsafe-inline'" not in csp.split('style-src')[0]

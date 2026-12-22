@@ -12,11 +12,11 @@ devbox.registerWidget({
       <label>Working directory <span class="muted">(used when the session is (re)created)</span></label>
       <input data-field="cwd" placeholder="/workspace">
       <label>Color</label>
-      <div class="swatches" style="display:flex;gap:.3rem;flex-wrap:wrap;align-items:center"></div>
-      <label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-pref="autoReconnect" style="width:auto"> Reconnect and resume the agent automatically when opened <span class="muted">(this browser)</span></label>
-      <label style="display:flex;gap:.4rem;align-items:center">Prompt cards <select data-pref="promptCards" style="width:auto"><option value="auto">Auto (on for mobile)</option><option value="on">On</option><option value="off">Off</option></select> <span class="muted">(PM workspace, this browser)</span></label>
-      <div class="muted status" style="margin-top:.4rem">&nbsp;</div>
-      <div style="margin-top:.8rem;display:flex;justify-content:space-between;align-items:center">
+      <div class="swatches wg-swatches"></div>
+      <label class="wg-pref"><input type="checkbox" data-pref="autoReconnect"> Reconnect and resume the agent automatically when opened <span class="muted">(this browser)</span></label>
+      <label class="wg-pref">Prompt cards <select data-pref="promptCards"><option value="auto">Auto (on for mobile)</option><option value="on">On</option><option value="off">Off</option></select> <span class="muted">(PM workspace, this browser)</span></label>
+      <div class="muted status wg-status">&nbsp;</div>
+      <div class="wg-kill-row">
         <span class="muted">Session: ${ctx.session}</span>
         <button class="btn danger" data-act="kill">Kill session</button>
       </div>`;

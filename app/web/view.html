@@ -11,6 +11,16 @@
 <script type="module" src="/static/ui/boot.js"></script>
 <script type="module" src="/static/ui/terminal-theme.js"></script>
 <style>
+/* Rules for markup the widgets build as strings: a style attribute there would break the page's CSP. */
+.wg-swatches{display:flex;gap:.3rem;flex-wrap:wrap;align-items:center}
+.wg-pref{display:flex;gap:.4rem;align-items:center}
+.wg-pref input,.wg-pref select{width:auto}
+.wg-status{margin-top:.4rem}
+.wg-kill-row{margin-top:.8rem;display:flex;justify-content:space-between;align-items:center}
+.wg-notify{margin-top:.5rem}
+#browser-panel{position:absolute;inset:0;z-index:6;background:var(--bg)}
+#browser-panel nav{padding:.5rem;display:flex;gap:1rem}
+#browser-frame{width:100%;height:calc(100% - 48px);border:0}
 /* Old names for the design tokens (ui/tokens.css), until this page moves onto the components.
    --session-color is the session's own colour from its settings, on the rail and sidebar edge. */
 :root{
@@ -164,7 +174,7 @@ body.ws-max .ws-frame-host{z-index:7}
   <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><span id="unread-status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button><span id="session-menu-error" role="alert"></span><span id="session-menu"></span>
 </nav>
 <div id="app">
-  <section id="browser-panel" hidden style="position:absolute;inset:0;z-index:6;background:var(--bg)"><nav style="padding:.5rem;display:flex;gap:1rem"><button class="btn" id="browser-hide">Back to terminal</button><button class="btn" id="browser-stop">Stop shared browser</button><span id="browser-error" role="alert"></span></nav><iframe id="browser-frame" title="Remote Chrome" allow="clipboard-read; clipboard-write" style="width:100%;height:calc(100% - 48px);border:0"></iframe></section>
+  <section id="browser-panel" hidden><nav><button class="btn" id="browser-hide">Back to terminal</button><button class="btn" id="browser-stop">Stop shared browser</button><span id="browser-error" role="alert"></span></nav><iframe id="browser-frame" title="Remote Chrome" allow="clipboard-read; clipboard-write"></iframe></section>
   <nav id="ws-rail" aria-label="Child sessions" hidden></nav>
   <iframe id="term" allow="clipboard-read; clipboard-write" title="terminal"></iframe>
   <section id="ws-pane" hidden></section>
