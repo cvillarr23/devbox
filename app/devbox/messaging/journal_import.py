@@ -44,7 +44,7 @@ def extract(notes, origin=None):
     a heading, or a line that starts with an ISO date, to the next one; text before the first is the
     untitled section. `prs` are every PR or issue reference: OWNER/REPO#N, REPO#N, #N or a pull URL."""
     found = [_section(title, body, origin) for title, body in _split(notes)]
-    kept = [s for s in found if s['body'].strip()]
+    kept = [s for s in found if s['body'].strip() or s['title']]
     return {'sections': [{'id': 's%d' % (i + 1), **s} for i, s in enumerate(kept)], 'schema': SCHEMA}
 
 
@@ -71,7 +71,7 @@ def _split(notes):
 
 def _section(title, body, origin):
     date = DATE_RE.search(title)
-    found = mentions(body, origin)
+    found = mentions(title + '\n' + body, origin)
     return {'title': title, 'date': date.group(1) if date else None, 'body': body,
             'prs': found['prs'], 'urls': found['urls'], 'commands': _commands(body)}
 
@@ -157,6 +157,7 @@ def _clean_entry(entry, index, sections, origin, problems):
         problems.append('%s: has no text, link, pr or command' % name)
     if fields.get('pr'):
         fields['pr'] = journal.pr_ref(fields['pr'], origin)
+    _fit(name, 'journal', {'type': kind, **fields}, problems)
     return {'type': kind, 'section': _section_title(entry, name, sections, problems),
             'at': _entry_at(entry, name, sections, problems), **fields}
 
@@ -168,7 +169,17 @@ def _clean_need(need, index, sections, problems):
     if need.get('kind') not in (None, *KINDS):
         problems.append('%s: kind must be one of %s' % (name, ', '.join(KINDS)))
     fields = {k: str(need[k]).strip() for k in NEED_FIELDS if str(need.get(k) or '').strip()}
+    _fit(name, 'needs', fields, problems)
     return {'section': _section_title(need, name, sections, problems), **fields}
+
+
+def _fit(name, widget, fields, problems):
+    """Problem for each field the WIDGET's store would refuse, so a write cannot fail part way on one."""
+    for key, value in fields.items():
+        try:
+            widgets.spec(widget).fields[key].check(key, value)
+        except ValueError as exc:
+            problems.append('%s: %s' % (name, exc))
 
 
 def _section_title(item, name, sections, problems):
@@ -197,11 +208,11 @@ def _gaps(sections, items, skipped, origin):
     covered = {k: set() for k in ('prs', 'urls')}
     covered_commands = ''
     for item in items:
-        text = ' '.join(str(item.get(k) or '') for k in ENTRY_FIELDS if k != 'command')
+        text = ' '.join(str(item.get(k) or '') for k in ENTRY_FIELDS)
         found = mentions(' '.join([text, item.get('pr') or '']), origin)
         covered['prs'] |= {p.lower() for p in found['prs']}
         covered['urls'] |= {u.lower() for u in found['urls'] + [item.get('link') or '']}
-        covered_commands += '\n' + str(item.get('command') or '') + '\n' + text
+        covered_commands += '\n' + text
     prs = [p for s in sections for p in s['prs']]
     urls = [u for s in sections for u in s['urls']]
     commands = [c for s in sections for c in s['commands']]
@@ -238,6 +249,11 @@ def _summary(entry):
                                                       entry.get('command')) if v)[:120]
 
 
+def bound(call, session):
+    """CALL with every operation aimed at SESSION's widgets (still as the caller)."""
+    return lambda action, session_=None, **args: call(action, session=session, **args)
+
+
 def apply(call, checked):
     """Write CHECKED (check's result) to the caller's journal and Needs-me list; returns {entries, needs}
     of what was written and the number skipped as already imported. Refuses with a PR gap. A failure
@@ -256,16 +272,18 @@ def apply(call, checked):
 
 
 def _write_entries(call, entries, done):
-    have = {_identity(e) for e in journal.entries(call, limit=0) if IMPORTED_TAG in (e.get('tags') or '').split(',')}
+    found = journal.entries(call, limit=0)
+    have = {_identity(e) for e in found if IMPORTED_TAG in (e.get('tags') or '').split(',')}
+    have_prs = {e.get('pr') for e in found if e.get('type') == 'pr'}
     for entry in entries:
         fields = {k: v for k, v in entry.items() if k not in ('type', 'section', 'at')}
-        if _identity(entry) in have:
-            done['already'] += 1
+        if _identity(entry) in have or (entry['type'] == 'pr' and entry.get('pr') in have_prs):
+            done['already'] += 1  # devbox keeps a PR's own entry live: an import leaves it alone
             continue
         written = journal.add(call, entry['type'], at=entry['at'], **{**fields, 'tags': IMPORTED_TAG})
+        done['entries'].append(written['id'])
         if entry['at'] and abs(written['at'] - entry['at']) > 1:
             raise ValueError('the gateway ignored the entry time: update the devbox gateway before importing')
-        done['entries'].append(written['id'])
 
 
 def _identity(entry):

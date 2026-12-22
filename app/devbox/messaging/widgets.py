@@ -15,6 +15,7 @@ Every document carries `rev`, which moves on each write, so a reader can poll ch
 Writes take the session lock (devbox_store._locked), shared with notes and meta.
 """
 import json
+import math
 import os
 import re
 import time
@@ -552,7 +553,7 @@ def _entry_time(op):
     at = op.get("at")
     if at is None:
         return now
-    if isinstance(at, bool) or not isinstance(at, (int, float)) or at > now:
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at > now:
         raise ValueError("at must be a past time, in seconds since the epoch")
     return float(at)
 
@@ -616,7 +617,7 @@ def _log_entries(name, widget):
                 continue  # a torn line
             if isinstance(record, dict):
                 _fold_into(entries, record)
-    return list(entries.values())
+    return sorted(entries.values(), key=lambda e: e.get("at") or 0)  # a back-dated import sorts into place
 
 
 def _entry(record):

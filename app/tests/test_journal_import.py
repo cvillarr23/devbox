@@ -44,7 +44,7 @@ PROPOSAL = {
 
 @pytest.fixture
 def notes(rt, monkeypatch):
-    monkeypatch.setattr(cli, 'notes_command', lambda session, action, content='': {'content': NOTES})
+    rt.widget_command('worker', {'action': 'set', 'widget': 'notes', 'content': NOTES})
 
 
 def at(day):
@@ -145,3 +145,64 @@ def test_dated_lines_without_headings_are_sections_and_short_repo_refs_are_prs()
     checked = journal_import.check(notes, {'entries': [{'section': 's2', 'text': 'core#468 merged'}]})
     assert checked['gaps']['prs'] == ['core#460', 'fantasy-web-ui#295', '#77']
     assert checked['entries'][0]['at'] == at('2026-11-29')
+
+
+@pytest.mark.asyncio
+async def test_a_pm_imports_into_its_childs_journal_and_needs(rt, notes, monkeypatch, capsys, tmp_path):
+    as_session(monkeypatch, 'pm')
+    path = tmp_path / 'p.json'
+    path.write_text(json.dumps(PROPOSAL))
+    run_cli(monkeypatch, capsys, 'journal', 'import', '--session', 'worker', '--proposal', str(path), '--apply')
+    assert len(entries(rt)) == 4
+    assert rt.widget_command('pm', {'action': 'get', 'widget': 'journal', 'limit': 0})['items'] == []
+    assert len(rt.widget_command('worker', {'action': 'get', 'widget': 'needs'})['items']) == 1
+
+
+@pytest.mark.asyncio
+async def test_dry_run_and_apply_cannot_be_combined(rt, notes, monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        run_cli(monkeypatch, capsys, 'journal', 'import', '--proposal', '-', '--dry-run', '--apply', stdin='{}')
+    assert entries(rt) == []
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_field_fails_the_review_before_any_write(rt, notes, monkeypatch, capsys):
+    bad = {'entries': [{'text': 'ok'}, {'text': 'x', 'link': 'file:///tmp/report'}]}
+    with pytest.raises(ValueError, match='entry 2'):
+        run_cli(monkeypatch, capsys, 'journal', 'import', '--proposal', '-', '--apply', stdin=json.dumps(bad))
+    assert entries(rt) == []
+
+
+@pytest.mark.asyncio
+async def test_an_import_leaves_the_pr_entry_devbox_keeps_alone(rt, notes, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'journal', 'add', '--type', 'pr', '--pr', '12', 'live entry')
+    proposal = {'entries': [{'section': 'Hand-off 2026-12-01', 'type': 'pr', 'text': 'imported', 'pr': '12'}],
+                'skip': [{'ref': 'acme/widgets#13', 'why': 'x'}, {'ref': 'acme/other#7', 'why': 'x'},
+                         {'ref': 'https://example.com/spec', 'why': 'x'}]}
+    out = run_cli(monkeypatch, capsys, 'journal', 'import', '--proposal', '-', '--apply', stdin=json.dumps(proposal))
+    assert '1 already imported' in out
+    assert [e['text'] for e in entries(rt)] == ['live entry']
+
+
+@pytest.mark.asyncio
+async def test_a_back_dated_import_does_not_displace_the_newest_entry(rt, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'journal', 'add', 'recent')
+    rt.widget_command('worker', {'action': 'patch', 'widget': 'journal',
+                                 'ops': [{'op': 'add', 'at': at('2026-01-01'), 'fields': {'text': 'old'}}]})
+    assert [e['text'] for e in rt.widget_command('worker', {'action': 'get', 'widget': 'journal', 'limit': 1})['items']] == ['recent']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('bad', [float('nan'), float('-inf'), True])
+async def test_a_non_finite_time_is_refused(rt, bad):
+    with pytest.raises(ValueError, match='past time'):
+        rt.widget_command('worker', {'action': 'patch', 'widget': 'journal',
+                                     'ops': [{'op': 'add', 'at': bad, 'fields': {'text': 'x'}}]})
+
+
+def test_refs_in_headings_and_proposed_commands_count():
+    notes = '## Follow up #12\nprose only\n\n- run `gh pr view acme/widgets#13`\n'
+    assert journal_import.extract(notes)['sections'][0]['prs'] == ['acme/widgets#13', '#12']
+    checked = journal_import.check(notes, {'entries': [{'type': 'command', 'command': 'gh pr view acme/widgets#13'}]})
+    assert checked['gaps']['prs'] == ['#12']
+    assert [s['title'] for s in journal_import.extract('## Only a heading #3\n')['sections']] == ['Only a heading #3']

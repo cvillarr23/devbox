@@ -195,12 +195,13 @@ def journal_list(args):
 def journal_import(args):
     import cli
     from devbox.messaging import journal_import as importer
-    notes = cli.notes_command(args.get('session') or cli.widget_caller(None)[0], 'cat')['content']
+    target = args.get('session') or cli.widget_caller(None)[0]
+    notes = cli.widget_request('get', session=target, widget='notes')['content']
     if not args.get('proposal'):
         return importer.extract(notes, cli._origin_url())
     checked = importer.check(notes, args['proposal'], cli._origin_url())
     if args.get('apply'):
-        return importer.apply(cli.widget_request, checked)
+        return importer.apply(importer.bound(cli.widget_request, target), checked)
     return {**checked, 'review': importer.lines(checked), 'written': False}
 
 
@@ -339,7 +340,7 @@ def _tools():
                            'returns the notes as sections (date, PRs, URLs, commands) and the proposal schema: classify them '
                            'yourself. With proposal, validates it and returns a review plus what it leaves uncovered; nothing '
                            'is written until apply is true, which you set only after the user has reviewed the proposal.',
-         _schema({'session': _string('Whose notes to read (default: yours)'),
+         _schema({'session': _string("Whose notes to read and whose journal and Needs me get the items: yours or a descendant's (default: yours)"),
                   'proposal': {'type': 'object', 'description': 'entries, needs and skip, as in the schema'},
                   'apply': {'type': 'boolean', 'description': 'Write the proposal (after the user reviewed it)'}}),
          journal_import),

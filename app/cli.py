@@ -220,7 +220,8 @@ def run_journal(args):
 def run_journal_import(args):
     """Extraction without --proposal; the review with it; the write only with --apply."""
     from devbox.messaging import journal_import
-    notes = notes_command(args.session or widget_caller(None)[0], 'cat')['content']
+    target = args.session or widget_caller(None)[0]
+    notes = widget_request('get', session=target, widget='notes')['content']
     if not args.proposal:
         print(json.dumps(journal_import.extract(notes, _origin_url()), indent=2))
         return
@@ -229,7 +230,7 @@ def run_journal_import(args):
     if not args.apply:
         print('\n'.join(journal_import.lines(checked)) + '\ndry run: nothing written')
         return
-    done = journal_import.apply(widget_request, checked)
+    done = journal_import.apply(journal_import.bound(widget_request, target), checked)
     print('wrote %d journal entries and %d Needs-me items; %d already imported' %
           (len(done['entries']), len(done['needs']), done['already']))
 
@@ -275,10 +276,11 @@ def journal_parser(sub):
     add.add_argument('--tags', metavar='A,B', help='comma-separated tags')
     add.add_argument('--json', action='store_true')
     import_ = actions.add_parser('import', help="propose journal entries and Needs-me items from a session's notes (nothing is written without --apply)")
-    import_.add_argument('--session', help='whose notes to read (default: yours); the items are written to yours')
+    import_.add_argument('--session', help='whose notes to read and whose journal and Needs me get the items: yours, or a descendant\'s (default: yours)')
     import_.add_argument('--proposal', metavar='FILE', help='your classification as JSON (- reads stdin); without it, print the notes as sections to classify')
-    import_.add_argument('--dry-run', action='store_true', help='review the proposal and write nothing (the default)')
-    import_.add_argument('--apply', action='store_true', help='write the reviewed proposal')
+    mode = import_.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true', help='review the proposal and write nothing (the default)')
+    mode.add_argument('--apply', action='store_true', help='write the reviewed proposal')
     list_ = actions.add_parser('list', help='entries, oldest first (--scope curated adds your subtree\'s outcomes)')
     list_.add_argument('--type', metavar='A,B', help='only these types; `agent` means plan,progress,blocker,question,handoff')
     list_.add_argument('--since', metavar='WHEN', help='90m, 2h, 3d, 1w or an ISO date')

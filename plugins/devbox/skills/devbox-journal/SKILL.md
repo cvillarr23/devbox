@@ -52,7 +52,8 @@ Rules:
 ## Importing old notes
 
 To turn a session's `notes.md` hand-offs into journal entries and Needs-me items (the notes stay as
-they are), you classify and the user reviews:
+they are), you classify and the user reviews. `--session NAME` (yours, or a descendant's, so a PM can
+import a child's) reads NAME's notes and writes into NAME's journal and Needs me:
 
 ```bash
 devbox journal import --session NAME                       # the notes as sections: date, PRs, URLs, commands, and the schema
