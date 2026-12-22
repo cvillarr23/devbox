@@ -1,194 +1,131 @@
-// The Settings page: sections come from GET /api/settings, so a section added to the
-// registry on the server appears here without a page change. Everything is built with
-// DOM calls and textContent; no value or error message goes through innerHTML.
-(() => {
-  const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
-  const ORDER_AFTER = ['Environments', 'Peers', 'Privacy', 'Security', 'About'];
-  const extensions = {};
-  const pendingRestart = new Set();
-  let sections = [];
+// The Settings page: sections come from GET /api/settings, so a section added to the registry on
+// the server appears here without a page change. Text from the server goes through htm, which escapes it.
+import {html, render, useState, useEffect, Section, Stack, Field, Input, Select, Switch, Seg, Check, Button, Badge, TopBar, Empty, Loading, ErrorRetry} from 'devbox/ui';
+import {setTheme, setDensity, theme, density} from './ui/boot.js';
+import {api} from './settings-api.js';
+import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, SecuritySection, AboutSection} from './settings-sections.js';
 
-  const el = (tag, props = {}, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    for (const child of children) node.append(child);
-    return node;
+const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
+const ORDER_AFTER = ['Environments', 'Appearance', 'Peers', 'Privacy', 'Security', 'About'];
+const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].includes(kind));
+const THEME_LABELS = {system: 'System', light: 'Light', dark: 'Dark', hc: 'High contrast'};
+const DENSITY_LABELS = {auto: 'Auto', compact: 'Compact', comfortable: 'Comfortable'};
+
+function Control({setting, onSave}) {
+  const id = 'f-' + setting.key.replace(/\./g, '-');
+  const disabled = setting.read_only;
+  const [text, setText] = useState(String(setting.value ?? ''));
+  useEffect(() => setText(String(setting.value ?? '')), [setting.value]);
+  if (setting.type === 'bool') return html`<${Switch} label=${setting.key} checked=${setting.value} disabled=${disabled} onChange=${onSave}/>`;
+  if (setting.type === 'choice') {
+    return setting.choices.length <= 4
+      ? html`<${Seg} label=${setting.key} options=${setting.choices} value=${setting.value} onChange=${disabled ? null : onSave}/>`
+      : html`<${Select} id=${id} value=${setting.value} options=${setting.choices} disabled=${disabled} onChange=${onSave}/>`;
+  }
+  if (setting.type === 'kinds') {
+    const chosen = new Set(setting.value || DEFAULT_KINDS(setting.choices));
+    const toggle = (kind, on) => onSave(setting.choices.filter((k) => (k === kind ? on : chosen.has(k))));
+    return html`<div class="dx-checks">${setting.choices.map((kind) => html`<label key=${kind}><${Check} label=${kind} checked=${chosen.has(kind)} disabled=${disabled} onChange=${(on) => toggle(kind, on)}/> ${kind}</label>`)}</div>`;
+  }
+  const commit = () => onSave(setting.type === 'int' ? Number(text) : text.trim());
+  return html`<${Input} id=${id} type=${setting.type === 'int' ? 'number' : 'text'} value=${text} disabled=${disabled} onInput=${setText} onChange=${commit}/>`;
+}
+
+function SettingField({setting, onSave}) {
+  const id = 'f-' + setting.key.replace(/\./g, '-');
+  const note = setting.read_only ? `${setting.description} Set by the environment variable ${setting.env}; change it where it is set.` : setting.description;
+  return html`<div data-key=${setting.key}><${Field} id=${id} label=${html`${setting.key} <${Badge} tone=${setting.source === 'env' ? 'waiting' : setting.source === 'default' ? '' : 'accent'}>${setting.source}<//>${setting.apply === 'restart' && html` <${Badge}>needs restart<//>`}`} hint=${note}>
+    <${Control} setting=${setting} onSave=${(value) => onSave(setting.key, value)}/><//>
+    ${!setting.read_only && setting.source === 'local.toml' && html`<${Button} size="sm" variant="ghost" onClick=${() => onSave(setting.key, null)}>Reset to default<//>`}</div>`;
+}
+
+function RegistrySection({section, onSave, children}) {
+  return html`<${Section} title=${section.name} heading=${2}>${section.settings.map((s) => html`<${SettingField} key=${s.key} setting=${s} onSave=${onSave}/>`)}${children}<//>`;
+}
+
+// Theme and density apply live and stay in this browser; the registry keeps them as the gateway
+// default for a browser that has not chosen.
+function AppearanceSection({settings, onSave}) {
+  const byKey = Object.fromEntries(settings.map((s) => [s.key, s]));
+  const [current, setCurrent] = useState({theme: theme(), density: density()});
+  const pick = (key, apply) => (label, labels) => {
+    const value = Object.keys(labels).find((k) => labels[k] === label);
+    apply(value);
+    setCurrent((c) => ({...c, [key]: value}));
+    onSave('appearance.' + key, value);
   };
-  const api = async (path, options = {}) => {
-    const response = await fetch(path, {
-      headers: {'Content-Type': 'application/json'}, ...options,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || response.statusText);
-    return data;
-  };
-  const setStatus = (node, text, kind) => { node.textContent = text || ''; node.className = 'status ' + (kind || ''); };
+  const row = (key, title, labels, apply) => html`<${Field} id=${'appearance-' + key} label=${title} hint=${byKey['appearance.' + key]?.description}>
+    <${Seg} label=${title} options=${Object.values(labels)} value=${labels[current[key]]} onChange=${(label) => pick(key, apply)(label, labels)}/><//>`;
+  return html`<${Section} title="Appearance" heading=${2}>
+    ${row('theme', 'Theme', THEME_LABELS, setTheme)}${row('density', 'Density', DENSITY_LABELS, setDensity)}<//>`;
+}
 
-  function field(setting, status) {
-    const id = 'f-' + setting.key.replace(/\./g, '-');
-    const wrap = el('div', {className: 'field'});
-    wrap.dataset.key = setting.key;
-    const label = el('label', {htmlFor: id, textContent: setting.key});
-    const badge = el('span', {className: 'badge', textContent: setting.source});
-    badge.dataset.source = setting.source;
-    const head = el('div', {className: 'row'}, label, badge);
-    if (setting.apply === 'restart') head.append(el('span', {className: 'badge', textContent: 'needs restart'}));
-    const note = el('div', {className: 'note', textContent: setting.description});
-    wrap.append(head, note);
-    if (setting.read_only) note.append(' Set by the environment variable ' + setting.env + '; change it where it is set.');
-    const read = inputFor(setting, id, wrap);
-    wrap.append(read.node);
-    const save = async value => {
-      try {
-        const result = await api('/api/settings', {method: 'PATCH', body: {[setting.key]: value}});
-        (result.restart_required || []).forEach(key => pendingRestart.add(key));
-        sections = result.sections;
-        render();
-        showRestart();
-      } catch (error) { setStatus(status, setting.key + ': ' + error.message, 'err'); }
-    };
-    if (!setting.read_only) {
-      read.node.addEventListener('change', () => save(read.value()));
-      if (setting.source === 'local.toml') {
-        wrap.append(el('div', {className: 'row'}, el('button', {type: 'button', textContent: 'Reset to default', onclick: () => save(null)})));
-      }
-    }
-    return wrap;
-  }
+function Placeholder({name, text}) {
+  return html`<${Section} title=${name} heading=${2}><${Empty} title=${text}/><//>`;
+}
 
-  function inputFor(setting, id, wrap) {
-    const disabled = setting.read_only;
-    if (setting.type === 'bool') {
-      const box = el('input', {type: 'checkbox', id, checked: !!setting.value, disabled});
-      return {node: el('label', {className: 'inline'}, box, 'Enabled'), value: () => box.checked};
-    }
-    if (setting.type === 'choice') {
-      const select = el('select', {id, disabled});
-      for (const choice of setting.choices) select.append(el('option', {value: choice, textContent: choice, selected: choice === setting.value}));
-      return {node: select, value: () => select.value};
-    }
-    if (setting.type === 'kinds') {
-      const chosen = new Set(setting.value || setting.choices.filter(kind => !['update', 'done'].includes(kind)));
-      const boxes = setting.choices.map(kind => el('input', {type: 'checkbox', value: kind, checked: chosen.has(kind), disabled}));
-      const list = el('div', {className: 'checks'}, ...boxes.map(box => el('label', {}, box, box.value)));
-      return {node: list, value: () => boxes.filter(box => box.checked).map(box => box.value)};
-    }
-    const input = el('input', {id, type: setting.type === 'int' ? 'number' : 'text', value: setting.value ?? '', disabled});
-    if (setting.type === 'int') input.min = '0';
-    return {node: input, value: () => (setting.type === 'int' ? Number(input.value) : input.value.trim())};
-  }
+// A browser with no choice of its own takes the gateway default the registry holds.
+function adoptGatewayDefaults(sections) {
+  const all = sections.flatMap((s) => s.settings);
+  const get = (key) => all.find((s) => s.key === key);
+  const t = get('appearance.theme'), d = get('appearance.density');
+  if (t && t.source !== 'default' && theme() === 'system') setTheme(t.value);
+  if (d && d.source !== 'default' && density() === 'auto') setDensity(d.value);
+}
 
-  function card(name) {
-    const box = el('section', {}, el('h2', {textContent: name}));
-    box.dataset.section = name;
-    box.append(el('div', {className: 'slot'}));
-    box.querySelector('.slot').dataset.slot = name;
-    return box;
-  }
-
-  function registrySection(section, status) {
-    const box = card(section.name);
-    section.settings.forEach(setting => box.append(field(setting, status)));
-    return box;
-  }
-
-  async function placeholder(name, text) {
-    const box = card(name);
-    box.append(el('p', {className: 'muted', textContent: text}));
-    return box;
-  }
-
-  async function securitySection(about) {
-    const box = card('Security');
-    const status = el('div', {className: 'status', role: 'status'});
-    box.append(definitions([['Auth mode', about.auth_mode], ['User actions', about.user_actions],
-                            ['Token-only listener', about.token_port ? 'on' : 'off']]));
-    if (about.token_login) {
-      const button = el('button', {type: 'button', className: 'danger', textContent: 'Rotate access token'});
-      button.onclick = async () => {
-        if (!confirm('Rotate the access token? Every other signed-in browser and device has to sign in again with the new token from the token file.')) return;
-        try { await api('/api/settings/rotate-token', {method: 'POST', body: {}}); setStatus(status, 'Token rotated. This browser stays signed in.', 'ok'); }
-        catch (error) { setStatus(status, error.message, 'err'); }
-      };
-      box.append(el('div', {className: 'row'}, button), status);
-    }
-    return box;
-  }
-
-  async function aboutSection(about) {
-    const box = card('About');
-    box.append(definitions([['Version', about.version], ['Install', about.install], ['Log', about.logs]]));
-    const output = el('pre', {hidden: true});
-    const button = el('button', {type: 'button', textContent: 'Run doctor'});
-    button.onclick = async () => {
-      button.disabled = true;
-      try { output.textContent = JSON.stringify(await api('/api/doctor'), null, 2); } catch (error) { output.textContent = error.message; }
-      output.hidden = false;
-      button.disabled = false;
-    };
-    box.append(el('div', {className: 'row'}, button), output);
-    return box;
-  }
-
-  function definitions(pairs) {
-    const list = el('dl');
-    for (const [name, value] of pairs) list.append(el('dt', {className: 'muted', textContent: name}), el('dd', {textContent: String(value)}));
-    return list;
-  }
-
-  function showRestart() {
-    document.getElementById('restart').hidden = pendingRestart.size === 0;
-  }
-
-  async function render() {
-    const status = document.getElementById('error');
-    const about = await api('/api/settings/about').catch(() => ({}));
-    const byName = Object.fromEntries(sections.map(section => [section.name, section]));
-    const others = sections.filter(section => ![...ORDER_BEFORE, ...ORDER_AFTER].includes(section.name));
-    const cards = [];
-    for (const name of [...ORDER_BEFORE, ...others.map(section => section.name)]) {
-      if (byName[name]) cards.push(registrySection(byName[name], status));
-    }
-    cards.push(card('Environments'));
-    cards.push(await placeholder('Peers', 'Pairing with other devbox gateways will be set up here once peer pairing ships.'));
-    cards.push(await placeholder('Privacy', 'Telemetry consent will be set here once it ships.'));
-    cards.push(await securitySection(about), await aboutSection(about));
-    document.getElementById('sections').replaceChildren(...cards);
-    for (const [name, fns] of Object.entries(extensions)) {
-      const slot = document.querySelector('[data-slot="' + name + '"]');
-      if (slot) fns.forEach(fn => fn(slot, {sections}));
-    }
-  }
-
-  document.getElementById('restart-btn').onclick = async () => {
-    const status = document.getElementById('restart-status');
-    if (!confirm('Restart the gateway? The dashboard reconnects in a few seconds; running sessions are kept.')) return;
-    try { await api('/api/settings/restart', {method: 'POST', body: {}}); } catch (error) { return setStatus(status, error.message, 'err'); }
-    setStatus(status, 'Restarting...');
+function RestartBar({onRestart}) {
+  const [asking, setAsking] = useState(false);
+  const [status, setStatus] = useState('');
+  const restart = async () => {
+    setAsking(false);
+    try { await api('/api/settings/restart', 'POST', {}); } catch (e) { return setStatus(e.message); }
+    setStatus('Restarting...');
     // Reload once the gateway has gone down and is back; if it never seems to go down, after 20s.
     const started = Date.now();
     let wentDown = false;
     const poll = async () => {
-      try {
-        if ((await fetch('/healthz', {cache: 'no-store'})).ok && (wentDown || Date.now() - started > 20000)) return location.reload();
-      } catch (error) { wentDown = true; }
-      if (Date.now() - started < 120000) setTimeout(poll, 1500); else setStatus(status, 'The gateway did not come back; check its log.', 'err');
+      try { if ((await fetch('/healthz', {cache: 'no-store'})).ok && (wentDown || Date.now() - started > 20000)) return location.reload(); }
+      catch { wentDown = true; }
+      if (Date.now() - started < 120000) setTimeout(poll, 1500); else setStatus('The gateway did not come back; check its log.');
     };
     setTimeout(poll, 1500);
   };
+  return html`<${Empty} title=${html`Some changes apply after the gateway restarts. <span role="status">${status}</span>`}
+    action=${html`<${Button} variant="danger" onClick=${() => setAsking(true)}>Restart gateway<//>`}/>
+    ${asking && html`<${Confirm} title="Restart the gateway?" confirm="Restart" danger onYes=${restart} onNo=${() => setAsking(false)}>The dashboard reconnects in a few seconds; running sessions are kept.<//>`}`;
+}
 
-  // Other pages add to a section by name; fn(slotElement, {sections}) runs after every render, and
-  // at once when the section is already on the page (the script loaded after the first render).
-  window.devboxSettings = {
-    extend(section, fn) {
-      (extensions[section] = extensions[section] || []).push(fn);
-      const slot = document.querySelector('[data-slot="' + section + '"]');
-      if (slot) fn(slot, {sections});
-    },
+function App() {
+  const [sections, setSections] = useState(null);
+  const [about, setAbout] = useState({});
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(() => new Set());
+  const load = () => api('/api/settings').then((r) => { setError(''); adoptGatewayDefaults(r.sections); setSections(r.sections); }, (e) => setError(e.message));
+  useEffect(() => { load(); api('/api/settings/about').then(setAbout, () => {}); }, []);
+  const save = async (key, value) => {
+    try {
+      const result = await api('/api/settings', 'PATCH', {[key]: value});
+      setPending((p) => new Set([...p, ...(result.restart_required || [])]));
+      setSections(result.sections);
+      setError('');
+    } catch (e) { setError(key + ': ' + e.message); }
   };
+  const named = (name) => (sections || []).find((s) => s.name === name);
+  const known = [...ORDER_BEFORE, ...ORDER_AFTER];
+  const middle = (sections || []).filter((s) => !known.includes(s.name)).map((s) => s.name);
+  const registry = (name) => named(name) && html`<${RegistrySection} key=${name} section=${named(name)} onSave=${save}>${name === 'Updates' && html`<${UpdatesSection}/>`}<//>`;
+  return html`<${TopBar} crumb="Settings"><a href="/">Sessions</a><//>
+    <main class="dx-page"><p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>
+    ${pending.size > 0 && html`<${RestartBar}/>`}
+    ${error && html`<${Empty} err title=${error}/>`}
+    ${sections ? html`<${Stack}>
+      ${[...ORDER_BEFORE, ...middle].map(registry)}
+      <${Section} title="Environments" heading=${2}><${EnvironmentsSection}/><//>
+      <${AppearanceSection} settings=${named('Appearance').settings} onSave=${save}/>
+      <${Placeholder} name="Peers" text="Pairing with other devbox gateways will be set up here once peer pairing ships."/>
+      <${Placeholder} name="Privacy" text="Telemetry consent will be set here once it ships."/>
+      <${Section} title="Security" heading=${2}><${SecuritySection} about=${about}/><//>
+      <${Section} title="About" heading=${2}><${AboutSection} about=${about}/><//><//>` : !error && html`<${Loading} rows=${5}/>`}</main>`;
+}
 
-  (async () => {
-    try { sections = (await api('/api/settings')).sections; await render(); }
-    catch (error) { document.getElementById('error').textContent = error.message; }
-  })();
-})();
+render(html`<${App}/>`, document.getElementById('app'));

@@ -128,6 +128,12 @@ SETTINGS = (
     Setting('jira.base_url', 'str', '', 'Work items', 'live',
             'Your Jira site, like https://acme.atlassian.net. Jira keys link to it; without it they show as text.',
             check=parse_url),
+    Setting('appearance.theme', 'choice', 'system', 'Appearance', 'live',
+            'Colour theme for browsers that have not chosen their own on the Appearance card: system follows the '
+            'OS, hc is high contrast.', choices=('system', 'light', 'dark', 'hc')),
+    Setting('appearance.density', 'choice', 'auto', 'Appearance', 'live',
+            'Control size for browsers that have not chosen their own: auto is compact with a mouse on a wide '
+            'screen and comfortable on touch.', choices=('auto', 'compact', 'comfortable')),
     Setting('updates.mode', 'choice', 'notify', 'Updates', 'live',
             'Check for new devbox releases and show them (notify), also install them when nothing is running (auto, '
             'native macOS installs only), or never check (off).', env='DEVBOX_UPDATES_MODE',

@@ -380,6 +380,8 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | Nudge kinds | `messages.nudge` | none | At once |
 | Nudge delay | `messages.nudge_after` | none | At once |
 | Batch window | `messages.batch_window` | none | At once |
+| Theme | `appearance.theme` | none | At once |
+| Density | `appearance.density` | none | At once |
 | Update mode | `updates.mode` | `DEVBOX_UPDATES_MODE` | At once |
 | Update channel | `updates.channel` | `DEVBOX_UPDATES_CHANNEL` | At once |
 | Update check interval | `updates.check_every` | `DEVBOX_UPDATES_CHECK_EVERY` | At once |

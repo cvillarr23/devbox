@@ -1,0 +1,138 @@
+// Settings sections that are more than registry fields: Updates, Environments, Security, About.
+// Each is a component; text from the server goes through htm, which escapes it.
+import {html, useState, useEffect, useRef, Button, Badge, Field, Input, Textarea, Select, Switch, Cmd, List, Row, Modal, Overlay, Empty} from 'devbox/ui';
+import {api} from './settings-api.js';
+
+const {rows: updateRows} = window.devboxSettingsUpdates;
+const {rows: envRows, configFrom, testLines, nameTaken, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
+
+export function Pairs({pairs}) {
+  return html`<${List}>${pairs.map(([name, value]) => html`<${Row} key=${name} title=${String(value)} meta=${name}/>`)}<//>`;
+}
+
+// A yes/no question in a modal; resolves through the two callbacks.
+export function Confirm({title, children, confirm, danger, onYes, onNo}) {
+  return html`<${Overlay} onClose=${onNo}><${Modal} title=${title} onClose=${onNo}
+    footer=${html`<${Button} onClick=${onNo}>Cancel<//><${Button} variant=${danger ? 'danger' : 'primary'} onClick=${onYes}>${confirm}<//>`}>${children}<//><//>`;
+}
+
+function Status({status}) {
+  return status ? html`<div role="status" class=${'dx-note ' + (status.err ? 'err' : 'ok')}>${status.text}</div>` : null;
+}
+
+export function UpdatesSection() {
+  const [state, setState] = useState(null);
+  const [error, setError] = useState('');
+  const banner = useRef(null);
+  const load = (refresh) => api('/api/updates' + (refresh ? '?refresh=1' : '')).then(setState, (e) => setError(e.message));
+  useEffect(() => { load(false); }, []);
+  useEffect(() => {
+    const ub = window.devboxUpdates;
+    if (state && ub && banner.current) { banner.current.replaceChildren(); ub.render(banner.current, ub.describe(state)); }
+  }, [state]);
+  if (error) return html`<${Empty} err title=${error}/>`;
+  if (!state) return html`<${Empty} title="Loading…"/>`;
+  return html`<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => load(true)}>Check now<//></div><div ref=${banner}></div>`;
+}
+
+export function SecuritySection({about}) {
+  const [asking, setAsking] = useState(false);
+  const [status, setStatus] = useState(null);
+  const rotate = async () => {
+    setAsking(false);
+    try { await api('/api/settings/rotate-token', 'POST', {}); setStatus({text: 'Token rotated. This browser stays signed in.'}); }
+    catch (e) { setStatus({text: e.message, err: true}); }
+  };
+  return html`<${Pairs} pairs=${[['Auth mode', about.auth_mode], ['User actions', about.user_actions], ['Token-only listener', about.token_port ? 'on' : 'off']]}/>
+    ${about.token_login && html`<div><${Button} variant="danger" onClick=${() => setAsking(true)}>Rotate access token<//></div>`}<${Status} status=${status}/>
+    ${asking && html`<${Confirm} title="Rotate the access token?" confirm="Rotate" danger onYes=${rotate} onNo=${() => setAsking(false)}>Every other signed-in browser and device has to sign in again with the new token from the token file.<//>`}`;
+}
+
+export function AboutSection({about}) {
+  const [output, setOutput] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try { setOutput(JSON.stringify(await api('/api/doctor'), null, 2)); } catch (e) { setOutput(e.message); }
+    setBusy(false);
+  };
+  return html`<${Pairs} pairs=${[['Version', about.version], ['Install', about.install], ['Log', about.logs]]}/>
+    <div><${Button} loading=${busy} onClick=${run}>Run doctor<//></div>${output !== null && html`<pre class="dx-out">${output}</pre>`}`;
+}
+
+// One environment: what it is, where it comes from, and its actions with one output area.
+function EnvItem({env, files, onEdit, onListing}) {
+  const [status, setStatus] = useState(null);
+  const [output, setOutput] = useState('');
+  const [asking, setAsking] = useState(null);
+  const path = `/api/environments/${encodeURIComponent(env.name)}`;
+  const run = async (label, fn) => {
+    setStatus({text: label + '...'});
+    try { await fn(); setStatus(null); } catch (e) { setStatus({text: label + ': ' + e.message, err: true}); }
+  };
+  const bootstrap = () => run('Bootstrap', async () => setOutput((await api(path + '/bootstrap', 'POST', {})).message || 'Bootstrapped.'));
+  const remove = () => run('Remove', async () => onListing(await api(path, 'DELETE')));
+  const details = envRows(env);
+  const dashboard = env.source === 'dashboard';
+  return html`<div data-env=${env.name}><${Row} title=${env.name}
+    meta=${html`<${Badge}>${env.type}<//> <${Badge} tone=${dashboard ? 'accent' : ''}>${env.source}<//>${env.default && html` <${Badge}>default<//>`}${env.shadows && html` <${Badge}>replaces the file's entry<//>`}`}/>
+    ${details.length > 0 && html`<${Pairs} pairs=${details}/>`}
+    ${env.type !== 'local' && !dashboard && html`<div class="dx-note">From ${files.base || 'the environments file'}; edit it there, or Copy to edit to save a replacement in the dashboard's file.</div>`}
+    <div class="dx-actions">
+      ${env.type !== 'local' && html`<${Button} size="sm" onClick=${() => run('Test', async () => setOutput(testLines(await api(path + '/test', 'POST', {}))))}>Test<//>
+        <${Button} size="sm" onClick=${() => setAsking('bootstrap')}>Bootstrap<//>`}
+      <${Button} size="sm" onClick=${() => run('Doctor', async () => setOutput(JSON.stringify(await api(path + '/doctor'), null, 2)))}>Doctor<//>
+      ${dashboard ? html`<${Button} size="sm" onClick=${() => onEdit(env)}>Edit<//><${Button} size="sm" variant="danger" onClick=${() => setAsking('remove')}>Remove<//>`
+        : env.type !== 'local' && html`<${Button} size="sm" onClick=${() => onEdit(env)}>Copy to edit<//>`}
+    </div><${Status} status=${status}/>${output && html`<pre class="dx-out">${output}</pre>`}
+    ${asking === 'bootstrap' && html`<${Confirm} title=${'Bootstrap ' + env.name + '?'} confirm="Bootstrap" onYes=${() => { setAsking(null); bootstrap(); }} onNo=${() => setAsking(null)}>It installs the devbox helper, agent hooks and MCP server in your home directory on the target.<//>`}
+    ${asking === 'remove' && html`<${Confirm} title=${'Remove ' + env.name + '?'} confirm="Remove" danger onYes=${() => { setAsking(null); remove(); }} onNo=${() => setAsking(null)}>${env.shadows ? "The entry in the environments file takes its place again." : 'This environment is removed from the dashboard.'}<//>`}</div>`;
+}
+
+const PREF_OPTIONS = [{value: '', label: 'Gateway default'}, {value: 'on', label: 'On'}, {value: 'off', label: 'Off'}];
+const prefOf = (c, key) => (typeof c[key] === 'boolean' ? (c[key] ? 'on' : 'off') : '');
+
+// The add/edit form. NAME is fixed when editing; Copy to edit keeps the name so the copy replaces the file's entry.
+function EnvEditor({env, listing, onSaved, onCancel}) {
+  const c = env ? env.config : {type: 'ssh'};
+  const [values, setValues] = useState(() => ({name: env ? env.name : '', type: c.type, path: (c.path || []).join('\n'),
+    auto_bootstrap: !!c.auto_bootstrap, ...Object.fromEntries(Object.values(FIELDS).flat().map((k) => [k, c[k] || ''])),
+    ...Object.fromEntries(PREFS.map(([k]) => [k, prefOf(c, k)]))}));
+  const [status, setStatus] = useState(null);
+  const set = (key) => (value) => setValues((v) => ({...v, [key]: value}));
+  const submit = async (event) => {
+    event.preventDefault();
+    const target = values.name.trim();
+    if (!env && nameTaken(listing, target)) return setStatus({text: `${target} already exists; edit it instead, or choose another name.`, err: true});
+    try { onSaved(await api(`/api/environments/${encodeURIComponent(target)}${env ? '' : '?create=1'}`, 'PUT', configFrom(values)), target); }
+    catch (e) { setStatus({text: e.message, err: true}); }
+  };
+  const text = (key, label, hint) => html`<${Field} id=${'env-' + key} label=${label} hint=${hint}><${Input} id=${'env-' + key} value=${values[key]} onInput=${set(key)}/><//>`;
+  return html`<form onSubmit=${submit}><h3>${env ? 'Edit ' + env.name : 'Add an environment'}</h3>
+    <${Field} id="env-name" label="Name" hint="Letters, digits, - and _"><${Input} id="env-name" value=${values.name} disabled=${!!env} onInput=${set('name')}/><//>
+    <${Field} id="env-type" label="Type"><${Select} id="env-type" value=${values.type} disabled=${!!env} options=${['ssh', 'kubernetes']} onChange=${set('type')}/><//>
+    ${FIELDS[values.type].map((key) => html`<div key=${key}>${text(key, key, HINTS[key])}</div>`)}
+    <${Field} id="env-path" label="path" hint="Directories put ahead of PATH on the target, one per line (e.g. /opt/homebrew/bin on a Mac)"><${Textarea} id="env-path" rows=${2} value=${values.path} onInput=${set('path')}/><//>
+    <${Field} id="env-auto" label="auto_bootstrap" hint="Reinstall the helper when it is another release. It writes agent hooks into your home on the target."><${Switch} label="auto_bootstrap" checked=${values.auto_bootstrap} onChange=${set('auto_bootstrap')}/><//>
+    ${PREFS.map(([key, label]) => html`<${Field} key=${key} id=${'env-' + key} label=${label} hint="Set when this target is bootstrapped"><${Select} id=${'env-' + key} value=${values[key]} options=${PREF_OPTIONS} onChange=${set(key)}/><//>`)}
+    <div class="dx-actions"><${Button} variant="primary" type="submit">Save<//><${Button} onClick=${onCancel}>Cancel<//></div><${Status} status=${status}/></form>`;
+}
+
+export function EnvironmentsSection() {
+  const [listing, setListing] = useState(null);
+  const [files, setFiles] = useState({});
+  const [editing, setEditing] = useState(undefined);  // undefined: closed, null: adding, env: editing
+  const [error, setError] = useState('');
+  useEffect(() => {
+    Promise.all([api('/api/settings/about').catch(() => ({})), api('/api/environments')])
+      .then(([about, list]) => { setFiles({base: about.environments_file, local: about.environments_local_file}); setListing(list); }, (e) => setError(e.message));
+  }, []);
+  if (error) return html`<${Empty} err title=${error}/>`;
+  if (!listing) return html`<${Empty} title="Loading…"/>`;
+  const where = files.local ? `Added and edited environments are saved in ${files.local}.` : '';
+  const saved = (next, name) => { setListing(next); setEditing(undefined); setTimeout(() => document.querySelector(`[data-env="${CSS.escape(name)}"] button`)?.click(), 0); };
+  return html`<p class="dx-note">Targets new sessions can run on. ${where} Changes apply to new sessions at once; running sessions keep their connection.</p>
+    <${List}>${listing.map((env) => html`<${EnvItem} key=${env.name} env=${env} files=${files} onEdit=${setEditing} onListing=${setListing}/>`)}<//>
+    ${editing === undefined ? html`<div><${Button} onClick=${() => setEditing(null)}>Add environment<//></div>`
+      : html`<${EnvEditor} key=${editing ? editing.name : 'new'} env=${editing} listing=${listing} onSaved=${saved} onCancel=${() => setEditing(undefined)}/>`}`;
+}

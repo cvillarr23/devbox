@@ -5,41 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Devbox Settings</title>
 <link rel="stylesheet" href="/static/ui/tokens.css">
-<script type="module" src="/static/ui/boot.js"></script>
-<style>
-/* Old names for the design tokens (ui/tokens.css), until this page moves onto the components. */
-:root{--panel:var(--surface);--border:var(--line);--danger:var(--bad);--ok:var(--done)}
-*{box-sizing:border-box}body{font:var(--fs)/1.5 var(--font-sans);background:var(--bg);color:var(--fg);max-width:760px;margin:1.5rem auto;padding:0 1rem}
-h1{font-size:1.5rem;margin:.2rem 0 .3rem}h2{font-size:1.1rem;margin:0 0 .6rem}a{color:var(--accent)}.muted{color:var(--muted)}
-button,input,select,textarea{font:inherit;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--fg);padding:.45rem .65rem;max-width:100%}button{cursor:pointer}
-button.danger{border-color:color-mix(in srgb,var(--bad) 45%,transparent);color:var(--danger)}
-section{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:1rem;margin:1rem 0}
-.field{padding:.7rem 0;border-top:1px solid var(--border)}.field:first-of-type{border-top:0}
-.field label{display:block;font-weight:600;overflow-wrap:anywhere}.field input[type=text],.field input[type=number],.field select,.field textarea{width:100%}
-.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.3rem}.checks{display:flex;flex-wrap:wrap;gap:.3rem .9rem}
-.checks label,.field .inline{display:flex;gap:.4rem;align-items:center;font-weight:400}.checks input,.field .inline input{min-height:0;width:auto}
-.badge{font-size:.75rem;background:var(--surface-2);padding:.1rem .5rem;border-radius:12px;white-space:nowrap}.badge[data-source=env]{color:var(--waiting)}.badge[data-source="local.toml"],.badge[data-source=dashboard]{color:var(--accent)}
-h3{font-size:1rem;margin:.8rem 0 0}.env-editor{border-top:1px solid var(--border);margin-top:.6rem}
-.note{font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}.status{min-height:1.4em;font-size:.85rem}.status.err{color:var(--danger)}.status.ok{color:var(--ok)}
-#restart{position:sticky;top:0;z-index:2;background:var(--waiting-soft);border:1px solid var(--waiting);border-radius:10px;padding:.6rem .8rem;margin:.8rem 0}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:.6rem;font-size:.8rem}
-dl{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:.2rem .9rem}dd{margin:0;overflow-wrap:anywhere}
-@media(max-width:480px){dl{grid-template-columns:1fr}dt{margin-top:.4rem}}
-</style>
-</head>
-<body>
-<p><a href="/">&larr; Sessions</a></p>
-<h1>Settings</h1>
-<p class="muted">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>
-<div id="restart" hidden>
-  <span>Some changes apply after the gateway restarts.</span>
-  <div class="row"><button type="button" id="restart-btn" class="danger">Restart gateway</button><span class="status" id="restart-status" aria-live="polite"></span></div>
-</div>
-<p class="status err" id="error" role="alert"></p>
-<div id="sections"></div>
-<script src="/static/settings.js"></script>
+<link rel="stylesheet" href="/static/ui/base.css">
+<!--devbox-importmap-->
 <script src="/static/update-banner.js"></script>
 <script src="/static/settings-updates.js"></script>
 <script src="/static/settings-environments.js"></script>
+<script type="module" src="/static/ui/boot.js"></script>
+<script type="module" src="/static/settings.js"></script>
+</head>
+<body>
+<div id="app"></div>
 </body>
 </html>
