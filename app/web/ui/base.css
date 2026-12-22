@@ -185,9 +185,9 @@
 .dx-sheet .acts { display: grid; gap: var(--s-3) }
 
 .dx-md { overflow-wrap: anywhere; font-size: var(--fs-sm); padding: var(--s-2) var(--pad-x) var(--s-4) }
-.dx-md h4 { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs) }
-.dx-md p, .dx-md ul { margin: var(--s-2) 0 }
-.dx-md ul { padding-left: 1.2em }
+.dx-md h3, .dx-md h4, .dx-md h5, .dx-md h6 { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs) }
+.dx-md p, .dx-md ul, .dx-md ol { margin: var(--s-2) 0 }
+.dx-md ul, .dx-md ol { padding-left: 1.2em }
 .dx-md li.task { list-style: none; margin-left: -1.2em; display: flex; gap: var(--gap); align-items: flex-start }
 .dx-md li.task .dx-check { margin-top: 2px }
 .dx-md pre { font: var(--fs-xs)/1.5 var(--font-mono); background: var(--surface-2); border-radius: var(--r-ctl); padding: var(--s-3); overflow-x: auto; margin: var(--s-2) 0 }
@@ -247,3 +247,18 @@
 .dx-update .update-notes { white-space: pre-wrap; font-size: var(--fs-sm) }
 .dx-muted { color: var(--muted); font-size: var(--fs-sm) }
 .dx-link { color: var(--accent) }
+
+/* Markdown folds and code blocks, and the Notes pad. */
+.dx-fold { margin: var(--s-2) 0 }
+.dx-fold > summary { cursor: pointer; font-weight: 600; min-height: var(--hit); display: flex; align-items: center }
+.dx-fold > summary::before { content: "\25B8"; width: 1.2em; color: var(--muted); flex: none }
+.dx-fold[open] > summary::before { content: "\25BE" }
+.dx-code { position: relative }
+.dx-code .dx-btn { position: absolute; top: var(--s-3); right: var(--s-2) }
+.dx-notes { display: grid; gap: var(--s-3); padding: var(--s-3) var(--pad-x) }
+.dx-notes .bar { display: flex; align-items: center; gap: var(--s-3) }
+.dx-notes .bar .status { flex: 1; color: var(--muted); font-size: var(--fs-xs) }
+.dx-notes .dx-md { padding: 0; max-height: 60vh; overflow: auto }
+.dx-notes .dx-textarea { height: auto; padding: var(--s-3) var(--s-4); font-family: var(--font-mono); font-size: var(--fs-xs); resize: vertical }
+.dx-notes .dx-banner { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--warn); border-radius: var(--r-ctl); font-size: var(--fs-sm) }
+.dx-notes .dx-banner .acts { display: flex; gap: var(--s-3); flex-wrap: wrap }

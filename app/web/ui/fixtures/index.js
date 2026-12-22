@@ -6,5 +6,6 @@ import {card, states, topbar, menu, overlay, cmd} from './containers.js';
 import {fields, select, markdown} from './forms.js';
 import {registry, legacy} from './extend.js';
 import {activity} from './activity.js';
+import {notes} from './notes.js';
 
-export const FIXTURES = {topbar, button, badge, pr, progress, chip, row, section, activity, card, states, fields, select, menu, overlay, cmd, markdown, icons, registry, legacy};
+export const FIXTURES = {topbar, button, badge, pr, progress, chip, row, section, activity, notes, card, states, fields, select, menu, overlay, cmd, markdown, icons, registry, legacy};
