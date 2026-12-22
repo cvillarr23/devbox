@@ -60,6 +60,12 @@ def spawn_limit():
     return DEFAULT_SPAWN_LIMIT
 
 
+
+def _typing_mirror(name):
+    """NAME's user-typing lease as a helper mirrors it ({"holder", "ttl"}), or None to clear it."""
+    lease = store.typing_held(name)
+    return lease and {'holder': lease['holder'], 'ttl': lease['until'] - time.time()}
+
 class Remote:
     def __init__(self, config):
         self.config = config
@@ -1069,9 +1075,11 @@ class Runtime:
         if operation not in remote.features:
             raise HelperTooOld('The helper on this target cannot %s; update the target helper '
                                '(devbox env bootstrap)' % self.USER_ACTION_LABELS.get(operation, operation))
+        request = {'operation': operation, 'session': name, **args}
+        if 'typing' in remote.features:  # the lease as of now: one this tab just released must not refuse it
+            request['typing'] = _typing_mirror(name)
         try:
-            return await remote.call({'operation': operation, 'session': name, **args},
-                                     timeout=self.USER_ACTION_TIMEOUT)
+            return await remote.call(request, timeout=self.USER_ACTION_TIMEOUT)
         except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
             raise TargetOffline('target offline: %s' % exc) from exc
 
@@ -1215,9 +1223,7 @@ class Runtime:
             request = {'operation': 'snapshot', 'sessions': [name],
                        'responses': self.responses.pop(name, {})}
             if 'typing' in remote.features:
-                lease = store.typing_held(name)  # None clears a released lease on the helper
-                request['typing'] = lease and {'holder': lease['holder'],
-                                               'ttl': lease['until'] - time.time()}
+                request['typing'] = _typing_mirror(name)
             result = await remote.call(request)
             self.remote_states[name] = result['states'][name]
             for request in result['requests']:

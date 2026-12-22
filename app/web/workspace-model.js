@@ -122,7 +122,7 @@
   // (focus alone never does); it is renewed at most every TYPING_RENEW while keys keep coming and
   // dropped after TYPING_IDLE without one, or on blur. The server's lease outlives a renewal by
   // the idle time, so a page that dies lets it lapse on its own. EVENT is 'key', 'tick', 'blur' or
-  // 'failed' (a take that did not land); NOW is in ms. Returns the next state, the request to send
+  // 'failed' (the latest take got no answer or an error); NOW is in ms. Returns the next state, the request to send
   // ('take', 'release' or null) and when to tick next (null: no timer).
   const TYPING_RENEW = 5000, TYPING_IDLE = 10000;
   function typingLease(state, event, now) {
@@ -135,7 +135,9 @@
       return {state: s, send, wakeAt: idleAt()};
     }
     if (!s.holding) return {state: s, send: null, wakeAt: null};
-    if (event === 'failed') return {state: {...s, holding: false}, send: null, wakeAt: null};
+    // A take that failed may still have landed (or an earlier one is live): release, so a lease this
+    // tab no longer counts can't make its own answer busy.
+    if (event === 'failed') return {state: {...s, holding: false}, send: 'release', wakeAt: null};
     if (event === 'blur' || now >= s.lastKey + TYPING_IDLE) return {state: {...s, holding: false}, send: 'release', wakeAt: null};
     return {state: s, send: null, wakeAt: idleAt()};
   }

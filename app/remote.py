@@ -247,6 +247,8 @@ def rpc(request):
         import prompt_answer
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')
+        if 'typing' in request:  # the gateway's lease right now, newer than the last snapshot's
+            store.set_typing(request['session'], request['typing'])
         if op == 'answer':
             return prompt_answer.answer(request['session'], request['prompt_id'], request['answer'])
         return prompt_answer.input_line(request['session'], request['pane'], request['text'])

@@ -137,7 +137,7 @@ test('the typing lease: a key takes it, keys renew it at most every 5 s, 10 s id
   assert.deepEqual([blur.send,blur.state.holding],['release',false]);
   assert.equal(L(blur.state,'blur',22000).send,null);
   const failed=L(r.state,'failed',20100);
-  assert.deepEqual([failed.send,failed.state.holding],[null,false]);
+  assert.deepEqual([failed.send,failed.state.holding],['release',false]);  // it may have landed anyway
   assert.equal(L(failed.state,'key',20200).send,'take');  // a failed take is retried on the next key
   assert.ok(M.TYPING_RENEW+M.TYPING_IDLE<=15000);  // the server's lease (TYPING_LEASE) outlives an idle renewal
 });

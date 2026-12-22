@@ -30,6 +30,10 @@
   const typingHolder = 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random());  // this tab, on every child's typing lease
   const leases = new Map();  // child -> {state, timer}: this tab's typing lease (M.typingLease)
   const leaseChain = new Map();  // child -> its last lease request, so a take never lands after its release
+  const leaseSeq = new Map();  // child -> the number of its latest lease request
+  const LEASE_TIMEOUT = 5000;  // ms: a stalled request gives up, so later ones in the chain still go out
+  let tabAt = 0;  // when Tab was last pressed on this page: moving focus into a terminal by keyboard is allowed
+  let focusedFrame = null;  // the frame the user put focus in, until it loses focus
   let typingChip;
   let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
   const frames = new Map();  // child -> {iframe, loaded}: its terminal, loaded once (see syncFrames)
@@ -354,6 +358,7 @@
     maxBar.hidden = true;
     pane.parentElement.append(maxBar);
     document.addEventListener('keydown', onMaxKey);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Tab') tabAt = Date.now(); }, true);
     const ro = new ResizeObserver(() => { sizeSlot(); placeHost(); });
     ro.observe(frameSlot);
     ro.observe(pane);
@@ -380,7 +385,7 @@
     const n = state.nodes[selected];
     const text = JSON.stringify(n);
     if (lastText.child === selected && lastText.node === text) return;
-    lastText = {child: selected, node: text, cards: lastText.child === selected ? lastText.cards : undefined};
+    lastText = {child: selected, node: text};
 
     const h = document.createDocumentFragment();
     const title = el('div', undefined, 'ws-title');
@@ -425,16 +430,11 @@
     renderCards(n);
   }
 
-  // Cards are rebuilt only when their prompts or lock change, not on every patch to the node
-  // (activity, usage): a rebuild replaces the buttons, and a tap that straddles one is lost.
   function renderCards(n) {
-    const sig = JSON.stringify([n.name, n.prompts, lockedFor(n), cardsOn()]);
-    if (lastText.cards === sig) return;
-    lastText.cards = sig;
-    const c = document.createDocumentFragment();
-    if (cardsOn()) for (const p of n.prompts || []) c.append(renderCard(p, n));
-    if (cardsOn() && !(n.prompts || []).length) c.append(el('div', 'No pending prompt.', 'muted ws-none'));
-    cards.replaceChildren(c);
+    const items = !cardsOn() ? [] : (n.prompts || []).length
+      ? n.prompts.map((p) => ({key: n.name + '/' + p.id, sig: JSON.stringify([p, lockedFor(n)]), build: () => renderCard(p, n)}))
+      : [{key: '#none', sig: '', build: () => el('div', 'No pending prompt.', 'muted ws-none')}];
+    reconcile(cards, items);
     const target = focusPrompt && [...cards.children].find((k) => k.dataset.promptId === focusPrompt);
     if (target) { target.dataset.focus = ''; target.scrollIntoView({block: 'nearest'}); focusPrompt = null; }
   }
@@ -449,22 +449,34 @@
     loadNeeds();
   }
 
-  // Like renderCards: rebuilt only when a prompt or a lock changes, so a tap is never lost to a patch.
   function renderQueueCards(all) {
-    const sig = JSON.stringify(all.map(([n, p]) => [n.name, n.title, p, lockedFor(n)]));
-    if (lastText.queue === sig) return;
-    lastText.queue = sig;
-    const out = document.createDocumentFragment();
-    if (all.length) out.append(el('div', 'Prompts · ' + all.length + ' · oldest first', 'ws-needs-group'));
-    for (const [n, p] of all) {
-      const wrap = el('div', undefined, 'ws-queue-item');
-      const open = el('button', 'Open ' + (n.title || n.name), 'btn');
-      open.type = 'button';
-      open.onclick = () => select(n.name);
-      wrap.append(open, renderCard(p, n));
-      out.append(wrap);
-    }
-    promptBox.replaceChildren(out);
+    const head = 'Prompts · ' + all.length + ' · oldest first';
+    reconcile(promptBox, [...(all.length ? [{key: '#head', sig: head, build: () => el('div', head, 'ws-needs-group')}] : []),
+      ...all.map(([n, p]) => ({key: n.name + '/' + p.id, sig: JSON.stringify([n.title, p, lockedFor(n)]), build: () => queueItem(n, p)}))]);
+  }
+
+  function queueItem(n, p) {
+    const wrap = el('div', undefined, 'ws-queue-item');
+    const open = el('button', 'Open ' + (n.title || n.name), 'btn');
+    open.type = 'button';
+    open.onclick = () => select(n.name);
+    wrap.append(open, renderCard(p, n));
+    return wrap;
+  }
+
+  // Puts ITEMS ([{key, sig, build}], in order) in BOX, building only the ones whose sig changed. An
+  // unchanged card keeps its DOM node, so a tap on it survives a patch to any other card or node.
+  function reconcile(box, items) {
+    const old = box.cards || new Map();
+    const kept = [...old.keys()];
+    box.cards = new Map(items.map(({key, sig, build}) => {
+      const was = old.get(key);
+      return [key, was && was.sig === sig && was.node.parentNode === box ? was : {sig, node: build()}];
+    }));
+    const keys = items.map((i) => i.key);
+    const inPlace = keys.length === kept.length && keys.every((k, i) => k === kept[i] && box.children[i] === old.get(k).node);
+    if (!inPlace) { box.replaceChildren(...[...box.cards.values()].map((c) => c.node)); return; }
+    keys.forEach((k, i) => { const node = box.cards.get(k).node; if (box.children[i] !== node) box.children[i].replaceWith(node); });
   }
 
   // --- Needs-me items: the subtree's, read again whenever a session's needs rev moves ---------
@@ -796,14 +808,21 @@
     const timer = r.wakeAt === null ? null : setTimeout(() => leaseEvent(child, 'tick'), r.wakeAt - Date.now());
     leases.set(child, {state: r.state, timer});
     if (r.state.holding !== !!(cur && cur.state.holding)) syncChip();
-    if (r.send) leaseChain.set(child, (leaseChain.get(child) || Promise.resolve()).then(() => leaseRequest(child, r.send)));
+    if (r.send) {
+      const seq = (leaseSeq.get(child) || 0) + 1;
+      leaseSeq.set(child, seq);
+      leaseChain.set(child, (leaseChain.get(child) || Promise.resolve()).then(() => leaseRequest(child, r.send, seq)));
+    }
     return leaseChain.get(child) || Promise.resolve();
   }
 
-  async function leaseRequest(child, send) {
-    const r = await post('/api/sessions/' + encodeURIComponent(child) + '/' + (send === 'take' ? 'typing' : 'typing/release'),
-      {holder: typingHolder, via: ctx.pm}).catch(() => ({ok: false}));
-    if (send === 'take' && !r.ok) leaseEvent(child, 'failed');  // the next key tries again
+  // One lease request, bounded by LEASE_TIMEOUT. A failed take counts only while it is still the
+  // latest request: an older one must not undo a newer burst of typing.
+  async function leaseRequest(child, send, seq) {
+    const ok = await fetch('/api/sessions/' + encodeURIComponent(child) + '/' + (send === 'take' ? 'typing' : 'typing/release'), {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({holder: typingHolder, via: ctx.pm}),
+      signal: AbortSignal.timeout(LEASE_TIMEOUT)}).then((res) => res.ok, () => false);
+    if (send === 'take' && !ok && leaseSeq.get(child) === seq) leaseEvent(child, 'failed');  // released; the next key tries again
   }
 
   const holding = (child) => !!(leases.get(child) && leases.get(child).state.holding);
@@ -814,11 +833,34 @@
   function watchTyping(child, f) {
     try {
       const win = f.iframe.contentWindow, doc = win.document;
+      let touchedAt = 0;
       const active = () => leaseEvent(child, 'key');
-      for (const type of ['keydown', 'input', 'pointerdown']) doc.addEventListener(type, active, true);
-      win.addEventListener('focus', () => { frameHost.dataset.focus = ''; });
-      win.addEventListener('blur', () => { delete frameHost.dataset.focus; leaseEvent(child, 'blur'); });
+      for (const type of ['keydown', 'input']) doc.addEventListener(type, active, true);
+      doc.addEventListener('pointerdown', () => { touchedAt = Date.now(); active(); }, true);
+      doc.addEventListener('focusin', () => {
+        if (f.iframe.inert || (!holding(child) && focusUnasked(touchedAt))) { refuseFocus(f, doc); return; }
+        focusedFrame = f;
+        frameHost.dataset.focus = '';
+      }, true);
+      win.addEventListener('blur', () => setTimeout(() => {  // after a refused steal has handed focus back
+        if (document.activeElement === f.iframe) return;
+        if (focusedFrame === f) { focusedFrame = null; delete frameHost.dataset.focus; }
+        leaseEvent(child, 'blur');
+      }));
+      if (document.activeElement === f.iframe && (f.iframe.inert || focusUnasked(0))) refuseFocus(f, doc);  // focused while it loaded
     } catch {}  // not reachable: it takes no lease
+  }
+
+  // ttyd focuses its terminal when its socket opens, on the first load and on every reconnect, even in
+  // a hidden (inert) frame that is loading ahead. Only a click or tap in the shown frame, or Tab from
+  // the page, may focus it; otherwise a terminal that just (re)connected would take a stray key meant
+  // for the page, or the keys of the terminal the user is typing into.
+  const focusUnasked = (touchedAt) => Date.now() - Math.max(touchedAt, tabAt) > 1500;
+
+  function refuseFocus(f, doc) {
+    if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur();
+    f.iframe.blur();
+    if (focusedFrame && focusedFrame !== f) focusedFrame.iframe.focus();  // back to where the user was
   }
 
   // The one typing signal: a chip in the header. Its slot is always there (hidden, not removed),
@@ -1159,7 +1201,8 @@
     const locked = lockedFor(node);
     if (locked) card.dataset.locked = '';
     const head = el('div', undefined, 'ws-card-head');
-    head.append(el('strong', m.title), el('span', [node && (node.title || node.name), m.agent, M.ago(prompt.created_at, Date.now() / 1000)].filter(Boolean).join(' · '), 'muted'));
+    const paused = locked && 'paused: typing in another view';  // on the meta line, not a row of its own
+    head.append(el('strong', m.title), el('span', [node && (node.title || node.name), m.agent, M.ago(prompt.created_at, Date.now() / 1000), paused].filter(Boolean).join(' · '), 'muted'));
     card.append(head);
     if (m.context) {
       const d = el('details', undefined, 'ws-why');

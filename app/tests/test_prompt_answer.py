@@ -333,6 +333,20 @@ def test_helper_answers_over_rpc(monkeypatch):
     assert result["result"] == "delivered" and term.keys == ["1"]
 
 
+def test_helper_takes_the_lease_from_the_answer_not_a_stale_snapshot(monkeypatch):
+    """A tab that stops typing and answers at once: the helper's mirror still holds its lease."""
+    record = permission()
+    term = FakeTerm("permission-bash")
+    monkeypatch.setattr(pane_input, "attached", term.attach)
+    store.set_typing("s1", {"holder": "tab-a", "ttl": 10})  # mirrored by the last snapshot
+    busy = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"},
+                       "typing": {"holder": "tab-b", "ttl": 10}})
+    assert busy == {"result": "busy", "reason": "user typing"} and term.keys == []
+    result = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"},
+                         "typing": None})
+    assert result["result"] == "delivered" and term.keys == ["1"]
+
+
 @pytest.mark.parametrize("operation", ["answer", "input"])
 def test_helper_refuses_user_actions_from_the_request_queue(state, operation):
     """Agents' CLI and MCP calls on a target go through requests/; those are never relayed."""
@@ -510,8 +524,12 @@ async def test_remote_answer_goes_to_a_helper_that_names_the_feature(dashboard):
     assert r.status == 200
     rt.remotes["far"].call.assert_awaited_once()
     sent = rt.remotes["far"].call.await_args.args[0]
-    assert sent == {"operation": "answer", "session": "far", "prompt_id": "0-3", "answer": {"choice": "yes_manual"}}
+    assert sent == {"operation": "answer", "session": "far", "prompt_id": "0-3", "answer": {"choice": "yes_manual"},
+                    "typing": None}  # the gateway's lease now, so a just-released one does not refuse it on the helper
     assert audit("far")[0]["prompt_type"] == "plan"
+    rt.remotes["far"] = FakeRemote(set(release.FEATURES) - {"typing"}, {"result": "delivered"})
+    await post(client, "/api/sessions/far/prompts/0-3/answer", {"choice": "yes"})
+    assert "typing" not in rt.remotes["far"].call.await_args.args[0]  # an older helper gets what it knows
 
 
 @pytest.mark.asyncio
