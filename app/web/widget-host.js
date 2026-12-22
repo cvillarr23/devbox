@@ -119,10 +119,11 @@ function refreshOnReturn(ctx) {
 const badgeNode = (badge) => badge && html`<${Badge} tone=${badge.tone}>${badge.text}<//>`;
 
 // One widget in its shell. The fold state is kept per browser under prefs `closed.<id>`.
-export function WidgetSlot({widget, base, prefs, env}) {
+export function WidgetSlot({widget, base, prefs, env, onBadge}) {
   const key = 'closed.' + widget.id;
   const [open, setOpen] = useState(() => !prefs.get(key, false));
-  const [badge, setBadge] = useState(null);
+  const [badge, setBadgeState] = useState(null);
+  const setBadge = (next) => { setBadgeState(next); if (onBadge) onBadge(widget.id, next); };
   const toggle = (next) => { prefs.set(key, !next); setOpen(next); };
   const Shell = registry.get('widget-shell');
   return html`<${Shell} title=${widget.title || widget.id} heading=${2} badge=${badgeNode(badge)} open=${open} onToggle=${toggle}>
@@ -152,7 +153,8 @@ class WidgetBoundary extends Component {
 }
 
 // Renders WIDGETS (already in order) into EL. Returns stop(), which unmounts them all.
-export function startWidgetHost(el, {widgets, base, prefs}) {
-  render(html`<${Stack}>${widgets.map((w) => html`<${WidgetSlot} key=${w.id} widget=${w} base=${base} prefs=${prefs}/>`)}<//>`, el);
+// onBadge(id, badge) lets the page mirror widget badges elsewhere, such as the phone's Widgets tab.
+export function startWidgetHost(el, {widgets, base, prefs, onBadge}) {
+  render(html`<${Stack}>${widgets.map((w) => html`<${WidgetSlot} key=${w.id} widget=${w} base=${base} prefs=${prefs} onBadge=${onBadge}/>`)}<//>`, el);
   return () => render(null, el);
 }
