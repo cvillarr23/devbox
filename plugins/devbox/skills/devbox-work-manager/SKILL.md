@@ -28,7 +28,7 @@ Keep one board in your notes (devbox-notes skill), one line per PM: priority, go
 The user sets the order of efforts; you keep the board in that order and tell PMs when it changes. Each session may have `DEVBOX_SPAWN_LIMIT` live children (default 5), counted per direct parent: with 5 PMs at 5 workers each, about 30 sessions run at once. When capacity is tight, ask the lower-priority PM to pause or end idle workers rather than spawning around it.
 
 ## Decisions for the user
-Collect every PM's decisions into one list, highest-priority effort first, and remove duplicates: an old session and its replacement PM often ask the same question. Name the PM that owns each item so the user answers in one place. Never answer a prompt, grant access, post to Jira or Slack, mark a PR ready, merge, or touch prod on the user's behalf.
+Collect every PM's decisions into one list, highest-priority effort first, and remove duplicates: an old session and its replacement PM often ask the same question. Name the PM that owns each item so the user answers in one place. Never answer a prompt (the one exception: a worker's plan, while the user has `pm.approve_child_plans` on; see the devbox-msg skill), grant access, post to Jira or Slack, mark a PR ready, merge, or touch prod on the user's behalf.
 
 ## Ending a PM
 Ending a PM does not end its workers: they move up to its nearest live ancestor (usually you), and a `reparented` line tells you. Only a PM with no live ancestor leaves them `parent_gone`; wait for those workers or re-attach them (`devbox adopt --parent`) before `devbox kill <pm>`.

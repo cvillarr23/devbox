@@ -93,6 +93,13 @@ run on cheaper models, so structured reports beat chatter.
 - Children's PR transitions, merges, endings and prompts arrive as one `update`
   digest from `devbox` per batch. It is factual: decide what to do from it, and use
   `devbox prompts` to see what a waiting child is asking the user.
+- A child waiting on a **plan** prompt: if the user turned on `pm.approve_child_plans`,
+  you may answer it for them. Read the plan (`devbox prompts --child NAME`), check it
+  against the issue and your brief, then either approve with
+  `devbox prompts answer NAME PROMPT_ID --choice yes_auto` (or `yes_manual` to keep
+  edit approvals on) or send it back with `--choice feedback --text "..."`. Leave a
+  plan that needs a product decision for the user, and tell them. With the setting off
+  the command is refused; permission and question prompts are always the user's.
 - Merge stacked PRs bottom-up, and after each merge tell the child to rebase the
   next one onto main and retarget it.
 

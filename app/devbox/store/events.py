@@ -9,7 +9,8 @@ Records are summaries, never raw hook payloads. Every record has `at` (unix
 seconds, set here) and `type`; the remaining fields depend on the type:
 
     user_action  actor, via, viewer, target, prompt_id, prompt_type, action,
-                 choice, text (capped at MAX_TEXT bytes), result
+                 choice, text (capped at MAX_TEXT bytes), result; actor is `user`,
+                 or the PM session when via is `delegated` (a plan it approved)
     membership   actor, action, child, parent
     child_ended  child, pr
     pr           ref, url, title, from, to (lifecycle states; from is None on
