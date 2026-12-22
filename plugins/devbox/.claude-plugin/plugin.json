@@ -1,6 +1,6 @@
 {
   "name": "devbox",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Skills for agents running inside devbox: browser, messages, notes, hand-off, spawn.",
   "author": {"name": "cvillarr23"},
   "repository": "https://github.com/cvillarr23/devbox",
