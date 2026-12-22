@@ -749,15 +749,27 @@ def _transcript_context(path):
 
     Best effort: the transcript is the agent's own format (Claude's JSONL entries,
     Codex's response_item lines); anything unreadable gives ""."""
+    for entry in _transcript_tail(path):
+        role, content = _transcript_message(entry)
+        texts = _message_texts(content)
+        if role == "assistant" and any(t.strip() for t in texts):
+            return _cap("\n\n".join(t.strip() for t in texts if t.strip()), CONTEXT_MAX)
+        if role == "user" and (isinstance(content, str) or texts):
+            return ""  # reached the user's own message: nothing said in this turn
+    return ""
+
+
+def _transcript_tail(path):
+    """The transcript's entries from the newest back, within TRANSCRIPT_TAIL bytes."""
     if not isinstance(path, str) or not os.path.isabs(path):
-        return ""
+        return
     try:
         with open(path, "rb") as f:
             size = f.seek(0, os.SEEK_END)
             f.seek(max(0, size - TRANSCRIPT_TAIL))
             lines = f.read().split(b"\n")
     except OSError:
-        return ""
+        return
     if size > TRANSCRIPT_TAIL:
         lines = lines[1:]  # the first line was cut by the seek
     for line in reversed(lines):
@@ -765,16 +777,27 @@ def _transcript_context(path):
             entry = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(entry, dict):
-            continue
+        if isinstance(entry, dict):
+            yield entry
+
+
+def _message_texts(content):
+    if not isinstance(content, list):
+        return []
+    return [c.get("text", "") for c in content if isinstance(c, dict)
+            and c.get("type") in ("text", "output_text", "input_text")]
+
+
+def _interrupted(path):
+    """True when the transcript's last message is Claude's "[Request interrupted by
+    user" marker. Esc fires no hook, so nothing else says the turn ended."""
+    for entry in _transcript_tail(path):
         role, content = _transcript_message(entry)
-        texts = [c.get("text", "") for c in content if isinstance(c, dict)
-                 and c.get("type") in ("text", "output_text", "input_text")] if isinstance(content, list) else []
-        if role == "assistant" and any(t.strip() for t in texts):
-            return _cap("\n\n".join(t.strip() for t in texts if t.strip()), CONTEXT_MAX)
-        if role == "user" and (isinstance(content, str) or texts):
-            return ""  # reached the user's own message: nothing said in this turn
-    return ""
+        if role not in ("user", "assistant"):
+            continue
+        texts = [content] if isinstance(content, str) else _message_texts(content)
+        return role == "user" and any(t.startswith("[Request interrupted by user") for t in texts)
+    return False
 
 
 def _transcript_message(entry):
@@ -942,6 +965,8 @@ def session_status(name, discovered=None):
             dead.append(f)
             continue
         entry["pane"] = f[:-len(".json")]
+        if entry.get("agent") == "claude" and entry.get("state") == "working" and _interrupted(entry.get("transcript_path")):
+            entry["state"] = "idle"
         agents.append(entry)
     if dead:
         with _locked(name):

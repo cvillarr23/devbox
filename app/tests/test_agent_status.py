@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -48,6 +49,33 @@ class AgentStatusTest(unittest.TestCase):
 
     def ev(self, name, pane="0", agent="claude", pid=ME, **extra):
         store.record_agent_event("s1", pane, agent, dict(hook_event_name=name, **extra), pid)
+
+    def transcript(self, *entries):
+        path = os.path.join(self.tmp.name, "t.jsonl")
+        with open(path, "w") as f:
+            for role, text in entries:
+                f.write(json.dumps({"type": role, "message": {"role": role, "content": [{"type": "text", "text": text}]}}) + "\n")
+        return path
+
+    def test_interrupted_claude_turn_reads_idle(self):
+        path = self.transcript(("user", "go"), ("assistant", "on it"), ("user", "[Request interrupted by user]"))
+        self.ev("PreToolUse", transcript_path=path)
+        self.assertEqual(store.session_status("s1")["agents"][0]["state"], "idle")
+        self.assertEqual(store.session_status("s1")["state"], "idle")
+
+    def test_interrupt_during_tool_use_reads_idle(self):
+        path = self.transcript(("user", "go"), ("user", "[Request interrupted by user for tool use]"))
+        self.ev("PreToolUse", transcript_path=path)
+        self.assertEqual(store.session_status("s1")["agents"][0]["state"], "idle")
+
+    def test_turn_after_an_interrupt_is_working(self):
+        path = self.transcript(("user", "[Request interrupted by user]"), ("user", "again"), ("assistant", "ok"))
+        self.ev("PreToolUse", transcript_path=path)
+        self.assertEqual(store.session_status("s1")["agents"][0]["state"], "working")
+
+    def test_working_without_a_transcript_stays_working(self):
+        self.ev("PreToolUse")
+        self.assertEqual(store.session_status("s1")["agents"][0]["state"], "working")
 
     def test_no_agents_is_idle(self):
         self.assertEqual(store.session_status("s1"), {"state": "idle", "agents": []})
