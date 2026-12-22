@@ -398,6 +398,68 @@
 
   const hideKey = () => 'ws.' + ctx.pm + '.hideTerminal';
 
+  // The child header's rarely used controls, behind one ⋯ button. Phones get the same menu.
+  let openMenu = null;  // {name, wrap, dispose}: the child's menu while it is open
+
+  function childMenu(n) {
+    if (openMenu && openMenu.name === n.name && !openMenu.wrap.querySelector('.dx-menu').hidden) return openMenu.wrap;  // a live patch must not close it
+    if (openMenu) openMenu.dispose();
+    const hidden = !!ctx.prefs.get(hideKey(), false);
+    const items = [
+      ['Open full terminal ↗', () => { location.href = M.terminalHref(n.name, ctx.pm, isPhone()); }],
+      !isPhone() && ['Maximize ⤢', () => setMaximized(true)],
+      [hidden ? 'Show terminal ▾' : 'Hide terminal ▴', () => { ctx.prefs.set(hideKey(), !hidden); lastText = {}; render(); syncFrames(); }],
+      ['Message', () => showMessages(n.name)],
+      window.devboxMembership && n.kind !== 'shell' && ['Detach', () => devboxMembership.detach(n.name, ctx.pm)]];
+    const wrap = el('span', undefined, 'dx-menuwrap');
+    const trigger = el('button', '⋯', 'btn ws-more');
+    trigger.type = 'button';
+    trigger.title = trigger.ariaLabel = 'Session actions';
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    const menu = el('div', undefined, 'dx-menu');
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    const close = (refocus) => {
+      menu.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      dispose();
+      if (refocus) trigger.focus();
+    };
+    const outside = (e) => { if (!wrap.contains(e.target)) close(false); };
+    const leave = () => close(false);  // focus moving into the terminal iframe: its clicks and keys never reach this document
+    const dispose = () => {
+      document.removeEventListener('click', outside, true);
+      removeEventListener('blur', leave);
+    };
+    for (const [label, fn] of items.filter(Boolean)) {
+      const b = el('button', label);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.onclick = () => { close(true); fn(); };
+      menu.append(b);
+    }
+    trigger.onclick = () => {
+      if (!menu.hidden) return close(true);
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      document.addEventListener('click', outside, true);
+      addEventListener('blur', leave);
+      menu.querySelector('button').focus();
+    };
+    menu.onkeydown = (e) => {
+      const list = [...menu.querySelectorAll('button')];
+      const at = list.indexOf(document.activeElement);
+      const to = {ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1}[e.key];
+      if (to !== undefined) { e.preventDefault(); list[(to + list.length) % list.length].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+      else if (e.key === 'Tab') close(false);
+    };
+    wrap.append(trigger, menu);
+    openMenu = {name: n.name, wrap, dispose};
+    return wrap;
+  }
+
   function renderChild() {
     const n = state.nodes[selected];
     const text = JSON.stringify(n);
@@ -421,25 +483,9 @@
       bar.append(mail);
     }
     const actions = el('div', undefined, 'ws-actions');
-    const full = el('a', 'Open full terminal ↗', 'btn');
-    full.href = M.terminalHref(n.name, ctx.pm, isPhone());
-    const hide = el('button', ctx.prefs.get(hideKey(), false) ? 'Show terminal ▾' : 'Hide terminal ▴', 'btn');
-    hide.type = 'button';
-    hide.onclick = () => { ctx.prefs.set(hideKey(), !ctx.prefs.get(hideKey(), false)); lastText = {}; render(); syncFrames(); };
-    const msg = action('Message', () => showMessages(n.name));
-    actions.append(full, hide, msg);
-    if (!isPhone()) {
-      const max = action('Maximize ⤢', () => setMaximized(true));
-      max.classList.add('ws-max-btn');
-      actions.insertBefore(max, hide);
-    }
-    if (window.devboxMembership && n.kind !== 'shell') {
-      const detach = el('button', 'Detach', 'btn');
-      detach.type = 'button';
-      detach.onclick = () => devboxMembership.detach(n.name, ctx.pm);
-      actions.append(detach);
-    }
-    h.append(title, bar, actions);
+    actions.append(childMenu(n));
+    title.append(actions);
+    h.append(title, bar);
     header.replaceChildren(h);
     syncChip();
     termBox.hidden = !!ctx.prefs.get(hideKey(), false) && cardsOn();
