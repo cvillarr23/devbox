@@ -8,5 +8,6 @@ import {registry, legacy} from './extend.js';
 import {activity} from './activity.js';
 import {notes} from './notes.js';
 import {needs} from './needs.js';
+import {board} from './board.js';
 
-export const FIXTURES = {topbar, button, badge, pr, progress, chip, row, section, activity, notes, needs, card, states, fields, select, menu, sessionActions, overlay, cmd, markdown, icons, registry, legacy};
+export const FIXTURES = {topbar, button, badge, pr, progress, chip, row, section, activity, notes, needs, board, card, states, fields, select, menu, sessionActions, overlay, cmd, markdown, icons, registry, legacy};

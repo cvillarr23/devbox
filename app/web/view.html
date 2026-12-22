@@ -611,6 +611,7 @@ async function activateWorkspace() {
   // The Needs-me model and panel are ES modules; workspace.js (a classic script) reaches them through this global.
   window.devboxNeeds = await import('/static/ui/needs-panel.js');
   window.devboxSessionActions = await import('/static/ui/session-actions.js');
+  window.devboxBoard = await import('/static/ui/board-panel.js');
   await loadScript('/static/membership.js');
   await loadScript('/static/workspace.js');
   await loadScript('/static/pr-badge.js');
