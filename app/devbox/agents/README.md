@@ -14,6 +14,6 @@ What devbox knows about Claude Code and Codex running in a session's panes:
 
 **Remote helper bundle:** every module except `session_details` ships to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 
-**Tests:** `app/tests/test_agent_process.py`, `test_agent_pins.py`, `test_agent_status.py`, `test_proc_info.py`, `test_prompt_answer.py`, `test_prompts.py`, `test_current_session.py`, `test_session_details.py`, `test_usage.py`. They move to `tests/unit/agents/` with the test move.
+**Tests:** `tests/unit/agents/`: `test_agent_process.py`, `test_agent_status.py`, `test_current_session.py`, `test_delegated_answer.py`, `test_proc_info.py`, `test_prompt_answer.py`, `test_prompts.py`, `test_session_details.py`, `test_usage.py`.
 
 **Docs:** [Configuration: current-session detection](../../../docs/configuration.md#current-session-detection), [Agent versions](../../../docs/configuration.md#agent-versions), [Usage](../../../docs/usage.md).

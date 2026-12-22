@@ -3,7 +3,7 @@
 The unit suite covers session notes/conflicts, Claude attachment mapping, PID identity/reuse, Codex hook events and daemon state transitions, ambiguous target selection, URL validation, link claim/acknowledgment, authenticated gateway access, cross-origin rejection, startup restoration, and remote helper packaging. Session card coverage includes real Git repositories and linked worktrees, empty ancestor `.git` directories, read-only session listing, and activity timestamps. Node tests cover card sorting/grouping and automatic/explicit terminal display selection; gateway tests cover the registered Driftty backend and Desktop recovery when the bundle is missing.
 
 ```sh
-python -m pytest app/tests tests -q
+python -m pytest tests -q
 node --test app/tests/*.test.cjs
 python scripts/check_skills.py
 ```
@@ -16,18 +16,18 @@ For a real container smoke test:
 docker build -t devbox-test .
 sudo bash scripts/install-runtime-profiles.sh
 docker run -d --name devbox-ci --cap-drop ALL --security-opt no-new-privileges=true --security-opt seccomp=config/seccomp-docker.json --security-opt apparmor=devbox-workspace --shm-size=1g -p 127.0.0.1:17680:7680 devbox-test
-python tests/container_smoke.py
+python tests/smoke/container_smoke.py
 docker rm -f devbox-ci
 ```
 
 The smoke test uses an isolated session, checks card metadata and both terminal display assets, verifies Driftty selects the registered same-origin backend, executes the notes CLI over a real terminal WebSocket, verifies actual Codex sandbox execution, claims/acknowledges a local link, starts Chrome, fetches noVNC, completes a VNC handshake, opens a remote URL, and cleans up its session. It also checks `devbox doctor` for a working sandbox, the seccomp filter and the bundled tools. The token is read internally and is never printed. CI builds and runs this test on native `linux/amd64` and `linux/arm64` runners, pushes each tested build by digest, and only then publishes the multi-arch tags. The same checks run against Docker and Kubernetes.
 
-To check worker mode, start the same image with `bin/worker-entrypoint` and run `python tests/worker_smoke.py --container <name>`. It checks the readiness probe, that no server, ttyd or Chrome runs, and that a Claude and a Codex pane each end up with one agent record.
+To check worker mode, start the same image with `bin/worker-entrypoint` and run `python tests/smoke/worker_smoke.py --container <name>`. It checks the readiness probe, that no server, ttyd or Chrome runs, and that a Claude and a Codex pane each end up with one agent record.
 
 For a Kubernetes deployment with an active port-forward:
 
 ```sh
-python tests/container_smoke.py --namespace devbox --url http://127.0.0.1:17860
+python tests/smoke/container_smoke.py --namespace devbox --url http://127.0.0.1:17860
 ```
 
 Remote acceptance checks use a disposable SSH host and a prepared Kubernetes container. Explicitly bootstrap each target, create a session, run `devbox-notes append`, request a local link, and forward a localhost-only preview server. Terminate or replace the target, verify disconnected status, then reconnect explicitly. Narrow selectors must reject multiple ready pods.
@@ -36,26 +36,26 @@ Browser acceptance checks cover desktop terminal rendering, coarse-pointer mobil
 
 Chrome profile persistence is also checked through a forced replacement of a disposable container with a dedicated home volume. Native Codex hook execution is checked with a localhost-only mock provider and no account/model calls.
 
-Replacement, upgrade and rollback use `tests/replacement_check.py`. `seed` creates a session with notes, a Git project with an uncommitted change, a Chrome-profile file and a running command; replace the container or pod, then `verify` checks all of it persisted, that the session waits for an explicit reconnect, and that pressing Enter in the reconnected terminal doesn't rerun the old command. Backup and restore go through `scripts/devbox-backup.sh` (see [operations.md](operations.md)): seed, back up, recreate the volumes empty, restore, verify.
+Replacement, upgrade and rollback use `tests/smoke/replacement_check.py`. `seed` creates a session with notes, a Git project with an uncommitted change, a Chrome-profile file and a running command; replace the container or pod, then `verify` checks all of it persisted, that the session waits for an explicit reconnect, and that pressing Enter in the reconnected terminal doesn't rerun the old command. Backup and restore go through `scripts/devbox-backup.sh` (see [operations.md](operations.md)): seed, back up, recreate the volumes empty, restore, verify.
 
 ```sh
-python tests/replacement_check.py seed --container devbox-ci
+python tests/smoke/replacement_check.py seed --container devbox-ci
 docker rm -f devbox-ci && docker run -d --name devbox-ci ... # same volumes, next image
-python tests/replacement_check.py verify --container devbox-ci --cleanup
+python tests/smoke/replacement_check.py verify --container devbox-ci --cleanup
 ```
 
-Message delivery uses `tests/msg_check.py`, run inside a throwaway devbox, never one whose sessions you use. It creates and deletes sessions, so every phase refuses to run unless `MSG_CHECK_ALLOW=1` is set. It creates sessions `msgchk-a` (three agent panes) and `msgchk-b`/`msgchk-c` (children of one of a's panes) and sends real messages with the real `devbox-msg` and `devbox-status hook`. It checks `SESSION` (refused with several agents) versus `SESSION:PANE`, parent/children/siblings, quiet delivery as context on the next prompt, urgent versus quiet nudging, the Stop hook blocking once without a loop, and delivery after a restart. The agents are fake (a process named `claude` that calls the real hooks), so it needs no Claude login and doesn't show how a real Claude or Codex acts on the hook output.
+Message delivery uses `tests/smoke/msg_check.py`, run inside a throwaway devbox, never one whose sessions you use. It creates and deletes sessions, so every phase refuses to run unless `MSG_CHECK_ALLOW=1` is set. It creates sessions `msgchk-a` (three agent panes) and `msgchk-b`/`msgchk-c` (children of one of a's panes) and sends real messages with the real `devbox-msg` and `devbox-status hook`. It checks `SESSION` (refused with several agents) versus `SESSION:PANE`, parent/children/siblings, quiet delivery as context on the next prompt, urgent versus quiet nudging, the Stop hook blocking once without a loop, and delivery after a restart. The agents are fake (a process named `claude` that calls the real hooks), so it needs no Claude login and doesn't show how a real Claude or Codex acts on the hook output.
 
 ```sh
-kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - live < tests/msg_check.py     # about 1 minute
-kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - seed < tests/msg_check.py
+kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - live < tests/smoke/msg_check.py     # about 1 minute
+kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - seed < tests/smoke/msg_check.py
 kubectl -n devbox rollout restart deploy/devbox
-kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verify --cleanup < tests/msg_check.py
+kubectl -n devbox exec -i deploy/devbox -- env MSG_CHECK_ALLOW=1 python3 - verify --cleanup < tests/smoke/msg_check.py
 ```
 
 ## Fresh work Mac
 
-This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with a fresh Docker Desktop install, following only the README's [Work Mac](../README.md#work-mac-released-image-no-build) steps and [work-machine.md](work-machine.md). Use no personal credentials and no dotfiles. CI covers the same compose on `linux/arm64` with a fake proxy and CA (`tests/work_check.py`). What it can't cover is Docker Desktop itself (no AppArmor, file-sharing ownership), real logins and the corporate network. Post the results, `devbox report` output (secrets, emails and home paths are redacted) and Docker Desktop version on #46.
+This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with a fresh Docker Desktop install, following only the README's [Work Mac](../README.md#work-mac-released-image-no-build) steps and [work-machine.md](work-machine.md). Use no personal credentials and no dotfiles. CI covers the same compose on `linux/arm64` with a fake proxy and CA (`tests/smoke/work_check.py`). What it can't cover is Docker Desktop itself (no AppArmor, file-sharing ownership), real logins and the corporate network. Post the results, `devbox report` output (secrets, emails and home paths are redacted) and Docker Desktop version on #46.
 
 - [ ] **Install:** the README commands download the three files at the release tag. `docker compose pull` fetches the arm64 image, with no build, and `docker compose up -d` turns healthy (`docker compose ps`).
 - [ ] **Doctor:** `docker compose exec devbox devbox doctor` shows the following, and every tool is `ok`:
@@ -81,17 +81,17 @@ This checklist replaces the one in #46. It runs on a work Apple Silicon Mac with
 
 ## Native Mac target
 
-`tests/mac_target_smoke.py` drives a session host over SSH the way the gateway does. It runs bootstrap and then the `hello` and `doctor` RPCs. It spawns a session whose agent is a fake `claude` (`exec -a claude sleep`) and waits for the snapshot to find it in pane 0 at the right cwd. It then kills the session, restores it without a client, and round-trips a port forward to an echo server on the target. Its fake agent, repo and echo server live in a temp directory on the target, which it removes afterwards. CI runs it on an Apple Silicon `macos-latest` runner against the runner's own sshd, with `path` pointing at the runner's Python and Homebrew:
+`tests/smoke/mac_target_smoke.py` drives a session host over SSH the way the gateway does. It runs bootstrap and then the `hello` and `doctor` RPCs. It spawns a session whose agent is a fake `claude` (`exec -a claude sleep`) and waits for the snapshot to find it in pane 0 at the right cwd. It then kills the session, restores it without a client, and round-trips a port forward to an echo server on the target. Its fake agent, repo and echo server live in a temp directory on the target, which it removes afterwards. CI runs it on an Apple Silicon `macos-latest` runner against the runner's own sshd, with `path` pointing at the runner's Python and Homebrew:
 
 ```sh
-python tests/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
+python tests/smoke/mac_target_smoke.py --host localhost --path /opt/homebrew/bin
 ```
 
 It installs the helper and hooks into the target user's home, as `devbox env bootstrap` does, and creates and kills only its own `mac-smoke` session. Against your own account, back up the files first as in [Your own account](mac-target.md#your-own-account). To run a checkout's smoke test from a Docker Desktop gateway against the Mac:
 
 ```sh
 docker compose exec devbox sh -c 'git clone -q https://github.com/cvillarr23/devbox /tmp/devbox-src &&
-  python3 /tmp/devbox-src/tests/mac_target_smoke.py --host mac --path /opt/homebrew/bin'
+  python3 /tmp/devbox-src/tests/smoke/mac_target_smoke.py --host mac --path /opt/homebrew/bin'
 ```
 
 The smoke test installs the checkout's helper. With `auto_bootstrap: true`, the gateway puts its own back on the next connect.

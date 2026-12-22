@@ -16,6 +16,6 @@ Putting devbox into a home directory and keeping it current:
 
 **Remote helper bundle:** `bootstrap`, `diagnostics` and `release` ship to SSH targets. Add any module the helper side imports to `BUNDLE_APP_FILES`.
 
-**Tests:** `tests/test_bootstrap.py`, `test_native_install.py`, `test_install_macos.py`, `test_home_setup.py`, `test_diagnostics.py`, `test_release.py`, `test_worker_entrypoint.py`, and `app/tests/test_release_gate.py`, `test_updates.py`. They move to `tests/unit/install/` and `tests/repo/` with the test move.
+**Tests:** `tests/unit/install/`: `test_agent_pins.py`, `test_bootstrap.py`, `test_diagnostics.py`, `test_home_setup.py`, `test_native_install.py`, `test_release_gate.py`, `test_updates.py`. Also `tests/repo/` `test_install_macos.py`, `test_release.py`, `test_worker_entrypoint.py`, `test_launchers.py`.
 
 **Docs:** [Configuration: hooks and bootstrap](../../../docs/configuration.md#hooks-and-bootstrap), [Updates](../../../docs/configuration.md#updates), [macOS native](../../../docs/macos-native.md), [Operations: releasing and the release gate](../../../docs/operations.md#releasing).

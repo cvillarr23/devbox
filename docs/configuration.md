@@ -281,7 +281,7 @@ Put an Atlassian API token, and nothing else, in the token file (`chmod 600`). `
 
 - `devbox spawn --issue ACME-123` stores a Jira item (it works without the config too; the link appears once `base_url` is set).
 - Otherwise a key like `ACME-123` is read from the PR title, then from the branch (`feat/ACME-123-foo`, `ACME-123-foo`). A GitHub closing reference in the PR, or a GitHub issue number at the start of the branch, still wins.
-- Titles and states come from a read-only lookup, `GET <api_url>/rest/api/3/issue/<KEY>?fields=summary,status`, made on the PR watcher's once-a-minute cycle and cached for 5 minutes. Building the session tree never calls Jira, so a slow or unreachable Jira only leaves titles blank. A missing token, a refused login (401/403), an unknown key (404) or a network error is logged once and otherwise ignored; the token is never logged.
+- Titles, states and issue links come from a read-only lookup, `GET <api_url>/rest/api/3/issue/<KEY>?fields=summary,status,issuelinks`, made on the PR watcher's once-a-minute cycle and cached for 5 minutes. Building the session tree never calls Jira, so a slow or unreachable Jira only leaves titles blank. A missing token, a refused login (401/403), an unknown key (404) or a network error is logged once and otherwise ignored; the token is never logged.
 
 ## Title, work item and PRs
 

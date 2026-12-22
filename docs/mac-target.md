@@ -126,4 +126,4 @@ echo 'export CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.config/claude-token 2>/dev/null)"
 - `devbox doctor` shows no AppArmor or seccomp confinement for a Mac target; macOS has neither. Codex uses its macOS Seatbelt sandbox.
 - Claude Code's managed settings path is `/Library/Application Support/ClaudeCode/managed-settings.json`; bootstrap still installs only user-level hooks.
 
-CI runs the test suite and `tests/mac_target_smoke.py` on an Apple Silicon `macos-latest` runner, which SSHes to itself. The checks that need a real Mac (Docker Desktop's `host.docker.internal`, the Keychain) are in [validation](validation.md#native-mac-target).
+CI runs the test suite and `tests/smoke/mac_target_smoke.py` on an Apple Silicon `macos-latest` runner, which SSHes to itself. The checks that need a real Mac (Docker Desktop's `host.docker.internal`, the Keychain) are in [validation](validation.md#native-mac-target).

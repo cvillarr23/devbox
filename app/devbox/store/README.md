@@ -14,6 +14,6 @@ Persistent state and configuration:
 
 **Remote helper bundle:** `devbox_store`, `events`, `work_items`, `user_config` and `settings_registry` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 
-**Tests:** `app/tests/test_devbox_store.py`, `test_settings_environments.py`, `test_user_config.py`, `test_settings_registry.py`, `test_work_items.py`, `test_jira_work_items.py`, `test_events.py`, `test_migrate_sessions.py`. They move to `tests/unit/store/` with the test move.
+**Tests:** `tests/unit/store/`: `test_devbox_store.py`, `test_events.py`, `test_jira_work_items.py`, `test_migrate_sessions.py`, `test_settings_environments.py`, `test_settings_registry.py`, `test_user_config.py`, `test_work_items.py`.
 
 **Docs:** [Configuration: persistent directories](../../../docs/configuration.md#persistent-directories), [Jira work items](../../../docs/configuration.md#jira-work-items), [Settings page](../../../docs/configuration.md#settings-page), [Operations: moving sessions between environments](../../../docs/operations.md#moving-sessions-between-environments).

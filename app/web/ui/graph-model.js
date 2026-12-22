@@ -4,7 +4,8 @@
 //
 // A session here is the session-card's props plus what the graph needs:
 // {name, title?, state, parent?, parentGone?, kind?, key? (the full work-item key), wi?, prs?, needs?,
-//  needsOwn? (its own open needs, without its descendants'), todo?, blocked?, links?: [{type, key}]}.
+//  needsOwn? (its own open needs, without its descendants'), todo?, blocked?,
+//  links?: [{type: blocks|blocked_by|relates, key}] (the work item's links to other issues)}.
 
 export const KINDS = {session: true, wi: true, pr: true, repo: true};
 export const MAX_NODES = 200;
@@ -102,6 +103,20 @@ function prNode(pr, kinds) {
   return {id: prId(pr), kind: 'pr', label, pr, repo: kinds.repo ? repoId(pr.repo) : undefined, w: pill(label, pr.checks ? 20 : 0), h: PILL_H};
 }
 
+/** One link between two work items, drawn once per pair whichever end reports it and in whatever order.
+ * "blocked_by" is the same edge as "blocks" from the other end, and a blocking link wins over a
+ * "relates" one for the same pair, so a dependency is never hidden by a looser link. */
+function joinLink(join, edges, from, to, type) {
+  const pair = [`${from}>${to}`, `${to}>${from}`];
+  if (type !== 'blocks' && type !== 'blocked_by') {
+    if (!pair.some((id) => edges.has(id))) join(from, to, 'relates', 'relates to');
+    return;
+  }
+  for (const id of pair) if (edges.has(id) && edges.get(id).label !== 'blocks') edges.delete(id);
+  if (type === 'blocks') join(from, to, 'relates', 'blocks');
+  else join(to, from, 'relates', 'blocks');
+}
+
 // Every node and edge before the cap, in priority order: sessions (tree order), work items, PRs, repos.
 function collect(order, kinds) {
   const nodes = new Map(), edges = new Map();
@@ -137,7 +152,7 @@ function collect(order, kinds) {
     const from = wiOf.get(s.name);
     for (const link of (from && s.links) || []) {
       const to = linkTarget(link && link.key);
-      if (to && to !== from && nodes.has(to)) join(from, to, 'relates', link.type === 'blocks' ? 'blocks' : 'relates to');
+      if (to && to !== from && nodes.has(to)) joinLink(join, edges, from, to, link.type);
     }
   }
   return {nodes: [...nodes.values()], edges: [...edges.values()]};
