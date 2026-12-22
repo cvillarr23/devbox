@@ -23,7 +23,7 @@ test('unknown or missing PR gives no badge and a non-http url is dropped',()=>{
 });
 
 test('every lifecycle the watcher can emit has a badge',()=>{
-  const src=fs.readFileSync(path.join(__dirname,'..','pr_watcher.py'),'utf8');
+  const src=fs.readFileSync(path.join(__dirname,'..','devbox','messaging','pr_watcher.py'),'utf8');
   for(const s of ['draft','ready','checks_failed','changes_requested','approved','merge_ready','merged','closed']){
     assert.ok(src.includes('"'+s+'"'),s+' emitted by watcher');
     assert.ok(B.describe(pr(s)),s+' has a badge');

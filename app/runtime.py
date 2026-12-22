@@ -19,17 +19,17 @@ import spawn as child_session
 from devbox.secrets import auth_relay
 import bootstrap
 import diagnostics
-import message_router
-import messages
+from devbox.messaging import message_router
+from devbox.messaging import messages
 import notify
 import release
 from devbox.store import settings_registry
-import pr_watcher
+from devbox.messaging import pr_watcher
 from devbox.agents import prompt_answer
 import status_hub
 import updates
 from devbox.store import user_config
-import widgets
+from devbox.messaging import widgets
 from devbox.store import work_items
 from browser import Browser
 

@@ -10,7 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.store import devbox_store as store
-import messages
+from devbox.messaging import messages
 import runtime
 import server
 

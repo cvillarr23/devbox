@@ -22,8 +22,8 @@ import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
-import message_router
-import messages
+from devbox.messaging import message_router
+from devbox.messaging import messages
 import diagnostics
 from devbox.agents import prompt_answer
 import release
@@ -34,7 +34,7 @@ from devbox.store import settings_registry
 import status_hub
 from devbox.store import work_items
 import updates
-import widgets
+from devbox.messaging import widgets
 from runtime import HelperTooOld, Runtime, TargetOffline
 
 ROOT = Path(__file__).resolve().parent

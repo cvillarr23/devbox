@@ -13,9 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli
 from devbox.store import devbox_store as store
 import mcp_server
-import needs
-import widgets
-import messages
+from devbox.messaging import needs
+from devbox.messaging import widgets
+from devbox.messaging import messages
 import runtime
 
 

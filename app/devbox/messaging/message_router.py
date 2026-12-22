@@ -11,7 +11,7 @@ from pathlib import Path
 
 from devbox.store import devbox_store as store
 from devbox.store import events
-import messages
+from devbox.messaging import messages
 
 RELATIONS = ("parent", "children", "siblings")
 

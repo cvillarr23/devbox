@@ -20,7 +20,7 @@ from pathlib import Path
 import aiohttp
 
 from devbox.store import devbox_store as store
-import message_router
+from devbox.messaging import message_router
 import release
 from devbox.store import settings_registry
 

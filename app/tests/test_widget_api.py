@@ -15,11 +15,11 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli
 from devbox.store import devbox_store as store
-import message_router
-import messages
+from devbox.messaging import message_router
+from devbox.messaging import messages
 import runtime
 import server
-import widgets
+from devbox.messaging import widgets
 
 
 def _local(name, cwd):
