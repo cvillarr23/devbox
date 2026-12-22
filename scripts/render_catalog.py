@@ -39,6 +39,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         if path == '/dev/components':
             return self._send(catalog_html().encode(), 'text/html; charset=utf-8')
+        if path == '/favicon.ico':  # the browser asks for it unprompted; not a problem
+            self.send_response(204)
+            return self.end_headers()
         target = (WEB / path[len('/static/'):]).resolve() if path.startswith('/static/') else None
         if target and WEB in target.parents and target.is_file():
             return self._send(target.read_bytes(), mimetypes.guess_type(target.name)[0] or 'application/octet-stream')
