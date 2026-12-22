@@ -69,14 +69,14 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       - run: sudo bash scripts/install-runtime-profiles.sh
-      - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy/kubernetes:/tmp/deployment:ro" devbox-ci:latest kustomize /tmp/deployment | python tests/manifest_check.py
-      - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy:/tmp/deploy:ro" devbox-ci:latest kustomize /tmp/deploy/kubernetes-workers | python tests/manifest_check.py
+      - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy/kubernetes:/tmp/deployment:ro" devbox-ci:latest kustomize /tmp/deployment | python tests/smoke/manifest_check.py
+      - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy:/tmp/deploy:ro" devbox-ci:latest kustomize /tmp/deploy/kubernetes-workers | python tests/smoke/manifest_check.py
       - run: docker run -d --name devbox-ci --cap-drop ALL --security-opt no-new-privileges=true --security-opt seccomp=config/seccomp-docker.json --security-opt apparmor=devbox-workspace --shm-size=1g -p 127.0.0.1:17680:7680 devbox-ci:latest
-      - run: python tests/container_smoke.py
+      - run: python tests/smoke/container_smoke.py
       - if: always()
         run: docker logs devbox-ci && docker rm -f devbox-ci
       - run: docker run -d --name devbox-worker-ci --cap-drop ALL --security-opt no-new-privileges=true --security-opt seccomp=config/seccomp-docker.json --security-opt apparmor=devbox-workspace --entrypoint /usr/bin/tini devbox-ci:latest -- /opt/devbox/bin/worker-entrypoint
-      - run: python tests/worker_smoke.py
+      - run: python tests/smoke/worker_smoke.py
       - if: always()
         run: docker logs devbox-worker-ci && docker rm -f devbox-worker-ci
       # Work-machine profile (#39): the work compose with the image built above, a
@@ -89,18 +89,18 @@ jobs:
           DEVBOX_HOST_PORT: '17680'
           DEVBOX_APPARMOR_PROFILE: devbox-workspace
         run: |
-          tests/work/make-certs.sh "$WORK_CI_DIR"
+          tests/smoke/work/make-certs.sh "$WORK_CI_DIR"
           mkdir -p "$DEVBOX_PROJECTS" && chmod 777 "$DEVBOX_PROJECTS"
-          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml up -d --wait
-          python tests/container_smoke.py --container devbox-work-ci
-          python tests/work_check.py
+          docker compose -f compose.work.yaml -f tests/smoke/work/compose.ci.yaml up -d --wait
+          python tests/smoke/container_smoke.py --container devbox-work-ci
+          python tests/smoke/work_check.py
       - if: always() && matrix.arch == 'arm64'
         env:
           WORK_CI_DIR: ${{ runner.temp }}/work-ci
           DEVBOX_PROJECTS: ${{ runner.temp }}/work-projects
         run: |
-          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml logs || true
-          docker compose -f compose.work.yaml -f tests/work/compose.ci.yaml down -v || true
+          docker compose -f compose.work.yaml -f tests/smoke/work/compose.ci.yaml logs || true
+          docker compose -f compose.work.yaml -f tests/smoke/work/compose.ci.yaml down -v || true
       # Push the tested build by digest; the manifest job publishes the tags
       # once every architecture has passed.
       - uses: docker/build-push-action@v6

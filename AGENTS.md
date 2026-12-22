@@ -35,7 +35,7 @@ Read this before you write code, and again before `gh pr ready`. Each item below
 - Run the tests:
 
   ```sh
-  .venv/bin/python -m pytest app/tests tests
+  .venv/bin/python -m pytest tests
   node --test app/tests/*.test.cjs
   python scripts/check_skills.py
   ```

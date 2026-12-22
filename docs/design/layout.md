@@ -75,7 +75,7 @@ The one remaining cycle is `store` ⇄ `agents`:
 
 `devbox_store` ⇄ `codex_daemon` is already a module-level cycle today, and it works because neither uses the other at import time. The package `__init__.py` files stay empty, so the move adds no new import-time work. Breaking the cycle, for example by moving the agent description out of `devbox_store`, is a follow-up and not part of a move.
 
-`app/devbox-notes` is a standalone script that no wrapper runs: `bin/devbox-notes` and the native wrappers go through `cli.py devbox-notes`. `app/tests/test_devbox_notes.py` and `app/tests/test_current_session.py` do run it, so it keeps a launcher like `devbox-status`. Whether to retire it in favour of `cli.py devbox-notes` is a follow-up.
+`app/devbox-notes` is a standalone script that no wrapper runs: `bin/devbox-notes` and the native wrappers go through `cli.py devbox-notes`. `tests/unit/cli/test_devbox_notes.py` and `tests/unit/agents/test_current_session.py` do run it, so it keeps a launcher like `devbox-status`. Whether to retire it in favour of `cli.py devbox-notes` is a follow-up.
 
 `terminal.py` imports `remote` without using it. The move keeps that import, and removing it is a follow-up.
 
@@ -85,11 +85,11 @@ Some paths outside the image name files in `app/` directly: users' agent setting
 
 | Launcher | Pinned by |
 |---|---|
-| `app/server.py` | `bin/entrypoint`, the launchd `ProgramArguments` written by `native_install`, `tests/work_check.py` (`pgrep -f app/server.py`), the `macos.yaml` broken-gateway test |
+| `app/server.py` | `bin/entrypoint`, the launchd `ProgramArguments` written by `native_install`, `tests/smoke/work_check.py` (`pgrep -f app/server.py`), the `macos.yaml` broken-gateway test |
 | `app/cli.py` | `bin/devbox`, `bin/devbox-msg`, `bin/devbox-notes`, `bin/devbox-session`, the native wrappers (`native_install.CLIS`), the remote helper's `bin/` wrappers written by `remote_install.py`, `scripts/check_skills.py` |
 | `app/mcp_server.py` | `bin/devbox-mcp`, and the MCP entries in `~/.claude.json` and `~/.codex/config.toml`, which run `agent-entry mcp_server.py` |
-| `app/devbox-status` | the agent hooks in users' settings, which run `agent-entry devbox-status` or `<root>/devbox-status`, `diagnostics`, `bootstrap.default_install`, `tests/worker_smoke.py` |
-| `app/devbox-notes` | `app/tests/test_devbox_notes.py`, `app/tests/test_current_session.py` |
+| `app/devbox-status` | the agent hooks in users' settings, which run `agent-entry devbox-status` or `<root>/devbox-status`, `diagnostics`, `bootstrap.default_install`, `tests/smoke/worker_smoke.py` |
+| `app/devbox-notes` | `tests/unit/cli/test_devbox_notes.py`, `tests/unit/agents/test_current_session.py` |
 | `app/terminal.py` | `runtime` starts ttyd with it for every session terminal |
 | `app/remote.py` | `environments.helper_command`, which runs `$HOME/.local/share/devbox/remote.py` on the target, including the version check that decides whether to reinstall the helper |
 | `app/native_install.py` | `scripts/install-macos.sh` (`[ -f "$dest/app/native_install.py" ]`, `current/app/native_install.py install|uninstall`), including older copies of the script |
@@ -130,7 +130,7 @@ The `cli.py` launcher also re-exports its module, because `mcp_server` imports `
 
 ```
 tests/
-  conftest.py        # sys.path, fixtures (merged from both roots)
+  conftest.py        # app/ on sys.path, the state fixture (the repo-root conftest.py scrubs DEVBOX_* env)
   unit/
     agents/ store/ secrets/ messaging/ install/
     runtime/ remote/ gateway/ cli/
@@ -140,7 +140,7 @@ tests/
   repo/              # files outside app/: Dockerfile, compose, bin/, config/,
                      # scripts/ (installers, release, backup, check_skills)
   smoke/             # *_smoke.py and *_check.py scripts, work/
-  fixtures/          # hooks/, usage/ (from app/tests/fixtures)
+  fixtures/          # hooks/, usage/ and the PR-watcher fixtures (from app/tests/fixtures)
 ```
 
 Where a test goes:
@@ -148,9 +148,11 @@ Where a test goes:
 - A test of one module goes in `unit/<that module's package>/`. For example, `test_devbox_store.py` goes in `unit/store/` and `test_bootstrap.py` in `unit/install/`.
 - A test that spans packages goes with the package of the entry point it drives. `test_dashboard.py` and `test_widget_api.py` drive the server, so they go in `unit/gateway/`.
 - A test of a file outside `app/` goes in `repo/`.
-- A script that CI or a person runs against a live install, rather than through pytest collection, goes in `smoke/`.
+- A script that CI or a person runs against a live install, rather than through pytest collection, goes in `smoke/`. Its own unit test (`test_msg_check.py`) sits beside it.
+- A fixture that tests in more than one package use goes in `tests/unit/conftest.py` (the gateway's `dashboard` client). A test file can import from a sibling in its own directory, but not from another package's directory: pytest only puts a test file's own directory on the path.
+- A test of a launcher at `app/` goes in `repo/` (`test_launchers.py`, which reuses `test_worker_entrypoint.py`'s installed-helper fixture).
 
-CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`.
+CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`. Until the web move, the JS tests stay in `app/tests/` and CI runs `node --test 'app/tests/**/*.test.{cjs,mjs}'`.
 
 ## Web: `pages/` and `legacy/`
 
