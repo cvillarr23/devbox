@@ -21,6 +21,7 @@ from devbox.messaging import board
 from devbox.install import bootstrap
 from devbox.messaging import ci_waits
 from devbox.install import diagnostics
+from devbox.messaging import hook_context
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.runtime import notify
@@ -301,6 +302,7 @@ class Runtime:
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
+        self._hook_sent = {}  # session -> the hook-state mirror text last sent to its target
         self._meta_sent = {}  # session -> the meta.json text last mirrored to its target
         self.responses = {}
         self._relay_tasks = {}  # request id -> task running that relayed request
@@ -353,6 +355,7 @@ class Runtime:
                     await previous.close()
                 self.remotes[name] = remote
                 self._meta_sent.pop(name, None)
+                self._hook_sent.pop(name, None)
                 with contextlib.suppress(Exception):  # the poll retries it
                     await self.sync_meta(name)
                 if restoring:
@@ -820,6 +823,17 @@ class Runtime:
         if self._meta_sent.get(name) != text:
             await remote.call({'operation': 'meta', 'session': name, 'meta': meta})
             self._meta_sent[name] = text
+
+    async def sync_hook_state(self, name, remote):
+        """Mirror NAME's status, Needs-me items and resolved [hooks] settings to a helper that names
+        `hook-state`, where its hooks read them. Sent only when changed; a failure waits for the next poll."""
+        if 'hook-state' not in remote.features:
+            return
+        mirror = await asyncio.to_thread(hook_context.mirror_for, name)
+        text = json.dumps(mirror, sort_keys=True)
+        if self._hook_sent.get(name) != text:
+            await remote.call({'operation': 'hook-state', 'session': name, 'mirror': mirror})
+            self._hook_sent[name] = text
 
     async def ack(self, name):
         if self.sessions[name]['target']['type'] == 'local':
@@ -1410,6 +1424,7 @@ class Runtime:
         try:
             await message_router.flush_outbox(self, name)
             await self.sync_meta(name)
+            await self.sync_hook_state(name, remote)
             request = {'operation': 'snapshot', 'sessions': [name],
                        'responses': self.responses.pop(name, {})}
             if 'typing' in remote.features:

@@ -234,6 +234,12 @@ def rpc(request):
             raise ValueError('Invalid session')
         store.replace_meta(request['session'], request['meta'])
         return {'ok': True}
+    if op == 'hook-state':  # the gateway's status, Needs-me items and hook settings, mirrored for the hooks here
+        from devbox.messaging import hook_context
+        if not store.valid_name(request['session']):
+            raise ValueError('Invalid session')
+        hook_context.write_mirror(request['session'], request['mirror'])
+        return {'ok': True}
     if op == 'ack':
         store.ack_done(request['session'])
         return {'ok': True}

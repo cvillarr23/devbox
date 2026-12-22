@@ -365,3 +365,53 @@ def test_helper_sessions_name_the_helper_as_their_install(monkeypatch):
     with pytest.raises(ValueError):
         remote.main()
     assert {key: os.environ[key] for key in env} == env
+
+
+# --- hook state mirrored to the helper ---
+
+def _state_on_gateway():
+    from devbox.messaging import widgets
+    by = widgets.actor('child', None, 'uid-child')
+    widgets.set_items('child', 'status', [{'id': widgets.STATUS_ID, 'goal': 'Ship it', 'state': 'testing', 'next': 'merge'}], by, None)
+    widgets.patch('child', 'needs', [{'op': 'add', 'fields': {'text': 'Approve the plan', 'kind': 'decide'}}], by)
+
+
+@pytest.mark.asyncio
+async def test_hook_state_is_mirrored_and_injected_on_the_helper(pods):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    text = target.on_workers(hook_context.session_start, 'child')
+    assert 'Goal: Ship it' in text and 'Approve the plan' in text
+    await rt.sync_hook_state('child', target)  # unchanged: not sent again
+    assert target.operations == ['hook-state']
+
+
+@pytest.mark.asyncio
+async def test_hook_settings_reach_the_helper_and_a_closed_item_is_noticed_once(pods, monkeypatch, tmp_path):
+    from devbox.messaging import hook_context, widgets
+    rt, target = pods
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    target.on_workers(hook_context.start_cursor, 'child', 1)
+    item = widgets.read('child', 'needs')['items'][0]
+    widgets.patch('child', 'needs', [{'op': 'update', 'id': item['id'], 'fields': {'state': 'done'}}],
+                  widgets.actor('user', None, 'uid-user'))
+    await rt.sync_hook_state('child', target)
+    assert 'done' in target.on_workers(hook_context.needs_notice, 'child')
+    assert target.on_workers(hook_context.needs_notice, 'child') is None
+    (tmp_path / 'config.toml').write_text('[hooks]\nsession_state = false\n')
+    rt_text = hook_context.mirror_for('child')['settings']
+    assert rt_text['session_state'] is False
+    await rt.sync_hook_state('child', target)
+    assert target.on_workers(hook_context.session_start, 'child') is None
+
+
+@pytest.mark.asyncio
+async def test_hook_state_is_not_sent_to_a_helper_without_the_feature(pods):
+    rt, target = pods
+    target.features = frozenset(f for f in release.FEATURES if f != 'hook-state')
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    assert target.operations == []
