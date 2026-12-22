@@ -229,6 +229,7 @@ const widgets = [];
 const metaListeners = new Set();
 let meta = {};
 let metaGen = 0;
+let metaWrites = Promise.resolve();
 const term = document.getElementById('term');
 // A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
 const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
@@ -252,12 +253,19 @@ const ctx = {
   session: NAME,
   get meta() { return {...meta}; },
   api,
-  async setMeta(patch) {
-    const r = await api('/meta', {method: 'PATCH', body: patch});
-    if (!r.ok) throw new Error((r.data && r.data.error) || 'save failed');
-    metaGen++;
-    applyMeta(r.data);
-    return r.data;
+  // Writes go one at a time, so each response is applied in the order the server stored them and
+  // an older snapshot can't land after a newer one.
+  setMeta(patch) {
+    const run = async () => {
+      const r = await api('/meta', {method: 'PATCH', body: patch});
+      if (!r.ok) throw new Error((r.data && r.data.error) || 'save failed');
+      metaGen++;
+      applyMeta(r.data);
+      return r.data;
+    };
+    const result = metaWrites.then(run, run);
+    metaWrites = result.catch(() => {});
+    return result;
   },
   // Reads the stored meta again (title, work item, PRs can change outside this page) and applies it.
   // A read that a newer write or read overtook is dropped, so it can't bring back old values.

@@ -123,6 +123,8 @@ const badgeNode = (badge) => badge && html`<${Badge} tone=${badge.tone}>${badge.
 export function WidgetSlot({widget, base, closed, onFold, env, onBadge}) {
   const [badge, setBadgeState] = useState(null);
   const setBadge = (next) => { setBadgeState(next); if (onBadge) onBadge(widget.id, next); };
+  // A hidden widget leaves no count behind in what mirrors its badge.
+  useEffect(() => () => { if (onBadge) onBadge(widget.id, null); }, []);
   const Shell = registry.get('widget-shell');
   return html`<${Shell} title=${widget.title || widget.id} heading=${2} badge=${badgeNode(badge)} open=${!closed} onToggle=${(next) => onFold(widget.id, !next)}>
     <${WidgetBoundary} key=${widget.id}><${WidgetBody} widget=${widget} base=${base} open=${!closed} setBadge=${setBadge} env=${env}/><//><//>`;
@@ -172,34 +174,42 @@ function useLayout(widgets, base, level) {
   const queue = useRef(Promise.resolve());
   useEffect(() => base.onMetaChange((m) => { confirmed.current = m.layout || {}; if (!saving.current) setOverride(confirmed.current); }), []);
   const rows = useMemo(() => resolveLayout(widgets, level, override), [widgets, level, override]);
-  // Saves run one after another, so the newest edit is the last one the server stores. A failure
-  // returns to the confirmed layout, unless a newer edit is still waiting to be saved.
-  const save = (next) => {
-    setOverride(next); setFailed(null);
+  // Saves run one after another, so the newest edit is the last one the server stores. Each reads the
+  // stored layout first and applies its change to that, so a change made on another device (which a
+  // folded widget's poll would not have shown) isn't undone. A failure returns to the confirmed
+  // layout, unless a newer edit is still waiting to be saved.
+  const save = (change, literal) => {
+    setOverride(literal || overrideOf(change(rows))); setFailed(null);
     saving.current++;
     queue.current = queue.current.then(async () => {
-      try { await base.setMeta({layout: next}); confirmed.current = next; }
-      catch (e) {
-        if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), next}); }
+      let next = literal;
+      try {
+        if (!next) {
+          try { await base.refreshMeta(); } catch { /* save against what the page already has */ }
+          next = overrideOf(change(resolveLayout(widgets, level, (base.meta || {}).layout || {})));
+        }
+        await base.setMeta({layout: next}); confirmed.current = next;
+      } catch (e) {
+        if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), change, literal}); }
       } finally { saving.current--; }
     });
   };
-  const edit = (change) => save(overrideOf(change(rows)));
+  const edit = (change) => save(change);
   const fold = (id, closed) => edit((r) => withFold(r, id, closed));
   const pick = (action) => {
     const [verb, id] = action.split(':');
-    if (verb === 'reset') save({});
+    if (verb === 'reset') save(null, {});
     else if (verb === 'toggle') edit((r) => withHidden(r, id, !r.find((x) => x.widget.id === id).hidden));
     else edit((r) => moved(r, id, verb === 'up' ? -1 : 1));
   };
-  return {rows, failed, fold, pick, retry: () => failed && save(failed.next)};
+  return {rows, failed, fold, pick, retry: () => failed && save(failed.change, failed.literal)};
 }
 
 export function WidgetHost({widgets, base, env, onBadge, level}) {
   const layout = useLayout(widgets, base, level);
   return html`<${Stack}>
     <div class="widget-layout-bar"><${Menu} label="Widget layout" items=${layoutItems(layout.rows)} onPick=${layout.pick}/></div>
-    ${layout.failed && html`<${Empty} err title=${layout.failed.text} action=${html`<${Button} size="sm" onClick=${layout.retry}>Retry<//>`}/>`}
+    ${layout.failed && html`<div role="alert"><${Empty} err title=${layout.failed.text} action=${html`<${Button} size="sm" onClick=${layout.retry}>Retry<//>`}/></div>`}
     ${layout.rows.filter((r) => !r.hidden).map((r) => html`<${WidgetSlot} key=${r.widget.id} widget=${r.widget} base=${base} closed=${r.closed} onFold=${layout.fold} env=${env} onBadge=${onBadge}/>`)}<//>`;
 }
 

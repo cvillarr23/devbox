@@ -55,16 +55,16 @@ function Status({text}) {
 }
 
 // The widget's add form: a line of text and its kind.
-function AddForm({onAdd, disabled}) {
+function AddForm({onAdd, disabled, onTyping}) {
   const [text, setText] = useState('');
   const [kind, setKind] = useState(KINDS[0]);
   const submit = async (e) => {
     e.preventDefault();
     const value = text.trim();
-    if (value && (await onAdd({text: value, kind}))) setText('');
+    if (value && (await onAdd({text: value, kind}))) { setText(''); if (onTyping) onTyping(''); }
   };
   return html`<form class="dx-add" onSubmit=${submit}>
-    <${Input} label="New item" placeholder="Add something you need to do…" value=${text} onInput=${setText} autocomplete="off"/>
+    <${Input} label="New item" placeholder="Add something you need to do…" value=${text} onInput=${(v) => { setText(v); if (onTyping) onTyping(v); }} autocomplete="off"/>
     <${Select} label="Kind" value=${kind} options=${KINDS} onChange=${setKind}/>
     <${Button} type="submit" size="sm" icon="plus" disabled=${disabled || !text.trim()}>Add<//></form>`;
 }
@@ -110,7 +110,7 @@ export function NeedsList({rows, closed: shown = [], now, status, error, saving 
         actions=${editing && isOpen(row.items[0]) && html`<${EditActions} row=${row} at=${at} last=${at === rows.length - 1} onMove=${onMove || noop} onEdit=${edit} onDismiss=${onDismiss || noop} disabled=${saving}/>`}/>`))}<//>`;
   return html`${error && html`<${ErrorRetry} text=${error} onRetry=${onRetry}/>`}${body}
     ${closed.length > 0 && doneOpen && html`<${ListGroup} label=${closed.length + ' done'}>${closed.map((i) => html`<${NeedRow} key=${i.session + '/' + i.id} row=${closedRow(i)} now=${now} onTick=${onTick} disabled=${saving}/>`)}<//>`}
-    ${onAdd && rows !== null && !idle && html`<${AddForm} onAdd=${onAdd} disabled=${saving}/>`}
+    ${onAdd && rows !== null && !idle && html`<${AddForm} onAdd=${onAdd} disabled=${saving} onTyping=${(v) => { if (v) setAdding(true); }}/>`}
     <div class="dx-add">
       ${rows && (rows.length > 0 || editing) && html`<${Button} variant="ghost" size="sm" onClick=${() => onEditing && onEditing(!editing)}>${editing ? 'Done editing' : 'Edit'}<//>`}
       ${closed.length > 0 && html`<${Button} variant="ghost" size="sm" aria-expanded=${String(doneOpen)} onClick=${() => onDoneOpen && onDoneOpen(!doneOpen)}>${doneOpen ? 'Hide done' : closed.length + ' done'}<//>`}</div>
