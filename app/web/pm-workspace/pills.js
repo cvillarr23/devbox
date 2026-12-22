@@ -16,11 +16,11 @@ export function PrPill({pr}) {
 
 export const PrPills = ({node}) => M.prList(node).map((pr, i) => html`<${PrPill} key=${i} pr=${pr}/>`);
 
-// The work item with its title; the full label is its tooltip.
+// The work item with its title; the full label (provider, key, state, title) is its tooltip.
 export function WorkItemPill({item}) {
   const label = M.workItemLabel(item);
   if (!label) return null;
-  return html`<span title=${label.title}><${WorkItem} wi=${{kind: item.provider === 'jira' ? 'jira' : 'github', ref: label.text, url: label.url || undefined}}/></span>`;
+  return html`<${WorkItem} title=${label.title} wi=${{kind: item.provider === 'jira' ? 'jira' : 'github', ref: label.text, url: label.url || undefined}}/>`;
 }
 
 // A child's own menu items: Maximize (the header, on a desktop), Hide terminal, Message and Detach.
