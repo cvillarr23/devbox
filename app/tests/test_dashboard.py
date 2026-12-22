@@ -180,3 +180,36 @@ async def test_report_preview_for_one_session_and_guards(dashboard):
     assert 'one agent' in data['body']
     assert (await client.post('/api/report', json={'session': 'nope'}, headers=origin)).status == 400
     assert (await client.post('/api/report', json={})).status == 403
+
+
+class _FakeUpstream:
+    def __init__(self, html):
+        self.html, self.status, self.headers = html, 200, {'Content-Type': 'text/html'}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def read(self):
+        return self.html.encode()
+
+
+@pytest.mark.asyncio
+async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
+    """The dashboard's Terminal link opens /s/N/ with no view page around it, so the page itself listens."""
+    from types import SimpleNamespace
+    entry = {'port': 7697}
+    client = SimpleNamespace(get=lambda url, headers: _FakeUpstream('<html><head><title>t</title></head><body></body></html>'))
+    request = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'document'},
+                              app={'runtime': SimpleNamespace(sessions={'one': entry}), 'client': client})
+    assert server._is_terminal_page(request)
+    response = await server._terminal_page(request, entry, 7697)
+    assert 'devboxTypingLease.create(' in response.text and '.watchSelf("one")' in response.text
+    assert response.text.index('typing-lease.js') < response.text.index('</head>')
+    framed = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'iframe'})
+    assert not server._is_terminal_page(framed)
+    plain_http = SimpleNamespace(path='/s/7/', method='GET', headers={})  # browsers send no Sec-Fetch-Dest off localhost over http
+    assert server._is_terminal_page(plain_http)
+    assert 'window.top === window' in response.text

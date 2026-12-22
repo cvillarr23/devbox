@@ -253,6 +253,29 @@ async def _relay_websocket(request, client, url, protocols):
         return downstream
 
 
+def _is_terminal_page(request):
+    """True for the terminal's own page opened as a tab (the dashboard's Terminal link), not in a frame.
+    Browsers omit Sec-Fetch-Dest over plain HTTP off localhost; the page's own top-window check covers that."""
+    return request.method == 'GET' and request.path.endswith('/') and request.headers.get('Sec-Fetch-Dest', 'document') == 'document'
+
+
+async def _terminal_page(request, entry, port):
+    """ttyd's page with the typing lease added: no view page is around it to take the lease."""
+    name = next(n for n, v in request.app['runtime'].sessions.items() if v is entry)
+    async with request.app['client'].get(f'http://127.0.0.1:{port}{request.path}', headers={'Accept-Encoding': 'identity'}) as upstream:
+        text = (await upstream.read()).decode('utf-8', 'replace')
+        status, content_type = upstream.status, upstream.headers.get('Content-Type', 'text/html')
+    base = f'/static/v-{ASSET_TAG}'
+    holder = 'tab-' + secrets.token_hex(8)
+    snippet = (f'<script src="{base}/workspace-model.js"></script><script src="{base}/typing-lease.js"></script>'
+               f'<script>if (window.top === window) devboxTypingLease.create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
+    body = text.replace('</head>', snippet + '</head>', 1) if '</head>' in text else snippet + text
+    response = web.Response(text=body, status=status, headers={'Content-Type': content_type, 'Cache-Control': 'no-store'},
+                            zlib_executor_size=16384)  # compressed off the event loop: the page is 734 KB
+    response.enable_compression()
+    return response
+
+
 async def proxy(request):
     rt = request.app['runtime']
     if request.path.startswith('/browser/'):
@@ -268,6 +291,8 @@ async def proxy(request):
         if not entry or entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
         path = request.path
+        if _is_terminal_page(request):
+            return await _terminal_page(request, entry, port)
     url = f'http://127.0.0.1:{port}{path}'
     if request.query_string:
         url += '?' + request.query_string

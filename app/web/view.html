@@ -186,6 +186,7 @@ body.ws-max .ws-frame-host{z-index:7}
   <button class="ws-tab" type="button" data-tab="widgets">Widgets<span class="sv-count" id="sv-count"></span></button>
 </nav>
 <script src="/static/workspace-model.js"></script>
+<script src="/static/typing-lease.js"></script>
 <script src="/static/client-mode.js"></script>
 <script src="/static/usage-chip.js"></script>
 <script src="/static/browser-clipboard.js"></script>
@@ -231,6 +232,12 @@ let metaGen = 0;
 const term = document.getElementById('term');
 // A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
 const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
+
+// This tab's typing leases: typing in this page's own terminal holds this session's, so its message
+// nudges wait; the PM workspace takes its children's through the same holder.
+const leases = devboxTypingLease.create({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
+term.addEventListener('load', () => leases.watchFrame(NAME, term));
+addEventListener('pagehide', () => leases.releaseAll());
 
 window.devbox = {
   registerWidget(w) {
@@ -612,7 +619,7 @@ async function activateWorkspace() {
   document.getElementById('ws-toggle').classList.add('on');
   document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
   document.body.classList.add('ws');
-  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term,
+  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
     panel: document.getElementById('browser-panel'),
     showBrowser: () => document.getElementById('browser-toggle').click(),
     hideBrowser: () => document.getElementById('browser-hide').click(),
@@ -626,6 +633,7 @@ const handoffBtn = document.getElementById('handoff-btn');
 handoffBtn.onclick = async () => {
   handoffBtn.disabled = true;
   try {
+    await leases.event(NAME, 'blur');  // this tab's own typing must not make the request busy
     const r = await api('/input', {method: 'POST', body: {text: 'Write a hand-off (devbox-handoff skill).'}});
     handoffBtn.title = r.ok ? 'Hand-off requested; when it is written, /clear and ask the agent to read its hand-off' : 'Could not send: ' + ((r.data && r.data.error) || r.status);
   } finally { setTimeout(() => { handoffBtn.disabled = false; }, 3000); }
