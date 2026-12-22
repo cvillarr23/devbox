@@ -6,6 +6,8 @@
   const STATE = {draft: 'draft', merged: 'merged', closed: 'closed'};
   // The PR's check rollup (GitHub's statusCheckRollup state), independent of its review state.
   const CHECKS = {SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending'};
+  // The PR watcher's lifecycle as the pill's review state.
+  const REVIEW = {ready: 'in_review', changes_requested: 'changes_requested', approved: 'approved', merge_ready: 'merge_ready'};
 
   // "acme/web#412" as {repo, n}; null when it is not one.
   function parseRef(ref) {
@@ -18,6 +20,9 @@
     if (!id) return null;
     const out = {...id, state: STATE[pr.lifecycle] || 'open', url: safeUrl(pr.url) || undefined};
     if (CHECKS[pr.checks]) out.checks = CHECKS[pr.checks];
+    if (REVIEW[pr.lifecycle]) out.review = REVIEW[pr.lifecycle];
+    if (pr.lifecycle === 'checks_failed') out.checks = 'fail';
+    if (Array.isArray(pr.failed) && pr.failed.length) out.failed = pr.failed.map(String);
     return out;
   }
 

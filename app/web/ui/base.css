@@ -29,6 +29,8 @@ a.dx-btn { text-decoration: none }
 .dx-badge.accent { background: var(--accent-soft); color: var(--accent) }
 .dx-badge.done { background: var(--done-soft); color: var(--done) }
 .dx-badge.bad { background: var(--bad-soft); color: var(--bad) }
+.dx-badge .rv { font-weight: 400 }
+.dx-badge .rv::before { content: "· " }
 .dx-badge.merged { background: var(--merged-soft); color: var(--merged) }
 :root[data-theme="hc"] .dx-badge { border: 1px solid currentColor }
 .dx-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; display: inline-block }
@@ -119,6 +121,42 @@ a.dx-btn { text-decoration: none }
 
 .dx-cmd { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: var(--ctl-sm); font: var(--fs-xs) var(--font-mono); background: var(--surface-2); color: var(--fg); border-radius: var(--r-ctl); padding-left: var(--s-3) }
 .dx-cmd code { background: none; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 1em }
+
+/* PM rail: tw (fold) | lead | title | count, time and menu, then the meta line and todo bar under the title.
+   A tree row indents by --depth. The title is the row's button; the row shows its hover and current state. */
+.dx-rr { position: relative; display: grid; grid-template-columns: 16px var(--check) minmax(0, 1fr) auto; column-gap: var(--s-3); row-gap: 5px; align-items: center;
+  padding: var(--s-3) var(--s-3) var(--s-3) calc(var(--s-2) + var(--depth, 0) * 16px); border-radius: var(--r-ctl); color: var(--fg) }
+.dx-rr.clickable { cursor: pointer }
+.dx-rr.clickable:hover { background: var(--surface-2) }
+.dx-rr.current { background: var(--accent-soft) }
+.dx-rr.ended { opacity: .6 }
+.dx-rr > .tw, .dx-rr > .lead { display: grid; place-items: center; color: var(--muted); min-height: var(--icon) }
+.dx-rr > .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-sm)/1.3 var(--font-sans); color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: inherit }
+.dx-rr > .end { display: flex; gap: var(--s-2); align-items: center }
+.dx-rr > .sb { grid-column: 3 / 5; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0 }
+.dx-rr .sbl { display: flex; flex-wrap: wrap; gap: 4px var(--s-3); align-items: center; color: var(--muted); font-size: var(--fs-xs); min-width: 0 }
+.dx-rr .sbl .mono { font-family: var(--font-mono) }
+.dx-rr .sbl a { color: inherit }
+.dx-rr .sbl .dx-wi { color: var(--accent); max-width: 16em; overflow: hidden; text-overflow: ellipsis }
+.dx-rr-twist { width: 16px; height: 16px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer }
+.dx-rr-twist:hover { color: var(--fg); background: var(--line-soft) }
+.dx-rr-twist .dx-icon { width: 12px; height: 12px; transition: transform var(--dur-1) var(--ease) }
+.dx-rr-twist[aria-expanded="true"] .dx-icon { transform: rotate(90deg) }
+.dx-rr-menu { display: inline-flex; margin: -4px -4px -4px 0 }
+.dx-rr-group { display: grid; gap: 2px }
+.dx-rr-sec { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted); padding: var(--s-4) var(--s-3) var(--s-2) }
+summary.dx-rr-sec { cursor: pointer }
+.dx-rr-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; padding: var(--s-3) var(--s-2) }
+.dx-rr-actions .dx-select { width: 100% }
+
+/* Phone tab bar: equal tabs, icon over label; the current one is accent with a bar on top. */
+.dx-tab { position: relative; flex: 1; min-width: 0; min-height: 52px; display: grid; justify-items: center; align-content: center; gap: 3px; padding: var(--s-2) 0; border: 0; background: none;
+  color: var(--muted); font: 500 var(--fs-xs)/1.2 var(--font-sans); cursor: pointer }
+.dx-tab[aria-current="page"] { color: var(--accent); font-weight: 600; box-shadow: inset 0 3px 0 var(--accent) }
+.dx-tab:focus-visible { outline-offset: -2px }
+.dx-tab .n { position: absolute; top: 4px; left: calc(50% + 6px); font: 600 11px/1.5 var(--font-sans); border-radius: 999px; padding: 0 6px }
+.dx-tab .n.waiting { background: var(--waiting-soft); color: var(--waiting) }
+.dx-tab .n.accent { background: var(--accent-soft); color: var(--accent) }
 
 /* Section: the widget-shell. A card whose header uses the same lead column as rows, so titles align with row text. */
 .dx-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel) }

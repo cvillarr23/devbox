@@ -4,9 +4,11 @@
 import * as N from '../ui/needs-panel.js';
 import * as B from '../ui/board-panel.js';
 import {M, ws, cardsOn, hideKey} from './state.js';
+import {html, render as renderUi, TabBar} from 'devbox/ui';
 import {el} from './dom.js';
 import {registerPrBadge} from './badges.js';
 import {renderRail} from './rail.js';
+import {pruneMenus} from './menus.js';
 import {renderChild, renderShell, renderForm} from './child.js';
 import {renderQueue} from './needs.js';
 import {renderBoard, syncBoardCover} from './board.js';
@@ -142,6 +144,7 @@ export function render() {
     if (ws.mode === 'child') { ws.mode = 'pm'; setUrl(null); ws.ctx.onMode && ws.ctx.onMode(ws.mode); syncFrames(); }
   }
   renderRail();
+  pruneMenus();
   renderTabs();
   const browserOpen = !!ws.ctx.panel && !ws.ctx.panel.hidden;
   if (browserOpen) B.clearBoard(ws.boardBox);  // nothing in a covered board (a retry countdown) keeps running
@@ -173,20 +176,13 @@ export function renderTabs() {
   if (manager && active === 'children') active = 'board';  // a work manager's Board tab stands in for Children
   const leaveWidgets = () => { document.body.classList.remove('sv-widgets'); ws.term.inert = false; };
   const leave = (fn) => () => { leaveWidgets(); fn(); };
-  const defs = [['prompts', '⚑ Needs me', count, leave(showQueue)],
-    manager ? ['board', '▦ Board', unread, () => { leaveWidgets(); document.body.classList.remove('ws-open'); showBoard(); }]
-      : ['children', '☰ Children', unread, () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
-    ['terminal', '>_ Terminal', 0, leave(() => select(null))],
-    ['widgets', 'Widgets', window.devboxNeedsOpen || 0, () => document.body.classList.add('sv-widgets')]];
-  const out = defs.map(([id, label, n, fn]) => {
-    const b = el('button', label + (n ? ' ' + n : ''), 'ws-tab');
-    b.type = 'button';
-    b.dataset.tab = id;
-    if (id === active) b.setAttribute('aria-current', 'page');
-    b.onclick = () => { fn(); renderTabs(); };
-    return b;
-  });
-  bar.replaceChildren(...out);
+  const tabs = [{id: 'prompts', label: 'Needs me', icon: 'flag', count, run: leave(showQueue)},
+    manager ? {id: 'board', label: 'Board', icon: 'board', count: unread, tone: 'accent', run: () => { leaveWidgets(); document.body.classList.remove('ws-open'); showBoard(); }}
+      : {id: 'children', label: 'Children', icon: 'list', count: unread, tone: 'accent', run: () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }},
+    {id: 'terminal', label: 'Terminal', icon: 'terminal', run: leave(() => select(null))},
+    {id: 'widgets', label: 'Widgets', icon: 'sliders', count: window.devboxNeedsOpen || 0, run: () => document.body.classList.add('sv-widgets')}];
+  const pick = (id) => { tabs.find((t) => t.id === id).run(); renderTabs(); };
+  renderUi(html`<${TabBar} tabs=${tabs} active=${active} onPick=${pick}/>`, bar);
   if (ws.mode === 'board' && widgets) B.clearBoard(ws.boardBox);  // the Widgets tab covers the board
 }
 
