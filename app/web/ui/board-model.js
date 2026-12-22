@@ -127,7 +127,13 @@ export function unnamed(board) {
 }
 
 // The note for a decision tick that failed at FAILED after the sessions in WRITTEN were saved.
-export function partialNote(written, failed, error) {
-  const head = 'Not saved for ' + failed + ': ' + error + '.';
+// Status 0 is a lost response: the write may have committed, so the note doesn't claim it didn't.
+export function partialNote(written, failed, error, status = null) {
+  const head = status === 0 ? 'No reply from devbox for ' + failed + ' (' + error + '): it may or may not be saved. The board was reloaded: check it.'
+    : 'Not saved for ' + failed + ': ' + error + '.';
   return written.length ? head + ' Already closed (and their agents told): ' + written.join(', ') + '.' : head;
 }
+
+// Whether a board read at SIG still describes the tree now (CURRENT): a decision row ticked on an
+// older one may name items that moved to another row.
+export const boardIsCurrent = (sig, current) => !!sig && sig === current;

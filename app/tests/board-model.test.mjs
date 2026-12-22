@@ -101,3 +101,14 @@ test('the signature moves when a PM is replaced under the same name', () => {
   const nodes = {wm: node('wm', {children: ['pm']}), pm: node('pm', {uid: 'a'})};
   assert.notEqual(B.signature({...nodes, pm: {...nodes.pm, uid: 'b'}}, 'wm'), B.signature(nodes, 'wm'));
 });
+
+test('a lost response is not reported as a failed save', () => {
+  assert.match(B.partialNote([], 'pm-api', 'could not reach devbox', 0), /may or may not be saved/);
+  assert.match(B.partialNote(['a'], 'b', 'nope', 500), /^Not saved for b: nope\./);
+});
+
+test('a board is current only at the tree signature it was read at', () => {
+  assert.equal(B.boardIsCurrent('s1', 's1'), true);
+  assert.equal(B.boardIsCurrent('s1', 's2'), false);
+  assert.equal(B.boardIsCurrent('', ''), false);
+});

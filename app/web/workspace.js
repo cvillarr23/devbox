@@ -181,6 +181,7 @@
     const count = M.promptCount(state.nodes, state.root) + N.treeCount(state.nodes, state.root);
     const widgets = document.body.classList.contains('sv-widgets');
     term.inert = widgets;
+    syncBoardCover();
     const manager = B.hasBoard(state.nodes, state.root);
     let active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
     if (manager && active === 'children') active = 'board';  // a work manager's Board tab stands in for Children
@@ -636,7 +637,18 @@
   }
 
   // The board is on screen: its mode, and neither the shared browser nor the phone's Widgets tab over it.
-  const boardVisible = () => mode === 'board' && !(ctx.panel && !ctx.panel.hidden) && !document.body.classList.contains('sv-widgets');
+  const boardVisible = () => mode === 'board' && !(ctx.panel && !ctx.panel.hidden) && !document.body.classList.contains('sv-widgets') && !railCovers();
+  // On a phone the children rail (All children) covers the board.
+  const railCovers = () => isPhone() && document.body.classList.contains('ws-open');
+  // The covered board takes no focus and shows nothing running; once the rail closes it reads again.
+  function syncBoardCover() {
+    const covered = railCovers();
+    if (boardBox.inert === covered) return;
+    boardBox.inert = covered;
+    if (mode !== 'board') return;
+    if (covered) B.clearBoard(boardBox); else renderBoard();
+  }
+  const boardStale = () => !B.boardIsCurrent(boardSig, B.signature(state.nodes, state.root));
 
   // One read at a time, through the `board` operation; a stream change or a write during it asks for
   // one more. The ticket drops a response that a later read has superseded.
@@ -668,7 +680,7 @@
 
   function drawBoard() {
     const phone = isPhone();
-    B.renderBoard(boardBox, {board, error: boardError, note: boardNote, busy: boardBusy, now: Date.now() / 1000, phone, view: boardView,
+    B.renderBoard(boardBox, {board, error: boardError, note: boardNote, busy: boardBusy || boardStale(), now: Date.now() / 1000, phone, view: boardView,
       onView: (v) => { boardView = v; drawBoard(); }, onMove: moveEffort, onTick: tickDecision, onOpen: openSession,
       onRetry: () => { if (boardVisible()) { boardAgain = true; loadBoard(); } },
       onChildren: phone ? () => { document.body.classList.add('ws-open'); renderTabs(); } : null});
@@ -710,7 +722,7 @@
       const written = [];
       for (const [session, ops] of Object.entries(N.stateOps(row.items, checked ? 'done' : 'open'))) {
         const failed = await N.apply(Object.fromEntries([[session, ops]]));
-        if (failed) return {text: B.partialNote(written, session, (failed.data && failed.data.error) || failed.status), error: true};
+        if (failed) return {text: B.partialNote(written, session, (failed.data && failed.data.error) || failed.status, failed.status), error: true};
         written.push(session);
       }
       return {text: checked ? 'Done. The agents that asked were told.' : 'Reopened.'};
