@@ -114,7 +114,13 @@ _INLINE_SCRIPT = re.compile(r'<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>', r
 
 
 def _inline_script_hashes(html):
-    """The CSP source for each script in the page that has its code inline: its sha256 over the exact text."""
+    """The CSP source for each script in the page that has its code inline: its sha256 over the exact text.
+
+    The text is read off the finished page, which is safe only while no page embeds request-controlled
+    markup: pages come from files, the upstream terminal and gateway strings, and the one user-chosen
+    value in a script (a session name) is validated and JSON-encoded. A page that reflects input must
+    not be served through this path.
+    """
     for match in _INLINE_SCRIPT.finditer(html):
         attrs = match['attrs']
         if 'src=' in attrs or 'application/json' in attrs:
