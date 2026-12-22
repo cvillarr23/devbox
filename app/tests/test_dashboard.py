@@ -180,3 +180,20 @@ async def test_report_preview_for_one_session_and_guards(dashboard):
     assert 'one agent' in data['body']
     assert (await client.post('/api/report', json={'session': 'nope'}, headers=origin)).status == 400
     assert (await client.post('/api/report', json={})).status == 403
+
+
+@pytest.mark.asyncio
+async def test_reconnect_of_a_connected_session_needs_force(dashboard):
+    """The dashboard's Restart sends force; a plain reconnect still refuses a connected session."""
+    client, rt = dashboard
+    rt.sessions['one']['connection'] = 'connected'
+    rt.cancel_restore = lambda name: None
+    rt.disconnect = AsyncMock()
+    rt.ensure = AsyncMock()
+    refused = await client.post('/api/sessions/one/reconnect', json={})
+    assert refused.status == 400
+    rt.disconnect.assert_not_called()
+    forced = await client.post('/api/sessions/one/reconnect', json={'force': True})
+    assert forced.status == 200
+    rt.disconnect.assert_awaited_once_with('one')
+    rt.ensure.assert_awaited_once()

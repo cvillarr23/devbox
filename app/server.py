@@ -343,7 +343,7 @@ async def session(request):
             return web.Response(status=204)
     if action == 'reconnect' and method == 'POST':
         entry = rt.sessions[name]
-        if entry['connection'] == 'connected':
+        if entry['connection'] == 'connected' and not data.get('force'):  # force: the dashboard's Restart
             raise ValueError('Session is already connected')
         rt.cancel_restore(name)  # the manual reconnect replaces any automatic retry
         await rt.disconnect(name)

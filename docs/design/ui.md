@@ -73,7 +73,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 
 | Family | Components |
 |---|---|
-| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last) |
+| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last; an action sheet on a phone), `SessionActions` (the session ⋯: Open, Terminal, Hand off, Restart, Kill with its live Kill dialog; classic scripts use `session-actions.js`'s `mount`) |
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
 | Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` |

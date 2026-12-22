@@ -2,6 +2,11 @@ import {useEffect, useRef, useState} from 'preact/hooks';
 import {html, cx} from './html.js';
 import {IconButton} from './button.js';
 import {Icon} from './icons.js';
+import {Overlay, Sheet} from './overlay.js';
+
+// Matches the density breakpoint in boot.js: at this width the menu opens as an action sheet.
+const PHONE = '(max-width: 700px)';
+const onPhone = () => typeof matchMedia === 'function' && matchMedia(PHONE).matches;
 
 // Closes on a click outside ROOT while open. It listens in the capture phase, so a click on
 // another menu's trigger (which stops its own event) still closes this one.
@@ -40,10 +45,19 @@ function MenuItem({it, pick}) {
     ${it.icon && html`<${Icon} n=${it.icon}/>`}${it.label}${it.hint && html`<span class="hint">${it.hint}</span>`}</button>`;
 }
 
+const menuItems = (list, pick) => list.map((it, i) => html`<${MenuItem} key=${it.id || i} it=${it} pick=${pick}/>`);
+
+// The phone's form of the open menu. A click on the scrim must not reach a row or card behind it.
+function MenuSheet({title, list, pick, close}) {
+  return html`<div onClick=${(e) => e.stopPropagation()}><${Overlay} sheet onClose=${close}><${Sheet} title=${title}>
+    <div class="dx-menu inline" role="menu" aria-label=${title}>${menuItems(list, pick)}</div><//><//></div>`;
+}
+
 // An overflow (⋯) menu for actions that shouldn't be one click away.
 // items: [{id, label, icon?, hint?, danger?} | '-']; put destructive items last, after a '-'.
 // Opening focuses the first item; closing with Escape or a pick returns focus to the trigger.
-export function Menu({items: list, label = 'More actions', onPick, defaultOpen = false}) {
+// On a phone the open menu is a bottom action sheet titled SHEETTITLE (default LABEL).
+export function Menu({items: list, label = 'More actions', sheetTitle, onPick, defaultOpen = false}) {
   const [open, setOpen] = useState(defaultOpen);
   const root = useRef(null);
   const trigger = () => root.current && root.current.querySelector('.dx-ibtn');
@@ -58,5 +72,5 @@ export function Menu({items: list, label = 'More actions', onPick, defaultOpen =
   const pick = (id) => { close(true); if (onPick) onPick(id); };
   return html`<span class="dx-menuwrap" ref=${root} onKeyDown=${(e) => open && onMenuKey(e, root.current, close)}>
     <${IconButton} icon="dots" label=${label} aria-haspopup="menu" aria-expanded=${String(open)} onClick=${(e) => { e.stopPropagation(); setOpen(!open); }}/>
-    ${open && html`<div class="dx-menu" role="menu" aria-label=${label}>${list.map((it, i) => html`<${MenuItem} key=${it.id || i} it=${it} pick=${pick}/>`)}</div>`}</span>`;
+    ${open && (onPhone() ? html`<${MenuSheet} title=${sheetTitle || label} list=${list} pick=${pick} close=${() => close(true)}/>` : html`<div class="dx-menu" role="menu" aria-label=${label}>${menuItems(list, pick)}</div>`)}</span>`;
 }
