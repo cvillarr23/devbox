@@ -57,17 +57,20 @@ function RegistrySection({section, onSave, children}) {
 function AppearanceSection({settings, onSave}) {
   const byKey = Object.fromEntries(settings.map((s) => [s.key, s]));
   const [current, setCurrent] = useState({theme: theme(), density: density()});
-  const pick = (key, apply) => (label, labels) => {
-    const value = Object.keys(labels).find((k) => labels[k] === label);
+  const pick = (key, apply) => (value) => {
     apply(value);
     setCurrent((c) => ({...c, [key]: value}));
     onSave('appearance.' + key, value);
   };
-  const row = (key, title, labels, apply) => html`<${Field} id=${'appearance-' + key} label=${title} hint=${byKey['appearance.' + key]?.description}>
-    <${Seg} label=${title} options=${Object.values(labels)} value=${labels[current[key]]} onChange=${(label) => pick(key, apply)(label, labels)}/><//>`;
+  const hint = (key) => byKey['appearance.' + key]?.description;
+  // Theme has five options, so it is a Select; density stays segmented.
+  const themeRow = html`<${Field} id="appearance-theme" label="Theme" hint=${hint('theme')}>
+    <${Select} id="appearance-theme" label="Theme" value=${current.theme} options=${Object.entries(THEME_LABELS).map(([value, label]) => ({value, label}))} onChange=${pick('theme', setTheme)}/><//>`;
+  const densityRow = html`<${Field} id="appearance-density" label="Density" hint=${hint('density')}>
+    <${Seg} label="Density" options=${Object.values(DENSITY_LABELS)} value=${DENSITY_LABELS[current.density]} onChange=${(label) => pick('density', setDensity)(Object.keys(DENSITY_LABELS).find((k) => DENSITY_LABELS[k] === label))}/><//>`;
   return html`<${Section} title="Appearance" heading=${2}>
     <p class="dx-note">The choice you make here applies in this browser. Browsers that have not chosen use the gateway default, which is the last choice saved here.</p>
-    ${row('theme', 'Theme', THEME_LABELS, setTheme)}${row('density', 'Density', DENSITY_LABELS, setDensity)}<//>`;
+    ${themeRow}${densityRow}<//>`;
 }
 
 function Placeholder({name, text}) {
