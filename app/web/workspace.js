@@ -536,6 +536,7 @@
 
   // Merge… picks a row, then the row to share its key with; null cancels.
   function mergeNeeds(row, here) {
+    if (needsBusy) return;  // keeps the picked row: a write is pending
     const first = here && N.rows(needsItems || []).find((r) => r.id === merging);
     merging = row && !here ? row.id : null;
     if (first) writeNeeds(N.mergeOps(first, row).ops, 'Merged.', 'One of them changed meanwhile, so nothing more was merged; the list was reloaded. Try again.');

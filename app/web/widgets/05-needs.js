@@ -78,6 +78,7 @@ function Needs({ctx, open, setBadge}) {
   const dismiss = (row) => needs.patch(N.stateOps(row.items, 'dismissed')[ctx.session] || [], 'Dismissed.');
   const add = async (fields) => (await needs.patch([{op: 'add', fields}], 'Added.')).ok;
   const save = async (draft) => {
+    if (needs.saving) return;
     const fields = Object.fromEntries(Object.entries(draft.fields).map(([k, v]) => [k, (v || '').trim()]));
     if (!fields.text) return edit.setSaveError('The text is required.');
     const r = await needs.patch([{op: 'update', id: draft.id, base_v: draft.v, fields}], 'Saved.');
@@ -90,8 +91,8 @@ function Needs({ctx, open, setBadge}) {
     }
   };
   const setDone = (v) => { ctx.prefs.set('needsDoneOpen', v); setDoneOpen(v); };
-  // A folded shell keeps its body mounted, so the error line's countdown would keep calling this.
-  const retry = () => { if (open && !document.hidden) needs.load(); };
+  // Also while folded: the badge and the phone tab count need the read, and the watch only calls load when the rev moves.
+  const retry = () => { if (!document.hidden) needs.load(); };
 
   return html`<${NeedsList} rows=${rows} closed=${closed} status=${needs.status} error=${needs.error} onRetry=${retry} saving=${needs.saving}
     editing=${editing} onEditing=${(v) => { setEditing(v); edit.setDraft(null); }} draft=${edit.draft} onDraft=${edit.setDraft} saveError=${edit.saveError}

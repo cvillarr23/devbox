@@ -51,7 +51,7 @@ export function NeedRow({row, source = false, now, onTick, actions, merging = fa
 }
 
 function Status({text}) {
-  return html`<div class="dx-note" role="status">${text}</div>`;
+  return html`<div class="dx-needs-status" role="status">${text}</div>`;
 }
 
 // The widget's add form: a line of text and its kind.
@@ -70,7 +70,7 @@ function AddForm({onAdd, disabled}) {
 }
 
 // The inline editor for one item. draft: {id, v, fields}, kept by the owner across re-renders.
-function EditForm({draft, onChange, onSave, onCancel, error}) {
+function EditForm({draft, onChange, onSave, onCancel, error, saving}) {
   const set = (name) => (value) => onChange({...draft, fields: {...draft.fields, [name]: value}});
   const f = draft.fields;
   return html`<form class="dx-edit" onSubmit=${(e) => { e.preventDefault(); onSave(draft); }}>
@@ -79,7 +79,7 @@ function EditForm({draft, onChange, onSave, onCancel, error}) {
     <${Input} label="Link (https://…)" placeholder="Link (https://…)" value=${f.link || ''} onInput=${set('link')}/>
     <${Textarea} label="Command" placeholder="Command" rows=${3} value=${f.command || ''} onInput=${set('command')}/>
     ${error && html`<span class="err">${error}</span>`}
-    <div class="dx-acts"><${Button} type="submit" size="sm" variant="primary">Save<//><${Button} size="sm" onClick=${onCancel}>Cancel<//></div></form>`;
+    <div class="dx-acts"><${Button} type="submit" size="sm" variant="primary" disabled=${saving}>Save<//><${Button} size="sm" onClick=${onCancel}>Cancel<//></div></form>`;
 }
 
 function EditActions({row, at, last, onMove, onEdit, onDismiss, disabled}) {
@@ -102,7 +102,7 @@ export function NeedsList({rows, closed: shown = [], now, status, error, saving 
   const body = rows === null ? (error ? null : html`<${Loading}/>`)
     : !rows.length ? html`<${Empty} title="Nothing needs you right now."/>`
     : html`<${List}>${rows.map((row, at) => (draft && draft.id === row.items[0].id
-      ? html`<${EditForm} key=${row.id} draft=${draft} onChange=${onDraft || noop} onSave=${onSave || noop} onCancel=${() => onDraft && onDraft(null)} error=${saveError}/>`
+      ? html`<${EditForm} key=${row.id} draft=${draft} onChange=${onDraft || noop} onSave=${onSave || noop} onCancel=${() => onDraft && onDraft(null)} error=${saveError} saving=${saving}/>`
       : html`<${NeedRow} key=${row.id} row=${row} now=${now} onTick=${onTick} disabled=${saving}
         actions=${editing && isOpen(row.items[0]) && html`<${EditActions} row=${row} at=${at} last=${at === rows.length - 1} onMove=${onMove || noop} onEdit=${edit} onDismiss=${onDismiss || noop} disabled=${saving}/>`}/>`))}<//>`;
   return html`${error && html`<${ErrorRetry} text=${error} onRetry=${onRetry}/>`}${body}
@@ -110,15 +110,15 @@ export function NeedsList({rows, closed: shown = [], now, status, error, saving 
     ${onAdd && html`<${AddForm} onAdd=${onAdd} disabled=${saving}/>`}
     <div class="dx-add">
       ${rows && (rows.length > 0 || editing) && html`<${Button} variant="ghost" size="sm" onClick=${() => onEditing && onEditing(!editing)}>${editing ? 'Done editing' : 'Edit'}<//>`}
-      ${closed.length > 0 && html`<${Button} variant="ghost" size="sm" onClick=${() => onDoneOpen && onDoneOpen(!doneOpen)}>${doneOpen ? 'Hide done' : closed.length + ' done'}<//>`}</div>
+      ${closed.length > 0 && html`<${Button} variant="ghost" size="sm" aria-expanded=${String(doneOpen)} onClick=${() => onDoneOpen && onDoneOpen(!doneOpen)}>${doneOpen ? 'Hide done' : closed.length + ' done'}<//>`}</div>
     ${status && html`<${Status} text=${status}/>`}`;
 }
 
-function PmActions({row, merging, onDismiss, onMerge}) {
+function PmActions({row, merging, onDismiss, onMerge, busy}) {
   const pick = merging && merging !== row.id;
-  return html`<${Act} glyph="Dismiss" label="No longer needed: closes every item in this row" onClick=${() => onDismiss(row)}/>
+  return html`<${Act} glyph="Dismiss" label="No longer needed: closes every item in this row" disabled=${busy} onClick=${() => onDismiss(row)}/>
     ${merging === row.id ? html`<${Act} glyph="Cancel merge" label="Cancel merge" onClick=${() => onMerge(null)}/>`
-      : pick ? html`<${Act} glyph="Merge here" label="Give both one key: they show as one row and one tick closes both" onClick=${() => onMerge(row, true)}/>`
+      : pick ? html`<${Act} glyph="Merge here" label="Give both one key: they show as one row and one tick closes both" disabled=${busy} onClick=${() => onMerge(row, true)}/>`
       : html`<${Act} glyph="Merge…" label="Pick another item that asks for the same thing" onClick=${() => onMerge(row)}/>`}`;
 }
 
@@ -129,7 +129,7 @@ function PmActions({row, merging, onDismiss, onMerge}) {
 export function PmNeeds({rows, closed = [], now, prompts = 0, error, note, showDone = false, onShowDone, merging = null, onTick, onDismiss, onMerge, onRetry, busy = false}) {
   const {decide, work} = sections(rows || []);
   const group = (label, list) => list.length > 0 && html`<${ListGroup} label=${label + ' · ' + list.length}>${list.map((row) => html`<${NeedRow} key=${row.id} row=${row} source now=${now} disabled=${busy}
-    merging=${merging === row.id} onTick=${onTick} actions=${html`<${PmActions} row=${row} merging=${merging} onDismiss=${onDismiss} onMerge=${onMerge}/>`}/>`)}<//>`;
+    merging=${merging === row.id} onTick=${onTick} actions=${html`<${PmActions} row=${row} merging=${merging} busy=${busy} onDismiss=${onDismiss} onMerge=${onMerge}/>`}/>`)}<//>`;
   const closedRows = closed.map(closedRow);
   return html`<div class="dx-filter"><${Chip} icon="check" pressed=${showDone} onClick=${() => onShowDone && onShowDone(!showDone)}>Show done<//></div>
     ${error && html`<${ErrorRetry} text=${error} onRetry=${onRetry}/>`}
