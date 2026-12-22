@@ -121,7 +121,7 @@ const badgeNode = (badge) => badge && html`<${Badge} tone=${badge.tone}>${badge.
 // One widget in its shell. The fold state is kept per browser under prefs `closed.<id>`.
 export function WidgetSlot({widget, base, prefs, env, onBadge}) {
   const key = 'closed.' + widget.id;
-  const [open, setOpen] = useState(() => !prefs.get(key, false));
+  const [open, setOpen] = useState(() => !prefs.get(key, widget.defaultOpen === false));
   const [badge, setBadgeState] = useState(null);
   const setBadge = (next) => { setBadgeState(next); if (onBadge) onBadge(widget.id, next); };
   const toggle = (next) => { prefs.set(key, !next); setOpen(next); };

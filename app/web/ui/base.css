@@ -275,6 +275,9 @@
 .dx-notes .dx-textarea { height: auto; padding: var(--s-3) var(--s-4); font-family: var(--font-mono); font-size: var(--fs-xs); resize: vertical }
 .dx-notes .dx-banner { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--waiting); border-radius: var(--r-ctl); font-size: var(--fs-sm) }
 .dx-notes .dx-banner .acts { display: flex; gap: var(--s-3); flex-wrap: wrap }
+.dx-step { overflow-wrap: anywhere }
+.dx-step.in_progress .dx-row .tt { font-weight: 600 }
+.dx-step.blocked .dx-row .tt { color: var(--bad) }
 .dx-impact-h { margin: 0 0 var(--s-2); font-size: var(--fs-sm); color: var(--muted); font-weight: 600 }
 .dx-impact { margin: 0; padding-left: var(--s-5); display: grid; gap: var(--s-2); font-size: var(--fs-sm); overflow-wrap: anywhere }
 .dx-modal.scroll { max-height: calc(100dvh - 2 * var(--s-5)); grid-template-rows: auto minmax(0, 1fr) auto }

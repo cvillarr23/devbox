@@ -124,6 +124,7 @@ REGISTRY = {
     "todo": Spec("items", {
         "text": Field(required=True),
         "state": Field("choice", choices=("pending", "in_progress", "done", "blocked"), default="pending"),
+        "note": Field(),  # why a step is blocked
     }, prefix="t", state_field="state", open_states=("pending", "in_progress", "blocked")),
     "journal": Spec("log", {
         "type": Field("choice", choices=JOURNAL_TYPES, default="note"),
