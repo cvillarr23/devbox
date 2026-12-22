@@ -179,7 +179,7 @@ function useLayout(widgets, base, level) {
   // folded widget's poll would not have shown) isn't undone. A failure returns to the confirmed
   // layout, unless a newer edit is still waiting to be saved.
   const save = (change, literal, attempt) => {
-    setOverride(literal || overrideOf(change(rows))); setFailed(null);
+    setOverride(literal || (attempt && attempt.next) || overrideOf(change(rows))); setFailed(null);
     saving.current++;
     queue.current = queue.current.then(async () => {
       try {

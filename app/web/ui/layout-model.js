@@ -47,44 +47,49 @@ export function moved(rows, id, step) {
   return next;
 }
 
-const settled = (layout, widgets, level) => JSON.stringify(overrideOf(resolveLayout(widgets, level, layout || {})));
+// An override with every field present and ids in a fixed order, so two overrides that mean the same
+// compare equal. Ids of widgets that failed to load are kept; {} (no override) differs from the defaults written out.
+const canon = (o) => JSON.stringify({order: (o && o.order) || null, hidden: [...((o && o.hidden) || [])].sort(), closed: Object.entries((o && o.closed) || {}).sort(([a], [b]) => (a < b ? -1 : 1))});
 const READS = 3;
 
 // The stored layout, from the freshest read refresh() can give. A read that a newer one overtook
-// (`fresh` false, e.g. the Work widget's poll) may be older than what the page now holds, so read
-// again, a few times at most. A read that fails falls back to what the page has (stored()).
-async function storedLayout({refresh, stored}) {
+// (`fresh` false, e.g. the Work widget's poll) may be older than what the page holds, so read again,
+// a few times at most; if none is the freshest the save stops rather than write from a stale one.
+// A read that fails stops it too, unless OPTIONAL: then the page's copy (stored()) stands in.
+async function storedLayout({refresh, stored, optional}) {
   try {
-    let r = await refresh();
-    for (let n = 1; r.fresh === false && n < READS; n++) r = await refresh();
-    return (r.data || {}).layout || {};
-  } catch { return stored() || {}; }
+    for (let n = 0; n < READS; n++) {
+      const r = await refresh();
+      if (r.fresh !== false) return (r.data || {}).layout || {};
+    }
+  } catch (e) { if (!optional) throw e; return stored() || {}; }
+  if (optional) return stored() || {};
+  throw new Error('the layout kept changing while it was read');
 }
 
-// A save that finds the layout neither as the failed attempt built on it (`base`) nor as the attempt
+// A retry that finds the layout neither as the failed attempt built on it (`base`) nor as the attempt
 // wrote it (`next`) has met an edit from elsewhere, and does not guess which of the two to keep.
-export const CONFLICT = 'The layout changed on another device or tab. Your edit was not applied; make it again.';
+export const CONFLICT = 'The layout changed on another device or tab. Check how it looks now: your edit may already be applied.';
 
 // Saves one layout edit: LITERAL as it is, or CHANGE applied to the stored layout. Resolves with the
-// override written. ATTEMPT ({base, next}, from a failed save) makes this a retry: the layout is read
-// first, and if it already is `next` the failed write had committed and nothing is sent; if it still is
-// `base` the change is applied again; otherwise the save fails with a conflict. A failure carries
+// override written. ATTEMPT ({base, next}, from a failed save) makes this a retry: the stored layout
+// must be read first, and if it already is `next` the failed write had committed and nothing is sent;
+// if it still is `base` the save goes ahead; otherwise it fails with a conflict. A failure carries
 // `attempt`, so Retry can tell a committed write from one that wasn't.
 export async function saveLayout({change, literal, attempt, widgets, level, refresh, stored, write}) {
   let base;
   let next = literal;
   try {
-    if (!next || attempt) {
-      base = await storedLayout({refresh, stored});
-      if (attempt && settled(base, widgets, level) === settled(attempt.next, widgets, level)) return attempt.next;
-      if (attempt && settled(base, widgets, level) !== settled(attempt.base, widgets, level)) throw Object.assign(new Error(CONFLICT), {conflict: true});
-      if (!literal) next = overrideOf(change(resolveLayout(widgets, level, base)));
-    }
+    base = await storedLayout({refresh, stored, optional: !attempt && !!literal});
+    if (attempt && canon(base) === canon(attempt.next)) return attempt.next;
+    if (attempt && canon(base) !== canon(attempt.base)) throw Object.assign(new Error(CONFLICT), {conflict: true});
+    if (!literal) next = overrideOf(change(resolveLayout(widgets, level, base)));
     await write(next);
     return next;
   } catch (e) {
     const error = e instanceof Error ? e : new Error(String(e));
-    if (!error.conflict && !error.attempt) error.attempt = {base: attempt ? attempt.base : base, next};
+    if (!error.conflict && !error.attempt && next) error.attempt = {base: attempt ? attempt.base : base, next};
+    else if (!error.conflict && !error.attempt && attempt) error.attempt = attempt;
     throw error;
   }
 }

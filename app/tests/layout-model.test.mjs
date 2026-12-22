@@ -112,3 +112,33 @@ test('a read that a newer one overtook is repeated until it is the freshest', as
   assert.deepEqual(next.order, newer.order);
   assert.equal(written.length, 1);
 });
+
+test('a Retry whose read fails writes nothing and keeps the attempt', async () => {
+  const s = fakeStore();
+  s.lose = true;
+  const record = failedSave(await saveLayout({change: moveNotes, ...base(s)}).catch((e) => e), {change: moveNotes});
+  s.lose = false; s.writes.length = 0;
+  const down = {...base(s), refresh: async () => { throw new Error('offline'); }};
+  const err = await saveLayout({...retryOf(record), ...down}).catch((e) => e);
+  assert.equal(s.writes.length, 0);
+  assert.deepEqual(failedSave(err, {change: moveNotes}).attempt, record.attempt);
+});
+
+test('no save is written from a read that every try found overtaken', async () => {
+  const s = fakeStore();
+  const err = await saveLayout({change: moveNotes, ...base(s), refresh: async () => ({fresh: false, data: {layout: {}}})}).catch((e) => e);
+  assert.match(err.message, /kept changing/);
+  assert.equal(s.writes.length, 0);
+});
+
+test('an uncommitted Reset can be retried, and a changed set of hidden ids is a conflict', async () => {
+  const custom = overrideOf(moved(resolveLayout(widgets, 'worker', null), 'notes', -1));
+  const s = fakeStore(custom);
+  const failing = {...base(s), write: async () => { throw new Error('refused'); }};
+  const record = failedSave(await saveLayout({literal: {}, ...failing}).catch((e) => e), {literal: {}});
+  await saveLayout({...retryOf(record), ...base(s)});
+  assert.deepEqual(s.layout, {});
+  s.layout = {...custom, hidden: ['gone-widget']};  // an id no widget has: still a change
+  const err = await saveLayout({...retryOf(record), ...base(s)}).catch((e) => e);
+  assert.equal(err.conflict, true);
+});
