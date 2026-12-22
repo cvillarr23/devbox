@@ -1,0 +1,87 @@
+// The graph view's canvas and phone rows, without a DOM: fitting, panning and what a row shows.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ui, vendor} from './_load.mjs';
+
+const {render} = await vendor('preact/render-to-string.module.js');
+const {h} = await import('preact');
+const {fitScale, startPan, GraphTree} = await ui('graph.js');
+
+test('Fit goes below the zoom buttons\' minimum when a wide graph needs it, and never above 1', () => {
+  const phone = {clientWidth: 390, clientHeight: 700};
+  const scale = fitScale(phone, {width: 1414, height: 500});
+  assert.ok(scale < 0.4, `scale ${scale}`);
+  assert.ok(1414 * scale <= 390 - 24, 'every node fits across');
+  assert.equal(fitScale({clientWidth: 2000, clientHeight: 2000}, {width: 400, height: 300}), 1);
+});
+
+function fakeCanvas() {
+  const listeners = new Map();
+  const classes = new Set();
+  return {
+    scrollLeft: 50, scrollTop: 20, listeners, classes,
+    addEventListener: (t, fn) => listeners.set(t, [...(listeners.get(t) || []), fn]),
+    removeEventListener: (t, fn) => listeners.set(t, (listeners.get(t) || []).filter((f) => f !== fn)),
+    classList: {add: (c) => classes.add(c), remove: (c) => classes.delete(c)},
+    fire(t, e = {}) { for (const fn of listeners.get(t) || []) fn(e); },
+  };
+}
+const down = {button: 0, clientX: 100, clientY: 100, pointerId: 1, target: {closest: () => null}};
+const live = (el) => [...el.listeners.values()].reduce((n, fns) => n + fns.length, 0);
+
+test('a pan follows the pointer and ends on pointerup', () => {
+  const el = fakeCanvas();
+  startPan(el, down);
+  el.fire('pointermove', {clientX: 80, clientY: 90});
+  assert.deepEqual([el.scrollLeft, el.scrollTop], [70, 30]);
+  el.fire('pointerup');
+  assert.equal(live(el), 0);
+  assert.ok(!el.classes.has('panning'));
+});
+
+test('a pan the browser cancels (a touch gesture it takes over) also ends, and later moves do nothing', () => {
+  for (const end of ['pointercancel', 'lostpointercapture']) {
+    const el = fakeCanvas();
+    startPan(el, down);
+    el.fire(end);
+    assert.equal(live(el), 0, end);
+    assert.ok(!el.classes.has('panning'), end);
+    el.fire('pointermove', {clientX: 0, clientY: 0});
+    assert.deepEqual([el.scrollLeft, el.scrollTop], [50, 20], end);
+  }
+});
+
+test('a drag that starts on a node does not pan', () => {
+  const el = fakeCanvas();
+  startPan(el, {...down, target: {closest: () => ({})}});
+  assert.equal(live(el), 0);
+});
+
+test('a phone row links each PR that has a URL and shows progress and blockers', () => {
+  const session = {name: 'api-214', title: 'Widget store', state: 'working', todo: [2, 9], blocked: 2,
+    prs: [{repo: 'acme/api', n: 415, state: 'open', url: 'https://github.com/acme/api/pull/415'}, {repo: 'acme/web', n: 417, state: 'draft'}]};
+  const out = render(h(GraphTree, {rows: [{session, depth: 0}], onOpen: () => {}}));
+  assert.match(out, /<a class="dx-gtree-pr" href="https:\/\/github.com\/acme\/api\/pull\/415"/);
+  assert.equal((out.match(/dx-gtree-pr/g) || []).length, 1, 'a PR without a URL is not a link');
+  assert.match(out, />2\/9</);
+  assert.match(out, /2 blocked/);
+});
+
+test('a phone row opens its session unless the tap is on a real link; an <a> without href does not count', async () => {
+  const {unlessLink} = await ui('graph.js');
+  let opened = 0;
+  const tap = unlessLink(() => { opened += 1; });
+  const target = (matches) => ({closest: (sel) => (matches(sel) ? {} : null)});
+  tap({target: target((sel) => sel === 'a' || sel === 'a[href]')});
+  assert.equal(opened, 0, 'a PR or issue link follows the link');
+  tap({target: target((sel) => sel === 'a')});
+  assert.equal(opened, 1, 'a Jira key with no URL opens the session');
+});
+
+test('a work item\'s panel names each session\'s state in text, not only by the coloured dot', async () => {
+  const {build} = await ui('graph-model.js');
+  const {GraphDetail} = await ui('graph.js');
+  const graph = build([{name: 'ui-369', title: 'Widget', state: 'waiting', key: 'acme/web#369', wi: {kind: 'github', ref: '#369'}, prs: []}]);
+  const out = render(h(GraphDetail, {graph, id: 'w:github:acme/web#369'}));
+  assert.match(out, /<span class="dx-sr">needs you: <\/span>/);
+});

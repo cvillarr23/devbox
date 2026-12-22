@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
-import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;
@@ -213,7 +213,8 @@ function Home() {
   const [killing, setKilling] = useState(null);
   const menu = {refresh, report: setProblem, kill: setKilling};
   return html`<${TopBar} crumb=${html`<b>Sessions</b>${needing > 0 && html`<${Badge} tone="waiting" icon="flag">${needing} need you<//>`}`}>
-    <span class="tgrp"><${Input} id="home-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${view.filter} onInput=${(filter) => setView({...view, filter})}/>
+    <span class="tgrp"><${Seg} size="sm" label="View" options=${['List', 'Graph']} value="List" onChange=${(v) => { if (v === 'Graph') location.href = '/graph'; }}/>
+    <${Input} id="home-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${view.filter} onInput=${(filter) => setView({...view, filter})}/>
     <${Button} variant="primary" icon="plus" onClick=${() => setCreating(true)}>New session<//>
     <${IconButton} icon="sliders" label="Settings" onClick=${() => { location.href = '/settings'; }}/>
     <${IconButton} icon="flag" label="Report a problem" onClick=${() => window.devboxReport.open()}/></span><//>

@@ -87,6 +87,19 @@ async def test_session_view_loads_the_widget_host_through_the_tagged_import_map(
 
 
 @pytest.mark.asyncio
+async def test_graph_page_loads_dagre_through_the_tagged_import_map(dashboard):
+    client, _ = dashboard
+    tagged = f'/static/v-{server.ASSET_TAG}/'
+    body = await (await client.get('/graph')).text()
+    assert f'"dagre": "{tagged}vendor/dagre/dagre.module.js"' in body
+    assert server.IMPORT_MAP_MARKER not in body and '__DEVBOX_CONFIG__' not in body
+    assert body.count('/static/') == body.count(tagged)
+    for path in ['graph.js', 'ui/graph.js', 'ui/graph-model.js', 'vendor/dagre/dagre.module.js']:
+        assert (await client.get(tagged + path)).status == 200
+    assert (await client.get('/graph', headers={'Authorization': ''}, allow_redirects=False)).status in (302, 401)
+
+
+@pytest.mark.asyncio
 async def test_component_catalog_needs_a_login(dashboard):
     client, _ = dashboard
     response = await client.get('/dev/components', headers={'Authorization': ''}, allow_redirects=False)
