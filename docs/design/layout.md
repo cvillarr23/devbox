@@ -156,7 +156,7 @@ CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`.
 
 ```
 app/web/
-  pages/     index.html home.js workspace.js
+  pages/     index.html home.js pm-workspace/
              settings.html settings.js settings-environments.js settings-updates.js
              catalog.html catalog.js view.html
   legacy/    pre-framework shared scripts: browser-clipboard browser-panel
