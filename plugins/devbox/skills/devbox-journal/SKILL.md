@@ -16,7 +16,7 @@ work stands now.
 ```bash
 devbox journal add --type fix "Item-level PATCH so ticks never lose to an add" --problem "Ticks raced the agent's add" --pr 412
 devbox journal add --type decision "Journal edits are append-only records" --why "one writer per line, no rewrite races"
-devbox journal add --type command --command "node --test app/tests/*.test.cjs" --output - < out.txt
+devbox journal add --type command --command "node --test tests/web" --output - < out.txt
 devbox journal add --type link "Spike design" --link https://claude.ai/artifact/...
 devbox journal add --type release "v0.6.0 is live in production" --link https://github.com/o/r/releases/tag/v0.6.0
 devbox journal add --type progress "Store and CLI done; starting the widget"

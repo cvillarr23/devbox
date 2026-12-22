@@ -67,7 +67,7 @@ In the dashboard, **Needs me** is the first sidebar widget: the session's open i
 ```sh
 devbox journal add --type fix "Item-level PATCH" --problem "Ticks raced the add" --pr 412
 devbox journal add --type decision "Append-only edits" --why "one writer per line"
-devbox journal add --type command --command "node --test app/tests" --output - < out.txt
+devbox journal add --type command --command "node --test tests/web" --output - < out.txt
 devbox journal list [--type A,B|agent] [--since 2h] [--author agent|user|auto|SESSION] [--scope session|curated|subtree] [--limit N] [--json]
 devbox handoff write --goal TEXT --state TEXT --next TEXT    # - reads stdin
 devbox handoff show [--json]
