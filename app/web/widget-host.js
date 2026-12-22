@@ -189,6 +189,7 @@ function useLayout(widgets, base, level) {
           next = overrideOf(change(resolveLayout(widgets, level, (base.meta || {}).layout || {})));
         }
         await base.setMeta({layout: next}); confirmed.current = next;
+        if (saving.current === 1) setOverride(next);  // the last save shows what the server holds, even after an earlier one failed
       } catch (e) {
         if (saving.current === 1) { setOverride(confirmed.current); setFailed({text: 'Could not save the layout: ' + ((e && e.message) || e), change, literal}); }
       } finally { saving.current--; }
@@ -199,7 +200,7 @@ function useLayout(widgets, base, level) {
   const pick = (action) => {
     const [verb, id] = action.split(':');
     if (verb === 'reset') save(null, {});
-    else if (verb === 'toggle') edit((r) => withHidden(r, id, !r.find((x) => x.widget.id === id).hidden));
+    else if (verb === 'toggle') { const hide = !rows.find((x) => x.widget.id === id).hidden; edit((r) => withHidden(r, id, hide)); }
     else edit((r) => moved(r, id, verb === 'up' ? -1 : 1));
   };
   return {rows, failed, fold, pick, retry: () => failed && save(failed.change, failed.literal)};
