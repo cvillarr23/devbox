@@ -13,12 +13,12 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import events  # noqa: E402
-import messages  # noqa: E402
+from devbox.messaging import messages  # noqa: E402
 from devbox.agents import pane_input  # noqa: E402
 from devbox.agents import prompt_answer  # noqa: E402
 import runtime  # noqa: E402
 import server  # noqa: E402
-import widgets  # noqa: E402
+from devbox.messaging import widgets  # noqa: E402
 from test_prompt_answer import ME, FakeTerm  # noqa: E402
 
 
