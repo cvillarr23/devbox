@@ -245,10 +245,12 @@ export function scopePath(scope) {
 }
 
 // Own entries (untagged) and a subtree read (tagged, depth 0 = own) as one list, oldest first,
-// each own entry once; descendants keep their session tag, which their rows show.
+// each own entry once; descendants keep their session tag, which their rows show. An own entry
+// only the subtree read returned (past the own read's limit) is kept, untagged.
 export function merge(own, tree) {
   const mine = (own || []).map((e) => ({...e, session: null}));
-  const theirs = (tree || []).filter((e) => e.depth !== 0);
+  const ids = new Set(mine.map((e) => e.id));
+  const theirs = (tree || []).filter((e) => e.depth !== 0 || !ids.has(e.id)).map((e) => (e.depth === 0 ? {...e, session: null} : e));
   return mine.concat(theirs).sort((a, b) => (a.at || 0) - (b.at || 0));
 }
 

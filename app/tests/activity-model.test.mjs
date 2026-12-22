@@ -164,6 +164,9 @@ test('merge shows own entries once, untagged, with the descendants tagged, oldes
   const own = [entry('j1', 'note', 100), entry('j3', 'decision', 300)];
   const tree = [{...entry('j3', 'decision', 300), session: 'pm', depth: 0}, {...entry('j7', 'fix', 200), session: 'ui', depth: 1}];
   assert.deepEqual(A.merge(own, tree).map((e) => [e.session, e.id]), [[null, 'j1'], ['ui', 'j7'], [null, 'j3']]);
+  const older = [{...entry('j0', 'decision', 50), session: 'pm', depth: 0}];
+  assert.deepEqual(A.merge(own, older).map((e) => [e.session, e.id]), [[null, 'j0'], [null, 'j1'], [null, 'j3']],
+    'an own entry only the subtree read returned is kept, untagged');
   const rows = A.activityRows({entries: A.merge(own, tree), view: 'all'});
   assert.deepEqual(rows.map((r) => r.session), [null, 'ui', null]);
 });

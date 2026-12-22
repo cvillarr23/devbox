@@ -68,18 +68,25 @@ function useStatus(ctx, open) {
 
 // Whether the session has children (to SETCHILDREN), polled while OPEN. In a subtree SCOPE, RELOAD
 // runs when a journal anywhere below moves (the tree's widget revs).
+// A response that lands after its effect ended (a scope change or a fold) is dropped, so it never
+// reloads with the old scope.
 function useTree(ctx, open, scope, reload, setChildren) {
   const sig = useRef('');
-  const load = async () => {
+  const load = async (live) => {
     const r = await get(ctx, '/tree?depth=10');
-    const nodes = r.ok && r.data && r.data.nodes;
+    const nodes = live() && r.ok && r.data && r.data.nodes;
     if (!nodes) return;
     setChildren(hasChildren(nodes, ctx.session));
     const next = treeRevs(nodes, ctx.session);
     if (scope !== 'mine' && sig.current && next !== sig.current) reload();
     sig.current = next;
   };
-  useEffect(() => (open ? ctx.poll(load, scope === 'mine' ? TREE_MS : TREE_SUBTREE_MS) : undefined), [open, scope]);
+  useEffect(() => {
+    if (!open) return undefined;
+    let live = true;
+    const stop = ctx.poll(() => load(() => live), scope === 'mine' ? TREE_MS : TREE_SUBTREE_MS);
+    return () => { live = false; stop(); };
+  }, [open, scope]);
 }
 
 // Adds the user's entry; resolves to an error message, or null.
@@ -114,6 +121,9 @@ function Activity({ctx, open, setBadge}) {
   const [children, setChildren] = useState(false);
   const scope = children ? storedScope : 'mine';
   const journal = useJournal(ctx, open, scope);
+  // The current scope's reload, for an add that finishes after the scope changed.
+  const reload = useRef(journal.reload);
+  reload.current = journal.reload;
   useTree(ctx, open, scope, journal.reload, setChildren);
   const status = useStatus(ctx, open);
   const log = useEvents(ctx, open && system);
@@ -132,7 +142,7 @@ function Activity({ctx, open, setBadge}) {
     view=${view} onView=${setView} system=${system} onSystem=${setSystem} author=${author} onAuthor=${setAuthor} query=${query} onQuery=${setQuery}
     status=${status} scope=${children ? scope : null} onScope=${setScope} onAdd=${async (type, text) => {
       const failed = await addEntry(ctx, type, text);
-      if (!failed) journal.reload();
+      if (!failed) reload.current();
       return failed;
     }}/>`;
 }

@@ -100,7 +100,8 @@ function ScopeBar({scope, onScope}) {
 }
 
 // The user's own entry: onAdd(type, text) resolves to an error message, or null once saved. The
-// draft stays until it is saved, so a failed add loses nothing.
+// draft stays until it is saved, so a failed add loses nothing, and is read-only while saving, so
+// clearing it never drops text typed after the submit.
 function AddEntry({onAdd}) {
   const [type, setType] = useState('note');
   const [text, setText] = useState('');
@@ -117,7 +118,7 @@ function AddEntry({onAdd}) {
   };
   return html`<form class="dx-add" onSubmit=${submit}>
     <${Select} label="Entry type" value=${type} options=${USER_TYPES.map((t) => ({value: t, label: t}))} onChange=${setType}/>
-    <${Input} label="New entry" placeholder="Add a note, decision, link…" value=${text} onInput=${setText}/>
+    <${Input} label="New entry" placeholder="Add a note, decision, link…" value=${text} onInput=${setText} disabled=${busy}/>
     <${Button} type="submit" size="sm" loading=${busy} disabled=${!text.trim()}>Add<//>
     ${error && html`<span class="err" role="alert">${error}</span>`}</form>`;
 }
