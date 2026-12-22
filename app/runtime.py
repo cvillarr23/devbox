@@ -479,7 +479,7 @@ class Runtime:
                 with contextlib.suppress(Exception):
                     await remote.close()
 
-    async def kill(self, name):
+    async def kill(self, name, by=None):
         for shell in store.shells(name):  # a PM's scratch shells end with it
             if shell in self.sessions:
                 await self.kill(shell)
@@ -500,7 +500,7 @@ class Runtime:
         self.sessions.pop(name)
         self.membership_requests = {i: r for i, r in self.membership_requests.items() if name not in (r['child'], r['parent'])}
         self.responses.pop(name, None)
-        self._log_child_ended(name, last_state)
+        self._log_child_ended(name, last_state, by)
         folder = Path(store.session_dir(name))
         if folder.exists():
             archive = folder.parent / '.archive'
@@ -552,13 +552,13 @@ class Runtime:
             print('Could not hand %s widgets up: %s' % (name, exc), flush=True)
 
     @staticmethod
-    def _log_child_ended(name, state):
+    def _log_child_ended(name, state, by=None):
         """Record in the parent's event log that its child NAME was killed, with its last state and PR (or None)."""
         try:
             meta = store.read_meta(name)
             parent = meta['parent'].partition(':')[0]
             if parent and meta['kind'] != 'shell' and os.path.isdir(store.session_dir(parent)):
-                events.append(parent, 'child_ended', child=name, state=state, pr=pr_watcher.pr_for(name))
+                events.append(parent, 'child_ended', child=name, state=state, by=by, pr=pr_watcher.pr_for(name))
         except (OSError, ValueError) as exc:
             print('Could not log child_ended for %s: %s' % (name, exc), flush=True)
 
@@ -602,7 +602,7 @@ class Runtime:
             return {'would_end': names}
         ended = []
         for target in [n for n in names if n != caller]:
-            await self.kill(target)
+            await self.kill(target, by=caller)
             ended.append(target)
         if caller in names:
             # reply first: ending the caller also ends the agent waiting on this answer

@@ -337,7 +337,7 @@ async def session(request):
             return web.json_response(public_entry(rt, name))
         if method == 'DELETE':
             meta = store.read_meta(name)
-            await rt.kill(name)
+            await rt.kill(name, by='user')
             if meta['kind'] == 'shell' and meta['parent'] and _policy(request) != 'unix':
                 _audit_user_action(request, [meta['parent']], target=name, action='shell_end', result='delivered')
             return web.Response(status=204)

@@ -352,7 +352,7 @@ async def test_kill_reads_the_last_state_through_the_hub(rt, monkeypatch):
     event(rt, 'child', 'Stop')
     await rt.hub.tick()
     logged = []
-    monkeypatch.setattr(rt, '_log_child_ended', lambda name, state: logged.append((name, state)))
+    monkeypatch.setattr(rt, '_log_child_ended', lambda name, state, by=None: logged.append((name, state)))
     monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
     await rt.kill('child')
     assert logged == [('child', 'done')]
@@ -550,7 +550,7 @@ async def test_a_typing_lease_shows_on_the_node_and_not_in_status(rt):
 
 @pytest.mark.asyncio
 async def test_send_digests_delivers_one_update_to_the_parent(rt, tmp_path, prompts):
-    (tmp_path / 'config.toml').write_text('[messages]\nnudge_after = 0\nbatch_window = 0\n')
+    (tmp_path / 'config.toml').write_text('[messages]\nnudge_after = 0\nbatch_window = 0\nwaiting_after = 0\n')
     add(rt, 'pm')
     add(rt, 'child', parent='pm')
     event(rt, 'child', 'UserPromptSubmit')
