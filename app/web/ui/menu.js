@@ -39,18 +39,18 @@ function onMenuKey(e, root, close, sheet) {
   }
 }
 
-function MenuItem({it, pick}) {
+function MenuItem({it, pick, sheet}) {
   if (it === '-') return html`<hr/>`;
-  return html`<button type="button" role="menuitem" tabIndex="-1" class=${cx(it.danger && 'danger')} onClick=${(e) => { e.stopPropagation(); pick(it.id); }}>
+  return html`<button type="button" role="menuitem" tabIndex=${sheet ? 0 : -1} class=${cx(it.danger && 'danger')} onClick=${(e) => { e.stopPropagation(); pick(it.id); }}>
     ${it.icon && html`<${Icon} n=${it.icon}/>`}${it.label}${it.hint && html`<span class="hint">${it.hint}</span>`}</button>`;
 }
 
-const menuItems = (list, pick) => list.map((it, i) => html`<${MenuItem} key=${it.id || i} it=${it} pick=${pick}/>`);
+const menuItems = (list, pick, sheet) => list.map((it, i) => html`<${MenuItem} key=${it.id || i} it=${it} pick=${pick} sheet=${sheet}/>`);
 
 // The phone's form of the open menu. A click on the scrim must not reach a row or card behind it.
 function MenuSheet({title, list, pick, close}) {
   return html`<div onClick=${(e) => e.stopPropagation()}><${Overlay} sheet onClose=${close}><${Sheet} title=${title}>
-    <div class="dx-menu inline" role="menu" aria-label=${title}>${menuItems(list, pick)}</div><//><//></div>`;
+    <div class="dx-menu inline" role="menu" aria-label=${title}>${menuItems(list, pick, true)}</div><//><//></div>`;
 }
 
 // An overflow (⋯) menu for actions that shouldn't be one click away.

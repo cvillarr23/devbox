@@ -37,6 +37,9 @@ const parentName = (s) => String(s.parent || '').split(':')[0];
 // The scratch shells that end with their parent.
 export const shellsOf = (session, sessions) => sessions.filter((o) => o.kind === 'shell' && parentName(o) === session.name).map((o) => o.name);
 
+// Names with a restart in flight, shared by every menu for that session: overlapping forced reconnects would kill each other's terminal.
+const restarting = new Set();
+
 const open = (url) => window.open(url, '_blank', 'noopener');
 
 async function call(path, options) {
@@ -124,7 +127,10 @@ export function SessionActions({session, sessions = [], urls = {}, extra = [], h
       if (id === 'open') open(urls.open || '/view/' + enc(session.name));
       if (id === 'terminal') open(urls.terminal);
       if (id === 'handoff') await post(session.name, '/input', {text: HANDOFF_PROMPT});
-      if (id === 'restart') { await post(session.name, '/reconnect', {force: true}); if (onChanged) onChanged(); }
+      if (id === 'restart' && !restarting.has(session.name)) {
+        restarting.add(session.name);
+        try { await post(session.name, '/reconnect', {force: true}); if (onChanged) onChanged(); } finally { restarting.delete(session.name); }
+      }
       if (id === 'kill') { if (onKill) onKill(session); else setKilling(true); }
     } catch (e) { fail(e); }
   };
