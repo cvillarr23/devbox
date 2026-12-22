@@ -533,12 +533,15 @@ document.getElementById('open-btn').onclick = () => setCollapsed(false);
 document.body.classList.toggle('collapsed', prefs.get('collapsed', false));
 
 // Phone: Terminal and Widgets are two tabs. Widgets stay mounted, so fold state and polling carry on.
-function setPhoneTab(tab) {
+function showPhoneTab(tab) {
   document.body.classList.toggle('sv-widgets', tab === 'widgets');
   term.inert = tab === 'widgets';
   for (const b of document.querySelectorAll('#sv-tabs .ws-tab')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+}
+function setPhoneTab(tab) {
+  showPhoneTab(tab);
   prefs.set('phoneTab', tab);
   const browser = document.getElementById('browser-panel');
   if (!browser.hidden) document.getElementById('browser-hide').click();
@@ -549,7 +552,11 @@ const phoneWidth = matchMedia('(max-width:700px)');
 if (phoneWidth.matches) setPhoneTab(prefs.get('phoneTab', 'terminal'));
 // Widening past the phone layout drops the phone-only Widgets state, so the desktop terminal takes input again.
 phoneWidth.addEventListener('change', () => {
-  if (phoneWidth.matches) { setPhoneTab(prefs.get('phoneTab', 'terminal')); return; }
+  if (phoneWidth.matches) {
+    // A PM workspace keeps its own tab state; and narrowing leaves an open browser panel alone.
+    if (!document.body.classList.contains('ws')) showPhoneTab(prefs.get('phoneTab', 'terminal'));
+    return;
+  }
   document.body.classList.remove('sv-widgets');
   term.inert = false;
   window.dispatchEvent(new Event('devbox:phone-tab'));

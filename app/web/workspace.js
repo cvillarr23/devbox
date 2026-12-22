@@ -54,11 +54,9 @@
     mode = selected ? 'child' : 'pm';
     buildPane();
     addEventListener('devbox:display', () => { lastText = {}; rerender(); syncFrames(); });
-    // Crossing the phone breakpoint changes what maximize and the rail mean, so redo them.
-    matchMedia('(max-width:700px)').addEventListener('change', () => {
-      document.body.classList.remove('ws-open');
-      lastText = {}; rerender(); syncFrames();
-    });
+    // The phone's children list is phone-only. Maximize follows the window's own resize listener; no
+    // rerender here, which would discard an unsent message in the composer.
+    matchMedia('(max-width:700px)').addEventListener('change', () => document.body.classList.remove('ws-open'));
     if (window.devboxMembership) devboxMembership.watchRequests(ctx.pm, rail);
     connect();
     // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
