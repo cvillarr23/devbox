@@ -67,18 +67,22 @@ def cmd_hook(agent):
     if not session or not pane or not store.valid_name(session):
         return
     store.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
-    _mirror_todos(agent, payload, session)
+    _mirror_todos(agent, payload, session, pane)
     _deliver_messages(payload, session, pane)
 
 
-def _mirror_todos(agent, payload, session):
+def _mirror_todos(agent, payload, session, pane=None):
     """Claude's TodoWrite plan, mirrored into the session's todo widget. Extra: a failure never costs the
     pane its state update or the message delivery."""
     if agent != "claude" or payload.get("hook_event_name") != "PostToolUse" or payload.get("tool_name") != "TodoWrite":
         return
     tool_input = payload.get("tool_input")
     try:
-        todo.mirror_claude(session, tool_input.get("todos") if isinstance(tool_input, dict) else None)
+        from devbox.cli import cli
+
+        def call(action, **args):  # as this session, through the gateway (or the relay on a remote target)
+            return cli.invoke(session, 'widget', {'action': action, 'session': session, 'pane': pane, **args})
+        todo.mirror_claude(call, tool_input.get("todos") if isinstance(tool_input, dict) else None)
     except Exception:
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
