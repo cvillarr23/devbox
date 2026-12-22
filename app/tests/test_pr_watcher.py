@@ -755,19 +755,16 @@ def test_a_commit_with_no_checks_ends_the_wait_after_the_grace(waits):
     assert sent[0][2].startswith("No checks reported on o/r#5 at a1b2c3d")
 
 
-def test_a_merge_ends_the_owners_wait_quietly_and_a_close_says_so(waits):
+def test_a_merge_or_close_ends_the_wait_with_a_message(waits):
     rt, sent, prs, node, logs, calls = waits
-    prs.append({**ci_pr([run_node("t", status="IN_PROGRESS", conclusion=None)]), "body": "https://d.example/view/c1"})
-    cycle(rt)  # the watcher now knows c1 owns o/r#5
     pr_watcher.ci_waits.add("c1", "o/r#5")
-    pr_watcher.ci_waits.add("c10", "o/r#5")
     node[0] = {**ci_pr([]), "merged": True, "state": "MERGED"}
-    wait_cycle(rt)
-    assert sent == [("c10", "github", "o/r#5 was merged; stopped waiting for its CI (https://github.com/o/r/pull/5)")]
+    wait_cycle(rt)  # the owner hears too: its merged message may have gone out before the wait began
+    assert sent == [("c1", "github", "o/r#5 was merged; stopped waiting for its CI (https://github.com/o/r/pull/5)")]
     pr_watcher.ci_waits.add("c1", "o/r#5")
     node[0] = {**ci_pr([]), "state": "CLOSED"}
     wait_cycle(rt)
-    assert sent[-1][0] == "c1" and "was closed" in sent[-1][2]
+    assert "was closed" in sent[-1][2] and not pr_watcher.ci_waits.pending()
 
 
 def test_the_waits_of_ended_sessions_go(waits):
@@ -799,3 +796,132 @@ def test_parse_ref_forms():
         parse("12")
     with pytest.raises(ValueError):
         parse("not a pr")
+
+
+def test_action_required_and_stale_conclusions_fail_the_wait(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("lint"), run_node("deploy", conclusion="ACTION_REQUIRED")])
+    wait_cycle(rt)
+    assert sent[0][2].startswith("CI failed on o/r#5 at a1b2c3d: deploy (")
+
+
+def test_the_rollup_state_covers_checks_past_the_first_50(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("lint")])
+    node[0]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = "PENDING"
+    wait_cycle(rt)
+    assert sent == []
+    node[0]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = "FAILURE"
+    wait_cycle(rt)
+    assert sent[0][2] == "CI failed on o/r#5 at a1b2c3d: a check past the first 50 (https://github.com/o/r/pull/5)"
+
+
+def test_a_cancelled_wait_leaves_its_unreported_failures_to_the_blocker(waits):
+    rt, sent, prs, node, logs, calls = waits
+    body = "https://d.example/view/c1"
+    prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": body})
+    cycle(rt)
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    prs[:] = [{**ci_pr([run_node("test", conclusion="FAILURE")]), "body": body}]
+    cycle(rt)
+    assert sent == []  # the wait will report it
+    pr_watcher.ci_waits.cancel("c1")
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("c1", "blocker")]
+
+
+def test_a_wait_on_another_sessions_pr_leaves_the_owners_blocker(waits):
+    rt, sent, prs, node, logs, calls = waits
+    body = "https://d.example/view/c1"
+    prs.append({**ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)]), "body": body})
+    cycle(rt)
+    pr_watcher.ci_waits.add("c10", "o/r#5")
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE")])
+    wait_cycle(rt)
+    prs[:] = [{**node[0], "body": body}]
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("c10", "github"), ("c1", "blocker")]
+
+
+def test_a_wait_cancelled_or_restarted_during_its_fetch_is_left_alone(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test")])
+    real = pr_watcher._fetch
+
+    async def restarting(ref):
+        pr_watcher.ci_waits.add("c1", "o/r#5", timeout=900)  # the agent restarts its wait meanwhile
+        return await real(ref)
+
+    monkeypatch.setattr(pr_watcher, "_fetch", restarting)
+    wait_cycle(rt)
+    [wait] = pr_watcher.ci_waits.listing("c1")
+    assert sent == [] and wait["deadline"] - wait["since"] == 900
+
+
+def test_a_wait_whose_message_cannot_be_delivered_stays(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+    node[0] = ci_pr([run_node("test")])
+
+    async def refuse(*args):
+        raise ValueError("c1 runs several agents; pick a pane")
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", refuse)
+    wait_cycle(rt, now=1000)
+    assert pr_watcher.ci_waits.pending()
+    wait_cycle(rt, now=1000 + pr_watcher.ci_waits.DEFAULT_TIMEOUT + pr_watcher.DELIVERY_GRACE)
+    assert not pr_watcher.ci_waits.pending()  # given up long after its deadline
+
+
+def test_two_panes_waiting_on_one_pr_are_each_woken(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    routed = []
+
+    async def route(rt_, sender, name, pane, kind, body):
+        routed.append((name, pane))
+
+    monkeypatch.setattr(pr_watcher.message_router, "_route", route)
+    pr_watcher.ci_waits.add("c1", "o/r#5", pane="1")
+    pr_watcher.ci_waits.add("c1", "o/r#5", pane="2")
+    node[0] = ci_pr([run_node("test")])
+    wait_cycle(rt)
+    assert sorted(routed) == [("c1", "1"), ("c1", "2")]
+
+
+def test_a_wait_of_an_earlier_session_with_the_same_name_goes(waits):
+    rt, sent, prs, node, logs, calls = waits
+    store.update_meta("c10", {"uid": "new-uid"})
+    pr_watcher.ci_waits.add("c10", "o/r#5", uid="old-uid")
+    pr_watcher.ci_waits.add("c10", "o/r#6", uid="new-uid")
+    node[0] = ci_pr([run_node("test", status="QUEUED", conclusion=None)])
+    wait_cycle(rt)
+    assert [w["ref"] for w in pr_watcher.ci_waits.listing("c10")] == ["o/r#6"]
+
+
+def test_log_tails_go_to_the_first_actions_jobs_after_other_checks(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    logs["8"] = "##[error]boom\n"
+    external = [{"__typename": "StatusContext", "context": "ext%d" % i, "state": "FAILURE", "targetUrl": ""}
+                for i in range(3)]
+    node[0] = ci_pr(external + [run_node("test", conclusion="FAILURE", job=8)])
+    wait_cycle(rt)
+    assert sent[0][2].endswith("test: %s\n  ##[error]boom" % (JOB % 8))
+
+
+def test_the_runtime_runs_one_ci_wait_poll_at_a_time(env):
+    rt, sent, prs = env
+    assert not rt._ci_wait_due()  # nothing pending
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    assert rt._ci_wait_due()
+
+    async def running():
+        rt._ci_wait_task = asyncio.ensure_future(asyncio.sleep(1))
+        due = rt._ci_wait_due()
+        rt._ci_wait_task.cancel()
+        return due
+
+    assert not asyncio.run(running())

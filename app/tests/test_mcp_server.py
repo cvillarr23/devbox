@@ -237,3 +237,13 @@ def test_ci_wait_starts_a_wait_through_the_wait_ci_operation(monkeypatch):
     assert calls == [('c1', 'wait-ci', {'action': 'add', 'pr': 'o/r#5', 'timeout': 1800.0, 'pane': '2'})]
     mcp_server.call_tool(tools, 'ci_wait', {'action': 'list'})
     assert calls[-1] == ('c1', 'wait-ci', {'action': 'list', 'pane': '2'})
+
+
+def test_wait_ci_for_another_session_never_sends_the_callers_pane(monkeypatch):
+    import cli
+    calls = []
+    monkeypatch.setenv('ZELLIJ_PANE_ID', '7')
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'other', 'pane': None})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {})
+    cli.wait_ci_request('add', 'o/r#5', session='other')
+    assert calls == [('other', 'wait-ci', {'action': 'add', 'pr': 'o/r#5'})]

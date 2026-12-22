@@ -51,8 +51,10 @@ LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved"
 MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
 # Lines that never go into a merge message: agent attribution trailers and footers.
 TRAILER_RE = re.compile(r"^\s*(co-authored-by:|claude-session:|🤖 generated with|https://claude\.ai/code/session_)", re.I)
-FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR"}
+FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR", "ACTION_REQUIRED", "STALE"}
 PENDING_STATUSES = {"PENDING", "EXPECTED"}
+WAIT_BUDGET = 120  # seconds for one fast CI-wait poll, fetches and log tails included
+DELIVERY_GRACE = 3600  # a finished wait whose message cannot be delivered is retried this long past its deadline
 JOB_URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\d+/job/(\d+)")
 LOG_STAMP_RE = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -364,9 +366,11 @@ async def _handle(rt, pr, seen, session):
             if review["id"] not in seen.get("reviews", []):
                 who = (review.get("author") or {}).get("login", "someone")
                 await _send(rt, session, "review", "%s %s %s: %s" % (who, REVIEW_STATES[review["state"]], ref, pr["url"]))
-        old = seen.get("failed", {})
-        new = [n for n in failed if old.get("sha") != oid or n not in old.get("names", [])]
-        if new and not ci_waits.waiting(session, ref):  # a wait reports them itself, with log tails
+        old, told = seen.get("failed", {}), ci_waits.told(ref, oid)
+        new = [n for n in failed if (old.get("sha") != oid or n not in old.get("names", [])) and n not in told]
+        if new and ci_waits.waiting(session, ref):
+            state["failed"]["names"] = [n for n in failed if n not in new]  # still news if the wait is cancelled
+        elif new:
             await _send(rt, session, "blocker", "Failed checks on %s: %s (%s)" % (ref, ", ".join(new), pr["url"]))
     return state
 
@@ -385,15 +389,25 @@ def _check(node):
             "failed": conclusion in FAILED}
 
 
-def ci_state(pr):
-    """{sha, state, checks, failed, running} for PR's head commit. STATE is failed as soon as one check fails,
-    so a wait wakes the agent without the slower checks; none while the commit has no checks yet."""
-    commit = (pr["commits"]["nodes"] or [{}])[0].get("commit") or {}
-    nodes = ((commit.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
-    checks = [_check(n) for n in nodes]
+def _head(pr):
+    return (pr["commits"]["nodes"] or [{}])[0].get("commit") or {}
+
+
+def ci_state(commit):
+    """{sha, state, checks, failed, running} for COMMIT. STATE is failed as soon as one check fails, so a wait
+    wakes the agent without the slower checks; none while the commit has no checks yet. The rollup's own state
+    covers checks past the first 50 that the query lists."""
+    rollup = commit.get("statusCheckRollup") or {}
+    checks = [_check(n) for n in (rollup.get("contexts") or {}).get("nodes") or []]
     failed = [c for c in checks if c["failed"]]
     running = [c for c in checks if not c["done"]]
-    state = "failed" if failed else "none" if not checks else "running" if running else "passed"
+    overall = rollup.get("state")
+    if failed or overall in ("FAILURE", "ERROR"):
+        state = "failed"
+    elif not checks:
+        state = "none"
+    else:
+        state = "running" if running or overall in PENDING_STATUSES else "passed"
     return {"sha": commit.get("oid", ""), "state": state, "checks": checks, "failed": failed, "running": running}
 
 
@@ -409,12 +423,9 @@ def _log_tail(text):
 
 
 async def _job_log(url):
-    """The failure lines of the GitHub Actions job at URL; "" for another kind of check or an unreadable log."""
-    found = JOB_URL_RE.match(url or "")
-    if not found:
-        return ""
+    """The failure lines of the GitHub Actions job at URL; "" for an unreadable log."""
+    repo, job = JOB_URL_RE.match(url).groups()
     try:
-        repo, job = found.groups()
         out = await environments.run(["gh", "run", "view", "--job", job, "--repo", repo, "--log-failed"],
                                      timeout=FETCH_TIMEOUT)
     except (RuntimeError, OSError, asyncio.TimeoutError):
@@ -423,11 +434,13 @@ async def _job_log(url):
 
 
 async def _failure_details(failed):
-    """Each failed check's name and link, with its log tail for the first LOG_JOBS Actions jobs."""
-    tails = await asyncio.gather(*(_job_log(c["url"]) for c in failed[:LOG_JOBS]))
+    """Each failed check's name and link, with the log tail of the first LOG_JOBS GitHub Actions jobs."""
+    jobs = [c["url"] for c in failed if JOB_URL_RE.match(c["url"])][:LOG_JOBS]
+    tails = dict(zip(jobs, await asyncio.gather(*(_job_log(url) for url in jobs))))
     blocks = []
-    for check, tail in zip(failed, list(tails) + [""] * len(failed)):
+    for check in failed:
         head = "%s: %s" % (check["name"], check["url"]) if check["url"] else check["name"]
+        tail = tails.get(check["url"])
         blocks.append(head + ("\n" + tail if tail else ""))
     return "\n\n".join(blocks)
 
@@ -436,33 +449,25 @@ def _names(checks):
     return ", ".join(sorted({c["name"] for c in checks}))
 
 
-def _ended_text(ref, pr, session):
-    """The message for a wait whose PR merged or closed; None when the owner hears of the merge anyway."""
-    if pr["merged"] and _load().get(_canonical(pr), {}).get("session") == session:
-        return None
-    return "%s was %s; stopped waiting for its CI (%s)" % (ref, "merged" if pr["merged"] else "closed", pr["url"])
-
-
 def _canonical(pr):
     return "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
 
 
-def _record_failed(pr, ci):
-    """Store the failed checks a wait reported as told, so the next watcher pass sends no blocker for them."""
-    stored, ref = _load(), _canonical(pr)
-    if ref in stored:
-        stored[ref]["failed"] = {"sha": ci["sha"], "names": sorted(c["name"] for c in ci["failed"])}
-        store._atomic_write(str(_state_path()), json.dumps(stored))
+def _ended_text(ref, pr):
+    """The message for a wait whose PR merged or closed. Sent to the owner too, though it gets the merged
+    message: that may have gone out before the wait began."""
+    return "%s was %s; stopped waiting for its CI (%s)" % (ref, "merged" if pr["merged"] else "closed", pr["url"])
 
 
-async def _finished_text(ref, pr, ci):
-    """The message for a wait whose head commit's CI passed or failed."""
+async def _finished_text(ref, url, ci):
+    """The message for a wait whose commit's CI passed or failed."""
     sha = ci["sha"][:7]
     if ci["state"] == "passed":
-        return "CI passed on %s at %s: %d checks (%s)" % (ref, sha, len(ci["checks"]), pr["url"])
+        return "CI passed on %s at %s: %d checks (%s)" % (ref, sha, len(ci["checks"]), url)
     still = " (%d still running)" % len(ci["running"]) if ci["running"] else ""
-    head = "CI failed on %s at %s: %s%s (%s)" % (ref, sha, _names(ci["failed"]), still, pr["url"])
-    return head + "\n\n" + await _failure_details(ci["failed"])
+    names = _names(ci["failed"]) or "a check past the first 50"
+    head = "CI failed on %s at %s: %s%s (%s)" % (ref, sha, names, still, url)
+    return head + ("\n\n" + await _failure_details(ci["failed"]) if ci["failed"] else "")
 
 
 def _timeout_text(ref, wait, ci, url):
@@ -480,39 +485,90 @@ def _follow_head(session, wait, ci, now):
     return wait
 
 
+async def _ci_outcome(ref, wait, ci, url, now):
+    """(ended, text) once the wait's commit is known: CI passed or failed, no checks after the grace, or timed out."""
+    if ci["state"] in ("passed", "failed"):
+        return True, await _finished_text(ref, url, ci)
+    if ci["state"] == "none" and now - wait.get("sha_since", wait["since"]) >= ci_waits.NO_CHECKS_GRACE:
+        return True, "No checks reported on %s at %s; nothing to wait for (%s)" % (ref, ci["sha"][:7], url)
+    return now >= wait["deadline"], _timeout_text(ref, wait, ci, url)
+
+
 async def _wait_outcome(session, wait, pr, now):
-    """(ended, text) for one wait: whether it is over, and the message to send, if any."""
+    """(ended, text, wait) for one wait: whether it is over, the message to send, and the wait as now stored."""
     ref = wait["ref"]
     if pr is None:
-        timed_out = now >= wait["deadline"]
-        return timed_out, _timeout_text(ref, wait, None, "https://github.com/" + ref.replace("#", "/pull/"))
+        url = "https://github.com/" + ref.replace("#", "/pull/")
+        return now >= wait["deadline"], _timeout_text(ref, wait, None, url), wait
     if pr["merged"] or pr.get("state") == "CLOSED":
-        return True, _ended_text(ref, pr, session)
-    ci = ci_state(pr)
+        return True, _ended_text(ref, pr), wait
+    ci = ci_state(_head(pr))
     wait = _follow_head(session, wait, ci, now)
-    if ci["state"] in ("passed", "failed"):
-        if ci["state"] == "failed":
-            _record_failed(pr, ci)
-        return True, await _finished_text(ref, pr, ci)
-    if ci["state"] == "none" and now - wait.get("sha_since", wait["since"]) >= ci_waits.NO_CHECKS_GRACE:
-        return True, "No checks reported on %s at %s; nothing to wait for (%s)" % (ref, ci["sha"][:7], pr["url"])
-    return now >= wait["deadline"], _timeout_text(ref, wait, ci, pr["url"])
+    return (*await _ci_outcome(ref, wait, ci, pr["url"], now), wait)
+
+
+def _mark_told(session, pr):
+    """After a wait reported PR's failed checks to its owner, keep the watcher's pass from repeating them as a
+    blocker. A wait on another session's PR leaves the owner's blocker alone."""
+    if not pr or _load().get(_canonical(pr), {}).get("session") != session:
+        return
+    ci = ci_state(_head(pr))
+    if ci["state"] == "failed":
+        ci_waits.mark_told(_canonical(pr), ci["sha"], [c["name"] for c in ci["failed"]])
+
+
+async def _deliver(rt, session, text, pane):
+    """Send one wait's message; False when it could not be delivered, so the wait stays and is tried again."""
+    try:
+        pane = pane or message_router._primary_pane(rt, session)
+        await message_router._route(rt, SENDER, session, pane, "github", text)
+        return True
+    except (ValueError, OSError) as exc:
+        print("pr_watcher: %s: could not deliver a CI wait: %s" % (session, exc), file=sys.stderr)
+        return False
+
+
+async def _settle(rt, session, wait, pr, now):
+    """End one wait whose outcome is in: send its message, then drop it, unless it was cancelled or restarted
+    during the fetches."""
+    if not ci_waits.current(session, wait):
+        return
+    ended, text, wait = await _wait_outcome(session, wait, pr, now)
+    if not ended or not ci_waits.current(session, wait):
+        return
+    if await _deliver(rt, session, text, wait.get("pane")):
+        _mark_told(session, pr)
+    elif now < wait["deadline"] + DELIVERY_GRACE:
+        return
+    ci_waits.finish(session, wait)
+
+
+def _live_uids(rt):
+    """{session: uid} for the live sessions that have waits, so a wait never outlives its session."""
+    live = {}
+    for name in {s for s, _ in ci_waits.all_waits()} & set(rt.sessions):
+        try:
+            live[name] = store.read_meta(name).get("uid") or ""
+        except (OSError, ValueError):
+            live[name] = ""
+    return live
 
 
 async def wait_cycle(rt, now=None):
-    """Poll each PR an agent waits on, and end the waits whose CI finished, failed or ran out of time."""
-    ci_waits.drop_sessions(set(rt.sessions))
+    """Poll each PR an agent waits on, a few at a time, and end the waits whose CI finished, failed or ran out
+    of time. The runtime runs it in the background, one at a time, within WAIT_BUDGET."""
+    ci_waits.drop_stale(_live_uids(rt))
     waits = ci_waits.all_waits()
     refs = sorted({_key(w["ref"]): w["ref"] for _, w in waits}.items())
-    found = await asyncio.gather(*(_fetch(ref) for _, ref in refs))
-    nodes = dict(zip((key for key, _ in refs), found))
+    gate = asyncio.Semaphore(FETCH_CONCURRENCY)
+
+    async def one(ref):
+        async with gate:
+            return await _fetch(ref)
+
+    nodes = dict(zip((key for key, _ in refs), await asyncio.gather(*(one(ref) for _, ref in refs))))
     for session, wait in waits:
-        ended, text = await _wait_outcome(session, wait, nodes[_key(wait["ref"])], now or time.time())
-        if not ended:
-            continue
-        ci_waits.cancel(session, wait["ref"])
-        if text:
-            await _send(rt, session, "github", text, wait.get("pane"))
+        await _settle(rt, session, wait, nodes[_key(wait["ref"])], now or time.time())
 
 
 def merge_policy(rt, session):

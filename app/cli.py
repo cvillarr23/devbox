@@ -530,7 +530,8 @@ def run_session(args):
 def wait_ci_request(action, pr=None, timeout=None, session=None):
     """One `wait-ci` operation as the detected session (or SESSION), with the caller's pane for the message."""
     me = current_session(session)
-    data = {'action': action, 'pr': pr, 'timeout': timeout, 'pane': me.get('pane') or os.environ.get('ZELLIJ_PANE_ID')}
+    pane = me.get('pane') or (None if session else os.environ.get('ZELLIJ_PANE_ID'))  # never ours for another session
+    data = {'action': action, 'pr': pr, 'timeout': timeout, 'pane': pane}
     return invoke(me['session'], 'wait-ci', {k: v for k, v in data.items() if v is not None})
 
 
