@@ -77,3 +77,13 @@ test('the order write lists every effort, keeps ids and live deps, and drops end
   assert.deepEqual(items.map((i) => [i.id, i.kind, i.effort, i.uid]), [
     [undefined, 'effort', 'pm-ui', 'u-ui'], ['b1', 'effort', 'pm-api', 'u-api'], [undefined, 'effort', 'pm-docs', 'u-docs'], ['b2', 'dep', 'pm-api', 'u-api']]);
 });
+
+test('a part-way failure names what was already written', () => {
+  assert.equal(B.partialNote(['pm-api'], 'api-467', 'HTTP 502'), 'Not saved for api-467: HTTP 502. Already closed (and their agents told): pm-api.');
+  assert.equal(B.partialNote([], 'pm-api', 409), 'Not saved for pm-api: 409.');
+});
+
+test('the signature moves when a PM is replaced under the same name', () => {
+  const nodes = {wm: node('wm', {children: ['pm']}), pm: node('pm', {uid: 'a'})};
+  assert.notEqual(B.signature({...nodes, pm: {...nodes.pm, uid: 'b'}}, 'wm'), B.signature(nodes, 'wm'));
+});

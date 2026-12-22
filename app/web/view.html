@@ -647,7 +647,9 @@ async function watchForChildren() {
   document.getElementById('pm-view-btn').hidden = false;
   try {
     const r = await api('/tree?depth=0');
-    if (r.ok && ((r.data.nodes[NAME] || {}).children || []).length) return activateWorkspace();
+    const root = r.ok && r.data.nodes[NAME] || {};
+    // Children, or a work manager's board that outlived its last PM.
+    if ((root.children || []).length || ((root.widget_revs || {}).board || 0) > 0) return activateWorkspace();
   } catch {}
   setTimeout(watchForChildren, 15000);
 }

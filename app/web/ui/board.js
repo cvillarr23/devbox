@@ -13,14 +13,23 @@ import {Seg} from './fields.js';
 import {Empty, ErrorRetry, Loading} from './states.js';
 import {NeedRow} from './needs.js';
 import {get} from './registry.js';
+import {safeUrl} from './safe-url.js';
 import {prProps, shownState, effortNeeds, workerSummary, statusLine, effortTitle, decisionRows, decisionCount, groupLabel} from './board-model.js';
 
 const DOT = {waiting: 'waiting', working: 'accent', done: 'done'};
+const STATE_TEXT = {waiting: 'waiting on you', working: 'working', idle: 'idle', done: 'done', ended: 'ended'};
 const VIEWS = ['Board', 'Decide'];
 
+// Each PR as the registered badge inside a link to it, with failed checks named beside it (the
+// default badge shows the PR's state, not its checks).
 function Prs({prs}) {
   const PrBadge = get('pr-badge');
-  return prs.map(prProps).filter(Boolean).map((pr) => html`<${PrBadge} key=${pr.repo + pr.n} pr=${pr}/>`);
+  return prs.map(prProps).filter(Boolean).map((pr) => {
+    const badge = html`<${PrBadge} pr=${pr}/>`;
+    const href = safeUrl(pr.url);
+    return html`<span class="dx-acts" key=${pr.repo + pr.n}>${href ? html`<a class="dx-plain" href=${href} target="_blank" rel="noopener noreferrer">${badge}</a>` : badge}
+      ${pr.checks === 'fail' && html`<${Badge} tone="bad" icon="x">checks failed<//>`}</span>`;
+  });
 }
 
 // One worker line: its state, progress, needs, blockers and PRs; a click opens it. A PR link inside
@@ -29,7 +38,7 @@ function WorkerRow({worker, onOpen}) {
   const todo = worker.todo || {};
   const waiting = worker.needs_open + worker.prompts;
   return html`<div class="dx-board-worker" data-depth=${Math.min(worker.depth, 3)}><${Row} onClick=${() => onOpen(worker.session)}
-    lead=${html`<${Dot} tone=${DOT[worker.state]}/>`} title=${worker.title || worker.session}
+    lead=${html`<${Dot} tone=${DOT[worker.state]}/><span class="dx-sr">${STATE_TEXT[shownState(worker.state)]}</span>`} title=${worker.title || worker.session}
     meta=${html`${worker.title && html`<span class="mono">${worker.session}</span>`}
       ${todo.total > 0 && html`<${Progress} thin done=${todo.done} total=${todo.total} blocked=${worker.blockers}/>`}
       ${waiting > 0 && html`<${Badge} tone="waiting" icon="flag">${waiting}<span class="dx-sr"> waiting on you</span><//>`}
@@ -83,8 +92,10 @@ export function Decisions({board, now, busy, onTick, onOpen}) {
 // onTick(row, checked), onOpen(session), onView(view), onRetry(), and onChildren() for the phone's
 // All children button (the board takes the Children tab's place there).
 export function WorkBoard({board, error, note, busy = false, now, phone = false, view = 'Board', onView, onMove, onTick, onOpen, onRetry, onChildren}) {
+  const children = phone && onChildren && html`<${Button} size="sm" variant="ghost" icon="list" onClick=${onChildren}>All children<//>`;
   if (!board) {
-    return html`<div class="dx-board">${error ? html`<${ErrorRetry} text=${error} onRetry=${onRetry}/>` : html`<${Loading} rows=${4}/>`}</div>`;
+    return html`<div class=${cx('dx-board', phone && 'phone')}>${children && html`<div class="dx-board-head">${children}</div>`}
+      ${error ? html`<${ErrorRetry} text=${error} onRetry=${onRetry}/>` : html`<${Loading} rows=${4}/>`}</div>`;
   }
   const count = decisionCount(board);
   const efforts = board.efforts.length === 0
@@ -96,7 +107,7 @@ export function WorkBoard({board, error, note, busy = false, now, phone = false,
     <div class="dx-board-head"><h2 class=${phone ? 'dx-sr' : 'tt'}><${Icon} n="board"/> Board</h2>
       ${phone && html`<${Seg} label="Show" options=${VIEWS.map((v) => (v === 'Decide' && count ? v + ' ' + count : v))}
         value=${view === 'Decide' && count ? 'Decide ' + count : view} onChange=${(v) => onView && onView(v.split(' ')[0])}/>`}
-      ${phone && onChildren && html`<${Button} size="sm" variant="ghost" icon="list" onClick=${onChildren}>All children<//>`}</div>
+      ${children}</div>
     ${note && html`<div class="dx-needs-status" role="status">${note}</div>`}
     ${error && html`<${ErrorRetry} text=${error} onRetry=${onRetry}/>`}
     ${phone ? (view === 'Decide' ? decisions : efforts) : html`<div class="dx-board-cols">${efforts}<div class="dx-board-side">${decisions}</div></div>`}</div>`;

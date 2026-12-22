@@ -18,7 +18,7 @@ const WEB = {session: 'pm-web', uid: 'u1', title: 'Web app', priority: 1, state:
     worker('ui-22', '', {state: 'idle', todo: {done: 0, total: 4}})], waits_on: []};
 const API = {session: 'pm-api', uid: 'u2', title: 'Payments API', priority: 2, state: 'working', connection: 'connected', prompts: 0, needs_open: 3,
   todo: {done: 0, total: 0}, blockers: 0, prs: [], status: {goal: '', state: 'Refunds endpoint live; the v2 rollout waits for the weekly window.', next: '', updated_at: NOW - 3600},
-  workers: [worker('api-467', 'Refunds endpoint', {todo: {done: 4, total: 5}, prs: [pr('acme/api#468', 'merged', 'SUCCESS')]}), worker('api-298', 'Webhook retries', {todo: {done: 1, total: 3}})],
+  workers: [worker('api-467', 'Refunds endpoint', {todo: {done: 4, total: 5}, prs: [pr('acme/api#468', 'merged', 'SUCCESS')]}), worker('api-298', 'Webhook retries', {todo: {done: 1, total: 3}, prs: [pr('acme/api#470', 'checks_failed', 'FAILURE')]})],
   waits_on: [{id: 'b4', session: 'pm-web', title: 'Web app', note: 'Needs-me keys, so the Stripe key is asked for once'}]};
 const DOCS = {session: 'pm-docs', uid: 'u3', title: 'Docs site', priority: 3, state: 'idle', connection: 'connected', prompts: 0, needs_open: 0,
   todo: {done: 0, total: 0}, blockers: 0, prs: [], status: {goal: '', state: 'Search shipped in v0.4.0. Idle; a candidate to end.', next: '', updated_at: NOW - 86400}, workers: [], waits_on: []};
@@ -58,5 +58,6 @@ export const board = {name: 'Work-manager board', note: 'Efforts (PMs) in priori
   'error over a loaded board': () => html`<${Demo} error="The board changed meanwhile, so the order was not saved. It was reloaded."/>`,
   'phone: board': () => html`<${Phone}><${Demo} phone/><//>`,
   'phone: decide': () => html`<${Phone}><${Demo} phone view="Decide"/><//>`,
+  'phone: loading': () => html`<${Phone}><${WorkBoard} board=${null} phone onChildren=${() => {}}/><//>`,
   'hostile text': () => html`<${Demo} board=${HOSTILE_BOARD}/>`,
 }};

@@ -158,6 +158,7 @@
     renderRail();
     renderTabs();
     const browserOpen = !!ctx.panel && !ctx.panel.hidden;
+    if (browserOpen) B.clearBoard(boardBox);  // nothing in a covered board (a retry countdown) keeps running
     pane.hidden = mode === 'pm' || browserOpen;
     term.hidden = mode !== 'pm' || browserOpen;
     if (browserOpen) return;
@@ -199,6 +200,7 @@
       return b;
     });
     bar.replaceChildren(...out);
+    if (mode === 'board' && widgets) B.clearBoard(boardBox);  // the Widgets tab covers the board
   }
 
   for (const type of ['devbox:needs-count', 'devbox:phone-tab']) addEventListener(type, () => { if (ctx && state) renderTabs(); });
@@ -364,7 +366,7 @@
   // A work manager's first rail row: its board of efforts, with the decisions waiting once it has loaded.
   function boardRailRow() {
     const b = railButton(null, mode === 'board', showBoard);
-    const n = B.decisionCount(board);
+    const n = boardSig === B.signature(state.nodes, state.root) ? B.decisionCount(board) : 0;  // a stale count shows nothing
     b.append(el('span', '▦', 'ws-dot'), el('span', 'Board', 'ws-name'), el('span', n ? String(n) : '', 'ws-count'));
     if (n) b.title = n + ' decision' + (n === 1 ? '' : 's') + ' waiting on you';
     return b;
@@ -623,7 +625,9 @@
   }
 
   // --- the work-manager board: read again whenever the tree stream moves what it shows ---------
-  let board = null, boardSig = '', boardLoading = false, boardAgain = false, boardTicket = 0;
+  // boardSig: the tree signature the shown board was read at; triedSig: the last one a read was tried at,
+  // so a failed read is retried on a real change or Retry, not on every tree patch.
+  let board = null, boardSig = '', triedSig = '', boardLoading = false, boardAgain = false, boardTicket = 0;
   let boardBusy = false, boardNote = '', boardError = '', boardView = 'Board';
 
   function renderBoard() {
@@ -631,12 +635,17 @@
     loadBoard();
   }
 
+  // The board is on screen: its mode, and neither the shared browser nor the phone's Widgets tab over it.
+  const boardVisible = () => mode === 'board' && !(ctx.panel && !ctx.panel.hidden) && !document.body.classList.contains('sv-widgets');
+
   // One read at a time, through the `board` operation; a stream change or a write during it asks for
   // one more. The ticket drops a response that a later read has superseded.
   async function loadBoard() {
+    if (!boardVisible()) return;
     const sig = B.signature(state.nodes, state.root);
-    if (sig === boardSig && !boardAgain) return;
+    if (sig === triedSig && !boardAgain) return;
     if (boardLoading) { boardAgain = true; return; }
+    triedSig = sig;
     boardLoading = true;
     boardAgain = false;
     const ticket = ++boardTicket;
@@ -648,17 +657,19 @@
     } catch (e) {
       if (ticket === boardTicket) boardError = 'Could not load the board (' + (e && e.message || e) + ').';
     } finally { boardLoading = false; }
-    if (mode === 'board') drawBoard();
+    // The tree moved on during the read (even back to an earlier state): read once more for where it is now.
+    if (!boardError && B.signature(state.nodes, state.root) !== sig) boardAgain = true;
+    if (boardVisible()) drawBoard();
     renderRail();  // the Board row's decision count
     renderTabs();
-    if (boardAgain && mode === 'board') loadBoard();
+    if (boardAgain && boardVisible()) loadBoard();
   }
 
   function drawBoard() {
     const phone = isPhone();
     B.renderBoard(boardBox, {board, error: boardError, note: boardNote, busy: boardBusy, now: Date.now() / 1000, phone, view: boardView,
       onView: (v) => { boardView = v; drawBoard(); }, onMove: moveEffort, onTick: tickDecision, onOpen: (name) => select(name),
-      onRetry: () => { if (mode === 'board') { boardAgain = true; loadBoard(); } },
+      onRetry: () => { if (boardVisible()) { boardAgain = true; loadBoard(); } },
       onChildren: phone ? () => { document.body.classList.add('ws-open'); renderTabs(); } : null});
   }
 
@@ -675,10 +686,16 @@
     });
   }
 
+  // A row may hold items of several sessions, written one session at a time: a failure part way names
+  // the sessions already written and the one that failed.
   function tickDecision(row, checked) {
     writeBoard(async () => {
-      const failed = await N.apply(N.stateOps(row.items, checked ? 'done' : 'open'));
-      if (failed) return 'Not saved: ' + ((failed.data && failed.data.error) || failed.status);
+      const written = [];
+      for (const [session, ops] of Object.entries(N.stateOps(row.items, checked ? 'done' : 'open'))) {
+        const failed = await N.apply(Object.fromEntries([[session, ops]]));
+        if (failed) return B.partialNote(written, session, (failed.data && failed.data.error) || failed.status);
+        written.push(session);
+      }
       return checked ? 'Done. The agents that asked were told.' : 'Reopened.';
     });
   }
@@ -697,7 +714,7 @@
     boardBusy = false;
     boardAgain = true;
     await loadBoard();
-    if (mode === 'board') drawBoard();
+    if (boardVisible()) drawBoard();
   }
 
   // --- messages: the PM's threads with its children, sent as the user ---------

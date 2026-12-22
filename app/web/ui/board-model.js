@@ -38,7 +38,7 @@ export function signature(nodes, root) {
     const n = nodes[name];
     if (!n || depth > 3) return;
     const revs = n.widget_revs || {};
-    out.push([name, n.title, n.kind, n.state, n.connection, n.todo, n.needs_open, n.blockers,
+    out.push([name, n.uid, n.title, n.kind, n.state, n.connection, n.todo, n.needs_open, n.blockers,
       (n.prompts || []).map((p) => p.id), (n.prs || []).map((p) => [p.ref, p.lifecycle, p.checks]),
       revs.needs, revs.status, revs.board, n.children]);
     for (const c of n.children || []) walk(c, depth + 1);
@@ -109,4 +109,10 @@ export function orderItems(board, names) {
   const efforts = names.map((n) => byName.get(n)).filter(Boolean).map(entry);
   const deps = board.items.filter((i) => i.kind === 'dep' && !stale.has(i.id));
   return [...efforts, ...deps];
+}
+
+// The note for a decision tick that failed at FAILED after the sessions in WRITTEN were saved.
+export function partialNote(written, failed, error) {
+  const head = 'Not saved for ' + failed + ': ' + error + '.';
+  return written.length ? head + ' Already closed (and their agents told): ' + written.join(', ') + '.' : head;
 }

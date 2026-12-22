@@ -230,7 +230,7 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
 
 ```jsonc
 {
-  "name": "billing-api", "title": "", "parent": "pm-billing", "parent_gone": false,
+  "name": "billing-api", "uid": "9a2e…", "title": "", "parent": "pm-billing", "parent_gone": false,  // uid: tells a session from a later one with its name
   "depth": 1, "children": ["…"], "environment": "workers", "connection": "connected",
   "state": "waiting",                                 // aggregate, as today
   "agents": [{"pane": "0", "agent": "claude", "state": "waiting", "since": 1764460000}],
