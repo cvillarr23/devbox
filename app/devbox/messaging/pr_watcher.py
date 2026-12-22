@@ -353,27 +353,54 @@ def _journal_pr(rt, session, ref, pr, stage):
         print("pr_watcher: %s: could not update the journal for %s: %s" % (session, ref, exc), file=sys.stderr)
 
 
-RELEASES_QUERY = "repos/%s/releases?per_page=10"
-RELEASE_PR_RE = re.compile(r"\(#(\d+)\)")
+RELEASES_URL = "repos/%s/releases?per_page=%d&page=%d"
+RELEASES_PER_PAGE, RELEASES_PAGES = 30, 4  # a backlog of up to 120 releases is read before a PR is given up on
+RELEASES_BUDGET = 60  # seconds for all release reads of one pass
+RELEASE_LINE_RE = re.compile(r"\(#(\d+)\)\s*$", re.M)
+_released = {}  # ref -> tag of the PRs journalled as released, merged into the stored state by the next cycle
 
 
-async def _releases(repo):
-    """The latest releases of REPO as `gh api` returns them; [] when they cannot be read (retried next pass)."""
+def _uid(session):
     try:
-        out = await environments.run(["gh", "api", RELEASES_QUERY % repo], timeout=FETCH_TIMEOUT)
-        return [r for r in json.loads(out) if isinstance(r, dict) and not r.get("draft")]
-    except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
-        return []
+        return store.read_meta(session).get("uid") or ""
+    except (OSError, ValueError):
+        return ""
+
+
+async def _releases(repo, wanted):
+    """The releases of REPO, newest first, read page by page until every PR number in WANTED is listed or the
+    pages run out; what was read so far when a page cannot be read (retried next pass)."""
+    found = []
+    for page in range(1, RELEASES_PAGES + 1):
+        try:
+            out = await environments.run(["gh", "api", RELEASES_URL % (repo, RELEASES_PER_PAGE, page)],
+                                         timeout=FETCH_TIMEOUT)
+            batch = [r for r in json.loads(out) if isinstance(r, dict) and not r.get("draft")]
+        except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
+            break
+        found += batch
+        if len(batch) < RELEASES_PER_PAGE or wanted <= set().union(*(_release_prs(r) for r in found)):
+            break
+    return found
 
 
 def _release_prs(release):
-    """The PR numbers a release body lists as "(#N)": CI writes one line per merged PR."""
-    return {int(n) for n in RELEASE_PR_RE.findall(release.get("body") or "")}
+    """The PR numbers a release body lists: the "(#N)" that ends a line, as scripts/release.sh writes it, so a
+    number inside a title (`Revert "Journal (#5)" (#6)`) is not a PR the release shipped."""
+    return {int(n) for n in RELEASE_LINE_RE.findall(release.get("body") or "")}
 
 
-def _journal_release(rt, session, ref, release):
-    """Add the release entry to SESSION's journal, once per release, naming the session's PR REF."""
-    if session not in rt.sessions:
+def _unreleased(rt, now):
+    """(ref, session, uid) of each stored PR merged within the window whose live session has no release for it yet."""
+    return [(ref, st["session"], st.get("uid", "")) for ref, st in _load().items()
+            if st.get("merged") and not st.get("released") and ref not in _released
+            and st["session"] in rt.sessions and now - st.get("merged_at", 0) < MERGED_WINDOW]
+
+
+def _journal_release(rt, session, uid, ref, release):
+    """Add the release entry to SESSION's journal, once per release, naming the PR REF. False when the session
+    is gone or its name now belongs to another session (UID differs), or the write failed."""
+    if session not in rt.sessions or _uid(session) != uid:
         return False
     try:
         journal.sync_release(session, ref, release["tag_name"], release["html_url"])
@@ -384,19 +411,30 @@ def _journal_release(rt, session, ref, release):
         return False
 
 
-async def _journal_releases(rt, result, refs):
-    """Give each session whose merged PR (one of REFS) shipped in a release a `release` journal entry, and
-    mark the PR in RESULT so later passes skip it. One release read per repository."""
-    by_repo = {}
-    for ref in refs:
-        by_repo.setdefault(ref.rsplit("#", 1)[0], []).append(ref)
-    for repo, wanted in by_repo.items():
-        releases = await _releases(repo)
-        for ref in wanted:
+async def release_cycle(rt, now=None):
+    """Give each session whose merged PR shipped in a GitHub release a `release` journal entry. Runs beside the
+    poll loop, not in it: the repositories are read a few at a time within RELEASES_BUDGET, so a slow one
+    delays neither the others nor the poll."""
+    todo = {}
+    for item in _unreleased(rt, now or time.time()):
+        todo.setdefault(item[0].rsplit("#", 1)[0], []).append(item)
+    gate = asyncio.Semaphore(FETCH_CONCURRENCY)
+
+    async def one(repo, items):
+        async with gate:
+            releases = await _releases(repo, {int(ref.rsplit("#", 1)[1]) for ref, _, _ in items})
+        for ref, session, uid in items:
             number = int(ref.rsplit("#", 1)[1])
             release = next((r for r in releases if number in _release_prs(r)), None)
-            if release and _journal_release(rt, result[ref]["session"], ref, release):
-                result[ref]["released"] = release["tag_name"]
+            if release and _journal_release(rt, session, uid, ref, release):
+                _released[ref] = release["tag_name"]
+
+    tasks = [asyncio.ensure_future(one(r, i)) for r, i in todo.items()]
+    if tasks:
+        await asyncio.wait(tasks, timeout=RELEASES_BUDGET)
+    for task in tasks:
+        if not task.done():
+            task.cancel()
 
 
 async def _handle(rt, pr, seen, session):
@@ -408,8 +446,9 @@ async def _handle(rt, pr, seen, session):
     stage = summary(pr)["lifecycle"]
     state = {"session": session, "merged": bool(pr["merged"]), "reviews": sorted(r["id"] for r in reviews),
              "failed": {"sha": oid, "names": failed}, "lifecycle": stage}
-    if seen.get("released"):
-        state["released"] = seen["released"]
+    state["uid"], state["merged_at"] = _uid(session), _epoch(pr["mergedAt"])
+    if seen.get("released") or ref in _released:
+        state["released"] = seen.get("released") or _released[ref]
     # A PR seen for the first time is news only when it was opened (or merged) after we started,
     # so a deploy or lost state file doesn't replay old transitions; state stored before
     # lifecycles were tracked seeds silently too.
@@ -748,7 +787,7 @@ async def _cycle(rt):
     _warned = False
     stored = _load()
     result = dict(stored)
-    matched, unreleased = {}, []
+    matched = {}
     for pr in prs:
         ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
         session = await owner(rt, pr)
@@ -760,9 +799,6 @@ async def _cycle(rt):
         merge = await _apply_policy(rt, pr, result[ref], seen, session)
         if merge:
             result[ref]["merge"] = merge
-        if pr["merged"] and not result[ref].get("released"):
-            unreleased.append(ref)
-    await _journal_releases(rt, result, unreleased)
     wanted = await _listed(rt, matched)
     _write_status(rt, matched, wanted)
     if result != stored:
