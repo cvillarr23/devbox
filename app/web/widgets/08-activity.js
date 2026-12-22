@@ -117,13 +117,21 @@ async function addEntry(ctx, type, text) {
 
 // The event log, polled while OPEN and the System chip is on.
 function useEvents(ctx, on) {
-  const [events, setEvents] = useState([]);
+  const [events, setEvents] = useState(null);
   const [error, setError] = useState(null);
+  const latest = useRef(0);
+  // Like useJournal, a superseded response, or one landing after the poll stopped, is dropped.
   const load = async () => {
+    const ticket = ++latest.current;
     const r = await get(ctx, '/events?limit=200');
+    if (ticket !== latest.current) return;
     if (r.ok && r.data && Array.isArray(r.data.events)) { setEvents(r.data.events); setError(null); } else setError(failure('events', r));
   };
-  useEffect(() => (on ? ctx.poll(load, EVENTS_MS) : undefined), [on]);
+  useEffect(() => {
+    if (!on) return undefined;
+    const stop = ctx.poll(load, EVENTS_MS);
+    return () => { latest.current++; stop(); };
+  }, [on]);
   return {events, error: on ? error : null, reload: load};
 }
 
@@ -139,16 +147,20 @@ function Activity({ctx, open, setBadge}) {
   const [children, setChildren] = useState(false);
   const scope = children ? storedScope : 'mine';
   const journal = useJournal(ctx, open, scope);
-  // The current scope's reload, for an add that finishes after the scope changed.
+  // The current scope's reload, for an add that finishes after the scope changed; nothing while
+  // folded, so an add that finishes after a fold makes no requests.
   const reload = useRef(journal.reload);
-  reload.current = journal.reload;
+  reload.current = open ? journal.reload : () => {};
   useTree(ctx, open, scope, journal.reload, setChildren);
   const status = useStatus(ctx, open);
   const log = useEvents(ctx, open && system);
   useEffect(() => setBadge(journal.entries ? journal.entries.length : null), [journal.entries]);
 
   const entries = journal.entries;
-  const rows = entries && activityRows({entries, events: log.events, view, system, author, query});
+  // Rows as soon as either source has loaded, so a failed or slow journal never hides the System
+  // events; its error still shows above them.
+  const loaded = entries || (system && log.events);
+  const rows = loaded ? activityRows({entries: entries || [], events: log.events || [], view, system, author, query}) : null;
   const error = journal.error || log.error;
   // A folded shell keeps its body mounted, so the error line's countdown would keep calling this.
   const retry = () => {
