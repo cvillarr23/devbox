@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-import secrets_config
+from devbox.secrets import secrets_config
 
 ROOT = Path(__file__).resolve().parent
 MANAGED_SETTINGS = {'codex': Path('/etc/codex/requirements.toml'),

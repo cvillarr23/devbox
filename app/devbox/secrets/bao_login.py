@@ -12,10 +12,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
 
-import secrets_config
+from devbox.secrets import secrets_config
 import settings_registry
-from auth_relay import CALLBACK_PATH, Expired, Unknown
-from vault_token import read_token, summarize, write_token
+from devbox.secrets.auth_relay import CALLBACK_PATH, Expired, Unknown
+from devbox.secrets.vault_token import read_token, summarize, write_token
 
 TTL_SECONDS = 300
 MAX_PENDING = 16

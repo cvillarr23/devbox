@@ -16,7 +16,7 @@ import devbox_store as store
 import environments
 import events
 import spawn as child_session
-import auth_relay
+from devbox.secrets import auth_relay
 import bootstrap
 import diagnostics
 import message_router

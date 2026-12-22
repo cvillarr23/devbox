@@ -595,7 +595,7 @@ def bao_elevate_parser():
 
 
 def run_bao_elevate(argv):
-    import bao_elevate
+    from devbox.secrets import bao_elevate
     command = []
     if '--' in argv:
         i = argv.index('--')
@@ -645,8 +645,8 @@ def ssh_elevated_parser():
 
 
 def run_ssh_elevated(argv):
-    import bao_elevate
-    import ssh_elevated
+    from devbox.secrets import bao_elevate
+    from devbox.secrets import ssh_elevated
     command = []
     if '--' in argv:
         i = argv.index('--')

@@ -236,7 +236,7 @@ def rpc(request):
         store.ack_done(request['session'])
         return {'ok': True}
     if op == 'bao-token':  # the user's OpenBao or Vault login, delivered by the gateway; the token is never echoed back
-        import vault_token
+        from devbox.secrets import vault_token
         if request['action'] == 'write':
             vault_token.write_token(request['token'])
             return {'ok': True}

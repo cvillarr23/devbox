@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import auth_relay
+from devbox.secrets import auth_relay
 
 PUBLIC = 'https://devbox.example.com'
 
