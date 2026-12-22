@@ -82,3 +82,20 @@ test('a failing poll keeps polling', async () => {
   assert.equal(n, 2);
   assert.equal(env.timers.size, 1);
 });
+
+test('becoming visible during a run polls again right after it, not a full interval later', async () => {
+  const env = fakeEnv();
+  let n = 0, release;
+  pollScheduler(() => { n++; return new Promise((r) => { release = r; }); }, 1000, env);
+  await settle();
+  env.setVisible(false);
+  env.setVisible(true);
+  assert.equal(n, 1);
+  const first = release;
+  first();
+  await settle();
+  assert.equal(n, 2);
+  release();
+  await settle();
+  assert.equal(env.timers.size, 1);
+});

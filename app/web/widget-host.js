@@ -29,8 +29,12 @@ export function widgetContext(base, {widget = {}, open = true, setBadge = () => 
     return once;
   };
   // After dispose the base is never called, since watchWidget may call back or fetch at once.
+  // The callback is wrapped per registration: the base keeps callbacks in Sets, so two widgets
+  // passing the same function would otherwise share one entry and unsubscribe each other.
   const subscription = (method) => (...args) => {
     if (disposed) return () => {};
+    const cb = args.at(-1);
+    if (typeof cb === 'function') args[args.length - 1] = (...a) => cb(...a);
     const off = base[method](...args);
     return track(typeof off === 'function' ? off : () => {});
   };

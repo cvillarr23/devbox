@@ -70,6 +70,22 @@ test('an unsubscribe a widget calls itself runs once, and not again on dispose',
   assert.equal(stops, 1);
 });
 
+test('two widgets subscribing with the same function keep separate subscriptions', () => {
+  const base = fakeBase();
+  const a = widgetContext(base, {env: fakeEnv()});
+  const b = widgetContext(base, {env: fakeEnv()});
+  const shared = () => {};
+  a.onStatusChange(shared);
+  b.onStatusChange(shared);
+  assert.equal(base.subs.onStatusChange.size, 2);
+  a.dispose();
+  assert.equal(base.subs.onStatusChange.size, 1);
+  let got = null;
+  b.watchWidget('needs', (rev) => { got = rev; });
+  [...base.subs.watchWidget][0](7);
+  assert.equal(got, 7);
+});
+
 test('onDispose cleanups run once, newest first, and a throwing one does not stop the rest', () => {
   const ran = [];
   const ctx = widgetContext(fakeBase(), {env: fakeEnv()});

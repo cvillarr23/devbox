@@ -4,21 +4,24 @@ import {useEffect, useRef} from 'preact/hooks';
 // while enabled and visible, never overlapping runs; stop() clears everything.
 // env: {setTimeout, clearTimeout, visible(), onVisibility(cb) -> unsubscribe}.
 export function pollScheduler(fn, ms, env) {
-  let timer = null, running = false, stopped = false;
+  let timer = null, running = false, stopped = false, again = false;
   const tick = async () => {
     timer = null;
     if (stopped || !env.visible()) return;
     running = true;
     try { await fn(); } catch (e) { console.error(e); }
     running = false;
-    if (!stopped && env.visible() && !timer) timer = env.setTimeout(tick, ms);
+    if (stopped || !env.visible() || timer) return;
+    if (again) { again = false; tick(); } else timer = env.setTimeout(tick, ms);
   };
-  // Hidden: drop the pending poll. Visible again or back online: poll now unless one is running.
+  // Hidden: drop the pending poll. Visible again or back online: poll now, or right after the
+  // run in flight finishes, since that one may have started before the tab came back.
   const off = env.onVisibility(() => {
     if (stopped) return;
     env.clearTimeout(timer);
     timer = null;
-    if (env.visible() && !running) tick();
+    if (!env.visible()) return;
+    if (running) again = true; else tick();
   });
   tick();
   return {
