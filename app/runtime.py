@@ -17,6 +17,7 @@ from devbox.store import environments
 from devbox.store import events
 import spawn as child_session
 from devbox.secrets import auth_relay
+from devbox.messaging import board
 import bootstrap
 import ci_waits
 import diagnostics
@@ -261,7 +262,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci')
+                  'prompt-answer', 'wait-ci', 'board')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -983,6 +984,8 @@ class Runtime:
             return await self.session_set(name, args)
         if operation == 'wait-ci':
             return self.wait_ci(name, args)
+        if operation == 'board':
+            return await asyncio.to_thread(board.snapshot, name, self.hub.subtree(name, board.DEPTH), list(self.sessions))
         if operation == 'notes':
             action = args['action']
             if action == 'cat':

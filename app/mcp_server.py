@@ -177,6 +177,29 @@ def needs_done(args):
     return needs.close(cli.widget_request, caller, _require_text(args, 'id'), args.get('state') or 'done', args.get('note'))
 
 
+def board_show(args):
+    import cli
+    return cli.board_request()
+
+
+def board_order(args):
+    import cli
+    from devbox.messaging import board
+    sessions = args.get('sessions')
+    if not isinstance(sessions, list) or not sessions or not all(isinstance(s, str) for s in sessions):
+        raise ValueError('sessions must be a non-empty list of effort names')
+    board.order(cli.board_request, cli.widget_request, sessions)
+    return cli.board_request()
+
+
+def board_dep(args):
+    import cli
+    from devbox.messaging import board
+    board.dep(cli.board_request, cli.widget_request, args.get('action') or 'add', _require_text(args, 'session'),
+              _require_text(args, 'on'), args.get('note'))
+    return cli.board_request()
+
+
 def journal_add(args):
     import cli
     from devbox.messaging import journal
@@ -315,6 +338,20 @@ def _tools():
          _schema({'id': _string("Item id, or SESSION/ID for a descendant's item"),
                   'state': _string('done (default) or dismissed', enum=['done', 'dismissed']),
                   'note': _string('A note for the agent that added it')}, ['id']), needs_done),
+        ('board_show', "Your work-manager board, generated from records: your efforts (child PMs) in the user's priority "
+                       'order, each with its status block, Needs-me count, workers (todo, PRs, blockers) and what it waits on, '
+                       'then one decision list (open decide items and pending prompts, by effort).',
+         _schema({}), board_show),
+        ('board_order', 'Put these efforts (child PM session names) first on your board, in this order; the others keep '
+                        'their order after them. Returns the board.',
+         _schema({'sessions': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Effort session names, highest priority first'}},
+                 ['sessions']), board_order),
+        ('board_dep', 'Record (add) or remove a dependency between two efforts on your board: SESSION waits on ON. '
+                      'Adding one that exists replaces its note. Returns the board.',
+         _schema({'action': _string('add (default) or remove', enum=['add', 'remove']),
+                  'session': _string('The effort that waits'),
+                  'on': _string('The effort it waits on'),
+                  'note': _string('What it waits for, in a few words')}, ['session', 'on']), board_dep),
         ('journal_add', 'Add an entry to your session journal, the record of what happened that the user and your PM '
                         'scan instead of notes paragraphs: a fix, a decision and why, a command worth rerunning, a link, '
                         'a release, or your own plan, progress, blocker or question. Text is Markdown. PR entries are '

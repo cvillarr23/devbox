@@ -248,6 +248,12 @@ def test_counters_count_open_needs_todo_progress_and_blockers():
     assert widgets.counters('s1')['needs_open'] == 2
 
 
+def test_a_board_write_moves_its_rev_in_the_counters():
+    before = widgets.counters('s1')['widget_revs']['board']
+    widgets.patch('s1', 'board', [{'op': 'add', 'fields': {'session': 'pm-a', 'uid': 'u1'}}], AGENT)
+    assert widgets.counters('s1')['widget_revs']['board'] == before + 1
+
+
 def test_hand_up_moves_open_needs_to_the_ancestor_and_logs_a_handoff():
     widgets.patch('pm', 'needs', [{'op': 'add', 'id': 'n2', 'fields': {'text': 'the PM\'s own'}}], USER)
     add('needs', text='Put the key in OpenBao', key='bao:x')
