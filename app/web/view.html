@@ -227,6 +227,7 @@ async function api(path, opts = {}) {
 const widgets = [];
 const metaListeners = new Set();
 let meta = {};
+let metaGen = 0;
 const term = document.getElementById('term');
 // A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
 const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
@@ -247,8 +248,18 @@ const ctx = {
   async setMeta(patch) {
     const r = await api('/meta', {method: 'PATCH', body: patch});
     if (!r.ok) throw new Error((r.data && r.data.error) || 'save failed');
+    metaGen++;
     applyMeta(r.data);
     return r.data;
+  },
+  // Reads the stored meta again (title, work item, PRs can change outside this page) and applies it.
+  // A read that a newer write or read overtook is dropped, so it can't bring back old values.
+  async refreshMeta() {
+    const mine = ++metaGen;
+    const r = await api('/meta');
+    if (!r.ok) throw new Error((r.data && r.data.error) || 'could not read the session');
+    if (mine === metaGen) applyMeta(r.data);
+    return r;
   },
   onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
   // Agent status (Claude Code / Codex hooks via devbox-status):
@@ -667,8 +678,8 @@ async function watchForChildren() {
   });
   selectClient();
   term.addEventListener('load', focusTerminal);
-  const {title, description, cwd, color} = s;
-  applyMeta({title, description, cwd, color});
+  const {title, description, cwd, color, work_item, prs} = s;
+  applyMeta({title, description, cwd, color, work_item, prs});
 
   await startWidgets();
   await loadScript('/static/browser-panel.js');

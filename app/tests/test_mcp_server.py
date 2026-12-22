@@ -13,7 +13,7 @@ sys.path.insert(0, APP)
 
 import mcp_server  # noqa: E402
 
-TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer',
+TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done',
          'journal_add', 'journal_list', 'handoff_write', 'handoff_show', 'ci_wait'}
 
@@ -133,6 +133,23 @@ def test_round_trip_against_control_socket(tmp_path, control):
     assert sent[3] == {'from_pane': '3', 'to': 'parent', 'kind': 'done', 'body': 'done'}
     assert sent[4]['pane'] == '3' and sent[4]['worktree'] == 'feat/x' and sent[4]['prompt'] == 'go'
     assert 'agent' not in sent[4]
+
+
+def test_session_set_sends_only_the_named_fields(tmp_path, control):
+    responses = run_server([call(1, 'session_set', title='Billing', issue='acme/web#9', add_pr=['acme/web#12']),
+                            call(2, 'session_set', issue=''), call(3, 'session_set', remove_pr=['acme/web#12'])],
+                           tmp_path, socket=control.server_address)
+    assert [r['result']['isError'] for r in responses] == [False] * 3
+    assert [p for p, _ in control.requests] == ['/api/sessions/s1/session-set'] * 3
+    assert [d for _, d in control.requests] == [
+        {'title': 'Billing', 'issue': 'acme/web#9', 'add_pr': ['acme/web#12']}, {'issue': ''},
+        {'remove_pr': ['acme/web#12']}]
+
+
+def test_session_set_rejects_wrong_types(tmp_path):
+    responses = run_server([call(1, 'session_set', add_pr='acme/web#1'), call(2, 'session_set', title=5)], tmp_path)
+    assert all(r['result']['isError'] for r in responses)
+    assert 'add_pr must be a list' in result_text(responses[0])
 
 
 def test_msg_inbox_reads_state(tmp_path):

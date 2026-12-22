@@ -269,7 +269,7 @@ Put an Atlassian API token, and nothing else, in the token file (`chmod 600`). `
 
 Each session has a title (80 characters), a work item and a list of PRs that may span repos. The cards and the PM rail show the work item and one row per PR with its live state.
 
-- `devbox spawn --issue ACME-123` sets the work item at the start; `devbox session set [--title T] [--issue REF] [--pr OWNER/REPO#N]... [--remove-pr OWNER/REPO#N]...` changes them later (`--issue ""` clears the work item). The dashboard sets the same fields through `PATCH /api/sessions/<name>/meta` (`title`, `work_item`, `prs`).
+- `devbox spawn --issue ACME-123` sets the work item at the start; `devbox session set [--title T] [--issue REF] [--pr OWNER/REPO#N]... [--remove-pr OWNER/REPO#N]...` changes them later (`--issue ""` clears the work item). Agents can use the `session_set` MCP tool (`title`, `issue`, `add_pr`, `remove_pr`). The session page's Work widget edits the same fields through `POST /api/sessions/<name>/work`, which takes the `session set` fields and sends only what changed.
 - The PR watcher tracks every PR it matches to the session (view URL in the body, or the checked-out branch) plus every PR in the session's `prs` list, whichever repo or author. A listed PR is shown only: the watcher sends no messages for it and never merges it.
 
 ## CI waits (`devbox wait-ci`)
