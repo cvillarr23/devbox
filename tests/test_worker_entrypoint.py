@@ -22,7 +22,7 @@ def worker(tmp_path):
     env = {'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'HOME': str(home), 'DEVBOX_STATE_DIR': str(tmp_path / 'state'),
            'DEVBOX_WORKER_READY_FILE': str(tmp_path / 'worker-ready')}
     archive = subprocess.run(
-        [sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import bootstrap; print(bootstrap.archive())' % str(APP)],
+        [sys.executable, '-c', 'import sys; sys.path.insert(0, %r); from devbox.install import bootstrap; print(bootstrap.archive())' % str(APP)],
         capture_output=True, text=True, check=True, env=env).stdout
     subprocess.run([sys.executable, str(APP / 'remote_install.py'), '1'], input=archive, text=True, check=True, env=env, capture_output=True)
     Path(env['DEVBOX_WORKER_READY_FILE']).touch()  # what the entrypoint does after the install

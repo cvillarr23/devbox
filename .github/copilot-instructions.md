@@ -35,8 +35,8 @@ Check every diff for these. Each class names the PRs where Copilot caught it.
 
 ### Remote helper parity
 
-- **Bundle.** A module imported on the agent side (CLI, MCP server, anything they import) must be listed in `BUNDLE_APP_FILES` in `app/bootstrap.py`. Otherwise every remote `devbox` command fails with `ModuleNotFoundError`. (#380, #385, #396)
-- **Codex skills.** A new skill under `plugins/devbox/skills/` must be added to `SKILLS` in `app/bootstrap.py`. Otherwise Codex never installs it. (#385, #396)
+- **Bundle.** A module imported on the agent side (CLI, MCP server, anything they import) must be listed in `BUNDLE_APP_FILES` in `app/devbox/install/bootstrap.py`. Otherwise every remote `devbox` command fails with `ModuleNotFoundError`. (#380, #385, #396)
+- **Codex skills.** A new skill under `plugins/devbox/skills/` must be added to `SKILLS` in `app/devbox/install/bootstrap.py`. Otherwise Codex never installs it. (#385, #396)
 - **Settings reach the helper.** A setting resolved on the gateway (secrets address and namespace, provider) is invisible on a target unless the request forwards it. (#366)
 - **Capabilities.** New semantics on an existing request need a new capability name. An old helper that advertises the old capability will ignore the new field. (#438)
 - **Python 3.10 on targets.** For example, `datetime.fromisoformat` rejects a trailing `Z` before 3.11. (#396)

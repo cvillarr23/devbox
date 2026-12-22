@@ -91,7 +91,7 @@ jobs:
       - name: The Docker gateway's SSH helper bootstrapped on the same account, then native reinstalled
         run: |
           py="$(brew --prefix)/bin/python3"
-          "$py" -c 'import sys; sys.path.insert(0, "app"); import bootstrap; print(bootstrap.archive())' | "$py" app/remote_install.py 0 0
+          "$py" -c 'import sys; sys.path.insert(0, "app"); from devbox.install import bootstrap; print(bootstrap.archive())' | "$py" app/remote_install.py 0 0
           scripts/install-macos.sh --from-checkout --no-remote-control --no-chrome
           "$py" - <<'EOF'
           import json, pathlib

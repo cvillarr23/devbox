@@ -92,6 +92,8 @@ Some paths outside the image name files in `app/` directly: users' agent setting
 | `app/devbox-notes` | `app/tests/test_devbox_notes.py`, `app/tests/test_current_session.py` |
 | `app/remote.py` | `environments.helper_command`, which runs `$HOME/.local/share/devbox/remote.py` on the target, including the version check that decides whether to reinstall the helper |
 | `app/native_install.py` | `scripts/install-macos.sh` (`[ -f "$dest/app/native_install.py" ]`, `current/app/native_install.py install|uninstall`), including older copies of the script |
+| `app/bootstrap.py` | users undoing bootstrap on a target with `python3 ~/.local/share/devbox/bootstrap.py --remove` ([configuration](../configuration.md#hooks-and-bootstrap), [Mac target](../mac-target.md)), the `macos.yaml` uninstall step |
+| `app/release_gate.py` | the release-gate Jobs, which run `python -m release_gate` with `workingDir: /opt/devbox/app` (`deploy/kubernetes/components/release-gate/jobs.yaml`), and deployments that pin those manifests separately from the image |
 | `app/remote_install.py` | `bootstrap.bootstrap()`, which reads it as text and runs it on the target with `python3 -c`, `bin/worker-entrypoint`, the `macos.yaml` bundle smoke |
 
 `agent-entry` dispatches on a file name in whichever install started the session (`$DEVBOX_APP_DIR/$tool`). A session started by an older gateway can therefore run the newer install's file, and the reverse. The launcher names keep that working across versions.
@@ -102,7 +104,7 @@ Internal entry points that nothing outside the image pins (`terminal.py`, `clipb
 
 ### Other path pins and how each survives
 
-- **`ROOT = Path(__file__).resolve().parent`** in `bootstrap`, `diagnostics`, `server`, `remote`, `spawn` and `runtime`. These become one `devbox/paths.py` with `APP_ROOT` (the `app/` directory), so every `ROOT / 'web'`, `ROOT / 'devbox-status'`, `ROOT / 'zellij.kdl'`, `ROOT / 'layout.kdl'` and `ROOT / 'bin'` resolves as it does today.
+- **`ROOT = Path(__file__).resolve().parent`** in `bootstrap`, `diagnostics`, `server`, `remote`, `spawn` and `runtime`, `HERE` in `release` and `INSTALLER` in `updates`. These become one `devbox/paths.py` with `APP_ROOT` (the `app/` directory), so every `ROOT / 'web'`, `ROOT / 'devbox-status'`, `ROOT / 'zellij.kdl'`, `ROOT / 'layout.kdl'` and `ROOT / 'bin'` resolves as it does today.
 - **The remote helper bundle**, `bootstrap.BUNDLE_APP_FILES`: the flat list of 27 file names becomes package paths (`devbox/store/devbox_store.py`, ...) plus each package's `__init__.py` and the launchers at the bundle root. `remote_install.py` imports `devbox.install.bootstrap` instead of `bootstrap`. The bundle hash changes, so every target's helper is reinstalled on next use, which is the existing upgrade path.
 - **The Dockerfile** `PYTHONPATH=/opt/devbox/app … from bootstrap import install_hooks` becomes `from devbox.install.bootstrap import install_hooks`. `install_hooks` is still passed `/opt/devbox/app`, the launcher root.
 - **Static routes**: `server.WEB`, the `/static/` rewrite, `web/ui/importmap.json` and the `/static/...` URLs in the HTML pages change in the web PR only.

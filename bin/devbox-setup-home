@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 /opt/devbox/app/home_setup.py "$@"
+PYTHONPATH=/opt/devbox/app exec python3 -m devbox.install.home_setup "$@"

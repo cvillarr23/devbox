@@ -278,7 +278,7 @@ def trial_body(tag, release, snapshot):
             'their changes together.' % (snapshot.get('version'), tag, ', '.join(skipped))) if skipped else ''
     return ('Rolls devbox-trial to devbox %s. The release gate passed on devbox-dev: %d sessions (%s) came back '
             'connected after the restart from %s, and every Claude session resumed its conversation.%s\n\n'
-            '## Release notes\n\n%s\n\nOpened by the devbox-dev release gate (devbox `app/release_gate.py`). '
+            '## Release notes\n\n%s\n\nOpened by the devbox-dev release gate (devbox `app/devbox/install/release_gate.py`). '
             'Merging it restarts devbox-trial.' % (tag, len(snapshot['sessions']), names,
                                                    snapshot.get('version') or 'the previous release', note,
                                                    (release.get('body') or '').strip()))
