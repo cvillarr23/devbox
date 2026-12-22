@@ -19,7 +19,7 @@ from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
 from devbox.messaging import board
 from devbox.install import bootstrap
-import ci_waits
+from devbox.messaging import ci_waits
 from devbox.install import diagnostics
 from devbox.messaging import message_router
 from devbox.messaging import messages
