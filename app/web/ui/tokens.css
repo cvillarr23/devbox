@@ -58,8 +58,8 @@
 :root[data-theme="grove"] {
   --bg: #f5efdf; --surface: #fbf8ef; --surface-2: #ebe2c8; --line: #d3c7a3; --line-soft: #e2d8bb;
   --fg: #1e2b22; --muted: #55604a; --accent: #2f6b45; --accent-fg: #f5efdf; --accent-soft: #dde7d0;
-  --waiting: #8b5c09; --waiting-soft: #f3e2b4; --done: #27716f; --done-soft: #d6e9e3;
-  --bad: #a1491b; --bad-soft: #f4dcc9; --bad-fg: #ffffff; --merged: #606d27; --merged-soft: #e6e8c9;
+  --waiting: #865809; --waiting-soft: #f3e2b4; --done: #236a68; --done-soft: #d6e9e3;
+  --bad: #a1491b; --bad-soft: #f4dcc9; --bad-fg: #ffffff; --merged: #576423; --merged-soft: #e6e8c9;
   --focus: #2f6b45; --scrim: rgba(30,43,34,.45); --term-bg: #142019; --term-fg: #efe7d2;
   --shadow-1: 0 1px 2px rgba(30,43,34,.08), 0 3px 10px -4px rgba(30,43,34,.14);
   --shadow-2: 0 18px 48px -14px rgba(30,43,34,.4);

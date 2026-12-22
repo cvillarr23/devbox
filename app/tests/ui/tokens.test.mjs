@@ -50,7 +50,7 @@ function pairs(body) {
     ...['--fg', '--muted'].flatMap((fg) => SURFACES.map((bg) => [fg, bg, body])),
     ['--accent-fg', '--accent', 4.5],
     ['--accent', '--surface', 4.5], ['--accent', '--bg', 4.5], ['--accent', '--accent-soft', 4.5],
-    ...STATES.flatMap((s) => [[s, s + '-soft', 4.5], [s, '--surface', 4.5]]),
+    ...STATES.flatMap((s) => [[s, s + '-soft', 4.5], [s, '--surface', 4.5], [s, '--surface-2', 4.5]]),
     ['--bad-fg', '--bad', 4.5],
     ['--fg', '--accent-soft', 4.5],
     ['--term-fg', '--term-bg', body],
