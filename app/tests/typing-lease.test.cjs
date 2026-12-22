@@ -58,4 +58,5 @@ test('the full session page wires its own terminal to the lease',()=>{
   assert.match(html,/leases\.watchFrame\(NAME, term\)/);
   assert.match(html,/pagehide.*leases\.releaseAll/);
   assert.match(html,/term, leases,/);  // the PM workspace shares the same holder
+  assert.match(html,/via: NAME/);  // the take is audited on the PM's log too
 });

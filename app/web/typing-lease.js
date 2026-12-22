@@ -62,7 +62,15 @@
       } catch {}  // not reachable: it takes no lease
     }
 
-    const api = {holder, onChange: null, event, holding, releaseAll, watchFrame};
+    // The terminal page opened on its own (no view page around it): listen in this document.
+    function watchSelf(session) {
+      const active = () => event(session, 'key');
+      for (const type of ['keydown', 'input', 'pointerdown']) root.document.addEventListener(type, active, true);
+      root.addEventListener('blur', () => event(session, 'blur'));
+      root.addEventListener('pagehide', releaseAll);
+    }
+
+    const api = {holder, onChange: null, event, holding, releaseAll, watchFrame, watchSelf};
     return api;
   }
 

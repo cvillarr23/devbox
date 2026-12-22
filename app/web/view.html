@@ -234,7 +234,7 @@ const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.f
 
 // This tab's typing leases: typing in this page's own terminal holds this session's, so its message
 // nudges wait; the PM workspace takes its children's through the same holder.
-const leases = devboxTypingLease.create({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random())});
+const leases = devboxTypingLease.create({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
 term.addEventListener('load', () => leases.watchFrame(NAME, term));
 addEventListener('pagehide', () => leases.releaseAll());
 
