@@ -339,7 +339,8 @@
       for (const n of state.ended) d.append(el('div', n.title || n.name, 'ws-sub'));
       out.append(d);
     }
-    rail.replaceChildren(out);
+    keepFocus(() => rail.replaceChildren(out));
+    pruneMenus();
   }
 
   // The rail's first row: the subtree's prompts plus its open Needs-me items.
@@ -404,6 +405,24 @@
   // lives as long as the page: the rail and header re-render often, and an open menu must survive that.
   const menuHosts = new Map();
 
+  // Moving a menu host into a rebuilt container drops focus from an open menu's item; put it back.
+  function keepFocus(rebuild) {
+    const at = document.activeElement;
+    const inMenu = at && at.closest && at.closest('.ws-menu-host');
+    rebuild();
+    if (inMenu && at.isConnected) at.focus();
+  }
+
+  // A child that has gone takes its menu, and any open Kill dialog, with it.
+  function pruneMenus() {
+    const live = new Set([...Object.keys(state.nodes || {}), ...M.shells(state).map((sh) => sh.name)]);
+    for (const [key, host] of menuHosts) {
+      if (live.has(key.slice(key.indexOf(':') + 1))) continue;
+      window.devboxSessionActions.unmount(host);
+      menuHosts.delete(key);
+    }
+  }
+
   function sessionMenu(n, where) {
     const key = where + ':' + n.name;
     if (!menuHosts.has(key)) menuHosts.set(key, el('span', undefined, 'ws-menu-host'));
@@ -446,7 +465,7 @@
     actions.append(sessionMenu(n, 'header'));
     title.append(actions);
     h.append(title, bar);
-    header.replaceChildren(h);
+    keepFocus(() => header.replaceChildren(h));
     syncChip();
     termBox.hidden = !!ctx.prefs.get(hideKey(), false) && cardsOn();
     renderLinks(n);

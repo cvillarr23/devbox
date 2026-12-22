@@ -23,7 +23,7 @@ const items = (root) => [...root.querySelectorAll('[role=menuitem]')];
 
 // Arrow keys, Home and End move between items; Escape and Tab close. Escape is consumed, so a
 // dialog around the menu stays open.
-function onMenuKey(e, root, close) {
+function onMenuKey(e, root, close, sheet) {
   const list = items(root);
   const at = list.indexOf(document.activeElement);
   const move = {ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1}[e.key];
@@ -34,7 +34,7 @@ function onMenuKey(e, root, close) {
     e.preventDefault();
     e.stopPropagation();
     close(true);
-  } else if (e.key === 'Tab') {
+  } else if (e.key === 'Tab' && !sheet) {  // the sheet is a modal: Overlay keeps Tab inside it
     close(false);
   }
 }
@@ -70,7 +70,7 @@ export function Menu({items: list, label = 'More actions', sheetTitle, onPick, d
     if (open && !defaultOpen && root.current) { const first = items(root.current)[0]; if (first) first.focus(); }
   }, [open]);
   const pick = (id) => { close(true); if (onPick) onPick(id); };
-  return html`<span class="dx-menuwrap" ref=${root} onKeyDown=${(e) => open && onMenuKey(e, root.current, close)}>
+  return html`<span class="dx-menuwrap" ref=${root} onKeyDown=${(e) => open && onMenuKey(e, root.current, close, onPhone())}>
     <${IconButton} icon="dots" label=${label} aria-haspopup="menu" aria-expanded=${String(open)} onClick=${(e) => { e.stopPropagation(); setOpen(!open); }}/>
     ${open && (onPhone() ? html`<${MenuSheet} title=${sheetTitle || label} list=${list} pick=${pick} close=${() => close(true)}/>` : html`<div class="dx-menu" role="menu" aria-label=${label}>${menuItems(list, pick)}</div>`)}</span>`;
 }

@@ -48,6 +48,16 @@ async function call(path, options) {
 
 const post = (name, action, body) => call('/api/sessions/' + enc(name) + action, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
 
+const LIFECYCLE = {draft: 'draft', merged: 'merged', closed: 'closed'};
+const CHECKS = {SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending'};
+
+// A watcher PR ({ref: 'acme/web#12', lifecycle, checks, url}) as the PR component's props; null when merged, closed or unparseable.
+export function openPr(pr) {
+  const m = /^(.*)#(\d+)$/.exec(String((pr && pr.ref) || ''));
+  if (!m || pr.lifecycle === 'merged' || pr.lifecycle === 'closed') return null;
+  return {repo: m[1], n: Number(m[2]), state: LIFECYCLE[pr.lifecycle] || 'open', title: pr.title, url: pr.url, checks: CHECKS[pr.checks]};
+}
+
 // What a kill affects, read live when the dialog opens. A part that could not load says so.
 export function useKillImpact(session) {
   const [impact, setImpact] = useState({loading: true, needs: [], prs: [], error: ''});
@@ -59,7 +69,7 @@ export function useKillImpact(session) {
       .then(([doc, all]) => {
         if (mine !== latest.current) return;
         const live = all.find((o) => o.name === session.name) || session;
-        setImpact({loading: false, error: '', needs: (doc.items || []).filter((i) => i.state === 'open'), prs: (live.pr_list || []).filter((p) => p.state !== 'merged' && p.state !== 'closed'), sessions: all});
+        setImpact({loading: false, error: '', needs: (doc.items || []).filter((i) => i.state === 'open'), prs: (live.pr_list || []).map(openPr).filter(Boolean), sessions: all});
       })
       .catch((e) => { if (mine === latest.current) setImpact((i) => ({...i, loading: false, error: e.message})); });
   };
@@ -94,16 +104,17 @@ export function KillDialog({session, sessions, onClose, onKilled}) {
     try { await call('/api/sessions/' + enc(session.name), {method: 'DELETE'}); onKilled(); }
     catch (e) { setError(e.message); setBusy(false); }
   };
-  return html`<div onClick=${(e) => e.stopPropagation()}><${Overlay} onClose=${busy ? undefined : onClose}><${Modal} title=${'Kill ' + (session.title || session.name) + '?'} sub=${'Ends ' + session.name + ' for good.'} onClose=${onClose}
-    footer=${html`<${Button} variant="ghost" onClick=${onClose}>Keep it<//><${Button} variant="danger" icon="trash" loading=${busy} onClick=${kill}>Kill session<//>`}>
+  return html`<div onClick=${(e) => e.stopPropagation()}><${Overlay} onClose=${busy ? undefined : onClose}><${Modal} scroll title=${'Kill ' + (session.title || session.name) + '?'} sub=${'Ends ' + session.name + ' for good.'} onClose=${busy ? undefined : onClose}
+    footer=${html`<${Button} variant="ghost" disabled=${busy} onClick=${onClose}>Keep it<//><${Button} variant="danger" icon="trash" loading=${busy} disabled=${impact.loading || !!impact.error} onClick=${kill}>Kill session<//>`}>
     <${KillBody} session=${session} impact=${impact} sessions=${sessions} onRetry=${reload}/>
     ${error && html`<${Empty} err title=${error}/>`}<//><//></div>`;
 }
 
 // The ⋯ menu for SESSION plus the dialog it can open.
 // urls: {open, terminal}; extra: [{id, icon, label, run}]; hide: ids left out; sessions: the list, for the hand-up target.
+// onKill(session), when given, takes over the Kill dialog so a page can host it outside a list that regroups.
 // onChanged() runs after Restart; onKilled() after Kill; onError(message) reports a failed action.
-export function SessionActions({session, sessions = [], urls = {}, extra = [], hide = [], onChanged, onKilled, onError}) {
+export function SessionActions({session, sessions = [], urls = {}, extra = [], hide = [], onChanged, onKilled, onKill, onError}) {
   const [killing, setKilling] = useState(false);
   const fail = (e) => { if (onError) onError(e.message || String(e)); };
   const pick = async (id) => {
@@ -114,7 +125,7 @@ export function SessionActions({session, sessions = [], urls = {}, extra = [], h
       if (id === 'terminal') open(urls.terminal);
       if (id === 'handoff') await post(session.name, '/input', {text: HANDOFF_PROMPT});
       if (id === 'restart') { await post(session.name, '/reconnect', {force: true}); if (onChanged) onChanged(); }
-      if (id === 'kill') setKilling(true);
+      if (id === 'kill') { if (onKill) onKill(session); else setKilling(true); }
     } catch (e) { fail(e); }
   };
   return html`<${Menu} label="Session actions" sheetTitle=${session.title || session.name} items=${actionItems(session, {hide, extra})} onPick=${pick}/>

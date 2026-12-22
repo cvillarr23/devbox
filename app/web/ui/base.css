@@ -277,3 +277,5 @@
 .dx-notes .dx-banner .acts { display: flex; gap: var(--s-3); flex-wrap: wrap }
 .dx-impact-h { margin: 0 0 var(--s-2); font-size: var(--fs-sm); color: var(--muted); font-weight: 600 }
 .dx-impact { margin: 0; padding-left: var(--s-5); display: grid; gap: var(--s-2); font-size: var(--fs-sm); overflow-wrap: anywhere }
+.dx-modal.scroll { max-height: calc(100dvh - 2 * var(--s-5)); grid-template-rows: auto minmax(0, 1fr) auto }
+.dx-modal.scroll > .mb { overflow-y: auto }

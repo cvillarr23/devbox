@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
-import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, SessionActions, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, Badge, Button, IconButton, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;
@@ -40,11 +40,11 @@ function usePhone() {
 }
 
 // The ⋯ menu every card and row carries; Report and Adopt are the home page's own entries.
-function SessionMenu({s, sessions, refresh, report}) {
+function SessionMenu({s, sessions, refresh, report, kill}) {
   const extra = [
     s.kind !== 'shell' && {id: 'adopt', icon: 'handoff', label: S.parentOf(s) ? 'Move…' : 'Adopt…', run: () => window.devboxMembership.joinPm(s.name, refresh).catch((e) => report(e.message))},
     {id: 'report', icon: 'flag', label: 'Report a problem', run: () => window.devboxReport.open({session: s.name})}].filter(Boolean);
-  return html`<${SessionActions} session=${s} sessions=${sessions} extra=${extra} urls=${{terminal: `/s/${s.port - C.portStart}/`}} onChanged=${refresh} onKilled=${refresh} onError=${report}/>`;
+  return html`<${SessionActions} session=${s} sessions=${sessions} extra=${extra} urls=${{terminal: `/s/${s.port - C.portStart}/`}} onChanged=${refresh} onKill=${kill} onError=${report}/>`;
 }
 
 // What the card has no slot for: unread messages, an ended parent, children and a disconnect.
@@ -210,7 +210,8 @@ function Home() {
   const sessions = state.sessions || [];
   const needing = sessions.filter((s) => s.status === 'waiting' || s.needs_open > 0).length;
   const [problem, setProblem] = useState('');
-  const menu = {refresh, report: setProblem};
+  const [killing, setKilling] = useState(null);
+  const menu = {refresh, report: setProblem, kill: setKilling};
   return html`<${TopBar} crumb=${html`<b>Sessions</b>${needing > 0 && html`<${Badge} tone="waiting" icon="flag">${needing} need you<//>`}`}>
     <span class="tgrp"><${Input} id="home-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${view.filter} onInput=${(filter) => setView({...view, filter})}/>
     <${Button} variant="primary" icon="plus" onClick=${() => setCreating(true)}>New session<//>
@@ -223,6 +224,7 @@ function Home() {
       <p class="home-count" aria-live="polite">${state.sessions ? (sessions.length ? sessions.length + ' sessions' : '') : 'Loading sessions…'}</p>
       <${Body} state=${state} groups=${arrange(sessions, view)} view=${view} phone=${phone} menu=${menu} refresh=${refresh}/>
     </main>
+    ${killing && html`<${KillDialog} session=${killing} sessions=${sessions} onClose=${() => setKilling(null)} onKilled=${() => { setKilling(null); refresh(); }}/>`}
     ${creating && html`<${NewSessionModal} onClose=${() => setCreating(false)} onCreated=${() => { setCreating(false); refresh(); }}/>`}`;
 }
 

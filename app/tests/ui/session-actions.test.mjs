@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './_load.mjs';
 
-const {actionItems, handUpTarget, shellsOf} = await ui('session-actions.js');
+const {actionItems, handUpTarget, shellsOf, openPr} = await ui('session-actions.js');
 
 const ids = (items) => items.map((i) => (i === '-' ? '-' : i.id));
 
@@ -36,4 +36,12 @@ test('open items hand up to the live parent, and nowhere when it has ended', () 
 test('scratch shells end with their parent', () => {
   const list = [{name: 'c'}, {name: 'c-sh', kind: 'shell', parent: 'c'}, {name: 'o-sh', kind: 'shell', parent: 'o'}];
   assert.deepEqual(shellsOf({name: 'c'}, list), ['c-sh']);
+});
+
+test('a watcher PR becomes the PR component props, and merged or closed ones are left out', () => {
+  assert.deepEqual(openPr({ref: 'acme/web#12', lifecycle: 'draft', checks: 'FAILURE', url: 'https://x/12'}),
+    {repo: 'acme/web', n: 12, state: 'draft', title: undefined, url: 'https://x/12', checks: 'fail'});
+  assert.equal(openPr({ref: 'acme/web#12', lifecycle: 'merged'}), null);
+  assert.equal(openPr({ref: 'acme/web#12', lifecycle: 'closed'}), null);
+  assert.equal(openPr({ref: 'nonsense'}), null);
 });
