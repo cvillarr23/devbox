@@ -27,7 +27,8 @@ export function pollScheduler(fn, ms, env) {
   };
 }
 
-const browserEnv = () => ({
+// pollScheduler's environment in the browser: real timers, the page's visibility and the online event.
+export const browserEnv = () => ({
   setTimeout: (f, ms) => setTimeout(f, ms),
   clearTimeout: (t) => clearTimeout(t),
   visible: () => document.visibilityState !== 'hidden',

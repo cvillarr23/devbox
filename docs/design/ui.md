@@ -114,10 +114,23 @@ window.devbox.ui.override('session-card', {contract: 1, component: CompactSessio
 
 An override declares the contract it implements. It is refused if its major doesn't match the core's. If it throws while rendering, an error boundary renders the default instead. Both cases are recorded in `registry.errors()` for Settings › Plugins, and the catalog shows installed overrides beside their defaults. A contract's major changes only when its props change incompatibly.
 
-## Legacy widgets
+## Widgets
 
-Today's widgets (`devbox.registerWidget({id, title, mount})` in `app/web/widgets/`) keep working unchanged. `LegacyWidget({widget, ctx})` wraps one as a component, so the coming component-based widget host can render it inside the widget shell:
+A sidebar widget is a file in `app/web/widgets/` that calls `devbox.registerWidget(...)`. The session view lists that directory, so a new widget needs no other edit. The widget host (`app/web/widget-host.js`) renders each one, in `order`, inside the `widget-shell` component, with a header badge and a fold state remembered per browser (`closed.<id>`).
 
-- `mount(el, ctx)` runs once.
-- A function it returns, or `widget.unmount`, runs on teardown.
-- A throw or a rejected promise shows the usual "Widget failed:" line.
+A widget comes in one of two forms:
+
+- **Component:** `registerWidget({id, title, order, component})`. It renders as `<component ctx open setBadge/>`. Poll with `usePoll(fn, ms, {enabled: open})` and clean up in effects, since unmounting is the teardown.
+- **Mount:** `registerWidget({id, title, order, mount(el, ctx)})`, for today's widgets. `LegacyWidget` runs `mount` once into the shell's body. A function it returns, or `widget.unmount(el, ctx)`, runs on teardown, and a throw or a rejected promise shows the "Widget failed:" line. These hooks are optional: `refresh(ctx)` runs when the tab is visible again or the session reconnects, and `onCollapse(ctx)` and `onExpand(ctx)` run on fold and unfold.
+
+Each widget gets its own `ctx`, built on the page's shared one (`session`, `meta`, `status`, `api`, `setMeta`, `prefs`, `focusTerminal`). It undoes everything the widget set up when the widget unmounts:
+
+| Member | Does |
+|---|---|
+| `onMetaChange(cb)`, `onStatusChange(cb)`, `watchWidget(name, cb)` | Subscribe. Each returns an unsubscribe, and all of them are undone on teardown. |
+| `poll(fn, ms)` | Runs `fn` now and every `ms` while the widget is unfolded and the tab is visible. It also runs at once on unfolding, becoming visible or coming back online. Runs never overlap. Returns `stop()`. |
+| `onDispose(fn)` | Runs `fn` on teardown. Cleanups run newest first. |
+| `setBadge(text, {tone})` | Text in the header, such as Needs me's "3 open" (`tone` is a `Badge` tone). `null` or `''` clears it. |
+| `open` | Whether the widget is unfolded. |
+
+A mount widget uses `ctx.poll` instead of `setInterval`, so a folded widget stops polling and no timer outlives it. A subscription made after teardown is undone at once, so an async `mount` that finishes late leaks nothing.

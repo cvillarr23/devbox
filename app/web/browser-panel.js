@@ -6,8 +6,9 @@
   const error = document.getElementById('browser-error');
   if(window.devboxBrowserClipboard) window.devboxBrowserClipboard.attach(frame);
   const pending = document.createElement('section');
-  pending.className = 'widget';
-  pending.innerHTML = '<h2>Links from agents</h2><div class="body"></div>';
+  // Styled as a widget shell; it sits above the widget host's stack, outside its render root.
+  pending.className = 'dx-section';
+  pending.innerHTML = '<div class="hd"><span class="tg"><span class="tw"></span><span>Links from agents</span></span></div><div class="bd dx-legacy"><div class="body"></div></div>';
   document.getElementById('widgets').prepend(pending);
   const rows = pending.querySelector('.body');
   let lastRemote = Date.now()/1000, busy = false;

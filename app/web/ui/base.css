@@ -94,6 +94,9 @@
 .dx-section > .bd { border-top: 1px solid var(--line-soft) }
 .dx-section.closed > .bd { display: none }
 .dx-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); align-content: start }
+/* LegacyWidget: a mount(el, ctx) widget's own DOM inside the widget shell. */
+.dx-legacy > .body { padding: var(--s-3) var(--pad-x) var(--s-4); font-size: var(--fs-sm) }
+.dx-legacy > .widget-error { padding: var(--s-3) var(--pad-x) 0; color: var(--bad); white-space: pre-wrap; font: var(--fs-xs) var(--font-mono) }
 
 .dx-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); padding: var(--s-4) var(--pad-x); display: grid; gap: var(--s-3); min-width: 0 }
 .dx-card.waiting { border-color: color-mix(in srgb, var(--waiting) 60%, var(--line)) }

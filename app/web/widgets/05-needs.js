@@ -10,7 +10,7 @@ devbox.registerWidget({
     const N = window.devboxNeeds;
     const M = window.devboxWorkspaceModel;
     el.innerHTML = `
-      <div class="needs-bar"><span class="muted needs-count"></span><button class="btn needs-mini" data-act="edit" type="button">Edit</button></div>
+      <div class="needs-bar"><span class="muted needs-empty"></span><button class="btn needs-mini" data-act="edit" type="button">Edit</button></div>
       <div class="needs-list"></div>
       <details class="needs-done" hidden><summary></summary><div></div></details>
       <form class="needs-add">
@@ -21,7 +21,7 @@ devbox.registerWidget({
       <div class="muted status">&nbsp;</div>`;
     const list = el.querySelector('.needs-list');
     const doneBox = el.querySelector('.needs-done');
-    const count = el.querySelector('.needs-count');
+    const empty = el.querySelector('.needs-empty');
     const editBtn = el.querySelector('[data-act=edit]');
     const status = el.querySelector('.status');
     const form = el.querySelector('.needs-add');
@@ -78,7 +78,8 @@ devbox.registerWidget({
     function render() {
       const rows = N.rows(items, ctx.session);
       if (draft && !rows.some((row) => row.items[0].id === draft.id)) { draft = null; draftForm = null; }
-      count.textContent = rows.length ? rows.length + ' open' : 'Nothing needs you.';
+      empty.textContent = rows.length ? '' : 'Nothing needs you.';
+      ctx.setBadge(rows.length ? rows.length + ' open' : null, {tone: 'waiting'});
       editBtn.textContent = editing ? 'Done editing' : 'Edit';
       editBtn.hidden = !rows.length && !editing;
       const focused = draftForm && draftForm.contains(document.activeElement) ? document.activeElement : null;
@@ -154,6 +155,7 @@ devbox.registerWidget({
       if ((await patch([{op: 'add', fields: {text, kind: form.elements.kind.value}}], 'Added.')).ok) form.elements.text.value = '';
     };
 
+    ctx.onDispose(() => clearTimeout(retry));
     ctx.watchWidget('needs', load);
   },
 });

@@ -1,5 +1,5 @@
 // Timeline: the session's event log (events.jsonl via GET /events) as a newest-first list of
-// user actions, adoptions, PR changes, prompts and merges. Polls while the tab is visible.
+// user actions, adoptions, PR changes, prompts and merges. Polls while unfolded and the tab is visible.
 devbox.registerWidget({
   id: 'timeline',
   title: 'Timeline',
@@ -66,7 +66,6 @@ devbox.registerWidget({
       }
     }
 
-    load();
-    setInterval(() => { if (!document.hidden) load(); }, 10000);
+    ctx.poll(load, 10000);
   },
 });

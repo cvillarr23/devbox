@@ -162,7 +162,7 @@ When someone other than an item's adder updates or removes a `needs` item, and t
 
 When a session is killed, each widget's `on_end` runs just before its folder is archived. `needs` is `hand_up`: its open items move to the nearest live ancestor under new ids (even past the 500-item limit, so none is lost), each with `handed_from: {session, uid, id, at}`, and the ancestor's journal gets one `handoff` entry naming the archive folder. The other widgets are `archive`: their records stay in the archived folder.
 
-The PM tree (`GET .../tree`, the tree stream) gives each node `needs_open`, `todo: {done, total}`, `blockers` (todo items in state `blocked`) and `widget_revs`. A sidebar widget gets `ctx.watchWidget(name, cb)`: one shared poll of `GET widgets` about every 1.5 seconds while the tab is visible calls `cb(rev)` with the current rev and on each change, and the returned function stops watching.
+The PM tree (`GET .../tree`, the tree stream) gives each node `needs_open`, `todo: {done, total}`, `blockers` (todo items in state `blocked`) and `widget_revs`. A sidebar widget gets `ctx.watchWidget(name, cb)`: one shared poll of `GET widgets` about every 1.5 seconds while the tab is visible calls `cb(rev)` with the current rev and on each change, and the returned function stops watching. The poll stops when nothing watches, and a widget's watches stop when it unmounts (see [Widgets](design/ui.md#widgets)).
 
 `devbox widget list|get|set|patch [WIDGET] [--session NAME]` and the MCP tools run as the detected session, over the control socket or the remote relay. `--session` names whose widget it is: an agent may use its own session's widgets and its descendants', and anything else is refused (`403`). Examples:
 

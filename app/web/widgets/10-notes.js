@@ -275,6 +275,8 @@ devbox.registerWidget({
     if (!r.ok) throw new Error('could not load notes (' + r.status + ')');
     setText(r.data.content, r.data.version);
     applyMode();
-    setInterval(poll, 3000);
+    ctx.poll(poll, 3000);
+    // An edit still waiting for its debounced save is saved now rather than dropped.
+    ctx.onDispose(() => { clearTimeout(timer); if (dirty) save(); });
   },
 });

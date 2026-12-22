@@ -76,6 +76,17 @@ async def test_component_catalog_loads_modules_through_the_tagged_import_map(das
 
 
 @pytest.mark.asyncio
+async def test_session_view_loads_the_widget_host_through_the_tagged_import_map(dashboard):
+    client, _ = dashboard
+    tagged = f'/static/v-{server.ASSET_TAG}/'
+    body = await (await client.get('/view/one')).text()
+    assert '<script type="importmap">' in body
+    assert server.IMPORT_MAP_MARKER not in body
+    assert f"import('{tagged}widget-host.js')" in body
+    assert (await client.get(tagged + 'widget-host.js')).status == 200
+
+
+@pytest.mark.asyncio
 async def test_component_catalog_needs_a_login(dashboard):
     client, _ = dashboard
     response = await client.get('/dev/components', headers={'Authorization': ''}, allow_redirects=False)
