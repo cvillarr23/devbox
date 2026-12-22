@@ -1,7 +1,7 @@
 // The graph page: the session tree, each session's work item, its PRs grouped by repo and links between
 // issues, laid out by dagre. ?root=<session> shows one subtree. A phone gets a tree of rows instead.
 import dagre from 'dagre';
-import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, Badge, Button, Icon, Seg, SessionActions, Empty, ErrorRetry, Loading,
+import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, PageActions, NewSessionModal, Input, Badge, Button, Icon, Seg, SessionActions, Empty, ErrorRetry, Loading,
   GraphCanvas, GraphFilters, GraphDetail, GraphTree} from 'devbox/ui';
 import {build, layout, place, tree, needsMe, issueLinks, structureKey, KINDS} from './ui/graph-model.js';
 
@@ -113,13 +113,14 @@ function Phone({graph, placed, sessions, counts, actions, kinds, setKinds, needs
     <${GraphTree} rows=${tree(sessions, {root: ROOT})} links=${issueLinks(graph)} onOpen=${(s) => open(viewUrl(s.name))}/></div>`;
 }
 
-function Body({state, refresh, phone}) {
+function Body({state, refresh, phone, filter}) {
   const [kinds, setKinds] = useState(KINDS);
   const [needsOnly, setNeedsOnly] = useState(false);
   const [selected, setSelected] = useState(null);
   const [problem, setProblem] = useState('');
   const list = state.sessions || [];
-  const sessions = useMemo(() => list.map((s) => graphSession(s, list)), [state.sessions]);
+  const shown = useMemo(() => list.filter((s) => H.matches(s, filter)), [state.sessions, filter]);
+  const sessions = useMemo(() => shown.map((s) => graphSession(s, list)), [shown]);
   const entries = useMemo(() => new Map(list.map((s) => [s.name, s])), [state.sessions]);
   const counts = useMemo(() => kindCounts(sessions), [sessions]);
   const [graph, placed] = useGraph(sessions, kinds);
@@ -134,11 +135,16 @@ function Body({state, refresh, phone}) {
 
 function Graph() {
   const [state, refresh] = useSessions();
+  const [filter, setFilter] = useState('');
+  const [creating, setCreating] = useState(false);
   const phone = usePhone();
   const needing = (state.sessions || []).filter((s) => s.status === 'waiting' || s.needs_open > 0).length;
   return html`<${TopBar} crumb=${html`<${Crumb} needing=${needing} phone=${phone}/>`}>
-    <span class="tgrp"><${Seg} size="sm" label="View" options=${['List', 'Graph']} value="Graph" onChange=${(v) => { if (v === 'List') location.href = '/'; }}/></span><//>
-    <${Body} state=${state} refresh=${refresh} phone=${phone}/>`;
+    <span class="tgrp"><${Seg} size="sm" label="View" options=${['List', 'Graph']} value="Graph" onChange=${(v) => { if (v === 'List') location.href = '/'; }}/>
+    <${Input} id="graph-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${filter} onInput=${setFilter}/>
+    <${PageActions} onNew=${() => setCreating(true)}/></span><//>
+    <${Body} state=${state} refresh=${refresh} phone=${phone} filter=${filter}/>
+    ${creating && html`<${NewSessionModal} onClose=${() => setCreating(false)} onCreated=${() => { setCreating(false); refresh(); }}/>`}`;
 }
 
 render(html`<${Graph}/>`, document.getElementById('graph'));
