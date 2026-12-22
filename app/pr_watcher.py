@@ -160,12 +160,14 @@ async def _listed(rt, matched):
         async with gate:
             return name, await _fetch(ref)
 
-    try:
-        done = await asyncio.wait_for(asyncio.gather(*(one(n, r) for n, r in todo)), LISTED_BUDGET)
-    except asyncio.TimeoutError:
-        done = []  # the listed PRs keep their last summaries until a cycle finishes in time
-    for name, found in done:
-        if found:
+    tasks = [asyncio.ensure_future(one(n, r)) for n, r in todo]
+    if tasks:
+        await asyncio.wait(tasks, timeout=LISTED_BUDGET)
+    for task in tasks:
+        if not task.done():
+            task.cancel()  # unfinished PRs keep their last summaries until a later cycle
+        elif not task.cancelled() and task.exception() is None and task.result()[1]:
+            name, found = task.result()
             matched.setdefault(name, []).append({**summary(found), "listed": True})
     return wanted
 
@@ -198,6 +200,15 @@ def _kept(old, current, wanted):
     return keep
 
 
+def _provenance(old, items):
+    """ITEMS with `listed` dropped from a PR the last pass had matched on its own: listing it too must not make it
+    go when it comes off the list."""
+    entries = old.get("prs") or [old] if isinstance(old, dict) and old.get("ref") else []
+    own = {_key(p["ref"]) for p in entries if isinstance(p, dict) and p.get("ref") and not p.get("listed")}
+    return [{k: v for k, v in s.items() if k != "listed"} if s.get("listed") and _key(s["ref"]) in own else s
+            for s in items]
+
+
 def _write_status(rt, matched, wanted):
     """Write pr-status.json: session -> summary of its best PR, with every PR of the session under `prs`.
     Each PR is reconciled by its ref against the last pass (see _kept)."""
@@ -207,7 +218,7 @@ def _write_status(rt, matched, wanted):
         old = {}
     result = {}
     for name in list(rt.sessions):
-        items = matched.get(name, [])
+        items = _provenance(old.get(name), matched.get(name, []))
         items = items + _kept(old.get(name), items, wanted.get(name, set()))
         if items:
             result[name] = _with_all(items)

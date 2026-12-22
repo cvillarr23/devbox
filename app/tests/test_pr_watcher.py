@@ -377,6 +377,35 @@ def test_a_merged_pr_that_left_the_search_stays_beside_an_open_one(env, monkeypa
     assert sorted(p["ref"] for p in listed_status()["prs"]) == ["o/r#5", "o/r#6"]
 
 
+def test_a_slow_listed_fetch_does_not_discard_the_finished_ones(env, monkeypatch):
+    rt, sent, prs = env
+    monkeypatch.setattr(pr_watcher, "LISTED_BUDGET", 0.2)
+    store.update_meta("c1", {"prs": ["acme/api#7", "acme/slow#9"]})
+
+    async def fetch(ref):
+        if ref == "acme/slow#9":
+            await asyncio.sleep(5)
+        return listed_pr()
+
+    monkeypatch.setattr(pr_watcher, "_fetch", fetch)
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["acme/api#7"]
+
+
+def test_a_matched_merged_pr_that_is_also_listed_stays_after_it_leaves_the_list(env, monkeypatch):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    prs.append(make_pr(body, merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    prs[:] = []
+    store.update_meta("c1", {"prs": ["o/r#5"]})
+    serve_listed(monkeypatch, {**make_pr(body, merged=True, merged_at=NOW, created_at=NOW)})
+    cycle(rt)
+    store.update_meta("c1", {"prs": []})
+    cycle(rt)
+    assert [p["ref"] for p in listed_status()["prs"]] == ["o/r#5"]
+
+
 FIXTURE = Path(__file__).parent / "fixtures" / "pr_status_graphql.json"
 
 
