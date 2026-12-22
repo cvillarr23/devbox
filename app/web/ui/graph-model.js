@@ -239,10 +239,13 @@ export function layout(graph, dagre) {
   return {nodes: [...placed.filter((n) => n.kind === 'repo'), ...placed.filter((n) => n.kind !== 'repo').sort(order)], edges, width, height};
 }
 
-/** GRAPH's live nodes at the positions of PLACED, an earlier layout of the same structure (structureKey),
- * so a poll that only changes state redraws in place without running dagre again. */
+/** GRAPH's live nodes and edges at the positions and paths of PLACED, an earlier layout of the same
+ * structure (structureKey), so a poll that only changes state, or a link going from blocks to relates
+ * to, redraws in place without running dagre again. */
 export function place(graph, placed) {
   const live = new Map(graph.nodes.map((n) => [n.id, n]));
+  const liveEdges = new Map(graph.edges.map((e) => [e.id, e]));
   const nodes = placed.nodes.map((p) => ({...(live.get(p.id) || p), x: p.x, y: p.y, w: p.w, h: p.h}));
-  return {...placed, nodes};
+  const edges = placed.edges.map((p) => ({...(liveEdges.get(p.id) || p), d: p.d}));
+  return {...placed, nodes, edges};
 }

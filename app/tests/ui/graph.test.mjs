@@ -77,3 +77,11 @@ test('a phone row opens its session unless the tap is on a real link; an <a> wit
   tap({target: target((sel) => sel === 'a')});
   assert.equal(opened, 1, 'a Jira key with no URL opens the session');
 });
+
+test('a work item\'s panel names each session\'s state in text, not only by the coloured dot', async () => {
+  const {build} = await ui('graph-model.js');
+  const {GraphDetail} = await ui('graph.js');
+  const graph = build([{name: 'ui-369', title: 'Widget', state: 'waiting', key: 'acme/web#369', wi: {kind: 'github', ref: '#369'}, prs: []}]);
+  const out = render(h(GraphDetail, {graph, id: 'w:github:acme/web#369'}));
+  assert.match(out, /<span class="dx-sr">needs you: <\/span>/);
+});

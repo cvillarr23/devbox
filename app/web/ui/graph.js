@@ -143,7 +143,7 @@ export function GraphCanvas({layout, selected, onSelect, dim = () => false, labe
 const cardProps = (s) => ({name: s.name, title: s.title, state: s.state, wi: s.wi, todo: s.todo, blocked: s.blocked, needs: s.needs, age: s.age, prs: s.prs});
 
 function SessionLine({s}) {
-  return html`<div class="foot"><${Dot} tone=${STATE_DOT[s.state]}/><span class="mono">${s.name}</span><span>${s.title || ''}</span></div>`;
+  return html`<div class="foot"><${Dot} tone=${STATE_DOT[s.state]}/><span class="dx-sr">${STATE_TEXT[s.state] || s.state}: </span><span class="mono">${s.name}</span><span>${s.title || ''}</span></div>`;
 }
 
 function linkLine(graph, e, id) {

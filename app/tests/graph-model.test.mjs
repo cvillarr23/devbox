@@ -143,3 +143,14 @@ test('a session started again under a reused name is a new node, so a selection 
   assert.ok(after.edges.some((e) => e.from === 's:pm#u1' && e.to === 's:w#u3' && e.kind === 'parent'), 'the parent link still goes by name');
   assert.ok(ids(after).includes('w:github:#9@w#u3'), 'a repo-less work item stays with that run of the session');
 });
+
+test('place takes each edge\'s live label and keeps its cached path', async () => {
+  const {default: dagre} = await import('../web/vendor/dagre/dagre.module.js');
+  const link = (type) => [S('a', {key: 'JIRA-1', wi: {kind: 'jira', ref: 'JIRA-1'}, links: [{type, key: 'JIRA-2'}]}), S('b', {key: 'JIRA-2', wi: {kind: 'jira', ref: 'JIRA-2'}})];
+  const before = G.layout(G.build(link('blocks')), dagre);
+  const now = G.build(link('relates'));
+  assert.equal(G.structureKey(now), G.structureKey(G.build(link('blocks'))), 'the same structure, so the layout is reused');
+  const edge = G.place(now, before).edges.find((e) => e.kind === 'relates');
+  assert.equal(edge.label, 'relates to');
+  assert.equal(edge.d, before.edges.find((e) => e.kind === 'relates').d);
+});

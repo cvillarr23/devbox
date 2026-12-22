@@ -105,9 +105,9 @@ function Desktop({graph, placed, counts, actions, kinds, setKinds, needsOnly, se
 function Phone({graph, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected}) {
   const [canvas, setCanvas] = useState(false);
   if (canvas) return html`<div class="graph-phone canvas"><div><div class="graph-back"><${Button} size="sm" variant="ghost" icon="list" onClick=${() => setCanvas(false)}>Show as rows<//></div>
-    <${GraphFilters} kinds=${kinds} onKinds=${setKinds} counts=${counts} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly}/></div>
-    ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} dim=${dimmer(graph, needsOnly)}/>`
-      : html`<${Empty} title="No nodes match these filters." action=${html`<${Button} size="sm" onClick=${() => { setKinds(KINDS); setNeedsOnly(false); }}>Clear filters<//>`}/>`}
+    <${GraphFilters} kinds=${kinds} onKinds=${setKinds} counts=${counts} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly}/>
+    <${Notices} graph=${graph} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly} onClear=${() => { setKinds(KINDS); setNeedsOnly(false); }}/></div>
+    ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} dim=${dimmer(graph, needsOnly)}/>` : html`<div></div>`}
     ${selected && html`<div class="graph-pick" role="region" aria-label="Selection"><${GraphDetail} graph=${graph} id=${selected} actions=${actions}/></div>`}</div>`;
   return html`<div class="graph-phone"><div><${Button} size="sm" variant="ghost" icon="graph" onClick=${() => setCanvas(true)}>Open graph<//></div>
     <${GraphTree} rows=${tree(sessions, {root: ROOT})} links=${issueLinks(graph)} onOpen=${(s) => open(viewUrl(s.name))}/></div>`;
