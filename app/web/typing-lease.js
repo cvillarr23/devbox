@@ -1,0 +1,71 @@
+// This tab's implicit typing lease on terminals: a key or a tap takes it, a short idle or a blur
+// drops it (devboxWorkspaceModel.typingLease has the timing). While it is held, message nudges to
+// that session wait. One holder id per tab, so every terminal of the page shares it. The PM
+// workspace and the full session page both use this.
+(function (root) {
+  const LEASE_TIMEOUT = 5000;  // ms: a stalled request gives up, so later ones in the chain still go out
+
+  // OPTIONS: {holder, via, model, fetch}. VIA is the PM page that audits the take. Set `onChange` on
+  // the result to hear when a session's lease starts or stops being held.
+  function create(options) {
+    const {holder, via} = options;
+    const model = options.model || root.devboxWorkspaceModel;
+    const doFetch = options.fetch || ((...a) => root.fetch(...a));
+    const leases = new Map();  // session -> {state, timer}
+    const chain = new Map();  // session -> its last lease request, so a take never lands after its release
+    const seqs = new Map();  // session -> the number of its latest lease request
+
+    const holding = (session) => !!(leases.get(session) && leases.get(session).state.holding);
+
+    function event(session, kind) {
+      const cur = leases.get(session);
+      if (kind !== 'key' && !(cur && cur.state.holding)) return chain.get(session) || Promise.resolve();
+      const r = model.typingLease(cur && cur.state, kind, Date.now());
+      if (cur) clearTimeout(cur.timer);
+      const timer = r.wakeAt === null ? null : setTimeout(() => event(session, 'tick'), r.wakeAt - Date.now());
+      leases.set(session, {state: r.state, timer});
+      if (r.state.holding !== !!(cur && cur.state.holding) && api.onChange) api.onChange(session);
+      if (r.send) {
+        const seq = (seqs.get(session) || 0) + 1;
+        seqs.set(session, seq);
+        chain.set(session, (chain.get(session) || Promise.resolve()).then(() => request(session, r.send, seq)));
+      }
+      return chain.get(session) || Promise.resolve();
+    }
+
+    // One lease request. A failed take counts only while it is still the latest request: an older
+    // one must not undo a newer burst of typing.
+    async function request(session, send, seq, keepalive) {
+      const ok = await doFetch('/api/sessions/' + encodeURIComponent(session) + '/' + (send === 'take' ? 'typing' : 'typing/release'), {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({holder, via}),
+        signal: AbortSignal.timeout(LEASE_TIMEOUT), keepalive}).then((res) => res.ok, () => false);
+      if (send === 'take' && !ok && seqs.get(session) === seq) event(session, 'failed');  // released; the next key tries again
+    }
+
+    // A page that goes away releases what it holds; otherwise the leases lapse on their own.
+    function releaseAll() {
+      for (const session of leases.keys()) {
+        if (holding(session)) request(session, 'release', 0, true);
+      }
+    }
+
+    // Keys and taps in a terminal frame never reach this document, but the frame is same-origin, so
+    // listen inside it, again on each load. The soft keyboard on a phone may send only input events.
+    function watchFrame(session, iframe) {
+      try {
+        const win = iframe.contentWindow, doc = win.document;
+        const active = () => event(session, 'key');
+        for (const type of ['keydown', 'input', 'pointerdown']) doc.addEventListener(type, active, true);
+        win.addEventListener('blur', () => setTimeout(() => {  // after focus has moved on
+          if (root.document.activeElement !== iframe) event(session, 'blur');
+        }));
+      } catch {}  // not reachable: it takes no lease
+    }
+
+    const api = {holder, onChange: null, event, holding, releaseAll, watchFrame};
+    return api;
+  }
+
+  root.devboxTypingLease = {create};
+  if (typeof module !== 'undefined') module.exports = root.devboxTypingLease;
+})(typeof window === 'undefined' ? globalThis : window);
