@@ -50,7 +50,7 @@ Three modules moved to a different package than the first sketch suggested, beca
 
 ### Dependency graph
 
-Package-level imports, from an AST scan of every `import` in `app/` (the numbers count importing modules):
+Package-level imports, from an AST scan of every `import` in `app/`:
 
 ```mermaid
 graph TD
@@ -75,13 +75,13 @@ The one remaining cycle is `store` ⇄ `agents`:
 
 `devbox_store` ⇄ `codex_daemon` is already a module-level cycle today, and it works because neither uses the other at import time. The package `__init__.py` files stay empty, so the move adds no new import-time work. Breaking the cycle, for example by moving the agent description out of `devbox_store`, is a follow-up and not part of a move.
 
-`app/devbox-notes` is a standalone script that nothing in the tree runs: `bin/devbox-notes` and the native wrappers go through `cli.py devbox-notes`. Step 6 confirms that and leaves it in place, and deleting it is a follow-up.
+`app/devbox-notes` is a standalone script that no wrapper runs: `bin/devbox-notes` and the native wrappers go through `cli.py devbox-notes`. `app/tests/test_devbox_notes.py` and `app/tests/test_current_session.py` do run it, so it keeps a launcher like `devbox-status`. Whether to retire it in favour of `cli.py devbox-notes` is a follow-up.
 
 `terminal.py` imports `remote` without using it. The move keeps that import, and removing it is a follow-up.
 
 ### Launchers: paths that must not move
 
-Some paths outside the image name files in `app/` directly: users' agent settings, launchd plists, wrapper scripts and older installers. Each of those paths keeps a small launcher at `app/` (and at the root of the remote helper bundle). The launcher puts `app/` on `sys.path` and calls the module's `main()`:
+Some paths outside the image name files in `app/` directly: users' agent settings, launchd plists, wrapper scripts and older installers. Each of those paths keeps a small launcher at `app/` (and at the root of the remote helper bundle). The launcher puts `app/` on `sys.path` and runs the module with `runpy.run_module('devbox.<pkg>.<module>', run_name='__main__')`. That runs each module's existing `if __name__ == '__main__'` block unchanged: `asyncio.run(main())` in `server`, `serve()` on stdio in `mcp_server`, `sys.exit(main())` in `native_install`. Hyphenated scripts can't be imported, so their code moves to an underscore name (`devbox/cli/devbox_status.py`, `devbox/cli/devbox_notes.py`) and the hyphenated launcher stays at `app/`:
 
 | Launcher | Pinned by |
 |---|---|
@@ -89,6 +89,7 @@ Some paths outside the image name files in `app/` directly: users' agent setting
 | `app/cli.py` | `bin/devbox`, `bin/devbox-msg`, `bin/devbox-notes`, `bin/devbox-session`, the native wrappers (`native_install.CLIS`), the remote helper's `bin/` wrappers written by `remote_install.py`, `scripts/check_skills.py` |
 | `app/mcp_server.py` | `bin/devbox-mcp`, and the MCP entries in `~/.claude.json` and `~/.codex/config.toml`, which run `agent-entry mcp_server.py` |
 | `app/devbox-status` | the agent hooks in users' settings, which run `agent-entry devbox-status` or `<root>/devbox-status`, `diagnostics`, `bootstrap.default_install`, `tests/worker_smoke.py` |
+| `app/devbox-notes` | `app/tests/test_devbox_notes.py`, `app/tests/test_current_session.py` |
 | `app/remote.py` | `environments.helper_command`, which runs `$HOME/.local/share/devbox/remote.py` on the target, including the version check that decides whether to reinstall the helper |
 | `app/native_install.py` | `scripts/install-macos.sh` (`[ -f "$dest/app/native_install.py" ]`, `current/app/native_install.py install|uninstall`), including older copies of the script |
 | `app/remote_install.py` | `bootstrap.bootstrap()`, which reads it as text and runs it on the target with `python3 -c`, `bin/worker-entrypoint`, the `macos.yaml` bundle smoke |
@@ -110,9 +111,11 @@ Internal entry points that nothing outside the image pins (`terminal.py`, `clipb
   - `macos.yaml`: the `app/**` path filters, `pytest`/`node` paths and the bundle smoke (`sys.path.insert(0, "app"); import bootstrap`).
   - `ui-screenshots.yaml`: the `app/web/**` filter.
 - **Tests**:
-  - `tests/conftest.py` and `tests/mac_target_smoke.py` insert `app/` into `sys.path`. That stays as it is and moves to a single root `conftest.py`.
+  - `tests/conftest.py` inserts `app/` into `sys.path`, and becomes the single `tests/conftest.py` for both roots.
+  - `tests/mac_target_smoke.py`, `tests/msg_check.py` and the other smoke scripts run directly, not under pytest, so `conftest.py` doesn't apply to them. Each keeps its own `sys.path` insert or `app` path, adjusted for the extra directory level (`parents[2]`) when it moves to `tests/smoke/`.
   - `tests/test_check_skills.py` and `scripts/check_skills.py` read `app/cli.py` and `app/mcp_server.py`, and switch to the module paths.
-  - `app/tests/test_clipboard.py` runs `app/clipboard.py` as a script.
+  - `app/tests/test_clipboard.py` runs `app/clipboard.py` as a script, and `app/tests/test_terminal.py` runs `runtime.ROOT / 'terminal.py'`. Neither file keeps a launcher, so both tests switch to `python -m devbox.runtime.clipboard` and `python -m devbox.cli.terminal`, in the PR that moves the module.
+  - `app/tests/test_devbox_notes.py` and `app/tests/test_current_session.py` run `app/devbox-notes` through its launcher.
   - The JS tests read `app/web/...` files by relative path.
 - **Docs and skills**: `README.md` (test commands, `app/web/vendor/driftty`, `app/build-driftty.sh`), `docs/design/ui.md`, `docs/usage.md`, `docs/mac-target.md` and the `devbox-journal` skill's `node --test app/tests/*.test.cjs` example.
 
@@ -196,6 +199,8 @@ Each step is one PR containing only `git mv` plus import and path fixes, with no
 7. **Python tests** to `tests/unit/<pkg>/`, `tests/repo/`, `tests/smoke/` and `tests/fixtures/`, with CI paths.
 8. **Web**, after #430, #434, #439 and #440 merge: `web/pages/`, `web/legacy/`, the JS tests to `tests/web/`, static routes and the `ui-screenshots.yaml` filter.
 9. **Docs**: the split above, `docs/README.md`, `design/architecture.md`, and a README link.
+
+Each move PR also adds a short `README.md` to every package or major directory it creates or moves (`app/devbox/<pkg>/`, `tests/unit/`, `tests/web/`, `app/web/pages/`, `docs/guide/`, ...). It says what lives there, which packages it may import (from the layer order above), and where its tests and docs are.
 
 Each PR must:
 
