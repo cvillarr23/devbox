@@ -6,10 +6,10 @@ import socket
 import pytest
 
 import cli
-import diagnostics
+from devbox.install import diagnostics
 import io
 import mcp_server
-import remote
+from devbox.remote import remote
 
 DETECTION_VARS = ('DEVBOX_SESSION', 'ZELLIJ_SESSION_NAME', 'CLAUDE_CODE_SESSION_ID',
                   'CODEX_THREAD_ID', 'CODEX_SESSION_ID')

@@ -75,7 +75,7 @@ def invoke(session, operation, args):
     if not session:
         raise ValueError('No devbox session; use --session NAME')
     if os.environ.get('DEVBOX_REMOTE') == '1':
-        import remote
+        from devbox.remote import remote
         os.environ['DEVBOX_SESSION'] = session
         return remote.queue_request(operation, args)
     import re
@@ -376,13 +376,13 @@ def run_doctor(args):
     session = doctor_session(args.session)
     if session:
         return invoke(session, 'doctor', {})
-    import diagnostics
+    from devbox.install import diagnostics
     return {**diagnostics.report(), 'session': None}
 
 
 def report_doctor():
     """Doctor data for the report, from the server when it answers, else this machine's own checks."""
-    import diagnostics
+    from devbox.install import diagnostics
     try:
         return {'reachable': True, 'data': run_doctor(argparse.Namespace(session=None))}
     except (RuntimeError, OSError):

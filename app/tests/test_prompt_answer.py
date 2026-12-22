@@ -26,8 +26,8 @@ import mcp_server  # noqa: E402
 from devbox.messaging import messages  # noqa: E402
 from devbox.agents import pane_input  # noqa: E402
 from devbox.agents import prompt_answer  # noqa: E402
-import release  # noqa: E402
-import remote  # noqa: E402
+from devbox.install import release  # noqa: E402
+from devbox.remote import remote  # noqa: E402
 import runtime  # noqa: E402
 import server  # noqa: E402
 

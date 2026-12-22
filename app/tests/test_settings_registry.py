@@ -305,7 +305,7 @@ async def test_agents_cannot_rotate_the_token_or_restart(dashboard):
 
 
 def test_agent_toggles_follow_the_registry(home, monkeypatch):
-    import bootstrap
+    from devbox.install import bootstrap
     assert bootstrap.remote_control_enabled() is True and bootstrap.claude_in_chrome_enabled() is True
     (home / "local.toml").write_text("[agents]\nclaude_remote_control = false\n")
     assert bootstrap.remote_control_enabled() is False
@@ -366,7 +366,7 @@ def test_sessions_get_the_secrets_address_and_namespace_unless_env_has_them(home
 
 
 def test_doctor_checks_the_providers_cli(home, monkeypatch):
-    import diagnostics
+    from devbox.install import diagnostics
     monkeypatch.setattr(diagnostics.shutil, "which", lambda name: None)
     monkeypatch.setattr(diagnostics.sys, "platform", "linux")
     tools = diagnostics.report()["tools"]

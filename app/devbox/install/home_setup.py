@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from bootstrap import ROOT, enable_plugin, ensure_remote_control, install_mcp, install_skills, plugin_base, remote_control_enabled
+from devbox.install.bootstrap import ROOT, enable_plugin, ensure_remote_control, install_mcp, install_skills, plugin_base, remote_control_enabled
 
 MARKER = '# Managed by devbox home setup\n'
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import release_gate as gate
+from devbox.install import release_gate as gate
 
 TRIAL_APP = ('# The production devbox, in the two-pod layout (devbox v0.3.1, docs/design/session-runtime.md\n'
              'spec:\n  source:\n    repoURL: https://github.com/cvillarr23/devbox.git\n'
