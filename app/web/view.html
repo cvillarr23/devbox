@@ -178,8 +178,8 @@ body.ws-max .ws-frame-host{z-index:7}
   /* The widgets cover the terminal rather than hide it, so the terminal keeps its size and connection. */
   #sidebar{position:absolute;inset:0;width:auto;z-index:5;border:0;visibility:hidden}
   body.sv-widgets #sidebar{visibility:visible}
-  body.collapsed #sidebar{display:block}
-  #resizer,#rail,#close-btn{display:none}
+  body.collapsed #sidebar{display:flex}
+  #resizer,#rail,body.collapsed #rail,#close-btn{display:none}
   .sv-count{margin-left:.4em}
 }
 </style>
@@ -552,6 +552,8 @@ function setPhoneTab(tab) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   prefs.set('phoneTab', tab);
+  const browser = document.getElementById('browser-panel');
+  if (!browser.hidden) document.getElementById('browser-hide').click();
   if (tab === 'terminal') focusTerminal();
 }
 for (const b of document.querySelectorAll('#sv-tabs .ws-tab')) b.onclick = () => setPhoneTab(b.dataset.tab);
@@ -560,6 +562,8 @@ function showNeedsCount(id, badge) {
   if (id !== 'needs') return;
   const n = badge && parseInt(badge.text, 10);
   document.getElementById('sv-count').textContent = n ? String(n) : '';
+  window.devboxNeedsOpen = n || 0;
+  window.dispatchEvent(new Event('devbox:needs-count'));
 }
 const setWidth = (w) => document.documentElement.style.setProperty('--sidebar-w', w + 'px');
 setWidth(prefs.get('width', 340));

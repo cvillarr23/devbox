@@ -154,9 +154,9 @@
     const active = widgets ? 'widgets' : M.activeTab(mode, document.body.classList.contains('ws-open'));
     const leave = (fn) => () => { document.body.classList.remove('sv-widgets'); fn(); };
     const defs = [['prompts', '⚑ Needs me', count, leave(showQueue)],
-      ['children', '☰ Children', unread, leave(() => document.body.classList.toggle('ws-open'))],
+      ['children', '☰ Children', unread, () => { document.body.classList.remove('sv-widgets'); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }],
       ['terminal', '>_ Terminal', 0, leave(() => select(null))],
-      ['widgets', 'Widgets', 0, () => document.body.classList.add('sv-widgets')]];
+      ['widgets', 'Widgets', window.devboxNeedsOpen || 0, () => document.body.classList.add('sv-widgets')]];
     const out = defs.map(([id, label, n, fn]) => {
       const b = el('button', label + (n ? ' ' + n : ''), 'ws-tab');
       b.type = 'button';
@@ -167,6 +167,8 @@
     });
     bar.replaceChildren(...out);
   }
+
+  addEventListener('devbox:needs-count', renderTabs);
 
   function sections(show) {
     header.hidden = !show.head;
