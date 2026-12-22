@@ -128,3 +128,9 @@ test('place keeps an earlier layout and takes the live state of each node', asyn
   assert.deepEqual([node.x, node.y], [before.nodes.find((n) => n.id === 's:api-214').x, before.nodes.find((n) => n.id === 's:api-214').y]);
   assert.deepEqual(placed.nodes.map((n) => n.id), before.nodes.map((n) => n.id));
 });
+
+test('max: Infinity keeps every node, so counts taken that way see the types the cap left out', () => {
+  const many = Array.from({length: 30}, (_, i) => S('s' + i, {prs: [{repo: 'acme/web', n: i + 1, state: 'open'}]}));
+  assert.equal(G.build(many, {max: 30}).nodes.filter((n) => n.kind === 'pr').length, 0);
+  assert.equal(G.build(many, {max: Infinity}).nodes.filter((n) => n.kind === 'pr').length, 30);
+});

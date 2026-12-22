@@ -1,7 +1,7 @@
 // The graph page: the session tree, each session's work item, its PRs grouped by repo and links between
 // issues, laid out by dagre. ?root=<session> shows one subtree. A phone gets a tree of rows instead.
 import dagre from 'dagre';
-import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, Badge, Button, Icon, Seg, Empty, ErrorRetry, Loading,
+import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, Badge, Button, Icon, Seg, SessionActions, Empty, ErrorRetry, Loading,
   GraphCanvas, GraphFilters, GraphDetail, GraphTree} from 'devbox/ui';
 import {build, layout, place, tree, needsMe, issueLinks, structureKey, KINDS} from './ui/graph-model.js';
 
@@ -59,10 +59,13 @@ function useGraph(sessions, kinds) {
   return [graph, place(graph, placed)];
 }
 
-function SessionActions({entry}) {
+// Terminal and Open as buttons, then the shared session menu for the rest (hand off, restart, kill).
+function CardActions({entry, entries, refresh, onError}) {
   if (!entry) return null;
-  return html`<a class="dx-btn sm ghost" href=${`/s/${entry.port - C.portStart}/`} target="_blank" rel="noopener"><${Icon} n="terminal"/>Terminal</a>
-    <a class="dx-btn sm" href=${viewUrl(entry.name)} target="_blank" rel="noopener">Open</a>`;
+  const terminal = `/s/${entry.port - C.portStart}/`;
+  return html`<a class="dx-btn sm ghost" href=${terminal} target="_blank" rel="noopener"><${Icon} n="terminal"/>Terminal</a>
+    <a class="dx-btn sm" href=${viewUrl(entry.name)} target="_blank" rel="noopener">Open</a>
+    <${SessionActions} session=${entry} sessions=${[...entries.values()]} urls=${{terminal}} hide=${['open', 'terminal']} onChanged=${refresh} onKilled=${refresh} onError=${onError}/>`;
 }
 
 // On a phone the needs badge shows only its count, so the crumb keeps room for the page name.
@@ -77,16 +80,20 @@ function Notices({graph, needsOnly, onNeedsOnly, onClear}) {
   return html`<${Empty} title=${`Showing ${graph.nodes.length} of ${graph.total.toLocaleString()} nodes.`} action=${!needsOnly && html`<${Button} size="sm" icon="flag" onClick=${() => onNeedsOnly(true)}>Needs me only<//>`}/>`;
 }
 
-/** How many nodes of each type the unfiltered graph has, for the chips. */
+/** How many nodes of each type the unfiltered graph has, for the chips: without the display cap, so a
+ * type the cap pushed out still shows its count. */
 function kindCounts(sessions) {
-  const nodes = build(sessions, {root: ROOT}).nodes;
+  const nodes = build(sessions, {root: ROOT, max: Infinity}).nodes;
   return Object.fromEntries(Object.keys(KINDS).map((k) => [k, nodes.filter((n) => n.kind === k).length]));
 }
 
-function Desktop({graph, placed, counts, entries, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected}) {
+const dimmer = (graph, needsOnly) => {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const dim = (id) => needsOnly && byId.has(id) && !needsMe(byId.get(id));
-  const actions = (s) => html`<${SessionActions} entry=${entries.get(s.name)}/>`;
+  return (id) => needsOnly && byId.has(id) && !needsMe(byId.get(id));
+};
+
+function Desktop({graph, placed, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected}) {
+  const dim = dimmer(graph, needsOnly);
   return html`<div class="graph-desk"><div class="graph-main">
       <${GraphFilters} kinds=${kinds} onKinds=${setKinds} counts=${counts} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly}/>
       <div><${Notices} graph=${graph} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly} onClear=${() => { setKinds(KINDS); setNeedsOnly(false); }}/></div>
@@ -94,11 +101,13 @@ function Desktop({graph, placed, counts, entries, kinds, setKinds, needsOnly, se
     <aside class="graph-side" aria-label="Selection"><h2>Selected</h2><${GraphDetail} graph=${graph} id=${selected} actions=${actions}/></aside></div>`;
 }
 
-function Phone({graph, placed, sessions, entries, selected, setSelected}) {
+// The phone canvas has the same filters as the desktop, so a type hidden there can be shown again here.
+function Phone({graph, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected}) {
   const [canvas, setCanvas] = useState(false);
-  const actions = (s) => html`<${SessionActions} entry=${entries.get(s.name)}/>`;
-  if (canvas) return html`<div class="graph-phone canvas"><div class="dx-filter"><${Button} size="sm" variant="ghost" icon="list" onClick=${() => setCanvas(false)}>Show as rows<//></div>
-    <${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected}/>
+  if (canvas) return html`<div class="graph-phone canvas"><div><div class="graph-back"><${Button} size="sm" variant="ghost" icon="list" onClick=${() => setCanvas(false)}>Show as rows<//></div>
+    <${GraphFilters} kinds=${kinds} onKinds=${setKinds} counts=${counts} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly}/></div>
+    ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} dim=${dimmer(graph, needsOnly)}/>`
+      : html`<${Empty} title="No nodes match these filters." action=${html`<${Button} size="sm" onClick=${() => { setKinds(KINDS); setNeedsOnly(false); }}>Clear filters<//>`}/>`}
     ${selected && html`<div class="graph-pick" role="region" aria-label="Selection"><${GraphDetail} graph=${graph} id=${selected} actions=${actions}/></div>`}</div>`;
   return html`<div class="graph-phone"><div><${Button} size="sm" variant="ghost" icon="graph" onClick=${() => setCanvas(true)}>Open graph<//></div>
     <${GraphTree} rows=${tree(sessions, {root: ROOT})} links=${issueLinks(graph)} onOpen=${(s) => open(viewUrl(s.name))}/></div>`;
@@ -108,6 +117,7 @@ function Body({state, refresh, phone}) {
   const [kinds, setKinds] = useState(KINDS);
   const [needsOnly, setNeedsOnly] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [problem, setProblem] = useState('');
   const list = state.sessions || [];
   const sessions = useMemo(() => list.map((s) => graphSession(s, list)), [state.sessions]);
   const entries = useMemo(() => new Map(list.map((s) => [s.name, s])), [state.sessions]);
@@ -116,8 +126,9 @@ function Body({state, refresh, phone}) {
   if (state.sessions === null) return state.error ? html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>` : html`<${Loading}/>`;
   if (ROOT && !list.some((s) => s.name === ROOT)) return html`<${Empty} big title=${`No session named ${ROOT}.`} hint="It may have ended." action=${html`<a class="dx-btn sm" href="/graph">Show every session</a>`}/>`;
   if (!list.length) return html`<${Empty} big title="No registered sessions" hint="New session on the home page starts one."/>`;
-  const props = {graph, placed, sessions, counts, entries, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected};
-  return html`<div class="graph-body">${state.error ? html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>` : html`<div></div>`}
+  const actions = (s) => html`<${CardActions} entry=${entries.get(s.name)} entries=${entries} refresh=${refresh} onError=${setProblem}/>`;
+  const props = {graph, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected};
+  return html`<div class="graph-body"><div>${state.error && html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>`}${problem && html`<${Empty} err title=${problem}/>`}</div>
     ${phone ? html`<${Phone} ...${props}/>` : html`<${Desktop} ...${props}/>`}</div>`;
 }
 

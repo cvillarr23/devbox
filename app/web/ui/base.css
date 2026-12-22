@@ -349,3 +349,4 @@ a.dx-btn { text-decoration: none }
 .dx-card .st { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted) }
 .dx-gtree { padding-left: calc(var(--depth, 0) * 20px) }
 .dx-gtree + .dx-gtree { border-top: 1px solid var(--line-soft) }
+.dx-gtree-pr { text-decoration: none }

@@ -19,7 +19,8 @@ const STATE_DOT = {waiting: 'waiting', working: 'accent', done: 'done'};
 const STATE_TEXT = {waiting: 'needs you', working: 'working', idle: 'idle', done: 'done', ended: 'ended'};
 const PR_ICON = {open: 'pr', draft: 'prdraft', merged: 'merged', closed: 'prclosed'};
 const CHECK_ICON = {pass: 'check', fail: 'x', pending: 'circle'};
-const ZOOM = {min: 0.4, max: 1.6, step: 0.1};
+// The buttons zoom between min and max; Fit may go below min, down to fitMin, so a wide graph fits a phone.
+const ZOOM = {min: 0.4, max: 1.6, step: 0.1, fitMin: 0.1};
 
 const box = (n) => ({left: n.x + 'px', top: n.y + 'px', width: n.w + 'px', height: n.h + 'px'});
 
@@ -74,10 +75,12 @@ export function GraphFilters({kinds, onKinds, counts = {}, needsOnly, onNeedsOnl
 
 const clampZoom = (z) => Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round(z * 100) / 100));
 
-/** The scale that fits a W x H layout in the element, never above 1. */
-function fitScale(el, layout) {
+/** The scale that fits a W x H layout in the element: never above 1, and below the buttons' minimum when
+ * that is what it takes to show every node. */
+export function fitScale(el, layout) {
   if (!el || !layout.width) return 1;
-  return clampZoom(Math.min(1, (el.clientWidth - 24) / layout.width, (el.clientHeight - 24) / layout.height));
+  const fit = Math.min(1, (el.clientWidth - 24) / layout.width, (el.clientHeight - 24) / layout.height);
+  return Math.max(ZOOM.fitMin, Math.floor(fit * 100) / 100);
 }
 
 function useFit(ref, layout) {
@@ -94,19 +97,19 @@ function useFit(ref, layout) {
   return fit;
 }
 
-/** Drag on the canvas background to pan it (scrolling pans too); a drag that starts on a node doesn't. */
-function usePan(ref) {
-  return (e) => {
-    const el = ref.current;
-    if (!el || e.button !== 0 || e.target.closest('.dx-gnode:not(.repo)')) return;
-    const start = {x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop};
-    const move = (m) => { el.scrollLeft = start.left - (m.clientX - start.x); el.scrollTop = start.top - (m.clientY - start.y); };
-    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.classList.remove('panning'); };
-    el.setPointerCapture && el.setPointerCapture(e.pointerId);
-    el.classList.add('panning');
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-  };
+/** Start a pan of EL for pointerdown E: a drag on the background scrolls EL (scrolling pans too); a drag
+ * that starts on a node doesn't. The drag ends on pointerup, and also on pointercancel or a lost capture,
+ * which is what the browser sends when it takes over a touch gesture. */
+export function startPan(el, e) {
+  if (!el || e.button !== 0 || e.target.closest('.dx-gnode:not(.repo)')) return;
+  const start = {x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop};
+  const ends = ['pointerup', 'pointercancel', 'lostpointercapture'];
+  const move = (m) => { el.scrollLeft = start.left - (m.clientX - start.x); el.scrollTop = start.top - (m.clientY - start.y); };
+  const up = () => { el.removeEventListener('pointermove', move); ends.forEach((t) => el.removeEventListener(t, up)); el.classList.remove('panning'); };
+  if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
+  el.classList.add('panning');
+  el.addEventListener('pointermove', move);
+  ends.forEach((t) => el.addEventListener(t, up));
 }
 
 /** The laid-out graph in a scrolling, zoomable plane. It starts fitted; zoom buttons and Fit sit in
@@ -120,7 +123,7 @@ export function GraphCanvas({layout, selected, onSelect, dim = () => false, labe
   const onKeyDown = (e) => { if (e.key === 'Escape' && onSelect) onSelect(null); };
   const links = layout.edges.some((e) => e.kind === 'relates');
   return html`<div class="dx-graph" onKeyDown=${onKeyDown}>
-    <div class="dx-gcanvas" ref=${ref} role="group" aria-label=${label} onPointerDown=${usePan(ref)}>
+    <div class="dx-gcanvas" ref=${ref} role="group" aria-label=${label} onPointerDown=${(e) => startPan(ref.current, e)}>
       <div class="dx-gsize" style=${{width: layout.width * scale + 'px', height: layout.height * scale + 'px'}}>
         <div class="dx-gplane" style=${{width: layout.width + 'px', height: layout.height + 'px', transform: `scale(${scale})`}}>
           <svg class="dx-gedges" width=${layout.width} height=${layout.height} aria-hidden="true">
@@ -187,12 +190,22 @@ export function GraphDetail({graph, id, actions}) {
 // A click on a link inside a row (work item, PR) follows the link and does not also open the session.
 const unlessLink = (fn) => (e) => { if (!e.target.closest('a')) fn(); };
 
+const blockedCount = (s) => (s.blocked === true ? 1 : Number(s.blocked) || 0);
+
+// A PR pill that links to the PR when it has a URL, so a tap opens the PR, not the session.
+function PRLink({pr, Pill}) {
+  const url = safeUrl(pr.url);
+  return url ? html`<a class="dx-gtree-pr" href=${url} target="_blank" rel="noopener noreferrer"><${Pill} pr=${pr}/></a>` : html`<${Pill} pr=${pr}/>`;
+}
+
 function TreeRow({row, onOpen}) {
   const s = row.session;
   const PRPill = get('pr-badge');
   return html`<div class="dx-gtree" style=${{'--depth': row.depth}}><${Row} onClick=${onOpen && unlessLink(() => onOpen(s))}
     lead=${html`<${Dot} tone=${STATE_DOT[s.state]} pulse=${s.state === 'waiting'}/><span class="dx-sr">${STATE_TEXT[s.state] || s.state}</span>`} title=${html`<b>${s.title || s.name}</b>`}
-    meta=${html`<span class="mono">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}${s.needs ? html`<${Badge} tone="waiting" icon="flag">${s.needs}<//>` : null}${(s.prs || []).map((pr) => html`<${PRPill} key=${pr.repo + pr.n} pr=${pr}/>`)}`}
+    meta=${html`<span class="mono">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}${s.needs ? html`<${Badge} tone="waiting" icon="flag">${s.needs}<//>` : null}
+      ${s.todo && html`<span class="mono" title="Agent todo">${s.todo[0]}/${s.todo[1]}</span>`}${s.blocked ? html`<${Badge} tone="bad" icon="alert">${blockedCount(s)} blocked<//>` : null}
+      ${(s.prs || []).map((pr) => html`<${PRLink} key=${pr.repo + pr.n} pr=${pr} Pill=${PRPill}/>`)}`}
     trail=${onOpen && html`<${Icon} n="right"/>`}/></div>`;
 }
 
