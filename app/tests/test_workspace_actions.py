@@ -256,3 +256,5 @@ async def test_work_route_sets_title_work_item_and_prs_and_rejects_bad_input(cli
     assert res.status == 400
     res = await http.post('/api/sessions/pm/work', json={'remove_pr': ['acme/web#12'], 'issue': ''}, headers=http.origin)
     assert (await res.json())['prs'] == [] and store.read_meta('pm')['work_item'] == {}
+    for body in ({'add_pr': [123]}, {'add_pr': 'acme/web#1'}, {'remove_pr': [None]}, {'title': 5}, {'issue': 9}):
+        assert (await http.post('/api/sessions/pm/work', json=body, headers=http.origin)).status == 400

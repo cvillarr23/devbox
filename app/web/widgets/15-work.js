@@ -55,14 +55,22 @@ function Work({ctx, open}) {
       result = {ok: false, data: {error: 'could not reach devbox'}};
     }
     if (mine !== ticket.current) return;
-    setSaving(false);
-    if (!result.ok) { setError((result.data && result.data.error) || 'Could not save'); return; }
+    if (!result.ok) {
+      setSaving(false);
+      setError((result.data && result.data.error) || 'Could not save');
+      return;
+    }
     dirty.current = false;
     setSaved(true);
-    // The refresh resets an untouched form through onMetaChange; the POST's answer is the fallback.
-    try { await ctx.refreshMeta(); } catch (e) {
+    // The refresh resets the untouched form through onMetaChange; the POST's answer is the
+    // fallback. The form stays locked until then, so no newer edit can be replaced.
+    try {
+      await ctx.refreshMeta();
+    } catch (e) {
       setMeta({...meta, ...result.data});
       setForm(emptyForm({...meta, ...result.data}));
+    } finally {
+      if (mine === ticket.current) setSaving(false);
     }
   };
 

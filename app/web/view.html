@@ -249,7 +249,8 @@ const ctx = {
   async refreshMeta() {
     const mine = ++metaGen;
     const r = await api('/meta');
-    if (r.ok && mine === metaGen) applyMeta(r.data);
+    if (!r.ok) throw new Error((r.data && r.data.error) || 'could not read the session');
+    if (mine === metaGen) applyMeta(r.data);
     return r;
   },
   onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
