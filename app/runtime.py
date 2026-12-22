@@ -232,7 +232,8 @@ class Runtime:
     RESTORE_BACKOFF = (15, 30, 60, 120, 375)  # seconds between remote restore tries (~10 min)
     RELAY_TIMEOUT = 90  # seconds one relayed request may run; the client gives up after 30
     # What agents may ask for, over the Unix socket or relayed from a remote target.
-    # User actions (answering prompts, typing as the user) are never in this list.
+    # User actions (answering prompts, typing as the user) are never in this list; prompt-answer is
+    # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
                   'prompt-answer')
@@ -1134,8 +1135,8 @@ class Runtime:
         verdict = 'Plan approved by %s (%s)' % (caller, given['choice']) if given['choice'] != 'feedback' \
             else 'Plan sent back by %s: %s' % (caller, given.get('text', ''))
         text = (verdict + '\n\n' + ((record.get('plan') or {}).get('text') or ''))[:8000]
-        by = widgets.actor(caller, None, store.ensure_uid(caller, create=True))
         try:
+            by = widgets.actor(caller, None, store.ensure_uid(caller, create=True))
             widgets.patch(child, 'journal', [{'op': 'add', 'fields': {'type': 'plan', 'text': text}}], by)
         except (OSError, ValueError) as exc:  # the answer is delivered; a lost journal entry must not undo that
             print('Could not journal the plan answer for %s: %s' % (child, exc), flush=True)
