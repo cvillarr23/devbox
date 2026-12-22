@@ -530,7 +530,7 @@ def _log_patch(name, widget, s, ops, by):
             if op.get("id") not in (None, ""):
                 raise ValueError("%s ids are generated: leave id out of an add" % widget)
             seq += 1
-            record = {"op": "add", "id": "%s%d" % (s.prefix or widget[0], seq), "at": time.time(), "by": by,
+            record = {"op": "add", "id": "%s%d" % (s.prefix or widget[0], seq), "at": _entry_time(op), "by": by,
                       **_fields(s, op.get("fields") or {}, defaults=True)}
             changes.append({"op": "add", "before": None, "after": _entry(record)})
         else:
@@ -543,6 +543,18 @@ def _log_patch(name, widget, s, ops, by):
     _append_lines(name, widget, lines)
     _write_json(name, _meta_path(name, widget), {"seq": seq, "rev": rev + 1})
     return {"rev": rev + 1, "items": _log_entries(name, widget)[-LOG_DEFAULT_LIMIT:], "changes": changes}
+
+
+def _entry_time(op):
+    """When an added entry happened: the op's `at` (an import back-dates to a hand-off's date), else now.
+    Never in the future."""
+    now = time.time()
+    at = op.get("at")
+    if at is None:
+        return now
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or at > now:
+        raise ValueError("at must be a past time, in seconds since the epoch")
+    return float(at)
 
 
 def _logged_seq(name, widget):

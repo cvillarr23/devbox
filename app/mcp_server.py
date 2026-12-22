@@ -172,6 +172,18 @@ def journal_list(args):
                            args.get('scope'), args.get('limit', 50))
 
 
+def journal_import(args):
+    import cli
+    from devbox.messaging import journal_import as importer
+    notes = cli.notes_command(args.get('session') or cli.widget_caller(None)[0], 'cat')['content']
+    if not args.get('proposal'):
+        return importer.extract(notes, cli._origin_url())
+    checked = importer.check(notes, args['proposal'], cli._origin_url())
+    if args.get('apply'):
+        return importer.apply(cli.widget_request, checked)
+    return {**checked, 'review': importer.lines(checked), 'written': False}
+
+
 def handoff_write(args):
     import cli
     from devbox.messaging import journal
@@ -296,6 +308,14 @@ def _tools():
                   'scope': _string('session (default), curated or subtree', enum=['session', 'curated', 'subtree']),
                   'limit': {'type': 'integer', 'description': 'The newest N after filtering (default 50, 0: all)'}}),
          journal_list),
+        ('journal_import', "Turn a session's notes.md hand-offs into journal entries and Needs-me items. Without proposal, "
+                           'returns the notes as sections (date, PRs, URLs, commands) and the proposal schema: classify them '
+                           'yourself. With proposal, validates it and returns a review plus what it leaves uncovered; nothing '
+                           'is written until apply is true, which you set only after the user has reviewed the proposal.',
+         _schema({'session': _string('Whose notes to read (default: yours)'),
+                  'proposal': {'type': 'object', 'description': 'entries, needs and skip, as in the schema'},
+                  'apply': {'type': 'boolean', 'description': 'Write the proposal (after the user reviewed it)'}}),
+         journal_import),
         ('handoff_write', 'Write your hand-off before a /clear or when your PM asks: replaces your status block (goal, '
                           'state, next steps) and adds one handoff journal entry. Put facts in the journal and the '
                           "user's to-dos in Needs me first; never copy them here.",
