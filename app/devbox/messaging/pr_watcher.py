@@ -16,7 +16,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-import ci_waits
+from devbox.messaging import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
