@@ -25,14 +25,15 @@ UNITS = {'m': 60, 'h': 3600, 'd': 86400, 'w': 7 * 86400}
 REPO_RE = re.compile(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$')
 
 
-def add(call, type, text=None, **fields):
+def add(call, type, text=None, at=None, **fields):
     """Add one entry of TYPE to the caller's journal; returns it. A `pr` entry for a PR the journal
-    already has (devbox's own one, say) updates that entry instead, so each PR shows once."""
+    already has (devbox's own one, say) updates that entry instead, so each PR shows once. AT
+    back-dates a new entry (epoch seconds; the journal importer's)."""
     given = {'type': type, 'text': text, **fields}
     clean = {k: v for k, v in given.items() if v not in (None, '')}
     existing = _pr_entry(call('get', widget='journal', type='pr', limit=0)['items'], clean['pr']) \
         if type == 'pr' and clean.get('pr') else None
-    op = {'op': 'update', 'id': existing['id'], 'fields': _without(clean, 'type')} if existing else {'op': 'add', 'fields': clean}
+    op = {'op': 'update', 'id': existing['id'], 'fields': _without(clean, 'type')} if existing else {'op': 'add', 'fields': clean, **({'at': at} if at else {})}
     return call('patch', widget='journal', ops=[op])['changes'][0]['after']
 
 
@@ -236,3 +237,12 @@ def sync_pr(session, ref, url, title, stage):
     else:
         op = {'op': 'add', 'fields': {'type': 'pr', 'pr': ref, 'text': title, 'link': url, 'state': stage}}
     return widgets.patch(session, 'journal', [op], widgets.actor(widgets.AUTO))
+
+
+def sync_release(session, ref, tag, url):
+    """Add a `release` entry TAG for the PR REF to SESSION's journal, unless one for the release is there
+    already. Returns the patch result, or None when the journal has it."""
+    if any(e.get('link') == url for e in widgets.read(session, 'journal', 'release', 0)['items']):
+        return None
+    fields = {'type': 'release', 'text': tag, 'link': url, 'pr': ref}
+    return widgets.patch(session, 'journal', [{'op': 'add', 'fields': fields}], widgets.actor(widgets.AUTO))

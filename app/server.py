@@ -35,7 +35,7 @@ import status_hub
 from devbox.store import work_items
 from devbox.install import updates
 from devbox.messaging import widgets
-from runtime import HelperTooOld, Runtime, TargetOffline
+from runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -86,7 +86,7 @@ async def boundary(request, handler):
         return web.json_response({'error': 'notes changed', 'content': exc.content, 'version': exc.version}, status=409)
     except widgets.ItemConflict as exc:
         return web.json_response({'error': str(exc), 'widget': exc.widget, 'id': exc.item_id, 'item': exc.item}, status=409)
-    except widgets.AccessDenied as exc:
+    except (widgets.AccessDenied, Refused) as exc:
         return web.json_response({'error': str(exc)}, status=403)
     except widgets.RevConflict as exc:
         return web.json_response({'error': str(exc), 'widget': exc.widget, **exc.document}, status=409)
@@ -253,6 +253,29 @@ async def _relay_websocket(request, client, url, protocols):
         return downstream
 
 
+def _is_terminal_page(request):
+    """True for the terminal's own page opened as a tab (the dashboard's Terminal link), not in a frame.
+    Browsers omit Sec-Fetch-Dest over plain HTTP off localhost; the page's own top-window check covers that."""
+    return request.method == 'GET' and request.path.endswith('/') and request.headers.get('Sec-Fetch-Dest', 'document') == 'document'
+
+
+async def _terminal_page(request, entry, port):
+    """ttyd's page with the typing lease added: no view page is around it to take the lease."""
+    name = next(n for n, v in request.app['runtime'].sessions.items() if v is entry)
+    async with request.app['client'].get(f'http://127.0.0.1:{port}{request.path}', headers={'Accept-Encoding': 'identity'}) as upstream:
+        text = (await upstream.read()).decode('utf-8', 'replace')
+        status, content_type = upstream.status, upstream.headers.get('Content-Type', 'text/html')
+    base = f'/static/v-{ASSET_TAG}'
+    holder = 'tab-' + secrets.token_hex(8)
+    snippet = (f'<script src="{base}/workspace-model.js"></script><script src="{base}/typing-lease.js"></script>'
+               f'<script>if (window.top === window) devboxTypingLease.create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
+    body = text.replace('</head>', snippet + '</head>', 1) if '</head>' in text else snippet + text
+    response = web.Response(text=body, status=status, headers={'Content-Type': content_type, 'Cache-Control': 'no-store'},
+                            zlib_executor_size=16384)  # compressed off the event loop: the page is 734 KB
+    response.enable_compression()
+    return response
+
+
 async def proxy(request):
     rt = request.app['runtime']
     if request.path.startswith('/browser/'):
@@ -268,6 +291,8 @@ async def proxy(request):
         if not entry or entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
         path = request.path
+        if _is_terminal_page(request):
+            return await _terminal_page(request, entry, port)
     url = f'http://127.0.0.1:{port}{path}'
     if request.query_string:
         url += '?' + request.query_string
@@ -343,11 +368,14 @@ async def session(request):
             return web.Response(status=204)
     if action == 'reconnect' and method == 'POST':
         entry = rt.sessions[name]
-        if entry['connection'] == 'connected':
+        if entry['connection'] == 'connected' and not data.get('force'):  # force: the dashboard's Restart
             raise ValueError('Session is already connected')
+        configured = rt.targets.get(entry['environment'])
+        if entry['connection'] == 'connected' and (configured is None or not _same_target(entry['target'], configured)):
+            raise ValueError('Its environment was retargeted; kill the session and start a new one')  # ensure() would record the new host
         rt.cancel_restore(name)  # the manual reconnect replaces any automatic retry
         await rt.disconnect(name)
-        await rt.ensure(name, entry['environment'], entry['cwd'])
+        await rt.ensure(name, entry['environment'], entry['cwd'], expect_target=entry['target'])
         return web.json_response(public_entry(rt, name))
     if action == 'meta':
         if method == 'GET':
@@ -369,6 +397,8 @@ async def session(request):
                 rt.sessions[name]['cwd'] = cwd
                 rt.save()
             return web.json_response({**store.update_meta(name, data), 'cwd': rt.sessions[name]['cwd']})
+    if action == 'work' and method == 'POST':
+        return web.json_response(await rt.session_set(name, data))
     if action == 'notes':
         if method == 'GET':
             content, version = store.read_notes(name)

@@ -35,7 +35,7 @@ argument, so the receiver can always reply to the `from=` address.
 | `blocker` | You can't continue without someone else | Urgent |
 | `contract` | You changed an API, schema or CLI another session uses | Urgent |
 | `review` | Review posted, rebase needed, merge order (parent → child) | Urgent |
-| `github` | A PR event; a merge means run `post-merge` | Urgent |
+| `github` | A PR event or a finished CI wait; a merge means run `post-merge` | Urgent |
 | `update` | A PR opened, a milestone, "waiting on the user" | Inbox only |
 | `done` | The ticket is finished: the final report | Inbox only; urgent for a session that has spawned children (a PM) |
 
@@ -81,6 +81,12 @@ run on cheaper models, so structured reports beat chatter.
 - Send `contract` to siblings the moment you change something they consume.
 - Open PRs as drafts (`gh pr create --draft`) and run `gh pr ready` when the work is
   done from your side; devbox tells the parent about the PR from then on.
+- Waiting on CI? Run `devbox wait-ci` (your PR by default, or `devbox wait-ci OWNER/REPO#N`)
+  and end your turn. Don't run `gh pr checks --watch`, sleep loops or monitors. devbox sends
+  one `github` message when the checks pass or one fails, with the failed jobs' log tails,
+  so you can start fixing without `gh run view --log`.
+  After a merge, `devbox wait-ci OWNER/REPO@SHA` (or `@main`, `@v1.2.0`) waits the same way for
+  the build on that commit.
 - Finish with `--kind done` to the parent: what shipped, the PR, anything left.
 - Need a second PR before the first merges? Stack it on the first (`gh pr create --draft --base <first branch>`,
   `Stacked on #N` in the body; see the devbox-spawn skill) and send a `done` for each.
@@ -93,6 +99,13 @@ run on cheaper models, so structured reports beat chatter.
 - Children's PR transitions, merges, endings and prompts arrive as one `update`
   digest from `devbox` per batch. It is factual: decide what to do from it, and use
   `devbox prompts` to see what a waiting child is asking the user.
+- A child waiting on a **plan** prompt: if the user turned on `pm.approve_child_plans`,
+  you may answer it for them. Read the plan (`devbox prompts --child NAME`), check it
+  against the issue and your brief, then either approve with
+  `devbox prompts answer NAME PROMPT_ID --choice yes_auto` (or `yes_manual` to keep
+  edit approvals on) or send it back with `--choice feedback --text "..."`. Leave a
+  plan that needs a product decision for the user, and tell them. With the setting off
+  the command is refused; permission and question prompts are always the user's.
 - Merge stacked PRs bottom-up, and after each merge tell the child to rebase the
   next one onto main and retarget it.
 

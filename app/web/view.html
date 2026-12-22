@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/static/ui/base.css">
 <!--devbox-importmap-->
 <script type="module" src="/static/ui/boot.js"></script>
+<script type="module" src="/static/ui/terminal-theme.js"></script>
 <style>
 /* Old names for the design tokens (ui/tokens.css), until this page moves onto the components.
    --session-color is the session's own colour from its settings, on the rail and sidebar edge. */
@@ -87,7 +88,13 @@ body.ws #browser-panel{position:static!important;flex:1;min-width:0;z-index:auto
 .ws-head{display:flex;flex-direction:column;gap:.3rem}
 .ws-title{display:flex;gap:.5rem;align-items:center;font-size:1.05em}
 .ws-bar{display:flex;gap:.8rem;color:var(--muted)}
-.ws-actions{display:flex;gap:.5rem}
+.ws-actions{display:flex;gap:.5rem;margin-left:auto;flex:none}
+.ws-title .muted{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-title strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-bar{flex-wrap:wrap;align-items:center}
+.ws-bar>span:first-child{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-item .ws-row{min-width:0;flex:1}
+.ws-item .dx-menuwrap{flex:none;margin-top:.15rem}
 a.btn{text-decoration:none;display:inline-block;background:var(--panel-2);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.3rem .6rem}
 .ws-cards{display:flex;flex-direction:column;gap:.6rem}
 .ws-card{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:.6rem;display:flex;flex-direction:column;gap:.5rem}
@@ -119,6 +126,7 @@ body.ws-max .ws-frame-host{z-index:7}
 @media (max-width:700px){
   #ws-toggle.on{display:none}
   .ws-max-btn,.ws-max-bar{display:none}
+  .ws-bar{display:none}  /* one line on a phone: state is the dot, mail is in the menu's Message */
   body.ws #ws-tabs,body:not(.ws) #sv-tabs{display:flex;flex:none;background:var(--panel);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
   .ws-tab{all:unset;flex:1;box-sizing:border-box;min-height:52px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);cursor:pointer;font-size:.95em}
   .ws-tab[aria-current=page]{color:var(--fg);box-shadow:inset 0 3px 0 var(--accent)}
@@ -150,10 +158,10 @@ body.ws-max .ws-frame-host{z-index:7}
 </head>
 <body>
 <nav id="client-bar" aria-label="Terminal display">
-  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button><button class="btn" id="handoff-btn" title="Ask the agent to write a hand-off into the notes, then /clear and resume from it" hidden>Hand off</button>
+  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button>
   <label for="client-mode">Display</label>
   <select id="client-mode"><option value="auto">Auto</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option></select>
-  <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><span id="unread-status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button>
+  <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><span id="unread-status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button><span id="session-menu-error" role="alert"></span><span id="session-menu"></span>
 </nav>
 <div id="app">
   <section id="browser-panel" hidden style="position:absolute;inset:0;z-index:6;background:var(--bg)"><nav style="padding:.5rem;display:flex;gap:1rem"><button class="btn" id="browser-hide">Back to terminal</button><button class="btn" id="browser-stop">Stop shared browser</button><span id="browser-error" role="alert"></span></nav><iframe id="browser-frame" title="Remote Chrome" allow="clipboard-read; clipboard-write" style="width:100%;height:calc(100% - 48px);border:0"></iframe></section>
@@ -177,6 +185,7 @@ body.ws-max .ws-frame-host{z-index:7}
   <button class="ws-tab" type="button" data-tab="widgets">Widgets<span class="sv-count" id="sv-count"></span></button>
 </nav>
 <script src="/static/workspace-model.js"></script>
+<script src="/static/typing-lease.js"></script>
 <script src="/static/client-mode.js"></script>
 <script src="/static/usage-chip.js"></script>
 <script src="/static/browser-clipboard.js"></script>
@@ -218,9 +227,16 @@ async function api(path, opts = {}) {
 const widgets = [];
 const metaListeners = new Set();
 let meta = {};
+let metaGen = 0;
 const term = document.getElementById('term');
 // A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
 const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
+
+// This tab's typing leases: typing in this page's own terminal holds this session's, so its message
+// nudges wait; the PM workspace takes its children's through the same holder.
+const leases = devboxTypingLease.create({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
+term.addEventListener('load', () => leases.watchFrame(NAME, term));
+addEventListener('pagehide', () => leases.releaseAll());
 
 window.devbox = {
   registerWidget(w) {
@@ -238,8 +254,18 @@ const ctx = {
   async setMeta(patch) {
     const r = await api('/meta', {method: 'PATCH', body: patch});
     if (!r.ok) throw new Error((r.data && r.data.error) || 'save failed');
+    metaGen++;
     applyMeta(r.data);
     return r.data;
+  },
+  // Reads the stored meta again (title, work item, PRs can change outside this page) and applies it.
+  // A read that a newer write or read overtook is dropped, so it can't bring back old values.
+  async refreshMeta() {
+    const mine = ++metaGen;
+    const r = await api('/meta');
+    if (!r.ok) throw new Error((r.data && r.data.error) || 'could not read the session');
+    if (mine === metaGen) applyMeta(r.data);
+    return r;
   },
   onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
   // Agent status (Claude Code / Codex hooks via devbox-status):
@@ -510,12 +536,15 @@ document.getElementById('open-btn').onclick = () => setCollapsed(false);
 document.body.classList.toggle('collapsed', prefs.get('collapsed', false));
 
 // Phone: Terminal and Widgets are two tabs. Widgets stay mounted, so fold state and polling carry on.
-function setPhoneTab(tab) {
+function showPhoneTab(tab) {
   document.body.classList.toggle('sv-widgets', tab === 'widgets');
   term.inert = tab === 'widgets';
   for (const b of document.querySelectorAll('#sv-tabs .ws-tab')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+}
+function setPhoneTab(tab) {
+  showPhoneTab(tab);
   prefs.set('phoneTab', tab);
   const browser = document.getElementById('browser-panel');
   if (!browser.hidden) document.getElementById('browser-hide').click();
@@ -526,7 +555,11 @@ const phoneWidth = matchMedia('(max-width:700px)');
 if (phoneWidth.matches) setPhoneTab(prefs.get('phoneTab', 'terminal'));
 // Widening past the phone layout drops the phone-only Widgets state, so the desktop terminal takes input again.
 phoneWidth.addEventListener('change', () => {
-  if (phoneWidth.matches) return;
+  if (phoneWidth.matches) {
+    // A PM workspace keeps its own tab state; and narrowing leaves an open browser panel alone.
+    if (!document.body.classList.contains('ws')) showPhoneTab(prefs.get('phoneTab', 'terminal'));
+    return;
+  }
   document.body.classList.remove('sv-widgets');
   term.inert = false;
   window.dispatchEvent(new Event('devbox:phone-tab'));
@@ -577,6 +610,8 @@ async function activateWorkspace() {
   await loadScript('/static/workspace-model.js');
   // The Needs-me model and panel are ES modules; workspace.js (a classic script) reaches them through this global.
   window.devboxNeeds = await import('/static/ui/needs-panel.js');
+  window.devboxSessionActions = await import('/static/ui/session-actions.js');
+  window.devboxBoard = await import('/static/ui/board-panel.js');
   await loadScript('/static/membership.js');
   await loadScript('/static/workspace.js');
   await loadScript('/static/pr-badge.js');
@@ -585,7 +620,7 @@ async function activateWorkspace() {
   document.getElementById('ws-toggle').classList.add('on');
   document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
   document.body.classList.add('ws');
-  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term,
+  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
     panel: document.getElementById('browser-panel'),
     showBrowser: () => document.getElementById('browser-toggle').click(),
     hideBrowser: () => document.getElementById('browser-hide').click(),
@@ -594,22 +629,27 @@ async function activateWorkspace() {
 // A session without children gets the rail from the PM view button; the choice is remembered per session.
 const pmViewKey = () => 'pmView.' + NAME;
 document.getElementById('pm-view-btn').onclick = () => { prefs.set(pmViewKey(), true); activateWorkspace(); };
-// Asks this session's agent to write a hand-off (the devbox-handoff skill: status block plus journal), typed as the user.
-const handoffBtn = document.getElementById('handoff-btn');
-handoffBtn.onclick = async () => {
-  handoffBtn.disabled = true;
-  try {
-    const r = await api('/input', {method: 'POST', body: {text: 'Write a hand-off (devbox-handoff skill).'}});
-    handoffBtn.title = r.ok ? 'Hand-off requested; when it is written, /clear and ask the agent to read its hand-off' : 'Could not send: ' + ((r.data && r.data.error) || r.status);
-  } finally { setTimeout(() => { handoffBtn.disabled = false; }, 3000); }
-};
+// The session's own ⋯ menu: Hand off (typed to the agent as the user), Restart and Kill. It is the page you are on, so no Open or Terminal.
+let sessionMenuModule = null;
+async function drawSessionMenu(s) {
+  const error = document.getElementById('session-menu-error');
+  sessionMenuModule = sessionMenuModule || await import('/static/ui/session-actions.js');
+  sessionMenuModule.mount(document.getElementById('session-menu'), {
+    session: {...s, name: NAME}, hide: ['open', 'terminal'],
+    beforeInput: () => leases.event(NAME, 'blur'),  // this tab's own typing must not make the request busy
+    onChanged: () => { error.textContent = ''; reloadTerminal(); },
+    onKilled: () => { location.href = '/'; },
+    onError: (message) => { error.textContent = message; }});
+}
 async function watchForChildren() {
   if (workspaceOn) return;
   if (query.get('workspace') === '1' || validName(query.get('child')) || prefs.get(pmViewKey(), false)) return activateWorkspace();
   document.getElementById('pm-view-btn').hidden = false;
   try {
     const r = await api('/tree?depth=0');
-    if (r.ok && ((r.data.nodes[NAME] || {}).children || []).length) return activateWorkspace();
+    const root = r.ok && r.data.nodes[NAME] || {};
+    // Children, or a work manager's board that outlived its last PM.
+    if ((root.children || []).length || ((root.widget_revs || {}).board || 0) > 0) return activateWorkspace();
   } catch {}
   setTimeout(watchForChildren, 15000);
 }
@@ -619,8 +659,8 @@ async function watchForChildren() {
   const r = await api('');
   if (!r.ok) { document.body.textContent = 'No such session: ' + NAME; return; }
   const s = r.data;
-  handoffBtn.hidden = s.handoff === 'off';
-  metaListeners.add((m) => { handoffBtn.hidden = m.handoff === 'off'; });
+  drawSessionMenu(s);
+  metaListeners.add((m) => drawSessionMenu({...s, ...m}));
   const offset = s.port - C.portStart;
   const selector = document.getElementById('client-mode');
   const validModes = ['auto', 'desktop', 'mobile'];
@@ -651,8 +691,8 @@ async function watchForChildren() {
   });
   selectClient();
   term.addEventListener('load', focusTerminal);
-  const {title, description, cwd, color} = s;
-  applyMeta({title, description, cwd, color});
+  const {title, description, cwd, color, work_item, prs} = s;
+  applyMeta({title, description, cwd, color, work_item, prs});
 
   await startWidgets();
   await loadScript('/static/browser-panel.js');

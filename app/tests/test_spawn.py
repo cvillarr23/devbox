@@ -40,6 +40,7 @@ def test_child_prompt_names_parent_and_protocol():
     assert text.startswith('do it\n\n')
     assert '`boss`' in text and '--to parent --kind question' in text and '--kind done' in text
     assert 'gh pr create --draft' in text and 'gh pr ready' in text  # the draft/ready contract
+    assert '`devbox wait-ci` and end your turn' in text  # CI waits go to devbox, not a polling loop
     assert spawn.child_prompt('do it', '') == 'do it'
 
 
@@ -225,11 +226,14 @@ async def test_failed_start_discards_session_and_worktree(gateway, monkeypatch):
     def boom(*args):
         raise RuntimeError('zellij failed')
     monkeypatch.setattr(spawn, 'start_agent', boom)
-    async def fake_kill(name):
+    killed_by = []
+    async def fake_kill(name, by=None):
+        killed_by.append(by)
         rt.sessions.pop(name)
     rt.kill = fake_kill
     response = await client.post('/api/sessions/boss/spawn', json={'worktree': 'feat/z', 'origin_cwd': str(repo)})
     assert response.status == 503
+    assert killed_by == ['boss']  # the PM's own rollback is not an ending to wake it for
     assert 'boss-1' not in rt.sessions and not (repo.parent / 'proj-feat-z').exists()
 
 

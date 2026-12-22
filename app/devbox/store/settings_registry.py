@@ -122,6 +122,10 @@ SETTINGS = (
             'ready_when_green (also waits for passing checks; for repositories where Copilot review waits for ready PRs). '
             'Sessions started later pick it up.', env='DEVBOX_SPAWN_PR_FLOW',
             choices=('ready_when_done', 'ready_when_green')),
+    Setting('pm.approve_child_plans', 'bool', False, 'Agents', 'live',
+            'Let a PM session approve its descendants\' plan prompts on your behalf (devbox prompts answer), '
+            'so children can start in plan mode and still run unattended. Permission and question prompts '
+            'stay yours. Each answer is logged with the PM that gave it.', env='DEVBOX_PM_APPROVE_CHILD_PLANS'),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
             'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',
@@ -130,12 +134,21 @@ SETTINGS = (
             'Seconds to wait after the newest message so a burst gets one nudge.'),
     Setting('messages.waiting_after', 'int', 300, 'Messages', 'live',
             'Seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken.'),
+    Setting('hooks.session_state', 'bool', True, 'Messages', 'live',
+            'On session start, resume and /clear, show the agent its hand-off status and open Needs-me items (a few lines).'),
+    Setting('hooks.needs_notice', 'bool', True, 'Messages', 'live',
+            'Tell the agent on its next prompt which of its Needs-me items you ticked or dismissed.'),
+    Setting('hooks.journal_reminder', 'bool', False, 'Messages', 'live',
+            'When an agent finishes a turn after a long stretch with no journal entry, remind it once. Off: it adds a turn.'),
+    Setting('hooks.journal_after', 'int', 2700, 'Messages', 'live',
+            'Seconds without a journal entry before the reminder.'),
     Setting('jira.base_url', 'str', '', 'Work items', 'live',
             'Your Jira site, like https://acme.atlassian.net. Jira keys link to it; without it they show as text.',
             check=parse_url),
     Setting('appearance.theme', 'choice', 'system', 'Appearance', 'live',
             'Colour theme for browsers that have not chosen their own on the Appearance card: system follows the '
-            'OS, hc is high contrast.', choices=('system', 'light', 'dark', 'hc')),
+            'OS, hc is high contrast, grove is a green and cream theme.',
+            choices=('system', 'light', 'dark', 'hc', 'grove')),
     Setting('appearance.density', 'choice', 'auto', 'Appearance', 'live',
             'Control size for browsers that have not chosen their own: auto is compact with a mouse on a wide '
             'screen and comfortable on touch.', choices=('auto', 'compact', 'comfortable')),

@@ -128,6 +128,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `needs_add`, `needs_list`, `needs_done` | `devbox needs add`, `list`, `done` / `dismiss` |
 | `journal_add`, `journal_list` | `devbox journal add`, `list` |
 | `handoff_write`, `handoff_show` | `devbox handoff write`, `show` |
+| `ci_wait` | `devbox wait-ci` (`action`: `add`, `list` or `cancel`) |
 
 Delegated-control tools are not exposed yet.
 
@@ -141,6 +142,7 @@ Sidebar widgets keep their records in one store, so the dashboard, agents and sc
 | `todo` | items | the agent's own plan: `text`, `state` (pending, in_progress, done, blocked) |
 | `journal` | log | what happened: `type` (note, command, link, pr, fix, decision, release, handoff, plan, progress, blocker, question), `text`, `link`, `command`, `output`, `pr`, `state` (a PR's lifecycle), `problem`, `why`, `tags` |
 | `status` | items | the hand-off status block: one item `status` with `goal` (up to 1000 characters), `state` and `next` (up to 3000 each) |
+| `board` | items | a work manager's board: `kind` (effort, dep), `effort` and `uid` (the PM), and for a dep `on`, `on_uid` (the PM it waits on) and `note` |
 | `notes` | text | the session's `notes.md`; `devbox-notes` and the Notes widget are unchanged |
 
 An **items** widget is `sessions/<name>/widgets/<widget>.json`: a list of items, each with an `id`, a version `v`, `added_by`, `updated_by` (`{session, pane, uid}`, or `{session: "user"}` for the dashboard) and timestamps. A **log** widget is append-only `widgets/<widget>.jsonl`, rotated at 1 MiB like the event log; an edit or removal is appended as a record that names the entry, and reads fold it in. Every widget has a `rev` that moves on each write, so a poller can compare one number. For remote sessions the records live on the gateway, like notes; a remote agent reaches them through the relay.
@@ -209,6 +211,23 @@ devbox keeps one `pr` entry per PR on the owning session's journal: on each pass
 
 `devbox handoff write` replaces the status block and adds one `handoff` journal entry with a snapshot of it and the number of open Needs-me items; it needs at least one of goal, state and next, and a field over its limit is refused before anything is written. `devbox handoff show` prints the status block, the open Needs-me items and the newest decision, fix, PR, release, blocker, question and hand-off entries: what a new context reads after `/clear`.
 
+### Work-manager board
+
+`devbox board` (and the MCP tools `board_show`, `board_order`, `board_dep`) is a work manager's board: its efforts (each child session but scratch shells, usually one PM per effort) in the user's priority order, generated from records. The devbox-work-manager skill tells agents how to use it.
+
+```sh
+devbox board show [--json]
+devbox board order PM [PM...]                       # these first, in this order; the rest keep theirs
+devbox board dep add PM --on OTHER [--note TEXT]    # PM waits on OTHER; adding it again replaces the note
+devbox board dep rm PM --on OTHER
+```
+
+Each effort shows its PM's state, its Needs-me count (the open items and pending prompts of the PM and its whole subtree), its status block (`devbox handoff write`), its workers (two levels below the PM) with todo progress, blocked todos and PRs, and the efforts it waits on. A decision list follows: the whole subtree's open `decide` items and pending prompts (scratch shells left out, as `devbox needs` leaves them out), one group per effort in priority order and then "across efforts" (the work manager's own). Items that share a key are one row, under the highest-priority effort among them, and an open do or check item with a decision's key joins its row, so one tick closes them all as in Needs me.
+
+Only the order and the dependencies are stored, in the work manager's `board` widget: one `effort` item per ordered PM (the list order is the priority order) and one `dep` item per dependency. Efforts not ordered yet follow the ordered ones, by name. Items name a PM by its uid as well as its name, so a later session that takes an ended PM's name does not inherit its place. An entry whose PM no live session holds any more shows as ended, and the next `order` or `dep` drops it; a PM that is live but briefly not a child (detached and re-adopted) keeps its entries. Reading the board takes no session lock, so it never recreates the folder of a PM that is being killed. Writes replace the list with the `base_rev` that was read, so a concurrent change refuses the write instead of losing it. `show` reads through the `board` operation, so it works the same over the relay.
+
+In the dashboard, a work manager's PM workspace (a session with grandchildren, or whose board was ever written) gets a **Board** row at the top of the rail. It shows the same board, read through the `board` operation (`POST /api/sessions/<wm>/board`) and read again whenever the tree stream changes something on it. Efforts sit in columns, each with its PM's card, status block, workers and what it waits on, beside the decision list. **Move up** and **Move down** on an effort write the whole order as the user (`PUT …/widgets/board` with `base_rev`; a concurrent change is a 409, and the board reloads). Ticking a decision closes it like a tick in Needs me, and every adder is told. Clicking a worker, a PM or a prompt opens that session. Dependencies show as **Waits on** lines and are edited from the CLI or MCP. On a phone, Board takes the Children tab's place: efforts stack, each PM's workers fold into one line, and a **Board | Decide** switch shows the efforts or the decisions.
+
 Devbox registers the server as `devbox` in the user's `~/.claude.json` (`mcpServers`) and `~/.codex/config.toml` (`[mcp_servers.devbox]`), at home setup and on remote bootstrap. Other servers are never touched, and an existing `devbox` entry is kept. Managed MCP config is not used, because Claude treats it as the only MCP source.
 
 Worktrees made by `devbox spawn --worktree` inherit Claude's folder trust: when the repo is already trusted in `~/.claude.json` (`projects[<path>].hasTrustDialogAccepted`), the new worktree is marked trusted so the child skips the trust dialog. Untrusted repos still prompt, and a missing, unparsable or symlinked `~/.claude.json` is left alone.
@@ -268,8 +287,22 @@ Put an Atlassian API token, and nothing else, in the token file (`chmod 600`). `
 
 Each session has a title (80 characters), a work item and a list of PRs that may span repos. The cards and the PM rail show the work item and one row per PR with its live state.
 
-- `devbox spawn --issue ACME-123` sets the work item at the start; `devbox session set [--title T] [--issue REF] [--pr OWNER/REPO#N]... [--remove-pr OWNER/REPO#N]...` changes them later (`--issue ""` clears the work item). The dashboard sets the same fields through `PATCH /api/sessions/<name>/meta` (`title`, `work_item`, `prs`).
+- `devbox spawn --issue ACME-123` sets the work item at the start; `devbox session set [--title T] [--issue REF] [--pr OWNER/REPO#N]... [--remove-pr OWNER/REPO#N]...` changes them later (`--issue ""` clears the work item). Agents can use the `session_set` MCP tool (`title`, `issue`, `add_pr`, `remove_pr`). The session page's Work widget edits the same fields through `POST /api/sessions/<name>/work`, which takes the `session set` fields and sends only what changed.
 - The PR watcher tracks every PR it matches to the session (view URL in the body, or the checked-out branch) plus every PR in the session's `prs` list, whichever repo or author. A listed PR is shown only: the watcher sends no messages for it and never merges it.
+
+## CI waits (`devbox wait-ci`)
+
+An agent hands a CI wait to devbox instead of running `gh pr checks --watch`, a sleep loop or a monitor: `devbox wait-ci [PR]` (MCP `ci_wait`) stores the wait in `<state>/ci-waits.json`, returns at once, and the agent ends its turn. PR is `OWNER/REPO#N`, a PR URL or a number in the repository of the session's own PR; without one it is the session's PR (the one the watcher matched, else the last in its `prs` list). `--timeout DUR` (default `2h`, at most `24h`, at least a second), `--list` and `--cancel [PR]` (a cancel from a pane cancels only that pane's waits). A wait belongs to the calling pane, so two agents of one session can each wait on the same PR, and to the session's UID, so a later session that reuses the name never inherits it.
+
+While any wait is pending, the runtime polls the waited PRs and commits every 15 seconds, at most four fetches at a time, in a background task that never overlaps itself and is cut off after two minutes, so a slow GitHub never holds up the sessions (the full watcher pass stays at once a minute). Each wait ends with one `github` message to its pane, always urgent (whatever the session or `[messages]` settings say about `github`), so an idle agent gets the usual nudge line:
+
+- `CI passed on o/r#12 at abc1234: 6 checks (URL)` once every check of the head commit completed, none failed and the commit's overall rollup is not pending.
+- `CI failed on o/r#12 at abc1234: test (2 still running) (URL)` as soon as one check fails (including `ACTION_REQUIRED` and `STALE`), without waiting for the slower ones, or when the rollup failed on a check past the first 50 the query lists. The first three failed GitHub Actions jobs follow with their links and log tails, read server-side from the job's own log (`gh api repos/o/r/actions/jobs/N/logs`), which exists once the job finished even while the rest of its run goes on: the lines up to the first `##[error]`, at most 12 lines or 800 characters each.
+- `Stopped waiting for CI on o/r#12 after 2h with build still running (URL)` when the timeout passes; `No checks reported on o/r#12 …` when the head commit still has no checks five minutes after the wait began; `o/r#12 was merged; stopped waiting for its CI` or `… was closed …`; `GitHub has no PR o/r#12 that devbox can read …` at once when GitHub says the PR or repository does not exist (other read errors are retried until the timeout).
+
+A push while waiting moves the wait to the new head commit. A message that cannot be delivered keeps the wait, and is tried again on each poll until an hour past its deadline. A cancel or a restart of the wait while a poll is fetching wins over that poll. While a session waits on its own PR, the watcher's `Failed checks` blocker holds back the new failures, since the wait reports them; once the wait has reported them to the PR's owner they are not repeated, and if the wait is cancelled first the blocker sends them. A wait on another session's PR leaves the owner's blocker alone. Waits of ended sessions are dropped. Reviews and merges keep arriving as before, with or without a wait.
+
+A wait can also name a commit outside any PR: `devbox wait-ci OWNER/REPO@REV`, where REV is a SHA, a branch or a tag. Use it for the build on `main` after a merge or a release tag's workflows. The first poll pins the wait to the commit REV names then, so a later push to the branch does not move it. For the merge commit itself, give its SHA: `devbox wait-ci o/r@$(gh pr view 12 --json mergeCommit -q .mergeCommit.oid)`. The messages are the same, with the commit's page as the link (`CI passed on o/r@main at abc1234: 3 checks (https://github.com/o/r/commit/…)`). A REV that GitHub cannot resolve is retried until the timeout.
 
 ## The PM digest
 
@@ -281,9 +314,9 @@ A PM hears about its children from devbox code instead of running `gh` or readin
 
 Every few seconds the server sends each PM one `update` message from `devbox` that covers everything since the last one, batched by the same `nudge_after` and `batch_window` as nudges, for example `billing-api: acme/billing#41 checks failed · billing-docs: acme/billing#43 merged · billing-ui is waiting on a plan approval`. A prompt's ending names the option the user chose ("the user answered a permission prompt (Yes)", "the user approved the plan") or says it was cleared in the terminal. Text the user typed is never repeated. A child that is waiting on a prompt and has an unread message in the PM's inbox is listed with both. A child's prompt events fold into one line (`billing-api: 4 questions answered, now waiting on a question`). A digest with a merge, failed checks, a prompt that is still pending after `waiting_after` seconds with nobody typing in that child, or a child that ended without a `done` message and was not ended by the PM is sent urgent, so it wakes the PM. A prompt younger than that holds the digest back until it is answered or old enough, and one the user is typing into is reported without waking the PM; prompts answered in the terminal and children the PM ended itself are reported without waking it. Other digests follow the `update` urgency rules above. A merge is no longer also sent to the parent as a `done` message; the child still gets its `github` merged message. The digest cursor is `sessions/<pm>/digest.json`; a PM without one starts from the server's start, so older history is never replayed. A PM whose last child ended keeps its digest.
 
-`devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. It is read-only: answering stays a dashboard user action.
+`devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. Answering stays a dashboard user action, with one opt-in exception: while `pm.approve_child_plans` is on (Settings › Agents, `DEVBOX_PM_APPROVE_CHILD_PLANS`, off by default), `devbox prompts answer CHILD PROMPT_ID --choice yes_auto|yes_manual|feedback [--text ...]` (MCP `session_prompt_answer`) lets a session answer a descendant's **plan** prompt on the user's behalf, so children can start in plan mode and still run unattended. The gateway checks the setting, that CHILD is a descendant and that the prompt is a pending plan, on every path; otherwise it answers 403. Permission, question, trust and idle-input prompts stay the user's. The answer goes through the same claim and screen check as the dashboard's, and is recorded as a `user_action` with `actor` set to the PM and `via: delegated` in both sessions' logs, plus a `plan` journal entry in the child with the plan text and who answered it. The PM's digest names the PM, not the user, as the one who approved.
 
-Children are told to open PRs as drafts and mark them ready when they are done from their side (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, for repositories where Copilot review waits for ready PRs.
+Children are told to open PRs as drafts, mark them ready when they are done from their side, and hand CI waits to `devbox wait-ci` (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, for repositories where Copilot review waits for ready PRs.
 
 ### Merge policy
 
@@ -377,11 +410,16 @@ Every `/oidc/callback` request, for both flows, logs one line: `oidc-callback st
 | Login days | `general.login_days` | `DEVBOX_LOGIN_DAYS` | Next login |
 | Claude remote control | `agents.claude_remote_control` | `DEVBOX_CLAUDE_REMOTE_CONTROL` | After a gateway restart |
 | Spawned PR flow | `spawn.pr_flow` | `DEVBOX_SPAWN_PR_FLOW` | Sessions started afterwards |
+| PMs approve child plans | `pm.approve_child_plans` | `DEVBOX_PM_APPROVE_CHILD_PLANS` | At once |
 | Claude in Chrome | `agents.claude_in_chrome` | `DEVBOX_CLAUDE_IN_CHROME` | After a gateway restart |
 | Nudge kinds | `messages.nudge` | none | At once |
 | Nudge delay | `messages.nudge_after` | none | At once |
 | Batch window | `messages.batch_window` | none | At once |
 | Prompt wake delay | `messages.waiting_after` | none | At once |
+| Show hand-off and open items on start | `hooks.session_state` | none | At once |
+| Tell the agent which items you ticked | `hooks.needs_notice` | none | At once |
+| Journal reminder at Stop (off by default) | `hooks.journal_reminder` | none | At once |
+| Seconds quiet before the reminder | `hooks.journal_after` | none | At once |
 | Theme | `appearance.theme` | none | At once |
 | Density | `appearance.density` | none | At once |
 | Update mode | `updates.mode` | `DEVBOX_UPDATES_MODE` | At once |

@@ -209,6 +209,13 @@ def parse_issue(text):
 def session_patch(meta, args):
     """The meta patch for `devbox session set`: a title, a work item (`issue`, "" clears it) and PRs to add or remove."""
     patch = {}
+    for field in ("title", "issue"):
+        if args.get(field) is not None and not isinstance(args[field], str):
+            raise ValueError("%s must be a string" % field)
+    for field in ("add_pr", "remove_pr"):
+        refs = args.get(field)
+        if refs is not None and not (isinstance(refs, list) and all(isinstance(r, str) for r in refs)):
+            raise ValueError("%s must be a list of strings" % field)
     if args.get("title") is not None:
         patch["title"] = str(args["title"]).strip()
     if args.get("issue") is not None:

@@ -5,8 +5,8 @@ import {IconButton} from './button.js';
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 // A centred dialog box: title and sub, a body, and actions in a footer with the primary last.
-export function Modal({title, sub, children, footer, onClose}) {
-  return html`<div class="dx-modal" role="dialog" aria-modal="true" aria-label=${title}>
+export function Modal({title, sub, children, footer, onClose, scroll}) {
+  return html`<div class=${cx('dx-modal', scroll && 'scroll')} role="dialog" aria-modal="true" aria-label=${title}>
     <div class="mh"><div><h4>${title}</h4>${sub && html`<div class="sub">${sub}</div>`}</div>${onClose && html`<${IconButton} icon="x" label="Close" onClick=${onClose}/>`}</div>
     ${children && html`<div class="mb">${children}</div>`}${footer && html`<div class="mf">${footer}</div>`}</div>`;
 }

@@ -416,3 +416,16 @@ def test_widget_set_forwards_only_items_and_base_rev_from_a_pasted_document(monk
     monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps({'widget': 'needs', 'action': 'get', 'session': 'x', 'rev': 3, 'items': []})))
     args = cli.argparse.Namespace(widget='todo', base_rev=4, base_version=None)
     assert cli._widget_set_args(args) == {'items': [], 'base_rev': 4}
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_reads_the_board_and_a_stale_reorder_is_409(dashboard):
+    client, rt = dashboard
+    await rt.hub.tick()
+    board = await _json(await client.post('/api/sessions/pm/board', json={}))
+    assert [e['session'] for e in board['efforts']] == ['worker'] and board['rev'] == 0
+    entry = {'kind': 'effort', 'effort': 'worker', 'uid': board['efforts'][0]['uid']}
+    saved = await _json(await client.put('/api/sessions/pm/widgets/board', json={'items': [entry], 'base_rev': 0}))
+    assert saved['items'][0]['updated_by'] == {'session': 'user'}
+    await _json(await client.put('/api/sessions/pm/widgets/board', json={'items': [], 'base_rev': 0}), 409)
+    assert (await _json(await client.post('/api/sessions/pm/board', json={})))['items'][0]['effort'] == 'worker'
