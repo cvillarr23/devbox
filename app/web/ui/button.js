@@ -3,8 +3,8 @@ import {Icon} from './icons.js';
 
 // variant: primary | ghost | danger (default is the plain outlined button); size: sm.
 // `focus` forces the focus ring, for showing that state in the catalog.
-export function Button({variant, size, icon, loading, disabled, focus, onClick, children, title, type = 'button'}) {
-  return html`<button type=${type} class=${cx('dx-btn', variant, size, focus && 'force-focus')} disabled=${disabled || loading} onClick=${onClick} title=${title}>
+export function Button({variant, size, icon, loading, disabled, focus, onClick, children, title, type = 'button', ...aria}) {
+  return html`<button type=${type} class=${cx('dx-btn', variant, size, focus && 'force-focus')} disabled=${disabled || loading} onClick=${onClick} title=${title} ...${aria}>
     ${loading ? html`<span class="spin" aria-hidden="true"></span>` : icon && html`<${Icon} n=${icon}/>`}${children}</button>`;
 }
 

@@ -30,12 +30,19 @@ for (const [key, fixture] of Object.entries(FIXTURES)) {
   });
 }
 
+// The on* attributes of every tag, reading quoted values whole: escaped text in an aria-label may
+// say "onerror=" and is inert, while a real handler on a tag is not.
+const VALUE = '(?:=(?:"[^"]*"|[^\\s>"]*))?';
+const TAG = new RegExp('<[a-zA-Z][\\w-]*((?:\\s+[^\\s=>"/]+' + VALUE + ')*)\\s*/?>', 'g');
+const ATTR = new RegExp('\\s([^\\s=>"]+)' + VALUE, 'g');
+const handlerAttributes = (html) => [...html.matchAll(TAG)].flatMap((m) => [...m[1].matchAll(ATTR)].map((a) => a[1])).filter((n) => /^on/i.test(n));
+
 test('every fixture state renders untrusted text as text', () => {
   for (const [key, fixture] of Object.entries(FIXTURES)) {
     for (const [name, fn] of Object.entries(fixture.states)) {
       const out = renderState(fn);
       assert.doesNotMatch(out, /<(img|script)\b/i, `${key} / ${name} rendered markup from text`);
-      assert.doesNotMatch(out, /<[^>]*\son[a-z]+=/i, `${key} / ${name} rendered an inline handler`);
+      assert.deepEqual(handlerAttributes(out), [], `${key} / ${name} rendered an inline handler`);
       assert.doesNotMatch(out, /href="(?!https?:)/i, `${key} / ${name} rendered a non-http(s) link`);
     }
   }
