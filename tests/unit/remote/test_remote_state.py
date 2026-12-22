@@ -1,0 +1,367 @@
+"""A remote (workers pod) session: the gateway's meta.json is mirrored to the helper's state,
+and the helper nudges its idle agents. The fake target runs the real helper (remote.rpc)
+against a second state directory."""
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.store import devbox_store as store
+from devbox.messaging import messages
+from devbox.agents import pane_input
+from devbox.install import release
+from devbox.remote import remote
+from devbox.runtime import runtime
+
+
+class FakeTarget:
+    """Answers Runtime's remote calls with the helper, using the workers' state directory."""
+
+    def __init__(self, gateway_dir, workers_dir):
+        self.gateway_dir, self.workers_dir = gateway_dir, workers_dir
+        self.operations = []
+        self.requests = []
+        self.features = frozenset(release.FEATURES)
+
+    def on_workers(self, fn, *args):
+        os.environ['DEVBOX_STATE_DIR'] = str(self.workers_dir)
+        try:
+            return fn(*args)
+        finally:
+            os.environ['DEVBOX_STATE_DIR'] = str(self.gateway_dir)
+
+    async def call(self, request, timeout=15):
+        self.operations.append(request['operation'])
+        self.requests.append(request)
+        return self.on_workers(remote.rpc, request)
+
+
+@pytest.fixture
+def pods(tmp_path, monkeypatch):
+    gateway, workers = tmp_path / 'gateway', tmp_path / 'workers'
+    gateway.mkdir(), workers.mkdir()
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(gateway))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    rt = runtime.Runtime()
+    rt.sessions['child'] = {'name': 'child', 'port': 7690, 'connection': 'connected', 'environment': 'remote',
+                            'target': {'type': 'remote'}, 'cwd': '/', 'started_at': 1}
+    target = FakeTarget(gateway, workers)
+    rt.remotes['child'] = target
+    return rt, target
+
+
+def workers_meta(target, name='child'):
+    return target.on_workers(store.read_meta, name)
+
+
+@pytest.mark.asyncio
+async def test_meta_is_mirrored_to_the_target_and_follows_every_update(pods):
+    rt, target = pods
+    assert workers_meta(target)['parent'] == ''
+    store.update_meta('child', {'parent': 'pm:2', 'title': 'Fix it'})
+    await rt.sync_meta('child')
+    assert workers_meta(target)['parent'] == 'pm:2'
+    assert workers_meta(target)['title'] == 'Fix it'
+    # Unchanged meta is not sent again; a messages setting is.
+    await rt.sync_meta('child')
+    assert target.operations == ['meta']
+    store.update_meta('child', {'messages': {'nudge': ['update']}})
+    await rt.sync_meta('child')
+    assert workers_meta(target)['messages'] == {'nudge': ['update']}
+
+
+@pytest.mark.asyncio
+async def test_poll_pushes_meta_changes_made_after_connect(pods):
+    rt, target = pods
+    store.update_meta('child', {'color': '#112233'})
+    target.call = _with_snapshot(target)
+    await rt._poll_remote('child', target)
+    assert workers_meta(target)['color'] == '#112233'
+
+
+def _with_snapshot(target):
+    original = target.call
+
+    async def call(request):
+        if request['operation'] == 'snapshot':
+            return {'states': {'child': {'state': 'idle', 'agents': []}}, 'requests': []}
+        return await original(request)
+    return call
+
+
+def _agent(target, agent, state='idle', pane='3'):
+    path = Path(target.workers_dir) / 'sessions/child/agents'
+    target.on_workers(lambda: None)
+    path.mkdir(parents=True, exist_ok=True)
+    (path / (pane + '.json')).write_text(json.dumps(
+        {'agent': agent, 'state': state, 'pid': os.getpid(), 'since': time.time(), 'updated_at': time.time()}))
+
+
+def _urgent_message(target, kind='review', urgent=True):
+    return target.on_workers(lambda: remote.rpc(
+        {'operation': 'deliver', 'session': 'child', 'from': {'session': 'pm', 'pane': '2'}, 'pane': None,
+         'kind': kind, 'body': 'please look', 'urgent': urgent}))
+
+
+def _snapshot(target):
+    return target.on_workers(lambda: remote.rpc({'operation': 'snapshot', 'sessions': ['child']}))
+
+
+def _typed(monkeypatch, results=(True,)):
+    calls, done = [], threading.Event()
+    answers = list(results)
+
+    def type_line(session, pane, text):
+        calls.append((session, pane, text))
+        done.set()
+        return answers.pop(0) if answers else True
+    monkeypatch.setattr(pane_input, 'type_line', type_line)
+    return calls, done
+
+
+@pytest.fixture
+def instant(tmp_path):
+    (tmp_path / 'config.toml').write_text('[messages]\nnudge_after = 0\nbatch_window = 0\n')
+
+
+@pytest.mark.parametrize('agent', ['claude', 'codex'])
+@pytest.mark.parametrize('kind,urgent', [('review', True), ('question', True), ('blocker', True), ('contract', True),
+                                         ('update', True)])
+def test_idle_remote_agent_is_nudged_about_urgent_mail(pods, instant, monkeypatch, agent, kind, urgent):
+    rt, target = pods
+    calls, done = _typed(monkeypatch)
+    _agent(target, agent)
+    _urgent_message(target, kind, urgent)
+    state = _snapshot(target)['states']['child']
+    assert state['unread'] == 1
+    assert done.wait(5)
+    assert calls == [('child', '3', '1 devbox message: run devbox-msg inbox --unread')]
+
+
+def test_busy_agent_and_quiet_mail_are_not_nudged(pods, instant, monkeypatch):
+    rt, target = pods
+    calls, done = _typed(monkeypatch)
+    _agent(target, 'claude', state='working')
+    _urgent_message(target, 'review')
+    _urgent_message(target, 'update', urgent=False)
+    _snapshot(target)
+    assert not done.wait(.5)
+
+
+def test_failed_typing_is_retried(pods, instant, monkeypatch):
+    rt, target = pods
+    calls, done = _typed(monkeypatch, results=(False, True))
+    monkeypatch.setattr(messages, 'NUDGE_RETRY', 0)
+    _agent(target, 'claude')
+    _urgent_message(target, 'blocker')
+    # The nudge thread outlives a snapshot, so stay on the workers' state for this test.
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(target.workers_dir))
+    remote.rpc({'operation': 'snapshot', 'sessions': ['child']})
+    assert done.wait(5)
+    for _ in range(50):
+        if len(calls) > 1:
+            break
+        time.sleep(.1)
+        remote.rpc({'operation': 'snapshot', 'sessions': ['child']})
+    assert len(calls) == 2
+
+
+def _helper_lease(target):
+    return target.on_workers(store.typing_held, 'child')
+
+
+@pytest.mark.asyncio
+async def test_typing_lease_is_mirrored_and_defers_the_helpers_nudge(pods, instant, monkeypatch):
+    rt, target = pods
+    calls, done = _typed(monkeypatch)
+    _agent(target, 'claude')
+    _urgent_message(target, 'review')
+    store.take_typing('child', 'tab-a')
+    await rt._poll_remote('child', target)
+    assert _helper_lease(target)['holder'] == 'tab-a'
+    assert not done.wait(.5)
+    store.release_typing('child', 'tab-a')
+    await rt._poll_remote('child', target)
+    assert _helper_lease(target) is None
+    assert done.wait(5)
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_typing_lease_is_not_sent_to_a_helper_without_the_feature(pods):
+    rt, target = pods
+    target.features = frozenset(f for f in release.FEATURES if f != 'typing')
+    store.take_typing('child', 'tab-a')
+    await rt._poll_remote('child', target)
+    snapshot = [r for r in target.requests if r['operation'] == 'snapshot'][0]
+    assert 'typing' not in snapshot
+    assert _helper_lease(target) is None
+
+
+def test_set_typing_sets_replaces_and_clears(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    store.set_typing('s', {'holder': 'a', 'ttl': 20})
+    assert store.typing_held('s')['holder'] == 'a'
+    store.set_typing('s', {'holder': 'b', 'ttl': 20})
+    assert store.typing_held('s')['holder'] == 'b'
+    store.set_typing('s', {'holder': '', 'ttl': 20})
+    assert store.typing_held('s') is None
+    store.set_typing('s', {'holder': 'a', 'ttl': 20})
+    store.set_typing('s', None)
+    assert store.typing_held('s') is None
+    store.set_typing('s', {'holder': 'a', 'ttl': -1})
+    assert store.typing_held('s') is None
+
+
+def test_type_line_failures_do_not_raise(monkeypatch):
+    def boom(*args, **kwargs):
+        raise FileNotFoundError('zellij')
+    monkeypatch.setattr(pane_input.subprocess, 'run', boom)
+    monkeypatch.setattr(pane_input.subprocess, 'Popen', boom)
+    assert pane_input.type_line('child', '3', 'hi') is False
+
+
+class ZellijOnWorkers:
+    """Stands in for the workers' zellij: names live in a set, creating an existing one is a bug."""
+
+    def __init__(self, monkeypatch, live=()):
+        self.live, self.created = set(live), []
+        monkeypatch.setattr(remote.child_session, 'live_sessions', lambda env=None: sorted(self.live))
+        monkeypatch.setattr(remote.child_session, '_create_detached', self._create)
+        monkeypatch.setattr(remote.child_session.subprocess, 'run', lambda *a, **k: None)
+
+    def _create(self, name, cwd, layout_file, env):
+        assert name not in self.live
+        self.live.add(name)
+        self.created.append((name, Path(layout_file).read_text()))
+
+
+def _resume(target, name, sid):
+    target.on_workers(store.update_meta, name, {})
+    folder = Path(target.workers_dir) / 'sessions' / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'resume.json').write_text(json.dumps(
+        {'agent': 'claude', 'session_id': sid, 'cwd': '/', 'model': '', 'permission_mode': ''}))
+
+
+@pytest.mark.asyncio
+async def test_workers_restart_starts_every_agent_without_a_viewer(pods, monkeypatch):
+    rt, target = pods
+    zellij = ZellijOnWorkers(monkeypatch, live=['kept'])
+    ids = {'child': '11111111-1111-1111-1111-111111111111', 'kept': '22222222-2222-2222-2222-222222222222',
+           'fresh': None}
+    for name, sid in ids.items():
+        if sid:
+            _resume(target, name, sid)
+        await rt._ensure_remote_session(name, target, '/')
+    assert [n for n, _ in zellij.created] == ['child', 'fresh']
+    layouts = dict(zellij.created)
+    assert 'claude --resume ' + ids['child'] in layouts['child']
+    assert 'kept' not in layouts  # a live zellij is not duplicated
+    assert 'ensure-session' in target.operations
+
+
+@pytest.mark.asyncio
+async def test_older_helper_without_ensure_session_falls_back_to_viewer_attach(pods, monkeypatch):
+    rt, target = pods
+
+    async def old_call(request, timeout=15):
+        raise ValueError('Unknown remote operation')
+    target.call = old_call
+    await rt._ensure_remote_session('child', target, '/')  # no raise
+
+
+@pytest.mark.asyncio
+async def test_ensure_with_restoring_recreates_the_zellij_before_the_terminal(pods, monkeypatch, tmp_path):
+    rt, target = pods
+    zellij = ZellijOnWorkers(monkeypatch)
+    ttyd = tmp_path / 'ttyd'
+    ttyd.write_text('#!/usr/bin/env python3\nimport socket, sys, time\n'
+                    'a = sys.argv; s = socket.socket(); s.bind(("127.0.0.1", int(a[a.index("-p") + 1])))\n'
+                    's.listen(); time.sleep(30)\n')
+    ttyd.chmod(0o755)
+    monkeypatch.setenv('DEVBOX_TTYD', str(ttyd))
+    rt.targets['remote'] = {'type': 'remote'}
+    rt.sessions.pop('child')
+    rt.remotes.pop('child')
+    monkeypatch.setattr(runtime.environments, 'resolve', lambda config: _done({'type': 'remote'}))
+    monkeypatch.setattr(runtime, 'Remote', lambda config: _Connectable(target))
+    entry = await rt.ensure('child', 'remote', '/', restoring=True)
+    try:
+        assert entry['connection'] == 'connected'
+        assert [n for n, _ in zellij.created] == ['child']
+    finally:
+        await rt.disconnect('child')
+
+
+async def _done(value):
+    return value
+
+
+class _Connectable:
+    def __init__(self, target):
+        self.target = target
+
+    async def connect(self):
+        pass
+
+    async def call(self, request, timeout=15):
+        return await self.target.call(request, timeout)
+
+    async def close(self):
+        pass
+
+
+def test_relayed_call_waits_out_a_gateway_restart(pods, monkeypatch, capsys):
+    """A spawn queued while the gateway is down is answered once it is back, however long that takes."""
+    rt, target = pods
+    monkeypatch.setattr(remote, 'NOTICE_AFTER', 0)
+    monkeypatch.setenv('DEVBOX_RELAY_WAIT', '100')
+    monkeypatch.setenv('DEVBOX_SESSION', 'child')
+    queue = Path(os.environ['DEVBOX_STATE_DIR']) / 'requests'
+    result = {}
+
+    def call():
+        result['answer'] = remote.queue_request('spawn', {'name': 'x'})
+    caller = threading.Thread(target=call)
+    caller.start()
+    deadline = time.time() + 5
+    while not list(queue.glob('*.json')) and time.time() < deadline:
+        time.sleep(.05)
+    request = next(queue.glob('*.json'))
+    old = time.time() - 60  # older than the previous 30s cutoff, as after a 30s restart
+    os.utime(request, (old, old))
+    time.sleep(.5)  # the gateway is still down: nothing answers
+    assert remote.snapshot([], {})['requests'] == [json.loads(request.read_text())]
+    ident = json.loads(request.read_text())['id']
+    remote.snapshot([], {ident: {'name': 'x'}})  # the gateway is back and answers
+    caller.join(10)
+    assert result['answer'] == {'name': 'x'}
+    assert 'waiting for devbox gateway' in capsys.readouterr().err
+
+
+def test_relay_wait_is_configurable(monkeypatch):
+    assert remote.relay_wait() == 120
+    monkeypatch.setenv('DEVBOX_RELAY_WAIT', '300')
+    assert remote.relay_wait() == 300
+    monkeypatch.setenv('DEVBOX_RELAY_WAIT', 'soon')
+    assert remote.relay_wait() == 120
+
+
+def test_helper_sessions_name_the_helper_as_their_install(monkeypatch):
+    """The shared agent entry and the native CLI shims send these sessions to this helper."""
+    env = remote.owner_env()
+    assert env['DEVBOX_APP_DIR'] == str(remote.ROOT) and env['DEVBOX_PYTHON'] == sys.executable
+    assert env['DEVBOX_BIN_DIR'] == str(remote.ROOT / 'bin')
+    monkeypatch.setattr(sys, 'argv', ['remote.py', 'nothing'])
+    for key in env:
+        monkeypatch.setenv(key, 'a native install')  # recorded, so the test leaves os.environ as it was
+    with pytest.raises(ValueError):
+        remote.main()
+    assert {key: os.environ[key] for key in env} == env

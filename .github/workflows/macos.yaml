@@ -42,7 +42,7 @@ jobs:
           node-version: '24'
       - run: brew install zellij
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest app/tests tests -q
+      - run: python -m pytest tests -q
         env:
           TMPDIR: /tmp  # the default /var/folders/... path overflows macOS's 104-byte AF_UNIX limit
       - run: node --test 'app/tests/**/*.test.{cjs,mjs}'
@@ -57,7 +57,7 @@ jobs:
           for i in $(seq 1 20); do ssh-keyscan -t ed25519 localhost >> ~/.ssh/known_hosts 2>/dev/null && break; sleep 1; done
           ssh -o BatchMode=yes localhost true || { ls -ld ~ ~/.ssh ~/.ssh/authorized_keys; ssh -vv -o BatchMode=yes localhost true; exit 1; }
           ssh -o BatchMode=yes localhost 'echo "non-interactive PATH: $PATH"; python3 --version'
-      - run: python tests/mac_target_smoke.py --host localhost --path "$(dirname "$(command -v python3)")" --path "$(brew --prefix)/bin"
+      - run: python tests/smoke/mac_target_smoke.py --host localhost --path "$(dirname "$(command -v python3)")" --path "$(brew --prefix)/bin"
   native-install:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:macos')
     # scripts/install-macos.sh as a user runs it: Homebrew deps, launchd gateway, the user's own
@@ -65,7 +65,7 @@ jobs:
     runs-on: macos-latest  # Apple Silicon
     timeout-minutes: 30
     env:
-      SMOKE: ${{ github.workspace }}/tests/native_smoke.py
+      SMOKE: ${{ github.workspace }}/tests/smoke/native_smoke.py
     steps:
       - uses: actions/checkout@v4
       - name: A user's own Claude setup and a fake claude on PATH
