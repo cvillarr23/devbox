@@ -985,7 +985,7 @@ class Runtime:
         if operation == 'wait-ci':
             return self.wait_ci(name, args)
         if operation == 'board':
-            return await asyncio.to_thread(board.snapshot, name, self.hub.subtree(name, board.DEPTH), list(self.sessions))
+            return await asyncio.to_thread(board.snapshot, name, self.hub.subtree(name, depth=10), list(self.sessions))
         if operation == 'notes':
             action = args['action']
             if action == 'cat':

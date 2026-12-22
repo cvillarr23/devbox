@@ -250,7 +250,7 @@ def test_counters_count_open_needs_todo_progress_and_blockers():
 
 def test_a_board_write_moves_its_rev_in_the_counters():
     before = widgets.counters('s1')['widget_revs']['board']
-    widgets.patch('s1', 'board', [{'op': 'add', 'fields': {'session': 'pm-a', 'uid': 'u1'}}], AGENT)
+    widgets.patch('s1', 'board', [{'op': 'add', 'fields': {'effort': 'pm-a', 'uid': 'u1'}}], AGENT)
     assert widgets.counters('s1')['widget_revs']['board'] == before + 1
 
 

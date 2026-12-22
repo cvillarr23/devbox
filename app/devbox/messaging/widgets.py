@@ -147,7 +147,7 @@ REGISTRY = {
     # A work manager's board: the efforts' priority order and the dependencies between them (board.py).
     "board": Spec("items", {
         "kind": Field("choice", choices=("effort", "dep"), default="effort"),
-        "session": Field(max_len=64, required=True),
+        "effort": Field(max_len=64, required=True),
         "uid": Field(max_len=64),
         "on": Field(max_len=64),
         "on_uid": Field(max_len=64),
@@ -224,6 +224,12 @@ def read(name, widget, type=None, limit=None):
         entries = [e for e in entries if e.get("type") in wanted]
     limit = LOG_DEFAULT_LIMIT if limit is None else limit
     return {"widget": widget, "shape": shape, "rev": rev, "items": entries[-limit:] if limit else entries}
+
+
+def items_now(name, widget):
+    """An items widget's items, read without the session lock: writes are atomic, so one read is
+    consistent, and a folder that is being archived is not recreated by the read."""
+    return _items_doc(name, widget)["items"]
 
 
 def revs(name):

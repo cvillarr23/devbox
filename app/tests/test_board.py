@@ -1,6 +1,7 @@
 """`devbox board` and the board_* MCP tools: a work manager's board, built from the tree and the widget store."""
 import io
 import json
+import os
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -17,7 +18,7 @@ import mcp_server
 import runtime
 
 TREE = {'wm': None, 'pm-ui': 'wm', 'pm-api': 'wm', 'pm-docs': 'wm', 'ui-369': 'pm-ui', 'ui-368': 'pm-ui',
-        'relay': 'ui-369', 'api-467': 'pm-api', 'scratch': 'wm'}
+        'relay': 'ui-369', 'helper': 'relay', 'api-467': 'pm-api', 'scratch': 'wm'}
 
 
 def node(name, **extra):
@@ -39,6 +40,7 @@ async def rt(tmp_path, monkeypatch):
     """The TREE as live sessions; `cli.invoke` runs the widget and board operations as the detected session."""
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))  # never the developer's own default environment
     r = runtime.Runtime()
     for name in TREE:
         r.sessions[name] = {'name': name, 'port': 7697, 'connection': 'stopped', 'environment': 'local',
@@ -50,15 +52,15 @@ async def rt(tmp_path, monkeypatch):
             store.set_parent(name, parent + ':0')
     store.update_meta('scratch', {'kind': 'shell'})
     r.tree = nodes()
-    monkeypatch.setattr(r.hub, 'subtree', lambda root, depth=2: {n: v for n, v in r.tree.items() if n in _below(root)})
+    monkeypatch.setattr(r.hub, 'subtree', lambda root, depth=2: {n: v for n, v in r.tree.items() if n in _below(root, depth)})
     monkeypatch.setattr(cli, 'invoke', lambda session, op, args: _invoke(r, session, op, args))
     monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'wm', 'pane': '0'})
     return r
 
 
-def _below(root):
+def _below(root, depth):
     found, level = {root}, [root]
-    while level:
+    for _ in range(depth):
         level = [c for c, p in TREE.items() if p in level]
         found.update(level)
     return found
@@ -66,7 +68,7 @@ def _below(root):
 
 def _invoke(r, session, op, args):
     if op == 'board':
-        return board.snapshot(session, r.hub.subtree(session, board.DEPTH), list(r.sessions))
+        return board.snapshot(session, r.hub.subtree(session, depth=10), list(r.sessions))
     return r.widget_command(session, args)
 
 
@@ -101,7 +103,7 @@ async def test_order_puts_the_named_efforts_first_and_survives_a_new_runtime(rt,
     shown = json.loads(run_cli(monkeypatch, capsys, 'show', '--json'))
     assert efforts(shown) == ['pm-docs', 'pm-ui', 'pm-api']
     stored = widgets.read('wm', 'board')['items']
-    assert [(i['kind'], i['session'], i['uid']) for i in stored] == [
+    assert [(i['kind'], i['effort'], i['uid']) for i in stored] == [
         ('effort', name, store.ensure_uid(name)) for name in ('pm-docs', 'pm-ui', 'pm-api')]
     # The records are files in the work manager's folder: a new gateway process reads the same order.
     again = runtime.Runtime()
@@ -118,9 +120,10 @@ async def test_a_reused_pm_name_does_not_inherit_the_old_pm_s_place(rt, monkeypa
     assert efforts(shown) == ['pm-api', 'pm-docs', 'pm-ui']
     assert shown['efforts'][0]['waits_on'] == []
     assert {i['kind'] for i in shown['stale']} == {'effort', 'dep'}
-    assert 'Ended: pm-api, pm-ui (dropped by the next board order)' in board.lines(shown)
+    assert shown['ended'] == ['pm-ui']  # the dep's waiting end, pm-api, is still live
+    assert 'Ended: pm-ui (their board entries are dropped by the next board order or dep)' in board.lines(shown)
     run_cli(monkeypatch, capsys, 'order', 'pm-docs')
-    assert [i['session'] for i in widgets.read('wm', 'board')['items']] == ['pm-docs']
+    assert [i['effort'] for i in widgets.read('wm', 'board')['items']] == ['pm-docs']
 
 
 @pytest.mark.asyncio
@@ -129,7 +132,7 @@ async def test_deps_add_renote_and_remove(rt, monkeypatch, capsys):
     assert '   waits on pm-ui: Needs-me keys (#369)' in out.splitlines()
     run_cli(monkeypatch, capsys, 'dep', 'add', 'pm-api', '--on', 'pm-ui', '--note', 'keys')
     deps = [i for i in widgets.read('wm', 'board')['items'] if i['kind'] == 'dep']
-    assert [(d['session'], d['on'], d['note']) for d in deps] == [('pm-api', 'pm-ui', 'keys')]
+    assert [(d['effort'], d['on'], d['note']) for d in deps] == [('pm-api', 'pm-ui', 'keys')]
     shown = await rt.operation('wm', 'board', {})
     assert shown['efforts'][0]['waits_on'] == [{'id': deps[0]['id'], 'session': 'pm-ui', 'title': '', 'note': 'keys'}]
     run_cli(monkeypatch, capsys, 'dep', 'rm', 'pm-api', '--on', 'pm-ui')
@@ -155,7 +158,7 @@ async def test_a_board_that_changed_since_the_read_is_not_overwritten(rt, monkey
     board.order(cli.board_request, cli.widget_request, ['pm-docs'])
     with pytest.raises(ValueError, match='the board changed meanwhile'):
         board.order(lambda: stale, cli.widget_request, ['pm-ui'])
-    assert [i['session'] for i in widgets.read('wm', 'board')['items']] == ['pm-docs']
+    assert [i['effort'] for i in widgets.read('wm', 'board')['items']] == ['pm-docs']
 
 
 @pytest.mark.asyncio
@@ -198,17 +201,21 @@ async def test_the_decision_list_groups_by_effort_priority_and_shared_key(rt, mo
     add_need('api-467', 'Ship the v2 API?', key='api-v2')
     add_need('api-467', 'Not a decision', kind='do')
     add_need('wm', 'Kill pm-docs?')
-    rt.tree = nodes(relay={'prompts': [{'id': '0-2', 'type': 'plan'}]}, wm={'prompts': [{'id': '0-9', 'type': 'input'}]})
+    add_need('wm', 'Ship the v2 API?', key='api-v2')  # the same decision asked across efforts: one row, under pm-api
+    rt.tree = nodes(relay={'prompts': [{'id': '0-2', 'type': 'plan'}]}, wm={'prompts': [{'id': '0-9', 'type': 'input'}]},
+                    scratch={'prompts': [{'id': '0-1', 'type': 'permission'}]}, helper={'prompts': [{'id': '0-3', 'type': 'plan'}]})
     shown = await rt.operation('wm', 'board', {})
     groups = [(g['session'], [r['text'] for r in g['rows']], [p['session'] for p in g['prompts']]) for g in shown['decisions']]
-    assert groups == [('pm-ui', ['Journal edits: append-only or rewrite?'], ['relay']),
+    assert groups == [('pm-ui', ['Journal edits: append-only or rewrite?'], ['helper', 'relay']),
                       ('pm-api', ['Ship the v2 API?'], []),
-                      (None, ['Kill pm-docs?'], [])]
-    assert [i['session'] for i in shown['decisions'][1]['rows'][0]['items']] == ['pm-api', 'api-467']
+                      (None, ['Kill pm-docs?'], ['scratch', 'wm'])]
+    assert sorted(i['session'] for i in shown['decisions'][1]['rows'][0]['items']) == ['api-467', 'pm-api', 'wm']
     text = board.lines(shown)
-    assert text[text.index('Decisions for you: 4'):] == [
-        'Decisions for you: 4', '  pm-ui', '    ui-369/n1 Journal edits: append-only or rewrite?  [ui-369]', '    prompt: relay (plan)',
-        '  pm-api', '    pm-api/n1 Ship the v2 API? x2  [api-467, pm-api]', '  across efforts', '    n1 Kill pm-docs?  [wm]']
+    assert text[text.index('Decisions for you: 7'):] == [
+        'Decisions for you: 7', '  pm-ui', '    ui-369/n1 Journal edits: append-only or rewrite?  [ui-369]',
+        '    prompt: helper (plan)', '    prompt: relay (plan)',
+        '  pm-api', '    n2 Ship the v2 API? x3  [api-467, pm-api, wm]', '  across efforts', '    n1 Kill pm-docs?  [wm]',
+        '    prompt: scratch (permission)', '    prompt: wm (input)']
 
 
 @pytest.mark.asyncio
@@ -235,3 +242,51 @@ async def test_the_mcp_tools(rt):
 def test_board_ships_to_remote_targets():
     import bootstrap
     assert 'devbox/messaging/board.py' in bootstrap.BUNDLE_APP_FILES
+
+
+@pytest.mark.asyncio
+async def test_counts_cover_the_whole_subtree_while_worker_lines_stop_two_levels_down(rt):
+    add_need('helper', 'Pick a port')
+    rt.tree = nodes(helper={'prompts': [{'id': '0-1', 'type': 'plan'}]})
+    effort = next(e for e in (await rt.operation('wm', 'board', {}))['efforts'] if e['session'] == 'pm-ui')
+    assert (effort['needs_open'], effort['prompts']) == (1, 1)
+    assert 'helper' not in [w['session'] for w in effort['workers']]
+
+
+@pytest.mark.asyncio
+async def test_a_live_pm_briefly_off_the_tree_keeps_its_place(rt, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'order', 'pm-ui', 'pm-api')
+    run_cli(monkeypatch, capsys, 'dep', 'add', 'pm-api', '--on', 'pm-ui')
+    rt.tree = nodes(wm={'children': ['pm-api', 'pm-docs', 'scratch']})  # pm-ui detached; the hub has not seen it come back
+    shown = await rt.operation('wm', 'board', {})
+    assert shown['stale'] == [] and shown['ended'] == []
+    run_cli(monkeypatch, capsys, 'order', 'pm-docs')
+    stored = widgets.read('wm', 'board')['items']
+    assert [(i['kind'], i['effort']) for i in stored] == [('effort', 'pm-docs'), ('effort', 'pm-ui'), ('effort', 'pm-api'), ('dep', 'pm-api')]
+
+
+@pytest.mark.asyncio
+async def test_a_board_read_never_recreates_an_ending_pm_s_folder(rt):
+    import shutil
+    shutil.rmtree(store.session_dir('pm-docs'))  # killed and archived; the hub and the runtime have not caught up
+    shown = await rt.operation('wm', 'board', {})
+    assert not os.path.exists(store.session_dir('pm-docs'))
+    assert next(e for e in shown['efforts'] if e['session'] == 'pm-docs')['uid'] == ''
+    with pytest.raises(ValueError, match='pm-docs has no session uid'):
+        board.order(cli.board_request, cli.widget_request, ['pm-docs'])
+    assert not os.path.exists(store.session_dir('pm-docs'))
+
+
+@pytest.mark.asyncio
+async def test_a_board_with_no_efforts_still_shows_its_decisions(rt, monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'ui-368', 'pane': '0'})
+    add_need('ui-368', 'Handed-up question')
+    out = run_cli(monkeypatch, capsys, 'show')
+    assert 'Decisions for you: 1' in out and 'Handed-up question' in out
+
+
+@pytest.mark.asyncio
+async def test_a_subtree_read_of_the_board_keeps_each_entry_s_effort(rt, monkeypatch, capsys):
+    run_cli(monkeypatch, capsys, 'dep', 'add', 'pm-api', '--on', 'pm-ui')
+    doc = await rt.operation('wm', 'widget', {'action': 'get', 'widget': 'board', 'scope': 'subtree'})
+    assert [(i['session'], i['effort'], i['on']) for i in doc['items']] == [('wm', 'pm-api', 'pm-ui')]
