@@ -190,11 +190,17 @@ def _import_map():
     return '<script type="importmap">' + (WEB / 'ui/importmap.json').read_text().strip() + '</script>'
 
 
+def _appearance_defaults():
+    """The gateway's theme and density defaults for ui/boot.js, which applies them where a browser has no choice of its own."""
+    values = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
+    return '<script>window.devboxAppearance=' + json.dumps(values).replace('<', '\\u003c') + '</script>'
+
+
 def page(name):
     config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
               'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
     text = (WEB / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
-    text = text.replace(IMPORT_MAP_MARKER, _import_map())
+    text = text.replace(IMPORT_MAP_MARKER, _import_map()).replace('</head>', _appearance_defaults() + '</head>', 1)
     return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
 

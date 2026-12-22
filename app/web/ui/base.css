@@ -223,6 +223,18 @@
 .dx-listbox mark { background: none; color: inherit; font-weight: 700 }
 .dx-listbox .none { padding: 7px 10px; color: var(--muted); font-size: var(--fs-xs) }
 
+/* Page body and form helpers shared by pages built from fields (Settings). */
+.dx-page { max-width: 760px; margin: 0 auto; padding: var(--s-5) var(--pad-x); display: grid; gap: var(--s-4) }
+.dx-note { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; margin: 0 }
+.dx-note.err { color: var(--bad) }
+.dx-note.ok { color: var(--done) }
+.dx-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center }
+.dx-checks { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5) }
+.dx-checks label { display: flex; align-items: center; gap: var(--s-2) }
+.dx-out { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: var(--s-3); font: var(--fs-xs)/1.5 var(--font-mono); margin: 0 }
+.dx-page .dx-section .bd > [data-key], .dx-page .dx-section .bd > form { padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line-soft); display: grid; gap: var(--s-3) }
+.dx-page .dx-section .bd > .dx-field, .dx-page .dx-section .bd > .dx-note, .dx-page .dx-section .bd > .dx-list, .dx-page .dx-section .bd > .dx-actions, .dx-page .dx-section .bd > div { padding: var(--s-3) var(--pad-x) }
+
 /* The "devbox vX is available" banner (update-banner.js), on the home page and under Settings. */
 .dx-update { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--r-panel); padding: var(--s-4) var(--pad-x); margin: var(--s-4) auto; max-width: 1200px; display: grid; gap: var(--s-3) }
 .dx-update[hidden] { display: none }
