@@ -29,6 +29,12 @@ test('the stored choices from before modes migrate', () => {
   assert.deepEqual(stored('grove'), {theme: 'grove', mode: 'system'});
 });
 
+test('a mode set since modes shipped wins over a theme saved before them', () => {
+  assert.deepEqual(stored('system', 'dark'), {theme: 'graphite', mode: 'dark'});
+  assert.deepEqual(stored('light', 'system'), {theme: 'graphite', mode: 'system'});
+  assert.deepEqual(stored('dark', null), {theme: 'graphite', mode: 'dark'});
+});
+
 test('a stored theme keeps its stored mode, and an unknown theme is no choice', () => {
   assert.deepEqual(stored('grove', 'light'), {theme: 'grove', mode: 'light'});
   assert.deepEqual(stored('grove', 'sepia'), {theme: 'grove', mode: 'system'});

@@ -192,8 +192,14 @@ def _import_map():
 
 
 def _appearance_defaults():
-    """The gateway's theme, mode and density defaults for ui/boot.js, which applies them where a browser has no choice of its own."""
-    values = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'mode', 'density')}
+    """The gateway's theme, mode and density defaults for ui/boot.js, which applies them where a browser has no choice of its own.
+
+    The mode is None while it is at its default, so boot.js can tell a theme saved before modes (light,
+    dark, system) from one paired with a mode set since.
+    """
+    values = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
+    mode = settings_registry.resolve('appearance.mode')
+    values['mode'] = None if mode['source'] == 'default' else mode['value']
     return '<script>window.devboxAppearance=' + json.dumps(values).replace('<', '\\u003c') + '</script>'
 
 

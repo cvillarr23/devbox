@@ -246,7 +246,7 @@ async def test_settings_page_and_about(dashboard, monkeypatch):
     r = await client.get("/settings")
     text = await r.text()
     assert r.status == 200 and 'id="app"' in text and "settings.js" in text
-    assert 'window.devboxAppearance={"theme": "graphite", "mode": "system", "density": "auto"}' in text
+    assert 'window.devboxAppearance={"theme": "graphite", "density": "auto", "mode": null}' in text
     assert (await client.get("/api/settings/about")).status == 200
     monkeypatch.setenv("DEVBOX_NATIVE", "1")
     r = await client.get("/api/settings/about")
@@ -261,10 +261,10 @@ async def test_a_theme_saved_before_modes_still_reaches_the_page(dashboard, home
     client, _ = dashboard
     (home / "local.toml").write_text('[appearance]\ntheme = "light"\n')
     text = await (await client.get("/settings")).text()
-    assert 'window.devboxAppearance={"theme": "light", "mode": "system", "density": "auto"}' in text
+    assert 'window.devboxAppearance={"theme": "light", "density": "auto", "mode": null}' in text
     settings_registry.update({"appearance.theme": "grove", "appearance.mode": "dark"})
     text = await (await client.get("/settings")).text()
-    assert 'window.devboxAppearance={"theme": "grove", "mode": "dark", "density": "auto"}' in text
+    assert 'window.devboxAppearance={"theme": "grove", "density": "auto", "mode": "dark"}' in text
     with pytest.raises(ValueError):
         settings_registry.update({"appearance.mode": "sepia"})
 

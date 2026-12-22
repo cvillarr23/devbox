@@ -116,11 +116,11 @@ function AppearanceSection({settings, onSave}) {
   const themeRow = html`<${Field} id="appearance-theme" label="Theme" hint=${themeHint(look, shown)}>
     <${Select} id="appearance-theme" label="Theme" value=${look.theme} options=${THEME_OPTIONS} onChange=${(theme) => commit({...look, theme})}/><//>`;
   const modeRow = html`<${Field} id="appearance-mode" label="Mode" hint=${modeHint(look, shown)}>
-    <${Seg} label="Mode" options=${Object.values(MODE_LABELS)} value=${MODE_LABELS[shown.mode]} disabled=${fixed || look.mode === 'system'} onChange=${(label) => commit({...look, mode: label.toLowerCase()})}/><//>`;
+    <${Seg} id="appearance-mode" label="Mode" options=${Object.values(MODE_LABELS)} value=${MODE_LABELS[shown.mode]} disabled=${fixed || look.mode === 'system'} onChange=${(label) => commit({...look, mode: label.toLowerCase()})}/><//>`;
   const followRow = html`<${Field} id="appearance-follow" label="Follow system" hint=${followHint(look)}>
     <${Switch} id="appearance-follow" label="Follow system" checked=${!fixed && look.mode === 'system'} disabled=${fixed} onChange=${(on) => commit({...look, mode: on ? 'system' : shown.mode})}/><//>`;
   const densityRow = html`<${Field} id="appearance-density" label="Density" hint=${byKey['appearance.density']?.description}>
-    <${Seg} label="Density" options=${Object.values(DENSITY_LABELS)} value=${DENSITY_LABELS[dens]} onChange=${pickDensity}/><//>`;
+    <${Seg} id="appearance-density" label="Density" options=${Object.values(DENSITY_LABELS)} value=${DENSITY_LABELS[dens]} onChange=${pickDensity}/><//>`;
   return html`<${Section} title="Appearance" heading=${2}>
     <p class="dx-note">The choice you make here applies in this browser. Browsers that have not chosen use the gateway default, which is the last choice saved here.</p>
     ${themeRow}${modeRow}${followRow}${densityRow}<//>`;

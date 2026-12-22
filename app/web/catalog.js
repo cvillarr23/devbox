@@ -1,7 +1,7 @@
 // /dev/components: every component in each of its fixture states, with switches for theme,
 // density and width. Plugin overrides show beside the default they replace.
 import {html, render, useState, Seg, Select, TopBar, Badge, registry} from 'devbox/ui';
-import {appearance, setAppearance} from './ui/boot.js';
+import {appearance, resolved, setAppearance} from './ui/boot.js';
 import {FIXTURES} from './ui/fixtures/index.js';
 
 // Every theme in each mode it declares, plus Graphite following the system.
@@ -35,7 +35,9 @@ function Overrides() {
 }
 
 function Catalog() {
-  const [th, setTh] = useState(() => keyOf(THEMES, appearance().theme + '/' + appearance().mode) || 'System');
+  // A stored pair with no entry of its own (Grove following the system) shows as the pair in effect.
+  const [th, setTh] = useState(() => keyOf(THEMES, appearance().theme + '/' + appearance().mode)
+    || keyOf(THEMES, resolved().theme + '/' + resolved().mode) || 'System');
   const [density, setDensity] = useState(document.documentElement.dataset.density === 'comfortable' ? 'Comfortable' : 'Compact');
   const [width, setWidth] = useState('Sidebar 340');
   const pickTheme = (k) => { setTh(k); const [theme, mode] = THEMES[k].split('/'); setAppearance({theme, mode}); };
