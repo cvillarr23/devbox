@@ -68,9 +68,9 @@
 
   function commandBlock(group) {
     const box = el('div', undefined, 'update-commands');
-    if (group.label) box.append(el('div', group.label, 'muted'));
+    if (group.label) box.append(el('div', group.label, 'dx-muted'));
     const code = el('pre', group.commands.join('\n'));
-    const copy = el('button', 'Copy');
+    const copy = el('button', 'Copy', 'dx-btn sm');
     copy.type = 'button';
     copy.onclick = async () => {
       try { await root.navigator.clipboard.writeText(code.textContent); copy.textContent = 'Copied'; }
@@ -95,7 +95,7 @@
 
   function offer(status, text, label, extra) {
     status.textContent = text + ' ';
-    const again = el('button', label);
+    const again = el('button', label, 'dx-btn sm');
     again.type = 'button';
     again.onclick = () => updateNow(status, extra);
     status.append(again);
@@ -109,20 +109,20 @@
     if (box.hidden) return;
     const head = el('div', undefined, 'update-head');
     head.append(el('strong', d.title));
-    if (d.url) { const a = el('a', 'Release'); a.href = d.url; a.target = '_blank'; a.rel = 'noopener'; head.append(a); }
+    if (d.url) { const a = el('a', 'Release', 'dx-link'); a.href = d.url; a.target = '_blank'; a.rel = 'noopener'; head.append(a); }
     if (d.version) {
-      const later = el('button', 'Later');
+      const later = el('button', 'Later', 'dx-btn sm ghost');
       later.type = 'button';
       later.onclick = () => { try { root.localStorage.setItem(DISMISSED, JSON.stringify({version: d.version, at: Date.now()})); } catch (e) {} box.hidden = true; };
       head.append(later);
     }
     box.append(head);
-    if (d.detail) box.append(el('div', d.detail, 'muted'));
+    if (d.detail) box.append(el('div', d.detail, 'dx-muted'));
     if (d.result) box.append(el('div', d.result, 'update-warning'));
     if (d.warning) box.append(el('div', d.warning, 'update-warning'));
     if (d.canUpdate) {
-      const row = el('div', undefined, 'update-commands'), status = el('span', d.safe ? `Busy now: ${d.safe}.` : '', 'muted');
-      const now = el('button', 'Update now');
+      const row = el('div', undefined, 'update-commands'), status = el('span', d.safe ? `Busy now: ${d.safe}.` : '', 'dx-muted');
+      const now = el('button', 'Update now', 'dx-btn sm primary');
       now.type = 'button';
       now.onclick = () => updateNow(status);
       row.append(now, status);
