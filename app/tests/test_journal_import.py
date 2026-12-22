@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import cli
+from devbox.cli import cli
 from devbox.messaging import journal_import
 from test_journal import as_session, rt, run_cli  # noqa: F401  (rt is a fixture)
 

@@ -282,7 +282,7 @@ async def test_remote_session_replays_through_forward(relayed):
 
 import sys as _sys
 
-import cli
+from devbox.cli import cli
 
 URL = auth_url('cli-state')
 

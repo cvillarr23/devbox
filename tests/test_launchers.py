@@ -54,3 +54,26 @@ def test_release_gate_runs_as_a_module_from_app():
     result = run(['-m', 'release_gate', '--help'], {'PATH': '/usr/bin:/bin'}, cwd=APP)
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith('usage:')
+
+
+def test_old_mcp_server_still_imports_cli_by_its_flat_name(worker):
+    """mcp_server imports cli inside every tool, so one started before a helper upgrade imports the new launcher."""
+    code = ('import sys; sys.path.insert(0, %r); import cli; '
+            'print(cli.widget_request.__name__, cli.current_session.__name__, cli.invoke.__name__)' % str(helper(worker)))
+    result = run(['-c', code], worker)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ['widget_request', 'current_session', 'invoke']
+
+
+@pytest.mark.parametrize('script,args', [('cli.py', ['devbox', '--help']), ('devbox-status', ['--help']),
+                                         ('mcp_server.py', None)])
+def test_installed_entry_points_run_under_safe_path(worker, script, args):
+    env = {**worker, 'PYTHONSAFEPATH': '1'}
+    if args is None:  # the MCP server answers initialize on stdio
+        request = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}}
+        result = run([str(helper(worker) / script)], env, input=json.dumps(request) + '\n')
+        assert json.loads(result.stdout.splitlines()[0])['id'] == 1, result.stderr
+    else:
+        result = run([str(helper(worker) / script), *args], env)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.startswith('usage:')

@@ -10,9 +10,9 @@ import pytest
 import pytest_asyncio
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import cli
+from devbox.cli import cli
 from devbox.store import devbox_store as store
-import mcp_server
+from devbox.cli import mcp_server
 from devbox.messaging import todo
 from devbox.messaging import widgets
 from devbox.messaging import messages
