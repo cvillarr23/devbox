@@ -17,6 +17,7 @@ from devbox.store import environments
 from devbox.store import events
 import spawn as child_session
 from devbox.secrets import auth_relay
+from devbox.messaging import board
 import bootstrap
 import ci_waits
 import diagnostics
@@ -261,7 +262,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci')
+                  'prompt-answer', 'wait-ci', 'board')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -310,12 +311,14 @@ class Runtime:
         store._atomic_write(str(self.path.parent / 'sessions.json'),
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
-    async def ensure(self, name, target='local', cwd='', restoring=False):
+    async def ensure(self, name, target='local', cwd='', restoring=False, expect_target=None):
         if not (store.valid_name(name) if restoring else store.valid_new_name(name)):
             raise ValueError('Invalid session or environment')
         async with self.lock:
             if target not in self.targets:  # under the lock, so a DELETE of the environment cannot slip in after
                 raise ValueError('Invalid session or environment')
+            if expect_target is not None and not _same_target(expect_target, self.targets[target]):
+                raise ValueError('Its environment was retargeted; kill the session and start a new one')  # checked under the lock, so an edit cannot slip in after
             old = self.sessions.get(name)
             if old and self.children.get(name) and self.children[name].returncode is None:
                 if old['connection'] == 'connected':
@@ -981,6 +984,8 @@ class Runtime:
             return await self.session_set(name, args)
         if operation == 'wait-ci':
             return self.wait_ci(name, args)
+        if operation == 'board':
+            return await asyncio.to_thread(board.snapshot, name, self.hub.subtree(name, depth=10), list(self.sessions))
         if operation == 'notes':
             action = args['action']
             if action == 'cat':

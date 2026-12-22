@@ -224,6 +224,7 @@
 .dx-menu button .dx-icon { color: var(--muted) }
 .dx-menu button.danger, .dx-menu button.danger .dx-icon { color: var(--bad) }
 .dx-menu .hint { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: var(--fs-xs) }
+.dx-menu.inline { position: static; min-width: 0; border: 0; box-shadow: none; padding: 0 }
 .dx-menu hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0 }
 .dx-combo { position: relative }
 .dx-combo .dx-input { padding-right: 34px; font-family: var(--font-mono); font-size: var(--fs-xs) }
@@ -277,3 +278,7 @@
 .dx-step { overflow-wrap: anywhere }
 .dx-step.in_progress .dx-row .tt { font-weight: 600 }
 .dx-step.blocked .dx-row .tt { color: var(--bad) }
+.dx-impact-h { margin: 0 0 var(--s-2); font-size: var(--fs-sm); color: var(--muted); font-weight: 600 }
+.dx-impact { margin: 0; padding-left: var(--s-5); display: grid; gap: var(--s-2); font-size: var(--fs-sm); overflow-wrap: anywhere }
+.dx-modal.scroll { max-height: calc(100dvh - 2 * var(--s-5)); grid-template-rows: auto minmax(0, 1fr) auto }
+.dx-modal.scroll > .mb { overflow-y: auto }

@@ -307,7 +307,7 @@
       if (n.connection && n.connection !== 'connected') sub.append(el('span', n.connection));
       main.append(sub);
       b.append(main);
-      wrap.append(b);
+      wrap.append(b, sessionMenu(n, 'rail'));
       out.append(wrap);
     }
     out.append(el('div', 'Shells', 'ws-section'));
@@ -315,7 +315,9 @@
       const b = railButton(null, mode === 'child' && selected === sh.name, () => select(sh.name));
       b.dataset.child = sh.name;
       b.append(el('span', '>_', 'ws-dot'), el('span', sh.name, 'ws-name'));
-      out.append(b);
+      const item = el('div', undefined, 'ws-item');
+      item.append(b, sessionMenu({...sh, kind: 'shell'}, 'rail'));
+      out.append(item);
     }
     const actions = el('div', undefined, 'ws-rail-actions');
     actions.append(action('+ Shell', openShell), action('Adopt…', () => window.devboxMembership && devboxMembership.adopt(ctx.pm)), action('+ New child…', () => { selected = null; mode = 'new'; setUrl(null); ctx.onMode && ctx.onMode(mode); render(); syncFrames(); }));
@@ -336,7 +338,8 @@
       for (const n of state.ended) d.append(el('div', n.title || n.name, 'ws-sub'));
       out.append(d);
     }
-    rail.replaceChildren(out);
+    keepFocus(() => rail.replaceChildren(out));
+    pruneMenus();
   }
 
   // The rail's first row: the subtree's prompts plus its open Needs-me items.
@@ -397,66 +400,42 @@
 
   const hideKey = () => 'ws.' + ctx.pm + '.hideTerminal';
 
-  // The child header's rarely used controls, behind one ⋯ button. Phones get the same menu.
-  let openMenu = null;  // {name, wrap, dispose}: the child's menu while it is open
+  // The ⋯ menu of a child or shell, drawn by the shared session-actions component into a host element that
+  // lives as long as the page: the rail and header re-render often, and an open menu must survive that.
+  const menuHosts = new Map();
 
-  function childMenu(n) {
-    if (openMenu && openMenu.name === n.name && !openMenu.wrap.querySelector('.dx-menu').hidden) return openMenu.wrap;  // a live patch must not close it
-    if (openMenu) openMenu.dispose();
-    const hidden = !!ctx.prefs.get(hideKey(), false);
-    const items = [
-      ['Open full terminal ↗', () => { location.href = M.terminalHref(n.name, ctx.pm, isPhone()); }],
-      !isPhone() && ['Maximize ⤢', () => setMaximized(true)],
-      [hidden ? 'Show terminal ▾' : 'Hide terminal ▴', () => { ctx.prefs.set(hideKey(), !hidden); lastText = {}; render(); syncFrames(); }],
-      ['Message', () => showMessages(n.name)],
-      window.devboxMembership && n.kind !== 'shell' && ['Detach', () => devboxMembership.detach(n.name, ctx.pm)]];
-    const wrap = el('span', undefined, 'dx-menuwrap');
-    const trigger = el('button', '⋯', 'btn ws-more');
-    trigger.type = 'button';
-    trigger.title = trigger.ariaLabel = 'Session actions';
-    trigger.setAttribute('aria-haspopup', 'menu');
-    trigger.setAttribute('aria-expanded', 'false');
-    const menu = el('div', undefined, 'dx-menu');
-    menu.setAttribute('role', 'menu');
-    menu.hidden = true;
-    const close = (refocus) => {
-      menu.hidden = true;
-      trigger.setAttribute('aria-expanded', 'false');
-      dispose();
-      if (refocus) trigger.focus();
-    };
-    const outside = (e) => { if (!wrap.contains(e.target)) close(false); };
-    const leave = () => close(false);  // focus moving into the terminal iframe: its clicks and keys never reach this document
-    const dispose = () => {
-      document.removeEventListener('click', outside, true);
-      removeEventListener('blur', leave);
-    };
-    for (const [label, fn] of items.filter(Boolean)) {
-      const b = el('button', label);
-      b.type = 'button';
-      b.setAttribute('role', 'menuitem');
-      b.onclick = () => { close(true); fn(); };
-      menu.append(b);
+  // Moving a menu host into a rebuilt container drops focus from an open menu's item; put it back.
+  function keepFocus(rebuild) {
+    const at = document.activeElement;
+    const inMenu = at && at.closest && at.closest('.ws-menu-host');
+    rebuild();
+    if (inMenu && at.isConnected) at.focus();
+  }
+
+  // A child that has gone takes its menu, and any open Kill dialog, with it.
+  function pruneMenus() {
+    const live = new Set([...Object.keys(state.nodes || {}), ...M.shells(state).map((sh) => sh.name)]);
+    for (const [key, host] of menuHosts) {
+      if (live.has(key.slice(key.indexOf(':') + 1))) continue;
+      window.devboxSessionActions.unmount(host);
+      menuHosts.delete(key);
     }
-    trigger.onclick = () => {
-      if (!menu.hidden) return close(true);
-      menu.hidden = false;
-      trigger.setAttribute('aria-expanded', 'true');
-      document.addEventListener('click', outside, true);
-      addEventListener('blur', leave);
-      menu.querySelector('button').focus();
-    };
-    menu.onkeydown = (e) => {
-      const list = [...menu.querySelectorAll('button')];
-      const at = list.indexOf(document.activeElement);
-      const to = {ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1}[e.key];
-      if (to !== undefined) { e.preventDefault(); list[(to + list.length) % list.length].focus(); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-      else if (e.key === 'Tab') close(false);
-    };
-    wrap.append(trigger, menu);
-    openMenu = {name: n.name, wrap, dispose};
-    return wrap;
+  }
+
+  function sessionMenu(n, where) {
+    const key = where + ':' + n.name;
+    if (!menuHosts.has(key)) menuHosts.set(key, el('span', undefined, 'ws-menu-host'));
+    const host = menuHosts.get(key);
+    const header = where === 'header';
+    const hidden = !!ctx.prefs.get(hideKey(), false);
+    const extra = header ? [
+      !isPhone() && {id: 'maximize', icon: 'split', label: 'Maximize', run: () => setMaximized(true)},
+      {id: 'hide-terminal', icon: 'terminal', label: hidden ? 'Show terminal' : 'Hide terminal', run: () => { ctx.prefs.set(hideKey(), !hidden); lastText = {}; render(); syncFrames(); }},
+      {id: 'message', icon: 'message', label: 'Message', run: () => showMessages(n.name)},
+      window.devboxMembership && n.kind !== 'shell' && {id: 'detach', icon: 'handoff', label: 'Detach', run: () => devboxMembership.detach(n.name, ctx.pm)}].filter(Boolean) : [];
+    window.devboxSessionActions.mount(host, {session: n, extra, urls: {terminal: M.terminalHref(n.name, ctx.pm, isPhone())}, beforeInput: (s) => leases.event(s.name, 'blur'),
+      onError: (message) => alert(message)});
+    return host;
   }
 
   function renderChild() {
@@ -482,10 +461,10 @@
       bar.append(mail);
     }
     const actions = el('div', undefined, 'ws-actions');
-    actions.append(childMenu(n));
+    actions.append(sessionMenu(n, 'header'));
     title.append(actions);
     h.append(title, bar);
-    header.replaceChildren(h);
+    keepFocus(() => header.replaceChildren(h));
     syncChip();
     termBox.hidden = !!ctx.prefs.get(hideKey(), false) && cardsOn();
     renderLinks(n);

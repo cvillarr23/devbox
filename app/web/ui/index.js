@@ -18,6 +18,7 @@ export {Field, Input, Textarea, Select, Switch, Seg} from './fields.js';
 export {Combobox} from './combobox.js';
 export {Menu} from './menu.js';
 export {Modal, Sheet, Overlay} from './overlay.js';
+export {SessionActions, KillDialog, KillBody} from './session-actions.js';
 export {Cmd} from './cmd.js';
 export {ActivityFeed} from './activity.js';
 export {NotesPad} from './notes.js';

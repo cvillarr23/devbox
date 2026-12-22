@@ -236,6 +236,36 @@ def needs_parser(sub):
     merge.add_argument('--key', help='the key to share (default: one the items already have)')
 
 
+def board_request():
+    """The detected session's board, from the `board` operation."""
+    return invoke(widget_caller(None)[0], 'board', {})
+
+
+def run_board(args):
+    from devbox.messaging import board
+    if args.action == 'order':
+        board.order(board_request, widget_request, args.sessions)
+    elif args.action == 'dep':
+        board.dep(board_request, widget_request, 'remove' if args.dep_action == 'rm' else 'add', args.session, args.on, args.note)
+    shown = board_request()
+    print(json.dumps(shown, indent=2) if args.json else '\n'.join(board.lines(shown)))
+
+
+def board_parser(sub):
+    board = sub.add_parser('board', help="a work manager's board: its efforts in priority order, generated from records")
+    actions = board.add_subparsers(dest='action', required=True)
+    show = actions.add_parser('show', help='the efforts (PMs) in order with status, workers, PRs and deps, then the decisions')
+    order = actions.add_parser('order', help='put these efforts first, in this order (the others keep theirs, after them)')
+    order.add_argument('sessions', nargs='+', metavar='PM')
+    dep = actions.add_parser('dep', help='record or remove "effort PM waits on effort OTHER"')
+    dep.add_argument('dep_action', choices=('add', 'rm'), metavar='add|rm')
+    dep.add_argument('session', metavar='PM')
+    dep.add_argument('--on', required=True, metavar='OTHER', help='the effort it waits on')
+    dep.add_argument('--note', help='add: what it waits for, in a few words')
+    for action in (show, order, dep):
+        action.add_argument('--json', action='store_true', help='print the board as JSON')
+
+
 def run_journal(args):
     from devbox.messaging import journal
     if args.action == 'add':
@@ -1072,6 +1102,7 @@ def main():
         todo_parser(sub)
         journal_parser(sub)
         handoff_parser(sub)
+        board_parser(sub)
         session_parser(sub)
         wait_ci_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
@@ -1099,6 +1130,8 @@ def main():
             return run_journal(args)
         if args.command == 'handoff':
             return run_handoff(args)
+        if args.command == 'board':
+            return run_board(args)
         if args.command == 'session':
             return run_session(args)
         if args.command == 'wait-ci':
