@@ -213,6 +213,8 @@ def rpc(request):
         name = request['session']
         if not store.valid_name(name):
             raise ValueError('Invalid session')
+        from devbox.messaging import hook_context
+        hook_context.drop_mirror(name)  # a session reusing this name must not inject this one's state
         # No pipes: run() with captured output waits for every holder of them, and
         # zellij's server can inherit them, which would hang this helper.
         subprocess.run(['zellij', 'delete-session', '-f', name], stdin=subprocess.DEVNULL,

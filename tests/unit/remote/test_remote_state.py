@@ -500,6 +500,24 @@ async def test_helper_clock_skew_does_not_hide_a_user_tick(pods, monkeypatch):
 @pytest.mark.asyncio
 async def test_a_killed_session_is_not_recreated_by_the_mirror(pods):
     rt, target = pods
-    del rt.sessions['child']
+    del rt.sessions['child'], rt.remotes['child']  # killed: its relay is gone
     await rt.sync_hook_state('child', target)
     assert target.operations == []
+
+
+@pytest.mark.asyncio
+async def test_mirror_is_sent_before_the_session_is_registered_and_dropped_on_kill(pods):
+    from devbox.messaging import hook_context
+    rt, target = pods
+    del rt.sessions['child']  # a new session: its remote is set, its entry not yet
+    _state_on_gateway()
+    await rt.sync_hook_state('child', target)
+    assert 'Goal: Ship it' in target.on_workers(hook_context.session_start, 'child')
+    target.on_workers(remote.rpc, {'operation': 'kill', 'session': 'child'})
+    assert target.on_workers(hook_context._mirror, 'child') is None
+
+
+def test_mirror_is_not_prepared_for_a_session_with_no_directory(pods):
+    from devbox.messaging import hook_context
+    assert hook_context.mirror_for('ghost') is None
+    assert not os.path.exists(store.session_dir('ghost'))

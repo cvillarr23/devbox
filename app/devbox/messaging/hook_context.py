@@ -42,6 +42,14 @@ def _mirror(name):
     return found if isinstance(found, dict) else None
 
 
+def drop_mirror(name):
+    """Forget NAME's mirror (helper side, when the session is killed)."""
+    try:
+        os.remove(_mirror_path(name))
+    except OSError:
+        pass
+
+
 def _now(name):
     """The time in the gateway's clock when NAME is mirrored (the mirror's item times are the gateway's,
     and the helper's clock may differ), else this machine's."""
@@ -80,6 +88,8 @@ def mirror_for(name):
     """Read-only, so it can't recreate a session killed meanwhile; the caller allocates the uid first.
     What a remote helper needs to inject NAME's state (gateway side): the resolved hook settings,
     the status block, the Needs-me items (open, plus those closed by someone else, which are all a notice reports) and the newest journal time."""
+    if not os.path.isdir(store.session_dir(name)):  # killed meanwhile: widget reads would recreate it
+        return None
     items = widgets.read(name, "needs")["items"]
     closed = [i for i in items if i.get("state") in ("done", "dismissed") and _closed_by_other(i, name)]
     entries = widgets.read(name, "journal", limit=1)["items"]
