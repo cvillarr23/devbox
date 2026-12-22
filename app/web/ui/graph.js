@@ -6,7 +6,7 @@ import {html, cx} from './html.js';
 import {Icon} from './icons.js';
 import {Badge, Dot, PR, PRBadge, WorkItem} from './badge.js';
 import {Progress} from './progress.js';
-import {Chip} from './chip.js';
+import {FilterBar} from './chip.js';
 import {IconButton, Button} from './button.js';
 import {Card} from './card.js';
 import {Empty} from './states.js';
@@ -68,10 +68,10 @@ const KIND_LABELS = [['session', 'Sessions'], ['wi', 'Work items'], ['pr', 'PRs'
 
 /** The node-type chips, Needs me only, and an optional trailing control. counts: {kind: n}. */
 export function GraphFilters({kinds, onKinds, counts = {}, needsOnly, onNeedsOnly, trailing}) {
-  return html`<div class="dx-filter" role="group" aria-label="Node types">
-    ${KIND_LABELS.map(([k, label]) => html`<${Chip} key=${k} pressed=${kinds[k]} count=${counts[k]} onClick=${() => onKinds({...kinds, [k]: !kinds[k]})}>${label}<//>`)}
-    <${Chip} icon="flag" pressed=${needsOnly} onClick=${() => onNeedsOnly(!needsOnly)}>Needs me only<//>
-    ${trailing && html`<span class="grow"></span>${trailing}`}</div>`;
+  const options = [...KIND_LABELS.map(([k, label]) => ({value: k, label, pressed: kinds[k], count: counts[k]})),
+    {value: 'needs', label: 'Needs me only', icon: 'flag', pressed: needsOnly}];
+  const toggle = (v) => (v === 'needs' ? onNeedsOnly(!needsOnly) : onKinds({...kinds, [v]: !kinds[v]}));
+  return html`<${FilterBar} multi label="Node types" options=${options} onChange=${toggle} trailing=${trailing}/>`;
 }
 
 const clampZoom = (z) => Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round(z * 100) / 100));
