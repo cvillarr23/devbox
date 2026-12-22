@@ -260,5 +260,5 @@
 .dx-notes .bar .status { flex: 1; color: var(--muted); font-size: var(--fs-xs) }
 .dx-notes .dx-md { padding: 0; max-height: 60vh; overflow: auto }
 .dx-notes .dx-textarea { height: auto; padding: var(--s-3) var(--s-4); font-family: var(--font-mono); font-size: var(--fs-xs); resize: vertical }
-.dx-notes .dx-banner { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--warn); border-radius: var(--r-ctl); font-size: var(--fs-sm) }
+.dx-notes .dx-banner { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--waiting); border-radius: var(--r-ctl); font-size: var(--fs-sm) }
 .dx-notes .dx-banner .acts { display: flex; gap: var(--s-3); flex-wrap: wrap }

@@ -58,7 +58,7 @@ function CodeBlock({text}) {
 function Fold({head, folds, onFold, children}) {
   const open = !folds.includes(head.text);
   return html`<details class="dx-fold" open=${open} onToggle=${(e) => e.target.open !== open && onFold(head.text, e.target.open)}>
-    <summary>${inline(head.inline)}</summary>${children}</details>`;
+    <summary><span>${inline(head.inline)}</span></summary>${children}</details>`;
 }
 
 function block(b, i, opts) {

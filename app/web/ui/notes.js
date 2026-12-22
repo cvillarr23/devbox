@@ -1,6 +1,7 @@
 // The Notes pad: rendered Markdown by default, a text box in Edit mode, and the banner shown when
 // the file changed outside the page. Presentational: the widget owns loading, saving and merging,
 // so the catalog renders every state from fixtures.
+import {useEffect, useRef} from 'preact/hooks';
 import {html} from './html.js';
 import {Button} from './button.js';
 import {Textarea} from './fields.js';
@@ -15,12 +16,15 @@ function Conflict({onTheirs, onMine}) {
 }
 
 export function NotesPad({content, edit, onEdit, onInput, onToggleTask, folds, onFold, conflict, onTheirs, onMine, status, rev, onEscape}) {
+  const root = useRef(null);
+  // Entering Edit puts the cursor in the text box; autofocus is not reapplied on a remount.
+  useEffect(() => { const t = edit && root.current && root.current.querySelector('textarea'); if (t) t.focus(); }, [edit]);
   const body = edit
-    ? html`<${Textarea} rows=${16} value=${content} label="Notes" placeholder=${PLACEHOLDER} spellcheck="false" autofocus onKeyDown=${(e) => e.key === 'Escape' && onEscape && onEscape()} onInput=${onInput}/>`
+    ? html`<${Textarea} rows=${16} value=${content} label="Notes" placeholder=${PLACEHOLDER} spellcheck="false" onKeyDown=${(e) => e.key === 'Escape' && onEscape && onEscape()} onInput=${onInput}/>`
     : content.trim()
       ? html`<${Markdown} key=${rev} src=${content} onToggleTask=${onToggleTask} folds=${folds} onFold=${onFold} copyable/>`
       : html`<${Empty} title="No notes yet. Press Edit to write some."/>`;
-  return html`<div class="dx-notes">
+  return html`<div class="dx-notes" ref=${root}>
     ${conflict && html`<${Conflict} onTheirs=${onTheirs} onMine=${onMine}/>`}
     <div class="bar"><span class="status" role="status">${status}</span><${Button} onClick=${onEdit}>${edit ? 'Done' : 'Edit'}<//></div>
     ${body}</div>`;
