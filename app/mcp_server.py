@@ -324,10 +324,11 @@ def _tools():
                   'choice': _string('yes_auto, yes_manual or feedback', enum=['yes_auto', 'yes_manual', 'feedback']),
                   'text': _string('What to change (required with feedback)')},
                  ['child', 'prompt_id', 'choice']), session_prompt_answer),
-        ('ci_wait', "Hand a PR's CI wait to devbox instead of polling (gh pr checks --watch, sleep loops): returns "
-                    'at once, then devbox sends you one github message when the checks finish or one fails, with '
-                    'the failed jobs\' log tails. End your turn after calling it.',
-         _schema({'pr': _string("OWNER/REPO#N, a PR URL or N; default: this session's PR"),
+        ('ci_wait', "Hand a PR's or commit's CI wait to devbox instead of polling (gh pr checks --watch, sleep "
+                    'loops): returns at once, then devbox sends you one github message when the checks finish or '
+                    'one fails, with the failed jobs\' log tails. End your turn after calling it.',
+         _schema({'pr': _string("OWNER/REPO#N, a PR URL or N, or a commit as OWNER/REPO@SHA, BRANCH or TAG "
+                                "(the main build after a merge); default: this session's PR"),
                   'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
                   'action': _string('add (default), list or cancel', enum=['add', 'list', 'cancel'])}), ci_wait),
     ]
