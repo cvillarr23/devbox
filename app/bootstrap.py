@@ -12,4 +12,7 @@ if __name__ == '__main__':
 else:
     # A helper process started before an upgrade keeps its old code, which still imports this file by
     # its old name (cli.py: remote.queue_request, diagnostics.py: bootstrap.managed_link).
-    from devbox.install.bootstrap import *  # noqa: F401,F403
+    import importlib
+
+    # Every attribute, private ones too: the old spawn.py calls bootstrap._backup_once and _write_atomic.
+    globals().update({k: v for k, v in vars(importlib.import_module('devbox.install.bootstrap')).items() if not k.startswith('__')})
