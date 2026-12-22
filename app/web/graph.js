@@ -20,7 +20,7 @@ function graphSession(s, sessions) {
   const titles = new Map((s.pr_list || []).map((pr) => [String(pr.ref).toLowerCase(), pr.title]));
   const prs = card.prs.map((pr) => ({...pr, title: titles.get(`${pr.repo}#${pr.n}`.toLowerCase()) || undefined}));
   return {...card, prs, wi: card.wi && {...card.wi, title: shown.title || undefined}, parent: S.parentOf(s), parentGone: !!s.parent_gone,
-    kind: s.kind, key: shown.key, needsOwn: s.needs_open || 0, links: shown.links};
+    uid: s.uid || undefined, kind: s.kind, key: shown.key, needsOwn: s.needs_open || 0, links: shown.links};
 }
 
 // Matches the density breakpoint in boot.js and the home page.

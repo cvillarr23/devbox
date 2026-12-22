@@ -134,3 +134,12 @@ test('max: Infinity keeps every node, so counts taken that way see the types the
   assert.equal(G.build(many, {max: 30}).nodes.filter((n) => n.kind === 'pr').length, 0);
   assert.equal(G.build(many, {max: Infinity}).nodes.filter((n) => n.kind === 'pr').length, 30);
 });
+
+test('a session started again under a reused name is a new node, so a selection of the old one does not follow it', () => {
+  const before = G.build([S('pm', {uid: 'u1'}), S('w', {uid: 'u2', parent: 'pm', key: '#9', wi: {kind: 'github', ref: '#9'}})]);
+  const after = G.build([S('pm', {uid: 'u1'}), S('w', {uid: 'u3', parent: 'pm', key: '#9', wi: {kind: 'github', ref: '#9'}})]);
+  const ids = (g) => g.nodes.map((n) => n.id).sort();
+  assert.ok(ids(before).includes('s:w#u2') && !ids(after).includes('s:w#u2') && ids(after).includes('s:w#u3'));
+  assert.ok(after.edges.some((e) => e.from === 's:pm#u1' && e.to === 's:w#u3' && e.kind === 'parent'), 'the parent link still goes by name');
+  assert.ok(ids(after).includes('w:github:#9@w#u3'), 'a repo-less work item stays with that run of the session');
+});

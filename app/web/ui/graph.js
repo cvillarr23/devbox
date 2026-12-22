@@ -11,6 +11,7 @@ import {IconButton, Button} from './button.js';
 import {Card} from './card.js';
 import {Empty} from './states.js';
 import {Section} from './section.js';
+import {sessionId} from './graph-model.js';
 import {List, Row} from './list.js';
 import {get} from './registry.js';
 import {safeUrl} from './safe-url.js';
@@ -188,7 +189,8 @@ export function GraphDetail({graph, id, actions}) {
 }
 
 // A click on a link inside a row (work item, PR) follows the link and does not also open the session.
-const unlessLink = (fn) => (e) => { if (!e.target.closest('a')) fn(); };
+// Only a real link counts: a work item without a URL renders an <a> with no href, and tapping it opens the row.
+export const unlessLink = (fn) => (e) => { if (!e.target.closest('a[href]')) fn(); };
 
 const blockedCount = (s) => (s.blocked === true ? 1 : Number(s.blocked) || 0);
 
@@ -211,7 +213,7 @@ function TreeRow({row, onOpen}) {
 
 /** Rows of a root and its subtree, or of the standalone sessions, under one section. */
 function TreeGroup({rows, title, badge, onOpen}) {
-  return html`<${Section} title=${title} badge=${badge} heading=${2}><${List}>${rows.map((r) => html`<${TreeRow} key=${r.session.name} row=${r} onOpen=${onOpen}/>`)}<//><//>`;
+  return html`<${Section} title=${title} badge=${badge} heading=${2}><${List}>${rows.map((r) => html`<${TreeRow} key=${sessionId(r.session)} row=${r} onOpen=${onOpen}/>`)}<//><//>`;
 }
 
 /** Tree rows as runs that each start at a root: the runs with children, and the roots standing alone. */
@@ -229,7 +231,7 @@ function groups(rows) {
 export function GraphTree({rows, links = [], onOpen}) {
   if (!rows.length) return html`<${Empty} big title="No sessions to show." hint="Sessions you start show up here."/>`;
   const {kept, alone} = groups(rows);
-  return html`${kept.map((rs) => html`<${TreeGroup} key=${rs[0].session.name} rows=${rs} onOpen=${onOpen}
+  return html`${kept.map((rs) => html`<${TreeGroup} key=${sessionId(rs[0].session)} rows=${rs} onOpen=${onOpen}
       title=${rs[0].session.title || rs[0].session.name} badge=${html`<${Badge} tone="accent">PM<//>`}/>`)}
     ${alone.length > 0 && html`<${TreeGroup} rows=${alone} title=${kept.length ? 'Other sessions' : 'Sessions'} onOpen=${onOpen}/>`}
     ${links.length > 0 && html`<${Section} title="Links between issues" heading=${2}><${List}>${links.map((l) => html`<${Row} key=${l.from.id + l.to.id}

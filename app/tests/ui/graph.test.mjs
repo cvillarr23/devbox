@@ -66,3 +66,14 @@ test('a phone row links each PR that has a URL and shows progress and blockers',
   assert.match(out, />2\/9</);
   assert.match(out, /2 blocked/);
 });
+
+test('a phone row opens its session unless the tap is on a real link; an <a> without href does not count', async () => {
+  const {unlessLink} = await ui('graph.js');
+  let opened = 0;
+  const tap = unlessLink(() => { opened += 1; });
+  const target = (matches) => ({closest: (sel) => (matches(sel) ? {} : null)});
+  tap({target: target((sel) => sel === 'a' || sel === 'a[href]')});
+  assert.equal(opened, 0, 'a PR or issue link follows the link');
+  tap({target: target((sel) => sel === 'a')});
+  assert.equal(opened, 1, 'a Jira key with no URL opens the session');
+});

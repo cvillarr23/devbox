@@ -59,9 +59,9 @@ function workItemProvider(s) {
 
 /** The work item's node id. A GitHub key without a repo ("#9", from a branch name) stays with its
  * own session, since #9 in two repos are two different issues. */
-function workItemId(provider, key, sessionName) {
+function workItemId(provider, key, sessionKey) {
   const k = String(key).toLowerCase();
-  if (provider === 'github' && k.startsWith('#')) return `w:github:${k}@${sessionName}`;
+  if (provider === 'github' && k.startsWith('#')) return `w:github:${k}@${sessionKey}`;
   return `w:${provider}:${k}`;
 }
 
@@ -81,8 +81,13 @@ function linkTarget(key) {
   return /^[^#\s]+\/[^#\s]+#\d+$/.test(text) ? workItemId('github', text) : null;
 }
 
+/** A session's node id. Names are reused after a session ends, so the uid is part of it when the API has
+ * one: a session killed and started again under its name is a new node, and a selection of the old one
+ * does not carry over to it. */
+export const sessionId = (s) => 's:' + (s.uid ? `${s.name}#${s.uid}` : s.name);
+
 function sessionNode(s) {
-  return {id: 's:' + s.name, kind: 'session', label: s.title || s.name, session: s, w: SESSION_BOX[0], h: SESSION_BOX[1]};
+  return {id: sessionId(s), kind: 'session', label: s.title || s.name, session: s, w: SESSION_BOX[0], h: SESSION_BOX[1]};
 }
 
 function workItemNode(s, id) {
@@ -103,23 +108,24 @@ function collect(order, kinds) {
   const add = (n) => { if (!nodes.has(n.id)) nodes.set(n.id, n); return nodes.get(n.id); };
   const join = (from, to, kind, label) => { const id = `${from}>${to}`; if (!edges.has(id)) edges.set(id, {id, from, to, kind, label}); };
   const names = new Set(order.map((r) => r.session.name));
+  const ids = new Map(order.map((r) => [r.session.name, sessionId(r.session)]));
   const wiOf = new Map();
   if (kinds.session) {
     for (const {session: s} of order) {
       add(sessionNode(s));
-      if (parentShown(s, names)) join('s:' + s.parent, 's:' + s.name, 'parent');
+      if (parentShown(s, names)) join(ids.get(s.parent), sessionId(s), 'parent');
     }
   }
   for (const {session: s} of order) {
     if (!kinds.wi || !(s.key || (s.wi && s.wi.ref))) continue;
-    const id = workItemId(workItemProvider(s), s.key || s.wi.ref, s.name);
+    const id = workItemId(workItemProvider(s), s.key || s.wi.ref, sessionId(s).slice(2));
     add(workItemNode(s, id));
     wiOf.set(s.name, id);
-    if (kinds.session) join('s:' + s.name, id, 'link');
+    if (kinds.session) join(sessionId(s), id, 'link');
   }
   for (const {session: s} of order) {
     if (!kinds.pr) break;
-    const from = wiOf.get(s.name) || (kinds.session ? 's:' + s.name : null);
+    const from = wiOf.get(s.name) || (kinds.session ? sessionId(s) : null);
     for (const pr of s.prs || []) {
       if (!pr || !pr.repo || pr.n == null) continue;
       add(prNode(pr, kinds));
