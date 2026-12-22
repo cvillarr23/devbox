@@ -14,9 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.store import devbox_store as store
 from devbox.messaging import messages
 from devbox.agents import pane_input
-import release
-import remote
-import runtime
+from devbox.install import release
+from devbox.remote import remote
+from devbox.runtime import runtime
 
 
 class FakeTarget:

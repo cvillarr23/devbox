@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import release  # noqa: E402
+from devbox.install import release  # noqa: E402
 from devbox.agents import usage  # noqa: E402
 
 FIXTURE = Path(__file__).parent / 'fixtures/usage/transcript.jsonl'
@@ -81,6 +81,6 @@ def test_transcript_path_and_status(tmp_path):
 
 
 def test_feature_announced_and_bundled():
-    import bootstrap
+    from devbox.install import bootstrap
     assert 'usage' in release.FEATURES
     assert 'devbox/agents/usage.py' in bootstrap.BUNDLE_APP_FILES

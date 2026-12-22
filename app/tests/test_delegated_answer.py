@@ -16,8 +16,8 @@ from devbox.store import events  # noqa: E402
 from devbox.messaging import messages  # noqa: E402
 from devbox.agents import pane_input  # noqa: E402
 from devbox.agents import prompt_answer  # noqa: E402
-import runtime  # noqa: E402
-import server  # noqa: E402
+from devbox.runtime import runtime  # noqa: E402
+from devbox.gateway import server  # noqa: E402
 from devbox.messaging import widgets  # noqa: E402
 from test_prompt_answer import ME, FakeTerm  # noqa: E402
 

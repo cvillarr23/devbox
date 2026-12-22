@@ -8,10 +8,10 @@ import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import release
-import runtime
-import server
-import updates
+from devbox.install import release
+from devbox.runtime import runtime
+from devbox.gateway import server
+from devbox.install import updates
 
 UPDATE_ENV = ("DEVBOX_UPDATES_MODE", "DEVBOX_UPDATES_CHANNEL", "DEVBOX_UPDATES_CHECK_EVERY", "DEVBOX_UPDATES_WINDOW",
               "DEVBOX_NATIVE", "KUBERNETES_SERVICE_HOST", "DEVBOX_CONFIG")

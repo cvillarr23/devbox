@@ -1,6 +1,6 @@
 import os
 
-from browser import clear_foreign_lock
+from devbox.runtime.browser import clear_foreign_lock
 
 
 def lock(profile, owner):

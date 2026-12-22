@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-import bootstrap
+from devbox.install import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import work_items
 from devbox.agents import pane_input
@@ -19,8 +19,9 @@ from devbox.agents import prompt_templates
 from devbox.secrets import secrets_config
 from devbox.store import settings_registry
 from devbox.store import user_config
+from devbox.paths import APP_ROOT
 
-ROOT = Path(__file__).resolve().parent
+ROOT = APP_ROOT
 AGENTS = ("claude", "codex")
 CLAUDE_MODELS = ("opus", "sonnet", "haiku")
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),

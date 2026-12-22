@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 /opt/devbox/app/clipboard.py xclip "$@"
+PYTHONPATH=/opt/devbox/app exec python3 -P -m devbox.runtime.clipboard xclip "$@"

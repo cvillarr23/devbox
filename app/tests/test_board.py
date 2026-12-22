@@ -15,7 +15,7 @@ from devbox.messaging import board
 from devbox.messaging import widgets
 from devbox.store import devbox_store as store
 import mcp_server
-import runtime
+from devbox.runtime import runtime
 
 TREE = {'wm': None, 'pm-ui': 'wm', 'pm-api': 'wm', 'pm-docs': 'wm', 'ui-369': 'pm-ui', 'ui-368': 'pm-ui',
         'relay': 'ui-369', 'helper': 'relay', 'api-467': 'pm-api', 'scratch': 'wm'}
@@ -240,7 +240,7 @@ async def test_the_mcp_tools(rt):
 
 
 def test_board_ships_to_remote_targets():
-    import bootstrap
+    from devbox.install import bootstrap
     assert 'devbox/messaging/board.py' in bootstrap.BUNDLE_APP_FILES
 
 

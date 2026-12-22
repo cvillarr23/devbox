@@ -162,6 +162,6 @@ def test_dry_run_reports_refusal_without_failing(state):
 
 def test_migrated_state_restores_through_runtime(state, monkeypatch):
     go('--to', 'workers')
-    import runtime
+    from devbox.runtime import runtime
     rt = runtime.Runtime()
     assert sorted(rt.to_restore) == ['a', 'b']  # c was already moved and is not marked

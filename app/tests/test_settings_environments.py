@@ -11,8 +11,8 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from devbox.store import environments
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 
 
 @pytest.fixture

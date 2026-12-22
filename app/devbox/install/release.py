@@ -1,8 +1,9 @@
 """Release version and helper protocol, shared by the gateway and the remote helper."""
 import json
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+from devbox.paths import APP_ROOT
+
+HERE = APP_ROOT
 PROTOCOL = 2
 # Written into the helper bundle by bootstrap: the content hash it was built from.
 BUNDLE_STAMP = 'BUNDLE'

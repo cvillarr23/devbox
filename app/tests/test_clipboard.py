@@ -8,18 +8,18 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import clipboard  # noqa: E402
+from devbox.runtime import clipboard  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
-SCRIPT = os.path.join(ROOT, "app", "clipboard.py")
+APP = os.path.join(ROOT, "app")
 SHIMS = ("clip", "xclip", "xsel", "wl-copy", "wl-paste")
 
 
 def run(flavor, args=(), stdin=b"", tty=None, new_session=False):
-    env = {"PATH": os.environ["PATH"]}
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": APP}
     if tty:
         env["DEVBOX_CLIP_TTY"] = tty
-    return subprocess.run([sys.executable, SCRIPT, flavor, *args], input=stdin, env=env,
+    return subprocess.run([sys.executable, "-m", "devbox.runtime.clipboard", flavor, *args], input=stdin, env=env,
                           capture_output=True, start_new_session=new_session)
 
 
@@ -108,7 +108,7 @@ class ShimTest(unittest.TestCase):
             self.assertTrue(os.stat(path).st_mode & stat.S_IXUSR, name)
             with open(path) as f:
                 body = f.read()
-            self.assertIn(f"clipboard.py {name} ", body)
+            self.assertIn(f"devbox.runtime.clipboard {name} ", body)
 
     def test_copy_writes_osc52_to_tty(self):
         cases = [
@@ -149,8 +149,8 @@ class ShimTest(unittest.TestCase):
                              ("wl-paste", ["--version"])):
             master, slave = pty.openpty()  # a tty stdin that never sends data would block a copy
             try:
-                r = subprocess.run([sys.executable, SCRIPT, flavor, *args], stdin=slave,
-                                   env={"PATH": os.environ["PATH"]}, capture_output=True, timeout=10)
+                r = subprocess.run([sys.executable, "-m", "devbox.runtime.clipboard", flavor, *args], stdin=slave,
+                                   env={"PATH": os.environ["PATH"], "PYTHONPATH": APP}, capture_output=True, timeout=10)
             finally:
                 os.close(master)
                 os.close(slave)
@@ -184,8 +184,8 @@ class ShimTest(unittest.TestCase):
     def test_bare_xsel_with_tty_stdin_is_a_read(self):
         master, slave = pty.openpty()
         try:
-            r = subprocess.run([sys.executable, SCRIPT, "xsel"], stdin=slave,
-                               env={"PATH": os.environ["PATH"]}, capture_output=True, timeout=10)
+            r = subprocess.run([sys.executable, "-m", "devbox.runtime.clipboard", "xsel"], stdin=slave,
+                               env={"PATH": os.environ["PATH"], "PYTHONPATH": APP}, capture_output=True, timeout=10)
         finally:
             os.close(master)
             os.close(slave)

@@ -1,5 +1,5 @@
 import pytest
-import diagnostics
+from devbox.install import diagnostics
 
 
 @pytest.fixture

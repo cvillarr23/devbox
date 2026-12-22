@@ -12,7 +12,7 @@ from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
 from devbox.messaging import pr_watcher
-import runtime
+from devbox.runtime import runtime
 from devbox.messaging import widgets
 
 
@@ -374,7 +374,7 @@ def test_local_checkout_still_matches(env, monkeypatch):
 
 def test_helper_checkout_reports_repo_and_branch(tmp_path, monkeypatch):
     import subprocess
-    import remote
+    from devbox.remote import remote
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path / "state"))
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", "-b", "feat/x", str(repo)], check=True)
@@ -609,7 +609,7 @@ def test_gh_failure_keeps_status_file(recorded, monkeypatch):
 
 
 def test_hub_reads_the_file_the_watcher_wrote(recorded):
-    import status_hub
+    from devbox.runtime import status_hub
     rt, _ = recorded
     cycle(rt)
     hub = status_hub.StatusHub.__new__(status_hub.StatusHub)

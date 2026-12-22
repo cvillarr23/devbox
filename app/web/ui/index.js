@@ -23,6 +23,7 @@ export {Cmd} from './cmd.js';
 export {ActivityFeed} from './activity.js';
 export {NotesPad} from './notes.js';
 export {NeedRow, NeedsList, PmNeeds} from './needs.js';
+export {TodoList} from './todo.js';
 export {WorkBoard, Effort, Decisions} from './board.js';
 export {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree} from './graph.js';
 export {Markdown} from './markdown.js';

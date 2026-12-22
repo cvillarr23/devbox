@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from devbox.store import events
-import report
-from redact import redact
+from devbox.gateway import report
+from devbox.gateway.redact import redact
 
 TOOLS = {'claude': {'available': True, 'ok': True, 'version': '2.0.1'},
          'ttyd': {'available': False}, 'gh': {'available': True, 'ok': False, 'version': 'gh 2.1'}}

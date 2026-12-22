@@ -8,8 +8,8 @@ import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import runtime
-import server
+from devbox.runtime import runtime
+from devbox.gateway import server
 
 
 @pytest_asyncio.fixture
@@ -171,7 +171,7 @@ async def test_view_offers_reconnect_and_proxy_text_avoids_dashboard(dashboard):
 async def test_report_preview_returns_the_redacted_body_and_link(dashboard, monkeypatch):
     client, _ = dashboard
     from devbox.store import events
-    from redact import redact
+    from devbox.gateway.redact import redact
     monkeypatch.setenv('DEVBOX_IMAGE', 'ghcr.io/x:sk-' + 'ant-api03-SECRETSECRET')
     events.append('one', 'user_action', action='merge', result='failed:boom ada@corp.com')
     response = await client.post('/api/report', json={'sections': ['version', 'sessions', 'errors', 'bogus'], 'title': 'it broke'},

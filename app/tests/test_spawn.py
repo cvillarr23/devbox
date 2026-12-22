@@ -10,9 +10,9 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devbox.store import devbox_store as store
-import runtime
-import server
-import spawn
+from devbox.runtime import runtime
+from devbox.gateway import server
+from devbox.runtime import spawn
 
 
 def test_plan_defaults_and_validation():
@@ -245,7 +245,7 @@ async def test_worktree_rejected_across_environments(gateway):
 
 
 def test_remote_rpc_spawn_and_worktree(monkeypatch, repo):
-    import remote
+    from devbox.remote import remote
     calls = []
     monkeypatch.setattr(spawn, 'start_agent', lambda *a: calls.append(a))
     assert remote.rpc({'operation': 'spawn', 'session': 's', 'cwd': '/', 'spec': {}, 'prompt': 'p'}) == {'ok': True}
@@ -254,9 +254,10 @@ def test_remote_rpc_spawn_and_worktree(monkeypatch, repo):
 
 
 def test_bootstrap_ships_spawn_module():
-    import base64, io, tarfile, bootstrap
+    import base64, io, tarfile
+    from devbox.install import bootstrap
     names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
-    assert 'spawn.py' in names and 'plugins/devbox/skills/devbox-spawn/SKILL.md' in names
+    assert 'devbox/runtime/spawn.py' in names and 'plugins/devbox/skills/devbox-spawn/SKILL.md' in names
 
 
 def test_color_env_defaults_and_respects_operator():
@@ -475,14 +476,16 @@ def test_sessions_are_created_with_an_explicit_config_dir(monkeypatch):
 
 
 def test_bootstrap_ships_the_widget_and_needs_modules_and_the_needs_skill():
-    import base64, io, tarfile, bootstrap
+    import base64, io, tarfile
+    from devbox.install import bootstrap
     names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
     assert {'devbox/messaging/widgets.py', 'devbox/messaging/needs.py', 'plugins/devbox/skills/devbox-needs/SKILL.md'} <= set(names)
     assert 'devbox-needs' in bootstrap.SKILLS
 
 
 def test_bootstrap_ships_the_journal_module_and_skill():
-    import base64, io, tarfile, bootstrap
+    import base64, io, tarfile
+    from devbox.install import bootstrap
     names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
     assert {'devbox/messaging/journal.py', 'plugins/devbox/skills/devbox-journal/SKILL.md'} <= set(names)
     assert 'devbox-journal' in bootstrap.SKILLS
