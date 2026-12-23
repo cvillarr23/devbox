@@ -6,7 +6,7 @@ export {h, render, Fragment, Component} from 'preact';
 export {useState, useEffect, useRef, useMemo, useCallback} from 'preact/hooks';
 export {Icon, ICONS} from './base/icons.js';
 export {Button, IconButton} from './base/button.js';
-export {Badge, ContextBadge, StuckBadge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time, prRef} from './base/badge.js';
+export {Badge, CiWaitBadge, ContextBadge, StuckBadge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time, prRef} from './base/badge.js';
 export {Progress} from './base/progress.js';
 export {Chip, FilterBar} from './base/chip.js';
 export {List, ListGroup, Row, Check} from './containers/list.js';

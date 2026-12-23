@@ -98,3 +98,9 @@ test('a stuck session carries what it waits on to its card',()=>{
   assert.deepEqual(M.cardSession(entry({stuck}),[],NOW).stuck,{state:'U',command:'ls /mnt/share'});
   assert.equal(M.cardSession(entry(),[],NOW).stuck,undefined);
 });
+
+test('a pending CI wait reaches the card props, and no wait leaves them out',()=>{
+  const wait={ref:'acme/web#412',since:NOW/1000-600,sha:''};
+  assert.deepEqual(M.cardSession(entry({ci_wait:wait}),[],NOW).ciWait,wait);
+  assert.equal('ciWait' in M.cardSession(entry({ci_wait:null}),[],NOW),false);
+});

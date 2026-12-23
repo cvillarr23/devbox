@@ -14,8 +14,25 @@ export function Dot({tone, pulse}) {
 const STATE = {waiting: ['waiting', 'flag', 'Needs you'], working: ['accent', 'pulse', 'Working'], idle: ['', 'clock', 'Idle'],
   done: ['done', 'check', 'Complete'], ended: ['', 'x', 'Ended']};
 
-// The default status-badge (registry contract 1): {state: waiting|working|idle|done|ended}.
-export function StatusBadge({state}) {
+const waitedFor = (since, now) => {
+  const s = Math.max(0, Math.floor(now - since));
+  return s < 60 ? 'under a minute' : s < 3600 ? Math.floor(s / 60) + 'm' : Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+};
+
+// A session whose agent handed its CI wait to devbox: {ref: 'acme/web#412' | 'acme/web@abc123', since: unix seconds}.
+// A calm neutral pill with the PR or commit and the time waited; now (unix seconds) is the clock the caller re-renders with.
+export function CiWaitBadge({ciWait, now = Date.now() / 1000}) {
+  if (!ciWait || !ciWait.ref) return null;
+  const waited = typeof ciWait.since === 'number' ? waitedFor(ciWait.since, now) : '';
+  const short = ciWait.ref.split('/').pop();
+  return html`<${Badge} tone="" icon="clock" title=${`Waiting on CI for ${ciWait.ref}${waited ? ' for ' + waited : ''}`}>Waiting on CI · ${short}${waited && html` · ${waited}`}<//>`;
+}
+
+// The default status-badge (registry contract 1): {state: waiting|working|idle|done|ended}. Optional
+// (additive) ciWait, as CiWaitBadge takes it, replaces an idle or working state with "waiting on CI";
+// a state that needs the user or is finished still shows as it is.
+export function StatusBadge({state, ciWait, now}) {
+  if (ciWait && (state === 'idle' || state === 'working')) return html`<${CiWaitBadge} ciWait=${ciWait} now=${now}/>`;
   const [tone, icon, label] = STATE[state] || STATE.idle;
   return html`<${Badge} tone=${tone} icon=${icon}>${label}<//>`;
 }

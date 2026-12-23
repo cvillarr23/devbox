@@ -140,7 +140,7 @@ Plugins may replace exactly four components. Core always renders them through `r
 |---|---|---|
 | `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?: true or a count, needs?, age?, prs?}` |
 | `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), heading?: 2–6, children}` |
-| `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended}` |
+| `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended, ciWait?: {ref, since}, now?}`; `ciWait` (a pending `devbox wait-ci`) shows "Waiting on CI" in place of idle or working, and an override that ignores it still fits |
 | `pr-badge` | 1 | `{pr: {repo, n, state: open\|draft\|merged\|closed, checks?, title?, url?, review?: in_review\|changes_requested\|approved\|merge_ready, failed?: [check names]}}`; `review` and `failed` are optional additions, so an override that ignores them still fits |
 
 ```js

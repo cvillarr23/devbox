@@ -44,6 +44,7 @@ function cardSession(s, sessions, nowMs) {
   const out = {name: s.name, title: s.title || undefined, state: s.status || 'idle', needs: (s.needs_open || 0) + below || undefined,
     wi: cardWorkItem(s.work_item_shown), age: age(s.last_activity_at, nowMs === undefined ? Date.now() : nowMs),
     prs: (s.pr_list || []).map(cardPr).filter(Boolean)};
+  if (s.ci_wait) out.ciWait = s.ci_wait;
   if (s.todo && s.todo.total) out.todo = [s.todo.done, s.todo.total];
   if (s.blockers) out.blocked = s.blockers;
   if (s.stuck) out.stuck = {state: s.stuck.state, command: s.stuck.command};
