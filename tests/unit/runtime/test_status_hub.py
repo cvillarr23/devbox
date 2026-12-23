@@ -464,9 +464,10 @@ async def test_gateway_stream_follows_spawn_adopt_and_detach(rt, client, monkeyp
     loop = asyncio.create_task(ticking(rt))
     try:
         response = await http.get('/api/events')
-        assert (await read_event(response))[0] == 'snapshot'
+        _, _, snapshot = await read_event(response)
         add(rt, 'kid', parent='pm')  # what a spawn leaves behind
-        view = await merged_until(response, lambda v: v.get('kid') and v['pm']['children'] == ['kid'])
+        view = await merged_until(response, lambda v: v.get('kid') and v['pm']['children'] == ['kid'],
+                                  dict(snapshot['nodes']))
         assert view['kid']['parent'] == 'pm'
         await rt.adopt('kid', 'other')
         view = await merged_until(response, lambda v: v['kid']['parent'] == 'other' and v['pm']['children'] == []
