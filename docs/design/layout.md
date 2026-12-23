@@ -180,7 +180,7 @@ app/web/
   workspace.js   shim for pages opened before pm-workspace/ existed; stays at its path
 ```
 
-`pages/` holds each HTML page with its own scripts, whether they're on the framework or not. `legacy/` holds the shared classic scripts (no `import`, no `devbox/ui`) and makes the migration backlog visible: a script is deleted from it once its `ui/` replacement lands (#536 ports them: `workspace-model`, `session-cards` and `home-model` are now `ui/session/` modules, listed in `server.LEGACY_MOVES`). `widget-host.js` is an ES module on `devbox/ui`, so it sits in `pages/` beside `view.html`, not in `legacy/`.
+`pages/` holds each HTML page with its own scripts, whether they're on the framework or not. `legacy/` holds the shared classic scripts (no `import`, no `devbox/ui`) and makes the migration backlog visible: a script is deleted from it once its `ui/` replacement lands (#536 ports them: `workspace-model`, `session-cards` and `home-model` are now `ui/session/` modules). `widget-host.js` is an ES module on `devbox/ui`, so it sits in `pages/` beside `view.html`, not in `legacy/`.
 
 `server.page()` reads pages from `pages/`. A page opened before the move can still load scripts lazily by their old flat paths (PM view loads `workspace-model.js`, `membership.js`, `home-model.js` and `widget-host.js`), so `server.MOVED_STATIC` lists every old flat path, and `static()` redirects it to the new one, keeping any release tag. A redirect rather than serving the file there, because an ES module such as `widget-host.js` resolves its relative imports against its own URL. The table goes away, like the docs stubs, once no page from before the move can still be open.
 
