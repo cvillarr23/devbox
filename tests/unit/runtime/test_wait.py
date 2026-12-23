@@ -96,3 +96,13 @@ def test_other_errors_exit_3(monkeypatch):
     monkeypatch.setattr(cli, 'current_session', lambda: {'session': 'boss'})
     monkeypatch.setattr(cli, 'wait_sessions', refuse)
     assert cli.run_wait(argparse.Namespace(names=['x'], state='done', timeout=None)) == 3
+
+
+def test_wait_ci_rejects_an_unknown_action(rt):
+    with pytest.raises(ValueError, match='action must be'):
+        rt.wait_ci('kid', {'action': 'remove', 'pr': 'o/r#5'})
+
+
+def test_wait_ci_stores_the_uid_of_a_session_that_has_none_yet(rt):
+    wait = rt.wait_ci('kid', {'pr': 'o/r#5'})['wait']
+    assert wait['uid'] and wait['uid'] == store.ensure_uid('kid')

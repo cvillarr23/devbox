@@ -146,6 +146,31 @@ async def run(argv, data=None, timeout=20):
     return out
 
 
+async def run_tail(argv, limit, timeout=20):
+    """Like run, but keeps only the last LIMIT bytes of stdout, so a huge output never sits in memory whole.
+    Both pipes are drained at once, so a child filling stderr cannot stall."""
+    proc = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
+                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+
+    async def drain(stream, keep):
+        tail = bytearray()
+        while chunk := await stream.read(65536):
+            tail.extend(chunk)
+            del tail[:-keep]
+        return bytes(tail)
+
+    done = asyncio.gather(drain(proc.stdout, limit), drain(proc.stderr, 2000), proc.wait())
+    try:
+        out, err, _ = await asyncio.wait_for(asyncio.shield(done), timeout)  # a timeout leaves the readers running
+    except BaseException:
+        proc.kill()  # the readers keep draining until the pipes close, so the child never blocks on a full pipe
+        await asyncio.gather(done, return_exceptions=True)
+        raise
+    if proc.returncode:
+        raise RuntimeError(err.decode(errors='replace') or f'{argv[0]} exited {proc.returncode}')
+    return out
+
+
 SA_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')
 _incluster_kubeconfig = None
 

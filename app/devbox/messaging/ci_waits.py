@@ -31,18 +31,19 @@ def _path():
 
 
 def _load():
-    """{"waits": {session: {key: wait}}, "told": {ref key: {sha, names}}}."""
+    """{"waits": {session: {key: wait}}, "told": {ref key: {sha, names, at}}, "seen": {ref key: {sha, failed, at}}}.
+    SEEN is the watcher's latest reading of each PR's failing checks."""
     try:
         data = json.loads(_path().read_text())
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {"waits": data.get("waits") or {}, "told": data.get("told") or {}}
+    return {"waits": data.get("waits") or {}, "told": data.get("told") or {}, "seen": data.get("seen") or {}}
 
 
 def _save(data):
     waits = {s: w for s, w in data["waits"].items() if w}
-    store._atomic_write(str(_path()), json.dumps({"waits": waits, "told": data["told"]}, sort_keys=True))
+    store._atomic_write(str(_path()), json.dumps({"waits": waits, "told": data["told"], "seen": data["seen"]}, sort_keys=True))
 
 
 def _key(ref):
@@ -158,13 +159,16 @@ def finish(session, wait):
 
 
 def drop_stale(live):
-    """Drop the waits of sessions not in LIVE ({session: uid}), and of an earlier session of the same name."""
+    """Drop the waits of sessions not in LIVE ({session: uid}), and any whose uid is not exactly the live session's
+    non-empty one: an earlier session of the same name, or a wait stored with no uid. A live session whose uid is
+    None (unreadable just now) keeps its waits for the next cycle."""
     data = _load()
     changed = False
     for session in list(data["waits"]):
         uid = live.get(session)
-        kept = {k: w for k, w in data["waits"][session].items()
-                if session in live and not (uid and w.get("uid") and w["uid"] != uid)}
+        if session in live and uid is None:
+            continue
+        kept = {k: w for k, w in data["waits"][session].items() if uid and w.get("uid") == uid}
         if kept != data["waits"][session]:
             data["waits"][session] = kept
             changed = True
@@ -172,11 +176,39 @@ def drop_stale(live):
         _save(data)
 
 
-def mark_told(ref, sha, names):
-    """Record that a wait reported REF's failed checks NAMES at SHA to the PR's owner, so the watcher's own
-    pass sends no blocker for them. Only the newest commit per PR is kept."""
+def drop_session(session):
+    """Drop all of SESSION's waits, when the session is killed."""
     data = _load()
-    data["told"][_key(ref)] = {"sha": sha, "names": sorted(names)}
+    if data["waits"].pop(session, None):
+        _save(data)
+
+
+def owned_by(session, wait, uid):
+    """True while WAIT is still SESSION's stored registration and was made by the session whose uid is UID."""
+    return bool(uid) and wait.get("uid") == uid and current(session, wait)
+
+
+def record_outcome(session, wait, text, told=None):
+    """Keep the terminal TEXT of WAIT until it is delivered, so a retry sends what was first decided, not a
+    recomputed outcome (a rerun may have turned a failure into a pass). TOLD ({ref, sha, names}) is what the
+    text reported to the PR's owner, marked told once it is delivered. Returns the wait as stored."""
+    wait = {**wait, "outcome": text, "told": told}
+    update(session, wait)
+    return wait
+
+
+def mark_told(ref, sha, names, reported_at=None):
+    """Record that a wait reported REF's failed checks NAMES at SHA to the PR's owner, so the watcher's own
+    pass sends no blocker for them. Only the newest commit per PR is kept. A delivery that was retried after
+    the watcher read some of NAMES passing again (a reading after REPORTED_AT, when the text was decided) does
+    not record those, so a later failure of them at the same SHA is still news."""
+    data = _load()
+    seen = data["seen"].get(_key(ref)) or {}
+    if reported_at and seen.get("sha") == sha and seen.get("at", 0) > reported_at:
+        names = [n for n in names if n in seen["failed"]]
+    if not names:
+        return
+    data["told"][_key(ref)] = {"sha": sha, "names": sorted(names), "at": time.time()}
     _save(data)
 
 
@@ -184,3 +216,25 @@ def told(ref, sha):
     """The failed checks of REF at SHA a wait already reported to the PR's owner."""
     entry = _load()["told"].get(_key(ref)) or {}
     return entry.get("names", []) if entry.get("sha") == sha else []
+
+
+def settle_told(ref, sha, failed, seen_at):
+    """Note that FAILED is what the watcher read failing on REF at SHA at SEEN_AT. Forget the told checks of REF that are no longer failing at SHA (FAILED: the names failing now, as read at
+    SEEN_AT), so a rerun that fails again at the same SHA is news. Drops the entry for another SHA. An entry made
+    after SEEN_AT is newer than that reading and stays."""
+    data = _load()
+    previous = data["seen"].get(_key(ref)) or {}
+    if previous.get("at", 0) <= seen_at:
+        data["seen"][_key(ref)] = {"sha": sha, "failed": sorted(failed), "at": seen_at}
+        _save(data)
+    entry = data["told"].get(_key(ref))
+    if not entry or entry.get("at", 0) > seen_at:
+        return
+    names = [n for n in entry["names"] if n in failed] if entry["sha"] == sha else []
+    if names == entry["names"]:
+        return
+    if names:
+        entry["names"] = names
+    else:
+        del data["told"][_key(ref)]
+    _save(data)
