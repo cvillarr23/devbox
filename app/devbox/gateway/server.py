@@ -37,7 +37,7 @@ from devbox.secrets import secrets_config
 from devbox.agents import session_details
 from devbox.store import settings_registry
 from devbox.runtime import status_hub
-from devbox.store import work_items
+from devbox.store import themes, work_items
 from devbox.install import updates
 from devbox.widgets import widgets
 from devbox.runtime.runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
@@ -292,11 +292,29 @@ def _page_config():
     appearance = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
     mode = settings_registry.resolve('appearance.mode')
     appearance['mode'] = None if mode['source'] == 'default' else mode['value']
-    return f'window.DEVBOX_CONFIG={json.dumps(config)};window.devboxAppearance={json.dumps(appearance)};'
+    return (f'window.DEVBOX_CONFIG={json.dumps(config)};window.devboxAppearance={json.dumps(appearance)};'
+            f'window.devboxThemes={json.dumps(themes.catalog())};')
 
 
 async def page_config(request):
     return web.Response(text=_page_config(), content_type='application/javascript', headers={'Cache-Control': 'no-store'})
+
+
+async def themes_css(request):
+    """Every theme file in one stylesheet, built-in then custom, so a page paints in its theme with no script."""
+    text, etag = themes.bundle()
+    etag = f'"{etag}"'
+    headers = {'Cache-Control': 'no-cache', 'ETag': etag}
+    if request.headers.get('If-None-Match') == etag:
+        return web.Response(status=304, headers=headers)
+    return web.Response(text=text, content_type='text/css', headers=headers)
+
+
+async def user_theme_font(request):
+    path = themes.font_file(request.match_info['name'])
+    if not path:
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
 
 
 def page(name):
@@ -1315,6 +1333,8 @@ def create_app(runtime=None):
     app.router.add_get('/view/{name}', view)
     app.router.add_get('/mobile/{name}', view)
     app.router.add_get('/page-config.js', page_config)
+    app.router.add_get('/themes.css', themes_css)
+    app.router.add_get('/static/user-themes/fonts/{name}', user_theme_font)
     app.router.add_get('/static/{path:.*}', static)
     app.router.add_get(auth_relay.CALLBACK_PATH, auth_callback)
     app.router.add_route('*', '/s/{slot:\\d+}/{path:.*}', proxy)

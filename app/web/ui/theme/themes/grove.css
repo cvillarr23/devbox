@@ -1,0 +1,22 @@
+/* Grove: a theme proof of concept from the portfolio site's palette and face. Tokens only, plus
+   --font-sans and the face it names. Light and dark modes, like Graphite. */
+@font-face {
+  font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap;
+  src: url("/static/vendor/fonts/figtree-latin-wght-normal.woff2") format("woff2-variations");
+}
+:root[data-theme="grove"] {
+  --bg: #f5efdf; --surface: #fbf8ef; --surface-2: #ebe2c8; --line: #d3c7a3; --line-soft: #e2d8bb;
+  --fg: #1e2b22; --muted: #55604a; --accent: #2f6b45; --accent-fg: #f5efdf; --accent-soft: #dde7d0;
+  --waiting: #865809; --waiting-soft: #f3e2b4; --done: #236a68; --done-soft: #d6e9e3;
+  --bad: #a1491b; --bad-soft: #f4dcc9; --bad-fg: #ffffff; --merged: #576423; --merged-soft: #e6e8c9;
+  --focus: #2f6b45; --scrim: rgba(30,43,34,.45); --term-bg: #142019; --term-fg: #efe7d2;
+  --shadow-1: 0 1px 2px rgba(30,43,34,.08), 0 3px 10px -4px rgba(30,43,34,.14);
+  --shadow-2: 0 18px 48px -14px rgba(30,43,34,.4);
+  --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: light }
+:root[data-theme="grove"][data-mode="dark"] {
+  --bg: #142019; --surface: #1d2b22; --surface-2: #213328; --line: #34473a; --line-soft: #2a3a2f;
+  --fg: #efe7d2; --muted: #b3b597; --accent: #8fcf9a; --accent-fg: #142019; --accent-soft: #24402d;
+  --waiting: #e8bd4f; --waiting-soft: #3a3016; --done: #6cc3bd; --done-soft: #183431;
+  --bad: #e88a52; --bad-soft: #3d2416; --bad-fg: #142019; --merged: #a3b25a; --merged-soft: #2c3218;
+  --focus: #8fcf9a; --scrim: rgba(0,0,0,.55); --term-bg: #0e1712; --term-fg: #efe7d2;
+  --shadow-1: 0 1px 2px rgba(0,0,0,.45); --shadow-2: 0 18px 48px -12px rgba(0,0,0,.8); color-scheme: dark }

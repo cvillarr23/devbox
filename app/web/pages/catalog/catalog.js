@@ -2,11 +2,14 @@
 // density and width. Plugin overrides show beside the default they replace.
 import {html, render, useState, Seg, Select, TopBar, Badge, registry} from 'devbox/ui';
 import {appearance, resolved, setAppearance} from '../../ui/theme/boot.js';
+import {THEMES as MANIFEST, DEFAULT} from '../../ui/theme/theme-model.js';
 import {FIXTURES} from '../../ui/fixtures/index.js';
 
-// Every theme in each mode it declares, plus Graphite following the system.
-const THEMES = {System: 'graphite/system', Light: 'graphite/light', Dark: 'graphite/dark', Grove: 'grove/light',
-  'Grove dark': 'grove/dark', 'High contrast': 'hc/dark'};
+// Graphite following the system, then every theme in each mode it declares (the default theme's are
+// Light and Dark, a two-mode theme's are its label and "<label> dark"), custom ones included.
+const modeLabel = (t, mode) => (t.id === DEFAULT.theme ? mode[0].toUpperCase() + mode.slice(1)
+  : t.modes.length === 2 && mode === 'dark' ? `${t.label} dark` : t.label);
+const THEMES = {System: `${DEFAULT.theme}/system`, ...Object.fromEntries(MANIFEST.flatMap((t) => t.modes.map((m) => [modeLabel(t, m), `${t.id}/${m}`])))};
 const WIDTHS = {'Phone 380': '380px', 'Sidebar 340': '340px', 'Desktop 1040': '1040px'};
 const DENSITIES = ['Compact', 'Comfortable'];
 

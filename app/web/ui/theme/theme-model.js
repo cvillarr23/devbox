@@ -2,11 +2,15 @@
 // data-mode, and Settings › Appearance offers the choices. A stored choice is a theme and a mode:
 // light, dark or system (follow the OS). Only a theme with both modes can follow the OS.
 
-export const THEMES = [
-  {id: 'graphite', label: 'Graphite', modes: ['light', 'dark']},
-  {id: 'grove', label: 'Grove', modes: ['light', 'dark']},
-  {id: 'hc', label: 'High contrast', modes: ['dark']},
-];
+// The list comes from themes/themes.json plus the user's own themes: the gateway puts it in the page
+// as window.devboxThemes (page-config.js) so it is there before first paint. Each entry is
+// {id, label, modes, custom, font?, contrastFallback?}. Without it (a page opened some other way) only
+// Graphite exists.
+export const THEMES = [];
+export function setThemes(list) {
+  THEMES.splice(0, THEMES.length, ...list);
+}
+setThemes(globalThis.devboxThemes?.length ? globalThis.devboxThemes : [{id: 'graphite', label: 'Graphite', modes: ['light', 'dark']}]);
 export const MODES = ['system', 'light', 'dark'];
 export const DEFAULT = {theme: 'graphite', mode: 'system'};
 
@@ -27,16 +31,20 @@ export function stored(theme, mode) {
 /** The data-theme and data-mode for CHOICE under the OS settings ({dark, moreContrast}).
  *
  * A one-mode theme is always that mode, so its stored mode is kept for when the user leaves it.
- * Graphite following the OS becomes High contrast when the OS asks for more contrast, as the
- * "system" choice did before modes. */
+ * A theme with a contrastFallback in the manifest (Graphite: High contrast) following the OS becomes
+ * that theme when the OS asks for more contrast, as the "system" choice did before modes. */
 export function resolve(choice, os) {
-  if (choice.theme === 'graphite' && choice.mode === 'system' && os.moreContrast) return {theme: 'hc', mode: 'dark'};
+  const fallback = themeOf(themeOf(choice.theme).contrastFallback);
+  if (fallback && choice.mode === 'system' && os.moreContrast) return {theme: fallback.id, mode: fallback.modes[0]};
   const {modes} = themeOf(choice.theme);
   if (modes.length === 1) return {theme: choice.theme, mode: modes[0]};
   return {theme: choice.theme, mode: choice.mode === 'system' ? (os.dark ? 'dark' : 'light') : choice.mode};
 }
 
 export const modesText = (theme) => (theme.modes.length === 2 ? 'light and dark' : theme.modes[0] + ' only');
+
+/** A theme's line in the Theme select: its label, its modes and a "custom" tag for one from the state dir. */
+export const themeText = (theme) => `${theme.label} · ${modesText(theme)}${theme.custom ? ' · custom' : ''}`;
 
 /** True when the OS contrast setting makes SHOWN a different theme from the LOOK the user picked. */
 const overridden = (look, shown) => shown.theme !== look.theme;

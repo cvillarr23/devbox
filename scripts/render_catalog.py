@@ -3,11 +3,12 @@
 
 Usage: scripts/render_catalog.py [OUT_DIR]   (default: catalog-screenshots)
 
-One full-page shot per theme and mode (light, dark, high contrast, grove, grove dark) and screen (desktop 1280x800,
+One full-page shot per built-in theme and mode (themes/themes.json: light, dark, grove, grove dark, high contrast) and screen (desktop 1280x800,
 phone 390x844). Exits 1 if the page logs a console error or a fixture fails to render, but
 the CI job that runs it is not a merge gate. Needs `pip install playwright`.
 """
 import http.server
+import json
 import mimetypes
 import os
 import sys
@@ -16,9 +17,22 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / 'app/web'
 IMPORT_MAP_MARKER = '<!--devbox-importmap-->'
-# shot name -> the theme and mode boot.js stores
-THEMES = {'light': ('graphite', 'light'), 'dark': ('graphite', 'dark'), 'hc': ('hc', 'dark'),
-          'grove': ('grove', 'light'), 'grove-dark': ('grove', 'dark')}
+THEME_DIR = WEB / 'ui/theme/themes'
+MANIFEST = json.loads((THEME_DIR / 'themes.json').read_text())['themes']
+
+
+def shots(manifest):
+    """shot name -> the theme and mode boot.js stores: the default theme's are light and dark, a two-mode
+    theme's are its id and id-dark, a one-mode theme's is its id."""
+    out = {}
+    for theme in manifest:
+        for mode in theme['modes']:
+            name = mode if theme['id'] == 'graphite' else theme['id'] + ('-dark' if len(theme['modes']) == 2 and mode == 'dark' else '')
+            out[name] = (theme['id'], mode)
+    return out
+
+
+THEMES = shots(MANIFEST)
 # name -> (viewport, density, the fixture frame width)
 SCREENS = {
     'desktop': ({'width': 1280, 'height': 800}, 'compact', '1040px'),
@@ -29,7 +43,13 @@ SCREENS = {
 def catalog_html():
     """catalog.html with the import map in place, as server.page() serves it."""
     importmap = '<script type="importmap">' + (WEB / 'ui/importmap.json').read_text().strip() + '</script>'
-    return (WEB / 'pages/catalog/catalog.html').read_text().replace(IMPORT_MAP_MARKER, importmap)
+    themes = f'<script>window.devboxThemes={json.dumps(MANIFEST)};</script>'
+    return (WEB / 'pages/catalog/catalog.html').read_text().replace(IMPORT_MAP_MARKER, importmap).replace('</head>', themes + '</head>', 1)
+
+
+def themes_css():
+    """The theme files in manifest order, as the gateway's /themes.css serves them."""
+    return '\n'.join((THEME_DIR / t['file']).read_text() for t in MANIFEST if t.get('file'))
 
 
 def shot_name(theme, screen):
@@ -41,6 +61,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         if path == '/dev/components':
             return self._send(catalog_html().encode(), 'text/html; charset=utf-8')
+        if path == '/themes.css':
+            return self._send(themes_css().encode(), 'text/css')
         if path == '/favicon.ico':  # the browser asks for it unprompted; not a problem
             self.send_response(204)
             return self.end_headers()

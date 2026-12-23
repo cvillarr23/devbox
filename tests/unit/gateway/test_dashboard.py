@@ -1,4 +1,5 @@
 """Host dashboard regressions adapted to the standalone HTTP gateway."""
+import json
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -390,3 +391,42 @@ def test_csp_cache_stays_bounded():
     for n in range(server._CSP_CACHE_SIZE + 5):
         server._add_csp(web.Response(text=f'<script>run({n})</script>', content_type='text/html'))
     assert len(server._csp_cache) == server._CSP_CACHE_SIZE
+
+
+@pytest.mark.asyncio
+async def test_themes_css_serves_the_theme_files_and_revalidates(dashboard):
+    client, _ = dashboard
+    response = await client.get('/themes.css')
+    body = await response.text()
+    assert response.content_type == 'text/css'
+    assert ':root[data-theme="grove"]' in body and ':root[data-theme="hc"]' in body and 'Figtree' in body
+    assert (await client.get('/themes.css', headers={'If-None-Match': response.headers['ETag']})).status == 304
+
+
+@pytest.mark.asyncio
+async def test_page_config_lists_the_themes_with_the_contrast_fallback(dashboard):
+    client, _ = dashboard
+    body = await (await client.get('/page-config.js')).text()
+    listed = json.loads(body.split('window.devboxThemes=')[1].rstrip(';'))
+    assert [t['id'] for t in listed] == ['graphite', 'grove', 'hc']
+    assert listed[0]['contrastFallback'] == 'hc'
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_in_theme_and_its_font_are_served(dashboard, tmp_path, monkeypatch):
+    client, _ = dashboard
+    folder = tmp_path / 'state/themes'
+    (folder / 'fonts').mkdir(parents=True)
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(folder.parent))
+    (folder / 'fonts/aa.woff2').write_bytes(b'font')
+    (folder / 'themes.json').write_text('{"themes": [{"id": "sunset", "label": "Sunset", "modes": ["light"]}]}')
+    (folder / 'sunset.css').write_text('@font-face{font-family:"Aa";src:url("fonts/aa.woff2")}'
+                                       ':root[data-theme="sunset"]{--bg:#fff;--font-sans:"Aa",sans-serif}')
+    css = await (await client.get('/themes.css')).text()
+    assert '/static/user-themes/fonts/aa.woff2' in css
+    config = await (await client.get('/page-config.js')).text()
+    assert '"custom": true' in config
+    font = await client.get('/static/user-themes/fonts/aa.woff2')
+    assert (font.status, await font.read()) == (200, b'font')
+    assert (await client.get('/static/user-themes/fonts/..%2Fthemes.json')).status == 404
+    assert (await client.get('/static/user-themes/fonts/missing.woff2')).status == 404

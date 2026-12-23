@@ -1,0 +1,7 @@
+{
+  "themes": [
+    {"id": "graphite", "label": "Graphite", "modes": ["light", "dark"], "contrastFallback": "hc"},
+    {"id": "grove", "label": "Grove", "modes": ["light", "dark"], "file": "grove.css", "font": "Figtree"},
+    {"id": "hc", "label": "High contrast", "modes": ["dark"], "file": "hc.css"}
+  ]
+}
