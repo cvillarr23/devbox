@@ -134,8 +134,10 @@ tests/
   unit/
     agents/ store/ secrets/ messaging/ install/
     runtime/ remote/ gateway/ cli/
-  web/               # node --test: page, legacy and ui-model tests
-    ui/              # component framework tests, with __snapshots__/
+  web/               # node --test, in the same folders as app/web/
+    legacy/ pages/   # tests of app/web/legacy/ and app/web/pages/
+    ui/              # _load.mjs, the catalog snapshot test and __snapshots__/, then
+                     # base/ containers/ theme/ widgets/ session/ as in app/web/ui/
   repo/              # files outside app/: Dockerfile, compose, bin/, config/,
                      # scripts/ (installers, release, backup, check_skills)
   smoke/             # *_smoke.py and *_check.py scripts, work/
@@ -147,6 +149,7 @@ Where a test goes:
 - A test of one module goes in `unit/<that module's package>/`. For example, `test_devbox_store.py` goes in `unit/store/` and `test_bootstrap.py` in `unit/install/`.
 - A test that spans packages goes with the package of the entry point it drives. `test_dashboard.py` and `test_widget_api.py` drive the server, so they go in `unit/gateway/`.
 - A test of a file outside `app/` goes in `repo/`.
+- A JS test goes in the `tests/web/` folder that matches its file's folder under `app/web/`. A widget's tests sit flat in `tests/web/ui/widgets/`, not one folder per widget.
 - A script that CI or a person runs against a live install, rather than through pytest collection, goes in `smoke/`. Its own unit test (`test_msg_check.py`) sits beside it.
 - A fixture that tests in more than one package use goes in `tests/unit/conftest.py` (the gateway's `dashboard` client). A test file can import from a sibling in its own directory, but not from another package's directory: pytest only puts a test file's own directory on the path.
 - A test of a launcher at `app/` goes in `repo/` (`test_launchers.py`, which reuses `test_worker_entrypoint.py`'s installed-helper fixture).
@@ -222,6 +225,7 @@ Round 2 splits the folders that round 1 left flat, so no folder under `app/` or 
 
 1. **`app/web/ui/`** into `base/` (primitives), `containers/` (components that hold others), `theme/` (tokens, `base.css`, `boot.js`, the theme and terminal models), `widgets/` (the registry, `legacy-widget.js` and one folder per widget with its view, model and panel) and `session/` (session actions, new session, the graph and the work, layout and pane-layout models). `index.js`, `importmap.json` and `fixtures/` stay at the top, so `devbox/ui` doesn't change. `MOVED_STATIC` gets every old `ui/<file>` path: `view.js` loads `session-actions.js` lazily.
 2. **`app/web/pages/`**: `settings/`, `graph/` and `catalog/` hold those pages and their scripts. The session page (`view.html`, `view.js`, `panes.js`, `widget-host.js`) and the home page stay at the top, and so do the URLs that `view.js` loads lazily. `server.page()` takes the page's path under `pages/`. `MOVED_STATIC` maps both the round-1 flat paths and the `pages/<file>` paths straight to the new ones.
+3. **`tests/web/`** into the same folders as `app/web/`: `legacy/`, `pages/` and `ui/<area>/`. The CI glob `tests/web/**/*.test.{cjs,mjs}` already matches the subfolders.
 
 Each move PR also adds a short `README.md` to every package or major directory it creates or moves (`app/devbox/<pkg>/`, `tests/unit/`, `tests/web/`, `app/web/pages/`, `docs/guide/`, ...). It says what lives there, which packages it may import (from the layer order above), and where its tests and docs are.
 

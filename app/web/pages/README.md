@@ -14,4 +14,4 @@ Settings, graph and catalog each have a folder. The home page and the session pa
 
 `server.page()` reads the HTML from here, by its path under `pages/`. It fills in `__DEVBOX_CONFIG__`, inlines the import map and tags every `/static/` URL. A new page script imports from `devbox/ui` and uses the shared components. See [Dashboard UI](../../../docs/design/ui.md).
 
-**Tests:** `tests/web/` (for example `settings-environments.test.cjs`, `ui/widget-host.test.mjs`) and `tests/unit/gateway/test_dashboard.py`.
+**Tests:** `tests/web/pages/` (`settings-environments.test.cjs`, `widget-host.test.mjs`) and `tests/unit/gateway/test_dashboard.py`.
