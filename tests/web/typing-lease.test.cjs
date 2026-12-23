@@ -56,8 +56,8 @@ test('a failed take is released again',async()=>{
 });
 
 test('the full session page wires its own terminal to the lease',()=>{
-  const html=fs.readFileSync(path.join(__dirname,'../../app/web/pages/view.html'),'utf8');
-  assert.match(html,/typing-lease\.js/);
+  assert.match(fs.readFileSync(path.join(__dirname,'../../app/web/pages/view.html'),'utf8'),/typing-lease\.js/);
+  const html=fs.readFileSync(path.join(__dirname,'../../app/web/pages/view.js'),'utf8');
   assert.match(html,/leases\.watchFrame\(NAME, term\)/);
   assert.match(html,/pagehide.*leases\.releaseAll/);
   assert.match(html,/term, leases,/);  // the PM workspace shares the same holder

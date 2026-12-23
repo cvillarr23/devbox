@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Same-origin HTTP/WebSocket gateway for a single-user devbox."""
 import asyncio
+import base64
 import contextlib
+import gzip
 import hashlib
 import html
 import json
 import mimetypes
 import os
+import re
 import secrets
 import signal
 import tempfile
+import zlib
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -69,6 +73,7 @@ async def boundary(request, handler):
     if policy != 'unix' and request.path not in _unauthenticated_paths(policy):
         denied = await _denied(request, policy)
         if denied:
+            _add_csp(denied)
             return denied
         origin = request.headers.get('Origin')
         if origin and urlsplit(origin).netloc != request.host:
@@ -82,6 +87,7 @@ async def boundary(request, handler):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers.setdefault('Referrer-Policy', 'same-origin')
         response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+        _add_csp(response)
         return response
     except store.Conflict as exc:
         return web.json_response({'error': 'notes changed', 'content': exc.content, 'version': exc.version}, status=409)
@@ -95,6 +101,51 @@ async def boundary(request, handler):
         return web.json_response({'error': str(exc)}, status=400)
     except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
         return web.json_response({'error': str(exc) or 'Operation timed out'}, status=503)
+
+
+# Scripts come from this origin only. The few inline ones (the import map, the login form, a
+# vendored page's bundle) are allowed by hash, so injected markup cannot run script. WebAssembly
+# may compile (the mobile terminal's sixel decoder), JavaScript eval may not. Styles stay
+# open to inline until the pages' style attributes are gone.
+CSP_BASE = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self'; "
+            "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; "
+            "form-action 'self'; object-src 'none'; worker-src 'self' blob:; manifest-src 'self'")
+_INLINE_SCRIPT = re.compile(r'<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>', re.S | re.I)
+
+
+def _inline_script_hashes(html):
+    """The CSP source for each script in the page that has its code inline: its sha256 over the exact text.
+
+    The text is read off the finished page, which is safe only while no page embeds request-controlled
+    markup: pages come from files, the upstream terminal and gateway strings, and the one user-chosen
+    value in a script (a session name) is validated and JSON-encoded. A page that reflects input must
+    not be served through this path.
+    """
+    for match in _INLINE_SCRIPT.finditer(html):
+        attrs = match['attrs']
+        if 'src=' in attrs or 'application/json' in attrs:
+            continue
+        yield "'sha256-" + base64.b64encode(hashlib.sha256(match['body'].encode()).digest()).decode() + "'"
+
+
+def _csp(html):
+    return f"{CSP_BASE}; script-src 'self' 'wasm-unsafe-eval' {' '.join(sorted(set(_inline_script_hashes(html))))}".replace('  ', ' ')
+
+
+def _add_csp(response):
+    """The policy on every HTML page the gateway builds, hashed over that page's own inline scripts."""
+    if (type(response) is web.Response and response.content_type == 'text/html' and isinstance(response.body, bytes)
+            and 'Content-Security-Policy' not in response.headers):
+        response.headers['Content-Security-Policy'] = _csp(_html_text(response))
+
+
+def _html_text(response):
+    """The page's markup; a proxied page still gzipped as the upstream sent it is read through its encoding."""
+    body = response.body
+    if response.headers.get('Content-Encoding') == 'gzip':
+        with contextlib.suppress(OSError, zlib.error):
+            body = gzip.decompress(body)
+    return body.decode('utf-8', 'replace')
 
 
 def _policy(request):
@@ -191,23 +242,27 @@ def _import_map():
     return '<script type="importmap">' + (WEB / 'ui/importmap.json').read_text().strip() + '</script>'
 
 
-def _appearance_defaults():
-    """The gateway's theme, mode and density defaults for ui/boot.js, which applies them where a browser has no choice of its own.
+def _page_config():
+    """window.DEVBOX_CONFIG, and the gateway's theme, mode and density defaults for ui/boot.js, which applies them where a browser has no choice of its own.
 
     The mode is None while it is at its default, so boot.js can tell a theme saved before modes (light,
     dark, system) from one paired with a mode set since.
     """
-    values = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
+    config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
+              'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
+    appearance = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
     mode = settings_registry.resolve('appearance.mode')
-    values['mode'] = None if mode['source'] == 'default' else mode['value']
-    return '<script>window.devboxAppearance=' + json.dumps(values).replace('<', '\\u003c') + '</script>'
+    appearance['mode'] = None if mode['source'] == 'default' else mode['value']
+    return f'window.DEVBOX_CONFIG={json.dumps(config)};window.devboxAppearance={json.dumps(appearance)};'
+
+
+async def page_config(request):
+    return web.Response(text=_page_config(), content_type='application/javascript', headers={'Cache-Control': 'no-store'})
 
 
 def page(name):
-    config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
-              'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
-    text = (WEB / 'pages' / name).read_text().replace('__DEVBOX_CONFIG__', json.dumps(config))
-    text = text.replace(IMPORT_MAP_MARKER, _import_map()).replace('</head>', _appearance_defaults() + '</head>', 1)
+    text = (WEB / 'pages' / name).read_text()
+    text = text.replace(IMPORT_MAP_MARKER, _import_map()).replace('</head>', '<script src="/page-config.js"></script></head>', 1)
     return web.Response(text=text.replace('/static/', f'/static/v-{ASSET_TAG}/'),
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
 
@@ -256,6 +311,9 @@ async def static(request):
     if not path.is_relative_to(WEB) or not path.is_file():
         raise web.HTTPNotFound()
     # Revalidate every time (a 304 when unchanged), for any URL loaded without the tag.
+    if path.suffix == '.html':
+        # Read, not streamed, so the policy can hash the page's inline scripts like any other page.
+        return web.Response(text=path.read_text(), content_type='text/html', headers={'Cache-Control': 'no-cache'})
     return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
 
 
@@ -1182,6 +1240,7 @@ def create_app(runtime=None):
     app.router.add_get('/', lambda _: page('index.html'))
     app.router.add_get('/view/{name}', view)
     app.router.add_get('/mobile/{name}', view)
+    app.router.add_get('/page-config.js', page_config)
     app.router.add_get('/static/{path:.*}', static)
     app.router.add_get(auth_relay.CALLBACK_PATH, auth_callback)
     app.router.add_route('*', '/s/{slot:\\d+}/{path:.*}', proxy)
