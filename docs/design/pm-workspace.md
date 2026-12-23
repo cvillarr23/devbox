@@ -237,7 +237,9 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "name": "billing-api", "uid": "9a2e…", "title": "", "parent": "pm-billing", "parent_gone": false,  // uid: tells a session from a later one with its name
   "depth": 1, "children": ["…"], "environment": "workers", "connection": "connected",
   "state": "waiting",                                 // aggregate, as today
-  "agents": [{"pane": "0", "agent": "claude", "state": "waiting", "since": 1764460000}],
+  "agents": [{"pane": "0", "agent": "claude", "state": "waiting", "since": 1764460000,
+              "version": "2.1.289",                 // "" until the transcript names it
+              "signals": {"todos": {"done": 2, "total": 5}, "checkpoints": [/* … */]}}],  // null when none; see docs/reference/hooks.md#signals
   "prompts": [/* Prompt records above, one per waiting pane */],
   "unread": 1, "last_activity_at": 1764460100,
   "branch": "feat/invoice-retry",

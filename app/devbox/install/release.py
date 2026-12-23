@@ -18,8 +18,9 @@ BUNDLE_STAMP = 'BUNDLE'
 #   bao-token: the `bao-token` operation writes the dashboard's OpenBao token to the target's ~/.vault-token, or looks it up
 #   hook-state: the `hook-state` operation stores the gateway's status, Needs-me items and [hooks] settings, which the helper's hooks inject
 #   gh-token: the `gh-token` operation stores the gateway's GitHub token in the target's gh, looks it up, or logs out
+#   signals: snapshot agents carry their harness `version` and hook `signals` (hook_signals), read from the pane files
 #   secrets-namespace: the `bao-token` status sends the request's `namespace` as X-Vault-Namespace and words errors with its `label`
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token')
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

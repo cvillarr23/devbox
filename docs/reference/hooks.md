@@ -104,6 +104,13 @@ What hooks send back:
 - `additionalContext` on `SessionStart` and `UserPromptSubmit`: unread messages and the session's structured state (see `devbox.messaging.hook_context`).
 - `decision: block` on `Stop`, once per stop, for urgent unread messages or the journal reminder.
 
+## Where signals go
+
+The status hub (`devbox.runtime.status_hub`) reads each agent's signals once a second, with its state: from the pane files for a local session, or from the target helper's status snapshot (the `signals` helper feature). It does two things with them:
+
+- **Tree node:** each entry in the node's `agents` carries `version` and `signals` (the fields above, without `session_id`; `null` when there are none). The PM page's tree stream and anything built on the nodes get them.
+- **Event log:** what changed since the last tick is appended to the session's own `events.jsonl`: `subagent` (started or stopped), `compact`, `checkpoint`, `summary` and `stop_failure` records, each naming its pane. Tool failures stay a count on the node, with no record per failure. None of these go to the PM digest. See the record fields in `devbox.store.events`.
+
 ## Fixtures
 
 `tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.289 payloads were recorded from a live session (verified). The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.
