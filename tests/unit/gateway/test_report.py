@@ -140,3 +140,11 @@ def test_doctor_section_shows_codex_login_state_only():
     lines = report.doctor_section({'data': {**DOCTOR, 'logins': {'codex': {'checked': False}}}})
     assert 'codex login unknown' in lines
     assert not any('login' in line for line in report.doctor_section({'data': DOCTOR}))
+
+
+def test_doctor_section_shows_whether_the_gateway_can_read_github():
+    github = {'api': {'ok': False, 'kind': 'auth', 'reason': 'not logged in', 'since': 1, 'at': 2}}
+    lines = report.doctor_section({'data': {**DOCTOR, 'github': github}})
+    assert 'github api FAIL auth: not logged in' in lines
+    assert 'github api ok' in report.doctor_section({'data': {**DOCTOR, 'github': {'api': {'ok': True}}}})
+    assert not any(line.startswith('github') for line in report.doctor_section({'data': DOCTOR}))

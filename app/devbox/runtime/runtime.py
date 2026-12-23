@@ -21,6 +21,7 @@ from devbox.secrets import auth_relay
 from devbox.widgets import board
 from devbox.install import bootstrap
 from devbox.ci import ci_waits
+from devbox.ci import github_health
 from devbox.install import diagnostics
 from devbox.messaging import hook_context
 from devbox.messaging import message_router
@@ -1098,7 +1099,8 @@ class Runtime:
             raise ValueError('Unknown operation')
         if operation == 'doctor':
             report = await self.remotes[name].call({'operation': 'doctor'}) if name in self.remotes else {}
-            return {**report, 'session': name, 'environment': self.sessions[name]['environment'], **self.status(name)}
+            return {**report, 'session': name, 'environment': self.sessions[name]['environment'], **self.status(name),
+                    'github': github_health.summary()}
         if operation == 'open':
             return await self.browser.open(name, args['url'], args.get('target', settings_registry.get('general.open_target')))
         if operation == 'forward':
@@ -1162,7 +1164,8 @@ class Runtime:
     @staticmethod
     def wait_ci(name, args):
         """`devbox wait-ci`: start, list or cancel NAME's CI waits. The PR defaults to the session's own; a cancel
-        from a pane cancels only that pane's waits."""
+        from a pane cancels only that pane's waits. A new wait is refused while the gateway's gh cannot read GitHub
+        until someone acts (logged out, token refused, no gh), since it could only time out."""
         action = args.get('action') or 'add'
         if action not in ('add', 'list', 'cancel'):
             raise ValueError('action must be add, list or cancel')
@@ -1175,6 +1178,9 @@ class Runtime:
             return {'cancelled': ci_waits.cancel(name, ref, args.get('pane'))}
         if not (ref or known):
             raise ValueError('this session has no known PR; give one as owner/repo#N or a PR URL')
+        blocked = github_health.blocked()
+        if blocked:
+            raise ValueError('devbox cannot check CI: ' + github_health.advice(blocked))
         return {'wait': ci_waits.add(name, ref or known, args.get('timeout'), args.get('pane'), uid)}
 
     def widget_command(self, caller, args):

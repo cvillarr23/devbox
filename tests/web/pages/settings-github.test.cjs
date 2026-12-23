@@ -41,3 +41,11 @@ test('the login note says whether the target got the login',()=>{
   assert.equal(failed.err,true);
   assert.match(failed.text,/not on workers: target offline/);
 });
+
+test('the PR watcher row says whether the gateway can read GitHub',()=>{
+  const s={host:'github.com',logged_in:false,env_token:''};
+  assert.deepEqual(G.rows(s),[['Account','Not logged in'],['Host','github.com']]);
+  assert.deepEqual(G.rows({...s,watcher:{ok:true,kind:null,reason:''}}).at(-1),['PR watcher','Reading GitHub']);
+  assert.deepEqual(G.rows({...s,watcher:{ok:false,kind:'auth',reason:'not logged in'}}).at(-1),
+    ['PR watcher',"Can't read GitHub: not logged in"]);
+});

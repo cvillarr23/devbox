@@ -73,7 +73,13 @@ def doctor_section(doctor):
               for agent, entry in data['agent_settings'].items()]
     lines += [f"{agent} login {'unknown' if not entry.get('checked') else 'yes' if entry.get('logged_in') else 'no'}"
               for agent, entry in (data.get('logins') or {}).items()]
+    lines += [_github_line(channel, entry) for channel, entry in (data.get('github') or {}).items()]
     return lines
+
+
+def _github_line(channel, entry):
+    """How the gateway's reads of GitHub on CHANNEL last went."""
+    return f"github {channel} ok" if entry.get('ok') else f"github {channel} FAIL {entry.get('kind')}: {entry.get('reason')}"
 
 
 def environment_section(_doctor):
