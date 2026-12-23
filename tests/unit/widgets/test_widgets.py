@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.store import devbox_store as store
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 
 AGENT = widgets.actor('s1', '0')
 USER = widgets.actor(widgets.USER)

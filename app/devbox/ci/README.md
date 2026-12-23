@@ -1,0 +1,14 @@
+# devbox.ci
+
+PRs and CI, as the gateway follows them:
+
+- `pr_watcher`: polls GitHub for the sessions' PRs and turns changes into events, messages and journal entries.
+- `ci_waits`: CI waits an agent handed to devbox (`devbox wait-ci`), which `pr_watcher` ends when the CI finishes.
+
+**May import:** `devbox.messaging`, `devbox.widgets`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)).
+
+**Remote helper bundle:** not bundled. Only the gateway's runtime imports this package.
+
+**Tests:** `tests/unit/ci/test_pr_watcher.py`. The CI waits are also covered through the runtime and the CLI in `tests/unit/runtime/test_wait.py` and `tests/unit/cli/test_mcp_server.py`.
+
+**Docs:** [Operations: PR event notifications](../../../docs/operations/README.md#pr-event-notifications).

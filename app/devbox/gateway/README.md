@@ -9,7 +9,7 @@ The HTTP and WebSocket server:
 
 `app/server.py` is a launcher that runs `devbox.gateway.server`. `bin/entrypoint`, the native install's launchd job and `pgrep -f app/server.py` checks all name it.
 
-**May import:** every package below it (`remote`, `runtime`, `install`, `messaging`, `secrets`, `store`, `agents`), and nothing above (see [the package README](../README.md)). Nothing in the remote helper bundle imports the gateway.
+**May import:** every package below it (`remote`, `runtime`, `install`, `ci`, `messaging`, `widgets`, `secrets`, `store`, `agents`), and nothing above (see [the package README](../README.md)). Nothing in the remote helper bundle imports the gateway.
 
 **Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_public_url.py`, `test_redact.py`, `test_report.py`, `test_token_port.py`, `test_widget_api.py`. JS: `tests/web/legacy/report-dialog.test.cjs`.
 

@@ -13,7 +13,7 @@ import json
 import os
 import time
 
-from devbox.messaging import journal, widgets
+from devbox.widgets import journal, widgets
 from devbox.agents import usage
 from devbox.store import devbox_store as store, settings_registry, user_config
 

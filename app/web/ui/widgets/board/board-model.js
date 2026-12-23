@@ -1,5 +1,5 @@
 // The work-manager board's pure parts. The gateway builds the board (the `board` operation,
-// app/devbox/messaging/board.py); this turns it into what the components show, says when the
+// app/devbox/widgets/board.py); this turns it into what the components show, says when the
 // PM workspace's tree stream moved enough to read it again, and builds the reorder write.
 import {safeUrl} from '../../base/safe-url.js';
 import {prStage} from '../activity/activity-model.js';

@@ -17,9 +17,9 @@ from devbox.store import environments
 from devbox.store import events
 from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
-from devbox.messaging import board
+from devbox.widgets import board
 from devbox.install import bootstrap
-from devbox.messaging import ci_waits
+from devbox.ci import ci_waits
 from devbox.install import diagnostics
 from devbox.messaging import hook_context
 from devbox.messaging import message_router
@@ -27,13 +27,13 @@ from devbox.messaging import messages
 from devbox.runtime import notify
 from devbox.install import release
 from devbox.store import settings_registry
-from devbox.messaging import pr_watcher
+from devbox.ci import pr_watcher
 from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
 from devbox.runtime import succession
 from devbox.install import updates
 from devbox.store import user_config
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 from devbox.store import work_items
 from devbox.runtime.browser import Browser
 from devbox.paths import APP_ROOT

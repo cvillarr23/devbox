@@ -39,7 +39,7 @@ from devbox.store import settings_registry
 from devbox.runtime import status_hub
 from devbox.store import work_items
 from devbox.install import updates
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 from devbox.runtime.runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
 from devbox.paths import APP_ROOT
 

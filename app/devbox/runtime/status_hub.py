@@ -20,7 +20,7 @@ from devbox.store import settings_registry
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 from devbox.store import work_items
 
 DEPTH = 2           # default subtree depth below the root

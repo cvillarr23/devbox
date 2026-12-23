@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.cli import cli
 from devbox.store import devbox_store as store
 from devbox.cli import mcp_server
-from devbox.messaging import todo
-from devbox.messaging import widgets
+from devbox.widgets import todo
+from devbox.widgets import widgets
 from devbox.messaging import messages
 from devbox.runtime import runtime
 
