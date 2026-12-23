@@ -59,7 +59,7 @@ arrives, write the hand-off as above (steps 1-4), then run:
 
 ```sh
 devbox succeed                      # or the MCP tool session_succeed
-devbox succeed --prompt-file notes.md --model opus   # notes for the successor; its model
+devbox succeed --prompt-file successor-brief.md --model opus   # extra brief for the successor; its model
 ```
 
 A successor starts beside this session with the hand-off as its first prompt, every child moves
@@ -67,7 +67,8 @@ to it, and this session ends once the successor has started (at most `--timeout`
 default). Don't ask the children to `devbox adopt` and don't kill this session yourself.
 
 Sessions from before the status block kept `## Hand-off` sections in their notes; after a
-resume with no status block, read the newest of those with `devbox-notes cat`.
+resume with no status block, read the newest of those with `devbox-notes cat`, or turn them
+into records with `devbox journal import` (devbox-journal skill).
 
 To turn this off for a session, set its meta `handoff` to `off`
 (`PATCH /api/sessions/<name>/meta`).
