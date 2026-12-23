@@ -1,5 +1,5 @@
 import {html, cx} from './html.js';
-import {Badge, PR, WorkItem} from './badge.js';
+import {Badge, ContextBadge, PR, WorkItem} from './badge.js';
 import {get} from './registry.js';
 import {Progress} from './progress.js';
 
@@ -18,8 +18,8 @@ function SessionIds({session}) {
 const blockers = (session) => (session.blocked === true ? 1 : Number(session.blocked) || 0);
 
 function attention(session) {
-  if (!session.needs && !session.blocked) return null;
-  return html`<div class="foot">${session.needs ? html`<${Badge} tone="waiting" icon="flag">${session.needs} need you<//>` : null}${session.blocked ? html`<${Badge} tone="bad" icon="alert">${blockers(session)} ${blockers(session) === 1 ? 'blocker' : 'blockers'}<//>` : null}</div>`;
+  if (!session.needs && !session.blocked && !session.context) return null;
+  return html`<div class="foot"><${ContextBadge} context=${session.context}/>${session.needs ? html`<${Badge} tone="waiting" icon="flag">${session.needs} need you<//>` : null}${session.blocked ? html`<${Badge} tone="bad" icon="alert">${blockers(session)} ${blockers(session) === 1 ? 'blocker' : 'blockers'}<//>` : null}</div>`;
 }
 
 // The default session-card (registry contract 1). Props: {session, actions?}, where session is

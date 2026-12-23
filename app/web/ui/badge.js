@@ -20,6 +20,19 @@ export function StatusBadge({state}) {
   return html`<${Badge} tone=${tone} icon=${icon}>${label}<//>`;
 }
 
+const CONTEXT_TONE = {warn: 'waiting', high: 'bad'};
+const money = (n) => (n < 0.01 ? '<$0.01' : '$' + n.toFixed(2));
+
+// How full a session's context is once it gets costly: {level: warn|high, pct, turnCost?}. Nothing below the warning level.
+// turnCost is the least a further turn costs (the context read from a warm cache), in USD.
+export function ContextBadge({context}) {
+  if (!context || !CONTEXT_TONE[context.level]) return null;
+  const cost = typeof context.turnCost === 'number' ? money(context.turnCost) : null;
+  const title = `Context is ${context.pct}% of the window` + (cost ? `; every further turn costs at least ${cost}` : '') +
+    (context.level === 'high' ? '. Hand off to a new session.' : '. Consider handing off to a new session.');
+  return html`<${Badge} tone=${CONTEXT_TONE[context.level]} icon="alert" title=${title}>${context.pct}%${cost && ` · ${cost}/turn`}<//>`;
+}
+
 const PR_ICON = {open: 'pr', draft: 'prdraft', merged: 'merged', closed: 'prclosed'};
 const PR_TONE = {open: 'done', draft: '', merged: 'merged', closed: 'bad'};
 const CHECK_ICON = {pass: 'check', fail: 'x', pending: 'circle'};

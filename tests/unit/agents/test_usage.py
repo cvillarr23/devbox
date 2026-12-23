@@ -84,3 +84,29 @@ def test_feature_announced_and_bundled():
     from devbox.install import bootstrap
     assert 'usage' in release.FEATURES
     assert 'devbox/agents/usage.py' in bootstrap.BUNDLE_APP_FILES
+
+
+def test_context_level_thresholds():
+    level = lambda context, warn=60, high=80: usage.context_level(context, 'claude-sonnet-5-5', warn, high)  # noqa: E731
+    assert level(119_999)['level'] is None
+    assert level(120_000)['level'] == 'warn'
+    assert level(159_999)['level'] == 'warn'
+    assert level(160_000)['level'] == 'high'
+    assert level(160_000)['pct'] == 80
+    assert level(100_000, warn=40, high=45)['level'] == 'high'
+
+
+def test_high_below_warn_counts_as_warn():
+    got = usage.context_level(130_000, 'claude-sonnet-5-5', 60, 50)
+    assert got['level'] == 'high'  # 65% passes the raised level of 60
+    assert usage.context_level(110_000, 'claude-sonnet-5-5', 60, 50)['level'] is None
+
+
+def test_context_past_the_standard_window_uses_the_extended_one():
+    assert usage.context_level(250_000, 'claude-sonnet-5-5', 60, 80)['level'] is None  # 25% of 1M
+    assert usage.context_level(700_000, 'claude-sonnet-5-5', 60, 80)['level'] == 'warn'
+
+
+def test_turn_cost_is_the_warm_cache_read_price():
+    assert usage.context_level(100_000, 'claude-opus-5-5', 60, 80)['turn_cost'] == round(100_000 * 0.20 / 1e6, 4)
+    assert usage.context_level(100_000, 'mystery', 60, 80)['turn_cost'] is None

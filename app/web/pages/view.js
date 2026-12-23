@@ -246,10 +246,24 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && statusLoaded) maybeAutoReconnect(false);
 });
 
+// The context-cost badge in the top bar: the same tones and wording as ContextBadge (ui/badge.js).
+function renderContext(usage) {
+  const el = document.getElementById('context-status');
+  const level = usage && usage.level;
+  el.hidden = !level;
+  if (!level) return;
+  const cost = typeof usage.turn_cost === 'number' ? (usage.turn_cost < 0.01 ? '<$0.01' : '$' + usage.turn_cost.toFixed(2)) : null;
+  el.className = 'dx-badge ' + (level === 'high' ? 'bad' : 'waiting');
+  el.textContent = 'Context ' + usage.pct + '%' + (cost ? ' · ' + cost + '/turn' : '');
+  el.title = 'Context is ' + usage.pct + '% of the window' + (cost ? '; every further turn costs at least ' + cost : '') +
+    (level === 'high' ? '. Hand off to a new session.' : '. Consider handing off to a new session.');
+}
+
 function setStatus(next) {
   const prev = status;
   status = next;
   renderConnection(next);
+  renderContext(next.usage);
   const unread = document.getElementById('unread-status');
   unread.hidden = !next.unread;
   unread.textContent = next.unread ? '✉ ' + next.unread : '';

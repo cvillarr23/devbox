@@ -20,6 +20,7 @@ export const card = {name: 'Session card', note: 'Overridable session-card: titl
   'with its card actions and notes': () => html`<${SessionCard} session=${SESSIONS.working} actions=${html`<${Badge}>2 children<//>${actions()}`}/>`,
   narrow: () => html`<div style=${{maxWidth: '260px'}}><${SessionCard} session=${SESSIONS.blocked} actions=${actions()}/></div>`,
   idle: () => html`<${SessionCard} session=${SESSIONS.idle}/>`,
+  'costly context': () => html`<${SessionCard} session=${{...SESSIONS.working, context: {level: 'high', pct: 84, turnCost: 0.16}}}/>`,
   done: () => html`<${SessionCard} session=${SESSIONS.done}/>`,
   'long name': () => html`<${SessionCard} session=${SESSIONS.longName}/>`,
   'name only': () => html`<${SessionCard} session=${SESSIONS.bare}/>`,

@@ -161,6 +161,12 @@ SETTINGS = (
             'Let a PM session approve its descendants\' plan prompts on your behalf (devbox prompts answer), '
             'so children can start in plan mode and still run unattended. Permission and question prompts '
             'stay yours. Each answer is logged with the PM that gave it.', env='DEVBOX_PM_APPROVE_CHILD_PLANS'),
+    Setting('sessions.context_warn', 'int', 60, 'Sessions', 'live',
+            'Percent of the model\'s context window where a session shows a cost warning badge and its agent gets one '
+            'notice. Sessions only warn; they never hand off by themselves.', minimum=1),
+    Setting('sessions.context_high', 'int', 80, 'Sessions', 'live',
+            'Percent of the context window where the badge turns red, the agent is told to hand off, and the session\'s '
+            'actions menu suggests Hand off to a new session. Below the warning level it counts as that level.', minimum=1),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
             'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',
@@ -173,6 +179,9 @@ SETTINGS = (
             'On session start, resume and /clear, show the agent its hand-off status and open Needs-me items (a few lines).'),
     Setting('hooks.needs_notice', 'bool', True, 'Messages', 'live',
             'Tell the agent on its next prompt which of its Needs-me items you ticked or dismissed.'),
+    Setting('hooks.context_notice', 'bool', True, 'Messages', 'live',
+            'When a session\'s context crosses the sessions.context_warn or sessions.context_high level, tell its agent once, '
+            'suggesting a hand-off.'),
     Setting('hooks.journal_reminder', 'bool', False, 'Messages', 'live',
             'When an agent finishes a turn after a long stretch with no journal entry, remind it once. Off: it adds a turn.'),
     Setting('hooks.journal_after', 'int', 2700, 'Messages', 'live',

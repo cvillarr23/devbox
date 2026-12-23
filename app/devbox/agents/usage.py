@@ -30,6 +30,9 @@ PRICES = (
     ('haiku-4-5', _price(1.0, 5.0, 0.10)),
 )
 TTL_5M, TTL_1H = 300, 3600
+# Context window in tokens. Transcripts don't record the window a session runs with, so every model
+# assumes the standard one, and a context already past it proves the extended window.
+WINDOW, WINDOW_EXTENDED = 200_000, 1_000_000
 
 _cache = {}  # path -> {inode, offset, seen, totals, last}
 
@@ -85,6 +88,24 @@ def _cost(models):
     return round(total, 4)
 
 
+def _window(context):
+    return WINDOW if context <= WINDOW else WINDOW_EXTENDED
+
+
+def _turn_cost(context, model):
+    """USD to read CONTEXT tokens from a warm cache: what each further turn costs at least. None for a model without a price."""
+    price = next((p for key, p in PRICES if key in model), None)
+    return None if price is None else round(context * price['read'] / 1_000_000, 4)
+
+
+def context_level(context, model, warn, high):
+    """{level, pct, turn_cost} for a context of CONTEXT tokens; `level` is None below WARN percent of the
+    window, 'warn' from WARN and 'high' from HIGH. A HIGH below WARN counts as WARN, so the levels never invert."""
+    pct = int(context * 100 / _window(context))
+    level = 'high' if pct >= max(high, warn) else 'warn' if pct >= warn else None
+    return {'level': level, 'pct': pct, 'turn_cost': _turn_cost(context, model)}
+
+
 def summarize(path):
     """{context, ttl, last_at, model, totals, cost, estimate} for the transcript at PATH, or None.
 
@@ -129,11 +150,14 @@ def transcript_path(agent, home=None):
     return os.path.join(home or os.path.expanduser('~'), '.claude/projects', slug, session_id + '.jsonl')
 
 
-def for_status(status):
-    """The usage summary of the newest Claude agent in a session status, or None."""
+def for_status(status, warn=60, high=80):
+    """The usage summary of the newest Claude agent in a session status, or None, with the context level for WARN and HIGH."""
     agents = [a for a in status.get('agents', []) if a.get('agent') == 'claude']
     if not agents:
         return None
     agent = max(agents, key=lambda a: a.get('updated_at') or 0)
     path = transcript_path(agent)
-    return summarize(path) if path else None
+    summary = summarize(path) if path else None
+    if summary:
+        summary.update(context_level(summary['context'], summary['model'], warn, high))
+    return summary
