@@ -13,9 +13,9 @@ from devbox.gateway import server
 @pytest.mark.asyncio
 async def test_pages_and_shared_modules(dashboard):
     client, _ = dashboard
-    for route, expected in [('/', 'pages/home.js'), ('/view/one', 'client-mode.js'),
+    for route, expected in [('/', 'pages/home.js'), ('/view/one', 'pages/view.js'),
                             ('/static/ui/session/cards-model.js', 'export {arrange'),
-                            ('/static/legacy/client-mode.js', 'devboxClientMode')]:
+                            ('/static/ui/terminal/client-mode.js', 'export {resolveMode}')]:
         response = await client.get(route)
         assert response.status == 200
         assert expected in await response.text()
@@ -54,6 +54,8 @@ async def test_old_flat_static_paths_redirect_to_the_moved_files(dashboard):
     for old, location in [('v-old/workspace-model.js', '/static/v-old/ui/session/workspace-model.js'),
                           ('v-old/legacy/workspace-model.js', '/static/v-old/ui/session/workspace-model.js'),
                           ('legacy/session-cards.js', '/static/ui/session/cards-model.js'),
+                          ('v-old/legacy/browser-panel.js', '/static/v-old/ui/terminal/browser-panel.js'),
+                          ('usage-chip.js', '/static/ui/session/usage-model.js'),
                           ('membership.js', '/static/legacy/membership.js'),
                           ('v-old/home-model.js', '/static/v-old/ui/session/home-model.js'),
                           ('v-old/widget-host.js', '/static/v-old/pages/widget-host.js'),
@@ -90,7 +92,7 @@ async def test_session_view_loads_the_widget_host_through_the_tagged_import_map(
     body = await (await client.get('/view/one')).text()
     assert '<script type="importmap">' in body
     assert server.IMPORT_MAP_MARKER not in body
-    assert f'<script src="{tagged}pages/view.js"></script>' in body
+    assert f'<script type="module" src="{tagged}pages/view.js"></script>' in body
     assert "import(ASSET + 'pages/widget-host.js')" in (await (await client.get(tagged + 'pages/view.js')).text())
     assert (await client.get(tagged + 'pages/widget-host.js')).status == 200
 
@@ -259,7 +261,7 @@ async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
                               app={'runtime': SimpleNamespace(sessions={'one': entry}), 'client': client})
     assert server._is_terminal_page(request)
     response = await server._terminal_page(request, entry, 7697)
-    assert 'devboxTypingLease.create(' in response.text and '.watchSelf("one")' in response.text
+    assert 'ui/terminal/typing-lease.js' in response.text and 'create({holder: ' in response.text and '.watchSelf("one")' in response.text
     assert response.text.index('typing-lease.js') < response.text.index('</head>')
     framed = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'iframe'})
     assert not server._is_terminal_page(framed)

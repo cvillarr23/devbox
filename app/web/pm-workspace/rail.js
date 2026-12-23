@@ -3,6 +3,7 @@
 import * as N from '../ui/widgets/needs/needs-panel.js';
 import * as B from '../ui/widgets/board/board-panel.js';
 import {html, render, useState, useEffect, Badge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot} from 'devbox/ui';
+import {describe as describeUsage} from '../ui/session/usage-model.js';
 import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
@@ -120,7 +121,7 @@ const USAGE_TONE = {good: 'done', bad: 'bad'};  // amber means "you", so a cooli
 const contextOf = (u) => (u && u.level ? {level: u.level, pct: u.pct, turnCost: u.turn_cost} : null);
 
 function Usage({usage, now}) {
-  const d = window.devboxUsage && window.devboxUsage.describe(usage, now * 1000);
+  const d = describeUsage(usage, now * 1000);
   return d ? html`<${Badge} tone=${USAGE_TONE[d.tone]} title=${d.title}>${d.text}<//>` : null;
 }
 

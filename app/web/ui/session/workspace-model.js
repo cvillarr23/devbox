@@ -1,5 +1,5 @@
 // Pure logic of the PM workspace: no DOM, so node can test it. The Markdown parser is ui/base/markdown-model.js
-// and the typing-lease timing is in typing-lease.js.
+// and the typing-lease timing is ui/terminal/typing-lease-model.js.
 import {safeUrl} from '../base/safe-url.js';
 
 const ORDER = ['waiting', 'working', 'done', 'idle'];

@@ -1,6 +1,8 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const {bridge} = require('../../../app/web/legacy/browser-clipboard.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ui} from '../_load.mjs';
+
+const {bridge} = await ui('terminal/browser-clipboard.js');
 
 // Minimal textarea: `value` is a prototype accessor, like a real HTMLTextAreaElement.
 class Field {

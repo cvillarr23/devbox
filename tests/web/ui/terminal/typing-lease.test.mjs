@@ -1,8 +1,10 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
-const {create,typingLease,TYPING_RENEW,TYPING_IDLE}=require('../../../app/web/legacy/typing-lease.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {ui, WEB} from '../_load.mjs';
+
+const {create} = await ui('terminal/typing-lease.js');
+const {typingLease, TYPING_RENEW, TYPING_IDLE} = await ui('terminal/typing-lease-model.js');
 
 const setup=()=>{
   const calls=[];
@@ -55,8 +57,8 @@ test('a failed take is released again',async()=>{
 });
 
 test('the full session page wires its own terminal to the lease',()=>{
-  assert.match(fs.readFileSync(path.join(__dirname,'../../../app/web/pages/view.html'),'utf8'),/typing-lease\.js/);
-  const html=fs.readFileSync(path.join(__dirname,'../../../app/web/pages/view.js'),'utf8');
+  const html=fs.readFileSync(WEB+'pages/view.js','utf8');
+  assert.match(html,/from '\.\.\/ui\/terminal\/typing-lease\.js'/);
   assert.match(html,/leases\.watchFrame\(NAME, term\)/);
   assert.match(html,/pagehide.*leases\.releaseAll/);
   assert.match(html,/term, leases,/);  // the PM workspace shares the same holder

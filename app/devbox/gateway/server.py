@@ -347,11 +347,13 @@ MOVED_STATIC = {name: 'pages/' + name for name in (
     'settings/settings-environments.js', 'settings/settings-updates.js',
     'catalog/catalog.html', 'catalog/catalog.js', 'graph/graph.html', 'graph/graph.js',
 )} | {name: 'legacy/' + name for name in (
-    'browser-clipboard.js', 'browser-panel.js', 'client-mode.js', 'membership.js',
-    'report-dialog.js', 'typing-lease.js', 'update-banner.js', 'usage-chip.js',
+    'membership.js', 'report-dialog.js', 'update-banner.js',
 )} | {old + name.rpartition('/')[2]: 'ui/' + name for old in ('', 'legacy/') for name in (
-    'session/workspace-model.js', 'session/home-model.js',
-)} | {old + 'session-cards.js': 'ui/session/cards-model.js' for old in ('', 'legacy/')} | {
+    'session/workspace-model.js', 'session/home-model.js', 'terminal/typing-lease.js', 'terminal/client-mode.js',
+    'terminal/browser-clipboard.js', 'terminal/browser-panel.js',
+)} | {old + name: 'ui/' + new for old in ('', 'legacy/') for name, new in (
+    ('session-cards.js', 'session/cards-model.js'), ('usage-chip.js', 'session/usage-model.js'),
+)} | {
     'ui/' + name.rpartition('/')[2]: 'ui/' + name for name in (
     'base/html.js', 'base/icons.js', 'base/button.js', 'base/badge.js', 'base/chip.js', 'base/progress.js',
     'base/states.js', 'base/cmd.js', 'base/safe-url.js', 'base/use-poll.js', 'base/markdown.js',
@@ -425,8 +427,8 @@ async def _terminal_page(request, entry, port):
         status, content_type = upstream.status, upstream.headers.get('Content-Type', 'text/html')
     base = f'/static/v-{ASSET_TAG}'
     holder = 'tab-' + secrets.token_hex(8)
-    snippet = (f'<script src="{base}/legacy/typing-lease.js"></script>'
-               f'<script>if (window.top === window) devboxTypingLease.create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
+    snippet = (f'<script type="module">import {{create}} from "{base}/ui/terminal/typing-lease.js";'
+               f'if (window.top === window) create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
     body = text.replace('</head>', snippet + '</head>', 1) if '</head>' in text else snippet + text
     response = web.Response(text=body, status=status, headers={'Content-Type': content_type, 'Cache-Control': 'no-store'},
                             zlib_executor_size=16384)  # compressed off the event loop: the page is 734 KB
