@@ -6,7 +6,7 @@ import pytest
 
 from devbox.store import events
 from devbox.gateway import report
-from devbox.gateway.redact import redact
+from devbox.redact import redact
 
 TOOLS = {'claude': {'available': True, 'ok': True, 'version': '2.0.1'},
          'ttyd': {'available': False}, 'gh': {'available': True, 'ok': False, 'version': 'gh 2.1'}}

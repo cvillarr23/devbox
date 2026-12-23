@@ -28,18 +28,18 @@ Status: **registered** means devbox installs a hook for the event; offered means
 | `UserPromptSubmit` | **registered** | **registered** | `transcript_path` | State `working`. Clears the pending prompt. Injects unread messages, a Needs-me notice and a context-size notice as `additionalContext`. The prompt text is not kept. |
 | `PreToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id` | State `working`. Adds the tool to the pane's recent tools (name, id and a hash of the input, last 8). |
 | `PermissionRequest` | **registered** | **registered** | `tool_name`, `tool_input`, `permission_suggestions` | State `waiting`. Writes the pending prompt (permission, question or plan) with the agent's last words from the transcript. Neither harness sends `tool_use_id`, so it comes from the matching `PreToolUse`. |
-| `PostToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id` | State `working`. Clears the matching pending prompt and recent tool. Claude's `TodoWrite` is mirrored into the session's todo widget. |
-| `PostToolUseFailure` | offered | — | | Not registered. Payload: `tool_name`, `tool_input`, `tool_use_id`, `error`, `is_interrupt`, `duration_ms`. |
+| `PostToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` | State `working`. Clears the matching pending prompt and recent tool. Claude's `TodoWrite` is mirrored into the session's todo widget, and its counts go to the signals. A shell call whose output shows a new commit or a new PR is a checkpoint. |
+| `PostToolUseFailure` | **registered** | — | `tool_name`, `tool_use_id`, `error`, `is_interrupt` | State `working`. Clears the matching pending prompt and recent tool, as `PostToolUse` does. Counts the failure and keeps the last error, unless the user interrupted the tool. |
 | `PostToolBatch` | offered | — | | |
 | `PermissionDenied` | offered | — | | |
 | `Notification` | **registered** | — | `notification_type` | State `waiting` for `permission_prompt` and `elicitation_dialog`, through the matcher. A `permission_prompt` with no `PermissionRequest` before it describes the newest tool. |
-| `Stop` | **registered** | **registered** | `stop_hook_active` | State `done`. Clears the pending prompt. Blocks the stop once (`decision: block`) when urgent messages are unread or the journal reminder is due. Both harnesses also send `last_assistant_message`; devbox doesn't keep it. |
-| `StopFailure` | offered | — | | Fires instead of `Stop` when a turn ends on an API error. Payload: `error`, `error_details`, `last_assistant_message`. |
-| `SubagentStart` | offered | — | | Payload: `agent_id`, `agent_type`. |
-| `SubagentStop` | offered | — | | Fires instead of `Stop` for a subagent. Payload: `agent_id`, `agent_type`, `agent_transcript_path`, `stop_hook_active`, `last_assistant_message`. |
-| `PreCompact` | offered | — | | Payload: `trigger` (`manual` or `auto`), `custom_instructions`. |
+| `Stop` | **registered** | **registered** | `stop_hook_active`, `last_assistant_message` | State `done`. Clears the pending prompt. Blocks the stop once (`decision: block`) when urgent messages are unread or the journal reminder is due. Keeps the first line of the agent's last message as the summary. |
+| `StopFailure` | **registered** | — | `error` | Fires instead of `Stop` when a turn ends on an API error (rate limit, authentication, server error). State `done`. Clears the pending prompt. Keeps the error type until the next `Stop`. |
+| `SubagentStart` | **registered** | — | `agent_id`, `agent_type` | Adds the subagent to the pane's active subagents. State unchanged. |
+| `SubagentStop` | **registered** | — | `agent_id` | Fires instead of `Stop` for a subagent. Moves it from active to done and adds its run time. State unchanged. Payload also has `agent_type`, `agent_transcript_path`, `stop_hook_active` and `last_assistant_message`. |
+| `PreCompact` | **registered** | — | `trigger` (`manual` or `auto`) | Counts the compaction and keeps when and why. State unchanged. Payload also has `custom_instructions`. |
 | `PostCompact` | offered | — | | Payload: `trigger`, `compact_summary`. |
-| `SessionEnd` | **registered** | **registered** | `reason` | Drops the pane record and its pending prompt. |
+| `SessionEnd` | **registered** | **registered** | `reason` | Drops the pane record, its pending prompt and its signals. |
 | `Interrupt` | — | **registered** | | State `idle`. Clears the pending prompt. |
 | `Setup` | offered | — | | |
 | `UserPromptExpansion` | offered | — | | |
@@ -59,7 +59,7 @@ Status: **registered** means devbox installs a hook for the event; offered means
 | `WorktreeRemove` | offered | — | | |
 | `MessageDisplay` | offered | — | | |
 
-The Claude list comes from the 2.1.289 binary. Payload fields for unregistered events come from the same binary and have not been seen in a live session. The Codex list is the set of hook input schemas embedded in the 0.160 binary (`tests/fixtures/hooks/codex-0.160/schemas/`). Newer Codex versions add `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact` and model-request events.
+The Claude list comes from the 2.1.289 binary. Payload fields of `PostToolUseFailure`, `StopFailure`, `SubagentStart`, `SubagentStop`, `PreCompact` and the unregistered events come from the same binary; no live payload of them is recorded yet. The Codex list is the set of hook input schemas embedded in the 0.160 binary (`tests/fixtures/hooks/codex-0.160/schemas/`). Newer Codex versions add `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact` and model-request events.
 
 ## Common payload fields
 
@@ -74,14 +74,31 @@ Hooks are sensors. They write small per-pane files under `<state>/sessions/<name
 
 | File | Content |
 |---|---|
-| `<pane>.json` | Agent, state and since when, pid, agent `session_id`, `cwd`, `transcript_path`. |
+| `<pane>.json` | Agent, state and since when, pid, agent `session_id`, `cwd`, `transcript_path`, and `version`: the harness version, read once per conversation from the head of the transcript (at most 64 KiB), or empty until the transcript says. |
 | `<pane>.prompt.json` | The pending prompt: question, plan (capped at 64 KiB) or permission (input preview capped at 4 KiB), plus up to 2 KiB of the agent's last words. Strings are capped at 2 KiB. |
 | `<pane>.tool.json` | The tools started since the last `PostToolUse`: name, id and a 16-character hash of the input. |
 | `<pane>.seq` | A counter that makes each prompt id new. |
+| `<pane>.signals.json` | Progress and graph signals for the current agent conversation (below). |
 | `../resume.json` | The agent conversation to offer on Reconnect: agent, `session_id`, model, effort, permission mode, cwd. |
 | `../activity.json` | When the last hook fired. |
 
 The pane files are removed on `SessionEnd`, or when the agent process is gone.
+
+### Signals
+
+`<pane>.signals.json` holds summaries for progress and graph views (`devbox.agents.hook_signals`). Every string is scrubbed with `devbox.redact` (tokens, keys, email addresses, home directories, non-GitHub hosts) and cut to 200 bytes, and every list is capped, so the file stays small however long the session runs. A new agent conversation (`session_id`) starts it again.
+
+| Field | From | Content |
+|---|---|---|
+| `subagents` | `SubagentStart`, `SubagentStop` | Active subagents (id, type, start time; at most 16), how many finished, and their total seconds. |
+| `compact` | `PreCompact` | The last compaction's time and trigger, and how many there were. |
+| `failures` | `PostToolUseFailure` | How many tool calls failed, and the last one's tool and first error line. |
+| `checkpoints` | `PostToolUse` | The last 8 commits (`git commit` printing `[branch sha] subject`: the short sha and subject) and PRs (`gh pr create` printing the PR's URL). |
+| `todos` | `PostToolUse` of `TodoWrite` | Completed and total items. The items themselves go to the todo widget. |
+| `summary` | `Stop` | The first line of the agent's last message. |
+| `stop_failure` | `StopFailure` | The error type of a turn that ended on an API error, until the next `Stop`. |
+
+Never kept: prompts, tool inputs other than what's listed above, tool output other than the commit line or the PR URL, and file contents.
 
 What hooks send back:
 - `additionalContext` on `SessionStart` and `UserPromptSubmit`: unread messages and the session's structured state (see `devbox.messaging.hook_context`).

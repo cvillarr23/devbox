@@ -31,7 +31,11 @@ class EventMappingTest(unittest.TestCase):
             ({"hook_event_name": "Stop", "stop_hook_active": False}, "done"),
             ({"hook_event_name": "Interrupt", "turn_id": "t"}, "idle"),
             ({"hook_event_name": "SessionEnd", "reason": "other"}, "end"),
+            ({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "error": "exit 1"}, "working"),
+            ({"hook_event_name": "StopFailure", "error": "rate_limit"}, "done"),
             ({"hook_event_name": "PreCompact"}, None),
+            ({"hook_event_name": "SubagentStart", "agent_id": "a1"}, None),
+            ({"hook_event_name": "SubagentStop", "agent_id": "a1"}, None),
             ({}, None),
         ]
         for payload, want in cases:

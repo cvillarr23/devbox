@@ -43,6 +43,8 @@ All package code is in `app/devbox/`, one subpackage per area. The only Python f
 
 `app/devbox/paths.py` has `APP_ROOT`, the directory that holds the launchers. Code that needs a file of its own (`web/`, `devbox-status`, the bundle's `layout.kdl`) builds the path from it, not from `__file__`.
 
+`app/devbox/redact.py` strips secrets, email addresses and home directories from text. It imports nothing from devbox, so any package can use it: bug reports and the hook signals that leave a target both go through it.
+
 ## What may import what
 
 The packages form layers. A package imports only the packages below it:

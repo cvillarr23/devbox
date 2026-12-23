@@ -19,6 +19,7 @@ import urllib.parse
 import uuid
 from devbox.agents import agent_process
 from devbox.agents import codex_daemon
+from devbox.agents import hook_signals
 from devbox.agents import proc_info
 from devbox.agents import prompt_templates
 from devbox.store import work_items
@@ -493,8 +494,12 @@ _EVENT_STATES = {
     # PostToolUse is what moves a pane from waiting back to working once
     # a permission prompt is answered and the tool actually runs.
     "PostToolUse": "working",
+    # A failed tool also answers its permission prompt; the agent carries on.
+    "PostToolUseFailure": "working",
     "PermissionRequest": "waiting",
     "Stop": "done",
+    # Claude sends this instead of Stop when the turn ends on an API error.
+    "StopFailure": "done",
     "SessionEnd": "end",
 }
 _WAITING_NOTIFICATIONS = ("permission_prompt", "elicitation_dialog")
@@ -551,7 +556,7 @@ def attached_pane(session_id):
 
 
 def _is_pane_record(filename):
-    """agents/<pane>.json: a pane's status (not its .prompt.json, .tool.json or .seq)."""
+    """agents/<pane>.json: a pane's status (not its .prompt.json, .tool.json, .signals.json or .seq)."""
     return filename.endswith(".json") and bool(PANE_RE.match(filename[:-len(".json")]))
 
 
@@ -614,9 +619,7 @@ def record_agent_event(name, pane, agent, payload, pid):
         path = os.path.join(adir, "%s.json" % pane)
         now = time.time()
         _atomic_write(os.path.join(session_dir(name), "activity.json"), json.dumps({"at": now}) + "\n")
-        if not os.path.isdir(adir):
-            os.makedirs(adir, exist_ok=True)
-            _hand_to_owner(adir)
+        _ensure_agents_dir(adir)
         _update_prompt_safely(name, str(pane), agent, payload)
         if state == "end":
             with contextlib.suppress(FileNotFoundError):
@@ -636,11 +639,46 @@ def record_agent_event(name, pane, agent, payload, pid):
             "updated_at": now,
             "cwd": payload.get("cwd", "") if isinstance(payload.get("cwd", ""), str) else "",
             "transcript_path": payload.get("transcript_path", "") if isinstance(payload.get("transcript_path", ""), str) else "",
+            "version": _harness_version(prev, agent, payload),
         }
         _atomic_write(path, json.dumps(entry) + "\n")
         _write_resume(name, entry, payload)
     if entry["session_id"]:
         _drop_elsewhere(entry["session_id"], path)
+
+
+def _ensure_agents_dir(adir):
+    if not os.path.isdir(adir):
+        os.makedirs(adir, exist_ok=True)
+        _hand_to_owner(adir)
+
+
+def _harness_version(prev, agent, payload):
+    """The agent's version, read from its transcript once per conversation (see hook_signals)."""
+    if prev.get("version") and prev.get("session_id") == payload.get("session_id"):
+        return prev["version"]
+    return hook_signals.harness_version(agent, payload.get("transcript_path"))
+
+
+# --- progress signals: sessions/<name>/agents/<pane>.signals.json ----------
+# Subagents, compactions, tool failures, commit and PR checkpoints, todo counts
+# and the agent's last words, for progress and graph views. The fields and
+# their caps are in hook_signals.
+
+def record_hook_signal(name, pane, agent, payload):
+    """Keep PANE's signals in step with one hook event."""
+    if agent not in AGENTS:
+        raise ValueError("unknown agent: %r" % (agent,))
+    path = _pane_file(name, pane, ".signals.json")
+    with _locked(name):
+        if payload.get("hook_event_name") == "SessionEnd":
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+            return
+        signals = hook_signals.update(_load(path, {}), payload, time.time())
+        if signals is not None:
+            _ensure_agents_dir(_agents_dir(name))
+            _atomic_write(path, json.dumps(signals) + "\n")
 
 
 # --- pending prompts: sessions/<name>/agents/<pane>.prompt.json -------------
@@ -658,7 +696,7 @@ INPUT_PREVIEW_MAX = 4096
 STRING_MAX = 2048
 TRANSCRIPT_TAIL = 262144
 _RECENT_TOOLS = 8
-_PROMPT_CLEARING = ("UserPromptSubmit", "Stop", "SessionEnd", "Interrupt", "SessionStart")
+_PROMPT_CLEARING = ("UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Interrupt", "SessionStart")
 
 
 def _pane_file(name, pane, suffix):
@@ -921,7 +959,7 @@ def _update_prompt(name, pane, agent, payload):
                            "sig": _input_sig(tool_input)}])[-_RECENT_TOOLS:]
         _atomic_write(tools_path, json.dumps(tools) + "\n")
         _clear_prompt_locked(name, pane)
-    elif event == "PostToolUse":
+    elif event in ("PostToolUse", "PostToolUseFailure"):
         done = _text(payload.get("tool_use_id"))
         _atomic_write(tools_path, json.dumps([t for t in tools if t.get("id") != done]) + "\n")
         current = _load(_pane_file(name, pane, ".prompt.json"), {})
@@ -1040,7 +1078,7 @@ def session_status(name, discovered=None):
     if dead:
         with _locked(name):
             for f in dead:
-                for stale in (f, f[:-len(".json")] + ".prompt.json", f[:-len(".json")] + ".tool.json"):
+                for stale in (f, *(f[:-len(".json")] + suffix for suffix in (".prompt.json", ".tool.json", ".signals.json"))):
                     with contextlib.suppress(FileNotFoundError):
                         os.unlink(os.path.join(adir, stale))
     if discovered is None:

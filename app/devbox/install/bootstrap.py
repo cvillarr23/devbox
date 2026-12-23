@@ -29,6 +29,10 @@ CODEX_MCP_ENV = ('DEVBOX_APP_DIR', 'DEVBOX_PYTHON', 'DEVBOX_BIN_DIR', 'DEVBOX_ST
 BUNDLE_MARKERS = ('/.local/share/devbox/', '/Library/Application Support/devbox/', '/opt/devbox/')
 EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
           'PermissionRequest', 'Stop', 'SessionEnd', 'Interrupt']
+# Claude has Notification rather than Interrupt, and events Codex 0.160 lacks: progress signals
+# (hook_signals) and the failures that end a tool call or a turn without PostToolUse or Stop.
+CLAUDE_EVENTS = EVENTS[:-1] + ['Notification', 'PostToolUseFailure', 'StopFailure', 'SubagentStart',
+                               'SubagentStop', 'PreCompact']
 
 
 def remote_control_enabled(env=None):
@@ -398,7 +402,7 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None, p
             # Marketplace only: enabling lives in user settings (home_setup) so users can disable it.
             content.setdefault('extraKnownMarketplaces', {}).update(managed_plugin['extraKnownMarketplaces'])
         hooks = content.setdefault('hooks', {})
-        events = EVENTS if agent == 'codex' else EVENTS[:-1] + ['Notification']
+        events = EVENTS if agent == 'codex' else CLAUDE_EVENTS
         for event in events:
             groups = [g for g in hooks.get(event, []) if not _devbox_group(g)]
             group = {'hooks': [{'type': 'command', 'command': command, 'timeout': 3 if event in ('SessionEnd', 'Interrupt') else 5}]}
@@ -537,7 +541,7 @@ def remaining(home):
     return sorted(installs(home))
 
 
-BUNDLE_APP_FILES = ('remote.py', 'devbox/remote/remote.py', 'devbox/install/diagnostics.py', 'bootstrap.py', 'devbox/install/bootstrap.py', 'devbox/store/devbox_store.py', 'devbox/agents/agent_process.py', 'devbox/agents/proc_info.py', 'devbox/agents/codex_daemon.py', 'devbox-status', 'devbox/cli/devbox_status.py', 'cli.py', 'devbox/cli/cli.py', 'devbox/agents/current_session.py', 'devbox/runtime/spawn.py', 'devbox/messaging/messages.py', 'devbox/store/events.py', 'devbox/agents/pane_input.py', 'devbox/agents/prompt_templates.py', 'devbox/agents/prompt_answer.py', 'devbox/store/work_items.py', 'mcp_server.py', 'devbox/cli/mcp_server.py', 'devbox/store/user_config.py', 'devbox/store/settings_registry.py', 'devbox/store/themes.py', 'devbox/install/release.py', 'devbox/agents/usage.py', 'devbox/__init__.py', 'devbox/secrets/__init__.py', 'devbox/store/__init__.py', 'devbox/agents/__init__.py', 'devbox/messaging/__init__.py', 'devbox/widgets/__init__.py', 'devbox/install/__init__.py', 'devbox/remote/__init__.py', 'devbox/runtime/__init__.py', 'devbox/cli/__init__.py', 'devbox/paths.py', 'devbox/secrets/vault_token.py', 'devbox/secrets/secrets_config.py', 'devbox/widgets/widgets.py', 'devbox/widgets/needs.py', 'devbox/widgets/todo.py', 'devbox/widgets/journal.py', 'devbox/messaging/hook_context.py', 'devbox/widgets/journal_import.py', 'devbox/widgets/board.py')
+BUNDLE_APP_FILES = ('remote.py', 'devbox/remote/remote.py', 'devbox/install/diagnostics.py', 'bootstrap.py', 'devbox/install/bootstrap.py', 'devbox/store/devbox_store.py', 'devbox/agents/agent_process.py', 'devbox/agents/proc_info.py', 'devbox/agents/codex_daemon.py', 'devbox-status', 'devbox/cli/devbox_status.py', 'cli.py', 'devbox/cli/cli.py', 'devbox/agents/current_session.py', 'devbox/runtime/spawn.py', 'devbox/messaging/messages.py', 'devbox/store/events.py', 'devbox/agents/pane_input.py', 'devbox/agents/prompt_templates.py', 'devbox/agents/prompt_answer.py', 'devbox/store/work_items.py', 'mcp_server.py', 'devbox/cli/mcp_server.py', 'devbox/store/user_config.py', 'devbox/store/settings_registry.py', 'devbox/store/themes.py', 'devbox/install/release.py', 'devbox/agents/usage.py', 'devbox/agents/hook_signals.py', 'devbox/redact.py', 'devbox/__init__.py', 'devbox/secrets/__init__.py', 'devbox/store/__init__.py', 'devbox/agents/__init__.py', 'devbox/messaging/__init__.py', 'devbox/widgets/__init__.py', 'devbox/install/__init__.py', 'devbox/remote/__init__.py', 'devbox/runtime/__init__.py', 'devbox/cli/__init__.py', 'devbox/paths.py', 'devbox/secrets/vault_token.py', 'devbox/secrets/secrets_config.py', 'devbox/widgets/widgets.py', 'devbox/widgets/needs.py', 'devbox/widgets/todo.py', 'devbox/widgets/journal.py', 'devbox/messaging/hook_context.py', 'devbox/widgets/journal_import.py', 'devbox/widgets/board.py')
 
 
 def bundle_sources():
