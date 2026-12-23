@@ -15,8 +15,8 @@ export async function copyText(text) {
   try { return document.execCommand('copy'); } catch { return false; } finally { t.remove(); }
 }
 
-// A command someone may copy, with a copy button sized to the field.
-export function Cmd({text}) {
+// A command someone may copy, with a copy button sized to the field. LABEL names the copy button.
+export function Cmd({text, label = 'Copy command'}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -26,5 +26,5 @@ export function Cmd({text}) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 1200);
   };
-  return html`<span class="dx-cmd"><code>${text}</code><${IconButton} icon=${copied ? 'check' : 'copy'} ok=${copied} label=${copied ? 'Copied' : 'Copy command'} onClick=${copy}/></span>`;
+  return html`<span class="dx-cmd"><code>${text}</code><${IconButton} icon=${copied ? 'check' : 'copy'} ok=${copied} label=${copied ? 'Copied' : label} onClick=${copy}/></span>`;
 }

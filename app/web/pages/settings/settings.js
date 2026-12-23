@@ -4,10 +4,10 @@ import {html, render, useState, useEffect, useRef, Section, Stack, Field, Input,
 import {appearance, resolved, setAppearance, setDensity, density} from '../../ui/theme/boot.js';
 import {THEMES, themeOf, canFollow, themeText, themeHint, modeHint, followHint} from '../../ui/theme/theme-model.js';
 import {api} from './settings-api.js';
-import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, SecuritySection, AboutSection} from './settings-sections.js';
+import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, GitHubSection, SecuritySection, AboutSection} from './settings-sections.js';
 
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
-const ORDER_AFTER = ['Environments', 'Appearance', 'Peers', 'Privacy', 'Security', 'About'];
+const ORDER_AFTER = ['Environments', 'GitHub', 'Appearance', 'Peers', 'Privacy', 'Security', 'About'];
 const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].includes(kind));
 const THEME_OPTIONS = THEMES.map((t) => ({value: t.id, label: themeText(t)}));
 const MODE_LABELS = {light: 'Light', dark: 'Dark'};
@@ -162,6 +162,7 @@ function App() {
     ${sections ? html`<${Stack}>
       ${[...ORDER_BEFORE, ...middle].map(registry)}
       <${Section} title="Environments" heading=${2}><${EnvironmentsSection}/><//>
+      <${Section} title="GitHub" heading=${2}><${GitHubSection}/><//>
       <${AppearanceSection} settings=${named('Appearance').settings} onSave=${saveAll}/>
       <${Placeholder} name="Peers" text="Pairing with other devbox gateways will be set up here once peer pairing ships."/>
       <${Placeholder} name="Privacy" text="Telemetry consent will be set here once it ships."/>

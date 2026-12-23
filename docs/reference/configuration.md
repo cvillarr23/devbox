@@ -270,6 +270,10 @@ Limits:
 - Remote SSH and Kubernetes targets use their own environment.
 - Claude in Chrome needs `bridge.claudeusercontent.com:443` allowed by the proxy ([host Chrome](../install/host-chrome.md)).
 
+## GitHub login
+
+**Settings → GitHub** logs the gateway's `gh` in through `gh auth login --web` ([GitHub login](../guide/github.md)). It has no settings of its own. `GH_TOKEN` or `GITHUB_TOKEN` in the gateway's environment wins over the stored login, and the page then turns off **Log in** and **Log out**. `GH_CONFIG_DIR`, if set, moves the stored login as it does for any `gh`.
+
 ## Token port
 
 `DEVBOX_TOKEN_PORT` (for example `7681`) opens a second TCP listener next to `DEVBOX_PORT`. It is meant for a private fallback route, such as a Tailscale operator Ingress on the tailnet, that still works when Cloudflare or Access is down. The main port keeps its `DEVBOX_AUTH_MODE`; the token port always uses token auth: the `devbox_session` cookie or an `Authorization: Bearer` header, with the `/login` form for browsers. An Access JWT is neither needed nor accepted there.

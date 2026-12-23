@@ -29,6 +29,8 @@ Each session has a title (80 characters), a work item and a list of PRs that may
 
 ## CI waits (`devbox wait-ci`)
 
+The watcher and CI waits run `gh` on the gateway, so the gateway's `gh` must be logged in ([GitHub login](github.md)).
+
 An agent hands a CI wait to devbox instead of running `gh pr checks --watch`, a sleep loop or a monitor: `devbox wait-ci [PR]` (MCP `ci_wait`) stores the wait in `<state>/ci-waits.json`, returns at once, and the agent ends its turn. PR is `OWNER/REPO#N`, a PR URL or a number in the repository of the session's own PR; without one it is the session's PR (the one the watcher matched, else the last in its `prs` list). `--timeout DUR` (default `2h`, at most `24h`, at least a second), `--list` and `--cancel [PR]` (a cancel from a pane cancels only that pane's waits). A wait belongs to the calling pane, so two agents of one session can each wait on the same PR, and to the session's UID, so a later session that reuses the name never inherits it.
 
 While any wait is pending, the runtime polls the waited PRs and commits every 15 seconds, at most four fetches at a time, in a background task that never overlaps itself and is cut off after two minutes, so a slow GitHub never holds up the sessions (the full watcher pass stays at once a minute). Each wait ends with one `github` message to its pane, always urgent (whatever the session or `[messages]` settings say about `github`), so an idle agent gets the usual nudge line:

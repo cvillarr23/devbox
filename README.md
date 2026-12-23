@@ -45,7 +45,7 @@ Open <http://localhost:7680> and enter the access token. Create a session, choos
 
 Home, agent login configuration, Chrome's profile, and session state persist in Docker volumes. Projects use the directory configured by `DEVBOX_PROJECTS`. Mounted writable directories must be owned by UID/GID 1000. The image contains no credentials; log in to the agent CLIs from a terminal or supply your configuration at runtime.
 
-To use `gh`, run `gh auth login` in a session and choose the device-code flow, which needs no loopback callback. The token is stored in `~/.config/gh` and persists in the home volume; nothing is baked into the image.
+To log `gh` in, use **Settings → GitHub** in the dashboard ([GitHub login](docs/guide/github.md)), or run `gh auth login` in a session and choose the device-code flow, which needs no loopback callback. The token is stored in `~/.config/gh` and persists in the home volume; nothing is baked into the image.
 
 Images are published for `linux/amd64` and `linux/arm64` under the same tag, so Docker pulls the native build. The image includes pinned Codex, Claude Code, Zellij, ttyd, Node, Python, kubectl, the GitHub CLI (`gh`), the OpenBao CLI (`bao`), Go (`go`, `gofmt`, `gopls`; module cache under `~/go`), and Chrome versions. Agent self-update is disabled; Codex and Claude Code versions change only through a new release (see [configuration](docs/reference/configuration.md#agent-versions)). Extend the Dockerfile for project-specific dependencies.
 
