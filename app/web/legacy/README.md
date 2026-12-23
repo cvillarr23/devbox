@@ -6,4 +6,4 @@ This folder is the migration backlog. When a `ui/` component or model replaces a
 
 New code goes in `ui/` or `pages/`, not here.
 
-**Tests:** `tests/web/*.test.cjs`.
+**Tests:** `tests/web/legacy/`.

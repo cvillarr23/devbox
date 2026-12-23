@@ -13,4 +13,4 @@ A component imports its neighbours by relative path, never through `devbox/ui`, 
 
 **Moving a file:** a page opened before an upgrade loads some of these by their old path, so add the old path to `MOVED_STATIC` in `app/devbox/gateway/server.py`.
 
-**Tests:** `tests/web/ui/` (`_load.mjs` resolves the import map for node; `__snapshots__/` holds the catalog snapshots), and the model tests in `tests/web/`. See [Dashboard UI](../../../docs/design/ui.md).
+**Tests:** `tests/web/ui/`, in the same subfolders as here (`base/`, `containers/`, `theme/`, `widgets/`, `session/`), with `_load.mjs` (resolves the import map for node), `catalog.test.mjs` and `__snapshots__/` at the top. See [Dashboard UI](../../../docs/design/ui.md).

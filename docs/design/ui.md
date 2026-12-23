@@ -16,7 +16,7 @@ Engineering rules that ride along:
 
 - **Agent and user text is untrusted.** Render it as plain text, or as Markdown through `<Markdown>`, which maps `parseMarkdown`'s token tree to vnodes and keeps only http(s) links (`safeUrl`). `dangerouslySetInnerHTML` is not allowed anywhere, plugins included.
 - **Focus is visible.** Every interactive element shows the `--focus` ring under `:focus-visible`.
-- **Contrast is checked.** Every token pair the components use passes WCAG AA in each theme and mode, and AAA for body text in high contrast. `tests/web/ui/tokens.test.mjs` enforces this.
+- **Contrast is checked.** Every token pair the components use passes WCAG AA in each theme and mode, and AAA for body text in high contrast. `tests/web/ui/theme/tokens.test.mjs` enforces this.
 - **Motion is functional.** 120–180ms, for changes the eye should follow. There is none under `prefers-reduced-motion`.
 
 ## Tokens
