@@ -293,6 +293,12 @@ async def test_a_failing_hand_up_never_stops_the_kill(dashboard, monkeypatch, ca
     assert 'Could not hand worker widgets up: bad parent meta' in capsys.readouterr().out
 
 
+def test_reading_the_typing_lease_of_an_ended_session_does_not_bring_its_folder_back(dashboard):
+    """The status hub reads every session in its snapshot, so a read can land just after a kill renamed the folder."""
+    assert store.typing_holders('gone') == [] and store.typing_held('gone') is None
+    assert not Path(store.session_dir('gone')).exists()
+
+
 @pytest.mark.asyncio
 async def test_the_tree_carries_widget_counters(dashboard):
     _, rt = dashboard
