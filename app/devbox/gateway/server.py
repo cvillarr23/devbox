@@ -23,6 +23,7 @@ from aiohttp import web
 from devbox.gateway import access_auth
 from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
+from devbox.secrets import gh_login
 from devbox.install import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import environments
@@ -1076,6 +1077,38 @@ async def bao_start(request):
     return web.json_response({'auth_url': url}, headers={'Cache-Control': 'no-store'})
 
 
+async def github_status(request):
+    _dashboard_only(request)
+    gh = request.app['github']
+    try:
+        return web.json_response(await gh.status())
+    except gh_login.GhError as exc:
+        return web.json_response({'host': gh_login.HOST, 'error': str(exc), 'env_token': gh_login.env_token(),
+                                  'login': gh.progress()})
+
+
+async def github_login(request):
+    """Start gh's device login on the gateway; the browser gets the one-time code and the URL to enter it at."""
+    _dashboard_only(request)
+    try:
+        progress = await request.app['github'].start()
+    except gh_login.EnvTokenSet as exc:
+        return web.json_response({'error': str(exc)}, status=409)
+    except gh_login.GhError as exc:
+        return web.json_response({'error': str(exc)}, status=502)
+    return web.json_response(progress, headers={'Cache-Control': 'no-store'})
+
+
+async def github_logout(request):
+    _dashboard_only(request)
+    try:
+        return web.json_response(await request.app['github'].logout())
+    except gh_login.EnvTokenSet as exc:
+        return web.json_response({'error': str(exc)}, status=409)
+    except gh_login.GhError as exc:
+        return web.json_response({'error': str(exc)}, status=502)
+
+
 def _audit_user_action(request, sessions, **fields):
     """A user_action event in each of SESSIONS' logs: who (the listener's auth policy), what, and the result."""
     for name in dict.fromkeys(sessions):
@@ -1329,6 +1362,7 @@ async def lifecycle(app):
         pending.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await pending
+    await app['github'].close()
     await app['runtime'].close()
     await app['client'].close()
 
@@ -1352,6 +1386,7 @@ def create_app(runtime=None):
     app['token_port'] = _token_port()
     app['token_file'] = token_file
     app['bao'] = bao_login.from_env()
+    app['github'] = gh_login.GhLogin()
     if auth == 'cloudflare-access':
         app['access'] = access_auth.CloudflareAccess.from_env()
     if auth == 'token' or app['token_port'] is not None:
@@ -1412,6 +1447,9 @@ def create_app(runtime=None):
     app.router.add_post('/api/settings/rotate-token', rotate_token)
     app.router.add_get('/api/bao', bao_status)
     app.router.add_post('/api/bao/login', bao_start)
+    app.router.add_get('/api/github', github_status)
+    app.router.add_post('/api/github/login', github_login)
+    app.router.add_post('/api/github/logout', github_logout)
     return app
 
 

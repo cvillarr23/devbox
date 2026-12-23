@@ -1,10 +1,11 @@
 # devbox.secrets
 
-OpenBao/Vault access for sessions:
+OpenBao/Vault access for sessions, and the gateway's GitHub login:
 
 - `secrets_config`: the `[secrets]` settings (address, namespace, headers, label).
 - `vault_token`: reading and writing a session's token file.
 - `bao_login`: the dashboard's OIDC login flow.
+- `gh_login`: the dashboard's GitHub login, which drives `gh auth login --web` on the gateway.
 - `auth_relay`: the loopback OIDC relay behind `devbox auth-relay`.
 - `bao_elevate`: `devbox bao-elevate`, short-lived elevated tokens.
 - `ssh_elevated`: `devbox ssh-elevated`, privileged SSH with an elevated secret.
@@ -13,6 +14,6 @@ OpenBao/Vault access for sessions:
 
 **Remote helper bundle:** `vault_token` and `secrets_config` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 
-**Tests:** `tests/unit/secrets/`: `test_auth_relay.py`, `test_bao_elevate.py`, `test_bao_login.py`, `test_ssh_elevated.py`, `test_vault_dev.py`.
+**Tests:** `tests/unit/secrets/`: `test_auth_relay.py`, `test_bao_elevate.py`, `test_bao_login.py`, `test_gh_login.py`, `test_ssh_elevated.py`, `test_vault_dev.py`.
 
 **Docs:** [Configuration: secrets, OpenBao login, bao-elevate, ssh-elevated](../../../docs/guide/secrets.md#secrets-openbao-or-vault).

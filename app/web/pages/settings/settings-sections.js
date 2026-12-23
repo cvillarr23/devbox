@@ -1,12 +1,14 @@
-// Settings sections that are more than registry fields: Updates, Environments, Security, About.
+// Settings sections that are more than registry fields: Updates, Environments, GitHub, Security, About.
 // Each is a component; text from the server goes through htm, which escapes it.
-import {html, useState, useEffect, useRef, Button, Badge, Field, Input, Textarea, Select, Switch, Cmd, List, Row, Modal, Overlay, Empty} from 'devbox/ui';
+import {html, useState, useEffect, useRef, Button, Badge, Field, Input, Textarea, Select, Switch, Cmd, List, Row, Modal, Overlay, Empty, usePoll} from 'devbox/ui';
 import {api} from './settings-api.js';
 import {UpdateBanner} from '../../ui/app/update-banner.js';
 import {describe as describeUpdate} from '../../ui/app/update-model.js';
+import {copyText} from '../../ui/base/cmd.js';
 
 const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
+const {rows: githubRows, loginNote, envNote} = window.devboxSettingsGithub;
 
 export function Pairs({pairs}) {
   return html`<${List}>${pairs.map(([name, value]) => html`<${Row} key=${name} title=${String(value)} meta=${name}/>`)}<//>`;
@@ -30,6 +32,59 @@ export function UpdatesSection() {
   const check = (refresh) => { setError(''); load(refresh); };
   if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${() => check(false)}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
   return html`${error && html`<${Empty} err title=${error}/>`}<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => check(true)}>Check now<//></div><${UpdateBanner} d=${describeUpdate(state)}/>`;
+}
+
+// The one-time code of a pending GitHub login and where to enter it.
+function DeviceCode({login}) {
+  return html`<div class="dx-actions"><span class="dx-note">Enter this code at <a href=${login.verification_uri} target="_blank" rel="noopener noreferrer">${login.verification_uri}</a></span><${Cmd} text=${login.user_code} label="Copy code"/></div>`;
+}
+
+// The gateway's gh login. The gateway runs gh's device flow; the browser only sees the one-time code,
+// the URL to enter it at and a status, never the token.
+export function GitHubSection() {
+  const [state, setState] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // Loads and writes share one counter, so a status that was in flight never lands after a newer answer.
+  const ticket = useRef(0);
+  const load = () => {
+    const mine = ++ticket.current;
+    return api('/api/github').then((s) => { if (mine === ticket.current) { setState(s); setError(''); } },
+      (e) => { if (mine === ticket.current) setError(e.message); });
+  };
+  const login = (state && state.login) || {state: 'idle'};
+  const pending = login.state === 'pending';
+  usePoll(load, pending ? 3000 : 60000);
+  const start = async () => {
+    // Open the tab inside the click so popup blockers allow it, then point it at the verification URL.
+    const tab = window.open('', '_blank');
+    setBusy(true); setError('');
+    try {
+      const progress = await api('/api/github/login', 'POST', {});
+      ++ticket.current;
+      setState((s) => ({...s, login: progress}));
+      copyText(progress.user_code);
+      if (tab) { tab.opener = null; tab.location = progress.verification_uri; }
+    } catch (e) { if (tab) tab.close(); setError(e.message); } finally { setBusy(false); }
+  };
+  const logout = async () => {
+    setAsking(false); setBusy(true); setError('');
+    try { const s = await api('/api/github/logout', 'POST', {}); ++ticket.current; setState(s); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
+  if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
+  const locked = Boolean(state.env_token);
+  const problem = error || state.error;
+  return html`<${Pairs} pairs=${githubRows(state)}/>
+    ${pending && html`<${DeviceCode} login=${login}/>`}
+    <div class="dx-actions">
+      <${Button} variant=${state.logged_in ? '' : 'primary'} loading=${busy} disabled=${locked || pending} onClick=${start}>${state.logged_in ? 'Log in again' : 'Log in to GitHub'}<//>
+      ${state.logged_in && html`<${Button} variant="danger" disabled=${locked || busy} onClick=${() => setAsking(true)}>Log out<//>`}
+      ${problem && html`<${Button} variant="ghost" onClick=${load}>Check again<//>`}</div>
+    ${locked && html`<p class="dx-note">${envNote(state)}</p>`}
+    <${Status} status=${problem ? {text: problem, err: true} : loginNote(login)}/>
+    ${asking && html`<${Confirm} title="Log out of GitHub?" confirm="Log out" danger onYes=${logout} onNo=${() => setAsking(false)}>gh on the gateway forgets its github.com accounts. The PR watcher and wait-ci stop working until you log in again. The token itself stays valid until you revoke it on github.com.<//>`}`;
 }
 
 export function SecuritySection({about}) {
