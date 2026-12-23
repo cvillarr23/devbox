@@ -36,6 +36,19 @@ if args[:2] == ['auth', 'status']:
 if args[:2] == ['auth', 'logout']:
     user = args[args.index('--user') + 1]
     hosts.write_text(json.dumps([a for a in accounts if a['login'] != user]))
+    (d / 'hosts.yml').unlink(missing_ok=True)
+    sys.exit(0)
+if args[:2] == ['auth', 'token']:
+    if not (d / 'hosts.yml').exists():
+        print('no oauth token found for github.com', file=sys.stderr)
+        sys.exit(1)
+    print((d / 'hosts.yml').read_text().split('oauth_token: ')[1].strip())
+    sys.exit(0)
+if args[:2] == ['auth', 'setup-git']:
+    sys.exit(0)
+if '--with-token' in args:
+    (d / 'hosts.yml').write_text('github.com:\n  oauth_token: %s\n' % sys.stdin.read().strip())
+    hosts.write_text(json.dumps([json.loads(os.environ['FAKE_GH_ACCOUNT'])]))
     sys.exit(0)
 mode = os.environ.get('FAKE_GH_MODE', 'code')
 if mode == 'broken':
@@ -316,3 +329,113 @@ async def test_gateway_shutdown_kills_a_pending_login(tmp_path, monkeypatch, gh)
         client.origin = f'http://{client.host}:{client.port}'
         assert (await post(client, '/api/github/login')).status == 200
     assert not alive(gh)
+
+
+class WorkersHelper:
+    """A connected remote session's helper: the real rpc, run with the workers pod's own gh config."""
+
+    def __init__(self, config, features=None):
+        from devbox.install import release
+        self.config, self.requests = config, []
+        self.features = frozenset(release.FEATURES if features is None else features)
+
+    def _rpc(self, request):
+        from devbox.remote import remote
+        old = os.environ['GH_CONFIG_DIR']
+        os.environ['GH_CONFIG_DIR'] = str(self.config)
+        try:
+            return remote.rpc(request)
+        finally:
+            os.environ['GH_CONFIG_DIR'] = old
+
+    async def call(self, request, timeout=15):
+        self.requests.append(request)
+        return await asyncio.to_thread(self._rpc, request)
+
+
+@pytest.fixture
+def workers(devbox, tmp_path):
+    """The two-pod layout: sessions run in a remote environment whose gh config is not the gateway's."""
+    client, app = devbox
+    rt = app['runtime']
+    rt.targets = {'workers': {'type': 'kubernetes'}}
+    rt.default_environment = 'workers'
+    rt.sessions['child'] = {'name': 'child', 'environment': 'workers', 'connection': 'connected',
+                            'target': {'type': 'kubernetes'}}
+    config = tmp_path / 'workers-gh'
+    config.mkdir()
+    helper = WorkersHelper(config)
+    rt.remotes['child'] = helper
+    return client, app, config, helper
+
+
+@pytest.mark.asyncio
+async def test_a_login_is_delivered_to_the_target_sessions_run_on(workers, gh, capsys):
+    client, app, workers_gh, helper = workers
+    await post(client, '/api/github/login')
+    await finish(app['github'], gh, 'success')
+    assert app['github'].progress() == {'state': 'done', 'target': 'workers'}
+    assert TOKEN in (workers_gh / 'hosts.yml').read_text()
+    assert [c['args'][:2] for c in calls(workers_gh)] == [['auth', 'login'], ['auth', 'setup-git']]
+    text = await (await client.get('/api/github')).text()
+    assert json.loads(text)['target'] == {'environment': 'workers', 'host': 'github.com', 'logged_in': True, 'user': 'octo',
+                                          'scopes': ACCOUNT['scopes'], 'token_source': 'hosts.yml', 'env_token': ''}
+    assert TOKEN not in text and TOKEN not in capsys.readouterr().out
+    assert TOKEN not in json.dumps([r for r in helper.requests if r.get('action') != 'write'])
+
+
+@pytest.mark.asyncio
+async def test_a_failed_delivery_keeps_the_gateway_login_and_can_be_retried(workers, gh):
+    client, app, workers_gh, helper = workers
+    helper.features = frozenset({'prompts'})
+    await post(client, '/api/github/login')
+    await finish(app['github'], gh, 'success')
+    progress = app['github'].progress()
+    assert progress['state'] == 'done' and 'update the target helper' in progress['target_error']
+    status = await (await client.get('/api/github')).json()
+    assert status['logged_in'] is True and 'update the target helper' in status['target']['error']
+    assert (await post(client, '/api/github/push')).status == 502
+    helper.features = frozenset(helper.features | {'gh-token'})
+    pushed = await post(client, '/api/github/push')
+    assert pushed.status == 200 and (await pushed.json())['target']['logged_in'] is True
+    assert TOKEN in (workers_gh / 'hosts.yml').read_text()
+
+
+@pytest.mark.asyncio
+async def test_logout_clears_the_gateway_first_then_the_target(workers, gh):
+    client, app, workers_gh, helper = workers
+    await post(client, '/api/github/login')
+    await finish(app['github'], gh, 'success')
+    status = await (await post(client, '/api/github/logout')).json()
+    assert status['logged_in'] is False and status['target']['logged_in'] is False
+    assert not (gh / 'hosts.yml').exists() and not (workers_gh / 'hosts.yml').exists()
+
+
+@pytest.mark.asyncio
+async def test_a_target_that_cannot_log_out_is_named_and_the_gateway_stays_logged_out(workers, gh):
+    client, app, workers_gh, helper = workers
+    await post(client, '/api/github/login')
+    await finish(app['github'], gh, 'success')
+    helper.features = frozenset({'prompts'})
+    response = await post(client, '/api/github/logout')
+    status = await response.json()
+    assert response.status == 200 and status['logged_in'] is False
+    assert status['target']['error'].startswith('Still logged in on workers')
+    assert not (gh / 'hosts.yml').exists()
+
+
+def test_agents_cannot_queue_a_gh_token_write(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    from devbox.remote import remote
+    queue = tmp_path / 'requests'
+    queue.mkdir()
+    ident = 'b' * 32
+    (queue / (ident + '.json')).write_text('{"operation": "gh-token", "action": "write", "token": "x"}')
+    remote.snapshot([], {})
+    assert 'Only the user' in (queue / (ident + '.response')).read_text()
+
+
+def test_gh_token_feature_announced_and_bundled():
+    from devbox.install import bootstrap, release
+    assert 'gh-token' in release.FEATURES
+    assert 'devbox/secrets/gh_token.py' in bootstrap.BUNDLE_APP_FILES

@@ -34,7 +34,7 @@ Module names stay the same during the moves. Any renames (for example `devbox_st
 |---|---|---|
 | `agents` | Knowledge of Claude and Codex processes and panes: finding agents, the Codex daemon, prompt detection and answers, pane input, usage | `agent_process` `proc_info` `codex_daemon` `pane_input` `prompt_templates` `prompt_answer` `current_session` `session_details` `usage` |
 | `store` | Persistent state and configuration: sessions, user config, the settings registry, environments, work items, the event log, migrations | `devbox_store` `environments` `user_config` `settings_registry` `work_items` `events` `migrate_sessions` |
-| `secrets` | OpenBao/Vault and GitHub logins, tokens, elevation and the loopback OIDC relay | `auth_relay` `bao_login` `gh_login` `bao_elevate` `vault_token` `ssh_elevated` `secrets_config` |
+| `secrets` | OpenBao/Vault and GitHub logins, tokens, elevation and the loopback OIDC relay | `auth_relay` `bao_login` `gh_login` `gh_token` `bao_elevate` `vault_token` `ssh_elevated` `secrets_config` |
 | `ci` | The PR watcher and CI waits (round 2, from `messaging`) | `pr_watcher` `ci_waits` |
 | `messaging` | Messages between sessions, routing, hook context | `messages` `message_router` `hook_context` |
 | `widgets` | Widget state and the widgets' operations: needs, todo, journal, board (round 2, from `messaging`) | `widgets` `needs` `todo` `journal` `journal_import` `board` |

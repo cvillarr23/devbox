@@ -23,3 +23,21 @@ test('each login state has its note',()=>{
   for(const state of ['expired','denied','cancelled'])assert.equal(G.loginNote({state}).err,true);
   assert.equal(G.loginNote({state:'failed',error:'HTTP 502'}).text,'Login failed: HTTP 502');
 });
+
+test('the target sessions run on gets a row, and a push is offered while it lacks the login',()=>{
+  const s={host:'github.com',logged_in:true,user:'octo',scopes:'repo',token_source:'hosts.yml',env_token:'',
+    target:{environment:'workers',logged_in:false,env_token:''}};
+  assert.deepEqual(G.rows(s).at(-1),['On workers, where sessions run','Not logged in']);
+  assert.equal(G.canPush(s),true);
+  assert.equal(G.canPush({...s,target:{environment:'workers',logged_in:true,user:'octo'}}),false);
+  assert.equal(G.canPush({...s,logged_in:false}),false);
+  assert.equal(G.canPush({...s,target:undefined}),false);
+  assert.deepEqual(G.rows({...s,target:{environment:'workers',error:'target offline'}}).at(-1),['On workers, where sessions run','target offline']);
+});
+
+test('the login note says whether the target got the login',()=>{
+  assert.match(G.loginNote({state:'done',target:'workers'}).text,/on the gateway and on workers/);
+  const failed=G.loginNote({state:'done',target:'workers',target_error:'target offline'});
+  assert.equal(failed.err,true);
+  assert.match(failed.text,/not on workers: target offline/);
+});
