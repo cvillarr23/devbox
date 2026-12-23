@@ -11,4 +11,4 @@ configMapGenerator:
       - environments.yaml
 images:
   - name: ghcr.io/cvillarr23/devbox
-    newTag: 0.31.2
+    newTag: 0.31.3
