@@ -72,8 +72,8 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 
 | Family | Components |
 |---|---|
-| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last; an action sheet on a phone), `SessionActions` (the session ⋯: Open, Terminal, Hand off, Restart, Kill with its live Kill dialog; classic scripts use `session-actions.js`'s `mount`) |
-| Status | `Badge` (tones), `Dot`, `StatusBadge`, `Kind`, `Time`, `Progress` |
+| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last, a `suggested` item tinted; an action sheet on a phone), `SessionActions` (the session ⋯: Open, Terminal, Hand off, Restart, Kill; Hand off to a new session is suggested past the high context level with its live Kill dialog; classic scripts use `session-actions.js`'s `mount`) |
+| Status | `Badge` (tones), `Dot`, `StatusBadge`, `ContextBadge` (context past the warn or high level), `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
 | Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` (single-select, or `multi` for independent chips) |
 | Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` (with `PageActions`: New session, Settings, Report), `TabBar` (the phone's bottom tabs) |

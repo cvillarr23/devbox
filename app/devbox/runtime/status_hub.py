@@ -68,6 +68,7 @@ class StatusHub:
         self._pr = (None, {})  # (pr-status.json mtime, its contents)
         self.ticked_at = None  # monotonic time of the last good tick
         self._logged_at = None
+        self._high = None  # names whose context was past context_high at the last tick; None before the first
         self._prompts = None  # name -> {prompt id: record}, as of the last tick; None before the first
 
     @property
@@ -136,6 +137,7 @@ class StatusHub:
                 continue
             statuses[name] = status
         self._log_prompts(statuses, metas)
+        self._log_context(statuses, metas)
         return statuses, metas, self._read_prs(), counts
 
     def _log_prompts(self, statuses, metas):
@@ -165,6 +167,24 @@ class StatusHub:
                                   prompt_type=prompt.get('type'), labels=_labels(prompt))
                 except (OSError, ValueError) as exc:
                     print('status hub: %s: could not log a prompt event: %s' % (name, exc), flush=True)
+
+    def _log_context(self, statuses, metas):
+        """A `context_high` event in the parent's log for each child whose context crossed context_high since
+        the last tick, for the PM digest. The first tick only seeds, and a child that drops below the level is
+        reported again when it crosses it again."""
+        before = self._high
+        self._high = {n for n, s in statuses.items() if (s.get('usage') or {}).get('level') == 'high'}
+        if before is None:
+            return
+        for name in self._high - before:
+            meta = metas.get(name, {})
+            parent = store.parent_session(meta)
+            if not parent or parent not in statuses or not store.link_valid(meta):
+                continue
+            try:
+                events.append(parent, 'context_high', child=name, pct=statuses[name]['usage'].get('pct'))
+            except (OSError, ValueError) as exc:
+                print('status hub: %s: could not log a context event: %s' % (name, exc), flush=True)
 
     def branch(self, name):
         """The branch of session NAME from the last poll ('' when unknown)."""

@@ -322,6 +322,8 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-menu button:hover, .dx-menu button:focus-visible { background: var(--surface-2) }
 .dx-menu button .dx-icon { color: var(--muted) }
 .dx-menu button.danger, .dx-menu button.danger .dx-icon { color: var(--bad) }
+.dx-menu button.suggested { background: var(--waiting-soft); color: var(--waiting) }
+.dx-menu button.suggested .dx-icon, .dx-menu button.suggested .hint { color: var(--waiting) }
 .dx-menu .hint { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: var(--fs-xs) }
 .dx-menu.inline { position: static; min-width: 0; border: 0; box-shadow: none; padding: 0 }
 .dx-menu hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0 }

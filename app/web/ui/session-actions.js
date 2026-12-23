@@ -16,6 +16,10 @@ const SUCCEED_PROMPT = 'Hand off to a new session: update your hand-off with dev
   + 'Your children move to the successor and this session ends once it has started.';
 const enc = encodeURIComponent;
 
+// Past the high context level every further turn is costly, so the succession entry says so.
+const succeedItem = (s) => ({id: 'succeed', icon: 'handoff', label: 'Hand off to a new session…',
+  ...(s.usage && s.usage.level === 'high' ? {suggested: true, hint: 'Context is large'} : {})});
+
 // The menu's entries for session S. HIDE names ids that don't apply here (the page you are on
 // has no Open); EXTRA are page-specific entries kept above the divider.
 export function actionItems(s, {hide = [], extra = []} = {}) {
@@ -23,7 +27,7 @@ export function actionItems(s, {hide = [], extra = []} = {}) {
     {id: 'open', icon: 'ext', label: 'Open'},
     {id: 'terminal', icon: 'terminal', label: 'Terminal'},
     s.kind !== 'shell' && s.handoff !== 'off' && {id: 'handoff', icon: 'handoff', label: 'Hand off'},
-    s.kind !== 'shell' && {id: 'succeed', icon: 'handoff', label: 'Hand off to a new session…'},
+    s.kind !== 'shell' && succeedItem(s),
     {id: 'restart', icon: 'refresh', label: 'Restart'}]
     .filter((it) => it && !hide.includes(it.id));
   return [...items, ...extra.map(({id, icon, label}) => ({id, icon, label})), '-', {id: 'kill', icon: 'trash', label: 'Kill session…', danger: true}];

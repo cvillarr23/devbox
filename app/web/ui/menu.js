@@ -41,7 +41,7 @@ function onMenuKey(e, root, close, sheet) {
 
 function MenuItem({it, pick, sheet}) {
   if (it === '-') return html`<hr/>`;
-  return html`<button type="button" role="menuitem" tabIndex=${sheet ? 0 : -1} class=${cx(it.danger && 'danger')} onClick=${(e) => { e.stopPropagation(); pick(it.id); }}>
+  return html`<button type="button" role="menuitem" tabIndex=${sheet ? 0 : -1} class=${cx(it.danger && 'danger', it.suggested && 'suggested')} onClick=${(e) => { e.stopPropagation(); pick(it.id); }}>
     ${it.icon && html`<${Icon} n=${it.icon}/>`}${it.label}${it.hint && html`<span class="hint">${it.hint}</span>`}</button>`;
 }
 
@@ -54,7 +54,7 @@ function MenuSheet({title, list, pick, close}) {
 }
 
 // An overflow (⋯) menu for actions that shouldn't be one click away.
-// items: [{id, label, icon?, hint?, danger?} | '-']; put destructive items last, after a '-'.
+// items: [{id, label, icon?, hint?, danger?, suggested?} | '-']; suggested tints the entry the user is nudged toward; put destructive items last, after a '-'.
 // Opening focuses the first item; closing with Escape or a pick returns focus to the trigger.
 // On a phone the open menu is a bottom action sheet titled SHEETTITLE (default LABEL).
 export function Menu({items: list, label = 'More actions', sheetTitle, onPick, defaultOpen = false}) {
