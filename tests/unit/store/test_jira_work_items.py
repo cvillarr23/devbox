@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.messaging import pr_watcher
+from devbox.ci import pr_watcher
 from devbox.runtime import spawn
 from devbox.store import work_items
 

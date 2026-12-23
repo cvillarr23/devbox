@@ -8,7 +8,7 @@ An item is named ID (the caller's own) or SESSION/ID (one in the caller's subtre
 share a `key` are one thing to do: closing one closes every open item with that key in the
 caller's subtree, and each adder is told.
 """
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 
 STATES = ('done', 'dismissed')
 

@@ -776,7 +776,7 @@ async def test_kill_disconnected_remote_session_always_succeeds(state, monkeypat
 @pytest.mark.asyncio
 async def test_kill_logs_child_ended_to_the_parent_with_state_and_pr(state, monkeypatch):
     from devbox.store import events
-    from devbox.messaging import pr_watcher
+    from devbox.ci import pr_watcher
     rt = runtime.Runtime()
     for name in ('pm', 'kid'):
         rt.sessions[name] = {'name': name, 'port': 7690, 'connection': 'connected', 'environment': 'local',

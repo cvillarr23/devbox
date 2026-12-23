@@ -16,11 +16,11 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from devbox.messaging import ci_waits
+from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
-from devbox.messaging import journal
+from devbox.widgets import journal
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.store import work_items

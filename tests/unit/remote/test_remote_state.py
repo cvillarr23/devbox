@@ -371,7 +371,7 @@ def test_helper_sessions_name_the_helper_as_their_install(monkeypatch):
 # --- hook state mirrored to the helper ---
 
 def _state_on_gateway():
-    from devbox.messaging import widgets
+    from devbox.widgets import widgets
     by = widgets.actor('child', None, 'uid-child')
     widgets.set_items('child', 'status', [{'id': widgets.STATUS_ID, 'goal': 'Ship it', 'state': 'testing', 'next': 'merge'}], by, None)
     widgets.patch('child', 'needs', [{'op': 'add', 'fields': {'text': 'Approve the plan', 'kind': 'decide'}}], by)
@@ -391,7 +391,8 @@ async def test_hook_state_is_mirrored_and_injected_on_the_helper(pods):
 
 @pytest.mark.asyncio
 async def test_hook_settings_reach_the_helper_and_a_closed_item_is_noticed_once(pods, monkeypatch, tmp_path):
-    from devbox.messaging import hook_context, widgets
+    from devbox.messaging import hook_context
+    from devbox.widgets import widgets
     rt, target = pods
     _state_on_gateway()
     await rt.sync_hook_state('child', target)
@@ -447,7 +448,8 @@ async def test_a_recreated_session_starts_with_fresh_hook_cursors(pods):
 
 @pytest.mark.asyncio
 async def test_many_agent_closes_do_not_hide_a_user_close(pods):
-    from devbox.messaging import hook_context, widgets
+    from devbox.messaging import hook_context
+    from devbox.widgets import widgets
     rt, target = pods
     by_agent = widgets.actor('child', None, 'uid-child')
     for n in range(25):
@@ -475,7 +477,8 @@ async def test_first_mirror_has_the_stable_uid_so_cursors_survive(pods):
 
 @pytest.mark.asyncio
 async def test_helper_clock_skew_does_not_hide_a_user_tick(pods, monkeypatch):
-    from devbox.messaging import hook_context, widgets
+    from devbox.messaging import hook_context
+    from devbox.widgets import widgets
     rt, target = pods
     clock = {'now': 995.0}
     real = target.on_workers

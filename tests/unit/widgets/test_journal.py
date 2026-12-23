@@ -12,10 +12,10 @@ import pytest_asyncio
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.cli import cli
 from devbox.store import devbox_store as store
-from devbox.messaging import journal
+from devbox.widgets import journal
 from devbox.cli import mcp_server
 from devbox.runtime import runtime
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 
 
 @pytest_asyncio.fixture

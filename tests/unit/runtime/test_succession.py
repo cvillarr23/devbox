@@ -8,7 +8,7 @@ from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.messaging import message_router
 from devbox.messaging import messages
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 from devbox.runtime import runtime
 from devbox.runtime import succession
 from devbox.gateway import server

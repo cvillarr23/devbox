@@ -11,9 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
-from devbox.messaging import pr_watcher
+from devbox.ci import pr_watcher
 from devbox.runtime import runtime
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 
 
 NOW = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 60))

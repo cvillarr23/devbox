@@ -12,11 +12,11 @@ import re
 import time
 
 from devbox.store import devbox_store as store
-from devbox.messaging import journal
+from devbox.widgets import journal
 from devbox.messaging import message_router
 from devbox.messaging import messages
-from devbox.messaging import pr_watcher
-from devbox.messaging import widgets
+from devbox.ci import pr_watcher
+from devbox.widgets import widgets
 from devbox.runtime import spawn as child_session
 
 START_TIMEOUT = 180  # seconds the old session waits for its successor's agent before ending anyway

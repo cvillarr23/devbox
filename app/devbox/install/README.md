@@ -10,7 +10,7 @@ Putting devbox into a home directory and keeping it current:
 - `release_gate`: the Kubernetes release gate's snapshot and check Jobs.
 - `updates`: checking for and applying new releases.
 
-**May import:** `devbox.messaging`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)).
+**May import:** `devbox.ci`, `devbox.messaging`, `devbox.widgets`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)).
 
 **Launchers:** `app/bootstrap.py` (`bootstrap.py --remove` on a target), `app/native_install.py` (`install-macos.sh`) and `app/release_gate.py` (`python -m release_gate` in the release-gate Jobs) stay at `app/` and run these modules. See [the layout doc](../../../docs/design/layout.md#launchers-paths-that-must-not-move).
 

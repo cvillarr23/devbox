@@ -1,6 +1,6 @@
 # Design: repository layout
 
-Status: round 1 done; round 2 (subfolders for the folders that stayed flat) in progress, see the move plan. The `MOVED_STATIC` aliases and the docs stubs go once nothing still uses the old paths.
+Status: all moves done, including round 2 (subfolders for the folders round 1 left flat). The `MOVED_STATIC` aliases and the docs stubs go once nothing still uses the old paths.
 
 This document sets the target layout for the code, tests and docs, and the order of the PRs that move files there. The moves are mechanical: `git mv` plus import and path fixes, with no behaviour change.
 
@@ -35,7 +35,9 @@ Module names stay the same during the moves. Any renames (for example `devbox_st
 | `agents` | Knowledge of Claude and Codex processes and panes: finding agents, the Codex daemon, prompt detection and answers, pane input, usage | `agent_process` `proc_info` `codex_daemon` `pane_input` `prompt_templates` `prompt_answer` `current_session` `session_details` `usage` |
 | `store` | Persistent state and configuration: sessions, user config, the settings registry, environments, work items, the event log, migrations | `devbox_store` `environments` `user_config` `settings_registry` `work_items` `events` `migrate_sessions` |
 | `secrets` | OpenBao/Vault logins, tokens, elevation and the loopback OIDC relay | `auth_relay` `bao_login` `bao_elevate` `vault_token` `ssh_elevated` `secrets_config` |
-| `messaging` | Messages between sessions, routing, PR events and CI waits, widget state and the widgets' operations (needs, todo, journal, board), hook context | `messages` `message_router` `pr_watcher` `ci_waits` `widgets` `needs` `todo` `journal` `journal_import` `board` `hook_context` |
+| `ci` | The PR watcher and CI waits (round 2, from `messaging`) | `pr_watcher` `ci_waits` |
+| `messaging` | Messages between sessions, routing, hook context | `messages` `message_router` `hook_context` |
+| `widgets` | Widget state and the widgets' operations: needs, todo, journal, board (round 2, from `messaging`) | `widgets` `needs` `todo` `journal` `journal_import` `board` |
 | `install` | Agent hooks and MCP registration, the native macOS install, home setup, diagnostics, releases and updates | `bootstrap` `native_install` `home_setup` `diagnostics` `release` `release_gate` `updates` |
 | `runtime` | Running sessions: start, spawn, kill, the status hub, notifications, the browser and the clipboard | `runtime` `spawn` `status_hub` `notify` `browser` `clipboard` |
 | `remote` | The helper that runs sessions on an SSH target, and its installer | `remote` (`remote_install` stays at `app/`, see Launchers) |
@@ -54,19 +56,21 @@ Package-level imports, from an AST scan of every `import` in `app/`:
 
 ```mermaid
 graph TD
-  cli --> gateway & remote & runtime & install & messaging & secrets & store & agents
-  gateway --> runtime & install & messaging & secrets & store & agents
+  cli --> gateway & remote & runtime & install & messaging & widgets & secrets & store & agents
+  gateway --> runtime & install & messaging & widgets & secrets & store & agents
   remote --> runtime & install & messaging & secrets & store & agents
-  runtime --> install & messaging & secrets & store & agents
+  runtime --> ci & install & messaging & widgets & secrets & store & agents
   install --> messaging & secrets & store
-  messaging --> store & agents
+  ci --> messaging & widgets & store
+  messaging --> widgets & store & agents
+  widgets --> store
   secrets --> store
   store <--> agents
 ```
 
 The packages form layers. Each one imports only the packages below it:
 
-`cli` → `gateway` → `remote` → `runtime` → `install` → `messaging` → `secrets` → `store` ⇄ `agents`
+`cli` → `gateway` → `remote` → `runtime` → `install` → `ci` → `messaging` → `widgets` → `secrets` → `store` ⇄ `agents`
 
 The one remaining cycle is `store` ⇄ `agents`:
 
@@ -132,7 +136,7 @@ The `cli.py` launcher also re-exports its module, because `mcp_server` imports `
 tests/
   conftest.py        # app/ on sys.path, the state fixture (the repo-root conftest.py scrubs DEVBOX_* env)
   unit/
-    agents/ store/ secrets/ messaging/ install/
+    agents/ store/ secrets/ widgets/ messaging/ ci/ install/
     runtime/ remote/ gateway/ cli/
   web/               # node --test, in the same folders as app/web/
     legacy/ pages/   # tests of app/web/legacy/ and app/web/pages/
@@ -226,6 +230,7 @@ Round 2 splits the folders that round 1 left flat, so no folder under `app/` or 
 1. **`app/web/ui/`** into `base/` (primitives), `containers/` (components that hold others), `theme/` (tokens, `base.css`, `boot.js`, the theme and terminal models), `widgets/` (the registry, `legacy-widget.js` and one folder per widget with its view, model and panel) and `session/` (session actions, new session, the graph and the work, layout and pane-layout models). `index.js`, `importmap.json` and `fixtures/` stay at the top, so `devbox/ui` doesn't change. `MOVED_STATIC` gets every old `ui/<file>` path: `view.js` loads `session-actions.js` lazily.
 2. **`app/web/pages/`**: `settings/`, `graph/` and `catalog/` hold those pages and their scripts. The session page (`view.html`, `view.js`, `panes.js`, `widget-host.js`) and the home page stay at the top, and so do the URLs that `view.js` loads lazily. `server.page()` takes the page's path under `pages/`. `MOVED_STATIC` maps both the round-1 flat paths and the `pages/<file>` paths straight to the new ones.
 3. **`tests/web/`** into the same folders as `app/web/`: `legacy/`, `pages/` and `ui/<area>/`. The CI glob `tests/web/**/*.test.{cjs,mjs}` already matches the subfolders.
+4. **`app/devbox/messaging/`** into three packages. `widgets/` takes the widget store and the widgets' operations (`widgets`, `needs`, `todo`, `journal`, `journal_import`, `board`), and `ci/` takes `pr_watcher` and `ci_waits`. `messaging/` keeps `messages`, `message_router` and `hook_context`. Their tests move to `tests/unit/widgets/` and `tests/unit/ci/`. The new layers are `install` → `ci` → `messaging` → `widgets` → `secrets`. `BUNDLE_APP_FILES` lists the widget modules at their new paths and adds `devbox/widgets/__init__.py`. Nothing bundled imports `ci`. There are no re-export shims, the same as round 1.
 
 Each move PR also adds a short `README.md` to every package or major directory it creates or moves (`app/devbox/<pkg>/`, `tests/unit/`, `tests/web/`, `app/web/pages/`, `docs/guide/`, ...). It says what lives there, which packages it may import (from the layer order above), and where its tests and docs are.
 

@@ -9,7 +9,7 @@ a stale item raises a ValueError telling the caller to read the list again.
 """
 import re
 
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 
 STATES = ('pending', 'in_progress', 'done', 'blocked')
 BOXES = {'pending': '[ ]', 'in_progress': '[>]', 'done': '[x]', 'blocked': '[!]'}

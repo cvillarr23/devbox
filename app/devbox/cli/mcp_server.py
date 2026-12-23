@@ -163,57 +163,57 @@ def widget_patch(args):
 
 def needs_add(args):
     from devbox.cli import cli
-    from devbox.messaging import needs
+    from devbox.widgets import needs
     return needs.add(cli.widget_request, _require_text(args, 'text'), args.get('kind'), args.get('link'),
                      args.get('command'), args.get('key'))
 
 
 def needs_list(args):
     from devbox.cli import cli
-    from devbox.messaging import needs
+    from devbox.widgets import needs
     return needs.items(cli.widget_request, args.get('scope') == 'subtree', bool(args.get('all')))
 
 
 def needs_done(args):
     from devbox.cli import cli
-    from devbox.messaging import needs
+    from devbox.widgets import needs
     caller = cli.widget_caller(None)[0]
     return needs.close(cli.widget_request, caller, _require_text(args, 'id'), args.get('state') or 'done', args.get('note'))
 
 
 def todo_add(args):
     from devbox.cli import cli
-    from devbox.messaging import todo
+    from devbox.widgets import todo
     return todo.add(cli.widget_request, _require_text(args, 'text'), bool(args.get('start')))
 
 
 def todo_list(args):
     from devbox.cli import cli
-    from devbox.messaging import todo
+    from devbox.widgets import todo
     return todo.items(cli.widget_request)
 
 
 def todo_start(args):
     from devbox.cli import cli
-    from devbox.messaging import todo
+    from devbox.widgets import todo
     return todo.start(cli.widget_request, _require_text(args, 'id'))
 
 
 def todo_done(args):
     from devbox.cli import cli
-    from devbox.messaging import todo
+    from devbox.widgets import todo
     return todo.done(cli.widget_request, _require_text(args, 'id'))
 
 
 def todo_block(args):
     from devbox.cli import cli
-    from devbox.messaging import todo
+    from devbox.widgets import todo
     return todo.block(cli.widget_request, _require_text(args, 'id'), args.get('reason'))
 
 
 def todo_complete(args):
     from devbox.cli import cli
-    from devbox.messaging import todo
+    from devbox.widgets import todo
     return todo.complete(cli.widget_request)
 def board_show(args):
     from devbox.cli import cli
@@ -222,7 +222,7 @@ def board_show(args):
 
 def board_order(args):
     from devbox.cli import cli
-    from devbox.messaging import board
+    from devbox.widgets import board
     sessions = args.get('sessions')
     if not isinstance(sessions, list) or not sessions or not all(isinstance(s, str) for s in sessions):
         raise ValueError('sessions must be a non-empty list of effort names')
@@ -232,7 +232,7 @@ def board_order(args):
 
 def board_dep(args):
     from devbox.cli import cli
-    from devbox.messaging import board
+    from devbox.widgets import board
     board.dep(cli.board_request, cli.widget_request, args.get('action') or 'add', _require_text(args, 'session'),
               _require_text(args, 'on'), args.get('note'))
     return cli.board_request()
@@ -240,7 +240,7 @@ def board_dep(args):
 
 def journal_add(args):
     from devbox.cli import cli
-    from devbox.messaging import journal
+    from devbox.widgets import journal
     fields = {k: args.get(k) for k in ('link', 'command', 'output', 'problem', 'why', 'tags')}
     pr = journal.pr_ref(args['pr'], cli._origin_url()) if args.get('pr') else None
     return journal.add(cli.widget_request, args.get('type') or 'note', args.get('text'), pr=pr, **fields)
@@ -248,14 +248,14 @@ def journal_add(args):
 
 def journal_list(args):
     from devbox.cli import cli
-    from devbox.messaging import journal
+    from devbox.widgets import journal
     return journal.entries(cli.widget_request, args.get('type'), args.get('since'), args.get('author'),
                            args.get('scope'), args.get('limit', 50))
 
 
 def journal_import(args):
     from devbox.cli import cli
-    from devbox.messaging import journal_import as importer
+    from devbox.widgets import journal_import as importer
     target = args.get('session') or cli.widget_caller(None)[0]
     notes = cli.widget_request('get', session=target, widget='notes')['content']
     if not args.get('proposal'):
@@ -268,13 +268,13 @@ def journal_import(args):
 
 def handoff_write(args):
     from devbox.cli import cli
-    from devbox.messaging import journal
+    from devbox.widgets import journal
     return journal.handoff_write(cli.widget_request, args.get('goal'), args.get('state'), args.get('next'))
 
 
 def handoff_show(args):
     from devbox.cli import cli
-    from devbox.messaging import journal
+    from devbox.widgets import journal
     return journal.handoff_show(cli.widget_request)
 
 
@@ -289,7 +289,7 @@ def _schema(properties=None, required=()):
 
 def _tools():
     from devbox.messaging import messages
-    from devbox.messaging import widgets
+    from devbox.widgets import widgets
     return [
         ('notes_read', 'Read this devbox session\'s notepad.', _schema(), notes_read),
         ('notes_append', 'Append a line to this devbox session\'s notepad.',

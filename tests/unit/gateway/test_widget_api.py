@@ -19,7 +19,7 @@ from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.runtime import runtime
 from devbox.gateway import server
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 
 
 def _local(name, cwd):

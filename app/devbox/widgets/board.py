@@ -17,7 +17,7 @@ as a `widget set` with base_rev, like needs.py.
 """
 import time
 
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 from devbox.store import devbox_store as store
 
 WORKER_DEPTH = 2  # worker lines shown below each PM: its workers and theirs. Counts cover the whole subtree.

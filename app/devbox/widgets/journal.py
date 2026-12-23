@@ -13,7 +13,7 @@ import datetime
 import re
 import time
 
-from devbox.messaging import widgets
+from devbox.widgets import widgets
 
 AUTHORS = ('agent', 'user', 'auto')
 SCOPES = ('session', 'curated', 'subtree')
@@ -207,14 +207,14 @@ def status_text(status, open_needs=0):
 def handoff_show(call, recent=15):
     """What a new context reads after a resume: {status, needs, journal}, the status block, the open
     Needs-me items and the newest RECENT entries of the types that matter for picking work up."""
-    from devbox.messaging import needs
+    from devbox.widgets import needs
     status = status_item(call('get', widget='status')['items'])
     return {'status': status, 'needs': needs.items(call),
             'journal': entries(call, types=SHOW_TYPES, limit=recent)}
 
 
 def handoff_lines(shown, caller):
-    from devbox.messaging import needs
+    from devbox.widgets import needs
     status = shown['status']
     out = ['## Status' + (' (%s)' % _when(status.get('updated_at')) if status else '')]
     out += [status_text(status)] if status else ['No hand-off written yet: run devbox handoff write.']

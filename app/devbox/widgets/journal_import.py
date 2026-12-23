@@ -13,7 +13,7 @@ import datetime
 import re
 import time
 
-from devbox.messaging import journal, needs, widgets
+from devbox.widgets import journal, needs, widgets
 
 IMPORTED_TAG = 'imported'
 ENTRY_FIELDS = ('text', 'link', 'pr', 'command', 'output', 'problem', 'why')

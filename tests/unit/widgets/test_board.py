@@ -11,8 +11,8 @@ import pytest_asyncio
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.cli import cli
-from devbox.messaging import board
-from devbox.messaging import widgets
+from devbox.widgets import board
+from devbox.widgets import widgets
 from devbox.store import devbox_store as store
 from devbox.cli import mcp_server
 from devbox.runtime import runtime
@@ -241,7 +241,7 @@ async def test_the_mcp_tools(rt):
 
 def test_board_ships_to_remote_targets():
     from devbox.install import bootstrap
-    assert 'devbox/messaging/board.py' in bootstrap.BUNDLE_APP_FILES
+    assert 'devbox/widgets/board.py' in bootstrap.BUNDLE_APP_FILES
 
 
 @pytest.mark.asyncio

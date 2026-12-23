@@ -166,7 +166,7 @@ def widget_request(action, session=None, **args):
 
 
 def run_needs(args):
-    from devbox.messaging import needs
+    from devbox.widgets import needs
     caller = widget_caller(None)[0]
     if args.action == 'add':
         item = needs.add(widget_request, args.text, args.kind, args.link, args.user_command, args.key)
@@ -182,7 +182,7 @@ def run_needs(args):
 
 
 def run_todo(args):
-    from devbox.messaging import todo
+    from devbox.widgets import todo
     if args.action == 'add':
         item = todo.add(widget_request, args.text, args.start)
         print(json.dumps(item, indent=2) if args.json else 'added %s (%s)' % (item['id'], item['state']))
@@ -244,7 +244,7 @@ def board_request():
 
 
 def run_board(args):
-    from devbox.messaging import board
+    from devbox.widgets import board
     if args.action == 'order':
         board.order(board_request, widget_request, args.sessions)
     elif args.action == 'dep':
@@ -269,7 +269,7 @@ def board_parser(sub):
 
 
 def run_journal(args):
-    from devbox.messaging import journal
+    from devbox.widgets import journal
     if args.action == 'add':
         fields = {'link': args.link, 'pr': journal.pr_ref(args.pr, _origin_url()) if args.pr else None,
                   'command': args.user_command, 'output': _stdin_or(args.output), 'problem': args.problem,
@@ -285,7 +285,7 @@ def run_journal(args):
 
 def run_journal_import(args):
     """Extraction without --proposal; the review with it; the write only with --apply."""
-    from devbox.messaging import journal_import
+    from devbox.widgets import journal_import
     target = args.session or widget_caller(None)[0]
     notes = widget_request('get', session=target, widget='notes')['content']
     if not args.proposal:
@@ -302,7 +302,7 @@ def run_journal_import(args):
 
 
 def run_handoff(args):
-    from devbox.messaging import journal
+    from devbox.widgets import journal
     if args.action == 'write':
         written = journal.handoff_write(widget_request, _stdin_or(args.goal), _stdin_or(args.state),
                                         _stdin_or(args.next_steps))
@@ -336,7 +336,7 @@ def _origin_url():
 
 
 def journal_parser(sub):
-    from devbox.messaging import widgets
+    from devbox.widgets import widgets
     journal = sub.add_parser('journal', help="the session's journal: timestamped, typed entries of what happened")
     actions = journal.add_subparsers(dest='action', required=True)
     add = actions.add_parser('add', help='add an entry (TEXT - reads stdin)')
@@ -584,7 +584,7 @@ def succeed_session(data, caller=None):
     """Hand the detected session (or CALLER) over to a successor. With a goal, state or next step in DATA the
     hand-off is written first; with none and no status block yet it is refused, since the successor starts
     from that block."""
-    from devbox.messaging import journal
+    from devbox.widgets import journal
     caller = caller or current_session()['session']
     call = _widgets_as(caller)
     if any(data.get(k) for k in ('goal', 'state', 'next')):

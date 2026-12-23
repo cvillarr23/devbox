@@ -34,7 +34,9 @@ All package code is in `app/devbox/`, one subpackage per area. The only Python f
 | [`remote`](../../app/devbox/remote/README.md) | The helper that runs sessions on a target |
 | [`runtime`](../../app/devbox/runtime/README.md) | Starting, spawning, killing and polling sessions, the status hub, notifications, the browser, the clipboard |
 | [`install`](../../app/devbox/install/README.md) | Hooks and MCP registration, the helper bundle, the native macOS install, diagnostics, releases and updates |
-| [`messaging`](../../app/devbox/messaging/README.md) | Messages between sessions, PR events and CI waits, the widget store and the widgets' operations |
+| [`ci`](../../app/devbox/ci/README.md) | The PR watcher (PR events into messages and the journal) and CI waits |
+| [`messaging`](../../app/devbox/messaging/README.md) | Messages between sessions, routing, the agent hook's context |
+| [`widgets`](../../app/devbox/widgets/README.md) | The sidebar widget store and the widgets' operations: needs, todo, journal, board |
 | [`secrets`](../../app/devbox/secrets/README.md) | OpenBao/Vault logins, tokens, elevation, the OIDC relay |
 | [`store`](../../app/devbox/store/README.md) | Sessions on disk, user config, the settings registry, environments, work items, the event log |
 | [`agents`](../../app/devbox/agents/README.md) | Finding Claude and Codex processes, reading and answering their prompts, typing into panes, usage |
@@ -45,16 +47,18 @@ All package code is in `app/devbox/`, one subpackage per area. The only Python f
 
 The packages form layers. A package imports only the packages below it:
 
-`cli` → `gateway` → `remote` → `runtime` → `install` → `messaging` → `secrets` → `store` ⇄ `agents`
+`cli` → `gateway` → `remote` → `runtime` → `install` → `ci` → `messaging` → `widgets` → `secrets` → `store` ⇄ `agents`
 
 ```mermaid
 graph TD
-  cli --> gateway & remote & runtime & install & messaging & secrets & store & agents
-  gateway --> runtime & install & messaging & secrets & store & agents
+  cli --> gateway & remote & runtime & install & messaging & widgets & secrets & store & agents
+  gateway --> runtime & install & messaging & widgets & secrets & store & agents
   remote --> runtime & install & messaging & secrets & store & agents
-  runtime --> install & messaging & secrets & store & agents
+  runtime --> ci & install & messaging & widgets & secrets & store & agents
   install --> messaging & secrets & store
-  messaging --> store & agents
+  ci --> messaging & widgets & store
+  messaging --> widgets & store & agents
+  widgets --> store
   secrets --> store
   store <--> agents
 ```

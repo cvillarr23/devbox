@@ -21,7 +21,8 @@ import sys
 import traceback
 
 from devbox.store import devbox_store as store  # noqa: E402
-from devbox.messaging import hook_context, messages, todo  # noqa: E402
+from devbox.messaging import hook_context, messages  # noqa: E402
+from devbox.widgets import todo  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402

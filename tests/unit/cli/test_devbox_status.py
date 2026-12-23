@@ -141,7 +141,7 @@ class StructuredStateHookTest(DevboxStatusCliTest):
 
     def api(self):
         sys.path.insert(0, os.path.dirname(CLI))
-        from devbox.messaging import widgets
+        from devbox.widgets import widgets
         return widgets
 
     def write(self, widget, ops, by=None):
