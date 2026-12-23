@@ -4,6 +4,7 @@ import {html} from './html.js';
 
 export const ICONS = {
   check: ['M20 6 9 17l-5-5'], x: ['M18 6 6 18', 'M6 6l12 12'], chev: ['m6 9 6 6 6-6'], up: ['m18 15-6-6-6 6'], right: ['m9 18 6-6-6-6'], left: ['m15 18-6-6 6-6'],
+  panelClose: ['M3 3h18v18H3z', 'M9 3v18', 'm16 15-3-3 3-3'], panelOpen: ['M3 3h18v18H3z', 'M9 3v18', 'm14 9 3 3-3 3'],
   copy: ['M8 8h12v12H8z', 'M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3'],
   refresh: ['M21 12a9 9 0 1 1-2.64-6.36L21 8', 'M21 3v5h-5'], flag: ['M5 22V4', 'M5 4h12l-2.5 4L17 12H5'],
   terminal: ['m4 17 6-6-6-6', 'M12 19h8'], message: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],

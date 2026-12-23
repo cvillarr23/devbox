@@ -76,14 +76,14 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `ContextBadge` (context past the warn or high level), `Kind`, `Time`, `Progress` |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
 | Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` (single-select, or `multi` for independent chips) |
-| Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` (with `PageActions`: New session, Settings, Report), `TabBar` (the phone's bottom tabs) |
+| Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` (with `PageActions`: New session, Settings, Report), `TabBar` (the phone's bottom tabs), `Splitter` (resizes the pane beside it: drag, arrow keys, Home and End, double-click resets) |
 | States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
 | Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/board-model.js`) |
 | PM workspace | `PromptCard` (a pending prompt: permission, plan with its read-to-the-end gate, question steps; locked while someone types), `Thread` and `Compose` (a message thread and its compose box) |
-| PM rail | `RailRow` (lead dot or icon, title and time, meta line, todo bar, fold and ⋯), `RailGroup` (a section head, or a folded one), `RailActions`, `StateDot` |
+| PM rail | `RailRow` (lead dot or icon, title and time, meta line, todo bar, fold and ⋯; `dots` draws it as its lead with the count over it), `RailGroup` (a section head, or a folded one; a hairline with `dots`), `RailActions`, `RailFold` (Fold rail / Expand rail), `StateDot` |
 | Graph | `GraphCanvas` (pan, zoom, Fit, legend), `GraphNode`, `GraphEdge`, `GraphLegend`, `GraphFilters` (a `multi` FilterBar of node types and Needs me only), `GraphDetail` (the selection panel), `GraphTree` (the phone's rows); the pure model and layout are `ui/graph-model.js` |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
@@ -134,6 +134,20 @@ An override declares the contract it implements. It is refused if its major does
 ## PM workspace
 
 `app/web/pm-workspace/` draws the PM's page (see [pm-workspace.md](pm-workspace.md)). The rail is `RailRow`s under `RailGroup` heads: Needs me, Messages, this session, then Children (the session tree, folded below a row until its twisty opens it), Shells, the rail's actions and merge policy, Browser, and a folded Ended. A child row shows its state dot, title and age, then its name, prompts, unread messages, Needs-me count, PR pills through `registry.get('pr-badge')`, work item, usage and connection, with the agent's todo as a thin bar. Each row's ⋯ is `SessionActions`. A failed rail action shows as an error line at the top of the rail, and confirmations are `Modal`s. The child pane is the child's header (title, ⋯, state, PRs, typing chip, work item, unread), its `PromptCard`s and the links agents sent. On a phone the header is hidden so the terminal gets the room; the child's actions are on its rail row's ⋯. The Needs me view lists every prompt as a `PromptCard`, oldest first, over the Needs-me panel. Messages is a `FilterBar` of threads over a `Thread` and `Compose`, polled every 5 seconds while it is shown. The New child form is `Field`s. On a phone the bottom tabs are a `TabBar`.
+
+## Session page layout
+
+The session page (`app/web/pages/view.html`) is three panes in a row: the PM rail (on a PM's page only), the terminal and the widgets. Their layout rules are `.dx-panes` in `base.css`, and the catalog's *Workspace layout* group shows them at each width. `app/web/ui/pane-layout-model.js` holds the rules, and `app/web/pages/panes.js` applies them to the page:
+
+| Window | Layout (`data-layout`) | Rail | Widgets |
+|---|---|---|---|
+| 1440px and wider | `wide` | resizable (220–480px), folds to dots | resizable (280–720px), folds to a strip |
+| 1100–1439px | `dots` | status dots; the expand button opens the full rail over the terminal | as at `wide` |
+| 701–1099px | `drawer` | status dots, as above | a drawer over the terminal, opened from the top bar's **Widgets** button and closed by it or Escape |
+| 700px and narrower | `phone` | the Children tab | the Widgets tab (see below) |
+
+- **Remembered per browser**, in localStorage: `devbox.railWidth`, `devbox.railFolded`, `devbox.width` (the widgets) and `devbox.collapsed` (the widgets folded). A narrow window makes the stored widths give way, rail first, so the terminal keeps 480px. Widening the window brings them back.
+- **The terminal's size.** Only a layout change, a fold, a drag or the window itself changes the terminal's box. The rail's peek and the widgets drawer lie over it. Each change of box reaches zellij through ttyd's fit, and so it resizes the session for every viewer. A splitter drag captures the pointer, and `body.resizing` turns pointer events off on every iframe until it ends.
 
 ## Widgets
 

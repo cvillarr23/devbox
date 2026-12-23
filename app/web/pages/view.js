@@ -361,15 +361,13 @@ function loadScript(src) {
   });
 }
 
-// --- sidebar open/close + resize ----------------------------------------
-function setCollapsed(c) {
-  document.body.classList.toggle('collapsed', c);
-  prefs.set('collapsed', c);
-  focusTerminal();
-}
-document.getElementById('close-btn').onclick = () => setCollapsed(true);
-document.getElementById('open-btn').onclick = () => setCollapsed(false);
-document.body.classList.toggle('collapsed', prefs.get('collapsed', false));
+// --- panes: rail | terminal | widgets (pages/panes.js) ----------------------
+// Layout, widths, folds, the rail's peek and the widgets drawer, remembered per browser.
+const byId = (id) => document.getElementById(id);
+const panesReady = import(ASSET + 'pages/panes.js').then((m) => m.startPanes({prefs, onFocusTerminal: focusTerminal, els: {
+  app: byId('app'), rail: byId('ws-rail'), sidebar: byId('sidebar'), railSplit: byId('rail-split'), sideSplit: byId('side-split'),
+  widgetsBtn: byId('widgets-btn'), closeBtn: byId('close-btn'), openBtn: byId('open-btn')}}));
+panesReady.catch((e) => console.error('failed to load the pane layout', e));
 
 // Phone: Terminal and Widgets are two tabs. Widgets stay mounted, so fold state and polling carry on.
 function showPhoneTab(tab) {
@@ -404,26 +402,10 @@ function showNeedsCount(id, badge) {
   if (id !== 'needs') return;
   const n = badge && parseInt(badge.text, 10);
   document.getElementById('sv-count').textContent = n ? String(n) : '';
+  document.getElementById('widgets-count').textContent = n ? String(n) : '';
   window.devboxNeedsOpen = n || 0;
   window.dispatchEvent(new Event('devbox:needs-count'));
 }
-const setWidth = (w) => document.documentElement.style.setProperty('--sidebar-w', w + 'px');
-setWidth(prefs.get('width', 340));
-document.getElementById('resizer').addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  document.body.classList.add('resizing');
-  const move = (ev) => setWidth(Math.min(Math.max(innerWidth - ev.clientX, 240), innerWidth * 0.7));
-  const up = () => {
-    document.body.classList.remove('resizing');
-    removeEventListener('pointermove', move);
-    removeEventListener('pointerup', up);
-    prefs.set('width', parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w')));
-    focusTerminal();
-  };
-  addEventListener('pointermove', move);
-  addEventListener('pointerup', up);
-});
-
 
 // --- PM workspace --------------------------------------------------------
 // A session with children (or ?workspace=1, or ?child=) gets the rail; any other page is unchanged.
@@ -448,16 +430,18 @@ async function activateWorkspace() {
   await loadScript(ASSET + 'legacy/membership.js');
   await loadScript(ASSET + 'legacy/home-model.js');  // cardPr: the rail's PR pills
   await import(ASSET + 'pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
+  const panes = await panesReady.catch(() => null);  // without them the rail stays full width, as before
   const rail = document.getElementById('ws-rail');
   rail.hidden = false;
   document.getElementById('ws-toggle').classList.add('on');
   document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
   document.body.classList.add('ws');
-  devboxWorkspace.start({pm: NAME, prefs, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
+  if (panes) panes.setHasRail(true);
+  devboxWorkspace.start({pm: NAME, prefs, panes, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
     panel: document.getElementById('browser-panel'),
     showBrowser: () => document.getElementById('browser-toggle').click(),
     hideBrowser: () => document.getElementById('browser-hide').click(),
-    onMode: (m) => { document.body.classList.remove('ws-open'); if (m === 'pm') focusTerminal(); }});
+    onMode: (m) => { document.body.classList.remove('ws-open'); if (panes) panes.closePeek(); if (m === 'pm') focusTerminal(); }});
 }
 // A session without children gets the rail from the PM view button; the choice is remembered per session.
 const pmViewKey = () => 'pmView.' + NAME;

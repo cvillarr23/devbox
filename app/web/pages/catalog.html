@@ -27,6 +27,10 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/var(-
 .cat-stage { background: var(--scrim); border-radius: var(--r-panel); padding: var(--s-6) var(--s-4); display: grid; place-items: center }
 .cat-stage.sheet { padding: var(--s-6) 0 0; place-items: end stretch }
 .cat-err { color: var(--bad); font: var(--fs-xs) var(--font-mono) }
+/* The workspace layout fixtures: a terminal stand-in and the widget column inside .dx-panes. */
+.dx-panes-demo { border: 1px solid var(--line); background: var(--bg) }
+.dx-panes-demo-term { margin: 0; padding: var(--s-4); overflow: hidden; white-space: pre-wrap; background: var(--term-bg); color: var(--term-fg); font: var(--fs-sm)/1.6 var(--font-mono) }
+.dx-panes-demo-widgets { flex: 1; overflow: auto; padding: var(--s-3) }
 </style>
 <script src="/static/legacy/workspace-model.js"></script>
 <!--devbox-importmap-->

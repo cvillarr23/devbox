@@ -64,6 +64,8 @@ Claims about agent hook payloads and terminal behaviour are marked **verified** 
 
 The PM workspace is **the PM's own `/view/<pm>` page**, not a new page. A session with children (or with `?workspace=1`) gets a left **workspace rail**. Sessions without children look exactly as they do today.
 
+The rail is one of the page's three panes (rail, terminal, widgets; see [Dashboard UI: session page layout](ui.md#session-page-layout)). At 1440px and wider it can be resized and folded to a column of status dots. Below 1440px it shows as dots, and its expand button opens the full rail over the terminal until a pick or Escape.
+
 The rail lists, from the top:
 1. **Needs me** (was Prompts): the subtree's pending prompts plus its open Needs-me items (#369), with one count. Selecting it opens the queue: prompts first, then the items in Decide and Do / check sections.
 2. **Messages** (phase 2): every thread between the PM and its children, unread first. A thread shows each message's kind, direction and time, and has a compose box that sends *as the user*, to that child or to all children. The ✉ counts in the top bar and on child rows open the matching thread.
