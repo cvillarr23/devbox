@@ -1,9 +1,9 @@
 import dagre from 'dagre';
-import {html} from '../html.js';
-import {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree} from '../graph.js';
-import {build, layout, tree, needsMe, issueLinks, KINDS} from '../graph-model.js';
-import {Empty, Loading} from '../states.js';
-import {Button} from '../button.js';
+import {html} from '../base/html.js';
+import {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree} from '../session/graph.js';
+import {build, layout, tree, needsMe, issueLinks, KINDS} from '../session/graph-model.js';
+import {Empty, Loading} from '../base/states.js';
+import {Button} from '../base/button.js';
 import {HOSTILE} from './data.js';
 
 // A work manager, one PM and its workers (one with a child of its own), with work items in acme/web

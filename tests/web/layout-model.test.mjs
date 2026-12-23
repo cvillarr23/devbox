@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveLayout, overrideOf, moved, withFold, withHidden, levelOf, saveLayout, failedSave, retryOf} from '../../app/web/ui/layout-model.js';
+import {resolveLayout, overrideOf, moved, withFold, withHidden, levelOf, saveLayout, failedSave, retryOf} from '../../app/web/ui/session/layout-model.js';
 
 const widgets = ['usage', 'notes', 'needs', 'todo', 'agents', 'activity', 'work', 'settings'].map((id, i) => ({id, order: 50 - i}));
 const ids = (rows) => rows.map((r) => r.widget.id);

@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>devbox</title>
 <link id="favicon" rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/ui/tokens.css">
-<link rel="stylesheet" href="/static/ui/base.css">
+<link rel="stylesheet" href="/static/ui/theme/tokens.css">
+<link rel="stylesheet" href="/static/ui/theme/base.css">
 <!--devbox-importmap-->
-<script type="module" src="/static/ui/boot.js"></script>
-<script type="module" src="/static/ui/terminal-theme.js"></script>
+<script type="module" src="/static/ui/theme/boot.js"></script>
+<script type="module" src="/static/ui/theme/terminal-theme.js"></script>
 <style>
 /* Rules for markup the widgets build as strings: a style attribute there would break the page's CSP. */
 .wg-swatches{display:flex;gap:.3rem;flex-wrap:wrap;align-items:center}
@@ -21,7 +21,7 @@
 #browser-panel{position:absolute;inset:0;z-index:6;background:var(--bg)}
 #browser-panel nav{padding:.5rem;display:flex;gap:1rem}
 #browser-frame{width:100%;height:calc(100% - 48px);border:0}
-/* Old names for the design tokens (ui/tokens.css), until this page moves onto the components.
+/* Old names for the design tokens (ui/theme/tokens.css), until this page moves onto the components.
    --session-color is the session's own colour from its settings, on the rail and sidebar edge. */
 :root{
   --panel:var(--surface);--panel-2:var(--surface-2);--border:var(--line);--danger:var(--bad);--warn:var(--waiting);
@@ -42,7 +42,7 @@ body{display:flex;flex-direction:column;height:100dvh}
 #sidebar{background:var(--panel);border-left:3px solid var(--session-color)}
 body.collapsed #sidebar{display:none}
 body.collapsed #rail{display:block}
-/* Splitters mount into these hosts; the splitter itself is the flex item (ui/base.css .dx-panes). */
+/* Splitters mount into these hosts; the splitter itself is the flex item (ui/theme/base.css .dx-panes). */
 .dx-split-host{display:contents}.dx-split-host[hidden]{display:none}
 #rail-split>.dx-splitter{order:-1}
 body.ws-max .dx-splitter{display:none}

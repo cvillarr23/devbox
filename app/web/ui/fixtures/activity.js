@@ -1,7 +1,7 @@
 import {useState} from 'preact/hooks';
-import {html} from '../html.js';
-import {ActivityFeed} from '../activity.js';
-import {activityRows, chipTypes, merge} from '../activity-model.js';
+import {html} from '../base/html.js';
+import {ActivityFeed} from '../widgets/activity/activity.js';
+import {activityRows, chipTypes, merge} from '../widgets/activity/activity-model.js';
 import {HOSTILE} from './data.js';
 
 // Local-time timestamps, so the snapshot reads the same in every time zone.

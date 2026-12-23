@@ -4,7 +4,7 @@
 // folded, since its done/total badge is on the header. A tick sends only the new state, so it never loses to an agent's edit.
 import {html, useState, useEffect, useRef, TodoList} from 'devbox/ui';
 // Relative, so it resolves under the same release-tagged URL as devbox/ui's own import of it.
-import * as T from '../ui/todo-model.js';
+import * as T from '../ui/widgets/todo/todo-model.js';
 
 const failure = (r) => (r.data && r.data.error) || r.status;
 

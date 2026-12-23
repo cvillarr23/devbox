@@ -4,8 +4,8 @@ import {ui, vendor} from './_load.mjs';
 
 const {render} = await vendor('preact/render-to-string.module.js');
 const {h} = await import('preact');
-const {Splitter} = await ui('splitter.js');
-const {RailRow} = await ui('rail.js');
+const {Splitter} = await ui('containers/splitter.js');
+const {RailRow} = await ui('containers/rail.js');
 
 test('a splitter is a named, focusable vertical separator with its width as the value', () => {
   const out = render(h(Splitter, {label: 'Resize widgets', controls: 'sidebar', value: 340.6, min: 280, max: 720}));

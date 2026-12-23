@@ -4,7 +4,7 @@ The dashboard, served by the gateway (`devbox.gateway.server`) under `/static/`.
 
 - `pages/`: the HTML pages and their own scripts.
 - `legacy/`: pre-framework classic scripts that several pages share. Each one goes away once a `ui/` replacement lands.
-- `ui/`: the component framework, imported as `devbox/ui`. See [Dashboard UI](../../docs/design/ui.md).
+- `ui/`: the component framework, imported as `devbox/ui`, in `base/`, `containers/`, `theme/`, `widgets/` and `session/` (see [its README](ui/README.md) and [Dashboard UI](../../docs/design/ui.md)).
 - `pm-workspace/`: the PM workspace's ES modules, loaded by the session view when PM view turns on.
 - `widgets/`: sidebar widgets. The session view imports every file here, in name order.
 - `vendor/`: vendored libraries (Preact, htm, dagre, fonts, lucide, the Driftty mobile client).

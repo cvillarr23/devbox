@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyForm, shownPrs, withPr, withoutPr, workBody} from '../../app/web/ui/work-model.js';
+import {emptyForm, shownPrs, withPr, withoutPr, workBody} from '../../app/web/ui/session/work-model.js';
 
 const meta = {title: 'Billing', work_item: {key: 'acme/web#9'}, prs: ['acme/web#12']};
 

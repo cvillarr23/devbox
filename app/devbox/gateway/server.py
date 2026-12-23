@@ -282,7 +282,7 @@ def _import_map():
 
 
 def _page_config():
-    """window.DEVBOX_CONFIG, and the gateway's theme, mode and density defaults for ui/boot.js, which applies them where a browser has no choice of its own.
+    """window.DEVBOX_CONFIG, and the gateway's theme, mode and density defaults for ui/theme/boot.js, which applies them where a browser has no choice of its own.
 
     The mode is None while it is at its default, so boot.js can tell a theme saved before modes (light,
     dark, system) from one paired with a mode set since.
@@ -335,9 +335,9 @@ def _session_not_found(rt, name):
                             content_type='application/json')
 
 
-# Old paths of the files that moved into web/pages/ and web/legacy/. A page opened before the move
-# still loads some of them lazily (PM view: workspace-model, membership, home-model, widget-host);
-# static() redirects them to the new path.
+# Old paths of the files that moved into web/pages/, web/legacy/ and the web/ui/ subfolders. A page
+# opened before a move still loads some of them lazily (PM view: workspace-model, membership,
+# home-model, widget-host; view.js: session-actions); static() redirects them to the new path.
 # TODO: drop once no page from before the move can still be open.
 MOVED_STATIC = {name: 'pages/' + name for name in (
     'index.html', 'home.js', 'view.html', 'widget-host.js', 'settings.html', 'settings.js',
@@ -347,6 +347,22 @@ MOVED_STATIC = {name: 'pages/' + name for name in (
     'browser-clipboard.js', 'browser-panel.js', 'client-mode.js', 'home-model.js', 'membership.js',
     'report-dialog.js', 'session-cards.js', 'typing-lease.js', 'update-banner.js', 'usage-chip.js',
     'workspace-model.js',
+)} | {'ui/' + name.rpartition('/')[2]: 'ui/' + name for name in (
+    'base/html.js', 'base/icons.js', 'base/button.js', 'base/badge.js', 'base/chip.js', 'base/progress.js',
+    'base/states.js', 'base/cmd.js', 'base/safe-url.js', 'base/use-poll.js', 'base/markdown.js',
+    'base/fields.js', 'base/combobox.js',
+    'containers/card.js', 'containers/section.js', 'containers/list.js', 'containers/rail.js',
+    'containers/tabbar.js', 'containers/topbar.js', 'containers/splitter.js', 'containers/overlay.js',
+    'containers/menu.js', 'containers/thread.js', 'containers/prompt-card.js',
+    'theme/tokens.css', 'theme/base.css', 'theme/boot.js', 'theme/theme-model.js', 'theme/terminal-theme.js',
+    'widgets/registry.js', 'widgets/legacy-widget.js',
+    'widgets/activity/activity.js', 'widgets/activity/activity-model.js',
+    'widgets/board/board.js', 'widgets/board/board-model.js', 'widgets/board/board-panel.js',
+    'widgets/needs/needs.js', 'widgets/needs/needs-model.js', 'widgets/needs/needs-panel.js',
+    'widgets/notes/notes.js', 'widgets/notes/notes-model.js',
+    'widgets/todo/todo.js', 'widgets/todo/todo-model.js',
+    'session/session-actions.js', 'session/new-session.js', 'session/graph.js', 'session/graph-model.js',
+    'session/work-model.js', 'session/layout-model.js', 'session/pane-layout-model.js',
 )}
 
 

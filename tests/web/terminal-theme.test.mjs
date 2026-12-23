@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {terminalTheme, contrast} from '../../app/web/ui/terminal-theme.js';
+import {terminalTheme, contrast} from '../../app/web/ui/theme/terminal-theme.js';
 
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'].flatMap((n) => [n, 'bright' + n[0].toUpperCase() + n.slice(1)]);
 // Black on a black terminal is the one colour that cannot be legible; programs use it for dim text on their own backgrounds.

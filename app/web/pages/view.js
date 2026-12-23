@@ -246,7 +246,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && statusLoaded) maybeAutoReconnect(false);
 });
 
-// The context-cost badge in the top bar: the same tones and wording as ContextBadge (ui/badge.js).
+// The context-cost badge in the top bar: the same tones and wording as ContextBadge (ui/base/badge.js).
 function renderContext(usage) {
   const el = document.getElementById('context-status');
   const level = usage && usage.level;
@@ -450,7 +450,7 @@ document.getElementById('pm-view-btn').onclick = () => { prefs.set(pmViewKey(), 
 let sessionMenuModule = null;
 async function drawSessionMenu(s) {
   const error = document.getElementById('session-menu-error');
-  sessionMenuModule = sessionMenuModule || await import(ASSET + 'ui/session-actions.js');
+  sessionMenuModule = sessionMenuModule || await import(ASSET + 'ui/session/session-actions.js');
   sessionMenuModule.mount(document.getElementById('session-menu'), {
     session: {...s, name: NAME}, hide: ['open', 'terminal'],
     beforeInput: () => leases.event(NAME, 'blur'),  // this tab's own typing must not make the request busy

@@ -1,7 +1,7 @@
 // The rail: Board, Needs me, Messages, this session, the child tree, shells, the rail's actions,
 // the browser and what ended, drawn with the rail components into ctx.rail.
-import * as N from '../ui/needs-panel.js';
-import * as B from '../ui/board-panel.js';
+import * as N from '../ui/widgets/needs/needs-panel.js';
+import * as B from '../ui/widgets/board/board-panel.js';
 import {html, render, useState, useEffect, Badge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot} from 'devbox/ui';
 import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';

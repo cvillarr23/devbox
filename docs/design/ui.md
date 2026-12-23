@@ -21,7 +21,7 @@ Engineering rules that ride along:
 
 ## Tokens
 
-`app/web/ui/tokens.css` holds every colour, type, space, radius, size and motion value as CSS custom properties. A theme is a set of overrides for those tokens and nothing else.
+`app/web/ui/theme/tokens.css` holds every colour, type, space, radius, size and motion value as CSS custom properties. A theme is a set of overrides for those tokens and nothing else.
 
 | Group | Tokens |
 |---|---|
@@ -37,7 +37,7 @@ Engineering rules that ride along:
 
 Mono is for things a person might copy or scan in a column: times, refs, branches, commands and kinds.
 
-**Themes and modes.** Each theme declares the modes it supports in `app/web/ui/theme-model.js`: Graphite (the default, graphite and blue) and Grove (cream and green, Figtree, a tokens-only proof of concept) have light and dark; High contrast has dark only. A choice is a theme plus a mode: `light`, `dark` or `system`, which follows `prefers-color-scheme` and is offered only for a theme with both modes. A one-mode theme always shows its mode and keeps the stored one, so leaving it brings back what the user had. Graphite following the system switches to High contrast under `prefers-contrast: more`. `app/web/ui/boot.js` applies the result as `data-theme` and `data-mode` on the root, from this browser's choice (`setAppearance`, stored as `devbox.theme` and `devbox.mode`) or else the gateway default (`appearance.theme`, `appearance.mode`); Settings › Appearance offers Theme, Mode and Follow system. A single stored theme from before modes migrates: `system`, `light` and `dark` become Graphite following the system, light or dark, and `hc` and `grove` keep their theme. In `tokens.css` a theme is `:root[data-theme="x"]` for its first mode plus `:root[data-theme="x"][data-mode="dark"]` for the dark mode of a two-mode theme; the contrast test checks every declared theme and mode. `app/web/ui/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or `data-mode` changes; the terminal stays dark in light mode.
+**Themes and modes.** Each theme declares the modes it supports in `app/web/ui/theme/theme-model.js`: Graphite (the default, graphite and blue) and Grove (cream and green, Figtree, a tokens-only proof of concept) have light and dark; High contrast has dark only. A choice is a theme plus a mode: `light`, `dark` or `system`, which follows `prefers-color-scheme` and is offered only for a theme with both modes. A one-mode theme always shows its mode and keeps the stored one, so leaving it brings back what the user had. Graphite following the system switches to High contrast under `prefers-contrast: more`. `app/web/ui/theme/boot.js` applies the result as `data-theme` and `data-mode` on the root, from this browser's choice (`setAppearance`, stored as `devbox.theme` and `devbox.mode`) or else the gateway default (`appearance.theme`, `appearance.mode`); Settings › Appearance offers Theme, Mode and Follow system. A single stored theme from before modes migrates: `system`, `light` and `dark` become Graphite following the system, light or dark, and `hc` and `grove` keep their theme. In `tokens.css` a theme is `:root[data-theme="x"]` for its first mode plus `:root[data-theme="x"][data-mode="dark"]` for the dark mode of a two-mode theme; the contrast test checks every declared theme and mode. `app/web/ui/theme/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or `data-mode` changes; the terminal stays dark in light mode.
 **Sizes (density).** There is one design language at two sizes, and only the metrics change. `data-density="compact"` (15px text, 32px controls, 36px rows) applies with a fine pointer wider than 700px. `comfortable` (16px, 44px, 48px) applies on touch and phones. `boot.js` sets it, with a stored override (`setDensity`). Any element can set `data-density` to size its subtree, as the catalog does.
 
 ## Framework
@@ -54,11 +54,11 @@ Preact 10 + htm, vendored with no build step (the #398 ADR):
 A page using the components:
 
 ```html
-<link rel="stylesheet" href="/static/ui/tokens.css">
-<link rel="stylesheet" href="/static/ui/base.css">
+<link rel="stylesheet" href="/static/ui/theme/tokens.css">
+<link rel="stylesheet" href="/static/ui/theme/base.css">
 <script src="/static/legacy/workspace-model.js"></script>  <!-- only if it renders Markdown -->
 <!--devbox-importmap-->
-<script type="module" src="/static/ui/boot.js"></script>
+<script type="module" src="/static/ui/theme/boot.js"></script>
 <script type="module" src="/static/pages/my-page.js"></script>
 ```
 
@@ -68,7 +68,7 @@ import {html, render, Section, List, Row, Badge, Empty, usePoll} from 'devbox/ui
 
 ## Components
 
-All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by `app/web/ui/base.css` (`dx-*` classes):
+All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by `app/web/ui/theme/base.css` (`dx-*` classes):
 
 | Family | Components |
 |---|---|
@@ -81,10 +81,10 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
-| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/board-model.js`) |
+| Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/widgets/activity/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/widgets/board/board-model.js`) |
 | PM workspace | `PromptCard` (a pending prompt: permission, plan with its read-to-the-end gate, question steps; locked while someone types), `Thread` and `Compose` (a message thread and its compose box) |
 | PM rail | `RailRow` (lead dot or icon, title and time, meta line, todo bar, fold and ⋯; `dots` draws it as its lead with the count over it), `RailGroup` (a section head, or a folded one; a hairline with `dots`), `RailActions`, `RailFold` (Fold rail / Expand rail), `StateDot` |
-| Graph | `GraphCanvas` (pan, zoom, Fit, legend), `GraphNode`, `GraphEdge`, `GraphLegend`, `GraphFilters` (a `multi` FilterBar of node types and Needs me only), `GraphDetail` (the selection panel), `GraphTree` (the phone's rows); the pure model and layout are `ui/graph-model.js` |
+| Graph | `GraphCanvas` (pan, zoom, Fit, legend), `GraphNode`, `GraphEdge`, `GraphLegend`, `GraphFilters` (a `multi` FilterBar of node types and Needs me only), `GraphDetail` (the selection panel), `GraphTree` (the phone's rows); the pure model and layout are `ui/session/graph-model.js` |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
 Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list.
@@ -92,7 +92,7 @@ Choosing a picker: use a segmented control (`Seg`) for up to four fixed options,
 ## Adding a component
 
 1. **Check the catalog first.** If an existing component plus layout does the job, use it.
-2. **Write the module** in `app/web/ui/<name>.js`: a function component using `html` and `cx`, with props named like its neighbours'. Put its styles in `base.css` as `dx-<name>` rules that use only tokens.
+2. **Write the module** in the `app/web/ui/` subfolder it belongs to (`base/`, `containers/`, `widgets/<widget>/` or `session/`; see [its README](../../app/web/ui/README.md)): a function component using `html` and `cx`, with props named like its neighbours'. Put its styles in `base.css` as `dx-<name>` rules that use only tokens.
 3. **Add fixtures** in `app/web/ui/fixtures/`: one named state per case that matters (default, empty, loading, error, long text, narrow, hostile text). Use generic examples such as `acme/web` and `JIRA-214`. Register the group in `fixtures/index.js`. The catalog, the snapshot tests and the CI screenshots all read this one list.
 4. **Export it** from `app/web/ui/index.js`.
 5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test tests/web/ui/` writes `tests/web/ui/__snapshots__/<group>.html`. Review the diff and commit it.
@@ -125,7 +125,7 @@ An override declares the contract it implements. It is refused if its major does
 
 `/graph` draws the session tree as a layered graph, read left to right: sessions (work manager, PMs, workers), then each session's work item (a GitHub issue or a Jira key), then its PRs inside one box per repo. A work item that several sessions share is one node, and a Jira key whose PRs span repos fans out into each repo's box. Links between work items (blocks, relates to) are dashed arcs, drawn only when both ends are on the graph. They come from the work item's `links`: for a GitHub issue, the first 10 issues it blocks and is blocked by, read from its PR's closing issue in the PR watcher's existing query; for a Jira key, its issue links, from the same lookup that fills its title. Neither costs a request of its own. `?root=<session>` shows that session and everything below it. The List/Graph switch in the top bar moves between it and the home page.
 
-- **Data.** `app/web/pages/graph.js` polls `/api/sessions` every 5 seconds, as the home page does, and maps each entry with `cardSession` plus its parent link and full work-item key. `ui/graph-model.js` builds the nodes and edges (`build`) and runs dagre (`layout`). The layout runs again only when the graph's structure changes (`structureKey`). A poll that only changes state, such as a session starting to wait or a check going green, redraws every node where it was (`place`).
+- **Data.** `app/web/pages/graph.js` polls `/api/sessions` every 5 seconds, as the home page does, and maps each entry with `cardSession` plus its parent link and full work-item key. `ui/session/graph-model.js` builds the nodes and edges (`build`) and runs dagre (`layout`). The layout runs again only when the graph's structure changes (`structureKey`). A poll that only changes state, such as a session starting to wait or a check going green, redraws every node where it was (`place`).
 - **Filters.** The node-type chips drop a type from the graph and lay it out again. With work items hidden, sessions link straight to their PRs. *Needs me only* dims everything except waiting sessions, sessions with open Needs-me items, and PRs whose checks fail.
 - **Size.** The graph shows at most 200 nodes, sessions first, and says how many it left out.
 - **Selection.** A click or Enter on a node opens it in the panel on the right. A session opens as its `session-card` through the registry, with Terminal and Open. A work item lists its sessions, links and PRs. A PR shows what it was opened for and a GitHub link.
@@ -137,7 +137,7 @@ An override declares the contract it implements. It is refused if its major does
 
 ## Session page layout
 
-The session page (`app/web/pages/view.html`) is three panes in a row: the PM rail (on a PM's page only), the terminal and the widgets. Their layout rules are `.dx-panes` in `base.css`, and the catalog's *Workspace layout* group shows them at each width. `app/web/ui/pane-layout-model.js` holds the rules, and `app/web/pages/panes.js` applies them to the page:
+The session page (`app/web/pages/view.html`) is three panes in a row: the PM rail (on a PM's page only), the terminal and the widgets. Their layout rules are `.dx-panes` in `base.css`, and the catalog's *Workspace layout* group shows them at each width. `app/web/ui/session/pane-layout-model.js` holds the rules, and `app/web/pages/panes.js` applies them to the page:
 
 | Window | Layout (`data-layout`) | Rail | Widgets |
 |---|---|---|---|

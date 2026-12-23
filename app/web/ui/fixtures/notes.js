@@ -1,5 +1,5 @@
-import {html} from '../html.js';
-import {NotesPad} from '../notes.js';
+import {html} from '../base/html.js';
+import {NotesPad} from '../widgets/notes/notes.js';
 import {HOSTILE} from './data.js';
 
 const NOTES = '# Hand-off\n\n## Checks before merge\n- [ ] Safari: drag to reorder in Needs me\n- [x] Chrome: copy button\n\nSee [the PR](https://github.com/acme/web/pull/412) and `devbox-notes append`.\n\n## Commands\n```\nnode --test app/tests/ui\n```\n\n## Later\n- tidy the catalog';

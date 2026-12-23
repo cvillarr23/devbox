@@ -7,7 +7,7 @@
 // Activity makes no requests.
 import {html, useState, useEffect, useRef, ActivityFeed} from 'devbox/ui';
 // Relative, so it resolves under the same release-tagged URL as devbox/ui's own import of it.
-import {TYPES, AUTHORS, SCOPES, activityRows, chipTypes, scopePath, merge, hasChildren, treeRevs, addFields} from '../ui/activity-model.js';
+import {TYPES, AUTHORS, SCOPES, activityRows, chipTypes, scopePath, merge, hasChildren, treeRevs, addFields} from '../ui/widgets/activity/activity-model.js';
 
 const EVENTS_MS = 10000;
 // The tree is polled for whether this session has children, and, in a subtree scope, for the

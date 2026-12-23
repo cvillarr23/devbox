@@ -1,7 +1,7 @@
-import {html} from '../html.js';
-import {get} from '../registry.js';
-import {List, Row} from '../list.js';
-import {LegacyWidget} from '../legacy-widget.js';
+import {html} from '../base/html.js';
+import {get} from '../widgets/registry.js';
+import {List, Row} from '../containers/list.js';
+import {LegacyWidget} from '../widgets/legacy-widget.js';
 import {SESSIONS, PRS} from './data.js';
 
 // Rendered through the registry, so the catalog shows an installed override in place of the default.

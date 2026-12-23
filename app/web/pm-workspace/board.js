@@ -1,5 +1,5 @@
-import * as N from '../ui/needs-panel.js';
-import * as B from '../ui/board-panel.js';
+import * as N from '../ui/widgets/needs/needs-panel.js';
+import * as B from '../ui/widgets/board/board-panel.js';
 import {M, ws, isPhone} from './state.js';
 import {select, renderTabs} from './index.js';
 import {renderRail} from './rail.js';

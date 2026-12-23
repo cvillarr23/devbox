@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {layoutOf, readPrefs, paneWidths, dragWidth, keyStep, railDots, RAIL, SIDE, DOTS_W, TERM_MIN} from '../../app/web/ui/pane-layout-model.js';
+import {layoutOf, readPrefs, paneWidths, dragWidth, keyStep, railDots, RAIL, SIDE, DOTS_W, TERM_MIN} from '../../app/web/ui/session/pane-layout-model.js';
 
 const prefsOf = (o) => ({get: (k, d) => (k in o ? o[k] : d)});
 

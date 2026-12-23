@@ -1,4 +1,4 @@
-import * as N from '../ui/needs-panel.js';
+import * as N from '../ui/widgets/needs/needs-panel.js';
 import {html, render, ListGroup} from 'devbox/ui';
 import {M, ws} from './state.js';
 import {select} from './index.js';

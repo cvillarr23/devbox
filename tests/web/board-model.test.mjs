@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import * as B from '../../app/web/ui/board-model.js';
+import * as B from '../../app/web/ui/widgets/board/board-model.js';
 
 const node = (name, extra = {}) => ({name, title: '', kind: '', state: 'working', children: [], prompts: [], prs: [], widget_revs: {}, ...extra});
 

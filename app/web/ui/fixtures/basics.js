@@ -1,8 +1,8 @@
-import {html} from '../html.js';
-import {Button, IconButton} from '../button.js';
-import {Badge, ContextBadge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time} from '../badge.js';
-import {Progress} from '../progress.js';
-import {Icon, ICONS} from '../icons.js';
+import {html} from '../base/html.js';
+import {Button, IconButton} from '../base/button.js';
+import {Badge, ContextBadge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time} from '../base/badge.js';
+import {Progress} from '../base/progress.js';
+import {Icon, ICONS} from '../base/icons.js';
 import {PRS, HOSTILE} from './data.js';
 
 const row = (...items) => html`<div class="cat-row">${items}</div>`;

@@ -5,7 +5,7 @@ import {ui, vendor} from './_load.mjs';
 
 const {render} = await vendor('preact/render-to-string.module.js');
 const {h} = await import('preact');
-const {fitScale, startPan, GraphTree} = await ui('graph.js');
+const {fitScale, startPan, GraphTree} = await ui('session/graph.js');
 
 test('Fit goes below the zoom buttons\' minimum when a wide graph needs it, and never above 1', () => {
   const phone = {clientWidth: 390, clientHeight: 700};
@@ -68,7 +68,7 @@ test('a phone row links each PR that has a URL and shows progress and blockers',
 });
 
 test('a phone row opens its session unless the tap is on a real link; an <a> without href does not count', async () => {
-  const {unlessLink} = await ui('graph.js');
+  const {unlessLink} = await ui('session/graph.js');
   let opened = 0;
   const tap = unlessLink(() => { opened += 1; });
   const target = (matches) => ({closest: (sel) => (matches(sel) ? {} : null)});
@@ -79,8 +79,8 @@ test('a phone row opens its session unless the tap is on a real link; an <a> wit
 });
 
 test('a work item\'s panel names each session\'s state in text, not only by the coloured dot', async () => {
-  const {build} = await ui('graph-model.js');
-  const {GraphDetail} = await ui('graph.js');
+  const {build} = await ui('session/graph-model.js');
+  const {GraphDetail} = await ui('session/graph.js');
   const graph = build([{name: 'ui-369', title: 'Widget', state: 'waiting', key: 'acme/web#369', wi: {kind: 'github', ref: '#369'}, prs: []}]);
   const out = render(h(GraphDetail, {graph, id: 'w:github:acme/web#369'}));
   assert.match(out, /<span class="dx-sr">needs you: <\/span>/);

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './_load.mjs';
 
-const {mountLegacy} = await ui('legacy-widget.js');
+const {mountLegacy} = await ui('widgets/legacy-widget.js');
 
 const el = {textContent: ''};
 const ctx = {session: 'ui-1'};

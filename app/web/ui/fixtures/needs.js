@@ -1,7 +1,7 @@
 import {useState} from 'preact/hooks';
-import {html} from '../html.js';
-import {NeedsList, PmNeeds} from '../needs.js';
-import {rows, closed} from '../needs-model.js';
+import {html} from '../base/html.js';
+import {NeedsList, PmNeeds} from '../widgets/needs/needs.js';
+import {rows, closed} from '../widgets/needs/needs-model.js';
 import {HOSTILE} from './data.js';
 
 const NOW = 1_800_000_000;
