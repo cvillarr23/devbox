@@ -336,7 +336,7 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
 # membership changes, written to the PM's event log as they happen and sent to it as one
 # `update` per batch, never one message per event. A batch that needs the PM's attention
 # (a merge, failed checks, a refused merge, a new prompt) is urgent, so it wakes the PM.
-DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "membership", "context_high"})
+DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "membership", "context_high", "stuck"})
 DIGEST_SENDER = {"session": "devbox", "pane": None}
 PR_PHRASES = {"draft": "is a draft", "ready": "is ready for review", "checks_failed": "checks failed",
               "changes_requested": "has changes requested", "approved": "is approved",
@@ -523,6 +523,19 @@ def _ended_wakes(e, pm):
     return e.get("by") != pm and not _reported_done(pm, e)
 
 
+def _stuck_line(child, e, batch):
+    """The line for CHILD's stuck event E, or None when its other half is in BATCH too (opened and cleared
+    within one batch say nothing) or a later event of the child supersedes it."""
+    later = [x for x in batch if x["type"] == "stuck" and x.get("child") == child]
+    if later[-1] is not e:
+        return None
+    if e.get("action") == "cleared":
+        return None if any(x.get("action") == "opened" for x in later) else "%s is no longer stuck" % child
+    minutes = max(int((e["at"] - (e.get("since") or e["at"])) // 60), 0)
+    return ("%s looks stuck: %s in an uninterruptible wait (%s) for %d+ min; it cannot be interrupted, "
+            "check the mount or device it is waiting on" % (child, e.get("command") or "a process", e.get("state"), minutes))
+
+
 def _digest_lines(events_, waiting, messaged, pm=None, unknown=(), held=()):
     """(lines, urgent, watch) for a batch of EVENTS_. WAITING is {child: [prompt types]} still pending,
     MESSAGED {child: [unread message ids from it in the PM's inbox]}. A child's prompt events fold
@@ -566,6 +579,11 @@ def _digest_lines(events_, waiting, messaged, pm=None, unknown=(), held=()):
         elif e["type"] == "context_high":
             lines.append("%s: context is %s%% of the window and each turn is getting costly; consider a hand-off to a new session"
                          % (child, e.get("pct", "?")))
+        elif e["type"] == "stuck":
+            line = _stuck_line(child, e, events_)
+            if line:
+                lines.append(line)
+                urgent = urgent or e.get("action") == "opened"
         elif e["type"] == "membership":
             lines.append("%s %s" % (child, MEMBERSHIP_PHRASES.get(e.get("action"), e.get("action"))))
     for ref, e in prs.items():

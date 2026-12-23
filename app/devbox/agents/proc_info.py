@@ -6,6 +6,7 @@ start(), which returns None. Start identities only need to be comparable on one
 host: clock ticks since boot on Linux, microseconds since the epoch on macOS.
 """
 import os
+import subprocess
 import sys
 
 
@@ -194,3 +195,28 @@ def start(pid):
     if status == _SZOMB:
         return None
     return sec * 1000000 + usec, sec + usec / 1e6
+
+
+def table():
+    """{pid: (ppid, state letter)} for every process, in one pass. The state is `D` (Linux) or `U`
+    (macOS) for a process in an uninterruptible wait."""
+    if _darwin():
+        return _ps_table()
+    rows = {}
+    for pid in pids():
+        try:
+            fields = _stat_fields(pid)[1]
+            rows[pid] = (int(fields[1]), fields[0])
+        except (OSError, ValueError, IndexError):
+            continue  # gone since the listing
+    return rows
+
+
+def _ps_table():
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,stat="], capture_output=True, text=True, timeout=5, check=True).stdout
+    rows = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
+            rows[int(parts[0])] = (int(parts[1]), parts[2][0])
+    return rows

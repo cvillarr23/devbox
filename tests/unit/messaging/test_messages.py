@@ -521,3 +521,14 @@ def test_digest_names_a_child_whose_context_crossed_the_high_level_without_wakin
     assert lines == ["ui-1: context is 84% of the window and each turn is getting costly; consider a hand-off to a new session"]
     assert urgent is False and watch == []
     assert "context_high" in messages.DIGEST_TYPES
+
+
+def test_stuck_events_in_the_digest():
+    opened = {"type": "stuck", "at": 1000, "child": "ui-1", "action": "opened", "state": "U", "command": "ls /mnt", "since": 400}
+    cleared = {"type": "stuck", "at": 1100, "child": "ui-1", "action": "cleared"}
+    lines, urgent, _ = messages._digest_lines([opened], {}, {}, "pm")
+    assert urgent and lines == ["ui-1 looks stuck: ls /mnt in an uninterruptible wait (U) for 10+ min; it cannot be interrupted, "
+                                "check the mount or device it is waiting on"]
+    assert messages._digest_lines([opened, cleared], {}, {}, "pm") == ([], False, [])  # both within one batch
+    lines, urgent, _ = messages._digest_lines([cleared], {}, {}, "pm")
+    assert lines == ["ui-1 is no longer stuck"] and not urgent

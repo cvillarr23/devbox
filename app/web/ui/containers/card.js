@@ -1,5 +1,5 @@
 import {html, cx} from '../base/html.js';
-import {Badge, ContextBadge, PR, WorkItem} from '../base/badge.js';
+import {Badge, ContextBadge, StuckBadge, PR, WorkItem} from '../base/badge.js';
 import {get} from '../widgets/registry.js';
 import {Progress} from '../base/progress.js';
 
@@ -18,12 +18,12 @@ function SessionIds({session}) {
 const blockers = (session) => (session.blocked === true ? 1 : Number(session.blocked) || 0);
 
 function attention(session) {
-  if (!session.needs && !session.blocked && !session.context) return null;
-  return html`<div class="foot"><${ContextBadge} context=${session.context}/>${session.needs ? html`<${Badge} tone="waiting" icon="flag">${session.needs} need you<//>` : null}${session.blocked ? html`<${Badge} tone="bad" icon="alert">${blockers(session)} ${blockers(session) === 1 ? 'blocker' : 'blockers'}<//>` : null}</div>`;
+  if (!session.needs && !session.blocked && !session.context && !session.stuck) return null;
+  return html`<div class="foot"><${StuckBadge} stuck=${session.stuck}/><${ContextBadge} context=${session.context}/>${session.needs ? html`<${Badge} tone="waiting" icon="flag">${session.needs} need you<//>` : null}${session.blocked ? html`<${Badge} tone="bad" icon="alert">${blockers(session)} ${blockers(session) === 1 ? 'blocker' : 'blockers'}<//>` : null}</div>`;
 }
 
 // The default session-card (registry contract 1). Props: {session, actions?}, where session is
-// {name, title?, state, wi?: {kind, ref, url?}, todo?: [done, total], blocked?, needs?, age?, prs?: [pr]}.
+// {name, title?, state, wi?: {kind, ref, url?}, todo?: [done, total], blocked?, stuck?: {state, command?}, needs?, age?, prs?: [pr]}.
 // A title, then name, work item and age, then progress, attention badges and a PR block.
 // Its status badge resolves through the registry, so a status-badge override shows here too.
 export function SessionCard({session, actions}) {

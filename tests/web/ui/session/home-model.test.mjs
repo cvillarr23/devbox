@@ -92,3 +92,9 @@ test('a costly context reaches the card, a cheap one does not',()=>{
   assert.equal(M.cardSession(entry({usage:{context:1000,level:null,pct:0}}),[],NOW).context,undefined);
   assert.equal(M.cardSession(entry({}),[],NOW).context,undefined);
 });
+
+test('a stuck session carries what it waits on to its card',()=>{
+  const stuck={since:1,pid:9,state:'U',command:'ls /mnt/share'};
+  assert.deepEqual(M.cardSession(entry({stuck}),[],NOW).stuck,{state:'U',command:'ls /mnt/share'});
+  assert.equal(M.cardSession(entry(),[],NOW).stuck,undefined);
+});

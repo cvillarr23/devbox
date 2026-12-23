@@ -6,7 +6,7 @@ description: Send and read messages between devbox sessions - a parent PM, the c
 # devbox messages
 
 ```bash
-devbox-msg who                                   # me, parent, children, siblings + status
+devbox-msg who                                   # me, parent, children, siblings + status (STUCK (U: cmd) = blocked in an uninterruptible wait)
 devbox-msg send parent --kind question "core#419: A (direct SQL) or B (API key)? I lean A because ..."
 devbox-msg send siblings --kind contract "GET /v1/trade/offers now takes offer_key"
 devbox-msg send children --kind update "main is red until infra#230 merges; don't rebase yet"

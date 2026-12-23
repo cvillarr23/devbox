@@ -224,7 +224,7 @@ def _session_row(rt, name):
     status = rt.status(name)
     return {"name": name, "environment": rt.sessions[name]["environment"],
             "connection": status["connection"], "status": status["state"],
-            "parent": _parent(name), "unread": status.get("unread", 0),
+            "parent": _parent(name), "unread": status.get("unread", 0), "stuck": status.get("stuck"),
             "agents": [{k: a.get(k) for k in ("pane", "agent", "state")} for a in status["agents"]]}
 
 
