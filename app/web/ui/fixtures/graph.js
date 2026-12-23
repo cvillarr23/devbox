@@ -39,7 +39,7 @@ const filtered = (kinds) => layout(build(GRAPH_SESSIONS, {kinds: {...KINDS, ...k
 
 export const graph = {name: 'Graph view', note: 'Session tree, work items, PRs by repo and links between issues, laid out by dagre; a tree of rows on a phone', states: {
   nodes: () => html`<div class="cat-col">${cell(node('s:pm-ui'))}${cell(node('s:ui-369'))}${cell(node('s:api-214'), true)}${cell(node('w:jira:jira-214'))}${cell(node('w:github:acme/web#369'))}
-    ${cell(node('p:acme/api#415'))}${cell(node('p:acme/api#416'))}${cell(node('p:acme/web#412'))}${cell({...node('r:acme/api'), h: 56, w: 176})}</div>`,
+    ${cell(node('p:acme/api#415'))}${cell(node('p:acme/api#416'))}${cell(node('p:acme/web#412'))}${cell({...node('r:acme/api@wm'), h: 56, w: 176})}</div>`,
   'edges and legend': () => html`<div class="cat-col">${['parent', 'link', 'relates'].map((k) => html`<svg class="dx-gedges" style=${{position: 'static'}} width="160" height="20" aria-hidden="true"><${GraphEdge} e=${edgeOf(k)}/></svg>`)}
     <div style=${{position: 'relative', height: '44px'}}><${GraphLegend} links/></div></div>`,
   'three-level tree, two repos and a Jira key': () => canvas({layout: LAYOUT, selected: 'w:jira:jira-214'}),

@@ -230,28 +230,88 @@ function arc(a, b) {
 
 const center = (n) => [Math.round(n.x + n.w / 2), n.y];
 
-/** The graph laid out left to right with DAGRE: {nodes (x, y top-left, w, h), edges (d), width, height}.
- * Repo boxes come first so they draw behind; the rest come in reading order, column by column. */
-export function layout(graph, dagre) {
+const LANE_GAP = 16;
+const LANE_HEAD = 24;   // room at the top of a lane for its PM's name
+const NO_LANE = '';
+
+/** Each node's lane, the name of its root session. A session belongs to its root; a work item or PR
+ * to the first lane (by name) whose sessions reach it, so one shared by two lanes is drawn in the first
+ * and linked from the other. Nodes no session reaches go to the unnamed lane. */
+function laneOf(graph) {
+  const parent = new Map(graph.edges.filter((e) => e.kind === 'parent').map((e) => [e.to, e.from]));
+  const rootOf = (id) => { let at = id; for (let i = 0; parent.has(at) && i < graph.nodes.length; i++) at = parent.get(at); return at; };
+  const lane = new Map();
+  const sessions = graph.nodes.filter((n) => n.kind === 'session');
+  for (const n of sessions) lane.set(n.id, graph.nodes.find((r) => r.id === rootOf(n.id)).session.name);
+  const names = [...new Set(lane.values())].sort((a, b) => byName({name: a}, {name: b}));
+  const out = new Map();
+  for (const e of graph.edges) if (e.kind !== 'relates') { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); }
+  for (const name of names) {
+    const todo = sessions.filter((n) => lane.get(n.id) === name).map((n) => n.id);
+    while (todo.length) for (const to of out.get(todo.pop()) || []) if (!lane.has(to)) { lane.set(to, name); todo.push(to); }
+  }
+  for (const n of graph.nodes) if (n.kind !== 'repo' && !lane.has(n.id)) lane.set(n.id, NO_LANE);
+  return {lane, names: [...lane.values()].includes(NO_LANE) ? [...names, NO_LANE] : names};
+}
+
+/** One lane's nodes and edges, with a repo box of its own for the PRs in it: the same repo in two lanes is two boxes. */
+function laneGraph(graph, lane, name) {
+  const repos = new Map(graph.nodes.filter((n) => n.kind === 'repo').map((n) => [n.id, n]));
+  const scoped = (id) => `${id}@${name}`;
+  const nodes = [], boxes = new Map();
+  for (const n of graph.nodes) {
+    if (lane.get(n.id) !== name) continue;
+    if (n.repo && repos.has(n.repo)) {
+      if (!boxes.has(n.repo)) boxes.set(n.repo, {...repos.get(n.repo), id: scoped(n.repo)});
+      nodes.push({...n, repo: scoped(n.repo)});
+    } else nodes.push(n);
+  }
+  const mine = new Set(nodes.map((n) => n.id));
+  return {nodes: [...boxes.values(), ...nodes], edges: graph.edges.filter((e) => e.kind !== 'relates' && mine.has(e.from) && mine.has(e.to))};
+}
+
+/** One lane laid out by DAGRE, moved down by DY: {nodes, paths (edge id -> bend points), width, height}. */
+function layoutLane(sub, dagre, dy) {
   const g = new dagre.graphlib.Graph({compound: true, multigraph: false});
   g.setGraph({rankdir: 'LR', nodesep: 14, ranksep: 56, marginx: 8, marginy: 8});
   g.setDefaultEdgeLabel(() => ({}));
-  for (const n of graph.nodes) g.setNode(n.id, n.kind === 'repo' ? {} : {width: n.w, height: n.h});
-  for (const n of graph.nodes) if (n.repo && g.hasNode(n.repo)) g.setParent(n.id, n.repo);
-  const flow = graph.edges.filter((e) => e.kind !== 'relates');
-  for (const e of flow) g.setEdge(e.from, e.to);
+  for (const n of sub.nodes) g.setNode(n.id, n.kind === 'repo' ? {} : {width: n.w, height: n.h});
+  for (const n of sub.nodes) if (n.repo && g.hasNode(n.repo)) g.setParent(n.id, n.repo);
+  for (const e of sub.edges) g.setEdge(e.from, e.to);
   dagre.layout(g);
-  const placed = graph.nodes.map((n) => {
+  const nodes = sub.nodes.map((n) => {
     const at = g.node(n.id);
     const w = n.kind === 'repo' ? at.width : n.w, h = n.kind === 'repo' ? at.height : n.h;
-    return {...n, w, h, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2)};
+    return {...n, w, h, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) + dy};
   });
+  const paths = new Map(sub.edges.map((e) => [e.id, g.edge(e.from, e.to).points.map((q) => ({x: q.x, y: q.y + dy}))]));
+  const height = Math.ceil(Math.max(0, ...nodes.map((n) => n.y + n.h - dy)) + 8);
+  return {nodes, paths, width: Math.max(0, ...nodes.map((n) => n.x + n.w)), height};
+}
+
+/** The graph laid out left to right with DAGRE, one lane per root session stacked top to bottom:
+ * {nodes (x, y top-left, w, h), edges (d), width, height, lanes: [{root, y, h}]}. Repo boxes come first so
+ * they draw behind; the rest come in reading order, column by column. Links between lanes are arcs drawn
+ * once the lanes are placed. */
+export function layout(graph, dagre) {
+  const {lane, names} = laneOf(graph);
+  const placed = [], paths = new Map(), lanes = [];
+  let y = 0;
+  for (const name of names) {
+    const head = name === NO_LANE ? 0 : LANE_HEAD;
+    const one = layoutLane(laneGraph(graph, lane, name), dagre, y + head);
+    placed.push(...one.nodes);
+    one.paths.forEach((p, id) => paths.set(id, p));
+    lanes.push({root: name, y, h: head + one.height});
+    y += head + one.height + LANE_GAP;
+  }
   const by = new Map(placed.map((n) => [n.id, n]));
-  const edges = graph.edges.map((e) => ({...e, d: e.kind === 'relates' ? arc(by.get(e.from), by.get(e.to)) : basis(g.edge(e.from, e.to).points)}));
-  const width = Math.ceil(Math.max(0, ...placed.map((n) => n.x + n.w)) + (edges.some((e) => e.kind === 'relates') ? ARC + 8 : 8));
-  const height = Math.ceil(Math.max(0, ...placed.map((n) => n.y + n.h)) + 8);
+  const edges = graph.edges.filter((e) => by.has(e.from) && by.has(e.to)).map((e) => ({...e, d: paths.has(e.id) ? basis(paths.get(e.id)) : arc(by.get(e.from), by.get(e.to))}));
+  const arcs = edges.some((e) => !paths.has(e.id));
+  const width = Math.ceil(Math.max(0, ...placed.map((n) => n.x + n.w)) + (arcs ? ARC + 8 : 8));
+  const height = lanes.length ? lanes[lanes.length - 1].y + lanes[lanes.length - 1].h : 0;
   const order = (a, b) => center(a)[0] - center(b)[0] || a.y - b.y;
-  return {nodes: [...placed.filter((n) => n.kind === 'repo'), ...placed.filter((n) => n.kind !== 'repo').sort(order)], edges, width, height};
+  return {nodes: [...placed.filter((n) => n.kind === 'repo'), ...placed.filter((n) => n.kind !== 'repo').sort(order)], edges, width, height, lanes};
 }
 
 /** GRAPH's live nodes and edges at the positions and paths of PLACED, an earlier layout of the same
@@ -260,7 +320,7 @@ export function layout(graph, dagre) {
 export function place(graph, placed) {
   const live = new Map(graph.nodes.map((n) => [n.id, n]));
   const liveEdges = new Map(graph.edges.map((e) => [e.id, e]));
-  const nodes = placed.nodes.map((p) => ({...(live.get(p.id) || p), x: p.x, y: p.y, w: p.w, h: p.h}));
+  const nodes = placed.nodes.map((p) => ({...(live.get(p.id) || p), x: p.x, y: p.y, w: p.w, h: p.h, repo: p.repo}));
   const edges = placed.edges.map((p) => ({...(liveEdges.get(p.id) || p), d: p.d}));
   return {...placed, nodes, edges};
 }

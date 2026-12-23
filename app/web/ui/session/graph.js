@@ -76,6 +76,12 @@ export function GraphFilters({kinds, onKinds, counts = {}, needsOnly, onNeedsOnl
 
 const clampZoom = (z) => Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round(z * 100) / 100));
 
+/** A lane's band behind its tree, named for its PM. The unnamed lane (nodes no session reaches) has no band. */
+function GraphLane({lane, width}) {
+  if (!lane.root) return null;
+  return html`<div class="dx-glane" style=${{top: lane.y + 'px', height: lane.h + 'px', width: width + 'px'}}><span class="ln-name">${lane.root}</span></div>`;
+}
+
 /** The scale that fits a W x H layout in the element: never above 1, and below the buttons' minimum when
  * that is what it takes to show every node. */
 export function fitScale(el, layout) {
@@ -130,6 +136,7 @@ export function GraphCanvas({layout, selected, onSelect, dim = () => false, labe
           <svg class="dx-gedges" width=${layout.width} height=${layout.height} aria-hidden="true">
             <defs><marker id="dx-garrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker></defs>
             ${layout.edges.map((e) => html`<${GraphEdge} key=${e.id} e=${e} dim=${dim(e.from) && dim(e.to)}/>`)}</svg>
+          ${(layout.lanes || []).map((l) => html`<${GraphLane} key=${l.root} lane=${l} width=${layout.width}/>`)}
           ${layout.nodes.map((n) => html`<${GraphNode} key=${n.id} n=${n} selected=${selected === n.id} dim=${n.kind !== 'repo' && dim(n.id)} onSelect=${onSelect}/>`)}</div></div></div>
     <div class="dx-gzoom" role="group" aria-label="Zoom">
       <${IconButton} icon="minus" label="Zoom out" onClick=${() => step(-ZOOM.step)} disabled=${scale <= ZOOM.min}/>

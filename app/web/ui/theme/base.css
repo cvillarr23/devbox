@@ -437,6 +437,8 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-gedge.relates { stroke: var(--muted); stroke-dasharray: 5 4 }
 :root[data-theme="hc"] .dx-gedge.link { stroke: var(--muted) }
 .dx-gedge.dim { opacity: .25 }
+.dx-glane { position: absolute; left: 0; box-sizing: border-box; background: color-mix(in srgb, var(--surface-2) 40%, transparent); border: 1px solid var(--line-soft); border-radius: var(--r-ctl); pointer-events: none }
+.dx-glane .ln-name { position: absolute; top: 4px; left: 10px; font: 600 11px var(--font-sans); color: var(--muted) }
 .dx-gnode { position: absolute; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 10px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--fg); font: 500 var(--fs-xs)/1.2 var(--font-mono); cursor: pointer; text-align: left; box-shadow: var(--shadow-1); transition: opacity var(--dur-2) var(--ease), border-color var(--dur-1) var(--ease) }
 .dx-gnode:hover { border-color: var(--muted) }
 .dx-gnode .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
