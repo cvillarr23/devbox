@@ -4,14 +4,13 @@ The HTTP and WebSocket server:
 
 - `server`: the aiohttp app on one event loop. It serves the dashboard pages and `/static/` from `app/web/` (with the import map and release-tagged URLs), the HTTP API, and the Unix-socket API that the CLI and MCP server use.
 - `access_auth`: the access policy (token, Cloudflare Access) in front of every route.
-- `report`: bug reports from the dashboard.
-- `redact`: scrubbing secrets out of reports.
+- `report`: bug reports from the dashboard, scrubbed with `devbox.redact`.
 
 `app/server.py` is a launcher that runs `devbox.gateway.server`. `bin/entrypoint`, the native install's launchd job and `pgrep -f app/server.py` checks all name it.
 
 **May import:** every package below it (`remote`, `runtime`, `install`, `ci`, `messaging`, `widgets`, `secrets`, `store`, `agents`), and nothing above (see [the package README](../README.md)). Nothing in the remote helper bundle imports the gateway.
 
-**Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_public_url.py`, `test_redact.py`, `test_report.py`, `test_token_port.py`, `test_widget_api.py`. JS: `tests/web/ui/app/report-model.test.mjs`.
+**Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_public_url.py`, `test_report.py`, `test_token_port.py`, `test_widget_api.py`. JS: `tests/web/ui/app/report-model.test.mjs`.
 
 **Docs:** [Configuration: network behavior](../../../docs/reference/configuration.md#network-behavior), [Token port](../../../docs/reference/configuration.md#token-port), [Acting as the user](../../../docs/reference/configuration.md#acting-as-the-user), [Design: UI](../../../docs/design/ui.md).
 

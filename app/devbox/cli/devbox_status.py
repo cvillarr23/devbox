@@ -68,8 +68,19 @@ def cmd_hook(agent):
     if not session or not pane or not store.valid_name(session):
         return
     store.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
+    _record_signals(agent, payload, session, pane)
     _mirror_todos(agent, payload, session, pane)
     _deliver_messages(payload, session, pane)
+
+
+def _record_signals(agent, payload, session, pane):
+    """Progress signals (hook_signals). Extra: a failure never costs the pane its state update or the
+    message delivery."""
+    try:
+        store.record_hook_signal(session, pane, agent, payload)
+    except Exception:
+        if os.environ.get("DEVBOX_STATUS_DEBUG"):
+            traceback.print_exc()
 
 
 def _mirror_todos(agent, payload, session, pane=None):

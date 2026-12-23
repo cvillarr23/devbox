@@ -1,6 +1,6 @@
 import pytest
 
-from devbox.gateway import redact
+from devbox import redact
 
 SECRETS = [
     'Authorization: Bearer abcdef1234567890XYZ',

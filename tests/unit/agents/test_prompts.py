@@ -116,12 +116,23 @@ def test_plan_feedback_then_approval():
     assert seen[-2] == ("PostToolUse", None)
 
 
-@pytest.mark.parametrize("event", ["Stop", "UserPromptSubmit", "SessionEnd", "Interrupt", "SessionStart"])
+@pytest.mark.parametrize("event", ["Stop", "StopFailure", "UserPromptSubmit", "SessionEnd", "Interrupt", "SessionStart"])
 def test_resolving_events_clear_the_record(event):
     replay(flow(CLAUDE / "permission-allow.jsonl")[:3])
     assert store.read_prompt("s1", "0")
     store.record_agent_event("s1", "0", "claude", {"hook_event_name": event}, ME)
     assert store.read_prompt("s1", "0") is None
+
+
+def test_a_failed_tool_answers_its_permission_prompt():
+    """An approved tool that fails sends PostToolUseFailure, not PostToolUse; the pane must not stay waiting."""
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    replay(events[:3])
+    failure = {**events[4], "hook_event_name": "PostToolUseFailure", "error": "Exit code 1", "is_interrupt": False}
+    failure.pop("tool_response")
+    store.record_agent_event("s1", "0", "claude", failure, ME)
+    assert store.read_prompt("s1", "0") is None
+    assert store.session_status("s1", [])["agents"][0]["state"] == "working"
 
 
 def test_post_tool_use_of_another_tool_keeps_the_record():

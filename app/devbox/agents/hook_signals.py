@@ -1,0 +1,209 @@
+"""Progress and graph signals from hook payloads, for the pane's `<pane>.signals.json`.
+
+Pure: `update` takes the pane's current signals and one payload and returns the new signals, and
+`devbox_store.record_hook_signal` reads and writes the file under the session lock. Ships in the
+remote helper bundle, so it runs on Python 3.10 and imports only bundled modules.
+
+Signals are summaries, never payloads. Every string kept goes through `redact` and is cut to
+TEXT_MAX bytes; lists are capped, so the file stays small however long the session runs:
+
+    session_id   the agent conversation these belong to; a new one starts from nothing
+    subagents    {active: [{id, type, started}], done, seconds}   SubagentStart/Stop
+    compact      {at, trigger, count}                             PreCompact
+    failures     {count, last: {at, tool, error}}                 PostToolUseFailure
+    checkpoints  [{at, kind: commit|pr, text}], newest last       PostToolUse of `git commit` / `gh pr create`
+    todos        {done, total}                                    PostToolUse of Claude's TodoWrite
+    summary      {at, text}: the first line of the agent's last message                 Stop
+    stop_failure {at, error}: the turn ended on an API error; cleared by the next Stop  StopFailure
+"""
+import json
+import re
+
+from devbox import redact
+
+TEXT_MAX = 200
+MAX_SUBAGENTS = 16
+MAX_CHECKPOINTS = 8
+VERSION_HEAD = 65536
+_VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,31}")
+_GIT_COMMIT = re.compile(r"(?:^|[\s;&|(])git(?:\s+-[Cc]\s+\S+)*\s+commit\b")
+_GH_PR_CREATE = re.compile(r"(?:^|[\s;&|(])gh\s+pr\s+create\b")
+_COMMIT_LINE = re.compile(r"^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] (.+)$", re.MULTILINE)
+_PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
+
+
+def update(signals, payload, now):
+    """SIGNALS after one hook event, or None when the event says nothing about them."""
+    handler = _HANDLERS.get(payload.get("hook_event_name"))
+    if handler is None:
+        return None
+    session_id = _text(payload.get("session_id"))
+    current = signals if signals.get("session_id") == session_id else {"session_id": session_id}
+    changed = handler(dict(current), payload, now)
+    if changed is None:
+        return None if current is signals else current
+    return changed
+
+
+def harness_version(agent, transcript_path):
+    """The agent's version from the head of its transcript, or "" when it doesn't say (yet).
+
+    Neither harness puts it in hook payloads. Claude writes `version` on each transcript line;
+    Codex writes `cli_version` in the rollout's first line (`session_meta`)."""
+    for line in _head(transcript_path).splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        version = _record_version(agent, record) if isinstance(record, dict) else None
+        if isinstance(version, str) and _VERSION.fullmatch(version):
+            return version
+    return ""
+
+
+def _record_version(agent, record):
+    if agent == "claude":
+        return record.get("version")
+    meta = record.get("payload") if record.get("type") == "session_meta" else None
+    return meta.get("cli_version") if isinstance(meta, dict) else None
+
+
+def _head(path):
+    if not isinstance(path, str) or not path:
+        return ""
+    try:
+        with open(path, "rb") as f:
+            return f.read(VERSION_HEAD).decode(errors="ignore")
+    except OSError:
+        return ""
+
+
+def _session_start(signals, payload, now):
+    return signals
+
+
+def _subagent_start(signals, payload, now):
+    subagents = _subagents(signals)
+    started = {"id": _line(payload.get("agent_id")), "type": _line(payload.get("agent_type")), "started": now}
+    subagents["active"] = (subagents["active"] + [started])[-MAX_SUBAGENTS:]
+    signals["subagents"] = subagents
+    return signals
+
+
+def _subagent_stop(signals, payload, now):
+    subagents = _subagents(signals)
+    agent_id = _line(payload.get("agent_id"))
+    ended = [a for a in subagents["active"] if a.get("id") == agent_id]
+    subagents["active"] = [a for a in subagents["active"] if a.get("id") != agent_id]
+    subagents["done"] += 1
+    if ended:
+        subagents["seconds"] = round(subagents["seconds"] + max(0, now - ended[0]["started"]), 1)
+    signals["subagents"] = subagents
+    return signals
+
+
+def _subagents(signals):
+    """A fresh copy of the subagents record, so a caller's dict is never changed in place."""
+    old = signals.get("subagents") or {}
+    return {"active": list(old.get("active") or []), "done": old.get("done", 0), "seconds": old.get("seconds", 0)}
+
+
+def _pre_compact(signals, payload, now):
+    count = (signals.get("compact") or {}).get("count", 0) + 1
+    signals["compact"] = {"at": now, "trigger": _line(payload.get("trigger")), "count": count}
+    return signals
+
+
+def _tool_failure(signals, payload, now):
+    """A failed tool call; the user interrupting one isn't a failure."""
+    if payload.get("is_interrupt") is True:
+        return None
+    count = (signals.get("failures") or {}).get("count", 0) + 1
+    last = {"at": now, "tool": _line(payload.get("tool_name")), "error": _line(payload.get("error"))}
+    signals["failures"] = {"count": count, "last": last}
+    return signals
+
+
+def _tool_done(signals, payload, now):
+    if payload.get("tool_name") == "TodoWrite":
+        return _todos(signals, payload.get("tool_input"))
+    checkpoint = _checkpoint(payload.get("tool_input"), payload.get("tool_response"))
+    if checkpoint is None:
+        return None
+    signals["checkpoints"] = ((signals.get("checkpoints") or []) + [{"at": now, **checkpoint}])[-MAX_CHECKPOINTS:]
+    return signals
+
+
+def _todos(signals, tool_input):
+    """Counts only: the items themselves go to the todo widget (todo.mirror_claude)."""
+    todos = tool_input.get("todos") if isinstance(tool_input, dict) else None
+    if not isinstance(todos, list):
+        return None
+    done = sum(1 for t in todos if isinstance(t, dict) and t.get("status") == "completed")
+    signals["todos"] = {"done": done, "total": len(todos)}
+    return signals
+
+
+def _checkpoint(tool_input, response):
+    """{kind, text} for a shell call that made a commit or opened a PR, judged by what it printed.
+
+    The command only says what was tried; the output says it worked: `[branch abc1234] subject`
+    from git, the new PR's URL from gh."""
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str):
+        return None
+    output = _output(response)
+    commit = _COMMIT_LINE.search(output) if _GIT_COMMIT.search(command) else None
+    if commit:
+        return {"kind": "commit", "text": _line(commit[1][:12] + " " + commit[2])}
+    url = _PR_URL.search(output) if _GH_PR_CREATE.search(command) else None
+    if url:
+        return {"kind": "pr", "text": _line(url[0])}
+    return None
+
+
+def _output(response):
+    """Shell output: Claude's Bash sends {stdout, stderr}, Codex {output}."""
+    if isinstance(response, str):
+        return response
+    if not isinstance(response, dict):
+        return ""
+    return "\n".join(v for v in (response.get("stdout"), response.get("output")) if isinstance(v, str))
+
+
+def _stop(signals, payload, now):
+    signals.pop("stop_failure", None)
+    text = _line(payload.get("last_assistant_message"))
+    if text:
+        signals["summary"] = {"at": now, "text": text}
+    return signals
+
+
+def _stop_failure(signals, payload, now):
+    signals["stop_failure"] = {"at": now, "error": _line(payload.get("error"))}
+    return signals
+
+
+def _line(value):
+    """The first non-blank line of VALUE, scrubbed and cut to TEXT_MAX bytes; "" for a non-string."""
+    if not isinstance(value, str):
+        return ""
+    first = next((line.strip() for line in value.splitlines() if line.strip()), "")
+    raw = redact.redact(first, mask_urls=True).encode()
+    return raw.decode() if len(raw) <= TEXT_MAX else raw[:TEXT_MAX].decode(errors="ignore") + "…"
+
+
+def _text(value):
+    return value if isinstance(value, str) else ""
+
+
+_HANDLERS = {
+    "SessionStart": _session_start,
+    "SubagentStart": _subagent_start,
+    "SubagentStop": _subagent_stop,
+    "PreCompact": _pre_compact,
+    "PostToolUseFailure": _tool_failure,
+    "PostToolUse": _tool_done,
+    "Stop": _stop,
+    "StopFailure": _stop_failure,
+}

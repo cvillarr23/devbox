@@ -1,0 +1,204 @@
+"""Progress signals from hook payloads (hook_signals) and their pane file (devbox_store)."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import hook_signals  # noqa: E402
+from devbox.store import devbox_store as store  # noqa: E402
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "hooks"
+ME = os.getpid()
+SID = "98dbc0af-2413-431b-82e2-cc1781cc59fd"
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
+    return tmp_path
+
+
+def event(name, **fields):
+    return {"hook_event_name": name, "session_id": SID, **fields}
+
+
+def bash(command, **response):
+    return event("PostToolUse", tool_name="Bash", tool_input={"command": command}, tool_response=response)
+
+
+def run(*payloads, start=None):
+    """Signals after feeding PAYLOADS to update, one second apart."""
+    signals = start or {}
+    for i, payload in enumerate(payloads):
+        signals = hook_signals.update(signals, payload, 1000.0 + i) or signals
+    return signals
+
+
+def test_subagents_are_tracked_from_start_to_stop():
+    signals = run(event("SubagentStart", agent_id="a1", agent_type="Explore"),
+                  event("SubagentStart", agent_id="a2", agent_type="Plan"),
+                  event("SubagentStop", agent_id="a1", agent_type="Explore"))
+    assert signals["subagents"] == {"active": [{"id": "a2", "type": "Plan", "started": 1001.0}], "done": 1, "seconds": 2.0}
+
+
+def test_active_subagents_are_capped():
+    signals = run(*(event("SubagentStart", agent_id="a%d" % i) for i in range(40)))
+    assert len(signals["subagents"]["active"]) == hook_signals.MAX_SUBAGENTS
+    assert signals["subagents"]["active"][-1]["id"] == "a39"
+
+
+def test_compactions_are_counted():
+    signals = run(event("PreCompact", trigger="auto"), event("PreCompact", trigger="manual"))
+    assert signals["compact"] == {"at": 1001.0, "trigger": "manual", "count": 2}
+
+
+def test_tool_failures_keep_the_first_error_line_but_not_interrupts():
+    signals = run(event("PostToolUseFailure", tool_name="Bash", error="\nExit code 1\nlong trace", is_interrupt=False),
+                  event("PostToolUseFailure", tool_name="Bash", error="Interrupted", is_interrupt=True))
+    assert signals["failures"] == {"count": 1, "last": {"at": 1000.0, "tool": "Bash", "error": "Exit code 1"}}
+
+
+def test_a_commit_is_a_checkpoint_only_when_git_says_it_made_one():
+    made = bash("git add -A && git commit -m 'Fix it'", stdout="[feat/x 1a2b3c4d] Fix the widget\n 1 file changed")
+    nothing = bash("git commit -m 'again'", stdout="nothing to commit, working tree clean")
+    signals = run(made, nothing, bash("git -C repo commit --amend", stdout="[main (root-commit) abcdef0] First"))
+    assert [c["text"] for c in signals["checkpoints"]] == ["1a2b3c4d Fix the widget", "abcdef0 First"]
+    assert {c["kind"] for c in signals["checkpoints"]} == {"commit"}
+
+
+def test_a_new_pr_is_a_checkpoint_from_claude_or_codex_output():
+    claude = bash("gh pr create --draft --fill", stdout="https://github.com/o/r/pull/12\n")
+    codex = bash("gh pr create --fill", output="Creating pull request\nhttps://github.com/o/r/pull/13", exit_code=0)
+    signals = run(claude, codex)
+    assert signals["checkpoints"] == [{"at": 1000.0, "kind": "pr", "text": "https://github.com/o/r/pull/12"},
+                                      {"at": 1001.0, "kind": "pr", "text": "https://github.com/o/r/pull/13"}]
+
+
+def test_other_commands_and_lookalike_output_are_not_checkpoints():
+    signals = {"session_id": SID}
+    assert hook_signals.update(signals, bash("cat notes.txt", stdout="[main abc1234] not a commit"), 1.0) is None
+    assert hook_signals.update(signals, bash("git log -1", stdout="https://github.com/o/r/pull/1"), 1.0) is None
+
+
+def test_checkpoints_are_capped_newest_last():
+    signals = run(*(bash("git commit -m x", stdout="[main %07x] c%d" % (i, i)) for i in range(20)))
+    assert len(signals["checkpoints"]) == hook_signals.MAX_CHECKPOINTS
+    assert signals["checkpoints"][-1]["text"].endswith("c19")
+
+
+def test_todo_counts():
+    todos = [{"content": "a", "status": "completed"}, {"content": "b", "status": "in_progress"}, {"content": "c", "status": "pending"}]
+    signals = run(event("PostToolUse", tool_name="TodoWrite", tool_input={"todos": todos}))
+    assert signals["todos"] == {"done": 1, "total": 3}
+
+
+def test_stop_keeps_a_summary_and_clears_a_stop_failure():
+    failed = run(event("StopFailure", error="rate_limit", last_assistant_message=""))
+    assert failed["stop_failure"] == {"at": 1000.0, "error": "rate_limit"}
+    signals = run(event("Stop", last_assistant_message="\n\nOpened PR #12 for the fix.\n\nDetails..."), start=failed)
+    assert signals["summary"] == {"at": 1000.0, "text": "Opened PR #12 for the fix."}
+    assert "stop_failure" not in signals
+
+
+def test_kept_text_is_redacted_and_capped():
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3"
+    signals = run(bash("git commit -m x", stdout="[main abc1234] rotate %s for user@example.com" % token),
+                  event("Stop", last_assistant_message="x" * 1000))
+    text = signals["checkpoints"][0]["text"]
+    assert token not in text and "user@" not in text and "<redacted>" in text
+    assert len(signals["summary"]["text"].encode()) <= hook_signals.TEXT_MAX + len("…".encode())
+
+
+def test_a_new_conversation_starts_from_nothing():
+    old = run(event("PreCompact", trigger="auto"))
+    fresh = hook_signals.update(old, {**event("SessionStart", source="clear"), "session_id": "new"}, 2000.0)
+    assert fresh == {"session_id": "new"}
+    from_a_subagent = hook_signals.update(old, {**event("SubagentStart", agent_id="a1"), "session_id": "new"}, 2000.0)
+    assert from_a_subagent["session_id"] == "new" and "compact" not in from_a_subagent
+
+
+def test_events_without_signals_change_nothing():
+    old = run(event("PreCompact", trigger="auto"))
+    assert hook_signals.update(old, event("UserPromptSubmit", prompt="secret plan"), 2000.0) is None
+    assert hook_signals.update(old, event("PostToolUse", tool_name="Read", tool_input={"file_path": "/x"}), 2000.0) is None
+
+
+@pytest.mark.parametrize("payload", [{}, {"hook_event_name": "PostToolUse", "tool_input": "x"},
+                                     {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": 1}},
+                                     {"hook_event_name": "SubagentStop", "agent_id": None},
+                                     {"hook_event_name": "PostToolUseFailure", "error": ["x"]}])
+def test_malformed_payloads_never_raise(payload):
+    hook_signals.update({}, payload, 1.0)
+
+
+def test_claude_version_comes_from_the_transcript():
+    transcript = FIXTURES / "claude-2.1.289/transcript-question.jsonl"
+    assert hook_signals.harness_version("claude", str(transcript)) == "2.1.289"
+
+
+def test_codex_version_comes_from_the_rollouts_session_meta(tmp_path):
+    rollout = tmp_path / "rollout.jsonl"
+    rollout.write_text(json.dumps({"type": "session_meta", "payload": {"id": "t", "cli_version": "0.160.0"}}) + "\n")
+    assert hook_signals.harness_version("codex", str(rollout)) == "0.160.0"
+
+
+@pytest.mark.parametrize("content", [None, "", "not json\n", '{"version": "rm -rf /"}\n', '[1, 2]\n'])
+def test_no_version_when_the_transcript_doesnt_say(tmp_path, content):
+    path = tmp_path / "t.jsonl"
+    if content is not None:
+        path.write_text(content)
+    assert hook_signals.harness_version("claude", str(path)) == ""
+    assert hook_signals.harness_version("claude", None) == ""
+
+
+# --- the pane file -----------------------------------------------------------
+
+def signals_file(state, pane="0"):
+    return state / ("sessions/s1/agents/%s.signals.json" % pane)
+
+
+def test_store_writes_and_drops_the_signals_file(state):
+    store.record_hook_signal("s1", "0", "claude", event("PreCompact", trigger="auto"))
+    assert json.loads(signals_file(state).read_text())["compact"]["count"] == 1
+    store.record_hook_signal("s1", "0", "claude", event("UserPromptSubmit"))
+    assert json.loads(signals_file(state).read_text())["compact"]["count"] == 1
+    store.record_hook_signal("s1", "0", "claude", event("SessionEnd", reason="other"))
+    assert not signals_file(state).exists()
+
+
+def test_a_dead_agents_signals_go_with_its_pane_record(state, monkeypatch):
+    store.record_agent_event("s1", "0", "claude", event("SessionStart", source="startup"), ME)
+    store.record_hook_signal("s1", "0", "claude", event("PreCompact", trigger="auto"))
+    monkeypatch.setattr(store, "_pid_alive", lambda pid: False)
+    assert store.session_status("s1", [])["agents"] == []
+    assert not signals_file(state).exists()
+
+
+def test_pane_record_carries_the_version_read_once_per_conversation(state, monkeypatch):
+    transcript = str(FIXTURES / "claude-2.1.289/transcript-question.jsonl")
+    store.record_agent_event("s1", "0", "claude", event("SessionStart", transcript_path=transcript), ME)
+    monkeypatch.setattr(hook_signals, "harness_version", lambda *a: pytest.fail("read again"))
+    store.record_agent_event("s1", "0", "claude", event("UserPromptSubmit", transcript_path=transcript), ME)
+    assert store.session_status("s1", [])["agents"][0]["version"] == "2.1.289"
+
+
+def test_the_helper_bundle_alone_records_signals(tmp_path):
+    """A target runs the hook from the bundle, so everything it imports must be in BUNDLE_APP_FILES."""
+    from devbox.install import bootstrap
+    app = tmp_path / "bundle"
+    for name in bootstrap.BUNDLE_APP_FILES:
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(bootstrap.ROOT / name, app / name)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "DEVBOX_STATE_DIR": str(tmp_path / "state"),
+           "DEVBOX_CONFIG": str(tmp_path / "none.toml"), "ZELLIJ_SESSION_NAME": "s1", "ZELLIJ_PANE_ID": "3",
+           "DEVBOX_STATUS_DEBUG": "1"}
+    payload = json.dumps(event("PreCompact", trigger="auto"))
+    done = subprocess.run([sys.executable, "-I", str(app / "devbox-status"), "hook", "--agent", "claude"],
+                          input=payload, env=env, capture_output=True, text=True, cwd=tmp_path)
+    assert done.stderr == ""
+    assert json.loads((tmp_path / "state/sessions/s1/agents/3.signals.json").read_text())["compact"]["count"] == 1

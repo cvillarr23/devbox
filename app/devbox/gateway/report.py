@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from devbox.store import devbox_store
 from devbox.store import events
 from devbox.install import release
-from devbox.gateway.redact import redact
+from devbox.redact import redact
 
 REPO = 'cvillarr23/devbox'
 TEMPLATE = 'bug_report.yml'

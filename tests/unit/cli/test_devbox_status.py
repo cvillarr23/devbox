@@ -72,6 +72,21 @@ class DevboxStatusCliTest(unittest.TestCase):
         r = self.hook({"hook_event_name": "Stop", "stop_hook_active": True})
         self.assertEqual(r.stdout, "")
 
+    def test_hook_records_signals_beside_the_pane_record(self):
+        self.hook({"hook_event_name": "SessionStart", "session_id": "c1", "source": "startup"})
+        self.hook({"hook_event_name": "SubagentStart", "session_id": "c1", "agent_id": "a1", "agent_type": "Explore"})
+        with open(os.path.join(self.tmp.name, "sessions", "s1", "agents", "3.signals.json")) as f:
+            self.assertEqual([a["id"] for a in json.load(f)["subagents"]["active"]], ["a1"])
+        self.assertEqual(self.entry()["state"], "idle")
+
+    def test_a_signals_failure_keeps_the_state_and_the_messages(self):
+        os.makedirs(os.path.join(self.tmp.name, "sessions", "s1", "agents", "3.signals.json"))
+        self.send("update", "fyi")
+        r = self.hook({"hook_event_name": "UserPromptSubmit", "session_id": "c1", "prompt": "hi"})
+        self.hook({"hook_event_name": "Stop", "session_id": "c1", "last_assistant_message": "Done."})
+        self.assertIn("fyi", json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.entry()["state"], "done")
+
     def test_messages_for_another_pane_are_not_delivered(self):
         self.send("question", pane="9")
         r = self.hook({"hook_event_name": "UserPromptSubmit", "prompt": "hi"})
