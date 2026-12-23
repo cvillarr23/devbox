@@ -209,6 +209,18 @@
     return {kind: 'error', message: data.error || 'Could not send the answer (HTTP ' + status + ').'};
   }
 
+  // Where an answer's result goes. A card is keyed by the prompt it first showed (cardKey); after a
+  // stale answer it may show the replacement, and the answer is for the prompt shown (answerKey).
+  // The sending, sent and error state belongs to the prompt it is about, so it moves with the
+  // replacement; the card only remembers which prompt to show (redirect) or that none is left (gone).
+  // keyFor(prompt) is the key a prompt's state is kept under.
+  function afterAnswer(outcome, cardKey, answerKey, keyFor) {
+    if (outcome.kind === 'done') return {statusKey: answerKey, status: {sent: true}, redirect: null, gone: false, dropDraft: null};
+    if (outcome.kind !== 'stale') return {statusKey: answerKey, status: {error: outcome.message}, redirect: null, gone: false, dropDraft: null};
+    if (!outcome.prompt) return {statusKey: answerKey, status: {}, redirect: null, gone: true, dropDraft: answerKey};
+    return {statusKey: keyFor(outcome.prompt), status: {error: outcome.message}, redirect: outcome.prompt, gone: false, dropDraft: answerKey};
+  }
+
   // The children whose terminals the user can ask for: the selection must exist in the subtree.
   function selectable(state, name) {
     return !!(name && state.nodes[name] && name !== state.root);
@@ -465,7 +477,7 @@
 
   const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
-  root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, TYPING_RENEW, TYPING_IDLE, typingLease, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome,
+  root.devboxWorkspaceModel = {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows, selectable, shells, lastRemoteOpen, spawnBody, typing, TYPING_RENEW, TYPING_IDLE, typingLease, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome, afterAnswer,
     ago, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve, maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, parseMarkdown, setTask, locateTask, safeUrl, descendants};
   if (typeof module !== 'undefined') module.exports = root.devboxWorkspaceModel;
 })(typeof window === 'undefined' ? globalThis : window);

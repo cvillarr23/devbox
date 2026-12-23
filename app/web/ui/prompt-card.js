@@ -27,7 +27,7 @@ export function PromptCard({m, meta, locked, draft, status = {}, full, onFull, f
       <span class="acts">${open && html`<${Button} size="sm" onClick=${open.run}>${open.label}<//>`}
       ${m.plan !== undefined && full && html`<${Button} size="sm" icon="x" onClick=${() => onFull(false)}>Close plan<//>`}</span></div>
     ${m.context && html`<details class="why"><summary>Why it’s asking</summary><div>${m.context}</div></details>`}
-    ${m.plan !== undefined && html`<${Plan} text=${m.plan} draft=${draft} full=${full} onFull=${onFull} onSeen=${update}/>`}
+    ${m.plan !== undefined && html`<${Plan} key=${m.id} text=${m.plan} draft=${draft} full=${full} onFull=${onFull} onSeen=${update}/>`}
     ${m.command !== undefined && html`${m.summary && html`<div>${m.summary}</div>`}<pre class="cmd">${m.command}</pre>`}
     ${m.questions && m.questions.length > 0 && html`<${Questions} questions=${m.questions} draft=${draft} off=${off} update=${update} onAnswers=${onAnswers}/>`}
     ${m.choices && html`<${Choices} choices=${m.choices} draft=${draft} off=${off} locked=${locked} onChoose=${onChoose} update=${update}/>`}
@@ -52,6 +52,7 @@ function Plan({text, draft, full, onFull, onSeen}) {
     return () => { el.removeEventListener('scroll', check); if (ro) ro.disconnect(); clearTimeout(t); };
   }, [draft]);  // a stale answer brings a new prompt and draft: watch for that one
   useEffect(() => { if (full && box.current) box.current.scrollTop = 0; }, [full]);
+  useEffect(() => { if (box.current) box.current.scrollTop = 0; }, [text]);  // a replacement plan starts at its top, not where the old one ended
   return html`${!full && html`<span class="review"><${Button} size="sm" onClick=${() => onFull(true)}>Review plan ›<//></span>`}
     <div class="plan" ref=${box}><${Markdown} src=${text}/></div>`;
 }

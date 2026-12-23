@@ -153,7 +153,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'last_remote_open', 'links', 'typing', 'typing_by', 'usage',
+                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage',
                          'needs_open', 'blockers', 'widget_revs'}
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['uid'] == store.ensure_uid('child')
@@ -529,6 +529,21 @@ async def test_nodes_carry_shell_kind_and_the_browser_marks(rt):
     assert nodes['pm-sh1']['kind'] == 'shell' and nodes['kid']['kind'] == ''
     assert (nodes['kid']['last_remote_open'], nodes['kid']['links']) == (1234.5, 1)
     assert (nodes['pm']['last_remote_open'], nodes['pm']['links']) == (0, 0)
+    assert nodes['kid']['link_ids'] == ['a'] and nodes['pm']['link_ids'] == []
+
+
+@pytest.mark.asyncio
+async def test_link_ids_change_when_one_link_is_swapped_for_another(rt):
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    rt.browser.requests['a'] = {'id': 'a', 'session': 'kid', 'status': 'pending'}
+    await rt.hub.tick()
+    before = rt.hub.rev
+    rt.browser.requests['a']['status'] = 'opened'
+    rt.browser.requests['b'] = {'id': 'b', 'session': 'kid', 'status': 'pending'}
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['kid']
+    assert node['links'] == 1 and node['link_ids'] == ['b'] and rt.hub.rev > before
 
 
 @pytest.mark.asyncio
