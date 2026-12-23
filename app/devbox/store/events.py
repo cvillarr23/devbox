@@ -22,6 +22,13 @@ seconds, set here) and `type`; the remaining fields depend on the type:
     child_done   child, child_uid; in the parent's log when a child reports done
     context_high child, pct; in the parent's log when a child's context crosses
                  sessions.context_high
+    subagent     pane, action (started|stopped), id, agent_type
+    compact      pane, trigger (manual|auto)
+    checkpoint   pane, kind (commit|pr), text (short sha and subject, or the PR URL)
+    summary      pane, text (the first line of the agent's last message)
+    stop_failure pane, error (the API error type that ended the turn)
+                 The last five come from the session's own hook signals
+                 (hook_signals), logged by the status hub when they change.
 
 The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended,
 membership and context_high records from a parent's log.

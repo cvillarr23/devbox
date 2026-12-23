@@ -160,7 +160,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     assert node['uid'] == store.ensure_uid('child')
     assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1
     assert node['agents'] == [{'pane': '0', 'agent': 'claude', 'state': 'waiting',
-                               'since': node['agents'][0]['since']}]
+                               'since': node['agents'][0]['since'], 'version': '', 'signals': None}]
     assert node['prompts'] == [PLAN]
     assert node['branch'] == 'feat/invoice-retry' and node['pr']['ref'] == 'acme/x#1'
     assert tree['nodes']['pm']['pr'] is None and tree['nodes']['pm']['depth'] == 0
@@ -620,9 +620,9 @@ def test_previous_gateway_accepts_the_new_helper(monkeypatch):
     protocols 2 and 1 and knows no features) connects to this helper."""
     monkeypatch.setattr(remote.shutil, 'which', lambda tool: '/usr/bin/' + tool)
     hello = remote.rpc({'operation': 'hello'})
-    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token']
+    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals']
     monkeypatch.setattr(release, 'SUPPORTED_PROTOCOLS', frozenset({2, 1}))  # the previous release's
-    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token'}
+    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals'}
 
 
 def test_new_gateway_accepts_a_helper_without_features(monkeypatch):
@@ -933,3 +933,78 @@ async def test_a_child_stuck_in_an_uninterruptible_wait_is_flagged_and_reported(
     await rt.hub.tick()
     assert rt.hub.nodes['child']['stuck'] is None
     assert [e['action'] for e in events.read('pm', 'stuck')] == ['opened', 'cleared']
+
+
+def signal(name, hook, pane='0', **extra):
+    store.record_hook_signal(name, pane, 'claude', {'hook_event_name': hook, 'session_id': 'c1', **extra})
+
+
+def logged(name):
+    kinds = ('subagent', 'compact', 'checkpoint', 'summary', 'stop_failure')
+    return [{k: v for k, v in e.items() if k != 'at'} for e in events.read(name, limit=0) if e['type'] in kinds]
+
+
+@pytest.mark.asyncio
+async def test_nodes_carry_each_agents_signals_and_version(rt, tmp_path):
+    transcript = tmp_path / 't.jsonl'
+    transcript.write_text(json.dumps({'type': 'user', 'version': '2.1.289'}) + '\n')
+    add(rt, 'one')
+    event(rt, 'one', 'SessionStart', session_id='c1', transcript_path=str(transcript))
+    signal('one', 'PreCompact', trigger='auto')
+    await rt.hub.tick()
+    agent = rt.hub.nodes['one']['agents'][0]
+    assert agent['version'] == '2.1.289'
+    assert agent['signals'] == {'compact': {'at': agent['signals']['compact']['at'], 'trigger': 'auto', 'count': 1}}
+
+
+@pytest.mark.asyncio
+async def test_signals_of_an_earlier_conversation_are_not_shown(rt):
+    add(rt, 'one')
+    event(rt, 'one', 'SessionStart', session_id='old')
+    signal('one', 'PreCompact', trigger='auto')  # written for c1
+    await rt.hub.tick()
+    assert rt.hub.nodes['one']['agents'][0]['signals'] is None
+
+
+@pytest.mark.asyncio
+async def test_new_signals_are_logged_once_in_the_sessions_own_log(rt):
+    add(rt, 'one')
+    event(rt, 'one', 'SessionStart', session_id='c1')
+    signal('one', 'PreCompact', trigger='auto')
+    await rt.hub.tick()
+    assert logged('one') == []  # the first tick only seeds
+    signal('one', 'SubagentStart', agent_id='a1', agent_type='Explore')
+    signal('one', 'PreCompact', trigger='manual')
+    signal('one', 'PostToolUse', tool_name='Bash', tool_input={'command': 'gh pr create --fill'},
+           tool_response={'stdout': 'https://github.com/o/r/pull/7'})
+    signal('one', 'StopFailure', error='rate_limit')
+    await rt.hub.tick()
+    await rt.hub.tick()
+    signal('one', 'SubagentStop', agent_id='a1', agent_type='Explore')
+    signal('one', 'Stop', last_assistant_message='Opened the PR.')
+    await rt.hub.tick()
+    assert logged('one') == [
+        {'type': 'subagent', 'pane': '0', 'action': 'started', 'id': 'a1', 'agent_type': 'Explore'},
+        {'type': 'compact', 'pane': '0', 'trigger': 'manual'},
+        {'type': 'checkpoint', 'pane': '0', 'kind': 'pr', 'text': 'https://github.com/o/r/pull/7'},
+        {'type': 'stop_failure', 'pane': '0', 'error': 'rate_limit'},
+        {'type': 'subagent', 'pane': '0', 'action': 'stopped', 'id': 'a1', 'agent_type': 'Explore'},
+        {'type': 'summary', 'pane': '0', 'text': 'Opened the PR.'},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_remote_signals_survive_an_unreachable_tick_without_repeats(rt):
+    add(rt, 'far', kind='ssh')
+    agent = {'pane': '0', 'agent': 'claude', 'state': 'working', 'since': 1, 'session_id': 'c1'}
+    rt.remote_states['far'] = {'state': 'working', 'agents': [agent]}  # a helper without the signals feature
+    await rt.hub.tick()
+    assert rt.hub.nodes['far']['agents'][0]['signals'] is None
+    signals = {'session_id': 'c1', 'compact': {'at': 5, 'trigger': 'auto', 'count': 1}}
+    rt.remote_states['far'] = {'state': 'working', 'agents': [{**agent, 'signals': signals}]}
+    await rt.hub.tick()
+    rt.remote_states['far'] = {'state': 'unavailable', 'agents': []}
+    await rt.hub.tick()
+    rt.remote_states['far'] = {'state': 'working', 'agents': [{**agent, 'signals': signals}]}
+    await rt.hub.tick()
+    assert logged('far') == [{'type': 'compact', 'pane': '0', 'trigger': 'auto'}]

@@ -15,7 +15,7 @@ browser ── HTTPS/WS ──► gateway (app/server.py)
                          └─► remote helper (~/.local/share/devbox/remote.py rpc) on each SSH or Kubernetes target
 
 session panes: agents (Claude Code, Codex) ─► devbox CLI / MCP server ─► control socket, or the helper's request queue
-               agent hooks ─► devbox-status hook ─► the session's state files
+               agent hooks ─► devbox-status hook ─► the session's state files ─► status hub ─► tree nodes, events.jsonl
 ```
 
 - The **gateway** is one aiohttp process on one event loop. It owns the session registry (`Runtime`), polls every target, relays messages and PR events, and serves the dashboard.

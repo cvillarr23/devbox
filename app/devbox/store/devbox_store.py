@@ -1112,6 +1112,7 @@ def session_status(name, discovered=None):
     known = {(a["pane"], a["agent"]) for a in agents}
     agents.extend(a for a in agent_process.presence(name, discovered) if (a["pane"], a["agent"]) not in known)
     _attach_prompts(name, agents)
+    _attach_signals(name, agents)
     agents.sort(key=lambda a: int(a["pane"]))
 
     def effective(a):
@@ -1189,6 +1190,17 @@ def _sync_daemon_prompt(name, pane, waiting_on, thread_id):
         write_prompt(name, pane, "codex", waiting_on, source="daemon", agent_session_id=thread_id)
     elif not waiting_on and current and current.get("source") == "daemon":
         clear_prompt(name, pane, current["id"])
+
+
+def _attach_signals(name, agents):
+    """Put each pane's signals (hook_signals) on its agent entry, when they belong to the
+    conversation that agent is in now."""
+    for agent in agents:
+        if not PANE_RE.match(str(agent.get("pane"))):
+            continue
+        signals = _load(_pane_file(name, agent["pane"], ".signals.json"), {})
+        if signals and signals.get("session_id") == agent.get("session_id"):
+            agent["signals"] = signals
 
 
 def _attach_prompts(name, agents):

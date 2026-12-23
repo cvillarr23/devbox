@@ -77,6 +77,7 @@ class StatusHub:
         self._tracker = stuck.Tracker()
         self._stuck = None  # names flagged stuck at the last tick; None before the first
         self._prompts = None  # name -> {prompt id: record}, as of the last tick; None before the first
+        self._signals = None  # name -> {pane: hook signals}, as of the last tick; None before the first
 
     @property
     def fresh(self):
@@ -147,6 +148,7 @@ class StatusHub:
         self._log_prompts(statuses, metas)
         self._log_stuck(statuses, metas)
         self._log_context(statuses, metas)
+        self._log_signals(statuses)
         return statuses, metas, self._read_prs(), counts, _ci_wait_nodes()
 
     def _log_prompts(self, statuses, metas):
@@ -204,6 +206,26 @@ class StatusHub:
                               command=record.get('command'), since=record.get('since'))
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a stuck event: %s' % (name, exc), flush=True)
+
+    def _log_signals(self, statuses):
+        """Records in each session's own log for what its hook signals gained since the last tick:
+        subagents that started or stopped, compactions, checkpoints, summaries and stop failures.
+        The first tick only seeds, and a remote session out of reach keeps what it had."""
+        before = self._signals
+        now = {name: _pane_signals(status) for name, status in statuses.items()}
+        for name, status in statuses.items():
+            if status.get('state') == 'unavailable' and before:
+                now[name] = before.get(name, {})
+        self._signals = now
+        if before is None:
+            return
+        for name, panes in now.items():
+            for pane, signals in panes.items():
+                for kind, fields in _signal_records(before.get(name, {}).get(pane, {}), signals):
+                    try:
+                        events.append(name, kind, pane=pane, **fields)
+                    except (OSError, ValueError) as exc:
+                        print('status hub: %s: could not log a %s event: %s' % (name, kind, exc), flush=True)
 
     def _log_context(self, statuses, metas):
         """A `context_high` event in the parent's log for each child whose context crossed context_high since
@@ -377,6 +399,41 @@ def _prompts(status):
     return [a['prompt'] for a in status.get('agents', []) if isinstance(a.get('prompt'), dict)]
 
 
+def _pane_signals(status):
+    """{pane: hook signals} for STATUS's agents that have any."""
+    return {a.get('pane'): a['signals'] for a in status.get('agents', []) if isinstance(a.get('signals'), dict)}
+
+
+def _signal_records(old, new):
+    """(event type, fields) for what NEW signals gained over OLD; a new conversation starts from nothing."""
+    if old.get('session_id') != new.get('session_id'):
+        old = {}
+    records = _subagent_records(old.get('subagents') or {}, new.get('subagents') or {})
+    compact = new.get('compact') or {}
+    if compact.get('count', 0) > (old.get('compact') or {}).get('count', 0):
+        records.append(('compact', {'trigger': compact.get('trigger', '')}))
+    seen = max((c.get('at', 0) for c in old.get('checkpoints') or []), default=0)
+    records += [('checkpoint', {'kind': c.get('kind'), 'text': c.get('text', '')})
+                for c in new.get('checkpoints') or [] if c.get('at', 0) > seen]
+    for kind, key, field in (('summary', 'summary', 'text'), ('stop_failure', 'stop_failure', 'error')):
+        record = new.get(key) or {}
+        if record and record.get('at') != (old.get(key) or {}).get('at'):
+            records.append((kind, {field: record.get(field, '')}))
+    return records
+
+
+def _subagent_records(old, new):
+    """`subagent` started and stopped records from the active lists of two ticks."""
+    before = {a.get('id'): a for a in old.get('active') or []}
+    after = {a.get('id'): a for a in new.get('active') or []}
+    records = [('subagent', {'action': 'started', 'id': i, 'agent_type': a.get('type', '')})
+               for i, a in after.items() if i not in before]
+    if new.get('done', 0) > old.get('done', 0):
+        records += [('subagent', {'action': 'stopped', 'id': i, 'agent_type': a.get('type', '')})
+                    for i, a in before.items() if i not in after]
+    return records
+
+
 def _labels(prompt):
     """{choice id: label} and every question option's label: what the digest may name when the user
     picked one. Free text the user typed never matches these, so it is never repeated."""
@@ -398,6 +455,13 @@ def usage_chip(usage):
     return {k: usage.get(k) for k in ('context', 'ttl', 'last_at', 'level', 'pct', 'turn_cost')}
 
 
+def _signals_chip(signals):
+    """An agent's hook signals for the node, without the conversation id they are keyed by; None when it has none."""
+    if not isinstance(signals, dict):
+        return None
+    return {k: v for k, v in signals.items() if k != 'session_id'} or None
+
+
 def _prs(pr):
     """Every PR of a session (a summary written before `prs` existed counts as its one PR)."""
     if not isinstance(pr, dict):
@@ -412,7 +476,8 @@ def _parents(metas):
 
 
 def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, link_ids=(), counts=None, ci_wait=None):
-    agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
+    agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since'),
+               'version': a.get('version') or '', 'signals': _signals_chip(a.get('signals'))}
               for a in status.get('agents', [])]
     prompts = _prompts(status)
     stamps = [a.get('updated_at', a.get('since')) for a in status.get('agents', [])]
