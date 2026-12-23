@@ -37,8 +37,38 @@ Engineering rules that ride along:
 
 Mono is for things a person might copy or scan in a column: times, refs, branches, commands and kinds.
 
-**Themes and modes.** Each theme declares the modes it supports in `app/web/ui/theme/theme-model.js`: Graphite (the default, graphite and blue) and Grove (cream and green, Figtree, a tokens-only proof of concept) have light and dark; High contrast has dark only. A choice is a theme plus a mode: `light`, `dark` or `system`, which follows `prefers-color-scheme` and is offered only for a theme with both modes. A one-mode theme always shows its mode and keeps the stored one, so leaving it brings back what the user had. Graphite following the system switches to High contrast under `prefers-contrast: more`. `app/web/ui/theme/boot.js` applies the result as `data-theme` and `data-mode` on the root, from this browser's choice (`setAppearance`, stored as `devbox.theme` and `devbox.mode`) or else the gateway default (`appearance.theme`, `appearance.mode`); Settings › Appearance offers Theme, Mode and Follow system. A single stored theme from before modes migrates: `system`, `light` and `dark` become Graphite following the system, light or dark, and `hc` and `grove` keep their theme. In `tokens.css` a theme is `:root[data-theme="x"]` for its first mode plus `:root[data-theme="x"][data-mode="dark"]` for the dark mode of a two-mode theme; the contrast test checks every declared theme and mode. `app/web/ui/theme/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or `data-mode` changes; the terminal stays dark in light mode.
+**Themes and modes.** Each theme declares the modes it supports in `app/web/ui/theme/themes/themes.json` (see Themes below): Graphite (the default, graphite and blue) and Grove (cream and green, Figtree, a tokens-only proof of concept) have light and dark; High contrast has dark only. A choice is a theme plus a mode: `light`, `dark` or `system`, which follows `prefers-color-scheme` and is offered only for a theme with both modes. A one-mode theme always shows its mode and keeps the stored one, so leaving it brings back what the user had. Graphite following the system switches to High contrast under `prefers-contrast: more` (its `contrastFallback` in the manifest). `app/web/ui/theme/boot.js` applies the result as `data-theme` and `data-mode` on the root, from this browser's choice (`setAppearance`, stored as `devbox.theme` and `devbox.mode`) or else the gateway default (`appearance.theme`, `appearance.mode`); Settings › Appearance offers Theme, Mode and Follow system. A single stored theme from before modes migrates: `system`, `light` and `dark` become Graphite following the system, light or dark, and `hc` and `grove` keep their theme. A theme is `:root[data-theme="x"]` for its first mode plus `:root[data-theme="x"][data-mode="dark"]` for the dark mode of a two-mode theme; the contrast test checks every declared theme and mode. `app/web/ui/theme/terminal-theme.js` recolours the terminals (ttyd and Driftty iframes) from `--term-bg`, `--term-fg` and its own ANSI sets whenever `data-theme` or `data-mode` changes; the terminal stays dark in light mode.
 **Sizes (density).** There is one design language at two sizes, and only the metrics change. `data-density="compact"` (15px text, 32px controls, 36px rows) applies with a fine pointer wider than 700px. `comfortable` (16px, 44px, 48px) applies on touch and phones. `boot.js` sets it, with a stored override (`setDensity`). Any element can set `data-density` to size its subtree, as the catalog does.
+
+## Themes
+
+A theme is one CSS file and one manifest entry. Nothing else in the code lists themes: `theme-model.js`, the `appearance.theme` setting's choices, Settings › Appearance, the catalog and `scripts/render_catalog.py` all read the manifest.
+
+**Add a built-in theme:** put `app/web/ui/theme/themes/<id>.css` and add an entry to `themes/themes.json`. Graphite, the default, stays in `tokens.css`.
+
+| Manifest field | Meaning |
+|---|---|
+| `id` | Lowercase letters, digits and dashes. It is the `data-theme` value and what is stored, so it never changes once shipped. |
+| `label` | The name in the Theme select. |
+| `modes` | `["light", "dark"]`, `["light"]` or `["dark"]`. A theme with both can follow the system. |
+| `file` | The CSS file next to the manifest. Built-in only, and absent for Graphite. |
+| `font` | Optional: the family the theme brings, for the hint. |
+| `contrastFallback` | Optional: the theme to use instead when the user follows the system and the OS asks for more contrast. Graphite sets `hc`. |
+
+**Loading.** The gateway serves every theme file, built-in then custom, as one stylesheet at `/themes.css` (an ETag, revalidated each time), linked in each page's `<head>` after `tokens.css`. It blocks rendering, so a theme never flashes. It lists the themes for the page in `window.devboxThemes` (`/page-config.js`), which `theme-model.js` reads. `boot.js` sets `data-theme` and `data-mode`, and the file's rules match them.
+
+**What a theme file may contain.** For each mode it declares, one rule: `:root[data-theme="<id>"]` for its first mode and `:root[data-theme="<id>"][data-mode="dark"]` for the dark mode of a two-mode theme. Inside, only custom properties that `tokens.css` declares, and `color-scheme`. Those are the colours (`--bg`, `--surface`, `--surface-2`, `--line`, `--line-soft`, `--fg`, `--muted`, `--accent`, `--accent-fg`, `--accent-soft`, `--focus`, `--scrim`, `--shadow-1`, `--shadow-2`), the state colours (`--waiting`, `--done`, `--bad`, `--merged` with `-soft`, and `--bad-fg`), the terminal (`--term-bg`, `--term-fg`), the faces (`--font-sans`, `--font-mono`) and the sizes and motion (`--fs*`, `--lh`, `--s-*`, `--r-*`, `--dur-*`, `--ease`). A theme sets the colours and, if it wants, a face; leave density and sizes alone. A theme may also declare `@font-face` for the face it names. The contrast test (`tests/web/ui/tokens.test.mjs`) covers every built-in theme and mode.
+
+**User themes.** Drop a theme into `$DEVBOX_STATE_DIR/themes/` (`/data/themes/` in the container): a `themes.json` with the same `id`, `label`, `modes` and optional `font` and `file` (default `<id>.css`), plus the CSS file. Nothing to turn on: reload and it is in Appearance with a "custom" tag and in `/dev/components`. `docs/examples/user-theme/` has a sample. The gateway checks each theme and skips one that fails, with a log line naming why. The rules:
+
+- The id is not a built-in's and not `system`, `light` or `dark`; the file is a `.css` file in that folder, at most 256 KB.
+- The CSS has only the theme's own `:root[data-theme="<id>"]` rules (and its `[data-mode="light"|"dark"]` forms) and `@font-face` blocks. Every property is a known token or `color-scheme`. No `@import`, no nesting, no other selectors.
+- No `url()` in a value. The CSP stays `style-src 'self'; font-src 'self'`, so nothing remote loads.
+- A font comes from the folder: put it in `themes/fonts/` (`.woff2`, `.woff`, `.ttf` or `.otf`, at most 2 MB) and write `src: url("fonts/<file>")` in an `@font-face`. The gateway serves it under `/static/user-themes/fonts/`. Remote fonts and `data:` URIs are refused.
+
+A theme is picked per browser (Appearance) or as the gateway default (`appearance.theme`, which accepts a custom id while its folder has it). If a stored theme is no longer there, the browser falls back to the gateway default, then Graphite.
+
+**Plugins.** A plugin folder can carry themes in the same layout: one CSS file and one manifest entry. #343's plugin system can load it without a second format.
 
 ## Framework
 
@@ -55,6 +85,7 @@ A page using the components:
 
 ```html
 <link rel="stylesheet" href="/static/ui/theme/tokens.css">
+<link rel="stylesheet" href="/themes.css">  <!-- every theme file, built-in and custom -->
 <link rel="stylesheet" href="/static/ui/theme/base.css">
 <!--devbox-importmap-->
 <script type="module" src="/static/ui/theme/boot.js"></script>

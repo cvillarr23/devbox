@@ -23,6 +23,9 @@ registerHooks({
   },
 });
 
+// The gateway puts the theme manifest in the page; here it comes from the file.
+globalThis.devboxThemes = JSON.parse(readFileSync(WEB + 'ui/theme/themes/themes.json', 'utf8')).themes;
+
 // Server rendering skips error boundaries unless asked; the registry's fallback relies on one.
 (await import('preact')).options.errorBoundaries = true;
 

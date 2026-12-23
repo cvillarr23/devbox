@@ -6,13 +6,16 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ui} from '../_load.mjs';
 
-const CSS = readFileSync(new URL('../../../../app/web/ui/theme/tokens.css', import.meta.url), 'utf8');
+const THEME_DIR = new URL('../../../../app/web/ui/theme/', import.meta.url);
 const {THEMES} = await ui('theme/theme-model.js');
+// tokens.css (Graphite) then each theme's own file from themes.json: the order the page loads them in.
+const CSS = readFileSync(new URL('tokens.css', THEME_DIR), 'utf8') + '\n'
+  + THEMES.filter((t) => t.file).map((t) => readFileSync(new URL('themes/' + t.file, THEME_DIR), 'utf8')).join('\n');
 
 // The custom properties declared in the first rule whose selector is SELECTOR.
 function block(selector) {
   const at = CSS.indexOf(selector + ' {');
-  assert.ok(at >= 0, `tokens.css has no ${selector} rule`);
+  assert.ok(at >= 0, `theme CSS has no ${selector} rule`);
   const body = CSS.slice(CSS.indexOf('{', at) + 1, CSS.indexOf('}', at));
   return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }

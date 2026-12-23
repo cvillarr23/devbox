@@ -1,0 +1,5 @@
+{
+  "themes": [
+    {"id": "sunset", "label": "Sunset", "modes": ["light", "dark"]}
+  ]
+}

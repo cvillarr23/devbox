@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from devbox.agents import usage
-from devbox.store import user_config
+from devbox.store import themes, user_config
 
 # Same kinds as messages.URGENT; test_settings_registry keeps the two in step.
 MESSAGE_KINDS = ('question', 'blocker', 'contract', 'review', 'github', 'update', 'done')
@@ -32,7 +32,7 @@ class Setting:
     description: str
     env: str = None
     aliases: tuple = ()  # older env names, read after env so existing installs keep working
-    choices: tuple = ()
+    choices: object = ()  # a tuple, or a callable returning one (None: unknown here, so anything passes)
     minimum: int = 0
     check: object = None  # for a str: a function returning the parsed value or raising ValueError
     hidden: bool = False  # edited by its own control, not by the Settings page
@@ -195,10 +195,10 @@ SETTINGS = (
             'Your Jira site, like https://acme.atlassian.net. Jira keys link to it; without it they show as text.',
             check=parse_url),
     Setting('appearance.theme', 'choice', 'graphite', 'Appearance', 'live',
-            'Colour theme for browsers that have not chosen their own on the Appearance card: graphite, grove (green '
-            'and cream) or hc (high contrast, dark only). system, light and dark, from before theme modes, still '
-            'read as graphite following the OS, light or dark.',
-            choices=('graphite', 'grove', 'hc', 'system', 'light', 'dark')),
+            'Colour theme for browsers that have not chosen their own on the Appearance card: a built-in theme '
+            '(graphite, grove, hc) or a custom one from the themes folder of the state directory. system, light and '
+            'dark, from before theme modes, still read as graphite following the OS, light or dark.',
+            choices=lambda: _theme_choices()),
     Setting('appearance.mode', 'choice', 'system', 'Appearance', 'live',
             'Light or dark for browsers that have not chosen their own: system follows the OS. A theme with one '
             'mode always uses it.', choices=('system', 'light', 'dark')),
@@ -247,6 +247,17 @@ SETTINGS = (
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
 
+def choices_of(setting):
+    """The values a choice setting accepts now, or None when this machine can't tell."""
+    return setting.choices() if callable(setting.choices) else setting.choices
+
+
+def _theme_choices():
+    """The theme ids on this install, built-in and custom, plus the pre-modes values."""
+    ids = themes.ids()
+    return None if ids is None else tuple(ids) + themes.LEGACY
+
+
 def coerce(setting, raw):
     """RAW (a TOML value, an env string or a JSON value) as the setting's type, else ValueError."""
     if setting.type == 'int':
@@ -275,8 +286,9 @@ def coerce(setting, raw):
     if not isinstance(raw, str) or '\n' in raw or '\0' in raw:
         raise ValueError('%s must be a single line of text' % setting.key)
     value = raw.strip()
-    if setting.type == 'choice' and value not in setting.choices:
-        raise ValueError('%s must be one of %s' % (setting.key, ', '.join(setting.choices)))
+    options = choices_of(setting)
+    if setting.type == 'choice' and options is not None and value not in options:
+        raise ValueError('%s must be one of %s' % (setting.key, ', '.join(options)))
     if setting.check:
         try:
             setting.check(value)
@@ -342,7 +354,7 @@ def describe(env=None):
         if setting.hidden:
             continue
         field = {**resolve(setting.key, env), 'type': setting.type, 'apply': setting.apply,
-                 'description': setting.description, 'choices': list(setting.choices)}
+                 'description': setting.description, 'choices': list(choices_of(setting) or ())}
         sections.setdefault(setting.section, []).append(field)
     return [{'name': name, 'settings': fields} for name, fields in sections.items()]
 
