@@ -1,5 +1,9 @@
+import {create as createLeases} from '../ui/terminal/typing-lease.js';
+import {resolveMode} from '../ui/terminal/client-mode.js';
+import {mount as mountBrowserPanel} from '../ui/terminal/browser-panel.js';
+
 // The release-tagged /static/ prefix this script was served under, so its imports share the page's modules.
-const ASSET = new URL('../', document.currentScript.src).pathname;
+const ASSET = new URL('../', import.meta.url).pathname;
 const C = window.DEVBOX_CONFIG;
 const NAME = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
 
@@ -45,7 +49,7 @@ const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.f
 
 // This tab's typing leases: typing in this page's own terminal holds this session's, so its message
 // nudges wait; the PM workspace takes its children's through the same holder.
-const leases = devboxTypingLease.create({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
+const leases = createLeases({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
 term.addEventListener('load', () => leases.watchFrame(NAME, term));
 addEventListener('pagehide', () => leases.releaseAll());
 
@@ -487,7 +491,7 @@ async function watchForChildren() {
   const width = innerWidth;
   let currentMode;
   function selectClient() {
-    const mode = devboxClientMode.resolveMode(selector.value, coarse, width);
+    const mode = resolveMode(selector.value, coarse, width);
     if (mode === currentMode) return;
     currentMode = mode;
     window.devboxCurrentMode = mode;
@@ -510,7 +514,7 @@ async function watchForChildren() {
   applyMeta({title, description, cwd, color, work_item, prs, layout});
 
   await startWidgets();
-  await loadScript(ASSET + 'legacy/browser-panel.js');
+  mountBrowserPanel({api, term, focusTerminal});
   pollStatus();
   setInterval(pollStatus, 2000);
   watchForChildren();

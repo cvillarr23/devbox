@@ -1,6 +1,8 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const U = require('../../../app/web/legacy/usage-chip.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ui} from '../_load.mjs';
+
+const U = await ui('session/usage-model.js');
 
 const at = '2026-01-01T00:00:00Z';
 const t0 = Date.parse(at);

@@ -1,6 +1,8 @@
-const {test} = require('node:test');
-const assert = require('node:assert/strict');
-const {resolveMode} = require('../../../app/web/legacy/client-mode.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ui} from '../_load.mjs';
+
+const {resolveMode} = await ui('terminal/client-mode.js');
 
 test('auto selects touch phones/tablets but not narrow desktop windows', () => {
   assert.equal(resolveMode('auto', true, 390), 'mobile');

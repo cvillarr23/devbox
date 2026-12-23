@@ -1,11 +1,12 @@
 // Usage: context size, prompt-cache warmth and token totals of the session's Claude agent,
 // read from its transcript. The cost is an API-list-price estimate, not a bill.
+import * as U from '../ui/session/usage-model.js';
+
 devbox.registerWidget({
   id: 'usage',
   title: 'Usage',
   order: 40,
   mount(el, ctx) {
-    const U = window.devboxUsage;
     let usage = null;
     el.innerHTML = '<div class="rows"></div>';
     const rows = el.querySelector('.rows');

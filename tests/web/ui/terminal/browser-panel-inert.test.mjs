@@ -1,24 +1,25 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ui} from '../_load.mjs';
 
-const source = fs.readFileSync(path.join(__dirname, '../../../app/web/legacy/browser-panel.js'), 'utf8');
+const {mount} = await ui('terminal/browser-panel.js');
 
-// Runs the panel script against a stub DOM; the script's click handlers are the user's buttons.
+// Mounts the panel against a stub DOM; its click handlers are the user's buttons.
 function setup({classes = []} = {}) {
   const els = {};
-  const el = (id) => els[id] ||= {id, hidden: true, textContent: '', attrs: {}, prepend() {}, append() {}, querySelector: () => el('rows'),
+  const el = (id) => els[id] ||= {id, hidden: true, textContent: '', attrs: {}, prepend() {}, append() {},
     getAttribute(k) { return this.attrs[k] ?? null; }, removeAttribute(k) { delete this.attrs[k]; }, set src(v) { this.attrs.src = v; }};
-  const term = {inert: false, blurred: 0, blur() { this.blurred++; document.activeElement = null; }};
+  const term = {inert: false, blurred: 0, blur() { this.blurred++; globalThis.document.activeElement = null; }};
   const cls = new Set(classes);
-  const document = {activeElement: term, body: {classList: {contains: (c) => cls.has(c)}},
+  globalThis.document = {activeElement: term, body: {classList: {contains: (c) => cls.has(c)}},
     getElementById: (id) => el(id), createElement: () => el('x'), visibilityState: 'hidden', hasFocus: () => false};
+  globalThis.fetch = async () => ({ok: true, json: async () => ({})});
   let focused = 0;
-  const ctx = {document, term, focusTerminal: () => { if (!term.inert) focused++; }, crypto: {randomUUID: () => 'v'},
-    fetch: async () => ({ok: true, json: async () => ({})}), api: async () => ({ok: false}), setInterval() {}, window: {}, Date};
-  vm.runInNewContext(source, ctx);
+  const realInterval = globalThis.setInterval;
+  globalThis.setInterval = () => 0;
+  try {
+    mount({api: async () => ({ok: false}), term, focusTerminal: () => { if (!term.inert) focused++; }});
+  } finally { globalThis.setInterval = realInterval; }
   return {els, term, cls, focusCount: () => focused};
 }
 
