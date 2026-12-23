@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Ack  ✔ Submit  →
+
+Which acknowledgement should the card use?
+
+❯ 1. Cause resolves + explicit    ┌──────────────────────────────┐
+    (Recommended)                 │ ◐ docs-pass  done, unreviewed │
+  2. Cause resolves only          │   [Handled] [Snooze ▾] [Open] │
+  3. Keep ack-on-view, add        │                               │
+    Handled                       │ Snooze: 1h · tomorrow 9:00 ·  │
+                                  └──────────────────────────────┘
