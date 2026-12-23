@@ -296,13 +296,9 @@ def test_csp_hashes_the_inline_script_of_a_gzipped_proxied_page():
 
 
 @pytest.mark.asyncio
-async def test_denied_and_static_html_pages_carry_the_csp(dashboard):
+async def test_static_html_pages_carry_the_csp(dashboard):
     client, _ = dashboard
-    denied = await client.get('/', headers={'Authorization': ''}, allow_redirects=False)
-    assert denied.status in (302, 401)
-    if denied.status == 401:
-        assert 'Content-Security-Policy' in denied.headers
     static_html = await client.get('/static/vendor/driftty/index.html')
-    if static_html.status == 200:
-        assert "script-src 'self' 'wasm-unsafe-eval' 'sha256-" in static_html.headers['Content-Security-Policy']
+    assert static_html.status == 200
+    assert "script-src 'self' 'wasm-unsafe-eval' 'sha256-" in static_html.headers['Content-Security-Policy']
     assert "font-src 'self' data:" in server.CSP_BASE

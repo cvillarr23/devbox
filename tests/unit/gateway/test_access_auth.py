@@ -183,6 +183,7 @@ async def test_pages_get_access_sign_in_page(access, path):
     response = await client.get(path, allow_redirects=False)
     assert response.status == 401
     assert 'Sign in through Cloudflare Access' in await response.text()
+    assert "default-src 'none'" in response.headers['Content-Security-Policy']
 
 
 @pytest.mark.asyncio
