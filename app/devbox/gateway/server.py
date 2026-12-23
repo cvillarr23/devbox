@@ -730,11 +730,33 @@ async def tree_events(request):
         raise web.HTTPNotFound()
     depth = _tree_depth(request)
     if len(rt.hub.subscribers) >= status_hub.MAX_STREAMS:
-        return web.json_response({'error': 'Too many open streams'}, status=503)
+        return _too_many_streams()
+    subscriber, snapshot = rt.hub.subscribe(name, depth)  # right after the cap check: no await between
+    return await _stream(request, subscriber, snapshot, lambda changes: name in changes and changes[name] is None)
+
+
+async def gateway_events(request):
+    """Server-sent events for every session on this gateway, for native clients: a snapshot, then
+    patches, actions, links and attention events, and a ping every PING seconds. Last-Event-ID is
+    ignored: every connection starts with a fresh snapshot."""
+    rt = request.app['runtime']
+    if len(rt.hub.subscribers) >= status_hub.MAX_STREAMS:
+        return _too_many_streams()
+    subscriber, snapshot = rt.hub.subscribe_all()  # right after the cap check: no await between
+    return await _stream(request, subscriber, snapshot, lambda changes: False)
+
+
+def _too_many_streams():
+    return web.json_response({'error': 'Too many open streams'}, status=503)
+
+
+async def _stream(request, subscriber, snapshot, ended):
+    """Write SNAPSHOT, then the subscriber's events and patches until the client goes away, the
+    server stops or ENDED(changes) says the stream is over."""
+    rt = request.app['runtime']
     response = web.StreamResponse(headers={
         'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no',
         'X-Content-Type-Options': 'nosniff'})
-    subscriber, snapshot = rt.hub.subscribe(name, depth)  # right after the cap check: no await between
     try:
         await response.prepare(request)
         await response.write(_event('snapshot', snapshot, snapshot['rev']))
@@ -746,13 +768,13 @@ async def tree_events(request):
                 continue
             if subscriber.closed:
                 break
-            rev, changes, actions = subscriber.take()
-            for action in actions:
-                await response.write(_event('action', action))
+            rev, changes, pending = subscriber.take()
+            for kind, data in pending:
+                await response.write(_event(kind, data))
             if changes:
                 await response.write(_event('patch', {'rev': rev, 'nodes': changes}, rev))
-            if name in changes and changes[name] is None:
-                break  # the root ended
+            if ended(changes):
+                break
     except (ConnectionResetError, RuntimeError):
         pass  # the client went away
     finally:
@@ -1345,6 +1367,7 @@ def create_app(runtime=None):
     app.router.add_route('*', '/api/sessions/{name}', session)
     app.router.add_get('/api/sessions/{name}/tree', tree)
     app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
+    app.router.add_get('/api/events', gateway_events)
     app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
     app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_post('/api/sessions/{name}/messages', send_message)

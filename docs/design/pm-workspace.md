@@ -295,6 +295,7 @@ Every route below uses the existing HTTP auth. The **user-action** routes are ad
 |---|---|
 | `GET /api/sessions/{pm}/tree?depth=2` | A snapshot of the PM and its subtree: `{rev, root, nodes: {name: Node}, ended: [Node]}` |
 | `GET /api/sessions/{pm}/tree/events` | Server-sent events, described below |
+| `GET /api/events` | Server-sent events for every session on the gateway, for native clients (see below) |
 | `POST /api/sessions/{s}/prompts/{id}/answer` | **User action.** Body: `{"choice": "yes"}`, `{"answers": {"<question>": "<label>"}}`, `{"choice": "no_note", "text": "…"}` or `{"text": "…"}` for idle input. Returns `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current or null>}` or `423 {"error": "busy"}` (another answer holds the claim) |
 | `POST /api/sessions/{s}/input` | **User action.** Types one line into an idle agent, the same as answering an `input` prompt. Refused unless the agent is idle or done |
 | `POST /api/sessions/{s}/messages` | **User action.** `{to_pane?, kind, body, urgency?}` sends a devbox message with sender `{"session": "user"}` |
@@ -330,6 +331,20 @@ data: {"target": "billing-api:0", "prompt_id": "0-17", "result": "delivered", "v
 - A patch replaces whole nodes. `null` removes one, which then moves to `ended`.
 - `rev` is one counter for all sessions and increases by one with each change, so a stream's patches can skip numbers but never go back. A client that reconnects with `Last-Event-ID: <rev>` gets a fresh snapshot. Snapshots are small (10 nodes is a few KiB), so no replay buffer is kept.
 - An `action` event tells other open tabs that a prompt was answered, so their cards close before the next status change arrives.
+
+`GET /api/events` is the same stream with no root, for native clients such as a desktop app. The snapshot is `{rev, nodes}`, with every session's node flat (no `depth`, no `root`, no `ended`). A patch has the same shape, and `null` means the session ended. The stream also carries:
+
+```
+event: link
+data: {"session": "billing-api", "id": "3f2c…", "created_at": 1767614400.2}
+
+event: attention
+data: {"session": "billing-api", "kind": "waiting", "prompt_id": "0-17", "prompt_type": "plan", "pm": "pm-billing", "at": 1767614405.0}
+```
+
+- `link`: an agent queued a link for the viewer (`devbox-open --target local`). The URL is left out. The client claims it with `POST /api/sessions/{s}/links/claim`, as the session viewer does.
+- `attention`: the notifier decided that a session needs the user. It follows the same hold, gap and done-after rules as the ntfy push (`kind` is `waiting` or `done`; `prompt_id`, `prompt_type` and `pm` appear only for a PM child's prompt). It is sent whether or not ntfy is configured, and it ignores server quiet hours, because the client applies its own. It carries no prompt text and no message body.
+- Gateway-wide streams and PM pages share the 64-stream cap. The 65th stream gets `503 {"error": "Too many open streams"}`.
 
 **Why SSE and not a WebSocket:** traffic is one-way, from server to page. Writes are ordinary POSTs that already pass the CSRF and Origin checks. The browser's `EventSource` reconnects on its own. SSE goes through reverse proxies and Cloudflare as a plain streaming response: `Cache-Control: no-store` and `X-Accel-Buffering: no`, with a heartbeat shorter than the usual 100-second idle timeout.
 

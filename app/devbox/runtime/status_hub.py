@@ -6,7 +6,9 @@ and merges the remote snapshots the poll loop already holds. `Runtime.status`, t
 the PM tree all read the result, so their cost no longer grows with open tabs or children.
 
 A PM's subtree is served as a snapshot (`tree`) and as a stream of patches to subscribers:
-a patch carries only the whole nodes that changed since that subscriber's last event.
+a patch carries only the whole nodes that changed since that subscriber's last event. A subscriber
+with no root (`subscribe_all`, the gateway-wide stream) gets every session, plus `link` and
+`attention` events.
 """
 import asyncio
 import json
@@ -26,7 +28,7 @@ from devbox.store import work_items
 DEPTH = 2           # default subtree depth below the root
 STALE = 5           # seconds after the last good tick when readers stop trusting the cache
 LOG_EVERY = 60      # seconds between two logged tick failures
-MAX_STREAMS = 64    # open event streams, all PM pages together
+MAX_STREAMS = 64    # open event streams, all PM pages and gateway-wide streams together
 UNAVAILABLE = {'state': 'unavailable', 'agents': []}
 
 
@@ -36,23 +38,24 @@ def public_status(status):
 
 
 class Subscriber:
-    """One open stream. `changes` coalesces node updates until the stream writes them."""
+    """One open stream. `changes` coalesces node updates until the stream writes them.
+    A ROOT of None means every session, flat."""
 
     def __init__(self, root, depth):
         self.root, self.depth = root, depth
         self.sent = {}      # name -> the node JSON this subscriber last received
         self.changes = {}   # name -> node, or None for a node that left the subtree
-        self.actions = []
+        self.events = []    # (kind, data) to write before the next patch
         self.rev = 0
         self.closed = False  # the server is stopping: end the stream
         self.wake = asyncio.Event()
 
     def take(self):
-        """(rev, changed nodes, actions) not yet written, clearing them."""
-        changes, actions = self.changes, self.actions
-        self.changes, self.actions = {}, []
+        """(rev, changed nodes, events) not yet written, clearing them."""
+        changes, events = self.changes, self.events
+        self.changes, self.events = {}, []
         self.wake.clear()
-        return self.rev, changes, actions
+        return self.rev, changes, events
 
 
 class StatusHub:
@@ -263,6 +266,15 @@ class StatusHub:
         self.subscribers.add(subscriber)
         return subscriber, snapshot
 
+    def subscribe_all(self):
+        """A new subscriber to every session and the snapshot it starts from."""
+        subscriber = Subscriber(None, None)
+        snapshot = {'rev': self.rev, 'nodes': dict(self.nodes)}
+        subscriber.sent = dict(self._texts)
+        subscriber.rev = self.rev
+        self.subscribers.add(subscriber)
+        return subscriber, snapshot
+
     def unsubscribe(self, subscriber):
         self.subscribers.discard(subscriber)
 
@@ -273,9 +285,9 @@ class StatusHub:
             subscriber.wake.set()
 
     def _diff(self, subscriber):
-        nodes = self.subtree(subscriber.root, subscriber.depth)
+        nodes, texts = self._watched_nodes(subscriber)
         for name, node in nodes.items():
-            text = json.dumps(node, sort_keys=True)
+            text = texts[name]
             if subscriber.sent.get(name) != text:
                 subscriber.sent[name] = text
                 subscriber.changes[name] = node
@@ -286,13 +298,38 @@ class StatusHub:
             subscriber.rev = self.rev
             subscriber.wake.set()
 
+    def _watched_nodes(self, subscriber):
+        """({name: node}, {name: node JSON}) of what SUBSCRIBER shows: every node when it has no root."""
+        if subscriber.root is None:
+            return self.nodes, self._texts
+        nodes = self.subtree(subscriber.root, subscriber.depth)
+        return nodes, {n: json.dumps(node, sort_keys=True) for n, node in nodes.items()}
+
     def publish_action(self, event):
         """Tell every stream showing the action's target session that a prompt was answered."""
         target = str(event.get('target', '')).partition(':')[0]
         for subscriber in list(self.subscribers):
             if target in subscriber.sent:
-                subscriber.actions.append(event)
-                subscriber.wake.set()
+                self._push(subscriber, 'action', event)
+
+    def publish_link(self, session, ident, created_at):
+        """Tell every gateway-wide stream that SESSION queued a local link. The URL stays out:
+        a client gets it from links/claim, as the session viewer does."""
+        self._publish_all('link', {'session': session, 'id': ident, 'created_at': created_at})
+
+    def publish_attention(self, event):
+        """Tell every gateway-wide stream that a session needs the user (the notifier decided it)."""
+        self._publish_all('attention', event)
+
+    def _publish_all(self, kind, data):
+        for subscriber in list(self.subscribers):
+            if subscriber.root is None:
+                self._push(subscriber, kind, data)
+
+    @staticmethod
+    def _push(subscriber, kind, data):
+        subscriber.events.append((kind, data))
+        subscriber.wake.set()
 
 
 def _prompts(status):

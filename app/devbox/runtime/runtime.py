@@ -316,10 +316,11 @@ class Runtime:
         self.lock = asyncio.Lock()
         self.spawning = 0  # spawns under way; the auto-update waits for them
         self.browser = Browser()
-        self.notifier = notify.Notifier()
         self._ci_wait_task = None
         self._release_task = None
         self.hub = status_hub.StatusHub(self)
+        self.browser.on_link = self.hub.publish_link
+        self.notifier = notify.Notifier(on_attention=self.hub.publish_attention)
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
 
@@ -1470,7 +1471,7 @@ class Runtime:
                     await asyncio.to_thread(self._nudge_local)
                 with contextlib.suppress(Exception):
                     await self.send_digests()
-            if ticks % 2 == 0 and self.notifier.enabled:
+            if ticks % 2 == 0:  # attention events reach the event stream with ntfy unset too
                 with contextlib.suppress(Exception):
                     await self.notifier.cycle(self)
             if ticks % pr_watcher.WAIT_TICKS == 0 and self._ci_wait_due():
