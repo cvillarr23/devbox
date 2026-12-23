@@ -514,3 +514,10 @@ def test_a_watched_prompt_is_matched_by_id_and_unknown_children_still_need_the_p
     assert rt._digest_prompts_pending([{"child": "c", "type": "plan", "prompt_id": "0-9"}]) == "gone"
     store.take_typing("u", "dash")
     assert rt._digest_prompts_pending([{"child": "u", "type": "plan", "prompt_id": "0-1"}]) == "typing"
+
+
+def test_digest_names_a_child_whose_context_crossed_the_high_level_without_waking_the_pm():
+    lines, urgent, watch = messages._digest_lines([{"type": "context_high", "at": 1, "child": "ui-1", "pct": 84}], {}, {}, "pm")
+    assert lines == ["ui-1: context is 84% of the window and each turn is getting costly; consider a hand-off to a new session"]
+    assert urgent is False and watch == []
+    assert "context_high" in messages.DIGEST_TYPES

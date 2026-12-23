@@ -650,3 +650,29 @@ def test_archive_stamps_the_bundle_hash():
     tar = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz')
     assert tar.extractfile(release.BUNDLE_STAMP).read().decode() == bootstrap.bundle_hash()
     assert 'plugins/devbox/.claude-plugin/plugin.json' in tar.getnames()
+
+
+@pytest.mark.asyncio
+async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, prompts, monkeypatch):
+    from devbox.agents import usage
+    levels = {'child': None, 'loose': 'high'}
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm:0')
+    add(rt, 'loose')
+    event(rt, 'child', 'UserPromptSubmit')
+    event(rt, 'loose', 'UserPromptSubmit')
+    monkeypatch.setattr(usage, 'for_status', lambda status, *a: {'level': levels[status['name']], 'pct': 85, 'context': 1}
+                        if status.get('name') in levels else None)
+    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered: {'name': name, 'state': 'idle', 'agents': []})
+    await rt.hub.tick()
+    assert events.read('pm', 'context_high') == []  # the first tick only seeds
+    levels['child'] = 'high'
+    await rt.hub.tick()
+    await rt.hub.tick()  # still high: no second event
+    assert [(e['child'], e['pct']) for e in events.read('pm', 'context_high')] == [('child', 85)]
+    levels['child'] = None
+    await rt.hub.tick()
+    levels['child'] = 'high'
+    await rt.hub.tick()
+    assert len(events.read('pm', 'context_high')) == 2  # crossing again is news
+    assert events.read('loose', 'context_high') == []  # no parent: nobody to tell

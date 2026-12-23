@@ -45,6 +45,7 @@ export const topbar = {name: 'Top bar', note: 'Breadcrumb on the left, grouped a
 export const menu = {name: 'Menu', note: 'Overflow menu; destructive items sit last, in red, after a divider', states: {
   closed: () => html`<${Menu} items=${MENU}/>`,
   open: () => html`<div class="cat-menu"><${Menu} items=${MENU} defaultOpen/></div>`,
+  'hand-off suggested': () => html`<div class="cat-menu"><${Menu} items=${[{id: 'handoff', icon: 'handoff', label: 'Hand off'}, {id: 'succeed', icon: 'handoff', label: 'Hand off to a new session…', suggested: true, hint: 'Context is large'}, '-', {id: 'kill', icon: 'trash', label: 'Kill session…', danger: true}]} defaultOpen/></div>`,
 }};
 
 export const overlay = {name: 'Modal and sheet', note: 'Desktop modal on a scrim with actions in a footer; phone bottom sheet with stacked actions', states: {

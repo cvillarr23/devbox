@@ -336,7 +336,7 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
 # membership changes, written to the PM's event log as they happen and sent to it as one
 # `update` per batch, never one message per event. A batch that needs the PM's attention
 # (a merge, failed checks, a refused merge, a new prompt) is urgent, so it wakes the PM.
-DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "membership"})
+DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "membership", "context_high"})
 DIGEST_SENDER = {"session": "devbox", "pane": None}
 PR_PHRASES = {"draft": "is a draft", "ready": "is ready for review", "checks_failed": "checks failed",
               "changes_requested": "has changes requested", "approved": "is approved",
@@ -563,6 +563,9 @@ def _digest_lines(events_, waiting, messaged, pm=None, unknown=(), held=()):
         elif e["type"] == "child_ended":
             other = other or _ended_wakes(e, pm)
             lines.append("%s ended" % child + (" (%s)" % e["pr"] if e.get("pr") else ""))
+        elif e["type"] == "context_high":
+            lines.append("%s: context is %s%% of the window and each turn is getting costly; consider a hand-off to a new session"
+                         % (child, e.get("pct", "?")))
         elif e["type"] == "membership":
             lines.append("%s %s" % (child, MEMBERSHIP_PHRASES.get(e.get("action"), e.get("action"))))
     for ref, e in prs.items():
