@@ -63,7 +63,7 @@ test('Graphite following the OS turns to High contrast when the OS asks for more
 
 test('the built-in list is the manifest file, Graphite first', async () => {
   const {readFileSync} = await import('node:fs');
-  const {WEB} = await import('./_load.mjs');
+  const {WEB} = await import('../_load.mjs');
   const manifest = JSON.parse(readFileSync(WEB + 'ui/theme/themes/themes.json', 'utf8')).themes;
   assert.deepEqual(THEMES, manifest);
   assert.equal(manifest[0].id, 'graphite');
