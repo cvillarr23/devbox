@@ -349,6 +349,8 @@ Each of `answer` and `input` is a feature of the same name, sent only to a helpe
 
 ### What each agent tells us
 
+Every hook event and what devbox registers is in [the hook index](../reference/hooks.md).
+
 Observed on Claude Code 2.1.289 with a hook that saved every payload (**verified**):
 
 | Prompt | Hook sequence | Structure available | On screen | Answer keys | Resolved by |

@@ -19,9 +19,12 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  ({choices: {id: label}, options: [label]}); in the parent's log
     pr_merge     ref, url, policy, result (merged|enabled|refused), summary;
                  the parent's copy adds child
+    child_done   child, child_uid; in the parent's log when a child reports done
+    context_high child, pct; in the parent's log when a child's context crosses
+                 sessions.context_high
 
-The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended and
-membership records from a parent's log.
+The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended,
+membership and context_high records from a parent's log.
 """
 import json
 import os

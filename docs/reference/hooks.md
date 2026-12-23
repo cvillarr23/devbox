@@ -1,0 +1,92 @@
+# Agent hooks
+
+devbox learns what an agent is doing from its hooks. Claude Code and Codex run a command on each lifecycle event and pass it a JSON payload on stdin. This page lists every event each harness offers at the pinned versions, which ones devbox registers, what the payload carries and what devbox does with it.
+
+The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.289 and Codex 0.160. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `devbox_store` and against the recorded fixtures.
+
+## How hooks are registered
+
+`devbox.install.bootstrap.install_hooks` writes the hooks:
+
+| Install | Claude | Codex |
+|---|---|---|
+| Image (managed) | `/etc/claude-code/managed-settings.json` | `/etc/codex/requirements.toml` |
+| Target or native install (user) | `~/.claude/settings.json` | `~/.codex/hooks.json` |
+
+- **Command:** every hook runs `devbox-status hook --agent <claude|codex>`. Managed hooks run the image's own copy with its Python. User hooks run `/bin/sh ~/.config/devbox/agent-entry devbox-status ...`, so a native install and an SSH helper on one account share one set of hooks.
+- **Timeout:** 3 seconds for `SessionEnd` and `Interrupt`, 5 seconds for the rest. A hook that fails or times out never blocks the agent: `devbox-status` always exits 0.
+- **Matcher:** only `Notification` has one, `permission_prompt|elicitation_dialog`. Every other event fires for everything.
+- **Merging:** bootstrap replaces only hook groups whose command contains `devbox-status`, and keeps the user's own. `bootstrap.py --remove` takes devbox's groups out again. See [Hooks and bootstrap](configuration.md#hooks-and-bootstrap).
+
+## Events
+
+Status: **registered** means devbox installs a hook for the event; offered means the harness fires it but devbox doesn't listen; — means the harness doesn't have it.
+
+| Event | Claude 2.1.289 | Codex 0.160 | Fields devbox reads | What devbox does |
+|---|---|---|---|---|
+| `SessionStart` | **registered** | **registered** | `session_id`, `transcript_path`, `cwd`, `model`, `source` | State `idle`. Clears the pending prompt. Writes the pane record and `resume.json`. Injects the hand-off status, open Needs-me items and unread messages as `additionalContext`. |
+| `UserPromptSubmit` | **registered** | **registered** | `transcript_path` | State `working`. Clears the pending prompt. Injects unread messages, a Needs-me notice and a context-size notice as `additionalContext`. The prompt text is not kept. |
+| `PreToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id` | State `working`. Adds the tool to the pane's recent tools (name, id and a hash of the input, last 8). |
+| `PermissionRequest` | **registered** | **registered** | `tool_name`, `tool_input`, `permission_suggestions` | State `waiting`. Writes the pending prompt (permission, question or plan) with the agent's last words from the transcript. Neither harness sends `tool_use_id`, so it comes from the matching `PreToolUse`. |
+| `PostToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id` | State `working`. Clears the matching pending prompt and recent tool. Claude's `TodoWrite` is mirrored into the session's todo widget. |
+| `PostToolUseFailure` | offered | — | | Not registered. Payload: `tool_name`, `tool_input`, `tool_use_id`, `error`, `is_interrupt`, `duration_ms`. |
+| `PostToolBatch` | offered | — | | |
+| `PermissionDenied` | offered | — | | |
+| `Notification` | **registered** | — | `notification_type` | State `waiting` for `permission_prompt` and `elicitation_dialog`, through the matcher. A `permission_prompt` with no `PermissionRequest` before it describes the newest tool. |
+| `Stop` | **registered** | **registered** | `stop_hook_active` | State `done`. Clears the pending prompt. Blocks the stop once (`decision: block`) when urgent messages are unread or the journal reminder is due. Both harnesses also send `last_assistant_message`; devbox doesn't keep it. |
+| `StopFailure` | offered | — | | Fires instead of `Stop` when a turn ends on an API error. Payload: `error`, `error_details`, `last_assistant_message`. |
+| `SubagentStart` | offered | — | | Payload: `agent_id`, `agent_type`. |
+| `SubagentStop` | offered | — | | Fires instead of `Stop` for a subagent. Payload: `agent_id`, `agent_type`, `agent_transcript_path`, `stop_hook_active`, `last_assistant_message`. |
+| `PreCompact` | offered | — | | Payload: `trigger` (`manual` or `auto`), `custom_instructions`. |
+| `PostCompact` | offered | — | | Payload: `trigger`, `compact_summary`. |
+| `SessionEnd` | **registered** | **registered** | `reason` | Drops the pane record and its pending prompt. |
+| `Interrupt` | — | **registered** | | State `idle`. Clears the pending prompt. |
+| `Setup` | offered | — | | |
+| `UserPromptExpansion` | offered | — | | |
+| `PreModelSwitch` | offered | — | | |
+| `PostModelSwitch` | offered | — | | |
+| `TeammateIdle` | offered | — | | |
+| `TaskCreated` | offered | — | | |
+| `TaskCompleted` | offered | — | | |
+| `Elicitation` | offered | — | | |
+| `ElicitationResult` | offered | — | | |
+| `ConfigChange` | offered | — | | |
+| `InstructionsLoaded` | offered | — | | |
+| `CwdChanged` | offered | — | | |
+| `FileChanged` | offered | — | | |
+| `DirectoryAdded` | offered | — | | |
+| `WorktreeCreate` | offered | — | | |
+| `WorktreeRemove` | offered | — | | |
+| `MessageDisplay` | offered | — | | |
+
+The Claude list comes from the 2.1.289 binary. Payload fields for unregistered events come from the same binary and have not been seen in a live session. The Codex list is the set of hook input schemas embedded in the 0.160 binary (`tests/fixtures/hooks/codex-0.160/schemas/`). Newer Codex versions add `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact` and model-request events.
+
+## Common payload fields
+
+- **Claude:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `prompt_id` (the user turn, not a dialog), `permission_mode` on most events, and `scratchpad_dir`. Tool events from inside a subagent also carry `agent_id` and `agent_type`.
+- **Codex:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `model` and `permission_mode` on most events, and `turn_id` on turn events. Tool events also carry `agent_id` and `agent_type`.
+
+Neither harness puts its own version in the payload. Claude writes it on each transcript line (`version`); Codex writes it in the rollout's first line (`session_meta`, `cli_version`).
+
+## What devbox keeps
+
+Hooks are sensors. They write small per-pane files under `<state>/sessions/<name>/agents/`, never a raw payload, and never the event log (`events.jsonl`): the gateway reads the pane files, locally or through the target helper's status snapshot, and logs events itself.
+
+| File | Content |
+|---|---|
+| `<pane>.json` | Agent, state and since when, pid, agent `session_id`, `cwd`, `transcript_path`. |
+| `<pane>.prompt.json` | The pending prompt: question, plan (capped at 64 KiB) or permission (input preview capped at 4 KiB), plus up to 2 KiB of the agent's last words. Strings are capped at 2 KiB. |
+| `<pane>.tool.json` | The tools started since the last `PostToolUse`: name, id and a 16-character hash of the input. |
+| `<pane>.seq` | A counter that makes each prompt id new. |
+| `../resume.json` | The agent conversation to offer on Reconnect: agent, `session_id`, model, effort, permission mode, cwd. |
+| `../activity.json` | When the last hook fired. |
+
+The pane files are removed on `SessionEnd`, or when the agent process is gone.
+
+What hooks send back:
+- `additionalContext` on `SessionStart` and `UserPromptSubmit`: unread messages and the session's structured state (see `devbox.messaging.hook_context`).
+- `decision: block` on `Stop`, once per stop, for urgent unread messages or the journal reminder.
+
+## Fixtures
+
+`tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.289 payloads were recorded from a live session (verified). The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.

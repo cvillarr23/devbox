@@ -1,0 +1,72 @@
+"""docs/reference/hooks.md stays in step with the hooks bootstrap writes and the fixtures."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from devbox.install.bootstrap import install_hooks
+from devbox.store import devbox_store
+
+ROOT = Path(__file__).resolve().parents[2]
+DOC = ROOT / 'docs/reference/hooks.md'
+FIXTURES = ROOT / 'tests/fixtures/hooks'
+HARNESSES = ('claude', 'codex')
+STATUSES = ('**registered**', 'offered', '—')
+
+
+def _event_table():
+    """{event: {'claude': status, 'codex': status}} from the doc's Events table."""
+    section = DOC.read_text().split('\n## Events\n', 1)[1].split('\n## ', 1)[0]
+    rows = {}
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        match = re.fullmatch(r'`(\w+)`', cells[0]) if line.startswith('|') else None
+        if match:
+            assert match[1] not in rows, f'{match[1]} listed twice'
+            rows[match[1]] = dict(zip(HARNESSES, cells[1:3]))
+    return rows
+
+
+def _registered(home, agent):
+    """The events bootstrap writes a devbox hook for in AGENT's user settings."""
+    path = home / ('.codex/hooks.json' if agent == 'codex' else '.claude/settings.json')
+    hooks = json.loads(path.read_text())['hooks']
+    return {event for event, groups in hooks.items()
+            if any('devbox-status' in h['command'] for g in groups for h in g['hooks'])}
+
+
+def _schema_events():
+    """Codex 0.160 events, from the schema file names (`pre-tool-use.input.json` -> PreToolUse)."""
+    names = (p.name.split('.')[0] for p in (FIXTURES / 'codex-0.160/schemas').glob('*.input.json'))
+    return {''.join(part.title() for part in name.split('-')) for name in names}
+
+
+def _fixture_events():
+    events = set()
+    for path in FIXTURES.glob('*/*.jsonl'):
+        events |= {json.loads(line).get('hook_event_name') for line in path.read_text().splitlines() if line}
+    return events - {None}
+
+
+def test_every_row_has_a_known_status():
+    for event, statuses in _event_table().items():
+        assert set(statuses.values()) <= set(STATUSES), event
+
+
+@pytest.mark.parametrize('agent', HARNESSES)
+def test_registered_column_matches_what_bootstrap_writes(tmp_path, agent):
+    install_hooks(tmp_path / 'root', tmp_path)
+    documented = {e for e, s in _event_table().items() if s[agent] == '**registered**'}
+    assert documented == _registered(tmp_path, agent)
+
+
+def test_codex_column_matches_the_binarys_schemas():
+    offered = {e for e, s in _event_table().items() if s['codex'] != '—'}
+    assert offered == _schema_events()
+
+
+def test_every_event_devbox_handles_or_has_recorded_is_listed():
+    listed = set(_event_table())
+    assert set(devbox_store._EVENT_STATES) <= listed
+    assert _fixture_events() <= listed
