@@ -56,7 +56,7 @@ def test_the_bundle_changes_when_a_theme_is_dropped_in_or_edited(folder):
     first = themes.bundle()[1]
     add(folder)
     second = themes.bundle()[1]
-    (folder / 'sunset.css').write_text(CSS.replace('#fff', '#eee'))
+    (folder / 'sunset.css').write_text(CSS.replace('#fff', '#eeeeee'))
     assert len({first, second, themes.bundle()[1]}) == 3
 
 
