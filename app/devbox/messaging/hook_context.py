@@ -102,6 +102,7 @@ def mirror_for(name):
     return {
         "uid": store.read_meta(name).get("uid") or "",
         "model": (store.read_resume(name) or {}).get("model") or "",
+        "is_pm": bool(store.children(name)),
         "settings": {**{k: _setting_local(k) for k in SETTING_DEFAULTS}, **_context_levels_local()},
         "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
         "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed],
@@ -130,6 +131,13 @@ def _context_levels(name):
     except ValueError:
         window = None
     return (warn if _valid(warn, 60) else 60), (high if _valid(high, 80) else 80), window
+
+
+def _is_pm(name):
+    """True when NAME has children (the mirror's answer on a remote target). Only a PM is told to hand off:
+    a worker's context is compacted by the agent itself."""
+    mirror = _mirror(name)
+    return bool(mirror.get("is_pm")) if mirror else bool(store.children(name))
 
 
 def _launch_model(name):
@@ -300,8 +308,9 @@ CONTEXT_TEXT = {
 
 def context_notice(name, transcript_path):
     """One line when NAME's context first crosses the warning level, and one when it first crosses the high
-    level; None otherwise. Dropping below the warning level (a /clear or compaction) re-arms both."""
-    if not (transcript_path and _setting(name, "context_notice", True)):
+    level; None otherwise. Dropping below the warning level (a /clear or compaction) re-arms both. Only a PM
+    gets one: a worker's agent auto-compacts."""
+    if not (transcript_path and _setting(name, "context_notice", True) and _is_pm(name)):
         return None
     last = usage.last_context(transcript_path)
     if not last:

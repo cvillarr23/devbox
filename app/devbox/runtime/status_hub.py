@@ -179,7 +179,8 @@ class StatusHub:
         self._high = {n for n, s in statuses.items() if (s.get('usage') or {}).get('level') == 'high'}
         if before is None:
             return
-        for name in self._high - before:
+        parents = _parents(metas)
+        for name in (self._high - before) & parents:
             meta = metas.get(name, {})
             parent = store.parent_session(meta)
             if not parent or parent not in statuses or not store.link_valid(meta):
@@ -363,6 +364,12 @@ def _prs(pr):
     if not isinstance(pr, dict):
         return []
     return pr.get('prs') or [pr]
+
+
+def _parents(metas):
+    """Names that have a valid child link: the PMs. Only they hear of a child's high context, since a worker's
+    agent auto-compacts."""
+    return {store.parent_session(m) for m in metas.values() if store.parent_session(m) and store.link_valid(m)}
 
 
 def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, link_ids=(), counts=None):

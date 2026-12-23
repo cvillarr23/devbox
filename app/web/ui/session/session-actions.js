@@ -16,9 +16,9 @@ const SUCCEED_PROMPT = 'Hand off to a new session: update your hand-off with dev
   + 'Your children move to the successor and this session ends once it has started.';
 const enc = encodeURIComponent;
 
-// Past the high context level every further turn is costly, so the succession entry says so.
+// A PM past the high context level pays for every further turn, so the succession entry says so. A worker's agent auto-compacts.
 const succeedItem = (s) => ({id: 'succeed', icon: 'handoff', label: 'Hand off to a new session…',
-  ...(s.usage && s.usage.level === 'high' ? {suggested: true, hint: 'Context is large'} : {})});
+  ...(s.usage && s.usage.level === 'high' && (s.children || []).length ? {suggested: true, hint: 'Context is large'} : {})});
 
 // The menu's entries for session S. HIDE names ids that don't apply here (the page you are on
 // has no Open); EXTRA are page-specific entries kept above the divider.

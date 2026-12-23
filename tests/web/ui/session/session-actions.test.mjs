@@ -57,9 +57,10 @@ test('a watcher PR becomes the PR component props, and merged or closed ones are
   assert.equal(openPr({ref: 'nonsense'}), null);
 });
 
-test('past the high context level the succession entry is suggested', () => {
+test('past the high context level the succession entry is suggested for a PM only', () => {
   const find = (s) => actionItems(s).find((i) => i.id === 'succeed');
-  assert.equal(find({name: 'a', usage: {level: 'high', pct: 85}}).suggested, true);
+  assert.equal(find({name: 'a', children: ['b'], usage: {level: 'high', pct: 85}}).suggested, true);
+  assert.equal(find({name: 'a', children: [], usage: {level: 'high', pct: 85}}).suggested, undefined);  // a worker auto-compacts
   assert.equal(find({name: 'a', usage: {level: 'warn', pct: 65}}).suggested, undefined);
   assert.equal(find({name: 'a'}).suggested, undefined);
 });
