@@ -19,8 +19,16 @@
     if(!r.ok) throw new Error(data.error || 'Browser unavailable');
     return data;
   }
+  // The panel overlays the terminal, so while it is open the terminal takes no keys. The PM workspace
+  // keeps its own terminal state. Closing leaves a terminal on the Widgets tab inert.
+  function setPanelHidden(hidden) {
+    panel.hidden = hidden;
+    if(document.body.classList.contains('ws')) return;
+    if(!hidden && document.activeElement === term) term.blur();
+    term.inert = !hidden || document.body.classList.contains('sv-widgets');
+  }
   async function show(start = true) {
-    panel.hidden = false;
+    setPanelHidden(false);
     try {
       if(start) await browserRequest('POST');
       if(!frame.getAttribute('src')) frame.src='/browser/vnc.html?autoconnect=true&resize=scale&path=browser/websockify';
@@ -28,9 +36,9 @@
     } catch(e) {error.textContent=e.message;}
   }
   document.getElementById('browser-toggle').onclick=()=>show();
-  document.getElementById('browser-hide').onclick=()=>{panel.hidden=true;focusTerminal();};
+  document.getElementById('browser-hide').onclick=()=>{setPanelHidden(true);focusTerminal();};
   document.getElementById('browser-stop').onclick=async()=>{
-    try {await browserRequest('DELETE');frame.removeAttribute('src');panel.hidden=true;}catch(e){error.textContent=e.message;}
+    try {await browserRequest('DELETE');frame.removeAttribute('src');setPanelHidden(true);focusTerminal();}catch(e){error.textContent=e.message;}
   };
   async function ack(id,status) {await api('/links/ack',{method:'POST',body:{id,viewer,status}});}
   async function open(item, manual) {

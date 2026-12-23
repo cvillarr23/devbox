@@ -397,7 +397,7 @@ phoneWidth.addEventListener('change', () => {
     return;
   }
   document.body.classList.remove('sv-widgets');
-  term.inert = false;
+  term.inert = !document.getElementById('browser-panel').hidden && !document.body.classList.contains('ws');
   window.dispatchEvent(new Event('devbox:phone-tab'));
 });
 function showNeedsCount(id, badge) {
