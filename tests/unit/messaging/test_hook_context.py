@@ -14,6 +14,7 @@ def state(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("DEVBOX_CONFIG", str(tmp_path / "config.toml"))
     store.ensure_uid("pm", create=True)
+    store.update_meta("worker-1", {"parent": "pm:0"})  # a session with a child is a PM
     return tmp_path
 
 
@@ -35,6 +36,19 @@ def test_notice_is_sent_once_per_level(tmp_path):
     high = hook_context.context_notice("pm", transcript(tmp_path, 170_000))  # 85%
     assert "devbox succeed" in high
     assert hook_context.context_notice("pm", transcript(tmp_path, 180_000)) is None  # still high
+
+
+def test_a_worker_gets_no_notice_and_a_new_parent_does(tmp_path):
+    assert hook_context.context_notice("worker-1", transcript(tmp_path, 170_000)) is None  # no children
+    store.update_meta("worker-2", {"parent": "worker-1:0"})
+    assert "devbox succeed" in hook_context.context_notice("worker-1", transcript(tmp_path, 175_000))
+
+
+def test_the_mirror_carries_whether_the_session_is_a_pm(tmp_path):
+    assert hook_context.mirror_for("pm")["is_pm"] is True
+    assert hook_context.mirror_for("worker-1")["is_pm"] is False
+    hook_context.write_mirror("worker-1", {**hook_context.mirror_for("pm"), "is_pm": False})
+    assert hook_context.context_notice("worker-1", transcript(tmp_path, 170_000)) is None
 
 
 def test_going_straight_to_high_sends_one_notice(tmp_path):

@@ -173,6 +173,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
 async def test_prompts_opening_and_ending_are_logged_for_the_parent(rt, prompts):
     add(rt, 'pm')
     add(rt, 'child', parent='pm:0')
+    add(rt, 'grandchild', parent='child:0')  # only a PM child is named
     add(rt, 'loose')
     event(rt, 'child', 'UserPromptSubmit')  # the records come from the fixture, not hook capture
     event(rt, 'loose', 'UserPromptSubmit')
@@ -673,6 +674,7 @@ async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, p
     levels = {'child': None, 'loose': 'high'}
     add(rt, 'pm')
     add(rt, 'child', parent='pm:0')
+    add(rt, 'grandchild', parent='child:0')  # only a PM child is named
     add(rt, 'loose')
     event(rt, 'child', 'UserPromptSubmit')
     event(rt, 'loose', 'UserPromptSubmit')
@@ -691,3 +693,20 @@ async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, p
     await rt.hub.tick()
     assert len(events.read('pm', 'context_high')) == 2  # crossing again is news
     assert events.read('loose', 'context_high') == []  # no parent: nobody to tell
+
+
+@pytest.mark.asyncio
+async def test_only_a_pm_child_is_named_for_context_high(rt, prompts, monkeypatch):
+    from devbox.agents import usage
+    levels = {'worker': None, 'sub-pm': None}
+    add(rt, 'pm')
+    add(rt, 'worker', parent='pm:0')
+    add(rt, 'sub-pm', parent='pm:0')
+    add(rt, 'leaf', parent='sub-pm:0')
+    monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {'level': levels[status['name']], 'pct': 90, 'context': 1}
+                        if status.get('name') in levels else None)
+    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered: {'name': name, 'state': 'idle', 'agents': []})
+    await rt.hub.tick()
+    levels.update(worker='high', **{'sub-pm': 'high'})
+    await rt.hub.tick()
+    assert [e['child'] for e in events.read('pm', 'context_high')] == ['sub-pm']  # a worker's agent auto-compacts

@@ -186,7 +186,7 @@ SETTINGS = (
             'Tell the agent on its next prompt which of its Needs-me items you ticked or dismissed.'),
     Setting('hooks.context_notice', 'bool', True, 'Messages', 'live',
             'When a session\'s context crosses the sessions.context_warn or sessions.context_high level, tell its agent once, '
-            'suggesting a hand-off.'),
+            'suggesting a hand-off. Only a PM (a session with children) is told: a worker\'s agent auto-compacts.'),
     Setting('hooks.journal_reminder', 'bool', False, 'Messages', 'live',
             'When an agent finishes a turn after a long stretch with no journal entry, remind it once. Off: it adds a turn.'),
     Setting('hooks.journal_after', 'int', 2700, 'Messages', 'live',
