@@ -279,7 +279,8 @@ class Runtime:
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
     USER_ACTION_TIMEOUT = 60  # seconds for the helper's claim, look and type
-    USER_ACTION_LABELS = {'answer': 'answer prompts', 'input': 'type input', 'bao-token': 'store the OpenBao or Vault token'}
+    USER_ACTION_LABELS = {'answer': 'answer prompts', 'input': 'type input', 'bao-token': 'store the OpenBao or Vault token',
+                          'gh-token': 'store the GitHub login'}
 
     def __init__(self):
         self.targets = environments.load()
@@ -1379,8 +1380,8 @@ class Runtime:
         except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
             raise TargetOffline('target offline: %s' % exc) from exc
 
-    def bao_remote(self):
-        """The environment the dashboard's OpenBao or Vault token belongs in, or None when sessions run on the gateway."""
+    def login_remote(self):
+        """The environment the dashboard's OpenBao, Vault or GitHub token belongs in, or None when sessions run on the gateway."""
         name = self.default_environment
         target = self.targets.get(name)
         return None if target is None or target['type'] == 'local' else name
@@ -1395,6 +1396,14 @@ class Runtime:
                 raise HelperTooOld('The helper on %s cannot use a secrets namespace; update the target helper '
                                    '(devbox env bootstrap)' % environment)
             return await remote.call({'operation': 'bao-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
+
+    async def gh_token(self, environment, args):
+        """Run the `gh-token` operation on ENVIRONMENT's helper (store the GitHub token, look it up or log out)."""
+        async with self._target_helper(environment) as remote:
+            if 'gh-token' not in remote.features:
+                raise HelperTooOld('The helper on %s cannot store the GitHub login; update the target helper '
+                                   '(devbox env bootstrap)' % environment)
+            return await remote.call({'operation': 'gh-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
 
     async def target_doctor(self, environment):
         """The helper's doctor report from ENVIRONMENT, for Settings > Environments."""

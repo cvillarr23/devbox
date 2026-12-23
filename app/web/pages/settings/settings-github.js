@@ -7,13 +7,27 @@
     if (s.logged_in && s.scopes) out.push(['Scopes', s.scopes]);
     if (s.env_token) out.push(['Token from', `${s.env_token} in the gateway's environment`]);
     else if (s.token_source) out.push(['Token stored in', s.token_source]);
+    if (s.target) out.push([`On ${s.target.environment}, where sessions run`, targetText(s.target)]);
     return out;
+  }
+
+  function targetText(t) {
+    if (t.error) return t.error;
+    if (t.env_token) return `${t.env_token} in its environment`;
+    return t.logged_in ? t.user : 'Not logged in';
+  }
+
+  // True when the gateway is logged in and the target sessions run on is not: the push can be retried.
+  function canPush(s) {
+    return Boolean(s.logged_in && s.target && !s.target.logged_in && !s.target.env_token);
   }
 
   // {text, err} about the login in progress or the last one, or null when there is nothing to say.
   function loginNote(login) {
     const state = (login && login.state) || 'idle';
     if (state === 'pending') return {text: `Waiting for approval on github.com. The code is valid for ${Math.max(1, Math.round((login.expires_in || 0) / 60))} more min.`};
+    if (state === 'done' && login.target_error) return {text: `Logged in on the gateway, but not on ${login.target}: ${login.target_error}`, err: true};
+    if (state === 'done' && login.target) return {text: `Logged in on the gateway and on ${login.target}. The PR watcher and wait-ci use it right away.`, ok: true};
     if (state === 'done') return {text: 'Logged in. The PR watcher and wait-ci use it right away.', ok: true};
     if (state === 'expired') return {text: 'The code expired before it was approved. Log in again.', err: true};
     if (state === 'denied') return {text: 'The login was denied on github.com.', err: true};
@@ -26,7 +40,7 @@
     return s.env_token ? `${s.env_token} is set in the gateway's environment, and it wins over this login. Change it where it is set.` : '';
   }
 
-  const helpers = {rows, loginNote, envNote};
+  const helpers = {rows, loginNote, envNote, canPush};
   if (typeof module !== 'undefined') module.exports = helpers;
   root.devboxSettingsGithub = helpers;
 })(typeof window !== 'undefined' ? window : globalThis);

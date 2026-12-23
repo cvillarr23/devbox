@@ -20,7 +20,7 @@ The token never reaches the browser. The dashboard only receives the one-time co
 
 ## Log out
 
-**Log out** runs `gh auth logout` on the gateway for every github.com account. GitHub keeps the token valid until you revoke it under **Settings → Applications → GitHub CLI** on github.com.
+**Log out** runs `gh auth logout` on the gateway for every github.com account, then on the target sessions run on ([below](#sessions-on-other-targets)). GitHub keeps the token valid until you revoke it under **Settings → Applications → GitHub CLI** on github.com.
 
 ## GH_TOKEN takes precedence
 
@@ -28,4 +28,8 @@ When `GH_TOKEN` or `GITHUB_TOKEN` is set in the gateway's environment, `gh` uses
 
 ## Sessions on other targets
 
-This login is for the gateway's own `gh`. Sessions on the gateway use the same home, so they share it. Sessions on a remote target (an SSH host or a workers pod) still log in there with `gh auth login` in a session terminal for now.
+Sessions on the gateway share its home, so they share its login. When sessions run in another environment by default (the workers pod, or an SSH target set as the default environment), each new login is also delivered there. The gateway reads its token with `gh auth token` and hands it to that target's helper. The helper runs `gh auth login --with-token` and `gh auth setup-git`, so `gh` and `git push` over https work in its sessions too. The token goes from the gateway to the helper over the helper's own connection and is never echoed back.
+
+The section shows the target's login on its own row. If the delivery failed (the target was offline, or its helper predates the `gh-token` feature: run `devbox env bootstrap`), the gateway stays logged in and the section says so. **Copy login to <environment>** retries the delivery. **Log out** logs the gateway out first and then the target. When the target can't be reached, its row says it is still logged in there.
+
+Other environments, the ones that aren't the default, still log in with `gh auth login` in a session terminal.

@@ -8,7 +8,7 @@ import {copyText} from '../../ui/base/cmd.js';
 
 const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
-const {rows: githubRows, loginNote, envNote} = window.devboxSettingsGithub;
+const {rows: githubRows, loginNote, envNote, canPush} = window.devboxSettingsGithub;
 
 export function Pairs({pairs}) {
   return html`<${List}>${pairs.map(([name, value]) => html`<${Row} key=${name} title=${String(value)} meta=${name}/>`)}<//>`;
@@ -68,6 +68,11 @@ export function GitHubSection() {
       if (tab) { tab.opener = null; tab.location = progress.verification_uri; }
     } catch (e) { if (tab) tab.close(); setError(e.message); } finally { setBusy(false); }
   };
+  const push = async () => {
+    setBusy(true); setError('');
+    try { const t = await api('/api/github/push', 'POST', {}); ++ticket.current; setState((s) => ({...s, ...t})); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
   const logout = async () => {
     setAsking(false); setBusy(true); setError('');
     try { const s = await api('/api/github/logout', 'POST', {}); ++ticket.current; setState(s); }
@@ -80,11 +85,12 @@ export function GitHubSection() {
     ${pending && html`<${DeviceCode} login=${login}/>`}
     <div class="dx-actions">
       <${Button} variant=${state.logged_in ? '' : 'primary'} loading=${busy} disabled=${locked || pending} onClick=${start}>${state.logged_in ? 'Log in again' : 'Log in to GitHub'}<//>
+      ${canPush(state) && html`<${Button} loading=${busy} onClick=${push}>Copy login to ${state.target.environment}<//>`}
       ${state.logged_in && html`<${Button} variant="danger" disabled=${locked || busy} onClick=${() => setAsking(true)}>Log out<//>`}
       ${problem && html`<${Button} variant="ghost" onClick=${load}>Check again<//>`}</div>
     ${locked && html`<p class="dx-note">${envNote(state)}</p>`}
     <${Status} status=${problem ? {text: problem, err: true} : loginNote(login)}/>
-    ${asking && html`<${Confirm} title="Log out of GitHub?" confirm="Log out" danger onYes=${logout} onNo=${() => setAsking(false)}>gh on the gateway forgets its github.com accounts. The PR watcher and wait-ci stop working until you log in again. The token itself stays valid until you revoke it on github.com.<//>`}`;
+    ${asking && html`<${Confirm} title="Log out of GitHub?" confirm="Log out" danger onYes=${logout} onNo=${() => setAsking(false)}>gh on the gateway${state.target ? ' and on ' + state.target.environment : ''} forgets its github.com accounts. The PR watcher and wait-ci stop working until you log in again. The token itself stays valid until you revoke it on github.com.<//>`}`;
 }
 
 export function SecuritySection({about}) {

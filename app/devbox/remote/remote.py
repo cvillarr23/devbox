@@ -71,7 +71,7 @@ def queue_request(operation, args):
 # Operations that act as the user. Only the gateway sends them, over the rpc
 # transport it started; agents' CLI and MCP calls reach the gateway through the
 # request queue below, which refuses them.
-USER_OPERATIONS = ('answer', 'input', 'bao-token')
+USER_OPERATIONS = ('answer', 'input', 'bao-token', 'gh-token')
 
 
 def snapshot(names, responses, typing=False):
@@ -177,6 +177,20 @@ def forward(port):
                     sock.shutdown(socket.SHUT_WR)
 
 
+def _gh_token(request):
+    """The `gh-token` operation: store the gateway's GitHub token in this host's gh, look it up, or log out."""
+    from devbox.secrets import gh_token
+    if request['action'] == 'write':
+        gh_token.write(request['token'])
+        return {'ok': True}
+    if request['action'] == 'status':
+        return gh_token.status()
+    if request['action'] == 'logout':
+        gh_token.logout()
+        return {'ok': True}
+    raise ValueError('Unknown gh-token action')
+
+
 def rpc(request):
     op = request['operation']
     if op == 'hello':
@@ -253,6 +267,8 @@ def rpc(request):
         if request['action'] == 'status':
             return vault_token.status(request['addr'], request.get('namespace') or '', request.get('label') or 'OpenBao')
         raise ValueError('Unknown bao-token action')
+    if op == 'gh-token':  # the gateway's GitHub login, delivered by the dashboard; the token is never echoed back
+        return _gh_token(request)
     if op in USER_OPERATIONS:
         from devbox.agents import prompt_answer
         if not store.valid_name(request['session']):

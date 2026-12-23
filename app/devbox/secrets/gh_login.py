@@ -6,17 +6,16 @@ expiring one. The browser only sees the one-time code, the verification URL and 
 useless without the user's own GitHub session.
 """
 import asyncio
-import json
 import os
 import re
 import time
 
-HOST = 'github.com'
+from devbox.secrets.gh_token import ENV_TOKENS, HOST, accounts, env_token, summary, trim
+
 EXTRA_SCOPES = 'workflow'  # gh adds its defaults: repo, read:org and gist
 TTL_SECONDS = 900  # GitHub's device codes last 15 minutes
 CODE_WAIT = 15
 RUN_TIMEOUT = 20
-ENV_TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN')
 CODE = re.compile(r'\b([A-Z0-9]{4}-[A-Z0-9]{4})\b')
 VERIFY_URL = re.compile(r'https://\S+/login/device\S*')
 # Keep gh from opening a browser on the gateway (the image's BROWSER opens one in the dashboard),
@@ -32,18 +31,6 @@ class EnvTokenSet(GhError):
     """A token in the gateway's environment wins over any stored login, so logging in or out would do nothing."""
 
 
-def env_token(env=None):
-    """The name of the environment variable gh takes its token from, or ''."""
-    env = os.environ if env is None else env
-    return next((name for name in ENV_TOKENS if env.get(name, '').strip()), '')
-
-
-def _trim(text):
-    """The last lines of gh's output, short enough to show."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return ' '.join(lines[-3:])[-300:] or 'no output'
-
-
 def _outcome(returncode, output):
     """The finished login's state and, for a failure, gh's reason."""
     if returncode == 0:
@@ -53,24 +40,13 @@ def _outcome(returncode, output):
         return 'expired', ''
     if 'denied' in lower:
         return 'denied', ''
-    return 'failed', _trim(output)
-
-
-def _summary(account, token_var):
-    """The status the dashboard shows for gh's active github.com account. Never includes the token."""
-    if account is None:
-        return {'host': HOST, 'logged_in': False, 'env_token': token_var}
-    summary = {'host': HOST, 'logged_in': account.get('state') == 'success', 'user': str(account.get('login') or ''),
-               'scopes': str(account.get('scopes') or ''), 'token_source': str(account.get('tokenSource') or ''),
-               'env_token': token_var}
-    if not summary['logged_in']:
-        summary['error'] = 'The GitHub token of %s no longer works; log in again.' % (summary['user'] or HOST)
-    return summary
+    return 'failed', trim(output)
 
 
 class GhLogin:
-    def __init__(self, gh='gh', clock=time.monotonic, ttl=TTL_SECONDS, code_wait=CODE_WAIT):
-        self.gh, self.clock, self.ttl, self.code_wait = gh, clock, ttl, code_wait
+    def __init__(self, gh='gh', clock=time.monotonic, ttl=TTL_SECONDS, code_wait=CODE_WAIT, on_login=None):
+        """ON_LOGIN, when given, is awaited after a login succeeds; the dict it returns joins the outcome."""
+        self.gh, self.clock, self.ttl, self.code_wait, self.on_login = gh, clock, ttl, code_wait, on_login
         self.flow = None
         self._proc = None
         self._task = None
@@ -85,7 +61,7 @@ class GhLogin:
             await _kill(proc)
             raise GhError('gh %s timed out' % args[0]) from None
         if proc.returncode:
-            raise GhError(_trim(err.decode(errors='replace')))
+            raise GhError(trim(err.decode(errors='replace')))
         return out.decode(errors='replace')
 
     async def _spawn(self, args, **pipes):
@@ -98,16 +74,17 @@ class GhLogin:
     async def _accounts(self):
         out = await self._run(['auth', 'status', '--hostname', HOST, '--json', 'hosts'])
         try:
-            hosts = json.loads(out).get('hosts') or {}
-        except (ValueError, AttributeError):
-            raise GhError('gh auth status returned no JSON') from None
-        return [a for a in hosts.get(HOST) or [] if isinstance(a, dict)]
+            return accounts(out)
+        except ValueError as exc:
+            raise GhError(str(exc)) from None
 
     async def status(self):
         """Who gh is logged in as on github.com, plus the login in progress."""
-        accounts = await self._accounts()
-        active = next((a for a in accounts if a.get('active')), None)
-        return {**_summary(active, env_token()), 'login': self.progress()}
+        return {**summary(await self._accounts(), env_token()), 'login': self.progress()}
+
+    async def token(self):
+        """gh's github.com token, to hand to a remote target's helper. Never shown or logged."""
+        return (await self._run(['auth', 'token', '--hostname', HOST])).strip()
 
     async def start(self):
         """Start gh's device login, or return the one already waiting. Returns progress()."""
@@ -141,8 +118,9 @@ class GhLogin:
         except asyncio.TimeoutError:
             await _kill(proc)
             state, error = 'expired', ''
-        self.flow = {'state': state, **({'error': error} if error else {})}
         self._proc = None
+        delivered = await self.on_login() if state == 'done' and self.on_login else {}
+        self.flow = {'state': state, **({'error': error} if error else {}), **delivered}
         print('github-login outcome=%s' % state, flush=True)
 
     def _pending(self):
@@ -193,7 +171,7 @@ async def _read_code(proc):
         line = (await proc.stdout.readline()).decode(errors='replace')
         if not line:
             await proc.wait()
-            raise GhError('gh login did not start: %s' % _trim(seen))
+            raise GhError('gh login did not start: %s' % trim(seen))
         seen += line
         code = code or _match(CODE, line, 1)
         url = url or _match(VERIFY_URL, line, 0)
