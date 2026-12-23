@@ -3,6 +3,7 @@
 // parseMarkdown in ui/base/markdown-model.js, which keeps no raw HTML.
 import * as N from '../ui/widgets/needs/needs-panel.js';
 import * as B from '../ui/widgets/board/board-panel.js';
+import {watchRequests} from '../ui/session/membership.js';
 import {M, ws, cardsOn, hideKey} from './state.js';
 import {html, render as renderUi, TabBar} from 'devbox/ui';
 import {el} from './dom.js';
@@ -44,7 +45,7 @@ function start(options) {
     if (ws.state) renderTabs();  // the Children tab's highlight follows ws-open
     if (ws.state && ws.mode === 'board') renderBoard();  // the layout changes, and a read missed while covered starts
   });
-  if (window.devboxMembership) devboxMembership.watchRequests(ws.ctx.pm, ws.rail);
+  watchRequests(ws.ctx.pm, ws.rail);
   connect();
   // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
   new MutationObserver(() => {

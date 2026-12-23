@@ -2,6 +2,8 @@
 // Each is a component; text from the server goes through htm, which escapes it.
 import {html, useState, useEffect, useRef, Button, Badge, Field, Input, Textarea, Select, Switch, Cmd, List, Row, Modal, Overlay, Empty} from 'devbox/ui';
 import {api} from './settings-api.js';
+import {UpdateBanner} from '../../ui/app/update-banner.js';
+import {describe as describeUpdate} from '../../ui/app/update-model.js';
 
 const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
@@ -23,16 +25,11 @@ function Status({status}) {
 export function UpdatesSection() {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
-  const banner = useRef(null);
   const load = (refresh) => api('/api/updates' + (refresh ? '?refresh=1' : '')).then(setState, (e) => setError(e.message));
   useEffect(() => { load(false); }, []);
-  useEffect(() => {
-    const ub = window.devboxUpdates;
-    if (state && ub && banner.current) { banner.current.replaceChildren(); ub.render(banner.current, ub.describe(state)); }
-  }, [state]);
   const check = (refresh) => { setError(''); load(refresh); };
   if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${() => check(false)}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
-  return html`${error && html`<${Empty} err title=${error}/>`}<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => check(true)}>Check now<//></div><div class="dx-update" ref=${banner}></div>`;
+  return html`${error && html`<${Empty} err title=${error}/>`}<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => check(true)}>Check now<//></div><${UpdateBanner} d=${describeUpdate(state)}/>`;
 }
 
 export function SecuritySection({about}) {

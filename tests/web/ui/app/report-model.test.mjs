@@ -1,8 +1,9 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
-const R=require('../../../app/web/legacy/report-dialog.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {ui, WEB} from '../_load.mjs';
+
+const R = await ui('app/report-model.js');
 
 test('sessions and errors start unchecked unless one session was picked',()=>{
   assert.deepEqual(R.initialState().selected,['version','doctor','environment']);
@@ -27,7 +28,7 @@ test('the full report goes on the clipboard only when the link carries a summary
 });
 
 test('the section ids match the server report layout',()=>{
-  const src=fs.readFileSync(path.join(__dirname,'..','..','..','app','devbox','gateway','report.py'),'utf8');
+  const src=fs.readFileSync(WEB+'../devbox/gateway/report.py','utf8');
   const listed=/SECTIONS = \(([^)]*)\)/.exec(src)[1].split(',').map((s)=>s.trim().replace(/'/g,''));
   assert.deepEqual(R.ALL,listed);
 });

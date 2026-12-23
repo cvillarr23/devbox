@@ -335,10 +335,10 @@ def _session_not_found(rt, name):
                             content_type='application/json')
 
 
-# Old paths of the files that moved into web/pages/, web/legacy/ and the pages/ and ui/ subfolders. A page
-# opened before a move still loads some of them lazily (PM view: workspace-model, membership,
+# Old paths of the files that moved into web/pages/ and the pages/ and ui/ subfolders, and of the classic
+# scripts that were in web/legacy/ until they became ui/ modules (from both their flat and legacy/ paths).
+# A page opened before a move still loads some of them lazily (PM view: workspace-model, membership,
 # home-model, widget-host; view.js: session-actions); static() redirects them to the new path.
-# A legacy script ported to ui/ redirects from both its flat and its legacy/ path.
 # TODO: drop once no page from before the move can still be open.
 MOVED_STATIC = {name: 'pages/' + name for name in (
     'index.html', 'home.js', 'view.html', 'widget-host.js',
@@ -346,13 +346,12 @@ MOVED_STATIC = {name: 'pages/' + name for name in (
     'settings/settings.html', 'settings/settings.js', 'settings/settings-api.js', 'settings/settings-sections.js',
     'settings/settings-environments.js', 'settings/settings-updates.js',
     'catalog/catalog.html', 'catalog/catalog.js', 'graph/graph.html', 'graph/graph.js',
-)} | {name: 'legacy/' + name for name in (
-    'membership.js', 'report-dialog.js', 'update-banner.js',
 )} | {old + name.rpartition('/')[2]: 'ui/' + name for old in ('', 'legacy/') for name in (
-    'session/workspace-model.js', 'session/home-model.js', 'terminal/typing-lease.js', 'terminal/client-mode.js',
-    'terminal/browser-clipboard.js', 'terminal/browser-panel.js',
+    'session/workspace-model.js', 'session/home-model.js', 'session/membership.js', 'terminal/typing-lease.js',
+    'terminal/client-mode.js', 'terminal/browser-clipboard.js', 'terminal/browser-panel.js',
 )} | {old + name: 'ui/' + new for old in ('', 'legacy/') for name, new in (
     ('session-cards.js', 'session/cards-model.js'), ('usage-chip.js', 'session/usage-model.js'),
+    ('report-dialog.js', 'app/report-dialog.js'), ('update-banner.js', 'app/update-banner.js'),
 )} | {
     'ui/' + name.rpartition('/')[2]: 'ui/' + name for name in (
     'base/html.js', 'base/icons.js', 'base/button.js', 'base/badge.js', 'base/chip.js', 'base/progress.js',

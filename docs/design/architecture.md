@@ -75,7 +75,7 @@ What runs on a target is the subset of the package listed in `BUNDLE_APP_FILES` 
 
 ## Web UI
 
-`app/web/` holds the dashboard pages and their scripts (`pages/`), the pre-framework shared scripts (`legacy/`), the component framework (`ui/`, see [Dashboard UI](ui.md)), the PM workspace's modules (`pm-workspace/`), the sidebar widgets (`widgets/`) and vendored libraries (`vendor/`). The gateway serves it under `/static/` with release-tagged URLs and an import map.
+`app/web/` holds the dashboard pages and their scripts (`pages/`), the component framework (`ui/`, see [Dashboard UI](ui.md)), the PM workspace's modules (`pm-workspace/`), the sidebar widgets (`widgets/`) and vendored libraries (`vendor/`). The gateway serves it under `/static/` with release-tagged URLs and an import map.
 
 ## Tests
 
