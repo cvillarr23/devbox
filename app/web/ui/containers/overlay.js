@@ -1,3 +1,4 @@
+import {render} from 'preact';
 import {useEffect, useRef} from 'preact/hooks';
 import {html, cx} from '../base/html.js';
 import {IconButton} from '../base/button.js';
@@ -43,4 +44,16 @@ export function Overlay({sheet, onClose, children}) {
     trapTab(e, root.current);
   };
   return html`<div class=${cx('dx-scrim', sheet && 'sheet')} ref=${root} onKeyDown=${onKey} onClick=${(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}>${children}</div>`;
+}
+
+// Shows VIEW(close) in a host of its own at the end of the page, for a dialog opened from outside a
+// component tree. close() unmounts it after the event that closed it, so a page's own Esc handler
+// still sees the host. CLASS_NAME names the host, for a page that styles or detects it.
+export function openOverlay(view, className = '') {
+  const host = document.createElement('div');
+  host.className = className;
+  document.body.append(host);
+  const close = () => setTimeout(() => { render(null, host); host.remove(); });
+  render(view(close), host);
+  return close;
 }

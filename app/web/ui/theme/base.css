@@ -360,8 +360,13 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-page .dx-section .bd > [data-key], .dx-page .dx-section .bd > form { padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line-soft); display: grid; gap: var(--s-3) }
 .dx-page .dx-section .bd > .dx-field, .dx-page .dx-section .bd > .dx-note, .dx-page .dx-section .bd > .dx-list, .dx-page .dx-section .bd > .dx-actions, .dx-page .dx-section .bd > div { padding: var(--s-3) var(--pad-x) }
 
-/* The "devbox vX is available" banner (update-banner.js), on the home page and under Settings. */
-.dx-update { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--r-panel); padding: var(--s-4) var(--pad-x); margin: var(--s-4) auto; max-width: 1200px; display: grid; gap: var(--s-3) }
+/* Report a problem (ui/app/report-dialog.js): the section checkboxes and the report text. */
+.dx-report-boxes { display: grid; gap: var(--s-2) }
+.dx-report-box { display: flex; gap: var(--s-3); align-items: center }
+#report-body { font: var(--fs-xs)/1.4 var(--font-mono) }
+
+/* The "devbox vX is available" banner (ui/app/update-banner.js), on the home page and under Settings. */
+.dx-update { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--r-panel); padding: var(--s-4) var(--pad-x); margin: var(--s-4) auto; max-width: 1200px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3) }
 .dx-update[hidden] { display: none }
 .dx-update .update-head { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center }
 .dx-update .update-head .dx-btn { margin-left: auto }

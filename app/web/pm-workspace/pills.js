@@ -2,6 +2,7 @@
 // its ⋯ menu.
 import {html, registry, WorkItem, SessionActions} from 'devbox/ui';
 import {cardPr} from '../ui/session/home-model.js';
+import {detach} from '../ui/session/membership.js';
 import {M, ws, isPhone, hideKey} from './state.js';
 import {render, showMessages} from './index.js';
 import {setMaximized, syncFrames} from './frames.js';
@@ -32,7 +33,7 @@ function childItems(n, inHeader) {
     inHeader && !isPhone() && {id: 'maximize', icon: 'split', label: 'Maximize', run: () => setMaximized(true)},
     {id: 'hide-terminal', icon: 'terminal', label: hidden ? 'Show terminal' : 'Hide terminal', run: () => { ws.ctx.prefs.set(hideKey(), !hidden); render(); syncFrames(); }},
     {id: 'message', icon: 'message', label: 'Message', run: () => showMessages(n.name)},
-    window.devboxMembership && {id: 'detach', icon: 'handoff', label: 'Detach', run: () => devboxMembership.detach(n.name, ws.ctx.pm)}].filter(Boolean);
+    {id: 'detach', icon: 'handoff', label: 'Detach', run: () => detach(n.name, ws.ctx.pm)}].filter(Boolean);
 }
 
 // The session's ⋯ menu (Open, Terminal, Hand off, Restart, Kill, and the child's own items).

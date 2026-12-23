@@ -1,6 +1,7 @@
 import {html} from '../base/html.js';
 import {Icon} from '../base/icons.js';
 import {Button, IconButton} from '../base/button.js';
+import {openReport} from '../app/report-dialog.js';
 
 // The one bar at the top of every page: brand, a breadcrumb, then grouped actions on the right.
 // Group actions with <span class="tgrp"> and separate groups with <span class="div">.
@@ -12,5 +13,5 @@ export function TopBar({crumb, children}) {
 export function PageActions({onNew}) {
   return html`<${Button} variant="primary" icon="plus" onClick=${onNew}>New session<//>
     <${IconButton} icon="sliders" label="Settings" onClick=${() => { location.href = '/settings'; }}/>
-    <${IconButton} icon="flag" label="Report a problem" onClick=${() => window.devboxReport.open()}/>`;
+    <${IconButton} icon="flag" label="Report a problem" onClick=${() => openReport()}/>`;
 }

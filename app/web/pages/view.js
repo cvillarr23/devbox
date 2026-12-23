@@ -355,16 +355,6 @@ async function startWidgets() {
   }
 }
 
-function loadScript(src) {
-  return new Promise((resolve) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = resolve;
-    s.onerror = () => { console.error('failed to load', src); resolve(); };
-    document.head.appendChild(s);
-  });
-}
-
 // --- panes: rail | terminal | widgets (pages/panes.js) ----------------------
 // Layout, widths, folds, the rail's peek and the widgets drawer, remembered per browser.
 const byId = (id) => document.getElementById(id);
@@ -430,7 +420,6 @@ async function activateWorkspace() {
   workspaceOn = true;
   if (widgetHost) widgetHost.setLevel('pm');
   document.getElementById('pm-view-btn').hidden = true;
-  await loadScript(ASSET + 'legacy/membership.js');
   await import(ASSET + 'pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
   const panes = await panesReady.catch(() => null);  // without them the rail stays full width, as before
   const rail = document.getElementById('ws-rail');

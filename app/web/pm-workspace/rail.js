@@ -4,6 +4,7 @@ import * as N from '../ui/widgets/needs/needs-panel.js';
 import * as B from '../ui/widgets/board/board-panel.js';
 import {html, render, useState, useEffect, Badge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot} from 'devbox/ui';
 import {describe as describeUsage} from '../ui/session/usage-model.js';
+import * as membership from '../ui/session/membership.js';
 import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
@@ -143,8 +144,7 @@ function EndedRow({n}) {
 
 // Adopt… reads the sessions before its picker opens; a failed read shows on the rail.
 async function adopt() {
-  if (!window.devboxMembership) return;
-  try { await devboxMembership.adopt(ws.ctx.pm); } catch (e) { showRailError('Could not adopt a session: ' + ((e && e.message) || 'network error')); }
+  try { await membership.adopt(ws.ctx.pm); } catch (e) { showRailError('Could not adopt a session: ' + ((e && e.message) || 'network error')); }
 }
 
 async function addShell() {

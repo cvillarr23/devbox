@@ -139,9 +139,9 @@ tests/
     agents/ store/ secrets/ widgets/ messaging/ ci/ install/
     runtime/ remote/ gateway/ cli/
   web/               # node --test, in the same folders as app/web/
-    legacy/ pages/   # tests of app/web/legacy/ and app/web/pages/
+    pages/           # tests of app/web/pages/
     ui/              # _load.mjs, the catalog snapshot test and __snapshots__/, then
-                     # base/ containers/ theme/ widgets/ session/ as in app/web/ui/
+                     # base/ containers/ theme/ widgets/ session/ terminal/ app/ as in app/web/ui/
   repo/              # files outside app/: Dockerfile, compose, bin/, config/,
                      # scripts/ (installers, release, backup, check_skills)
   smoke/             # *_smoke.py and *_check.py scripts, work/
@@ -160,7 +160,7 @@ Where a test goes:
 
 CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`.
 
-## Web: `pages/` and `legacy/`
+## Web: `pages/` and the ui/ modules that replaced `legacy/`
 
 ```
 app/web/
@@ -170,18 +170,17 @@ app/web/
                                 settings-environments.js settings-updates.js
                  graph/         graph.html graph.js     the session graph
                  catalog/       catalog.html catalog.js /dev/components
-  legacy/        pre-framework classic scripts: membership report-dialog update-banner
   pm-workspace/  the PM workspace's ES modules (a feature tree, like widgets/)
   ui/            component framework: index.js and importmap.json at the top, then
-                 base/ containers/ theme/ widgets/<widget>/ session/ fixtures/
+                 base/ containers/ theme/ widgets/<widget>/ session/ terminal/ app/ fixtures/
   widgets/       sidebar widgets, loaded by name
   vendor/        vendored libraries
   workspace.js   shim for pages opened before pm-workspace/ existed; stays at its path
 ```
 
-`pages/` holds each HTML page with its own scripts, whether they're on the framework or not. `legacy/` holds the shared classic scripts (no `import`, no `devbox/ui`) and makes the migration backlog visible: a script is deleted from it once its `ui/` replacement lands (#536 ports them: `workspace-model`, `session-cards`, `home-model` and `usage-chip` are now `ui/session/` modules, and the session page's terminal scripts are in `ui/terminal/`). `widget-host.js` is an ES module on `devbox/ui`, so it sits in `pages/` beside `view.html`, not in `legacy/`.
+`pages/` holds each HTML page with its own scripts. `legacy/` held the shared classic scripts from before the framework (no `import`, globals such as `window.devboxCards`). #536 made each one an ES module in `ui/`: the models and membership in `ui/session/` (`workspace-model`, `cards-model` from `session-cards`, `home-model`, `usage-model` from `usage-chip`, `membership`), the session page's terminal side in `ui/terminal/` (`typing-lease`, `client-mode`, `browser-clipboard`, `browser-panel`), and the page chrome in `ui/app/` (`report-dialog`, `update-banner`). The folder is gone.
 
-`server.page()` reads pages from `pages/`. A page opened before the move can still load scripts lazily by their old flat paths (PM view loads `workspace-model.js`, `membership.js`, `home-model.js` and `widget-host.js`), so `server.MOVED_STATIC` lists every old flat path, and `static()` redirects it to the new one, keeping any release tag. A redirect rather than serving the file there, because an ES module such as `widget-host.js` resolves its relative imports against its own URL. The table goes away, like the docs stubs, once no page from before the move can still be open.
+`server.page()` reads pages from `pages/`. A page opened before the move can still load scripts lazily by their old flat paths (PM view loads `workspace-model.js`, `membership.js`, `home-model.js` and `widget-host.js`), so `server.MOVED_STATIC` lists every old flat path and every old `legacy/` path, and `static()` redirects it to the new one, keeping any release tag. A redirect rather than serving the file there, because an ES module such as `widget-host.js` resolves its relative imports against its own URL. The table goes away, like the docs stubs, once no page from before the move can still be open.
 
 ## Docs: by audience
 

@@ -47,7 +47,7 @@ Preact 10 + htm, vendored with no build step (the #398 ADR):
 - `app/web/vendor/preact/` holds `preact.module.js`, `hooks.module.js`, `htm.module.js` and `render-to-string.module.js`. Versions are in `REVISION` and licenses in `LICENSE`. The fonts are in `app/web/vendor/fonts/`. `app/web/vendor/dagre/` holds dagre's ES module build (with graphlib bundled), which lays out the graph view.
 - `app/web/ui/importmap.json` maps `preact`, `preact/hooks`, `htm`, `dagre` and `devbox/ui`. A page puts `<!--devbox-importmap-->` in its `<head>`, and `page()` in `app/devbox/gateway/server.py` replaces it with the import map. That happens before the `/static/` URLs get the release tag, so module URLs are versioned like every other asset.
 - Templates are tagged literals, not JSX: ``html`<${Row} title=${t}/>` ``. htm escapes text by default.
-- The classic scripts left in `app/web/legacy/` keep working until they're ported (#536). A page loads them before its modules, and modules reach them through their `window` globals. Ported models are ES modules that pages and components import.
+- Everything is an ES module: pages, components and models import each other, with no `window` globals between them. `pages/settings/settings-updates.js` and `settings-environments.js` are the last classic page scripts.
 
 **When to add Vite** (React or Preact): when TypeScript is wanted, when the desktop app needs a bundled build anyway, or when a library worth having can't run without a bundler. Moving over is mechanical: htm templates become JSX.
 
@@ -78,12 +78,14 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` (with `PageActions`: New session, Settings, Report), `TabBar` (the phone's bottom tabs), `Splitter` (resizes the pane beside it: drag, arrow keys, Home and End, double-click resets) |
 | States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
-| Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close) |
+| Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close), `openOverlay(view)` (a dialog opened from outside a component tree) |
 | Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
 | Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/widgets/activity/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/widgets/board/board-model.js`) |
 | PM workspace | `PromptCard` (a pending prompt: permission, plan with its read-to-the-end gate, question steps; locked while someone types), `Thread` and `Compose` (a message thread and its compose box) |
 | PM rail | `RailRow` (lead dot or icon, title and time, meta line, todo bar, fold and ⋯; `dots` draws it as its lead with the count over it), `RailGroup` (a section head, or a folded one; a hairline with `dots`), `RailActions`, `RailFold` (Fold rail / Expand rail), `StateDot` |
 | Graph | `GraphCanvas` (pan, zoom, Fit, legend), `GraphNode`, `GraphEdge`, `GraphLegend`, `GraphFilters` (a `multi` FilterBar of node types and Needs me only), `GraphDetail` (the selection panel), `GraphTree` (the phone's rows); the pure model and layout are `ui/session/graph-model.js` |
+| Page chrome | `ReportDialog` and `openReport()` (Report a problem; `ui/app/report-model.js`), `UpdateBanner` (`ui/app/update-model.js`) |
+| Session page | `LinksSection` (links agents sent, above the widgets; `ui/terminal/browser-panel.js`), `AdoptPicker` and `MembershipRequests` (`ui/session/membership.js`) |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
 Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list.

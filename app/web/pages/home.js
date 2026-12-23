@@ -3,6 +3,9 @@
 import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, PageActions, NewSessionModal, Badge, ContextBadge, Button, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 import * as H from '../ui/session/home-model.js';
 import * as S from '../ui/session/cards-model.js';
+import {joinPm} from '../ui/session/membership.js';
+import {openReport} from '../ui/app/report-dialog.js';
+import {mountUpdateBanner} from '../ui/app/update-banner.js';
 
 const C = window.DEVBOX_CONFIG;
 const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;
@@ -42,8 +45,8 @@ function usePhone() {
 // The ⋯ menu every card and row carries; Report and Adopt are the home page's own entries.
 function SessionMenu({s, sessions, refresh, report, kill}) {
   const extra = [
-    s.kind !== 'shell' && {id: 'adopt', icon: 'handoff', label: S.parentOf(s) ? 'Move…' : 'Adopt…', run: () => window.devboxMembership.joinPm(s.name, refresh).catch((e) => report(e.message))},
-    {id: 'report', icon: 'flag', label: 'Report a problem', run: () => window.devboxReport.open({session: s.name})}].filter(Boolean);
+    s.kind !== 'shell' && {id: 'adopt', icon: 'handoff', label: S.parentOf(s) ? 'Move…' : 'Adopt…', run: () => joinPm(s.name, refresh).catch((e) => report(e.message))},
+    {id: 'report', icon: 'flag', label: 'Report a problem', run: () => openReport({session: s.name})}].filter(Boolean);
   return html`<${SessionActions} session=${s} sessions=${sessions} extra=${extra} urls=${{terminal: `/s/${s.port - C.portStart}/`}} onChanged=${refresh} onKill=${kill} onError=${report}/>`;
 }
 
@@ -198,3 +201,4 @@ function Home() {
 }
 
 render(html`<${Home}/>`, document.getElementById('home'));
+mountUpdateBanner(document.getElementById('update'));

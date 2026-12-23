@@ -1,6 +1,12 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const U=require('../../../app/web/legacy/update-banner.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {ui, vendor, WEB} from '../_load.mjs';
+
+const U = await ui('app/update-model.js');
+const {UpdateBanner} = await ui('app/update-banner.js');
+const {html} = await ui('base/html.js');
+const {render} = await vendor('preact/render-to-string.module.js');
 
 const summary=(extra={})=>({current:'0.3.0',available:true,kind:'docker',
   latest:{version:'0.3.1',notes:'## Fixes',url:'https://github.com/cvillarr23/devbox/releases/tag/v0.3.1',verified:true},
@@ -32,30 +38,21 @@ test('only an https release link is kept',()=>{
   assert.equal(U.describe(s).url,'');
 });
 
-// Just enough DOM for render(): elements with children, text and attributes.
-function fakeRoot(stored={}) {
-  const make=(tag)=>({tag,children:[],textContent:'',className:'',hidden:false,
-    append(...c){this.children.push(...c);},replaceChildren(){this.children=[];}});
-  return {document:{createElement:make},localStorage:{getItem:k=>stored[k]??null,setItem:(k,v)=>{stored[k]=v;}},make};
+// The banner as HTML, with STORED as this browser's "Later" record.
+function banner(d, stored = {}) {
+  globalThis.localStorage = {getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; }};
+  return render(html`<${UpdateBanner} d=${d}/>`);
 }
-const texts=(e)=>[e.textContent,...e.children.flatMap(texts)].filter(Boolean);
 
-test('render shows the title, commands and notes, and Later hides this version',()=>{
-  const stored={};
-  const root=fakeRoot(stored),box=root.make('section');
-  Object.assign(globalThis,{document:root.document,localStorage:root.localStorage});
-  U.render(box,U.describe(summary()));
-  assert.equal(box.hidden,false);
-  const all=texts(box);
-  assert.ok(all.includes('devbox v0.3.1 is available')&&all.includes('Release notes')&&all.includes('## Fixes'));
-  assert.ok(all.includes('docker compose pull && docker compose up -d'));
-  const later=box.children[0].children.find(c=>c.textContent==='Later');
-  later.onclick();
-  assert.equal(JSON.parse(stored['devbox.update.dismissed']).version,'0.3.1');
-  U.render(box,U.describe(summary()));
-  assert.equal(box.hidden,true);
-  U.render(box,null);
-  assert.equal(box.hidden,true);
+test('the banner shows the title, commands and notes, and a Later record hides this version', () => {
+  const out = banner(U.describe(summary()));
+  assert.match(out, /devbox v0\.3\.1 is available/);
+  assert.match(out, /Release notes/);
+  assert.match(out, /## Fixes/);
+  assert.match(out, /docker compose pull &amp;&amp; docker compose up -d/);
+  assert.match(out, />Later</);
+  assert.equal(banner(U.describe(summary()), {[U.DISMISSED]: U.laterRecord('0.3.1', Date.now())}), '');
+  assert.equal(banner(null), '');
 });
 
 test('Later on a patch keeps that minor quiet for a week, not a new minor',()=>{
@@ -81,23 +78,24 @@ test('a native install gets Update now instead of commands, and a failed update 
   assert.equal(U.describe(summary({running:true})).title,'Updating devbox…');
 });
 
-test('Update now asks again when busy, then forces',async()=>{
-  const root=fakeRoot(),box=root.make('section'),posts=[];
-  const answers=[[409,{error:'busy',reason:'pm is working'}],[202,{started:'0.3.1'}]];
-  Object.assign(globalThis,{document:root.document,localStorage:root.localStorage,
-    fetch:async(url,opts)=>{posts.push([url,JSON.parse(opts.body)]);const [status,body]=answers.shift();return {status,ok:status<300,json:async()=>body};}});
-  U.render(box,U.describe(summary({kind:'native',instructions:{text:'x',commands:[]}})));
-  const row=box.children.find(c=>c.className==='update-commands');
-  const [now,status]=row.children;
-  await now.onclick();
-  assert.match(status.textContent,/^Not now: pm is working\./);
-  await status.children[0].onclick();
-  assert.deepEqual(posts,[['/api/updates/apply',{}],['/api/updates/apply',{force:true}]]);
-  assert.match(status.textContent,/^Updating/);
+test('Update now asks again when busy, then forces', async () => {
+  const posts = [];
+  const answers = [[409, {error: 'busy', reason: 'pm is working'}], [202, {started: '0.3.1'}]];
+  const fetch = async (url, opts) => { posts.push([url, JSON.parse(opts.body)]); const [status, body] = answers.shift(); return {status, ok: status < 300, json: async () => body}; };
+  const first = await U.applyUpdate({}, fetch);
+  assert.match(first.text, /^Not now: pm is working\./);
+  assert.equal(first.retry.label, 'Update anyway');
+  const second = await U.applyUpdate(first.retry.extra, fetch);
+  assert.deepEqual(posts, [['/api/updates/apply', {}], ['/api/updates/apply', {force: true}]]);
+  assert.match(second.text, /^Updating/);
+  assert.equal(second.retry, null);
 });
 
 test('Settings > Updates lists this release, the latest, helpers and the last update',()=>{
-  const S=require('../../../app/web/pages/settings/settings-updates.js');
+    // A classic script: run it with a module object, since _load.mjs makes app/web files ES modules.
+  const module={exports:{}};
+  new Function('module',fs.readFileSync(WEB+'pages/settings/settings-updates.js','utf8'))(module);
+  const S=module.exports;
   const rows=S.rows({current:'0.3.0',kind:'native',latest:{version:'0.3.1'},checked_at:null,error:'GitHub answered 403',
     helpers:{mac:'0.2.10'},last_result:{to:'v0.3.0',state:'rolled_back'}});
   assert.deepEqual(rows,[['This devbox','v0.3.0 (native)'],['Latest release','v0.3.1'],['Last check','not yet (GitHub answered 403)'],
