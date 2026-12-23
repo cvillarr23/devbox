@@ -342,3 +342,41 @@ async def test_terminal_static_page_keeps_inline_styles_over_http_tagged_or_not(
         response = await client.get(prefix + 'vendor/driftty/index.html')
         assert response.status == 200
         assert "style-src 'self' 'unsafe-inline'" in response.headers['Content-Security-Policy']
+
+
+def _gzipped_page(script):
+    import gzip
+    return web.Response(body=gzip.compress(f'<script>{script}</script>'.encode()), content_type='text/html',
+                        headers={'Content-Encoding': 'gzip'})
+
+
+def test_csp_of_an_unchanged_page_is_computed_once(monkeypatch):
+    server._csp_cache.clear()
+    calls = []
+    real = server._csp
+    monkeypatch.setattr(server, '_csp', lambda html, terminal=False: calls.append(terminal) or real(html, terminal))
+    first, second = _gzipped_page('run()'), _gzipped_page('run()')
+    server._add_csp(first)
+    server._add_csp(second)
+    assert len(calls) == 1
+    assert first.headers['Content-Security-Policy'] == second.headers['Content-Security-Policy']
+
+
+def test_csp_cache_separates_other_pages_and_terminal_pages(monkeypatch):
+    server._csp_cache.clear()
+    plain = _gzipped_page('run()')
+    server._add_csp(plain)
+    other = _gzipped_page('other()')
+    server._add_csp(other)
+    terminal = _gzipped_page('run()')
+    server._add_csp(terminal, _Request('/s/1/'))
+    assert plain.headers['Content-Security-Policy'] != other.headers['Content-Security-Policy']
+    assert "'unsafe-inline'" in terminal.headers['Content-Security-Policy']
+    assert "'unsafe-inline'" not in plain.headers['Content-Security-Policy']
+
+
+def test_csp_cache_stays_bounded():
+    server._csp_cache.clear()
+    for n in range(server._CSP_CACHE_SIZE + 5):
+        server._add_csp(web.Response(text=f'<script>run({n})</script>', content_type='text/html'))
+    assert len(server._csp_cache) == server._CSP_CACHE_SIZE
