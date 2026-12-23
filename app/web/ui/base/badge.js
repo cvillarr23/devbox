@@ -25,6 +25,13 @@ const money = (n) => (n < 0.01 ? '<$0.01' : '$' + n.toFixed(2));
 
 // How full a session's context is once it gets costly: {level: warn|high, pct, turnCost?}. Nothing below the warning level.
 // turnCost is the least a further turn costs (the context read from a warm cache), in USD.
+// A session whose agent or command sits in an uninterruptible kernel wait, which ignores signals: {state, command?}.
+export function StuckBadge({stuck}) {
+  if (!stuck) return null;
+  const title = 'In an uninterruptible wait (' + stuck.state + ')' + (stuck.command ? ': ' + stuck.command : '') + '. Free the mount or device it waits on.';
+  return html`<${Badge} tone="bad" icon="alert" title=${title}>stuck<//>`;
+}
+
 export function ContextBadge({context}) {
   if (!context || !CONTEXT_TONE[context.level]) return null;
   const cost = typeof context.turnCost === 'number' ? money(context.turnCost) : null;

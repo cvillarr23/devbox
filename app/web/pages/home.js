@@ -1,6 +1,6 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
 // Data comes from /api/sessions; home-model.js maps an entry to the session-card's props.
-import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, PageActions, NewSessionModal, Badge, ContextBadge, Button, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, PageActions, NewSessionModal, Badge, ContextBadge, StuckBadge, Button, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 import * as H from '../ui/session/home-model.js';
 import * as S from '../ui/session/cards-model.js';
 import {joinPm} from '../ui/session/membership.js';
@@ -86,7 +86,7 @@ const openUnlessControl = (name) => (e) => {
 function SessionRow({s, sessions, menu}) {
   const c = H.cardSession(s, sessions);
   return html`<${Row} onClick=${openUnlessLink(s.name)} lead=${html`<${Dot} tone=${STATE_DOT[c.state]} pulse=${c.state === 'waiting'}/><span class="dx-sr">${c.state}</span>`} title=${html`<b>${c.title || c.name}</b>`}
-    meta=${html`<span class="mono">${c.name}</span>${c.wi && html`<${WorkItem} wi=${c.wi}/>`}${c.needs && html`<${Badge} tone="waiting" icon="flag">${c.needs}<//>`}<${ContextBadge} context=${c.context}/>${c.todo && html`<span class="mono">${c.todo[0]}/${c.todo[1]}</span>`}${c.blocked && html`<${Badge} tone="bad" icon="alert">${c.blocked === true ? 1 : c.blocked} blocked<//>`}<${CardNotes} s=${s} sessions=${sessions}/>${c.prs.map((pr) => (pr.url ? html`<${PRLink} key=${pr.repo + pr.n} pr=${pr}/>` : html`<${registry.get('pr-badge')} key=${pr.repo + pr.n} pr=${pr}/>`))}`}
+    meta=${html`<span class="mono">${c.name}</span>${c.wi && html`<${WorkItem} wi=${c.wi}/>`}${c.needs && html`<${Badge} tone="waiting" icon="flag">${c.needs}<//>`}<${StuckBadge} stuck=${c.stuck}/><${ContextBadge} context=${c.context}/>${c.todo && html`<span class="mono">${c.todo[0]}/${c.todo[1]}</span>`}${c.blocked && html`<${Badge} tone="bad" icon="alert">${c.blocked === true ? 1 : c.blocked} blocked<//>`}<${CardNotes} s=${s} sessions=${sessions}/>${c.prs.map((pr) => (pr.url ? html`<${PRLink} key=${pr.repo + pr.n} pr=${pr}/>` : html`<${registry.get('pr-badge')} key=${pr.repo + pr.n} pr=${pr}/>`))}`}
     trail=${html`<${Time} t=${c.age}/><${SessionMenu} s=${s} sessions=${sessions} ...${menu}/>`}/>`;
 }
 

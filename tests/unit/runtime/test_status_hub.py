@@ -153,7 +153,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage',
+                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'stuck',
                          'needs_open', 'blockers', 'widget_revs'}
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['uid'] == store.ensure_uid('child')
@@ -407,6 +407,34 @@ async def test_gateway_stream_snapshots_every_session_then_patches_and_ends_kill
         await rt.kill('child')
         _, _, data = await next_event(response, 'patch')
         assert data['nodes']['child'] is None and data['nodes']['pm']['children'] == []
+        response.close()
+    finally:
+        loop.cancel()
+
+
+@pytest.mark.asyncio
+async def test_gateway_stream_carries_stuck_on_the_node(rt, client, monkeypatch):
+    from devbox.agents import proc_info
+    from devbox.runtime import stuck
+    http, _ = client
+    blocked = {'on': False}
+    monkeypatch.setenv('DEVBOX_STUCK_AFTER', '0')
+    monkeypatch.setattr(stuck, 'SAMPLE_EVERY', 0)
+    monkeypatch.setattr(server, 'PING', .3)
+    monkeypatch.setattr(proc_info, 'table', lambda: {ME: (1, 'S'), 999: (ME, 'D' if blocked['on'] else 'S')})
+    monkeypatch.setattr(proc_info, 'argv', lambda pid: ['ls', '/mnt/share'])
+    add(rt, 'loner')
+    event(rt, 'loner', 'UserPromptSubmit')
+    await rt.hub.tick()
+    loop = asyncio.create_task(ticking(rt))
+    try:
+        response = await http.get('/api/events')
+        _, _, snapshot = await read_event(response)
+        assert snapshot['nodes']['loner']['stuck'] is None
+        blocked['on'] = True
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['loner']['stuck']['command'] == 'ls /mnt/share'
+        assert data['nodes']['loner']['state'] == 'working'
         response.close()
     finally:
         loop.cancel()
@@ -835,3 +863,32 @@ async def test_only_a_pm_child_is_named_for_context_high(rt, prompts, monkeypatc
     levels.update(worker='high', **{'sub-pm': 'high'})
     await rt.hub.tick()
     assert [e['child'] for e in events.read('pm', 'context_high')] == ['sub-pm']  # a worker's agent auto-compacts
+
+
+@pytest.mark.asyncio
+async def test_a_child_stuck_in_an_uninterruptible_wait_is_flagged_and_reported(rt, prompts, monkeypatch):
+    from devbox.agents import proc_info
+    from devbox.runtime import stuck
+    blocked = {'on': False}
+    monkeypatch.setenv('DEVBOX_STUCK_AFTER', '0')
+    monkeypatch.setattr(stuck, 'SAMPLE_EVERY', 0)
+    monkeypatch.setattr(proc_info, 'table', lambda: {ME: (1, 'S'), 999: (ME, 'D' if blocked['on'] else 'S')})
+    monkeypatch.setattr(proc_info, 'argv', lambda pid: ['ls', '/mnt/share'])
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm:0')
+    event(rt, 'child', 'UserPromptSubmit')
+    await rt.hub.tick()
+    assert rt.hub.nodes['child']['stuck'] is None and events.read('pm', 'stuck') == []
+    blocked['on'] = True
+    await rt.hub.tick()
+    await rt.hub.tick()  # still stuck: no second event
+    node = rt.hub.nodes['child']
+    assert node['state'] == 'working' and node['stuck']['command'] == 'ls /mnt/share' and node['stuck']['state'] == 'D'
+    assert rt.status('child')['stuck']['pid'] == 999
+    assert [e['action'] for e in events.read('pm', 'stuck')] == ['opened']
+    lines, urgent, _ = messages._digest_lines(events.read('pm', 'stuck'), {}, {}, 'pm')
+    assert urgent and 'child looks stuck: ls /mnt/share' in lines[0]
+    blocked['on'] = False
+    await rt.hub.tick()
+    assert rt.hub.nodes['child']['stuck'] is None
+    assert [e['action'] for e in events.read('pm', 'stuck')] == ['opened', 'cleared']

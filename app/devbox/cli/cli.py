@@ -1020,6 +1020,11 @@ def _msg_ack(args):
     print('acked ' + (', '.join(f'#{i}' for i in acked) if acked else 'nothing'))
 
 
+def _who_stuck(row):
+    stuck = row.get('stuck')
+    return f" STUCK ({stuck.get('state')}: {stuck.get('command') or 'a process'})" if stuck else ''
+
+
 def _msg_who(args):
     session, pane = _msg_identity()
     result = invoke(session, 'msg-who', {'from_pane': pane})
@@ -1033,7 +1038,7 @@ def _msg_who(args):
         row = rows.get((address or '').partition(':')[0], {})
         status = row.get('status', 'gone' if address else '')
         unread = f" {row['unread']} unread" if row.get('unread') else ''
-        print(f"{role:8} {address or '-':28} {status}{unread}")
+        print(f"{role:8} {address or '-':28} {status}{_who_stuck(row)}{unread}")
 
 
 def msg_main(argv, prog='devbox-msg'):

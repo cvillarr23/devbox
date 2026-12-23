@@ -22,6 +22,7 @@ from devbox.store import settings_registry
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
+from devbox.runtime import stuck
 from devbox.widgets import widgets
 from devbox.store import work_items
 
@@ -72,6 +73,8 @@ class StatusHub:
         self.ticked_at = None  # monotonic time of the last good tick
         self._logged_at = None
         self._high = None  # names whose context was past context_high at the last tick; None before the first
+        self._tracker = stuck.Tracker()
+        self._stuck = None  # names flagged stuck at the last tick; None before the first
         self._prompts = None  # name -> {prompt id: record}, as of the last tick; None before the first
 
     @property
@@ -139,7 +142,9 @@ class StatusHub:
                     counts[name] = self.counts.get(name)
                 continue
             statuses[name] = status
+        self._flag_stuck(statuses, [n for n in local if n in statuses])
         self._log_prompts(statuses, metas)
+        self._log_stuck(statuses, metas)
         self._log_context(statuses, metas)
         return statuses, metas, self._read_prs(), counts
 
@@ -170,6 +175,34 @@ class StatusHub:
                                   prompt_type=prompt.get('type'), labels=_labels(prompt))
                 except (OSError, ValueError) as exc:
                     print('status hub: %s: could not log a prompt event: %s' % (name, exc), flush=True)
+
+    def _flag_stuck(self, statuses, local):
+        """Set `stuck` on each local status (and its blocked agent) whose agent or one of its commands has sat in
+        an uninterruptible wait long enough. The state stays `working`: this is a flag, not a state."""
+        found = self._tracker.update({n: statuses[n].get('agents', []) for n in local}, time.time())
+        for name in local:
+            if name in found:
+                statuses[name] = {**statuses[name], 'stuck': found[name]}
+
+    def _log_stuck(self, statuses, metas):
+        """A `stuck` event (`opened` or `cleared`) in the parent's log for each child that became stuck or
+        recovered since the last tick, for the PM digest. The first tick only seeds."""
+        before = self._stuck
+        self._stuck = {n: s['stuck'] for n, s in statuses.items() if s.get('stuck')}
+        if before is None:
+            return
+        changes = [('opened', n, self._stuck[n]) for n in self._stuck if n not in before]
+        changes += [('cleared', n, before[n]) for n in before if n not in self._stuck and n in statuses]
+        for action, name, record in changes:
+            meta = metas.get(name, {})
+            parent = store.parent_session(meta)
+            if not parent or parent not in statuses or not store.link_valid(meta):
+                continue
+            try:
+                events.append(parent, 'stuck', child=name, action=action, pid=record.get('pid'), state=record.get('state'),
+                              command=record.get('command'), since=record.get('since'))
+            except (OSError, ValueError) as exc:
+                print('status hub: %s: could not log a stuck event: %s' % (name, exc), flush=True)
 
     def _log_context(self, statuses, metas):
         """A `context_high` event in the parent's log for each child whose context crossed context_high since
@@ -380,7 +413,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
     stamps = [s for s in stamps if isinstance(s, (int, float))]
     return {'name': name, 'uid': meta.get('uid', ''), 'title': meta.get('title', ''), 'parent': parent, 'parent_gone': bool(parent_gone),
             'kind': meta.get('kind', ''), 'handoff': meta.get('handoff', 'on'), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
-            'state': status.get('state', 'unavailable'), 'agents': agents,
+            'state': status.get('state', 'unavailable'), 'stuck': status.get('stuck'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),

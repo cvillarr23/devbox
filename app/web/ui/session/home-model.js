@@ -46,6 +46,7 @@ function cardSession(s, sessions, nowMs) {
     prs: (s.pr_list || []).map(cardPr).filter(Boolean)};
   if (s.todo && s.todo.total) out.todo = [s.todo.done, s.todo.total];
   if (s.blockers) out.blocked = s.blockers;
+  if (s.stuck) out.stuck = {state: s.stuck.state, command: s.stuck.command};
   if (s.usage && s.usage.level) out.context = {level: s.usage.level, pct: s.usage.pct, turnCost: s.usage.turn_cost};
   return out;
 }

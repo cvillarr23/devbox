@@ -7,6 +7,7 @@ Environment variables and settings, mounts, bootstrap, and the network and agent
 | `DEVBOX_PORT` | `7680` | Container HTTP port |
 | `DEVBOX_BIND_HOST` | `0.0.0.0` | Address the HTTP listeners bind. The native macOS install sets `127.0.0.1` ([native macOS](../install/macos-native.md)) |
 | `DEVBOX_STATE_DIR` | `/data` | Notes, runtime registry, and generated access token |
+| `DEVBOX_STUCK_AFTER` | `600` | Seconds a session's agent, or a command it started, must stay in an uninterruptible kernel wait (`D` on Linux, `U` on macOS, for example `ls` on a dead network mount) before the session is flagged `stuck`. The session stays `working`; nothing is signalled or killed |
 | `DEVBOX_WORKSPACE` | `/workspace` | Setting `general.workspace`. Session starting directory. A remote session with no directory starts in the target's `DEVBOX_WORKSPACE` when set, otherwise its home directory; restoring a remote session whose directory was removed starts in the nearest existing parent |
 | `DEVBOX_ENVIRONMENTS` | `/etc/devbox/environments.yaml` | Named target configuration. Environments added on the Settings page go to `environments.local.yaml` in `DEVBOX_STATE_DIR` and replace entries of the same name |
 | `DEVBOX_OPEN_TARGET` | `auto` (`local` on the native macOS install) | Setting `general.open_target`. Destination used by `BROWSER` and `xdg-open`: `auto` opens localhost and cluster-internal URLs (`*.svc`, `*.cluster.local`, `*.internal`) in devbox's Chrome and everything else in the viewer's browser; `local` or `remote` forces one |
