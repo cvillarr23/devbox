@@ -100,7 +100,7 @@ test('layout places every node, puts PRs inside their repo box and ranks left to
   const at = (id) => L.nodes.find((n) => n.id === id);
   for (const n of L.nodes) assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y) && n.w > 0 && n.h > 0, n.id);
   assert.ok(at('s:wm').x < at('s:pm-ui').x && at('s:pm-ui').x < at('s:api-214').x);
-  const repo = at('r:acme/web'), pr = at('p:acme/web#417');
+  const repo = at('r:acme/web@wm'), pr = at('p:acme/web#417');
   assert.ok(pr.x >= repo.x && pr.y >= repo.y && pr.x + pr.w <= repo.x + repo.w && pr.y + pr.h <= repo.y + repo.h);
   assert.ok(L.width >= Math.max(...L.nodes.map((n) => n.x + n.w)) && L.height > 0);
   for (const e of L.edges) assert.match(e.d, /^M[\d.-]+ [\d.-]+ /, e.from + '>' + e.to);
@@ -175,4 +175,45 @@ test('place takes each edge\'s live label and keeps its cached path', async () =
   const edge = G.place(now, before).edges.find((e) => e.kind === 'relates');
   assert.equal(edge.label, 'relates to');
   assert.equal(edge.d, before.edges.find((e) => e.kind === 'relates').d);
+});
+
+// Two PMs, each with workers whose PRs are in the same repo.
+const twoPms = [
+  S('pm-a'), S('a-1', {parent: 'pm-a', prs: [{repo: 'acme/web', n: 1, state: 'open'}]}), S('a-2', {parent: 'pm-a', prs: [{repo: 'acme/web', n: 2, state: 'open'}, {repo: 'acme/api', n: 3, state: 'open'}]}),
+  S('pm-b'), S('b-1', {parent: 'pm-b', prs: [{repo: 'acme/web', n: 4, state: 'open'}]}), S('b-2', {parent: 'pm-b', prs: [{repo: 'acme/web', n: 5, state: 'open'}]}),
+];
+const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+test('PM trees get lanes of their own: no boxes meet, and a repo box stays in its lane', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const L = G.layout(G.build(twoPms), dagre);
+  assert.deepEqual(L.lanes.map((l) => l.root), ['pm-a', 'pm-b']);
+  for (const [i, a] of L.nodes.entries()) for (const b of L.nodes.slice(i + 1)) {
+    const nested = (a.kind === 'repo' && b.repo === a.id) || (b.kind === 'repo' && a.repo === b.id);
+    if (!nested) assert.ok(!meets(a, b), `${a.id} meets ${b.id}`);
+  }
+  const repos = L.nodes.filter((n) => n.id.startsWith('r:acme/web'));
+  assert.equal(repos.length, 2, 'one box per lane');
+  for (const r of repos) {
+    const lane = L.lanes.find((l) => r.id.endsWith('@' + l.root));
+    assert.ok(r.y >= lane.y && r.y + r.h <= lane.y + lane.h, r.id);
+  }
+});
+
+test('a work item or PR two lanes share is in the first lane, and the other lane links to it', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const shared = {key: 'JIRA-1', wi: {kind: 'jira', ref: 'JIRA-1'}};
+  const L = G.layout(G.build([S('pm-a'), S('a-1', {parent: 'pm-a', ...shared}), S('pm-b'), S('b-1', {parent: 'pm-b', ...shared})]), dagre);
+  const wi = L.nodes.find((n) => n.id === 'w:jira:jira-1');
+  const [a, b] = L.lanes;
+  assert.ok(wi.y >= a.y && wi.y + wi.h <= a.y + a.h);
+  const cross = L.edges.find((e) => e.from === 's:b-1' && e.to === wi.id);
+  assert.ok(cross && cross.d.startsWith('M') && cross.d.includes('C'), 'an arc');
+  assert.ok(L.nodes.find((n) => n.id === 's:b-1').y >= b.y);
+});
+
+test('place keeps the lanes of an earlier layout', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const before = G.layout(G.build(twoPms), dagre);
+  assert.deepEqual(G.place(G.build(twoPms), before).lanes, before.lanes);
 });
