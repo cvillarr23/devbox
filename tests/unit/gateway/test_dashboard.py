@@ -47,7 +47,7 @@ async def test_pages_load_static_modules_under_the_release_tag(dashboard):
 
 @pytest.mark.asyncio
 async def test_old_flat_static_paths_redirect_to_the_moved_files(dashboard):
-    """A page opened before web/pages/, web/legacy/ and the web/ui/ subfolders existed still loads scripts by their
+    """A page opened before web/pages/, web/legacy/ and the pages/ and ui/ subfolders existed still loads scripts by their
     old paths (PM view loads workspace-model, membership, home-model and widget-host lazily, view.js loads
     session-actions), with its old tag or none."""
     client, _ = dashboard
@@ -56,7 +56,9 @@ async def test_old_flat_static_paths_redirect_to_the_moved_files(dashboard):
                           ('v-old/home-model.js', '/static/v-old/legacy/home-model.js'),
                           ('v-old/widget-host.js', '/static/v-old/pages/widget-host.js'),
                           ('v-old/ui/session-actions.js', '/static/v-old/ui/session/session-actions.js'),
-                          ('ui/tokens.css', '/static/ui/theme/tokens.css')]:
+                          ('ui/tokens.css', '/static/ui/theme/tokens.css'),
+                          ('v-old/settings.js', '/static/v-old/pages/settings/settings.js'),
+                          ('pages/settings-updates.js', '/static/pages/settings/settings-updates.js')]:
         # A redirect that keeps the tag, so a module lands in its new directory and its relative imports resolve.
         redirect = await client.get('/static/' + old, allow_redirects=False)
         assert (redirect.status, redirect.headers['Location']) == (302, location), old
@@ -99,7 +101,7 @@ async def test_graph_page_loads_dagre_through_the_tagged_import_map(dashboard):
     assert f'"dagre": "{tagged}vendor/dagre/dagre.module.js"' in body
     assert server.IMPORT_MAP_MARKER not in body and '__DEVBOX_CONFIG__' not in body
     assert body.count('/static/') == body.count(tagged)
-    for path in ['pages/graph.js', 'ui/session/graph.js', 'ui/session/graph-model.js', 'vendor/dagre/dagre.module.js']:
+    for path in ['pages/graph/graph.js', 'ui/session/graph.js', 'ui/session/graph-model.js', 'vendor/dagre/dagre.module.js']:
         assert (await client.get(tagged + path)).status == 200
     assert (await client.get('/graph', headers={'Authorization': ''}, allow_redirects=False)).status in (302, 401)
 

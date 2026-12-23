@@ -335,14 +335,16 @@ def _session_not_found(rt, name):
                             content_type='application/json')
 
 
-# Old paths of the files that moved into web/pages/, web/legacy/ and the web/ui/ subfolders. A page
+# Old paths of the files that moved into web/pages/, web/legacy/ and the pages/ and ui/ subfolders. A page
 # opened before a move still loads some of them lazily (PM view: workspace-model, membership,
 # home-model, widget-host; view.js: session-actions); static() redirects them to the new path.
 # TODO: drop once no page from before the move can still be open.
 MOVED_STATIC = {name: 'pages/' + name for name in (
-    'index.html', 'home.js', 'view.html', 'widget-host.js', 'settings.html', 'settings.js',
-    'settings-api.js', 'settings-sections.js', 'settings-environments.js', 'settings-updates.js',
-    'catalog.html', 'catalog.js', 'graph.html', 'graph.js',
+    'index.html', 'home.js', 'view.html', 'widget-host.js',
+)} | {old + name.rpartition('/')[2]: 'pages/' + name for old in ('', 'pages/') for name in (
+    'settings/settings.html', 'settings/settings.js', 'settings/settings-api.js', 'settings/settings-sections.js',
+    'settings/settings-environments.js', 'settings/settings-updates.js',
+    'catalog/catalog.html', 'catalog/catalog.js', 'graph/graph.html', 'graph/graph.js',
 )} | {name: 'legacy/' + name for name in (
     'browser-clipboard.js', 'browser-panel.js', 'client-mode.js', 'home-model.js', 'membership.js',
     'report-dialog.js', 'session-cards.js', 'typing-lease.js', 'update-banner.js', 'usage-chip.js',
@@ -1332,9 +1334,9 @@ def create_app(runtime=None):
     app.router.add_route('PUT', '/api/environments/{name}', edit_target)
     app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
     app.router.add_get('/api/doctor', doctor)
-    app.router.add_get('/settings', lambda _: page('settings.html'))
-    app.router.add_get('/graph', lambda _: page('graph.html'))
-    app.router.add_get('/dev/components', lambda _: page('catalog.html'))
+    app.router.add_get('/settings', lambda _: page('settings/settings.html'))
+    app.router.add_get('/graph', lambda _: page('graph/graph.html'))
+    app.router.add_get('/dev/components', lambda _: page('catalog/catalog.html'))
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)
     app.router.add_post('/api/updates/apply', update_apply)

@@ -1,8 +1,8 @@
 // /dev/components: every component in each of its fixture states, with switches for theme,
 // density and width. Plugin overrides show beside the default they replace.
 import {html, render, useState, Seg, Select, TopBar, Badge, registry} from 'devbox/ui';
-import {appearance, resolved, setAppearance} from '../ui/theme/boot.js';
-import {FIXTURES} from '../ui/fixtures/index.js';
+import {appearance, resolved, setAppearance} from '../../ui/theme/boot.js';
+import {FIXTURES} from '../../ui/fixtures/index.js';
 
 // Every theme in each mode it declares, plus Graphite following the system.
 const THEMES = {System: 'graphite/system', Light: 'graphite/light', Dark: 'graphite/dark', Grove: 'grove/light',

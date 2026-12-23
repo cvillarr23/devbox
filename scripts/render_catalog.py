@@ -29,7 +29,7 @@ SCREENS = {
 def catalog_html():
     """catalog.html with the import map in place, as server.page() serves it."""
     importmap = '<script type="importmap">' + (WEB / 'ui/importmap.json').read_text().strip() + '</script>'
-    return (WEB / 'pages/catalog.html').read_text().replace(IMPORT_MAP_MARKER, importmap)
+    return (WEB / 'pages/catalog/catalog.html').read_text().replace(IMPORT_MAP_MARKER, importmap)
 
 
 def shot_name(theme, screen):
