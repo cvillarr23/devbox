@@ -384,6 +384,19 @@ async def next_event(response, kind):
             return got
 
 
+async def merged_until(response, ready, view=None):
+    """Merge patches into VIEW until `ready(view)`; return the merged nodes.
+
+    A tick that lands mid-change, or a change to another node, can send a patch that lacks the
+    one a test waits for, so a test must not assume the first patch holds it."""
+    view = {} if view is None else view
+    while True:
+        _, _, data = await next_event(response, 'patch')
+        view.update(data['nodes'])
+        if ready(view):
+            return view
+
+
 @pytest.mark.asyncio
 async def test_gateway_stream_snapshots_every_session_then_patches_and_ends_killed_ones(rt, client, monkeypatch):
     http, _ = client
@@ -451,17 +464,16 @@ async def test_gateway_stream_follows_spawn_adopt_and_detach(rt, client, monkeyp
     loop = asyncio.create_task(ticking(rt))
     try:
         response = await http.get('/api/events')
-        assert (await read_event(response))[0] == 'snapshot'
+        _, _, snapshot = await read_event(response)
         add(rt, 'kid', parent='pm')  # what a spawn leaves behind
-        _, _, data = await next_event(response, 'patch')
-        assert data['nodes']['kid']['parent'] == 'pm' and data['nodes']['pm']['children'] == ['kid']
+        view = await merged_until(response, lambda v: v.get('kid') and v['pm']['children'] == ['kid'],
+                                  dict(snapshot['nodes']))
+        assert view['kid']['parent'] == 'pm'
         await rt.adopt('kid', 'other')
-        _, _, data = await next_event(response, 'patch')
-        assert data['nodes']['pm']['children'] == [] and data['nodes']['other']['children'] == ['kid']
-        assert data['nodes']['kid']['parent'] == 'other'
+        view = await merged_until(response, lambda v: v['kid']['parent'] == 'other' and v['pm']['children'] == []
+                                  and v['other']['children'] == ['kid'], view)
         await rt.detach('kid')
-        _, _, data = await next_event(response, 'patch')
-        assert data['nodes']['other']['children'] == [] and data['nodes']['kid']['parent'] == ''
+        await merged_until(response, lambda v: v['kid']['parent'] == '' and v['other']['children'] == [], view)
         response.close()
     finally:
         loop.cancel()
