@@ -14,6 +14,7 @@ import secrets
 import signal
 import tempfile
 import zlib
+from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -146,12 +147,35 @@ def _csp(html, terminal=False):
     return f"{CSP_BASE}; script-src 'self' 'wasm-unsafe-eval' {scripts}; style-src 'self' {styles}".replace(' ;', ';').rstrip()
 
 
+_CSP_CACHE_SIZE = 32
+_csp_cache = OrderedDict()
+
+
 def _add_csp(response, request=None):
     """The policy on every HTML page the gateway builds, hashed over that page's own inline scripts."""
     if (type(response) is web.Response and response.content_type == 'text/html' and isinstance(response.body, bytes)
             and 'Content-Security-Policy' not in response.headers):
         terminal = request is not None and _untagged(request.path).startswith(TERMINAL_PREFIXES)
-        response.headers['Content-Security-Policy'] = _csp(_html_text(response), terminal)
+        response.headers['Content-Security-Policy'] = _cached_csp(response, terminal)
+
+
+def _cached_csp(response, terminal):
+    """The policy for this body, computed once per distinct page.
+
+    A terminal page is large and reloaded often, and gunzipping and scanning it costs milliseconds on the
+    event loop. The key is a digest of the bytes as sent (still compressed for a proxied page), which is
+    far cheaper than the work it saves, and the same bytes always give the same policy.
+    """
+    key = (terminal, response.headers.get('Content-Encoding') == 'gzip', hashlib.sha256(response.body).digest())
+    policy = _csp_cache.get(key)
+    if policy is None:
+        policy = _csp(_html_text(response), terminal)
+        _csp_cache[key] = policy
+        while len(_csp_cache) > _CSP_CACHE_SIZE:
+            _csp_cache.popitem(last=False)
+    else:
+        _csp_cache.move_to_end(key)
+    return policy
 
 
 def _html_text(response):
