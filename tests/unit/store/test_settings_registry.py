@@ -391,3 +391,37 @@ def test_doctor_checks_the_providers_cli(home, monkeypatch):
     assert "vault" in tools and "bao" not in tools and "BUSL-1.1" in tools["vault"]["hint"]
     monkeypatch.setattr(diagnostics.sys, "platform", "darwin")
     assert diagnostics.report()["tools"]["vault"]["hint"] == "brew install hashicorp/tap/vault"
+
+
+def test_widget_layout_default_is_hidden_validated_and_merged_by_level(home):
+    key = "widgets.layout"
+    assert settings_registry.hidden_values() == {key: {}}
+    assert all(s["key"] != key for sec in settings_registry.describe() for s in sec["settings"])
+    worker = {"order": ["needs", "notes"], "hidden": ["usage"], "closed": {"notes": True}}
+    settings_registry.update({key: {"worker": worker}})
+    settings_registry.update({key: {"pm": {"order": ["notes"]}}})  # another device's save keeps the worker level
+    assert settings_registry.get(key) == {"worker": worker, "pm": {"order": ["notes"]}}
+    assert settings_registry.resolve(key)["source"] == "local.toml"
+    settings_registry.update({key: {"worker": None}})
+    assert settings_registry.get(key) == {"pm": {"order": ["notes"]}}
+    settings_registry.update({key: None})
+    assert settings_registry.get(key) == {}
+
+
+@pytest.mark.parametrize("bad", [{"other": {}}, {"pm": {"order": "notes"}}, {"pm": {"closed": {"a": "yes"}}},
+                                 {"pm": {"hidden": [""]}}, {"pm": {"extra": 1}}, "not json", {"pm": {"order": ["x" * 20000]}}])
+def test_widget_layout_default_refuses_a_bad_shape(home, bad):
+    with pytest.raises(ValueError):
+        settings_registry.update({"widgets.layout": bad})
+    assert settings_registry.get("widgets.layout") == {}
+
+
+def test_concurrent_layout_saves_for_different_levels_both_land(home):
+    import threading
+    for _ in range(20):
+        settings_registry.update({"widgets.layout": None})
+        threads = [threading.Thread(target=settings_registry.update, args=({"widgets.layout": {level: {"order": [level]}}},))
+                   for level in ("worker", "pm")]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        assert set(settings_registry.get("widgets.layout")) == {"worker", "pm"}

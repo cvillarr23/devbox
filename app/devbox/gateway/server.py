@@ -1066,14 +1066,14 @@ async def settings(request):
     """GET /api/settings: every gateway-wide setting with its value and source.
     PATCH: set or reset (null) settings in local.toml; dashboard only, never an agent."""
     if request.method == 'GET':
-        return web.json_response({'sections': settings_registry.describe()})
+        return web.json_response({'sections': settings_registry.describe(), 'hidden': settings_registry.hidden_values()})
     _user_action(request)
     changes = await request.json()
     if not isinstance(changes, dict) or not changes:
         raise ValueError('Body must be a JSON object of settings')
     restart = await asyncio.to_thread(settings_registry.update, changes)
     print('Settings changed via %s: %s' % (_policy(request), ', '.join(sorted(changes))), flush=True)
-    return web.json_response({'sections': settings_registry.describe(), 'restart_required': restart})
+    return web.json_response({'sections': settings_registry.describe(), 'hidden': settings_registry.hidden_values(), 'restart_required': restart})
 
 
 async def settings_about(request):

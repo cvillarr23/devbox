@@ -160,30 +160,32 @@ function layoutItems(rows) {
       ...(i > 0 ? [{id: 'up:' + r.widget.id, label: 'Move ' + title + ' up'}] : []),
       ...(i < rows.length - 1 ? [{id: 'down:' + r.widget.id, label: 'Move ' + title + ' down'}] : [])];
   });
-  return [...per, '-', {id: 'reset', label: 'Reset to default layout'}];
+  return [...per, '-', {id: 'reset', label: 'Reset to default layout'},
+    {id: 'save-default', label: 'Save as my default layout'}, {id: 'reset-default', label: 'Reset my default'}];
 }
 
 // The layout in effect: the saved override on the session's meta, resolved against the level's
 // defaults. Edits show at once and save the whole override; a save that fails puts the saved layout
 // back and says so, and a response that a newer save overtook is dropped.
-function useLayout(widgets, base, level) {
+function useLayout(widgets, base, level, mine, ready) {
   const [override, setOverride] = useState(() => (base.meta || {}).layout || {});
   const [failed, setFailed] = useState(null);  // {text, next}: the save that failed, for Retry
   const confirmed = useRef(override);  // the last layout the server accepted: what a failed save returns to
   const saving = useRef(0);
   const queue = useRef(Promise.resolve());
   useEffect(() => base.onMetaChange((m) => { confirmed.current = m.layout || {}; if (!saving.current) setOverride(confirmed.current); }), []);
-  const rows = useMemo(() => resolveLayout(widgets, level, override), [widgets, level, override]);
+  const rows = useMemo(() => resolveLayout(widgets, level, override, mine), [widgets, level, override, mine]);
   // Saves run one after another, so the newest edit is the last one the server stores. Each reads the
   // stored layout first and applies its change to that, so a change made on another device (which a
   // folded widget's poll would not have shown) isn't undone. A failure returns to the confirmed
   // layout, unless a newer edit is still waiting to be saved.
   const save = (change, literal, attempt) => {
+    if (!ready) return;  // an edit now would be built without the saved default
     setOverride(literal || (attempt && attempt.next) || overrideOf(change(rows))); setFailed(null);
     saving.current++;
     queue.current = queue.current.then(async () => {
       try {
-        const next = await saveLayout({change, literal, attempt, widgets, level, refresh: () => base.refreshMeta(), stored: () => (base.meta || {}).layout, write: (layout) => base.setMeta({layout})});
+        const next = await saveLayout({change, literal, attempt, widgets, level, mine, refresh: () => base.refreshMeta(), stored: () => (base.meta || {}).layout, write: (layout) => base.setMeta({layout})});
         confirmed.current = next;
         if (saving.current === 1) setOverride(next);  // the last save shows what the server holds, even after an earlier one failed
       } catch (e) {
@@ -202,11 +204,50 @@ function useLayout(widgets, base, level) {
   return {rows, failed, fold, pick, retry: () => failed && failed.retryable && (({change, literal, attempt}) => save(change, literal, attempt))(retryOf(failed))};
 }
 
+// The gateway's settings route, which holds the user's default layout (`widgets.layout`, one entry
+// per level) so it follows them across devices.
+async function settingsCall(method, body) {
+  const res = await fetch('/api/settings', {method, headers: body ? {'Content-Type': 'application/json'} : {}, body: body && JSON.stringify(body)});
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.error) || 'could not reach the gateway');
+  return (data && data.hidden && data.hidden['widgets.layout']) || {};
+}
+
+// The user's default layout for LEVEL, loaded once, and save() / clear() to change it from the
+// session's current ROWS. Calls run one after another, so the stored value follows the order of
+// the actions; only the newest one's result is shown. A failure leaves the last default in place
+// and is shown with a Retry. `ready` is true once a load has succeeded, since an edit made before
+// then would be built without the saved default.
+function useUserDefault(level) {
+  const [layouts, setLayouts] = useState({});
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(null);  // {text, run}
+  const ticket = useRef(0);
+  const queue = useRef(Promise.resolve());
+  const run = (call, what) => {
+    const mine = ++ticket.current;
+    setFailed(null);
+    queue.current = queue.current.then(call).then((next) => { if (mine === ticket.current) { setLayouts(next); setReady(true); } },
+      (e) => { if (mine === ticket.current) setFailed({text: 'Could not ' + what + ': ' + ((e && e.message) || e), run: () => run(call, what)}); });
+  };
+  useEffect(() => { run(() => settingsCall('GET'), 'load your default layout'); return () => { ticket.current++; }; }, []);
+  const change = (value) => run(() => settingsCall('PATCH', {'widgets.layout': {[level]: value}}), 'save your default layout');
+  return {mine: layouts[level], ready, failed, save: (rows) => change(overrideOf(rows)), clear: () => change(null)};
+}
+
 export function WidgetHost({widgets, base, env, onBadge, level}) {
-  const layout = useLayout(widgets, base, level);
+  const user = useUserDefault(level);
+  const layout = useLayout(widgets, base, level, user.mine, user.ready);
+  const pick = (action) => {
+    if (action === 'save-default') user.save(layout.rows);
+    else if (action === 'reset-default') user.clear();
+    else layout.pick(action);
+  };
+  const retryButton = (onClick) => html`<${Button} size="sm" onClick=${onClick}>Retry<//>`;
   return html`<${Stack}>
-    <div class="widget-layout-bar"><${Menu} label="Widget layout" items=${layoutItems(layout.rows)} onPick=${layout.pick}/></div>
-    ${layout.failed && html`<div role="alert"><${Empty} err title=${layout.failed.text} action=${layout.failed.retryable && html`<${Button} size="sm" onClick=${layout.retry}>Retry<//>`}/></div>`}
+    <div class="widget-layout-bar"><${Menu} label="Widget layout" items=${layoutItems(layout.rows)} onPick=${pick}/></div>
+    ${layout.failed && html`<div role="alert"><${Empty} err title=${layout.failed.text} action=${layout.failed.retryable && retryButton(layout.retry)}/></div>`}
+    ${user.failed && html`<div role="alert"><${Empty} err title=${user.failed.text} action=${retryButton(user.failed.run)}/></div>`}
     ${layout.rows.filter((r) => !r.hidden).map((r) => html`<${WidgetSlot} key=${r.widget.id} widget=${r.widget} base=${base} closed=${r.closed} onFold=${layout.fold} env=${env} onBadge=${onBadge}/>`)}<//>`;
 }
 

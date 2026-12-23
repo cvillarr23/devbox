@@ -1,5 +1,6 @@
-// The sidebar's widget layout: the built-in defaults for a session's level plus the session's own
-// override (meta `layout`: {order, hidden, closed}). Pure, so the host and its menu share one rule.
+// The sidebar's widget layout: the built-in defaults for a session's level, the user's own default
+// (the gateway's `widgets.layout`, shared across devices) and the session's own override (meta
+// `layout`: {order, hidden, closed}), each over the one before. Pure, so the host and its menu share one rule.
 
 // Needs me comes first at every level; Activity stays open, Agent todo and Notes start folded.
 const DEFAULTS = {
@@ -10,17 +11,19 @@ const DEFAULTS = {
 export const levelOf = (hasChildren) => (hasChildren ? 'pm' : 'worker');
 
 // WIDGETS in display order with their fold state: [{widget, hidden, closed}].
+// MINE is the user's default for LEVEL, in the same shape as the override.
 // A widget the override doesn't name goes after the named ones, by its registered order, so a
 // widget added later still shows. Ids the override names that no longer exist are ignored.
-export function resolveLayout(widgets, level, override) {
+export function resolveLayout(widgets, level, override, mine) {
   const base = DEFAULTS[level] || DEFAULTS.worker;
   const own = override || {};
-  const ranking = own.order && own.order.length ? own.order : base.order;
+  const user = mine || {};
+  const ranking = [own.order, user.order].find((order) => order && order.length) || base.order;
   const rank = (w) => { const i = ranking.indexOf(w.id); return i < 0 ? ranking.length + (typeof w.order === 'number' ? w.order : 100) : i; };
-  const hidden = new Set(own.hidden || []);
+  const hidden = new Set(own.hidden || user.hidden || []);
   // A widget that registers defaultOpen: false starts folded wherever the level's defaults are silent.
   const folded = [...base.closed, ...widgets.filter((w) => w.defaultOpen === false).map((w) => w.id)];
-  const closed = {...Object.fromEntries(folded.map((id) => [id, true])), ...(own.closed || {})};
+  const closed = {...Object.fromEntries(folded.map((id) => [id, true])), ...(user.closed || {}), ...(own.closed || {})};
   return [...widgets].sort((a, b) => rank(a) - rank(b)).map((widget) => ({widget, hidden: hidden.has(widget.id), closed: !!closed[widget.id]}));
 }
 
@@ -76,14 +79,14 @@ export const CONFLICT = 'The layout changed on another device or tab. Check how 
 // must be read first, and if it already is `next` the failed write had committed and nothing is sent;
 // if it still is `base` the save goes ahead; otherwise it fails with a conflict. A failure carries
 // `attempt`, so Retry can tell a committed write from one that wasn't.
-export async function saveLayout({change, literal, attempt, widgets, level, refresh, stored, write}) {
+export async function saveLayout({change, literal, attempt, widgets, level, mine, refresh, stored, write}) {
   let base;
   let next = literal;
   try {
     base = await storedLayout({refresh, stored, optional: !attempt && !!literal});
     if (attempt && canon(base) === canon(attempt.next)) return attempt.next;
     if (attempt && canon(base) !== canon(attempt.base)) throw Object.assign(new Error(CONFLICT), {conflict: true});
-    if (!literal) next = overrideOf(change(resolveLayout(widgets, level, base)));
+    if (!literal) next = overrideOf(change(resolveLayout(widgets, level, base, mine)));
     await write(next);
     return next;
   } catch (e) {
