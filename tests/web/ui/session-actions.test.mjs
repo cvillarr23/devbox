@@ -2,22 +2,33 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './_load.mjs';
 
-const {actionItems, handUpTarget, shellsOf, openPr} = await ui('session-actions.js');
+const {actionItems, handUpTarget, shellsOf, childrenOf, openPr} = await ui('session-actions.js');
 
 const ids = (items) => items.map((i) => (i === '-' ? '-' : i.id));
 
 test('every action is offered, with Kill last after a divider', () => {
-  assert.deepEqual(ids(actionItems({name: 'a', kind: 'agent'})), ['open', 'terminal', 'handoff', 'restart', '-', 'kill']);
+  assert.deepEqual(ids(actionItems({name: 'a', kind: 'agent'})), ['open', 'terminal', 'handoff', 'succeed', 'restart', '-', 'kill']);
   assert.equal(actionItems({name: 'a'}).at(-1).danger, true);
 });
 
 test('the page you are on has no Open or Terminal', () => {
-  assert.deepEqual(ids(actionItems({name: 'a'}, {hide: ['open', 'terminal']})), ['handoff', 'restart', '-', 'kill']);
+  assert.deepEqual(ids(actionItems({name: 'a'}, {hide: ['open', 'terminal']})), ['handoff', 'succeed', 'restart', '-', 'kill']);
 });
 
 test('a scratch shell, or a session with hand-off off, has no Hand off', () => {
   assert.ok(!ids(actionItems({name: 'a', kind: 'shell'})).includes('handoff'));
   assert.ok(!ids(actionItems({name: 'a', handoff: 'off'})).includes('handoff'));
+});
+
+test('a scratch shell has no Hand off to a new session; hand-off off keeps it', () => {
+  assert.ok(!ids(actionItems({name: 'a', kind: 'shell'})).includes('succeed'));
+  assert.ok(ids(actionItems({name: 'a', handoff: 'off'})).includes('succeed'));
+});
+
+test('the children that move to a successor leave out shells, other parents and ended links', () => {
+  const list = [{name: 'pm'}, {name: 'a', parent: 'pm:0'}, {name: 'b', parent: 'pm'}, {name: 'pm-sh', kind: 'shell', parent: 'pm'},
+    {name: 'c', parent: 'other'}, {name: 'd', parent: 'pm', parent_gone: true}];
+  assert.deepEqual(childrenOf({name: 'pm'}, list), ['a', 'b']);
 });
 
 test('page entries sit above the divider', () => {

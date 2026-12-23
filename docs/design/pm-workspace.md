@@ -299,6 +299,7 @@ Every route below uses the existing HTTP auth. The **user-action** routes are ad
 | `GET /api/sessions/{s}/messages?with={pm}` | The thread between two sessions, from both inboxes, read only |
 | `POST /api/sessions/{s}/adopt` | **User action.** `{parent}` links `s` under `parent` |
 | `POST /api/sessions/{s}/detach` | **User action.** Clears the link |
+| `POST /api/sessions/{s}/succeed` | `devbox succeed`: hand `s` over to a new session that takes its children (section 9) |
 | `GET /api/sessions/{s}/events?type=user_action` | Read the event log |
 
 Agent-side CLI, over the socket or relay:
@@ -508,6 +509,11 @@ PR data adds no calls: the watcher's one search per minute fills the cache. A pe
   - They appear on the dashboard under "Parent ended", with **Adopt…**.
   - `devbox msg send --to parent` fails with "parent pm-billing has ended; ask the user to adopt this session or use devbox adopt".
   - The PR watcher's "notify the parent" step is skipped.
+- **Succession** (`devbox succeed`, the `succeed` operation; `runtime/succession.py`): a session hands itself over to a fresh successor.
+  - The successor starts with the old session's parent link (or at the top level), environment, directory and agent, past the spawn limit, since the old session's ending frees its place. Its first prompt is a hand-off document built on the gateway: the status block, each child's state, work item and PR, open Needs-me items and the caller's notes.
+  - Every live child is linked under the successor at once, without its consent: the parent being replaced is the one asking, and it already has `kill` and `wait` rights over the child. Each move logs `membership` with `action=reparented`, `via=succession`.
+  - The succession is recorded in `<state>/successions.json`, pinned to both uids. While the old name is not live, `--to OLD`, `/view/OLD` and the API's 404 for OLD resolve to the successor, following a chain; a later session reusing a name stops the chain there.
+  - The old session ends when the successor's status shows an agent, or after a timeout (180 s by default). Its kill hands open Needs-me items and unread messages (its local inbox and the gateway's queue for its target) to the successor instead of the nearest ancestor. A remote old session's unread helper inbox is not forwarded yet. If the successor ends first, the old session keeps running and gets a `blocker` message.
 - **Ended children:**
   - When a child ends, a `child_ended` event goes to the parent's log, with the child's last state and PR.
   - The rail's **Ended (n)** section lists the last 24 hours from those events, with the final PR state. That is the record of "what did this PM finish today".

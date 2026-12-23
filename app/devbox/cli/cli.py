@@ -577,6 +577,73 @@ def run_spawn(args):
         print(result['url'])
 
 
+SUCCEED_FIELDS = ('name', 'agent', 'model', 'effort', 'permission_mode', 'notes', 'timeout')
+
+
+def succeed_session(data, caller=None):
+    """Hand the detected session (or CALLER) over to a successor. With a goal, state or next step in DATA the
+    hand-off is written first; with none and no status block yet it is refused, since the successor starts
+    from that block."""
+    from devbox.messaging import journal
+    caller = caller or current_session()['session']
+    call = _widgets_as(caller)
+    if any(data.get(k) for k in ('goal', 'state', 'next')):
+        journal.handoff_write(call, data.get('goal'), data.get('state'), data.get('next'))
+    elif not journal.status_item(call('get', widget='status')['items']):
+        raise ValueError('write a hand-off first (devbox handoff write), or pass --goal, --state or --next')
+    return invoke(caller, 'succeed', {k: data[k] for k in SUCCEED_FIELDS if data.get(k) not in (None, '')})
+
+
+def _widgets_as(caller):
+    """widget_request's shape, as CALLER rather than the detected session."""
+    return lambda action, session=None, **args: invoke(caller, 'widget', {'action': action, 'session': session or caller, **args})
+
+
+def run_succeed(args):
+    """`devbox succeed`: the successor's name and page, and when this session ends."""
+    data = {'name': args.name, 'agent': args.agent, 'model': args.model, 'effort': args.effort,
+            'permission_mode': args.permission_mode, 'notes': _file_or_stdin(args.prompt_file),
+            'timeout': parse_duration(args.timeout) if args.timeout else None,
+            'goal': _stdin_or(args.goal), 'state': _stdin_or(args.state), 'next': _stdin_or(args.next_steps)}
+    result = succeed_session(data, current_session(args.session)['session'])
+    if result.get('warning'):
+        print('devbox: warning: ' + result['warning'], file=sys.stderr)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return
+    print(result['successor'])
+    print(result['url'])
+    moved = ', '.join(result['moved']) or 'none'
+    print('children moved: %s%s' % (moved, '; not moved yet: ' + ', '.join(result['failed']) if result['failed'] else ''))
+    print('this session ends when %s starts, at most %ds from now' % (result['successor'], result['timeout']))
+
+
+def _file_or_stdin(path):
+    """The text of PATH (- reads stdin), or None."""
+    if not path:
+        return None
+    if path == '-':
+        return sys.stdin.read()
+    with open(path) as f:
+        return f.read()
+
+
+def succeed_parser(sub):
+    succeed = sub.add_parser('succeed', help='hand this session over to a new one that takes its children, then end it')
+    succeed.add_argument('--name', help='the successor\'s name; default: this name with the next -N')
+    succeed.add_argument('--agent', choices=('claude', 'codex'), help="default: this session's agent")
+    succeed.add_argument('--model')
+    succeed.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
+    succeed.add_argument('--permission-mode', choices=('plan', 'auto'))
+    succeed.add_argument('--prompt-file', metavar='FILE|-', help='notes for the successor, added to its hand-off document')
+    succeed.add_argument('--goal', help='write the hand-off first: what this session is for (- reads stdin)')
+    succeed.add_argument('--state', help='write the hand-off first: where the work stands (- reads stdin)')
+    succeed.add_argument('--next', dest='next_steps', metavar='NEXT', help='write the hand-off first: the next steps (- reads stdin)')
+    succeed.add_argument('--timeout', metavar='DUR', help='end this session after DUR even if the successor has not started (default 3m)')
+    succeed.add_argument('--session', help='override automatic detection')
+    succeed.add_argument('--json', action='store_true')
+
+
 def run_prompt_answer(args):
     """Answer a descendant's plan prompt; exits 1 unless the answer was delivered."""
     if args.choice == 'feedback' and not (args.text or '').strip():
@@ -1104,6 +1171,7 @@ def main():
         todo_parser(sub)
         journal_parser(sub)
         handoff_parser(sub)
+        succeed_parser(sub)
         board_parser(sub)
         session_parser(sub)
         wait_ci_parser(sub)
@@ -1132,6 +1200,8 @@ def main():
             return run_journal(args)
         if args.command == 'handoff':
             return run_handoff(args)
+        if args.command == 'succeed':
+            return run_succeed(args)
         if args.command == 'board':
             return run_board(args)
         if args.command == 'session':

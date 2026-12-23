@@ -269,6 +269,8 @@ async function pollStatus() {
   try {
     const r = await api('/status');
     if (r.ok) setStatus(r.data);
+    // The session handed over (devbox succeed): follow it to its successor's page.
+    else if (r.status === 404 && r.data && r.data.successor) location.replace('/view/' + encodeURIComponent(r.data.successor) + location.search);
   } catch {}
 }
 

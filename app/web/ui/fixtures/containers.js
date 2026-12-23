@@ -9,7 +9,7 @@ import {Menu} from '../menu.js';
 import {Modal, Sheet} from '../overlay.js';
 import {Cmd} from '../cmd.js';
 import {SESSIONS, MENU} from './data.js';
-import {actionItems, KillBody} from '../session-actions.js';
+import {actionItems, KillBody, SucceedBody} from '../session-actions.js';
 
 const actions = () => html`<${Button} size="sm" variant="ghost" icon="terminal">Terminal<//><${Button} size="sm">Open<//><${Menu} items=${MENU}/>`;
 
@@ -66,7 +66,12 @@ const kill = (impact) => () => html`<div class="cat-stage"><${Modal} title="Kill
   footer=${html`<${Button} variant="ghost">Keep it<//><${Button} variant="danger" icon="trash">Kill session<//>`}>
   <${KillBody} session=${CHILD} sessions=${[PM, CHILD]} impact=${impact} onRetry=${() => {}}/><//></div>`;
 
-export const sessionActions = {name: 'Session actions', note: 'The ⋯ menu on cards, rail rows, the child view and the top bar; Kill asks first and lists what it hands up and what stays open', states: {
+const KID = {name: 'ui-415', kind: 'agent', parent: 'pm-ui:0'};
+const succeed = (impact) => () => html`<div class="cat-stage"><${Modal} title="Hand pm-ui off to a new session?" sub="Asks the agent in pm-ui to hand over and end."
+  footer=${html`<${Button} variant="ghost">Not now<//><${Button} variant="primary" icon="handoff">Hand off<//>`}>
+  <${SucceedBody} session=${PM} sessions=${[PM, CHILD, KID]} impact=${impact} onRetry=${() => {}}/><//></div>`;
+
+export const sessionActions = {name: 'Session actions', note: 'The ⋯ menu on cards, rail rows, the child view and the top bar; Kill and Hand off to a new session ask first and list what moves', states: {
   'menu, every action': () => html`<div class="cat-menu"><${Menu} label="Session actions" items=${actionItems(CHILD)} defaultOpen/></div>`,
   'menu on the session\'s own page': () => html`<div class="cat-menu"><${Menu} label="Session actions" items=${actionItems(CHILD, {hide: ['open', 'terminal']})} defaultOpen/></div>`,
   'menu for a scratch shell': () => html`<div class="cat-menu"><${Menu} label="Session actions" items=${actionItems({name: 'ui-414-sh', kind: 'shell'})} defaultOpen/></div>`,
@@ -75,4 +80,7 @@ export const sessionActions = {name: 'Session actions', note: 'The ⋯ menu on c
   'kill: nothing open': kill({loading: false, error: '', needs: [], prs: []}),
   'kill: loading': kill({loading: true, error: '', needs: [], prs: []}),
   'kill: could not load': kill({loading: false, error: 'Request failed (502)', needs: [], prs: []}),
+  'hand off to a new session: children and items move': succeed({loading: false, error: '', needs: NEEDS, prs: []}),
+  'hand off to a new session: no children': succeed({loading: false, error: '', needs: [], prs: [], sessions: [PM]}),
+  'hand off to a new session: could not load': succeed({loading: false, error: 'Request failed (502)', needs: [], prs: []}),
 }};

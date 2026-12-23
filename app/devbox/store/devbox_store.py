@@ -395,6 +395,49 @@ def link_to_live_ancestor(name, live):
     return None
 
 
+MAX_SUCCESSIONS = 500
+
+
+def _successions_path():
+    return os.path.join(state_dir(), "successions.json")
+
+
+def successions():
+    """{old session: {to, from_uid, to_uid, at}} for every session handed over by `devbox succeed`."""
+    raw = _read(_successions_path())
+    try:
+        found = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def record_succession(old, new):
+    """Record that NEW took over from OLD, pinned to both uids, so an ended OLD's messages and page go to NEW.
+    Keeps the newest MAX_SUCCESSIONS."""
+    entry = {"to": new, "from_uid": ensure_uid(old, create=True), "to_uid": ensure_uid(new, create=True), "at": time.time()}
+    found = {k: v for k, v in successions().items() if k != old}  # only the gateway writes it, from its one event loop
+    found[old] = entry
+    kept = dict(sorted(found.items(), key=lambda kv: kv[1].get("at", 0))[-MAX_SUCCESSIONS:])
+    os.makedirs(state_dir(), exist_ok=True)
+    _atomic_write(_successions_path(), json.dumps(kept, indent=2) + "\n")
+    return entry
+
+
+def successor_of(name, live):
+    """The live session that took over NAME, following a chain of successions (A to B to C); None when
+    NAME is live itself or has no live successor. A hop holds only while the next session still has the
+    uid it had at hand-over, so a later session reusing a successor's name inherits nothing."""
+    found, current, seen = successions(), name, set()
+    while current not in live:
+        hop = found.get(current)
+        if not hop or current in seen or ensure_uid(hop["to"]) != hop.get("to_uid"):
+            return None
+        seen.add(current)
+        current = hop["to"]
+    return None if current == name else current
+
+
 def children(parent):
     """Names of sessions whose meta links to `parent`, scratch shells excluded."""
     return list(child_links(parent))

@@ -78,6 +78,12 @@ def session_spawn(args):
     return cli.spawn_session({**data, 'origin_cwd': os.getcwd()})
 
 
+def session_succeed(args):
+    from devbox.cli import cli
+    data = {k: args.get(k) for k in (*cli.SUCCEED_FIELDS, 'goal', 'state', 'next')}
+    return cli.succeed_session(data)
+
+
 def session_kill(args):
     from devbox.cli import cli
     names = args.get('names')
@@ -315,6 +321,22 @@ def _tools():
                                     enum=['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
                   'permission_mode': _string('Claude permission mode', enum=['plan', 'auto']),
                   'prompt': _string('Initial prompt for the agent')}), session_spawn),
+        ('session_succeed', 'Hand this session over to a new session that takes its children, then end this one: '
+                            'the successor starts beside it (same parent, environment and directory) with a hand-off '
+                            'document, the children move to it, and this session ends once the successor has started '
+                            '(or after the timeout). Write the hand-off first, or pass goal, state and next.',
+         _schema({'name': _string("The successor's name; default: this name with the next -N"),
+                  'agent': _string("Agent to run; default: this session's", enum=['claude', 'codex']),
+                  'model': _string('Model name'),
+                  'effort': _string('Reasoning effort; claude: low, medium, high, xhigh, max; codex: minimal, low, medium, high, xhigh',
+                                    enum=['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
+                  'permission_mode': _string('Claude permission mode', enum=['plan', 'auto']),
+                  'notes': _string('Notes for the successor, added to its hand-off document'),
+                  'goal': _string('Write the hand-off first: what this session is for'),
+                  'state': _string('Write the hand-off first: where the work stands'),
+                  'next': _string('Write the hand-off first: the next steps'),
+                  'timeout': {'type': 'number', 'description': 'Seconds to wait for the successor to start before ending anyway (default 180)'}}),
+         session_succeed),
         ('session_kill', 'End devbox sessions: your own children, or this session itself (listing its own name). '
                          'Other sessions are refused.',
          _schema({'names': {'type': 'array', 'items': {'type': 'string'},

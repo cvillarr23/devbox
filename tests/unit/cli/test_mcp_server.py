@@ -13,7 +13,7 @@ sys.path.insert(0, APP)
 
 from devbox.cli import mcp_server  # noqa: E402
 
-TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
+TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_succeed', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done', 'todo_add', 'todo_list', 'todo_start', 'todo_done', 'todo_block', 'todo_complete', 'board_show', 'board_order', 'board_dep',
          'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait'}
 
@@ -206,6 +206,20 @@ def test_session_kill_sends_restricted_request(tmp_path, control):
     assert not r1['result']['isError'] and not r2['result']['isError'] and r3['result']['isError']
     assert control.requests[0] == ('/api/sessions/s1/kill', {'names': ['kid'], 'self': False})
     assert control.requests[1][1]['self'] is True
+
+
+def test_session_succeed_writes_the_hand_off_then_asks_for_a_successor(monkeypatch):
+    from devbox.cli import cli
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'pm'})
+    monkeypatch.setattr(cli, 'invoke', lambda s, op, args: calls.append((op, args.get('action'))) or (
+        {'items': args.get('items', [])} if op == 'widget' and args['action'] in ('get', 'set')
+        else {'changes': [{'after': {'id': 'j1'}}]} if op == 'widget' else {'successor': 'pm-2'}))
+    tools = mcp_server.tool_table()
+    result = mcp_server.call_tool(tools, 'session_succeed', {'goal': 'g', 'notes': 'n'})
+    assert not result['isError'] and json.loads(result['content'][0]['text']) == {'successor': 'pm-2'}
+    assert calls[-1] == ('succeed', None) and ('widget', 'set') in calls
+    assert mcp_server.call_tool(tools, 'session_succeed', {})['isError']  # no hand-off: the get returns no status block
 
 
 def test_session_wait_sends_wait_request(tmp_path, control):

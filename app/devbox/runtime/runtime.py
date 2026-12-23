@@ -30,6 +30,7 @@ from devbox.store import settings_registry
 from devbox.messaging import pr_watcher
 from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
+from devbox.runtime import succession
 from devbox.install import updates
 from devbox.store import user_config
 from devbox.messaging import widgets
@@ -272,7 +273,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci', 'board')
+                  'prompt-answer', 'wait-ci', 'board', 'succeed')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -299,6 +300,7 @@ class Runtime:
         with contextlib.suppress(OSError, ValueError):
             store.stamp_legacy_links(self.sessions)  # uids, and parent_uid on links made before they existed
         self.membership_requests = {}  # id -> pending adoption request; the user alone accepts one
+        self.succeeding = set()  # sessions handing over to a successor (succession.succeed) until they end
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
@@ -534,7 +536,11 @@ class Runtime:
                 with contextlib.suppress(Exception):
                     await remote.close()
 
-    async def kill(self, name, by=None):
+    async def kill(self, name, by=None, heir=None):
+        """End NAME and archive its folder. HEIR, its successor from a hand-over, takes what would go to
+        NAME's nearest live ancestor: any child still linked to NAME, open Needs-me items, and the
+        messages nobody read."""
+        heir = heir if heir in self.sessions else None
         for shell in store.shells(name):  # a PM's scratch shells end with it
             if shell in self.sessions:
                 await self.kill(shell)
@@ -551,7 +557,7 @@ class Runtime:
             else:  # not connected: end the gateway side regardless, and clean the target if reachable
                 await self._kill_on_target(name, entry)
         await self.disconnect(name)
-        self._rehome_children(name)
+        self._rehome_children(name, heir)
         self.sessions.pop(name)
         with contextlib.suppress(OSError):  # best effort: drop_stale ends them anyway
             ci_waits.drop_session(name)
@@ -563,28 +569,51 @@ class Runtime:
             archive = folder.parent / '.archive'
             archive.mkdir(exist_ok=True)
             destination = archive / f'{name}-{time.time_ns()}'
-            self._hand_up_widgets(name, destination)
+            self._hand_up_widgets(name, destination, heir)
+            unread = self._take_unread(name) if heir else []
             folder.rename(destination)
+        else:
+            unread = []
         self.save()
+        if unread:
+            self._forward_later(unread, name, heir)
+
+    def _take_unread(self, name):
+        """NAME's unread and queued messages, read before its folder is archived; never stops a kill."""
+        try:
+            return message_router.take_undelivered(name)
+        except (OSError, ValueError) as exc:
+            print('Could not read the unread messages of %s: %s' % (name, exc), flush=True)
+            return []
+
+    def _forward_later(self, records, name, heir):
+        """Deliver NAME's unread messages to HEIR after the kill has finished: a remote HEIR's delivery
+        is a network call that must not hold the kill up."""
+        task = asyncio.get_running_loop().create_task(message_router.forward(self, records, name, heir))
+        self._deferred.add(task)
+        task.add_done_callback(self._deferred.discard)
 
     def _live_ancestor(self, name):
         """NAME's nearest ancestor that is still a live session, or None."""
         return next((a for a in store.ancestors(name) if a in self.sessions), None)
 
-    def _rehome_children(self, name):
-        """NAME's live children move under NAME's nearest live ancestor, which a kill never refuses, even past
-        the spawn limit. With no ancestor their links just stop resolving once NAME's folder goes, and they log `parent_gone`.
-        The remote mirrors are left to the poll, so a dead target cannot hold up the kill."""
+    def _rehome_children(self, name, heir=None):
+        """NAME's live children move under HEIR when given, else under NAME's nearest live ancestor, which a kill
+        never refuses, even past the spawn limit. With neither their links just stop resolving once NAME's folder
+        goes, and they log `parent_gone`. The remote mirrors are left to the poll, so a dead target cannot hold up the kill."""
+        link = heir or self._live_ancestor_link(name)
+        live_children = [c for c in store.children(name) if c in self.sessions and c != heir]
+        for child in live_children:
+            self._rehome_child(child, name, link, via='succession' if heir else 'kill')
+
+    def _live_ancestor_link(self, name):
         try:
-            link = store.link_to_live_ancestor(name, self.sessions)
+            return store.link_to_live_ancestor(name, self.sessions)
         except (OSError, ValueError) as exc:  # a kill goes on; the children fall back to parent_gone
             print('Could not find the live ancestor of %s: %s' % (name, exc), flush=True)
-            link = None
-        live_children = [c for c in store.children(name) if c in self.sessions]
-        for child in live_children:
-            self._rehome_child(child, name, link)
+            return None
 
-    def _rehome_child(self, child, name, link):
+    def _rehome_child(self, child, name, link, via='kill'):
         """Link CHILD to LINK (or log parent_gone with no link); True when it moved."""
         if link is None:
             with contextlib.suppress(OSError, ValueError):
@@ -596,13 +625,13 @@ class Runtime:
             print('Could not re-parent %s to %s: %s' % (child, link, exc), flush=True)
             return False
         ancestor = link.partition(':')[0]
-        self._log_membership('reparented', child, ancestor, 'system', 'kill', **{'from': name, 'to': ancestor})
+        self._log_membership('reparented', child, ancestor, 'system', via, **{'from': name, 'to': ancestor})
         return True
 
-    def _hand_up_widgets(self, name, archive):
-        """Run the widgets' on_end: open hand_up items move to NAME's nearest live ancestor. Never stops a kill."""
+    def _hand_up_widgets(self, name, archive, heir=None):
+        """Run the widgets' on_end: open hand_up items move to HEIR, else to NAME's nearest live ancestor. Never stops a kill."""
         try:
-            ancestor = self._live_ancestor(name)
+            ancestor = heir or self._live_ancestor(name)
             if ancestor is not None:
                 widgets.hand_up(name, ancestor, str(archive))
         except Exception as exc:  # the records stay in the archive either way
@@ -873,11 +902,13 @@ class Runtime:
                 for a in self.remote_states[name]['agents']) else self.remote_states[name]['state']
         return self.status(name)
 
-    async def spawn(self, parent, args):
-        """Start a child session for `parent` (None for a top-level spawn)."""
+    async def spawn(self, parent, args, check_limit=True):
+        """Start a child session for `parent` (None for a top-level spawn). A successor skips the
+        spawn limit (CHECK_LIMIT false): the session it replaces frees its place."""
         spec = child_session.plan(args)
         link = self._parent_link(parent, args.get('pane'))
-        self._check_spawn_limit(parent)
+        if check_limit:
+            self._check_spawn_limit(parent)
         spec['environment'] = spec['environment'] if args.get('environment') else self._default_environment(parent)
         name = spec['name'] or child_session.child_name(parent, set(self.sessions))
         if name in self.sessions:
@@ -949,6 +980,11 @@ class Runtime:
         if parent and limit > 0 and len(live) >= limit:
             raise ValueError('%s already has %d child sessions (limit %d, from DEVBOX_SPAWN_LIMIT or [spawn] limit in the devbox config); '
                              'end one first' % (parent, len(live), limit))
+
+    def on_recorded_target(self, name):
+        """Whether NAME's environment still names the host or cluster NAME runs on (not retargeted since)."""
+        configured = self.targets.get(self.sessions[name]['environment'])
+        return configured is not None and _same_target(self.sessions[name]['target'], configured)
 
     def _default_environment(self, parent):
         return self.sessions[parent]['environment'] if parent in self.sessions else self.default_environment
@@ -1028,6 +1064,8 @@ class Runtime:
             return message_router.who(self, name, args)
         if operation == 'membership':
             return await self.agent_membership(name, args)
+        if operation == 'succeed':
+            return await succession.succeed(self, name, args)
         if operation == 'widget':
             return self.widget_command(name, args)
         if operation == 'session-set':

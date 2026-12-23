@@ -87,13 +87,22 @@ def _addresses(rt, sender, pane, to):
 
 
 def _targets(rt, sender, pane, to):
-    addresses = _addresses(rt, sender, pane, to)
+    addresses = [_followed(rt, session, target) for session, target in _addresses(rt, sender, pane, to)]
     if not addresses:
         raise ValueError("no %s recorded for %s (see devbox-msg who)" % (to, sender))
     for session, _ in addresses:
         if session not in rt.sessions:
             raise ValueError("unknown session: %s" % session)
     return [(session, target or _primary_pane(rt, session)) for session, target in addresses]
+
+
+def _followed(rt, session, pane):
+    """(SESSION, PANE), or (its successor, any pane) when SESSION ended by handing over to a live one:
+    a pane of the old session means nothing in the new."""
+    if session in rt.sessions:
+        return session, pane
+    heir = store.successor_of(session, rt.sessions)
+    return (heir, None) if heir else (session, pane)
 
 
 def _outbox(name):
@@ -174,6 +183,37 @@ async def flush_outbox(rt, name):
         with contextlib.suppress(ValueError):
             await rt.remotes[name].call({"operation": "deliver", "session": name, **record})
         path.unlink()
+
+
+def take_undelivered(name):
+    """NAME's messages nobody has read yet: unread ones in its local inbox and any still queued for its
+    offline target, as records for forward(). The queued files are removed, since they now go elsewhere."""
+    records = [_record(m) for m in messages.inbox(name, unread=True)]
+    for path in sorted(_outbox(name).glob("*.json")):
+        with contextlib.suppress(OSError, ValueError):
+            records.append(json.loads(path.read_text()))
+            path.unlink()
+    return records
+
+
+def _record(message):
+    return {"from": message["from"], "pane": None, "kind": message["kind"], "body": message["body"],
+            "urgent": message.get("urgent", False)}
+
+
+async def forward(rt, records, old, heir):
+    """Deliver RECORDS (from take_undelivered) to HEIR, each marked as sent to OLD. Best effort: a
+    message that fails is reported and skipped. Returns how many were delivered."""
+    count = 0
+    for record in records:
+        body = "(forwarded from %s) %s" % (old, record["body"])
+        forwarded = {**record, "pane": None, "body": body}
+        try:
+            await _deliver(rt, heir, None, record["kind"], body, record["from"], forwarded, heir)
+            count += 1
+        except (KeyError, OSError, ValueError, RuntimeError) as exc:
+            print("Could not forward a message for %s to %s: %s" % (old, heir, exc), flush=True)
+    return count
 
 
 def queued_count(name):
