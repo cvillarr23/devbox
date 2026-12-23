@@ -468,6 +468,28 @@ async def test_gateway_stream_follows_spawn_adopt_and_detach(rt, client, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_gateway_stream_carries_a_ci_wait_and_its_end(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(server, 'PING', .3)
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    await rt.hub.tick()
+    loop = asyncio.create_task(ticking(rt))
+    try:
+        response = await http.get('/api/events')
+        assert (await read_event(response))[0] == 'snapshot'
+        ci_waits.add('kid', 'acme/x#7', '0', 3600)
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['kid']['ci_wait']['ref'] == 'acme/x#7'
+        ci_waits.drop_session('kid')
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['kid']['ci_wait'] is None
+        response.close()
+    finally:
+        loop.cancel()
+
+
+@pytest.mark.asyncio
 async def test_gateway_stream_gets_one_link_event_without_the_url(rt, client, monkeypatch):
     http, _ = client
     monkeypatch.setenv('DEVBOX_BROWSER_PANEL', '0')
