@@ -305,6 +305,7 @@ class Runtime:
         self.remotes = {}
         self.remote_states = {}
         self._hook_tasks = {}  # session -> its running mirror task
+        self._hook_reads = {}  # session -> its mirror_for thread, kept until it finishes so a timeout never stacks another
         self._hook_uids = {}  # session -> its uid, allocated before the first hook mirror
         self._hook_sent = {}  # session -> the hook-state mirror text last sent to its target
         self._meta_sent = {}  # session -> the meta.json text last mirrored to its target
@@ -869,6 +870,17 @@ class Runtime:
         if task is None or task.done():
             self._hook_tasks[name] = asyncio.create_task(self.sync_hook_state(name, remote))
 
+    def _mirror_read(self, name):
+        """A new `mirror_for` thread for NAME, or None while its last one still runs. A timeout cancels only
+        the asyncio wrapper, never the thread, so the thread is the unit kept to one per session."""
+        last = self._hook_reads.get(name)
+        if last is not None and not last.done():
+            return None
+        if last is not None and not last.cancelled():
+            last.exception()  # retrieved, so a failed read that nobody awaited is not logged as lost
+        read = self._hook_reads[name] = asyncio.ensure_future(asyncio.to_thread(hook_context.mirror_for, name))
+        return read
+
     async def sync_hook_state(self, name, remote):
         """Mirror NAME's status, Needs-me items and resolved [hooks] settings to a helper that names
         `hook-state`, where its hooks read them. Sent only when changed; a failure waits for the next poll."""
@@ -879,7 +891,13 @@ class Runtime:
                 return
             if name not in self._hook_uids:  # once per connection: ensure_uid takes the session lock
                 self._hook_uids[name] = store.ensure_uid(name, create=True)  # no await since the check: a kill can't interleave
-            mirror = await asyncio.wait_for(asyncio.to_thread(hook_context.mirror_for, name), self.HOOK_PREP_TIMEOUT)
+            read = self._mirror_read(name)
+            if read is None:  # an earlier read is still blocked, e.g. on a widget lock
+                return
+            await asyncio.wait({read}, timeout=self.HOOK_PREP_TIMEOUT)
+            if not read.done():
+                raise asyncio.TimeoutError('widget reads still running')
+            mirror = read.result()
             if mirror is None or self.remotes.get(name) is not remote:
                 return
             text = json.dumps(mirror, sort_keys=True)

@@ -561,3 +561,26 @@ async def test_a_slow_mirror_does_not_hold_up_the_poll(pods, monkeypatch):
     assert rt._hook_tasks['child'] is task
     release.set()
     await task
+
+
+@pytest.mark.asyncio
+async def test_a_timed_out_mirror_read_is_not_stacked_by_later_polls(pods, monkeypatch):
+    import threading
+    from devbox.messaging import hook_context
+    rt, target = pods
+    release, started = threading.Event(), []
+    real = hook_context.mirror_for
+
+    def blocked(name):
+        started.append(name)
+        release.wait(5)
+        return real(name)
+    monkeypatch.setattr(hook_context, 'mirror_for', blocked)
+    monkeypatch.setattr(rt, 'HOOK_PREP_TIMEOUT', 0.05)
+    for _ in range(4):
+        await rt.sync_hook_state('child', target)
+    assert len(started) == 1
+    release.set()
+    await asyncio.wait_for(asyncio.shield(rt._hook_reads['child']), 2)
+    await rt.sync_hook_state('child', target)
+    assert len(started) == 2
