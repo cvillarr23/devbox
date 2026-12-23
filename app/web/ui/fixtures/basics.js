@@ -1,6 +1,6 @@
 import {html} from '../base/html.js';
 import {Button, IconButton} from '../base/button.js';
-import {Badge, ContextBadge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time} from '../base/badge.js';
+import {Badge, CiWaitBadge, ContextBadge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time} from '../base/badge.js';
 import {Progress} from '../base/progress.js';
 import {Icon, ICONS} from '../base/icons.js';
 import {PRS, HOSTILE} from './data.js';
@@ -21,6 +21,10 @@ export const badge = {name: 'Badge and status', note: 'Tones with icons; status-
   tones: () => row(html`<${Badge}>42<//>`, html`<${Badge} tone="waiting" icon="flag">2 need you<//>`, html`<${Badge} tone="accent" icon="pulse">Running<//>`,
     html`<${Badge} tone="done" icon="check">Clear<//>`, html`<${Badge} tone="bad" icon="alert">1 blocker<//>`, html`<${Badge} tone="merged" icon="merged">Merged<//>`),
   'status-badge': () => row(...['waiting', 'working', 'idle', 'done', 'ended', 'unknown'].map((s) => html`<${StatusBadge} state=${s}/>`)),
+  'waiting on CI': () => row(html`<${StatusBadge} state="idle" ciWait=${{ref: 'acme/web#412', since: 1000}} now=${1000 + 754}/>`,
+    html`<${StatusBadge} state="working" ciWait=${{ref: 'acme/web@3fa9c1e', since: 1000}} now=${1000 + 20}/>`,
+    html`<${StatusBadge} state="waiting" ciWait=${{ref: 'acme/web#412', since: 1000}} now=${1000 + 754}/>`,
+    html`<${CiWaitBadge} ciWait=${{ref: 'acme/web#412', since: 1000}} now=${1000 + 7500}/>`, html`<${CiWaitBadge} ciWait=${null}/>`),
   'context-badge': () => row(html`<${ContextBadge} context=${{level: 'warn', pct: 62, turnCost: 0.04}}/>`, html`<${ContextBadge} context=${{level: 'high', pct: 85, turnCost: 0.17}}/>`,
     html`<${ContextBadge} context=${{level: 'high', pct: 91}}/>`, html`<${ContextBadge} context=${{level: 'warn', pct: 60, turnCost: 0.004}}/>`, html`<${ContextBadge} context=${null}/>`),
   dots: () => row(html`<${Dot} tone="waiting" pulse/>`, html`<${Dot} tone="accent"/>`, html`<${Dot}/>`, html`<${Dot} tone="done"/>`, html`<${Dot} tone="bad"/>`),

@@ -16,6 +16,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.agents import agent_process
+from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.messaging import messages
@@ -118,7 +119,7 @@ async def test_status_route_keeps_its_shape(rt):
     before = rt.status('one')  # before the first tick: computed directly
     await rt.hub.tick()
     after = rt.status('one')
-    assert set(before) == set(after) == {'state', 'agents', 'unread', 'connection'}
+    assert set(before) == set(after) == {'state', 'agents', 'unread', 'connection', 'ci_wait'}
     assert after == before and after['state'] == 'waiting' and after['connection'] == 'connected'
 
 
@@ -154,7 +155,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
                          'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'stuck',
-                         'needs_open', 'blockers', 'widget_revs'}
+                         'needs_open', 'blockers', 'widget_revs', 'ci_wait'}
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['uid'] == store.ensure_uid('child')
     assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1
@@ -467,6 +468,28 @@ async def test_gateway_stream_follows_spawn_adopt_and_detach(rt, client, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_gateway_stream_carries_a_ci_wait_and_its_end(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(server, 'PING', .3)
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    await rt.hub.tick()
+    loop = asyncio.create_task(ticking(rt))
+    try:
+        response = await http.get('/api/events')
+        assert (await read_event(response))[0] == 'snapshot'
+        ci_waits.add('kid', 'acme/x#7', '0', 3600)
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['kid']['ci_wait']['ref'] == 'acme/x#7'
+        ci_waits.drop_session('kid')
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['kid']['ci_wait'] is None
+        response.close()
+    finally:
+        loop.cancel()
+
+
+@pytest.mark.asyncio
 async def test_gateway_stream_gets_one_link_event_without_the_url(rt, client, monkeypatch):
     http, _ = client
     monkeypatch.setenv('DEVBOX_BROWSER_PANEL', '0')
@@ -568,7 +591,7 @@ async def test_remote_child_shows_in_the_tree_with_prompts(rt, prompts):
     node = rt.hub.tree('pm')['nodes']['child']
     assert node['state'] == 'waiting' and node['environment'] == 'workers'
     assert [p['id'] for p in node['prompts']] == ['0-3']
-    assert set(rt.status('child')) == {'state', 'agents', 'unread', 'connection'}
+    assert set(rt.status('child')) == {'state', 'agents', 'unread', 'connection', 'ci_wait'}
 
 
 @pytest.mark.asyncio
@@ -716,6 +739,24 @@ async def test_a_typing_lease_shows_on_the_node_and_not_in_status(rt):
     store.release_typing('kid', 'tab-2')
     await rt.hub.tick()
     assert (kid()['typing'], kid()['typing_by']) == (False, [])
+
+
+@pytest.mark.asyncio
+async def test_a_pending_ci_wait_shows_on_the_node_until_it_ends(rt):
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    kid = lambda: rt.hub.tree('pm')['nodes']['kid']['ci_wait']
+    await rt.hub.tick()
+    assert kid() is None
+    first = ci_waits.add('kid', 'acme/x#7', '0', 3600)
+    ci_waits.add('kid', 'acme/x#8', '1', 3600)
+    await rt.hub.tick()
+    assert kid()['ref'] == 'acme/x#7' and kid()['since'] == first['since']
+    assert rt.hub.ci_wait('kid')['ref'] == 'acme/x#7'
+    assert rt.status('kid')['ci_wait']['ref'] == 'acme/x#7'  # the top bar polls /status
+    ci_waits.drop_session('kid')
+    await rt.hub.tick()
+    assert kid() is None
 
 
 @pytest.mark.asyncio

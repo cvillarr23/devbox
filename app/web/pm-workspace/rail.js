@@ -2,7 +2,7 @@
 // the browser and what ended, drawn with the rail components into ctx.rail.
 import * as N from '../ui/widgets/needs/needs-panel.js';
 import * as B from '../ui/widgets/board/board-panel.js';
-import {html, render, useState, useEffect, Badge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot} from 'devbox/ui';
+import {html, render, useState, useEffect, Badge, CiWaitBadge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot} from 'devbox/ui';
 import {describe as describeUsage} from '../ui/session/usage-model.js';
 import * as membership from '../ui/session/membership.js';
 import {M, ws} from './state.js';
@@ -108,6 +108,7 @@ function ChildMeta({row, now}) {
   const prompts = (n.prompts || []).length;
   return html`<span class="mono">${row.name}</span>
     ${prompts > 0 && html`<${Badge} tone="waiting" title=${prompts + ' pending prompt' + (prompts === 1 ? '' : 's')}>⚑ ${prompts}<//>`}
+    ${n.state !== 'waiting' && html`<${CiWaitBadge} ciWait=${n.ci_wait} now=${now}/>`}
     ${n.unread > 0 && html`<${Badge} tone="accent" title=${n.unread + ' unread message' + (n.unread === 1 ? '' : 's')}>✉ ${n.unread}<//>`}
     ${n.needs_open > 0 && html`<${Badge} tone="waiting" icon="flag" title=${n.needs_open + ' open Needs-me item' + (n.needs_open === 1 ? '' : 's')}>needs ${n.needs_open}<//>`}
     ${n.last_remote_open > 0 && html`<span title="Opened a page in the shared browser"><${Icon} n="globe"/><span class="dx-sr">opened a page in the shared browser</span></span>`}

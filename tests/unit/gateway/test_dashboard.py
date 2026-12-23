@@ -161,6 +161,7 @@ async def test_listing_is_read_only_and_includes_card_details(dashboard, tmp_pat
         assert entry['last_activity_at'] is None
         assert entry['todo'] == {'done': 0, 'total': 0}
         assert entry['blockers'] == 0
+        assert entry['ci_wait'] is None
     rt.ensure.assert_not_called()
     assert rt.children == {}
     assert rt.path.read_bytes() == before

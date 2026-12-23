@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from devbox.agents import agent_process
+from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.store import settings_registry
@@ -108,8 +109,8 @@ class StatusHub:
                        'environment': e.get('environment', ''), 'connection': e.get('connection', '')}
                    for n, e in rt.sessions.items()}
         remote_states = dict(rt.remote_states)
-        statuses, metas, prs, counts = await asyncio.to_thread(self._compute, entries, remote_states)
-        self._update(entries, statuses, metas, prs, counts)
+        statuses, metas, prs, counts, waits = await asyncio.to_thread(self._compute, entries, remote_states)
+        self._update(entries, statuses, metas, prs, counts, waits)
 
     def _compute(self, entries, remote_states):
         """Worker thread: one /proc walk for every local session, then file reads only. Widget
@@ -146,7 +147,7 @@ class StatusHub:
         self._log_prompts(statuses, metas)
         self._log_stuck(statuses, metas)
         self._log_context(statuses, metas)
-        return statuses, metas, self._read_prs(), counts
+        return statuses, metas, self._read_prs(), counts, _ci_wait_nodes()
 
     def _log_prompts(self, statuses, metas):
         """A `prompt` event in the parent's log for each prompt that opened or ended since the last tick,
@@ -227,6 +228,10 @@ class StatusHub:
         """The branch of session NAME from the last poll ('' when unknown)."""
         return (self.statuses.get(name) or {}).get('branch') or ''
 
+    def ci_wait(self, name):
+        """Session NAME's pending CI wait as of the last tick, or None."""
+        return (self.nodes.get(name) or {}).get('ci_wait')
+
     def pr_list(self, name):
         """Every PR of session NAME with its live state, as the PR watcher last wrote it."""
         return _prs(self._read_prs().get(name))
@@ -247,7 +252,7 @@ class StatusHub:
             self._pr = (mtime, data if isinstance(data, dict) else {})
         return self._pr[1]
 
-    def _update(self, entries, statuses, metas, prs, counts):
+    def _update(self, entries, statuses, metas, prs, counts, waits=None):
         children = {}
         for name, meta in metas.items():
             parent = store.parent_session(meta)
@@ -266,7 +271,8 @@ class StatusHub:
             nodes[name] = _node(name, entries[name], status, meta, parent,
                                 parent and meta.get('kind') != 'shell' and (parent not in entries or not store.link_valid(meta)),
                                 sorted(children.get(name, [])), prs.get(name),
-                                last_opens.get(name, 0), sorted(pending.get(name, ())), counts.get(name))
+                                last_opens.get(name, 0), sorted(pending.get(name, ())), counts.get(name),
+                                (waits or {}).get(name))
         texts = {n: json.dumps(node, sort_keys=True) for n, node in nodes.items()}
         self.statuses, self.metas, self.counts = statuses, metas, counts
         if texts != self._texts:
@@ -405,7 +411,7 @@ def _parents(metas):
     return {store.parent_session(m) for m in metas.values() if store.parent_session(m) and store.link_valid(m)}
 
 
-def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, link_ids=(), counts=None):
+def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, link_ids=(), counts=None, ci_wait=None):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
               for a in status.get('agents', [])]
     prompts = _prompts(status)
@@ -418,7 +424,15 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),
             'last_remote_open': last_open, 'links': len(link_ids), 'link_ids': list(link_ids),
-            'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, **_widget_badges(counts)}
+            'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, 'ci_wait': ci_wait, **_widget_badges(counts)}
+
+
+def _ci_wait_nodes():
+    """session -> its oldest pending `devbox wait-ci` as {ref, since, sha}, for the node's `ci_wait`."""
+    found = {}
+    for session, wait in sorted(ci_waits.all_waits(), key=lambda item: item[1].get('since', 0), reverse=True):
+        found[session] = {'ref': wait['ref'], 'since': wait.get('since'), 'sha': wait.get('sha') or ''}
+    return found
 
 
 def _widget_badges(counts):

@@ -30,7 +30,7 @@ export function SessionCard({session, actions}) {
   const s = session;
   const StatusBadge = get('status-badge');
   return html`<div class=${cx('dx-card', s.state === 'waiting' && 'waiting')}>
-    <div class="hd"><div><div class="title">${s.title || s.name}</div><${SessionIds} session=${s}/></div><${StatusBadge} state=${s.state}/></div>
+    <div class="hd"><div><div class="title">${s.title || s.name}</div><${SessionIds} session=${s}/></div><${StatusBadge} state=${s.state} ciWait=${s.ciWait} now=${s.now}/></div>
     ${s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${blockers(s)}/>`}
     ${attention(s)}
     ${s.prs && s.prs.length > 0 && html`<div class="prs">${s.prs.map((pr) => html`<${PR} key=${pr.repo + pr.n} pr=${pr}/>`)}</div>`}

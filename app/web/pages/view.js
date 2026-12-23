@@ -263,11 +263,24 @@ function renderContext(usage) {
     (level === 'high' ? '. Hand off to a new session.' : '. Consider handing off to a new session.');
 }
 
+// "Waiting on CI" in the top bar while the agent's `devbox wait-ci` is pending; the status poll refreshes the time.
+function renderCiWait(ciWait) {
+  const el = document.getElementById('ci-wait-status');
+  el.hidden = !ciWait;
+  if (!ciWait) return;
+  const m = typeof ciWait.since === 'number' ? Math.max(0, Math.floor((Date.now() / 1000 - ciWait.since) / 60)) : null;
+  const waited = m === null ? '' : m < 1 ? 'under a minute' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  el.className = 'dx-badge';
+  el.textContent = 'Waiting on CI · ' + ciWait.ref.split('/').pop() + (waited ? ' · ' + waited : '');
+  el.title = 'Waiting on CI for ' + ciWait.ref + (waited ? ' for ' + waited : '');
+}
+
 function setStatus(next) {
   const prev = status;
   status = next;
   renderConnection(next);
   renderContext(next.usage);
+  renderCiWait(next.ci_wait);
   const unread = document.getElementById('unread-status');
   unread.hidden = !next.unread;
   unread.textContent = next.unread ? '✉ ' + next.unread : '';

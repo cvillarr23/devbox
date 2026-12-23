@@ -1,6 +1,6 @@
 // The child pane: the child's header, its prompt cards and links, a scratch shell's view, and the
 // New child form, drawn with the components into the pane's boxes.
-import {html, render, useState, useEffect, useRef, Badge, Button, Empty, Field, Input, Select, Textarea, StateDot} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, Badge, Button, CiWaitBadge, Empty, Field, Input, Select, Textarea, StateDot} from 'devbox/ui';
 import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
 import {post} from './dom.js';
 import {select, showMessages} from './index.js';
@@ -31,7 +31,7 @@ function Header({n}) {
   if (n.branch) parts.push(n.branch);
   return html`<div class="ws-title"><${StateDot} state=${n.state}/><strong>${n.title || n.name}</strong>${n.title && html`<span class="muted">${n.name}</span>`}
       <div class="ws-actions"><${SessionMenu} key=${n.name} n=${n} inHeader/></div></div>
-    <div class="ws-bar"><span>${parts.join(' · ')}</span><${PrPills} node=${n}/><${TypingChip} n=${n}/><${WorkItemPill} item=${n.work_item}/>
+    <div class="ws-bar"><span>${parts.join(' · ')}</span><${CiWaitBadge} ciWait=${n.ci_wait}/><${PrPills} node=${n}/><${TypingChip} n=${n}/><${WorkItemPill} item=${n.work_item}/>
       ${n.unread > 0 && html`<${Button} size="sm" icon="message" title="Open the message thread" onClick=${() => showMessages(n.name)}>${n.unread}<//>`}</div>`;
 }
 

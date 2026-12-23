@@ -796,7 +796,7 @@ class Runtime:
         else:
             result = self.remote_states.get(name, {'state': 'unavailable', 'agents': []})
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
-        return {**status_hub.public_status(result), 'connection': entry['connection']}
+        return {**status_hub.public_status(result), 'connection': entry['connection'], 'ci_wait': self.hub.ci_wait(name)}
 
     async def adopt(self, child, parent, pane=None, actor='user', via='dashboard'):
         """Link CHILD under PARENT (moving it when it has another parent). Raises ValueError when refused."""
