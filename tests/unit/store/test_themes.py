@@ -126,3 +126,13 @@ def test_without_a_web_folder_the_theme_setting_accepts_any_value(monkeypatch, t
     monkeypatch.setattr(themes, 'THEME_DIR', tmp_path)
     assert themes.ids() is None
     assert settings_registry.coerce(settings_registry.BY_KEY['appearance.theme'], 'anything') == 'anything'
+
+
+def test_user_themes_are_skipped_when_the_token_list_cannot_be_read(folder, monkeypatch, caplog):
+    add(folder)
+    assert 'sunset' in ids()
+    monkeypatch.setattr(themes, 'THEME_DIR', folder)  # no tokens.css here, so nothing can be checked
+    themes._cache.clear()
+    with caplog.at_level('WARNING', logger='devbox.themes'):
+        assert themes.custom() == []
+    assert 'cannot be checked' in caplog.text

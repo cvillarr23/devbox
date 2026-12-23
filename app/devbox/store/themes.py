@@ -160,6 +160,9 @@ def _load_custom(root):
     if not isinstance(entries, list):
         return []
     tokens, taken, found = known_tokens(), {t['id'] for t in builtin()}, []
+    if not tokens:
+        log.warning('user themes skipped: tokens.css is unreadable, so they cannot be checked')
+        return []
     for entry in entries:
         problem = entry_problem(entry, taken)
         css = None
@@ -173,7 +176,7 @@ def _load_custom(root):
                     css = path.read_text()
                 except (OSError, UnicodeDecodeError):
                     problem = f'file {name} is not readable text'
-        if not problem and tokens:
+        if not problem:
             problem = css_problem(css, entry['id'], tokens, root / 'fonts')
         if problem:
             log.warning('user theme %s skipped: %s', entry.get('id') if isinstance(entry, dict) else entry, problem)
