@@ -1,6 +1,9 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const {arrange}=require('../../../app/web/legacy/session-cards.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ui} from '../_load.mjs';
+
+const cards = await ui('session/cards-model.js');
+const {arrange} = cards;
 const sessions=[{name:'s10',last_activity_at:10,agent_names:['claude']},{name:'s2',last_activity_at:20,agent_names:['codex']},{name:'unknown',last_activity_at:null,agent_names:[]}];
 test('newest first, unknown last, and ascending reverses known values',()=>{
   assert.deepEqual(arrange(sessions,'last_activity_at','desc','none')[0][1].map(s=>s.name),['s2','s10','unknown']);
@@ -12,7 +15,6 @@ test('natural name order and agent grouping preserve every session',()=>{
   assert.equal(groups.length,3);
   assert.equal(groups.flatMap(g=>g[1]).length,3);
 });
-const cards=require('../../../app/web/legacy/session-cards.js');
 const family=[{name:'pm',status:'idle'},{name:'a',parent:'pm',status:'waiting'},{name:'b',parent:'pm:0',status:'working'},
   {name:'a1',parent:'a',status:'working'},{name:'sh',parent:'pm',kind:'shell',status:'idle'},{name:'orphan',parent:'gone',status:'idle'}];
 test('grouping by parent puts children under their PM and leaves the rest on top',()=>{

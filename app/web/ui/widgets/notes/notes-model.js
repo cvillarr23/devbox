@@ -1,5 +1,5 @@
 // Notes: the pure parts of the widget, so the merge and fold rules have node tests. The widget
-// (widgets/10-notes.js) owns the requests; the markdown parser and setTask live in workspace-model.js.
+// (widgets/10-notes.js) owns the requests; the markdown parser and setTask live in ui/base/markdown-model.js.
 
 // The folded level-2 titles in a stored pref, or none when it is missing or malformed.
 export const foldedTitles = (stored) => (Array.isArray(stored) ? stored.filter((t) => typeof t === 'string') : []);

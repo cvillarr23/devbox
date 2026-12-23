@@ -1,15 +1,38 @@
 // This tab's implicit typing lease on terminals: a key or a tap takes it, a short idle or a blur
-// drops it (devboxWorkspaceModel.typingLease has the timing). While it is held, message nudges to
+// drops it (typingLease below has the timing). While it is held, message nudges to
 // that session wait. One holder id per tab, so every terminal of the page shares it. The PM
 // workspace and the full session page both use this.
 (function (root) {
   const LEASE_TIMEOUT = 5000;  // ms: a stalled request gives up, so later ones in the chain still go out
 
-  // OPTIONS: {holder, via, model, fetch}. VIA is the PM page that audits the take. Set `onChange` on
+  // When this tab takes and drops its typing lease. Only a key or a tap in the terminal takes it
+  // (focus alone never does); it is renewed at most every TYPING_RENEW while keys keep coming and
+  // dropped after TYPING_IDLE without one, or on blur. The server's lease outlives a renewal by
+  // the idle time, so a page that dies lets it lapse on its own. EVENT is 'key', 'tick', 'blur' or
+  // 'failed' (the latest take got no answer or an error); NOW is in ms. Returns the next state, the request to send
+  // ('take', 'release' or null) and when to tick next (null: no timer).
+  const TYPING_RENEW = 5000, TYPING_IDLE = 10000;
+  function typingLease(state, event, now) {
+    const s = {holding: false, lastSend: 0, lastKey: 0, ...state};
+    const idleAt = () => s.holding ? s.lastKey + TYPING_IDLE : null;
+    if (event === 'key') {
+      s.lastKey = now;
+      const send = !s.holding || now - s.lastSend >= TYPING_RENEW ? 'take' : null;
+      if (send) Object.assign(s, {holding: true, lastSend: now});
+      return {state: s, send, wakeAt: idleAt()};
+    }
+    if (!s.holding) return {state: s, send: null, wakeAt: null};
+    // A take that failed may still have landed (or an earlier one is live): release, so a lease this
+    // tab no longer counts can't make its own answer busy.
+    if (event === 'failed') return {state: {...s, holding: false}, send: 'release', wakeAt: null};
+    if (event === 'blur' || now >= s.lastKey + TYPING_IDLE) return {state: {...s, holding: false}, send: 'release', wakeAt: null};
+    return {state: s, send: null, wakeAt: idleAt()};
+  }
+
+  // OPTIONS: {holder, via, fetch}. VIA is the PM page that audits the take. Set `onChange` on
   // the result to hear when a session's lease starts or stops being held.
   function create(options) {
     const {holder, via} = options;
-    const model = options.model || root.devboxWorkspaceModel;
     const doFetch = options.fetch || ((...a) => root.fetch(...a));
     const leases = new Map();  // session -> {state, timer}
     const chain = new Map();  // session -> its last lease request, so a take never lands after its release
@@ -20,7 +43,7 @@
     function event(session, kind) {
       const cur = leases.get(session);
       if (kind !== 'key' && !(cur && cur.state.holding)) return chain.get(session) || Promise.resolve();
-      const r = model.typingLease(cur && cur.state, kind, Date.now());
+      const r = typingLease(cur && cur.state, kind, Date.now());
       if (cur) clearTimeout(cur.timer);
       const timer = r.wakeAt === null ? null : setTimeout(() => event(session, 'tick'), r.wakeAt - Date.now());
       leases.set(session, {state: r.state, timer});
@@ -81,6 +104,6 @@
     return api;
   }
 
-  root.devboxTypingLease = {create};
+  root.devboxTypingLease = {create, typingLease, TYPING_RENEW, TYPING_IDLE};
   if (typeof module !== 'undefined') module.exports = root.devboxTypingLease;
 })(typeof window === 'undefined' ? globalThis : window);

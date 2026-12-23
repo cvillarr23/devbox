@@ -338,6 +338,7 @@ def _session_not_found(rt, name):
 # Old paths of the files that moved into web/pages/, web/legacy/ and the pages/ and ui/ subfolders. A page
 # opened before a move still loads some of them lazily (PM view: workspace-model, membership,
 # home-model, widget-host; view.js: session-actions); static() redirects them to the new path.
+# A legacy script ported to ui/ redirects from both its flat and its legacy/ path.
 # TODO: drop once no page from before the move can still be open.
 MOVED_STATIC = {name: 'pages/' + name for name in (
     'index.html', 'home.js', 'view.html', 'widget-host.js',
@@ -346,10 +347,12 @@ MOVED_STATIC = {name: 'pages/' + name for name in (
     'settings/settings-environments.js', 'settings/settings-updates.js',
     'catalog/catalog.html', 'catalog/catalog.js', 'graph/graph.html', 'graph/graph.js',
 )} | {name: 'legacy/' + name for name in (
-    'browser-clipboard.js', 'browser-panel.js', 'client-mode.js', 'home-model.js', 'membership.js',
-    'report-dialog.js', 'session-cards.js', 'typing-lease.js', 'update-banner.js', 'usage-chip.js',
-    'workspace-model.js',
-)} | {'ui/' + name.rpartition('/')[2]: 'ui/' + name for name in (
+    'browser-clipboard.js', 'browser-panel.js', 'client-mode.js', 'membership.js',
+    'report-dialog.js', 'typing-lease.js', 'update-banner.js', 'usage-chip.js',
+)} | {old + name.rpartition('/')[2]: 'ui/' + name for old in ('', 'legacy/') for name in (
+    'session/workspace-model.js', 'session/home-model.js',
+)} | {old + 'session-cards.js': 'ui/session/cards-model.js' for old in ('', 'legacy/')} | {
+    'ui/' + name.rpartition('/')[2]: 'ui/' + name for name in (
     'base/html.js', 'base/icons.js', 'base/button.js', 'base/badge.js', 'base/chip.js', 'base/progress.js',
     'base/states.js', 'base/cmd.js', 'base/safe-url.js', 'base/use-poll.js', 'base/markdown.js',
     'base/fields.js', 'base/combobox.js',
@@ -422,7 +425,7 @@ async def _terminal_page(request, entry, port):
         status, content_type = upstream.status, upstream.headers.get('Content-Type', 'text/html')
     base = f'/static/v-{ASSET_TAG}'
     holder = 'tab-' + secrets.token_hex(8)
-    snippet = (f'<script src="{base}/workspace-model.js"></script><script src="{base}/typing-lease.js"></script>'
+    snippet = (f'<script src="{base}/legacy/typing-lease.js"></script>'
                f'<script>if (window.top === window) devboxTypingLease.create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
     body = text.replace('</head>', snippet + '</head>', 1) if '</head>' in text else snippet + text
     response = web.Response(text=body, status=status, headers={'Content-Type': content_type, 'Cache-Control': 'no-store'},

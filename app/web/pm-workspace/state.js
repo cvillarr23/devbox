@@ -1,6 +1,8 @@
 // The PM workspace's shared state: the page context, the tree the stream keeps, what is selected and
 // the pane's boxes. Every workspace module reads and writes this one object.
-export const M = window.devboxWorkspaceModel;
+import * as M from '../ui/session/workspace-model.js';
+
+export {M};
 
 export const ws = {
   ctx: null,  // {pm, prefs, term, rail, pane, panel, tabs, leases, clientMode, showBrowser, hideBrowser, onMode}

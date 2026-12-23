@@ -4,10 +4,10 @@ import dagre from 'dagre';
 import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, PageActions, NewSessionModal, Input, Badge, Button, Icon, Seg, SessionActions, Empty, ErrorRetry, Loading,
   GraphCanvas, GraphFilters, GraphDetail, GraphTree} from 'devbox/ui';
 import {build, layout, place, tree, needsMe, issueLinks, structureKey, KINDS} from '../../ui/session/graph-model.js';
+import * as H from '../../ui/session/home-model.js';
+import * as S from '../../ui/session/cards-model.js';
 
 const C = window.DEVBOX_CONFIG;
-const H = window.devboxHome;
-const S = window.devboxCards;
 const ROOT = new URLSearchParams(location.search).get('root') || '';
 const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;
 const open = (url) => window.open(url, '_blank', 'noopener');

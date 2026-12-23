@@ -2,13 +2,12 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const M=require('../../../app/web/legacy/workspace-model.js');
-const {create}=require('../../../app/web/legacy/typing-lease.js');
+const {create,typingLease,TYPING_RENEW,TYPING_IDLE}=require('../../../app/web/legacy/typing-lease.js');
 
 const setup=()=>{
   const calls=[];
   const fetch=async(url,init)=>{calls.push({url,body:JSON.parse(init.body)});return {ok:true};};
-  const leases=create({holder:'tab-1',via:'pm',model:M,fetch});
+  const leases=create({holder:'tab-1',via:'pm',fetch});
   return {calls,leases};
 };
 
@@ -48,7 +47,7 @@ test('the lease reports when it starts and stops being held',async()=>{
 
 test('a failed take is released again',async()=>{
   const calls=[];
-  const leases=create({holder:'h',model:M,fetch:async(url)=>{calls.push(url);return {ok:false};}});
+  const leases=create({holder:'h',fetch:async(url)=>{calls.push(url);return {ok:false};}});
   await leases.event('pm','key');
   await new Promise(r=>setImmediate(r));
   assert.equal(leases.holding('pm'),false);
@@ -62,4 +61,31 @@ test('the full session page wires its own terminal to the lease',()=>{
   assert.match(html,/pagehide.*leases\.releaseAll/);
   assert.match(html,/term, leases,/);  // the PM workspace shares the same holder
   assert.match(html,/via: NAME/);  // the take is audited on the PM's log too
+});
+
+test('the typing lease: a key takes it, keys renew it at most every 5 s, 10 s idle or a blur drop it',()=>{
+  const L=typingLease;
+  let r=L(undefined,'tick',0);
+  assert.deepEqual([r.send,r.wakeAt],[null,null]);  // focus or a tick alone never takes it
+  r=L(undefined,'key',1000);
+  assert.deepEqual([r.send,r.wakeAt],['take',11000]);
+  r=L(r.state,'key',3000);
+  assert.deepEqual([r.send,r.wakeAt],[null,13000]);  // within the renew window: no request
+  r=L(r.state,'key',6000);
+  assert.deepEqual([r.send,r.wakeAt],['take',16000]);  // 5 s since the last send: renewed
+  r=L(r.state,'tick',15999);
+  assert.deepEqual([r.send,r.wakeAt],[null,16000]);
+  r=L(r.state,'tick',16000);
+  assert.deepEqual([r.send,r.wakeAt,r.state.holding],['release',null,false]);
+  r=L(r.state,'tick',17000);
+  assert.equal(r.send,null);  // released once
+  r=L(r.state,'key',20000);
+  assert.equal(r.send,'take');  // the next key takes it again at once
+  const blur=L(r.state,'blur',21000);
+  assert.deepEqual([blur.send,blur.state.holding],['release',false]);
+  assert.equal(L(blur.state,'blur',22000).send,null);
+  const failed=L(r.state,'failed',20100);
+  assert.deepEqual([failed.send,failed.state.holding],['release',false]);  // it may have landed anyway
+  assert.equal(L(failed.state,'key',20200).send,'take');  // a failed take is retried on the next key
+  assert.ok(TYPING_RENEW+TYPING_IDLE<=15000);  // the server's lease (TYPING_LEASE) outlives an idle renewal
 });

@@ -1,7 +1,8 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const M=require('../../../app/web/legacy/home-model.js');
-global.devboxCards=require('../../../app/web/legacy/session-cards.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ui} from '../_load.mjs';
+
+const M = await ui('session/home-model.js');
 
 const NOW=Date.parse('2026-01-01T12:00:00Z');
 const entry=(extra={})=>({name:'ui-1',title:'Fix the filter',status:'working',last_activity_at:NOW/1000-300,needs_open:0,pr_list:[],todo:{done:0,total:0},blockers:0,...extra});

@@ -1,13 +1,13 @@
 // Notes: a per-session notepad persisted at $DEVBOX_STATE_DIR/sessions/<name>/notes.md. Agents in
 // the session write the same file with the `devbox-notes` CLI, so the widget polls for outside
 // changes and never silently overwrites them. The default view is the rendered Markdown
-// (devboxWorkspaceModel.parseMarkdown, which keeps no raw HTML); Edit switches to the text box.
+// (parseMarkdown in ui/base/markdown-model.js, which keeps no raw HTML); Edit switches to the text box.
 import {html, useState, useEffect, useRef, NotesPad, Loading, Empty} from 'devbox/ui';
 import {foldedTitles, setFold, mergeTick} from '../ui/widgets/notes/notes-model.js';
+import {setTask} from '../ui/base/markdown-model.js';
 
 const POLL_MS = 3000;
 const SAVE_MS = 800;
-const M = () => window.devboxWorkspaceModel;
 
 // The file's text and version with the save, poll and conflict rules. `dirty` and `pendingTick`
 // live in a ref because the debounce timer and the unmount save must see the latest values.
@@ -32,7 +32,7 @@ function useNotes(ctx) {
         st.version = r.data.version;
         if (st.text === content) { st.dirty = false; st.pendingTick = null; setStatus('Saved ' + new Date().toLocaleTimeString()); }
       } else if (r.status === 409) {
-        const merged = mergeTick(M().setTask, r.data.content, st.pendingTick);
+        const merged = mergeTick(setTask, r.data.content, st.pendingTick);
         if (merged === null) showConflict(r.data);
         else { show(merged); st.version = r.data.version; st.dirty = true; }
       } else setStatus('Save failed: ' + ((r.data && r.data.error) || r.status));
@@ -69,7 +69,7 @@ function useNotes(ctx) {
     edit(t) { show(t); st.dirty = true; st.pendingTick = null; setStatus('Editing...'); schedule(); },
     async tick(task, checked) {
       if (st.saving || st.conflict) { setStatus('Not saved - wait for the save or resolve the change above.'); setRev((n) => n + 1); return; }
-      const next = M().setTask(st.text, task.line, task.label, checked);
+      const next = setTask(st.text, task.line, task.label, checked);
       if (next === null) return;
       // Only a tick on a saved draft may merge on conflict; with typed edits pending, the banner decides.
       st.pendingTick = st.dirty ? null : {line: task.line, label: task.label, checked};

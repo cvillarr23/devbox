@@ -8,6 +8,7 @@ import {Badge, Kind, Time} from '../../base/badge.js';
 import {Chip, FilterBar} from '../../base/chip.js';
 import {List, ListGroup, Row} from '../../containers/list.js';
 import {Input, Select, Seg} from '../../base/fields.js';
+import {ago as since} from '../../session/workspace-model.js';
 import {Button} from '../../base/button.js';
 import {Cmd} from '../../base/cmd.js';
 import {Markdown} from '../../base/markdown.js';
@@ -88,7 +89,7 @@ function Body({rows, error, onRetry, ...rest}) {
 function StatusBlock({status, now}) {
   const parts = statusParts(status);
   if (!parts.length) return null;
-  const ago = status.updated_at ? globalThis.devboxWorkspaceModel.ago(status.updated_at, now === undefined ? Date.now() / 1000 : now) : '';
+  const ago = status.updated_at ? since(status.updated_at, now === undefined ? Date.now() / 1000 : now) : '';
   return html`<div class="dx-status" role="group" aria-label="Status"><span class="hd">Status${ago && html` · hand-off ${ago === 'just now' ? ago : ago + ' ago'}`}</span>
     ${parts.map(([label, src]) => html`<span class="lbl" key=${label}>${label}</span><${Markdown} src=${src}/>`)}</div>`;
 }

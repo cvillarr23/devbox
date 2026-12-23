@@ -47,7 +47,7 @@ Preact 10 + htm, vendored with no build step (the #398 ADR):
 - `app/web/vendor/preact/` holds `preact.module.js`, `hooks.module.js`, `htm.module.js` and `render-to-string.module.js`. Versions are in `REVISION` and licenses in `LICENSE`. The fonts are in `app/web/vendor/fonts/`. `app/web/vendor/dagre/` holds dagre's ES module build (with graphlib bundled), which lays out the graph view.
 - `app/web/ui/importmap.json` maps `preact`, `preact/hooks`, `htm`, `dagre` and `devbox/ui`. A page puts `<!--devbox-importmap-->` in its `<head>`, and `page()` in `app/devbox/gateway/server.py` replaces it with the import map. That happens before the `/static/` URLs get the release tag, so module URLs are versioned like every other asset.
 - Templates are tagged literals, not JSX: ``html`<${Row} title=${t}/>` ``. htm escapes text by default.
-- Old classic scripts (`workspace-model.js` and the rest) keep working. A page loads them before its modules, and modules reach them through their `window` globals.
+- The classic scripts left in `app/web/legacy/` keep working until they're ported (#536). A page loads them before its modules, and modules reach them through their `window` globals. Ported models are ES modules that pages and components import.
 
 **When to add Vite** (React or Preact): when TypeScript is wanted, when the desktop app needs a bundled build anyway, or when a library worth having can't run without a bundler. Moving over is mechanical: htm templates become JSX.
 
@@ -56,7 +56,6 @@ A page using the components:
 ```html
 <link rel="stylesheet" href="/static/ui/theme/tokens.css">
 <link rel="stylesheet" href="/static/ui/theme/base.css">
-<script src="/static/legacy/workspace-model.js"></script>  <!-- only if it renders Markdown -->
 <!--devbox-importmap-->
 <script type="module" src="/static/ui/theme/boot.js"></script>
 <script type="module" src="/static/pages/my-page.js"></script>
@@ -119,7 +118,7 @@ An override declares the contract it implements. It is refused if its major does
 
 ## Home page
 
-`app/web/pages/home.js` renders the sessions page from `/api/sessions`. `app/web/legacy/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
+`app/web/pages/home.js` renders the sessions page from `/api/sessions`. `app/web/ui/session/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
 
 ## Graph page
 
