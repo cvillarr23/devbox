@@ -800,6 +800,35 @@ async def test_kill_logs_child_ended_to_the_parent_with_state_and_pr(state, monk
     assert events.read('pm', 'child_ended')[-1]['pr'] is None
 
 
+@pytest.mark.asyncio
+async def test_kill_indexes_the_session_in_history_with_its_prs_and_epic(state, monkeypatch):
+    from devbox.store import history
+    rt = runtime.Runtime()
+    for name in ('pm', 'kid'):
+        rt.sessions[name] = {'name': name, 'port': 7690, 'connection': 'connected', 'environment': 'local',
+                             'target': {'type': 'local'}, 'cwd': str(state), 'started_at': 50}
+    runtime.store.update_meta('pm', {})
+    runtime.store.update_meta('kid', {'parent': 'pm'})
+    epic = {'provider': 'github', 'key': 'acme/x#1', 'title': 'Epic', 'url': 'https://github.com/acme/x/issues/1'}
+    pr = {'ref': 'acme/x#7', 'state': 'MERGED', 'lifecycle': 'merged', 'updated_at': 1,
+          'issue': {'ref': 'acme/x#4', 'url': 'https://github.com/acme/x/issues/4', 'title': 'Four', 'state': 'CLOSED', 'parent': epic}}
+    Path(runtime.store.state_dir(), 'pr-status.json').write_text(json.dumps({'kid': {**pr, 'prs': [pr]}}))
+    monkeypatch.setattr(rt, 'status', lambda n: {'state': 'done'})
+
+    async def fake_run(*a, **k): return ''
+    monkeypatch.setattr(runtime.environments, 'run', fake_run)
+    await rt.kill('kid')
+    [entry] = history.entries()
+    assert (entry['name'], entry['kind'], entry['parent_uid'], entry['started_at']) == ('kid', 'worker', runtime.store.ensure_uid('pm'), 50)
+    assert entry['prs'] == [{'ref': 'acme/x#7', 'state': 'merged'}]
+    assert (entry['work_item']['key'], entry['epic']) == ('acme/x#4', epic)
+    assert (Path(runtime.store.sessions_root()) / '.archive' / entry['archive']).is_dir()
+
+    monkeypatch.setattr(history, 'record', lambda e: (_ for _ in ()).throw(OSError('disk full')))
+    await rt.kill('pm')  # a failed index write never stops the kill
+    assert 'pm' not in rt.sessions and not os.path.isdir(runtime.store.session_dir('pm'))
+
+
 def test_environment_path_is_validated(tmp_path):
     f = tmp_path / 'e.yaml'
     for bad in ('"/opt/homebrew/bin"', '["relative/bin"]', '["/a:/b"]', '[1]'):

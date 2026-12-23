@@ -38,7 +38,8 @@ PR_FIELDS = """
   autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner }
     blockedBy(first: 10) { nodes { number repository { nameWithOwner } } }
-    blocking(first: 10) { nodes { number repository { nameWithOwner } } } } }
+    blocking(first: 10) { nodes { number repository { nameWithOwner } } }
+    parent { number title url repository { nameWithOwner } } } }
   repository { nameWithOwner viewerDefaultMergeMethod }
   reviews(last: 10) { nodes { id state author { login } } }
   commits(last: 1) { nodes { commit { """ + COMMIT_FIELDS + """ } } }
@@ -131,6 +132,16 @@ def _issue_links(issue):
     return links
 
 
+def _issue_parent(issue):
+    """The closing issue's sub-issue parent (its epic) as a work item, or None: from the same query, so the
+    graph can group by epic without another call."""
+    parent = issue.get("parent")
+    if not (isinstance(parent, dict) and parent.get("number") and (parent.get("repository") or {}).get("nameWithOwner")):
+        return None
+    return {"provider": "github", "key": "%s#%d" % (parent["repository"]["nameWithOwner"], parent["number"]),
+            "title": parent.get("title") or "", "url": parent.get("url") or ""}
+
+
 def summary(pr):
     """The `pr` object the status hub puts on a tree node, from one GraphQL PR node."""
     _, failed = _failed_checks(pr)
@@ -144,7 +155,8 @@ def summary(pr):
     issue = None
     if closing:
         issue = {"ref": "%s#%d" % (closing["repository"]["nameWithOwner"], closing["number"]), "url": closing["url"],
-                 "title": closing.get("title") or "", "state": closing.get("state") or "", "links": _issue_links(closing)}
+                 "title": closing.get("title") or "", "state": closing.get("state") or "", "links": _issue_links(closing),
+                 "parent": _issue_parent(closing)}
     return {"ref": "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"]), "url": pr["url"],
             "title": pr.get("title") or "", "state": state, "draft": bool(pr.get("isDraft")), "review": review, "checks": checks,
             "failed": failed, "mergeable": mergeable, "issue": issue, "updated_at": _epoch(pr.get("updatedAt")),
