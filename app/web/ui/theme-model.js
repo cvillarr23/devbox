@@ -35,3 +35,26 @@ export function resolve(choice, os) {
   if (modes.length === 1) return {theme: choice.theme, mode: modes[0]};
   return {theme: choice.theme, mode: choice.mode === 'system' ? (os.dark ? 'dark' : 'light') : choice.mode};
 }
+
+export const modesText = (theme) => (theme.modes.length === 2 ? 'light and dark' : theme.modes[0] + ' only');
+
+/** True when the OS contrast setting makes SHOWN a different theme from the LOOK the user picked. */
+const overridden = (look, shown) => shown.theme !== look.theme;
+
+/** Why the theme in effect is not the one picked, or which modes the picked one has. */
+export function themeHint(look, shown) {
+  if (overridden(look, shown)) return `Your system asks for more contrast, so ${themeOf(shown.theme).label} applies instead of ${themeOf(look.theme).label}. Turn off Follow system to use ${themeOf(look.theme).label}.`;
+  return `Each theme says which modes it has. ${themeOf(look.theme).label}: ${modesText(themeOf(look.theme))}.`;
+}
+
+export function modeHint(look, shown) {
+  if (overridden(look, shown)) return `Your system's contrast setting is overriding this choice: ${themeOf(shown.theme).label} has a ${shown.mode} mode only.`;
+  if (!canFollow(shown.theme)) return `Fixed: ${themeOf(shown.theme).label} has a ${shown.mode} mode only.`;
+  if (look.mode === 'system') return `Follows the system, which is ${shown.mode} now. Turn off Follow system to pick one.`;
+  return 'Stays this way whatever the system uses.';
+}
+
+export function followHint(look) {
+  if (!canFollow(look.theme)) return `${themeOf(look.theme).label} has one mode, so it can't follow the system.`;
+  return 'Switch between light and dark when the system does.';
+}

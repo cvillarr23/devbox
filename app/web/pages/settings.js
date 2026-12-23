@@ -2,14 +2,13 @@
 // the server appears here without a page change. Text from the server goes through htm, which escapes it.
 import {html, render, useState, useEffect, useRef, Section, Stack, Field, Input, Select, Switch, Seg, Check, Button, Badge, TopBar, Empty, Loading, ErrorRetry} from 'devbox/ui';
 import {appearance, resolved, setAppearance, setDensity, density} from '../ui/boot.js';
-import {THEMES, themeOf, canFollow} from '../ui/theme-model.js';
+import {THEMES, themeOf, canFollow, modesText, themeHint, modeHint, followHint} from '../ui/theme-model.js';
 import {api} from './settings-api.js';
 import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, SecuritySection, AboutSection} from './settings-sections.js';
 
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
 const ORDER_AFTER = ['Environments', 'Appearance', 'Peers', 'Privacy', 'Security', 'About'];
 const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].includes(kind));
-const modesText = (theme) => (theme.modes.length === 2 ? 'light and dark' : theme.modes[0] + ' only');
 const THEME_OPTIONS = THEMES.map((t) => ({value: t.id, label: `${t.label} · ${modesText(t)}`}));
 const MODE_LABELS = {light: 'Light', dark: 'Dark'};
 const DENSITY_LABELS = {auto: 'Auto', compact: 'Compact', comfortable: 'Comfortable'};
@@ -72,23 +71,6 @@ function useRootTheme() {
 function useInOrder(onSave) {
   const last = useRef(Promise.resolve());
   return (changes) => { last.current = last.current.then(() => onSave(changes)); };
-}
-
-/** Why the theme in effect is not the one picked, or which modes the picked one has. */
-function themeHint(look, shown) {
-  if (shown.theme !== look.theme) return 'Your system asks for more contrast, so High contrast applies while Graphite follows the system.';
-  return `Each theme says which modes it has. ${themeOf(look.theme).label}: ${modesText(themeOf(look.theme))}.`;
-}
-
-function modeHint(look, shown) {
-  if (!canFollow(shown.theme)) return `Fixed: ${themeOf(shown.theme).label} has a ${shown.mode} mode only.`;
-  if (look.mode === 'system') return `Follows the system, which is ${shown.mode} now. Turn off Follow system to pick one.`;
-  return 'Stays this way whatever the system uses.';
-}
-
-function followHint(look) {
-  if (!canFollow(look.theme)) return `${themeOf(look.theme).label} has one mode, so it can't follow the system.`;
-  return 'Switch between light and dark when the system does.';
 }
 
 // Theme, mode and density apply live. A choice stays in this browser and wins there; the registry keeps
