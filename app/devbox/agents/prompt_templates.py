@@ -117,6 +117,15 @@ def signature_matches(agent, kind, screen):
 _ROW_RE = re.compile(r"^\s*(?:❯\s*)?(\d+)\.\s+(?:\[[ ✔]\]\s+)?(.*?)\s*$")
 
 
+# A preview box drawn right of the options: 2+ spaces, then its first border character.
+_PREVIEW_RE = re.compile(r"\s{2,}[┌│└].*$")
+
+
+def _left_column(line):
+    """LINE without the preview box beside the options, so the box can't join a label."""
+    return _PREVIEW_RE.sub("", line)
+
+
 def _row_forms(screen):
     """[(digit, forms, has_cursor)] for each numbered row on SCREEN, top to bottom.
 
@@ -124,7 +133,7 @@ def _row_forms(screen):
     narrow pane wraps a long label. A wrapped line and a description line under the
     option look alike, so a row keeps every reading and a caller picks the one it
     expects. Folding stops at a blank line, another row or a rule."""
-    lines = screen.splitlines()
+    lines = [_left_column(line) for line in screen.splitlines()]
     out = []
     for i, line in enumerate(lines):
         m = _ROW_RE.match(line)

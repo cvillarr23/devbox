@@ -501,3 +501,10 @@ def test_plan_approval_where_claude_offers_auto_mode():
     assert keys(PLAN, {"choice": "yes_auto"}, shown) == ["1"]
     assert keys(PLAN, {"choice": "yes_manual"}, shown) == ["2"]
     assert keys(PLAN, {"choice": "feedback", "text": "split it"}, shown) == ["3", "split it", "ENTER"]
+
+
+def test_option_previews_do_not_join_the_labels():
+    shown = screen("claude-question-preview.txt")
+    assert templates._digit_for(shown, "Cause resolves + explicit (Recommended)") == "1"
+    assert templates._digit_for(shown, "Cause resolves only") == "2"
+    assert templates._digit_for(shown, "Keep ack-on-view, add Handled") == "3"
