@@ -132,6 +132,11 @@ def _inline_hashes(pattern, html):
 TERMINAL_PREFIXES = ('/s/', '/mobile/', '/browser/', '/static/vendor/driftty/')
 
 
+def _untagged(path):
+    """The path without its release tag: /static/v-<tag>/x serves the same file as /static/x."""
+    return re.sub(r'^/static/v-[^/]+/', '/static/', path)
+
+
 def _csp(html, terminal=False):
     if terminal:
         styles = "'unsafe-inline'"
@@ -145,7 +150,7 @@ def _add_csp(response, request=None):
     """The policy on every HTML page the gateway builds, hashed over that page's own inline scripts."""
     if (type(response) is web.Response and response.content_type == 'text/html' and isinstance(response.body, bytes)
             and 'Content-Security-Policy' not in response.headers):
-        terminal = request is not None and request.path.startswith(TERMINAL_PREFIXES)
+        terminal = request is not None and _untagged(request.path).startswith(TERMINAL_PREFIXES)
         response.headers['Content-Security-Policy'] = _csp(_html_text(response), terminal)
 
 

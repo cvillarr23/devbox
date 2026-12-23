@@ -307,13 +307,38 @@ async def test_static_html_pages_carry_the_csp(dashboard):
     assert "font-src 'self' data:" in server.CSP_BASE
 
 
-def test_csp_allows_a_page_style_block_by_hash_only():
+def test_csp_allows_a_page_style_block_by_its_content_hash_only():
+    import base64
+    import hashlib
+    digest = base64.b64encode(hashlib.sha256(b'a{color:red}').digest()).decode()
     csp = server._csp('<style>a{color:red}</style><div style="x:y"></div>')
     style_src = next(d for d in csp.split('; ') if d.startswith('style-src'))
-    assert "'sha256-" in style_src and "'unsafe-inline'" not in style_src
+    assert style_src == f"style-src 'self' 'sha256-{digest}'"
 
 
-def test_terminal_pages_keep_inline_styles_but_not_inline_script():
-    csp = server._csp('<script>run()</script>', terminal=True)
-    assert "style-src 'self' 'unsafe-inline'" in csp
+class _Request:
+    def __init__(self, path):
+        self.path = path
+
+
+@pytest.mark.parametrize('path, inline_styles', [
+    ('/', False), ('/view/one', False), ('/static/pages/view.html', False),
+    ('/s/3/', True), ('/mobile/one', True), ('/browser/vnc.html', True),
+    ('/static/vendor/driftty/index.html', True), (f'/static/v-{"ab12"}/vendor/driftty/index.html', True),
+])
+def test_only_terminal_pages_keep_inline_styles(path, inline_styles):
+    response = web.Response(text='<script>run()</script><style>a{}</style>', content_type='text/html')
+    server._add_csp(response, _Request(path))
+    csp = response.headers['Content-Security-Policy']
+    style_src = next(d for d in csp.split('; ') if d.startswith('style-src'))
+    assert ("'unsafe-inline'" in style_src) is inline_styles
     assert "script-src 'self' 'wasm-unsafe-eval' 'sha256-" in csp and "'unsafe-inline'" not in csp.split('style-src')[0]
+
+
+@pytest.mark.asyncio
+async def test_terminal_static_page_keeps_inline_styles_over_http_tagged_or_not(dashboard):
+    client, _ = dashboard
+    for prefix in ('/static/', f'/static/v-{server.ASSET_TAG}/'):
+        response = await client.get(prefix + 'vendor/driftty/index.html')
+        assert response.status == 200
+        assert "style-src 'self' 'unsafe-inline'" in response.headers['Content-Security-Policy']
