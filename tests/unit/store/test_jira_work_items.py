@@ -113,7 +113,7 @@ def test_resolve_never_calls_out_and_refresh_fills_title_and_state(jira):
     assert (first["title"], first["state"]) == ("", "") and jira["calls"] == []
     asyncio.run(work_items.refresh())
     [request] = jira["calls"]
-    assert request.full_url == "https://example.atlassian.net/rest/api/3/issue/ACME-123?fields=summary,status,issuelinks"
+    assert request.full_url == "https://example.atlassian.net/rest/api/3/issue/ACME-123?fields=summary,status,issuelinks,parent"
     assert request.get_header("Authorization") == "Basic bWVAZXhhbXBsZS5jb206czNjcmV0LXRva2Vu"  # me@example.com:s3cret-token
     found = work_items.resolve({}, None, "feat/ACME-123-x")
     assert (found["title"], found["state"]) == ("Partner webhook", "in progress")
@@ -226,3 +226,35 @@ def test_github_issue_links_ride_on_the_pr_closing_issue():
     stored = {"provider": "github", "key": "acme/billing#12"}
     assert work_items.resolve(stored, pr, "")["links"] == [{"type": "blocked_by", "key": "acme/billing#3"}]
     assert "links" not in work_items.resolve({}, GITHUB_PR, "")
+
+
+def test_refresh_fills_the_parent_epic_from_the_same_lookup(jira):
+    jira["replies"]["ACME-5"] = {"fields": {"summary": "Child", "status": {"name": "To Do"},
+                                            "parent": {"key": "ACME-1", "fields": {"summary": "Billing epic"}}}}
+    work_items.resolve({}, None, "ACME-5")
+    asyncio.run(work_items.refresh())
+    assert len(jira["calls"]) == 1
+    assert work_items.resolve({}, None, "ACME-5")["parent"] == {
+        "provider": "jira", "key": "ACME-1", "title": "Billing epic", "url": "https://example.atlassian.net/browse/ACME-1"}
+
+
+def test_epic_link_field_is_the_parent_when_jira_has_no_parent(jira):
+    jira["config"].write_text('[jira]\nbase_url = "https://example.atlassian.net"\nemail = "me@example.com"\n'
+                              'epic_link_field = "customfield_10014"\n')
+    jira["replies"]["ACME-5"] = {"fields": {"summary": "Child", "status": {"name": "To Do"}, "customfield_10014": "ACME-2"}}
+    work_items.resolve({}, None, "ACME-5")
+    asyncio.run(work_items.refresh())
+    [request] = jira["calls"]
+    assert request.full_url.endswith("?fields=summary,status,issuelinks,parent,customfield_10014")
+    parent = work_items.resolve({}, None, "ACME-5")["parent"]
+    assert (parent["key"], parent["title"]) == ("ACME-2", "")
+
+
+def test_a_bad_epic_link_field_is_ignored(jira):
+    jira["config"].write_text('[jira]\nbase_url = "https://example.atlassian.net"\nemail = "me@example.com"\n'
+                              'epic_link_field = "summary&x=1"\n')
+    work_items.resolve({}, None, "ACME-5")
+    asyncio.run(work_items.refresh())
+    [request] = jira["calls"]
+    assert request.full_url.endswith("?fields=summary,status,issuelinks,parent")
+    assert "parent" not in work_items.resolve({}, None, "ACME-5")

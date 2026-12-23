@@ -15,6 +15,7 @@ from pathlib import Path
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
+from devbox.store import history
 from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
 from devbox.widgets import board
@@ -424,6 +425,7 @@ class Runtime:
         target stays disconnected with a restore_status and is retried in the
         background (RESTORE_BACKOFF), so it never delays local sessions.
         """
+        self._rebuild_history()
         names, self.to_restore = self.to_restore, []
         for name in names:
             entry = self.sessions.get(name)
@@ -549,6 +551,7 @@ class Runtime:
         self.cancel_restore(name)
         entry = self.sessions[name]
         last_state = self.status(name)['state']  # before the agent processes and folder go away
+        facts = self._history_facts(name, entry)  # before its children move and its PRs leave the hub
         if entry['target']['type'] == 'local':
             with contextlib.suppress(RuntimeError):
                 await environments.run(['zellij', 'delete-session', '-f', name])
@@ -574,11 +577,39 @@ class Runtime:
             self._hand_up_widgets(name, destination, heir)
             unread = self._take_unread(name) if heir else []
             folder.rename(destination)
+            self._index_ended(name, destination, facts)
         else:
             unread = []
         self.save()
         if unread:
             self._forward_later(unread, name, heir)
+
+    def _history_facts(self, name, entry):
+        """What the history index needs of NAME that its archive folder does not keep: its PRs and resolved
+        work item from the hub, whether it has children, and when it started. None for a scratch shell, or
+        when they cannot be read; never stops a kill."""
+        try:
+            meta = store.read_meta(name)
+            if meta['kind'] == 'shell':
+                return None
+            prs = self.hub.pr_list(name)
+            work = work_items.resolve(meta.get('work_item'), (prs or [None])[0], self.hub.branch(name))
+            return {'meta': meta, 'prs': prs, 'work_item': work, 'had_children': bool(store.children(name)),
+                    'started_at': entry.get('started_at')}
+        except Exception as exc:
+            print('Could not read the history of %s: %s' % (name, exc), flush=True)
+            return None
+
+    def _index_ended(self, name, folder, facts):
+        """Add NAME, just archived at FOLDER, to the history index. Best effort: rebuild() indexes a folder
+        whose entry failed on the next start, so a failure never stops a kill."""
+        if facts is None:
+            return
+        try:
+            history.record(history.from_folder(str(folder), name, facts['meta'], facts['work_item'], facts['prs'],
+                                               facts['had_children'], facts['started_at']))
+        except Exception as exc:
+            print('Could not index the history of %s: %s' % (name, exc), flush=True)
 
     def _take_unread(self, name):
         """NAME's unread and queued messages, read before its folder is archived; never stops a kill."""
@@ -587,6 +618,17 @@ class Runtime:
         except (OSError, ValueError) as exc:
             print('Could not read the unread messages of %s: %s' % (name, exc), flush=True)
             return []
+
+    def _rebuild_history(self):
+        """Index the archives that have no history entry yet, off the event loop, once per start."""
+        async def rebuild():
+            try:
+                await asyncio.to_thread(history.rebuild)
+            except Exception as exc:
+                print('Could not rebuild the history index: %s' % exc, flush=True)
+        task = asyncio.get_running_loop().create_task(rebuild())
+        self._deferred.add(task)
+        task.add_done_callback(self._deferred.discard)
 
     def _forward_later(self, records, name, heir):
         """Deliver NAME's unread messages to HEIR after the kill has finished: a remote HEIR's delivery

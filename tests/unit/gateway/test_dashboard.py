@@ -430,3 +430,28 @@ async def test_a_dropped_in_theme_and_its_font_are_served(dashboard, tmp_path, m
     assert (font.status, await font.read()) == (200, b'font')
     assert (await client.get('/static/user-themes/fonts/..%2Fthemes.json')).status == 404
     assert (await client.get('/static/user-themes/fonts/missing.woff2')).status == 404
+
+
+@pytest.mark.asyncio
+async def test_history_lists_ended_sessions_grouped_by_epic_and_names_a_live_pm(dashboard):
+    import time
+    from devbox.store import devbox_store as store
+    from devbox.store import history
+    client, rt = dashboard
+    pm_uid = store.ensure_uid('one', create=True)
+    now = time.time()
+    epic = {'provider': 'github', 'key': 'acme/x#1', 'title': 'Epic'}
+    for name, ago in (('kid-a', 3600), ('kid-b', 40 * 86400)):
+        history.record(history.entry('%s-%d' % (name, int((now - ago) * 1e9)), name, {'uid': name, 'parent_uid': pm_uid},
+                                     {'provider': 'github', 'key': 'acme/x#2', 'parent': epic}, [], False, now - ago - 60, now - ago))
+    response = await client.get('/api/history')
+    assert response.status == 200 and response.headers['Cache-Control'] == 'no-store'
+    body = await response.json()
+    [group] = body['epics']
+    assert (body['range'], body['total'], group['epic']['key']) == ('7d', 1, 'acme/x#1')
+    assert group['pms'][0]['pm'] == {'uid': pm_uid, 'name': 'one', 'live': True}
+    assert [s['name'] for s in group['pms'][0]['sessions']] == ['kid-a']
+    assert (await (await client.get('/api/history?range=all&q=KID-B')).json())['total'] == 1
+    assert (await (await client.get('/api/history?range=all&epic=acme/x%231')).json())['total'] == 2
+    assert (await client.get('/api/history?range=1y')).status == 400
+    assert (await client.get('/api/history?q=' + 'x' * 300)).status == 400

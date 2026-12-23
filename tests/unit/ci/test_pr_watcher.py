@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
+from devbox.store import work_items
 from devbox.ci import pr_watcher
 from devbox.runtime import runtime
 from devbox.widgets import widgets
@@ -1173,6 +1174,22 @@ def test_closing_issue_dependencies_come_from_the_same_query():
     closing["blocking"] = {"nodes": [{"number": 30, "repository": {"nameWithOwner": "acme/web"}}]}
     closing["blockedBy"] = {"nodes": [{"number": 3, "repository": {"nameWithOwner": "acme/billing"}}, {"number": None}]}
     assert pr_watcher.summary(pr)["issue"]["links"] == [{"type": "blocks", "key": "acme/web#30"}, {"type": "blocked_by", "key": "acme/billing#3"}]
+
+
+def test_the_closing_issues_epic_comes_from_its_sub_issue_parent():
+    assert "parent { number title url repository { nameWithOwner } }" in pr_watcher.PR_FIELDS
+    nodes = json.loads((Path(__file__).resolve().parents[2] / "fixtures/pr_status_graphql.json").read_text())["data"]["search"]["nodes"]
+    pr = next(n for n in nodes if n.get("closingIssuesReferences", {}).get("nodes"))
+    closing = pr["closingIssuesReferences"]["nodes"][0]
+    assert pr_watcher.summary(pr)["issue"]["parent"] is None
+    assert "parent" not in work_items.resolve({}, pr_watcher.summary(pr), "")
+    closing["parent"] = {"number": 7, "title": "Billing epic", "url": "https://github.com/acme/billing/issues/7",
+                         "repository": {"nameWithOwner": "acme/billing"}}
+    epic = {"provider": "github", "key": "acme/billing#7", "title": "Billing epic", "url": "https://github.com/acme/billing/issues/7"}
+    assert pr_watcher.summary(pr)["issue"]["parent"] == epic
+    assert work_items.resolve({}, pr_watcher.summary(pr), "")["parent"] == epic
+    stored = work_items.item("github", "#%d" % closing["number"])
+    assert work_items.resolve(stored, pr_watcher.summary(pr), "")["parent"] == epic  # a stored item gets it too
 
 def test_a_job_log_is_read_only_at_its_end():
     argv = [sys.executable, "-c", "import sys; sys.stdout.write('x' * 1000000 + 'THE END')"]

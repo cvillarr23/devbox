@@ -1,4 +1,5 @@
-"""One provider-neutral work item per session: {provider, key, title, state, url}.
+"""One provider-neutral work item per session: {provider, key, title, state, url}, plus the derived `links`
+(blocks / blocked_by) and `parent` (its epic: {provider, key, title, url}) when the provider knows them.
 
 An explicit item (spawn --issue, adopt, the UI) is stored in meta.json. Otherwise the item comes from the
 PR watcher's closing reference, then from the branch name. GitHub titles and states arrive with the
@@ -63,7 +64,7 @@ class GithubProvider:
         if not isinstance(issue, dict) or not issue.get("ref"):
             return None
         found = item(self.name, issue["ref"], issue.get("title") or "", (issue.get("state") or "").lower(), issue.get("url") or "")
-        return {**found, "links": issue["links"]} if issue.get("links") else found
+        return {**found, **{k: issue[k] for k in ("links", "parent") if issue.get(k)}}
 
 
 MAX_LINKS = 20
@@ -82,6 +83,19 @@ def _jira_links(issuelinks):
             if isinstance(key, str) and JIRA_KEY_RE.fullmatch(key):
                 links.append({"type": kind if blocks else "relates", "key": key})
     return links[:MAX_LINKS]
+
+
+def _jira_parent(fields, epic_field, url):
+    """The issue's epic as a work item: Jira's `parent` (an epic or, for a sub-task, its parent issue), else
+    the key in EPIC_FIELD (Data Center's Epic Link custom field, set by `[jira] epic_link_field`). URL maps a key
+    to its link. None when it has neither."""
+    parent = fields.get("parent") if isinstance(fields.get("parent"), dict) else {}
+    key, title = parent.get("key"), str((parent.get("fields") or {}).get("summary") or "")
+    if not (isinstance(key, str) and JIRA_KEY_RE.fullmatch(key)):
+        key, title = fields.get(epic_field) if epic_field else None, ""
+    if not (isinstance(key, str) and JIRA_KEY_RE.fullmatch(key)):
+        return None
+    return {"provider": "jira", "key": key, "title": title[:MAX_LEN["title"]], "url": url(key)}
 
 
 class JiraProvider:
@@ -106,10 +120,13 @@ class JiraProvider:
         api = section.get("api_url")
         api = api.rstrip("/") if isinstance(api, str) and re.match(r"^https?://", api) else base
         email = section.get("email") if isinstance(section.get("email"), str) else ""
+        epic_field = section.get("epic_link_field")
+        epic_field = epic_field if isinstance(epic_field, str) and re.fullmatch(r"customfield_\d+", epic_field) else ""
         token_file = os.environ.get("DEVBOX_JIRA_TOKEN_FILE") or section.get("token_file") or ""
         if not isinstance(token_file, str) or not token_file:
             token_file = str(user_config.path().with_name("jira-token"))
-        return {"base_url": base, "api_url": api, "email": email, "token_file": os.path.expanduser(token_file)}
+        return {"base_url": base, "api_url": api, "email": email, "token_file": os.path.expanduser(token_file),
+                "epic_link_field": epic_field}
 
     def enabled(self):
         return bool(self.config()["base_url"])
@@ -134,12 +151,13 @@ class JiraProvider:
         return self._find((pr or {}).get("title"))
 
     def enrich(self, work_item):
-        """WORK_ITEM with the cached title, state and links, and a URL if it had none. Marks the key wanted,
+        """WORK_ITEM with the cached title, state, links and parent, and a URL if it had none. Marks the key wanted,
         so the next refresh() looks it up. Never calls out."""
         key = work_item["key"]
         self.wanted[key] = time.time()
         cached = self.cache.get(key) or {}
-        filled = {"title": cached.get("title", ""), "state": cached.get("state", ""), "links": cached.get("links") or []}
+        filled = {"title": cached.get("title", ""), "state": cached.get("state", ""), "links": cached.get("links") or [],
+                  "parent": cached.get("parent") and {**cached["parent"], "url": self.url(cached["parent"]["key"])}}
         # The link follows the current `jira.base_url`: a stored one may name a site since changed or cleared.
         return {**work_item, **{k: v for k, v in filled.items() if v and not work_item.get(k)}, "url": self.url(key)}
 
@@ -155,9 +173,11 @@ class JiraProvider:
             return ""
 
     def fetch(self, key, config, token):
-        """(title, state, links) of KEY, or None when Jira has no such issue. Raises on any other failure.
-        The links come in the same request (fields=issuelinks), so they cost no extra call."""
-        url = "%s/rest/api/3/issue/%s?fields=summary,status,issuelinks" % (config["api_url"], key)
+        """(title, state, links, parent) of KEY, or None when Jira has no such issue. Raises on any other failure.
+        The links and the parent come in the same request (fields=issuelinks,parent), so they cost no extra call."""
+        epic_field = config.get("epic_link_field") or ""
+        url = "%s/rest/api/3/issue/%s?fields=summary,status,issuelinks,parent%s" % (
+            config["api_url"], key, "," + epic_field if epic_field else "")
         auth = base64.b64encode(("%s:%s" % (config["email"], token)).encode()).decode()
         request = urllib.request.Request(url, headers={"Authorization": "Basic " + auth, "Accept": "application/json"})
         try:
@@ -169,7 +189,7 @@ class JiraProvider:
             raise
         status = fields.get("status") if isinstance(fields.get("status"), dict) else {}
         return (str(fields.get("summary") or "")[:MAX_LEN["title"]], str(status.get("name") or "").lower()[:MAX_LEN["state"]],
-                _jira_links(fields.get("issuelinks")))
+                _jira_links(fields.get("issuelinks")), _jira_parent(fields, epic_field, self.url))
 
     def refresh_now(self):
         """Look up the wanted keys whose cache is stale. Blocking; refresh() runs it off the event loop.
@@ -202,8 +222,8 @@ class JiraProvider:
                 return
             if found is None:
                 self._warn("missing-" + key, "no issue %s (or no access to it)" % key)
-                found = ("", "", [])
-            self.cache[key] = {"title": found[0], "state": found[1], "links": found[2], "at": now}
+                found = ("", "", [], None)
+            self.cache[key] = {"title": found[0], "state": found[1], "links": found[2], "parent": found[3], "at": now}
 
 
 PROVIDERS = {p.name: p for p in (GithubProvider(), JiraProvider())}

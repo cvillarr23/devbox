@@ -27,6 +27,7 @@ from devbox.install import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
+from devbox.store import history
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.install import diagnostics
@@ -735,6 +736,22 @@ async def tree_events(request):
     return await _stream(request, subscriber, snapshot, lambda changes: name in changes and changes[name] is None)
 
 
+async def history_view(request):
+    """Ended sessions from the history index: ?range=7d|30d|all&q=&epic=, grouped by epic and then PM."""
+    rt, query = request.app['runtime'], request.query
+    q, epic = query.get('q', ''), query.get('epic', '')
+    if len(q) > history.MAX_QUERY or len(epic) > history.MAX_QUERY:
+        raise ValueError('q and epic must be at most %d characters' % history.MAX_QUERY)
+    found = await asyncio.to_thread(_history, query.get('range', '7d'), q, epic, list(rt.sessions))
+    return web.json_response(found, headers={'Cache-Control': 'no-store'})
+
+
+def _history(range_, q, epic, names):
+    """history.query with the uids of the running sessions NAMES, so a group can name a PM that is still live.
+    Runs off the event loop: it reads every live meta.json."""
+    return history.query(range_, q, epic, {uid: n for n in names for uid in [store.ensure_uid(n)] if uid})
+
+
 async def gateway_events(request):
     """Server-sent events for every session on this gateway, for native clients: a snapshot, then
     patches, actions, links and attention events, and a ping every PING seconds. Last-Event-ID is
@@ -1368,6 +1385,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/sessions/{name}/tree', tree)
     app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
     app.router.add_get('/api/events', gateway_events)
+    app.router.add_get('/api/history', history_view)
     app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
     app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_post('/api/sessions/{name}/messages', send_message)

@@ -248,7 +248,8 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
          "lifecycle": "ready"},  // draft|ready|checks_failed|changes_requested|approved|merge_ready|merged|closed
   "work_item": {"provider": "github", "key": "acme/billing#12", "title": "Retry failed invoices",
                 "state": "OPEN", "url": "…",        // provider-neutral: github or jira
-                "links": [{"type": "blocked_by", "key": "acme/billing#3"}]},  // blocks|blocked_by|relates; absent when none
+                "links": [{"type": "blocked_by", "key": "acme/billing#3"}],  // blocks|blocked_by|relates; absent when none
+                "parent": {"provider": "github", "key": "acme/billing#1", "title": "…", "url": "…"}},  // its epic; absent when none
   "todo": {"done": 3, "total": 7},                    // the todo widget's items; {"done": 0, "total": 0} when empty
   "needs_open": 1, "blockers": 0,                      // open Needs-me items; todo items in state blocked
   "widget_revs": {"needs": 4, "todo": 9, "journal": 12, "notes": "…"},  // see configuration.md, Session widget state
@@ -258,7 +259,26 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
 
 ### PR status cache (new, written by the PR watcher)
 
-`<state>/pr-status.json` maps each session name to its PR summary (the `pr` object above). The watcher already fetches these PRs every minute. The query gains `isDraft`, `reviewDecision`, `mergeable` and `closingIssuesReferences(first: 1)`. The UI reads only this file, so page views never add GitHub calls.
+`<state>/pr-status.json` maps each session name to its PR summary (the `pr` object above). The watcher already fetches these PRs every minute. The query gains `isDraft`, `reviewDecision`, `mergeable` and `closingIssuesReferences(first: 1)`, whose issue brings its `blocking`, `blockedBy` and sub-issue `parent` (the work item's epic). The UI reads only this file, so page views never add GitHub calls.
+
+### History index (written on kill)
+
+`Runtime.kill` moves a session's folder to `<state>/sessions/.archive/<name>-<ns>` and appends one line for it to `<state>/history.jsonl` (`devbox.store.history`). The gateway's start indexes, in the background, every archive folder that has no line yet, from its `meta.json` and event log, so a rebuild never adds a folder twice. Scratch shells are not indexed. The index keeps the newest 5000 entries; the archive folders stay. Requests read the index, never the archive.
+
+```jsonc
+{"archive": "api-auth-1767614400123456789", "uid": "…", "name": "api-auth", "kind": "worker",  // pm|worker
+ "parent": "pm-web", "parent_uid": "…", "started_at": 1767600000.0, "ended_at": 1767614400.1,
+ "work_item": {"provider": "github", "key": "acme/web#212", "title": "…", "parent": {…}},
+ "prs": [{"ref": "acme/web#231", "state": "merged"}],             // the watcher's lifecycle, "" when unknown
+ "epic": {"provider": "github", "key": "acme/web#120", "title": "…", "url": "…"}}  // null when none
+```
+
+- A worker's `epic` is its work item's `parent`. A PM works the epic itself, so a PM's own work item is its epic.
+- A session that another entry names as its parent counts as a PM, even when its children were moved elsewhere before it ended.
+- `predecessor` (added when the index is read) is the uid of the PM this one took over from: from `devbox succeed` (`successions.json`), else the last PM on the same epic that had ended before this one started.
+- `started_at` is the earlier of the session's last start on this gateway and its first event.
+
+`GET /api/history?range=7d|30d|all&q=&epic=` returns `{range, total, truncated, epics: [{epic, pms: [{pm, sessions: [Entry]}]}]}`. Epics come in the order of their newest ending, and the group with no epic comes last. `pm` is the PM's own entry, `{uid, name, live: true}` for a PM that is still running, or `null`. `q` matches the name, the work item's key and title, the epic and the PR refs, ignoring case. `epic` matches an epic key. At most 500 entries come back, newest first (`truncated` says when more matched).
 
 ### Membership fields (meta, extended)
 
@@ -296,6 +316,7 @@ Every route below uses the existing HTTP auth. The **user-action** routes are ad
 | `GET /api/sessions/{pm}/tree?depth=2` | A snapshot of the PM and its subtree: `{rev, root, nodes: {name: Node}, ended: [Node]}` |
 | `GET /api/sessions/{pm}/tree/events` | Server-sent events, described below |
 | `GET /api/events` | Server-sent events for every session on the gateway, for native clients (see below) |
+| `GET /api/history?range=7d\|30d\|all&q=&epic=` | Ended sessions from the history index, grouped by epic and then PM (see History index) |
 | `POST /api/sessions/{s}/prompts/{id}/answer` | **User action.** Body: `{"choice": "yes"}`, `{"answers": {"<question>": "<label>"}}`, `{"choice": "no_note", "text": "…"}` or `{"text": "…"}` for idle input. Returns `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current or null>}` or `423 {"error": "busy"}` (another answer holds the claim) |
 | `POST /api/sessions/{s}/input` | **User action.** Types one line into an idle agent, the same as answering an `input` prompt. Refused unless the agent is idle or done |
 | `POST /api/sessions/{s}/messages` | **User action.** `{to_pane?, kind, body, urgency?}` sends a devbox message with sender `{"session": "user"}` |
