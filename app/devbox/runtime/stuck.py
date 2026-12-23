@@ -8,7 +8,7 @@ import os
 import subprocess
 
 from devbox.agents import proc_info
-from devbox.gateway import redact
+from devbox import redact
 
 SAMPLE_EVERY = 15      # seconds between two process-table samples
 DEFAULT_AFTER = 600    # seconds a blocker must stay blocked before it counts
