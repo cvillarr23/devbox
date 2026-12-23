@@ -1,14 +1,14 @@
 // The session page's panes at each layout, drawn with the page's own .dx-panes rules and the widths
-// ui/pane-layout-model.js gives at that window width. Each frame is scaled down to fit the catalog.
-import {html} from '../html.js';
-import {Splitter} from '../splitter.js';
-import {Section, Stack} from '../section.js';
-import {RailRow, RailGroup, RailFold, StateDot} from '../rail.js';
-import {TabBar} from '../tabbar.js';
-import {Badge} from '../badge.js';
-import {Icon} from '../icons.js';
-import {List, Row} from '../list.js';
-import {layoutOf, paneWidths, railDots, RAIL, SIDE} from '../pane-layout-model.js';
+// ui/session/pane-layout-model.js gives at that window width. Each frame is scaled down to fit the catalog.
+import {html} from '../base/html.js';
+import {Splitter} from '../containers/splitter.js';
+import {Section, Stack} from '../containers/section.js';
+import {RailRow, RailGroup, RailFold, StateDot} from '../containers/rail.js';
+import {TabBar} from '../containers/tabbar.js';
+import {Badge} from '../base/badge.js';
+import {Icon} from '../base/icons.js';
+import {List, Row} from '../containers/list.js';
+import {layoutOf, paneWidths, railDots, RAIL, SIDE} from '../session/pane-layout-model.js';
 import {dotsRail} from './rail.js';
 import {SESSIONS} from './data.js';
 

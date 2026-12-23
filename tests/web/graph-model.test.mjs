@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './ui/_load.mjs';
 
-const G = await ui('graph-model.js');
+const G = await ui('session/graph-model.js');
 
 // A work manager, a PM and three workers; work items in two repos and a Jira key whose PRs span both.
 const S = (name, extra = {}) => ({name, state: 'working', prs: [], ...extra});

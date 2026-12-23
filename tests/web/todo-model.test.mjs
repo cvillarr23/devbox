@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import * as T from '../../app/web/ui/todo-model.js';
+import * as T from '../../app/web/ui/widgets/todo/todo-model.js';
 
 const step=(id,state,extra={})=>({id,v:1,text:id,state,...extra});
 

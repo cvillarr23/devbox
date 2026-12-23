@@ -1,8 +1,8 @@
 import {useState} from 'preact/hooks';
-import {html} from '../html.js';
-import {Field, Input, Textarea, Select, Switch, Seg} from '../fields.js';
-import {Combobox} from '../combobox.js';
-import {Markdown} from '../markdown.js';
+import {html} from '../base/html.js';
+import {Field, Input, Textarea, Select, Switch, Seg} from '../base/fields.js';
+import {Combobox} from '../base/combobox.js';
+import {Markdown} from '../base/markdown.js';
 import {MODELS, HOSTILE} from './data.js';
 
 function SwitchDemo() {

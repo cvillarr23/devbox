@@ -1,8 +1,8 @@
 // The PM workspace: a rail of child sessions with live status, and a main-area pane for the
 // selected child. Everything an agent wrote is set with textContent; plans go through
 // devboxWorkspaceModel.parseMarkdown, which keeps no raw HTML.
-import * as N from '../ui/needs-panel.js';
-import * as B from '../ui/board-panel.js';
+import * as N from '../ui/widgets/needs/needs-panel.js';
+import * as B from '../ui/widgets/board/board-panel.js';
 import {M, ws, cardsOn, hideKey} from './state.js';
 import {html, render as renderUi, TabBar} from 'devbox/ui';
 import {el} from './dom.js';

@@ -5,7 +5,7 @@
 // It keeps watching while folded, since its badge feeds the header and the phone tab count.
 import {html, useState, useEffect, useRef, NeedsList} from 'devbox/ui';
 // Relative, so it resolves under the same release-tagged URL as devbox/ui's own import of it.
-import * as N from '../ui/needs-model.js';
+import * as N from '../ui/widgets/needs/needs-model.js';
 
 const failure = (r) => (r.data && r.data.error) || r.status;
 

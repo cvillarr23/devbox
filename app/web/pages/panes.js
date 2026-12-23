@@ -2,8 +2,8 @@
 // applies the widths in effect, and runs the splitters, the folds, the rail's peek and the widgets
 // drawer. Sizes and folds are per browser (prefs). The terminal's box changes only with a layout,
 // a fold, a drag or the window; the peek and the drawer lie over it, so zellij is not resized.
-import {mount as mountSplitter} from '../ui/splitter.js';
-import {layoutOf, readPrefs, paneWidths, dragWidth, keyStep, railDots, RAIL, SIDE, DOTS_W, WIDE_MIN, DOTS_MIN, PHONE_MAX} from '../ui/pane-layout-model.js';
+import {mount as mountSplitter} from '../ui/containers/splitter.js';
+import {layoutOf, readPrefs, paneWidths, dragWidth, keyStep, railDots, RAIL, SIDE, DOTS_W, WIDE_MIN, DOTS_MIN, PHONE_MAX} from '../ui/session/pane-layout-model.js';
 
 // els: {app, rail, sidebar, railSplit, sideSplit, widgetsBtn, closeBtn, openBtn}; onFocusTerminal()
 // after a fold, as the old sidebar toggle did.

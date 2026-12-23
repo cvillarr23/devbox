@@ -1,15 +1,15 @@
-import {html} from '../html.js';
-import {Card, SessionCard} from '../card.js';
-import {Empty, ErrorRetry, Loading} from '../states.js';
-import {TopBar} from '../topbar.js';
-import {Button, IconButton} from '../button.js';
-import {Badge} from '../badge.js';
-import {Icon} from '../icons.js';
-import {Menu} from '../menu.js';
-import {Modal, Sheet} from '../overlay.js';
-import {Cmd} from '../cmd.js';
+import {html} from '../base/html.js';
+import {Card, SessionCard} from '../containers/card.js';
+import {Empty, ErrorRetry, Loading} from '../base/states.js';
+import {TopBar} from '../containers/topbar.js';
+import {Button, IconButton} from '../base/button.js';
+import {Badge} from '../base/badge.js';
+import {Icon} from '../base/icons.js';
+import {Menu} from '../containers/menu.js';
+import {Modal, Sheet} from '../containers/overlay.js';
+import {Cmd} from '../base/cmd.js';
 import {SESSIONS, MENU} from './data.js';
-import {actionItems, KillBody, SucceedBody} from '../session-actions.js';
+import {actionItems, KillBody, SucceedBody} from '../session/session-actions.js';
 
 const actions = () => html`<${Button} size="sm" variant="ghost" icon="terminal">Terminal<//><${Button} size="sm">Open<//><${Menu} items=${MENU}/>`;
 

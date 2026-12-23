@@ -7,7 +7,7 @@
 // mounted by LegacyWidget. A mount widget may also define refresh(ctx) (the tab is visible again
 // or the session reconnected), onCollapse(ctx), onExpand(ctx) and unmount(el, ctx).
 import {html, render, Component, Badge, Stack, LegacyWidget, Menu, Empty, Button, pollScheduler, browserEnv, registry, useState, useEffect, useMemo, useRef} from 'devbox/ui';
-import {resolveLayout, overrideOf, saveLayout, failedSave, retryOf, withFold, withHidden, moved} from '../ui/layout-model.js';
+import {resolveLayout, overrideOf, saveLayout, failedSave, retryOf, withFold, withHidden, moved} from '../ui/session/layout-model.js';
 
 // A per-widget ctx on top of the page's shared BASE ctx (whose getters stay live).
 // widget: the registered widget, for its optional hooks. open: the starting fold state.

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './_load.mjs';
 
-const {pollScheduler} = await ui('use-poll.js');
+const {pollScheduler} = await ui('base/use-poll.js');
 
 // A fake clock and visibility: timers run only when flush() is called.
 function fakeEnv() {

@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './_load.mjs';
 
-const {THEMES, canFollow, stored, resolve} = await ui('theme-model.js');
+const {THEMES, canFollow, stored, resolve} = await ui('theme/theme-model.js');
 const OS_LIGHT = {dark: false, moreContrast: false};
 const OS_DARK = {dark: true, moreContrast: false};
 

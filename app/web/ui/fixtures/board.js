@@ -1,7 +1,7 @@
 import {useState} from 'preact/hooks';
-import {html} from '../html.js';
-import {WorkBoard} from '../board.js';
-import {moved} from '../board-model.js';
+import {html} from '../base/html.js';
+import {WorkBoard} from '../widgets/board/board.js';
+import {moved} from '../widgets/board/board-model.js';
 import {HOSTILE} from './data.js';
 
 const NOW = 1_800_000_000;

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './_load.mjs';
 
-const {actionItems, handUpTarget, shellsOf, childrenOf, openPr} = await ui('session-actions.js');
+const {actionItems, handUpTarget, shellsOf, childrenOf, openPr} = await ui('session/session-actions.js');
 
 const ids = (items) => items.map((i) => (i === '-' ? '-' : i.id));
 

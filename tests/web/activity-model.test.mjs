@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from './ui/_load.mjs';
 
-const A = await ui('activity-model.js');
+const A = await ui('widgets/activity/activity-model.js');
 
 const agent = {session: 'api-214', pane: '0', uid: 'u1'};
 const entry = (id, type, at, extra = {}) => ({id, type, at, v: 1, added_by: agent, ...extra});

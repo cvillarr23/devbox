@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import './ui/_load.mjs';
 
-const {foldedTitles, setFold, mergeTick} = await import('../../app/web/ui/notes-model.js');
+const {foldedTitles, setFold, mergeTick} = await import('../../app/web/ui/widgets/notes/notes-model.js');
 const M = globalThis.devboxWorkspaceModel;
 
 test('foldedTitles ignores a malformed pref', () => {

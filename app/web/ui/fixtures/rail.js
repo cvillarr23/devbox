@@ -1,11 +1,11 @@
 import {useState} from 'preact/hooks';
-import {html} from '../html.js';
-import {RailRow, RailGroup, RailActions, RailFold, StateDot} from '../rail.js';
-import {TabBar} from '../tabbar.js';
-import {Badge, PRBadge, WorkItem, Dot} from '../badge.js';
-import {Icon} from '../icons.js';
-import {IconButton, Button} from '../button.js';
-import {Select} from '../fields.js';
+import {html} from '../base/html.js';
+import {RailRow, RailGroup, RailActions, RailFold, StateDot} from '../containers/rail.js';
+import {TabBar} from '../containers/tabbar.js';
+import {Badge, PRBadge, WorkItem, Dot} from '../base/badge.js';
+import {Icon} from '../base/icons.js';
+import {IconButton, Button} from '../base/button.js';
+import {Select} from '../base/fields.js';
 import {SESSIONS, HOSTILE} from './data.js';
 
 const menu = html`<${IconButton} icon="dots" label="Session actions"/>`;

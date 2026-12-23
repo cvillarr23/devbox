@@ -1,0 +1,16 @@
+# app/web/ui
+
+The component framework, imported as `devbox/ui`. `index.js` exports every component, and `importmap.json` maps the bare specifiers (`devbox/ui`, `preact`, `htm`, `dagre`) for every page. Both stay at this level, so `import … from 'devbox/ui'` is the same whatever moves below.
+
+- `base/`: primitives with no layout of their own: `html`, `icons`, `button`, `badge`, `chip`, `progress`, `states`, `cmd`, `markdown`, `fields`, `combobox`, plus `safe-url` and `use-poll`.
+- `containers/`: components that lay out or hold others: `card`, `section`, `list`, `rail`, `tabbar`, `topbar`, `splitter`, `overlay`, `menu`, `thread`, `prompt-card`.
+- `theme/`: `tokens.css`, `base.css` (the `dx-*` rules), `boot.js` (applies the theme before first paint), `theme-model.js` and `terminal-theme.js`.
+- `widgets/`: the widget registry (`registry.js`), `legacy-widget.js`, and one folder per widget with its view, pure model and panel: `activity/`, `board/`, `needs/`, `notes/`, `todo/`.
+- `session/`: the session menu and new-session modal, the session graph and its model, and the work-item, widget-layout and pane-layout models.
+- `fixtures/`: the catalog's named states (`/dev/components`), which the snapshot tests and the CI screenshots also read.
+
+A component imports its neighbours by relative path, never through `devbox/ui`, so `index.js` can import it without a cycle.
+
+**Moving a file:** a page opened before an upgrade loads some of these by their old path, so add the old path to `MOVED_STATIC` in `app/devbox/gateway/server.py`.
+
+**Tests:** `tests/web/ui/` (`_load.mjs` resolves the import map for node; `__snapshots__/` holds the catalog snapshots), and the model tests in `tests/web/`. See [Dashboard UI](../../../docs/design/ui.md).

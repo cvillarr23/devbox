@@ -3,7 +3,7 @@
 // changes and never silently overwrites them. The default view is the rendered Markdown
 // (devboxWorkspaceModel.parseMarkdown, which keeps no raw HTML); Edit switches to the text box.
 import {html, useState, useEffect, useRef, NotesPad, Loading, Empty} from 'devbox/ui';
-import {foldedTitles, setFold, mergeTick} from '../ui/notes-model.js';
+import {foldedTitles, setFold, mergeTick} from '../ui/widgets/notes/notes-model.js';
 
 const POLL_MS = 3000;
 const SAVE_MS = 800;

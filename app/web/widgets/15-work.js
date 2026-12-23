@@ -3,7 +3,7 @@
 // form changed, so an agent recording a PR meanwhile is not overwritten, and the card and rail
 // update from the same meta change.
 import {html, useState, useEffect, useRef, Field, Input, Button, IconButton, Icon, Empty} from 'devbox/ui';
-import {emptyForm, shownPrs, withPr, withoutPr, workBody} from '../ui/work-model.js';
+import {emptyForm, shownPrs, withPr, withoutPr, workBody} from '../ui/session/work-model.js';
 
 const POLL_MS = 10000;
 

@@ -49,7 +49,7 @@ test('every fixture state renders untrusted text as text', () => {
 });
 
 test('Markdown keeps http(s) links and drops every other scheme', async () => {
-  const {Markdown} = await ui('markdown.js');
+  const {Markdown} = await ui('base/markdown.js');
   const out = render(h(Markdown, {src: '[a](https://example.com/x) [b](javascript:alert(1)) [c](data:text/html,x) [d](HTTP://EXAMPLE.COM)'}));
   assert.match(out, /href="https:\/\/example.com\/x"/);
   assert.match(out, /href="HTTP:\/\/EXAMPLE.COM"/);
@@ -57,7 +57,7 @@ test('Markdown keeps http(s) links and drops every other scheme', async () => {
 });
 
 test('Markdown task boxes are live only when the caller can save a tick', async () => {
-  const {Markdown} = await ui('markdown.js');
+  const {Markdown} = await ui('base/markdown.js');
   assert.match(render(h(Markdown, {src: '- [ ] a'})), /disabled/);
   assert.doesNotMatch(render(h(Markdown, {src: '- [ ] a', onToggleTask() {}})), /disabled/);
 });

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {resolve, themeHint, modeHint} from '../../app/web/ui/theme-model.js';
+import {resolve, themeHint, modeHint} from '../../app/web/ui/theme/theme-model.js';
 
 const hints = (look, os) => {
   const shown = resolve(look, os);

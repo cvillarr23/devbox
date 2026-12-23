@@ -1,7 +1,7 @@
 import {useState} from 'preact/hooks';
-import {html} from '../html.js';
-import {PromptCard} from '../prompt-card.js';
-import {Thread, Compose} from '../thread.js';
+import {html} from '../base/html.js';
+import {PromptCard} from '../containers/prompt-card.js';
+import {Thread, Compose} from '../containers/thread.js';
 import {HOSTILE} from './data.js';
 
 const draft = (extra = {}) => ({picks: {}, text: {}, active: 0, review: false, free: {}, scrolled: false, ...extra});

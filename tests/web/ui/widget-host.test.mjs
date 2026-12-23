@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {WEB, ui, vendor} from './_load.mjs';
 
 const {widgetContext, WidgetSlot, WidgetHost} = await import(pathToFileURL(WEB + 'pages/widget-host.js').href);
-const {html} = await ui('html.js');
+const {html} = await ui('base/html.js');
 const {renderToString} = await vendor('preact/render-to-string.module.js');
 
 // A fake clock and visibility, as in use-poll.test.mjs: timers run only when flush() is called.
@@ -313,7 +313,7 @@ test('the host renders the saved layout: its order, without hidden widgets, with
 });
 
 test('the needs list shows no add form until its first read has finished', async () => {
-  const {NeedsList} = await ui('needs.js');
+  const {NeedsList} = await ui('widgets/needs/needs.js');
   const out = (rows) => renderToString(html`<${NeedsList} rows=${rows} onAdd=${async () => true}/>`);
   assert.doesNotMatch(out(null), /New item/);
   assert.match(out([]), /Nothing needs you right now/);

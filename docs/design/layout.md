@@ -1,6 +1,6 @@
 # Design: repository layout
 
-Status: all moves done. The `MOVED_STATIC` aliases and the docs stubs go once nothing still uses the old paths.
+Status: round 1 done; round 2 (subfolders for the folders that stayed flat) in progress, see the move plan. The `MOVED_STATIC` aliases and the docs stubs go once nothing still uses the old paths.
 
 This document sets the target layout for the code, tests and docs, and the order of the PRs that move files there. The moves are mechanical: `git mv` plus import and path fixes, with no behaviour change.
 
@@ -167,7 +167,8 @@ app/web/
                  home-model membership report-dialog session-cards typing-lease
                  update-banner usage-chip workspace-model
   pm-workspace/  the PM workspace's ES modules (a feature tree, like widgets/)
-  ui/            component framework
+  ui/            component framework: index.js and importmap.json at the top, then
+                 base/ containers/ theme/ widgets/<widget>/ session/ fixtures/
   widgets/       sidebar widgets, loaded by name
   vendor/        vendored libraries
   workspace.js   shim for pages opened before pm-workspace/ existed; stays at its path
@@ -216,6 +217,10 @@ Each step is one PR containing only `git mv` plus import and path fixes, with no
 7. **Done (#493).** **Python tests** to `tests/unit/<pkg>/`, `tests/repo/`, `tests/smoke/` and `tests/fixtures/`, with CI paths.
 8. **Done.** **Web**: `web/pages/`, `web/legacy/`, the JS tests to `tests/web/`, static routes and the `ui-screenshots.yaml` filter.
 9. **Done.** **Docs**: the split above, `docs/README.md`, `design/architecture.md`, and a README link.
+
+Round 2 splits the folders that round 1 left flat, so no folder under `app/` or `tests/` holds more than about 15 files (snapshot and fixture folders aside). The same rules apply: one area per stacked PR, moves only.
+
+1. **`app/web/ui/`** into `base/` (primitives), `containers/` (components that hold others), `theme/` (tokens, `base.css`, `boot.js`, the theme and terminal models), `widgets/` (the registry, `legacy-widget.js` and one folder per widget with its view, model and panel) and `session/` (session actions, new session, the graph and the work, layout and pane-layout models). `index.js`, `importmap.json` and `fixtures/` stay at the top, so `devbox/ui` doesn't change. `MOVED_STATIC` gets every old `ui/<file>` path: `view.js` loads `session-actions.js` lazily.
 
 Each move PR also adds a short `README.md` to every package or major directory it creates or moves (`app/devbox/<pkg>/`, `tests/unit/`, `tests/web/`, `app/web/pages/`, `docs/guide/`, ...). It says what lives there, which packages it may import (from the layer order above), and where its tests and docs are.
 

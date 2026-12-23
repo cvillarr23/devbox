@@ -1,13 +1,13 @@
 import {useState} from 'preact/hooks';
-import {html} from '../html.js';
-import {Chip, FilterBar} from '../chip.js';
-import {List, Row, Check} from '../list.js';
-import {Section, Stack} from '../section.js';
-import {Badge, Kind, Time} from '../badge.js';
-import {Progress} from '../progress.js';
-import {Icon} from '../icons.js';
-import {Cmd} from '../cmd.js';
-import {Button} from '../button.js';
+import {html} from '../base/html.js';
+import {Chip, FilterBar} from '../base/chip.js';
+import {List, Row, Check} from '../containers/list.js';
+import {Section, Stack} from '../containers/section.js';
+import {Badge, Kind, Time} from '../base/badge.js';
+import {Progress} from '../base/progress.js';
+import {Icon} from '../base/icons.js';
+import {Cmd} from '../base/cmd.js';
+import {Button} from '../base/button.js';
 import {HOSTILE} from './data.js';
 
 const OPTIONS = [{value: 'curated', label: 'Curated'}, {value: 'all', label: 'All'}, {value: 'decision', label: 'Decisions', count: 3}];

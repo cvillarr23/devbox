@@ -24,7 +24,7 @@ The dashboard is Preact with htm tagged templates. It has no build step. Shared 
 ## Design system
 
 - **Overridable components** (`session-card`, `status-badge`, `pr-badge`, the widget shell) render through `registry.get(name)`, including when nested in another component. (#421, #429)
-- **Shared tokens only.** `--warn`, `--panel` and `--border` are legacy aliases that exist only on some pages. Use the tokens from `ui/tokens.css`. (#429, #439)
+- **Shared tokens only.** `--warn`, `--panel` and `--border` are legacy aliases that exist only on some pages. Use the tokens from `ui/theme/tokens.css`. (#429, #439)
 - **No one-off widget DOM or CSS** when a shared component exists. Pages migrated to the framework lose their old stylesheet rules, so check what they relied on. (#429, #430)
 
 ## Phone layout

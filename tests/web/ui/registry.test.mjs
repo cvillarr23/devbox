@@ -4,7 +4,7 @@ import {ui, vendor} from './_load.mjs';
 
 const {render} = await vendor('preact/render-to-string.module.js');
 const {h} = await import('preact');
-const registry = await ui('registry.js');
+const registry = await ui('widgets/registry.js');
 
 const session = {name: 'ui-1', title: 'A title', state: 'working'};
 

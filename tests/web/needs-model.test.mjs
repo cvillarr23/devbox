@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import * as N from '../../app/web/ui/needs-model.js';
+import * as N from '../../app/web/ui/widgets/needs/needs-model.js';
 
 const item=(session,id,extra={})=>({session,id,v:1,text:id,kind:'do',state:'open',...extra});
 

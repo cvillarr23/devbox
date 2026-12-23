@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ui} from './_load.mjs';
 
-const CSS = readFileSync(new URL('../../../app/web/ui/tokens.css', import.meta.url), 'utf8');
-const {THEMES} = await ui('theme-model.js');
+const CSS = readFileSync(new URL('../../../app/web/ui/theme/tokens.css', import.meta.url), 'utf8');
+const {THEMES} = await ui('theme/theme-model.js');
 
 // The custom properties declared in the first rule whose selector is SELECTOR.
 function block(selector) {
