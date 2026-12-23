@@ -115,8 +115,9 @@ def handoff_document(rt, caller, heir, notes=None):
     if (notes or '').strip():
         parts.append('## Notes from %s\n\n%s' % (caller, notes.strip()))
     parts.append('## Start here\n\n1. Run `devbox handoff show` for this status block and the journal.\n'
-                 '2. Check in on each child with `devbox msg send --to <child> --kind question "..."`: ask where '
-                 'its ticket stands and say you are its parent now.\n'
+                 '2. Check in on each child before anything else: look at its PR state (listed above) and its '
+                 'pending prompts (`devbox prompts`), then message it with `devbox msg send --to <child> --kind question "..."`: '
+                 'say you are its parent now and ask where its ticket stands.\n'
                  '3. Carry on from the status block\'s next steps.')
     return '\n\n'.join(parts)
 

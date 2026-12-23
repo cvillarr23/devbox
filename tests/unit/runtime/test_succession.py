@@ -98,6 +98,7 @@ async def test_the_successor_starts_beside_the_old_session_with_a_hand_off_docum
     prompt = rt.prompts[heir]
     assert 'taking over from devbox session `pm`' in prompt and 'Ship the epic' in prompt
     assert 'kid3' in prompt and 'Watch the flaky test.' in prompt and 'devbox handoff show' in prompt
+    assert 'devbox prompts' in prompt and 'PR state' in prompt
     status = widgets.read(heir, 'status')['items'][0]
     assert (status['goal'], status['next']) == ('Ship the epic', 'merge')
     assert any('Took over from pm' in e.get('text', '') for e in widgets.read(heir, 'journal')['items'])
