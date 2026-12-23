@@ -120,8 +120,9 @@ def _ensure_dir(name):
 
 
 @contextlib.contextmanager
-def _locked(name):
-    lock = os.path.join(_ensure_dir(name), ".lock")
+def _locked(name, create=True):
+    """The session lock. With CREATE False a session folder that is gone stays gone: FileNotFoundError."""
+    lock = os.path.join(_ensure_dir(name) if create else session_dir(name), ".lock")
     with open(lock, "a") as f:
         _hand_to_owner(lock)
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -1211,10 +1212,19 @@ def _check_holder(holder):
         raise ValueError("holder must be a string of 1-128 characters")
 
 
+def _holders_read(name):
+    """_live_holders under the lock for a read-only caller. The status hub asks for every session in its
+    snapshot, so one killed meanwhile must not get its folder back; it has no holders."""
+    try:
+        with _locked(name, create=False):
+            return _live_holders(name)
+    except FileNotFoundError:
+        return {}
+
+
 def typing_held(name):
     """The longest-lived live user-typing lease on NAME ({"holder", "until"}), or None."""
-    with _locked(name):
-        holders = _live_holders(name)
+    holders = _holders_read(name)
     if not holders:
         return None
     holder = max(holders, key=holders.get)
@@ -1223,8 +1233,7 @@ def typing_held(name):
 
 def typing_holders(name):
     """The ids of everyone typing into NAME now, sorted."""
-    with _locked(name):
-        return sorted(_live_holders(name))
+    return sorted(_holders_read(name))
 
 
 def take_typing(name, holder, ttl=TYPING_LEASE):
