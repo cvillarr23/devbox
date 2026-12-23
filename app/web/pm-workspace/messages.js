@@ -18,8 +18,11 @@ export function renderMessages() {
 function Messages({threads, current}) {
   const options = threads.map((t) => ({value: t.name, label: t.name === ws.state.root ? 'PM' : t.title, count: t.unread || undefined}));
   return html`<div class="dx-section">${threads.length > 0 && html`<${FilterBar} label="Threads" value=${current} options=${options} onChange=${pick}/>`}
-    ${current ? html`<${ThreadView} key=${current} thread=${current}/>` : html`<${Empty} title="No children yet."/>`}</div>`;
+    ${current ? html`<${ThreadView} key=${current + '/' + threadUid(current)} thread=${current}/>` : html`<${Empty} title="No children yet."/>`}</div>`;
 }
+
+// A killed child recreated under the same name while the tree stream was down is another thread.
+const threadUid = (name) => (ws.state.nodes[name] || {}).uid || '';
 
 function pick(name) {
   ws.msgThread = name;
@@ -29,7 +32,7 @@ function pick(name) {
 const KINDS = M.MESSAGE_KINDS.map((k) => ({value: k, label: k}));
 const URGENCY = [{value: '', label: 'default urgency'}, {value: 'urgent', label: 'urgent'}, {value: 'quiet', label: 'quiet'}];
 
-// One thread, read every 5 seconds while it is shown, and its compose box. Keyed by thread, so a
+// One thread, read every 5 seconds while it is shown, and its compose box. Keyed by thread and its session uid, so a
 // switch starts a fresh read and draft, and a read for a thread no longer shown is dropped.
 function ThreadView({thread}) {
   const root = ws.state.root;

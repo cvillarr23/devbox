@@ -8,7 +8,8 @@ import {rerender} from './index.js';
 
 // Drafts and outcomes outlive a card's re-render and a move between the child and Needs me views.
 // A prompt id is unique only within its session, so they are kept by session and prompt (keyOf).
-const drafts = {}, statuses = {};
+// statuses are per prompt answered; redirects (card key → the replacement it shows) and gone are per card.
+const drafts = {}, statuses = {}, redirects = {}, gone = {};
 let reviewKey = null;  // the plan open full screen on a phone
 let focusKey = null;  // the card a push link (?prompt=) pointed at
 
@@ -27,9 +28,9 @@ export function takeFocus(node, prompts) {
 // open: {label, run} puts an Open button on it (the Needs me queue).
 export function Prompt({prompt, node, open}) {
   const key = keyOf(node, prompt);
-  const status = statuses[key] || {};
-  const shown = status.replacement || prompt;
+  const shown = redirects[key] || prompt;
   const draftKey = keyOf(node, shown);
+  const status = statuses[draftKey] || {};
   const m = modelOf(shown);
   const locked = lockedFor(node) ? M.typing(node, ws.typingHolder, false).note || 'typing' : '';
   return html`<${PromptCard} m=${m} meta=${[node && (node.title || node.name), m.agent, M.ago(shown.created_at, Date.now() / 1000)].filter(Boolean).join(' · ')}
@@ -52,11 +53,12 @@ async function chooseAnswer(key, prompt, node, choice, text) {
   await submitAnswer(key, prompt, node, M.answerBody(prompt, choice.id, text));
 }
 
-// POST the answer; map the outcome onto the card (KEY: the session and prompt the tree shows). A stale answer typed nothing.
+// POST the answer; map the outcome onto the card (KEY: the card the tree shows, PROMPT: what it shows now).
+// A stale answer typed nothing.
 async function submitAnswer(key, prompt, node, body) {
-  const was = statuses[key] || {};
-  if (was.sending || !node) return;
-  statuses[key] = {replacement: was.replacement, sending: true};
+  const answerKey = keyOf(node, prompt);
+  if ((statuses[answerKey] || {}).sending || !node) return;
+  statuses[answerKey] = {sending: true};
   rerender();
   let outcome;
   try {
@@ -66,18 +68,19 @@ async function submitAnswer(key, prompt, node, body) {
   } catch (err) {
     outcome = {kind: 'error', message: 'Could not send the answer (' + ((err && err.message) || 'network error') + ').'};
   }
-  statuses[key] = statusAfter(outcome, keyOf(node, prompt), was.replacement);
+  applyAnswer(M.afterAnswer(outcome, key, answerKey, (p) => keyOf(node, p)), key, answerKey);
   rerender();
 }
 
 // The card's state after an answer: sent (the card shows what was sent until the next tree patch
 // drops it, in every tab), stale (the agent asks something else now, or nothing), or an error to show on it.
-function statusAfter(outcome, draftKey, replacement) {
-  if (outcome.kind === 'done') return {sent: true, replacement};
-  if (outcome.kind !== 'stale') return {error: outcome.message, replacement};
-  delete drafts[draftKey];
-  return outcome.prompt ? {error: outcome.message, replacement: outcome.prompt} : {gone: true};
+function applyAnswer(after, cardKey, answerKey) {
+  if (after.dropDraft) delete drafts[after.dropDraft];
+  statuses[answerKey] = {};
+  statuses[after.statusKey] = after.status;
+  if (after.redirect) redirects[cardKey] = after.redirect;
+  if (after.gone) gone[cardKey] = true;
 }
 
 // Whether a card shows at all: a stale answer with nothing asked now removes it until the tree drops it.
-export const shownPrompt = (node, prompt) => !(statuses[keyOf(node, prompt)] || {}).gone;
+export const shownPrompt = (node, prompt) => !gone[keyOf(node, prompt)];

@@ -353,3 +353,18 @@ test('prList gives every PR of a node, falling back to its one pr',()=>{
   assert.deepEqual(M.prList({prs:[],pr:null}),[]);
   assert.deepEqual(M.prList(null),[]);
 });
+
+test('an answer to a replacement prompt keeps its state under the replacement, not the first card',()=>{
+  const keyFor=(p)=>'kid/'+p.id;
+  const p3={id:'p3'};
+  // answered p2 (shown on p1's card): it was sent, and that belongs to p2
+  const done=M.afterAnswer({kind:'done',message:''},'kid/p1','kid/p2',keyFor);
+  assert.deepEqual([done.statusKey,done.status,done.redirect,done.gone],['kid/p2',{sent:true},null,false]);
+  // p2 was itself stale: the error belongs to p3, p1's card now shows p3, and p2's draft is dropped
+  const stale=M.afterAnswer({kind:'stale',message:'changed',prompt:p3},'kid/p1','kid/p2',keyFor);
+  assert.deepEqual([stale.statusKey,stale.status,stale.redirect,stale.dropDraft],['kid/p3',{error:'changed'},p3,'kid/p2']);
+  // nothing asked now: the card goes
+  const none=M.afterAnswer({kind:'stale',message:'changed',prompt:null},'kid/p1','kid/p2',keyFor);
+  assert.equal(none.gone,true);
+  assert.equal(M.afterAnswer({kind:'error',message:'x'},'kid/p1','kid/p2',keyFor).statusKey,'kid/p2');
+});

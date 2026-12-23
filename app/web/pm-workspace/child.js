@@ -1,6 +1,6 @@
 // The child pane: the child's header, its prompt cards and links, a scratch shell's view, and the
 // New child form, drawn with the components into the pane's boxes.
-import {html, render, useState, useEffect, Badge, Button, Empty, Field, Input, Select, Textarea, StateDot} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, Badge, Button, Empty, Field, Input, Select, Textarea, StateDot} from 'devbox/ui';
 import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
 import {post} from './dom.js';
 import {select, showMessages} from './index.js';
@@ -17,9 +17,13 @@ export function renderChild() {
   const n = ws.state.nodes[ws.selected];
   render(html`<${Header} n=${n}/>`, ws.header);
   ws.termBox.hidden = !!ws.ctx.prefs.get(hideKey(), false) && cardsOn();
-  render(html`<${Links} key=${n.name} child=${n.name} count=${n.links || 0}/>`, ws.linksBox);
+  render(html`<${Links} key=${n.name} child=${n.name} rev=${linksRev(n)}/>`, ws.linksBox);
   renderCards(n);
 }
+
+// Which links are pending, not how many: one acknowledged and another queued between two updates
+// leaves the count alone. An older gateway sends only the count.
+const linksRev = (n) => (n.link_ids ? n.link_ids.join(',') : String(n.links || 0));
 
 // Title, name and ⋯, then state, agent and branch, PRs, the typing chip, work item and unread mail.
 function Header({n}) {
@@ -108,6 +112,8 @@ function NewChild() {
   const [f, setF] = useState({name: '', agent: 'claude', model: '', permission_mode: '', worktree: '', cwd: '', prompt: ''});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const alertBox = useRef(null);
+  useEffect(() => { if (error && alertBox.current) alertBox.current.focus(); }, [error]);  // the submit button keeps focus otherwise
   const set = (k) => (v) => setF({...f, [k]: v, ...(k === 'agent' && v !== 'claude' ? {permission_mode: ''} : {})});
   const submit = async (e) => {
     e.preventDefault();
@@ -132,23 +138,23 @@ function NewChild() {
     <${Field} id="nc-cwd" label="Working directory (optional)"><${Input} id="nc-cwd" value=${f.cwd} onInput=${set('cwd')} placeholder="instead of a worktree"/><//>
     <${Field} id="nc-prompt" label="Prompt"><${Textarea} id="nc-prompt" value=${f.prompt} onInput=${set('prompt')}/><//>
     <div class="ws-actions"><${Button} type="submit" variant="primary" loading=${busy}>Start child<//><${Button} onClick=${() => closeForm(null)}>Cancel<//></div>
-    ${error && html`<${Empty} err title=${error}/>`}</form>`;
+    ${error && html`<div role="alert" tabIndex="-1" ref=${alertBox}><${Empty} err title=${error}/></div>`}</form>`;
 }
 
 // --- links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session ---
-// Read again whenever the child's link count moves; a response for a child no longer shown is dropped.
+// Read again whenever the child's pending links change (rev); a response for a child no longer shown is dropped.
 // A failed read keeps the links it had and offers Retry.
-function Links({child, count}) {
+function Links({child, rev}) {
   const [links, setLinks] = useState([]);
   const [error, setError] = useState('');
   const [again, setAgain] = useState(0);
   useEffect(() => {
     let live = true;
-    if (!count) { setLinks([]); setError(''); return undefined; }
+    if (!rev || rev === '0') { setLinks([]); setError(''); return undefined; }
     readLinks(child).then((list) => { if (live) { setLinks(list); setError(''); } },
       (e) => { if (live) setError('Could not read the links from agents (' + ((e && e.message) || 'network error') + ').'); });
     return () => { live = false; };
-  }, [child, count, again]);
+  }, [child, rev, again]);
   const retry = html`<${Button} size="sm" onClick=${() => setAgain(again + 1)}>Retry<//>`;
   return html`${error && html`<${Empty} err title=${error} action=${retry}/>`}
     ${links.length > 0 && html`<div class="muted">Links from agents</div>`}${links.map((item) => html`<div key=${item.id} class="ws-link"><span>${item.url}</span>

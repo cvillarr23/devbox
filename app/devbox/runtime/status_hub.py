@@ -221,7 +221,7 @@ class StatusHub:
         pending = {}
         for request in list(browser.requests.values() if browser else ()):  # links an agent asked this viewer to open
             if request['status'] not in ('opened', 'dismissed'):
-                pending[request['session']] = pending.get(request['session'], 0) + 1
+                pending.setdefault(request['session'], []).append(request['id'])
         nodes = {}
         for name, status in statuses.items():
             meta = metas.get(name, {})
@@ -229,7 +229,7 @@ class StatusHub:
             nodes[name] = _node(name, entries[name], status, meta, parent,
                                 parent and meta.get('kind') != 'shell' and (parent not in entries or not store.link_valid(meta)),
                                 sorted(children.get(name, [])), prs.get(name),
-                                last_opens.get(name, 0), pending.get(name, 0), counts.get(name))
+                                last_opens.get(name, 0), sorted(pending.get(name, ())), counts.get(name))
         texts = {n: json.dumps(node, sort_keys=True) for n, node in nodes.items()}
         self.statuses, self.metas, self.counts = statuses, metas, counts
         if texts != self._texts:
@@ -328,7 +328,7 @@ def _prs(pr):
     return pr.get('prs') or [pr]
 
 
-def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, links=0, counts=None):
+def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, link_ids=(), counts=None):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since')}
               for a in status.get('agents', [])]
     prompts = _prompts(status)
@@ -340,7 +340,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),
-            'last_remote_open': last_open, 'links': links,
+            'last_remote_open': last_open, 'links': len(link_ids), 'link_ids': list(link_ids),
             'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, **_widget_badges(counts)}
 
 
