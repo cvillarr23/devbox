@@ -170,6 +170,7 @@ Delegated-control tools are not exposed yet.
 | OIDC role | `secrets.oidc_role` | `DEVBOX_SECRETS_OIDC_ROLE` or `DEVBOX_BAO_ROLE` | After a gateway restart |
 | OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
 | Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` |
+| Default widget layout (saved from a session's layout menu, not shown on the Settings page) | `widgets.layout` | none | At once |
 
 The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out), **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
 

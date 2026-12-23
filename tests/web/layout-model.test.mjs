@@ -142,3 +142,24 @@ test('an uncommitted Reset can be retried, and a changed set of hidden ids is a 
   const err = await saveLayout({...retryOf(record), ...base(s)}).catch((e) => e);
   assert.equal(err.conflict, true);
 });
+
+test('the user default sits between the built-in defaults and the session override', () => {
+  const mine = {order: ['notes', 'needs'], hidden: ['usage'], closed: {needs: true, notes: false}};
+  const rows = resolveLayout(widgets, 'worker', {}, mine);
+  assert.deepEqual(ids(rows).slice(0, 2), ['notes', 'needs']);
+  assert.equal(rows.find((r) => r.widget.id === 'usage').hidden, true);
+  assert.equal(rows.find((r) => r.widget.id === 'needs').closed, true);
+  assert.equal(rows.find((r) => r.widget.id === 'notes').closed, false);  // built-in default folds Notes
+  const own = resolveLayout(widgets, 'worker', {order: ['needs'], hidden: [], closed: {needs: false}}, mine);
+  assert.equal(ids(own)[0], 'needs');
+  assert.equal(own.find((r) => r.widget.id === 'usage').hidden, false);
+  assert.equal(own.find((r) => r.widget.id === 'needs').closed, false);
+  assert.deepEqual(ids(resolveLayout(widgets, 'worker', {}, undefined)), ids(resolveLayout(widgets, 'worker', {})));
+});
+
+test('a layout edit starts from the user default when the session has no override', () => {
+  const mine = {order: ['notes'], hidden: [], closed: {}};
+  const edited = overrideOf(withHidden(resolveLayout(widgets, 'worker', {}, mine), 'usage', true));
+  assert.equal(edited.order[0], 'notes');
+  assert.deepEqual(edited.hidden, ['usage']);
+});
