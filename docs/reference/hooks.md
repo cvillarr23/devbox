@@ -93,7 +93,7 @@ The pane files are removed on `SessionEnd`, or when the agent process is gone.
 | `subagents` | `SubagentStart`, `SubagentStop` | Active subagents (id, type, start time; at most 16), how many finished, and their total seconds. |
 | `compact` | `PreCompact` | The last compaction's time and trigger, and how many there were. |
 | `failures` | `PostToolUseFailure` | How many tool calls failed, and the last one's tool and first error line. |
-| `checkpoints` | `PostToolUse` | The last 8 commits (`git commit` printing `[branch sha] subject`: the short sha and subject) and PRs (`gh pr create` printing the PR's URL). |
+| `checkpoints` | `PostToolUse` | The last 8 commits (`git commit` printing `[branch sha] subject`: the short sha and subject), PRs (`gh pr create` printing the PR's URL), issue writes (`gh issue create` or `gh issue edit` printing the issue's URL) and artifact publishes (an `Artifact` publish whose result has a claude.ai artifact link; the text is `published`, since the link is private). The issue and artifact kinds tick a spike's steps ([attention](../design/attention.md)). |
 | `todos` | `PostToolUse` of `TodoWrite` | Completed and total items. The items themselves go to the todo widget. |
 | `summary` | `Stop` | The first line of the agent's last message. |
 | `stop_failure` | `StopFailure` | The error type of a turn that ended on an API error, until the next `Stop`. |

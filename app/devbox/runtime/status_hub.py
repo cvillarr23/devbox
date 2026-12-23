@@ -23,6 +23,7 @@ from devbox.store import settings_registry
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
+from devbox.runtime import attention
 from devbox.runtime import stuck
 from devbox.widgets import widgets
 from devbox.store import work_items
@@ -78,6 +79,9 @@ class StatusHub:
         self._stuck = None  # names flagged stuck at the last tick; None before the first
         self._prompts = None  # name -> {prompt id: record}, as of the last tick; None before the first
         self._signals = None  # name -> {pane: hook signals}, as of the last tick; None before the first
+        self._first_seen = {}  # (name, cause key) -> when a cause with no stamp of its own was first seen
+        self._todo_revs = {}  # name -> (todo widget rev, when it last changed); progress for stall detection
+        self._attention_writes = {}  # name -> [change], applied to attention.json on the next tick's worker thread
 
     @property
     def fresh(self):
@@ -110,12 +114,15 @@ class StatusHub:
                        'environment': e.get('environment', ''), 'connection': e.get('connection', '')}
                    for n, e in rt.sessions.items()}
         remote_states = dict(rt.remote_states)
-        statuses, metas, prs, counts, waits = await asyncio.to_thread(self._compute, entries, remote_states)
-        self._update(entries, statuses, metas, prs, counts, waits)
+        writes, self._attention_writes = self._attention_writes, {}
+        statuses, metas, prs, counts, waits, judging = await asyncio.to_thread(self._compute, entries, remote_states, writes)
+        self._update(entries, statuses, metas, prs, counts, waits, judging)
 
-    def _compute(self, entries, remote_states):
-        """Worker thread: one /proc walk for every local session, then file reads only. Widget
-        counters are read for remote sessions too: their widget state lives on the gateway."""
+    def _compute(self, entries, remote_states, writes=None):
+        """Worker thread: one /proc walk for every local session, then file reads only, besides the attention
+        record changes the last tick queued. Widget counters and attention records are read for remote
+        sessions too: both live on the gateway."""
+        _write_attention(writes or {})
         local = [n for n, e in entries.items() if e['local']]
         levels = (settings_registry.get('sessions.context_warn'), settings_registry.get('sessions.context_high'),
                   usage.parse_context_window(settings_registry.get('sessions.context_window')))
@@ -149,7 +156,8 @@ class StatusHub:
         self._log_stuck(statuses, metas)
         self._log_context(statuses, metas)
         self._log_signals(statuses)
-        return statuses, metas, self._read_prs(), counts, _ci_wait_nodes()
+        judging = {'records': {n: store.read_attention(n) for n in statuses}, 'settings': _attention_settings()}
+        return statuses, metas, self._read_prs(), counts, _ci_wait_nodes(), judging
 
     def _log_prompts(self, statuses, metas):
         """A `prompt` event in the parent's log for each prompt that opened or ended since the last tick,
@@ -254,6 +262,14 @@ class StatusHub:
         """Session NAME's pending CI wait as of the last tick, or None."""
         return (self.nodes.get(name) or {}).get('ci_wait')
 
+    def attention(self, name):
+        """Session NAME's attention block as of the last tick, or None before its first one."""
+        return (self.nodes.get(name) or {}).get('attention')
+
+    def rollup(self, name):
+        """PM NAME's roll-up over its descendants as of the last tick; None for a session with no children."""
+        return (self.nodes.get(name) or {}).get('rollup')
+
     def pr_list(self, name):
         """Every PR of session NAME with its live state, as the PR watcher last wrote it."""
         return _prs(self._read_prs().get(name))
@@ -274,7 +290,7 @@ class StatusHub:
             self._pr = (mtime, data if isinstance(data, dict) else {})
         return self._pr[1]
 
-    def _update(self, entries, statuses, metas, prs, counts, waits=None):
+    def _update(self, entries, statuses, metas, prs, counts, waits=None, judging=None):
         children = {}
         for name, meta in metas.items():
             parent = store.parent_session(meta)
@@ -295,6 +311,7 @@ class StatusHub:
                                 sorted(children.get(name, [])), prs.get(name),
                                 last_opens.get(name, 0), sorted(pending.get(name, ())), counts.get(name),
                                 (waits or {}).get(name))
+        self._judge(nodes, judging or {'records': {}, 'settings': _attention_settings()})
         texts = {n: json.dumps(node, sort_keys=True) for n, node in nodes.items()}
         self.statuses, self.metas, self.counts = statuses, metas, counts
         if texts != self._texts:
@@ -302,6 +319,48 @@ class StatusHub:
             self.nodes, self._texts = nodes, texts
             for subscriber in list(self.subscribers):
                 self._diff(subscriber)
+
+    def _judge(self, nodes, judging):
+        """Add `attention` to every node and `rollup` to every PM, and queue the attention record changes the
+        nodes call for: resolved causes pruned, workflow milestones marked."""
+        now, (stall, levels) = time.time(), judging['settings']
+        seen_keys = set()
+        for name, node in nodes.items():
+            record = judging['records'].get(name) or dict(store.ATTENTION_DEFAULTS)
+            ctx = attention.Context(now, stall, levels, record, attention.progress_at(node, self._todo_change(name, node, now)),
+                                    first_seen=lambda key, name=name: self._first_seen.setdefault((name, key), now))
+            below = attention.descendants(name, nodes) if node['children'] else []
+            node['attention'], active = attention.block(node, ctx, below)
+            seen_keys |= {(name, key) for key in active}
+            self._queue_attention_writes(name, node, record, active, now)
+        for name, node in nodes.items():
+            node['rollup'] = attention.rollup(attention.descendants(name, nodes)) if node['children'] else None
+        self._first_seen = {k: v for k, v in self._first_seen.items() if k in seen_keys}
+        self._todo_revs = {n: v for n, v in self._todo_revs.items() if n in nodes}
+
+    def _todo_change(self, name, node, now):
+        """When NAME's todo widget last changed, as far as this gateway saw; None before it changed once."""
+        rev = (node.get('widget_revs') or {}).get('todo')
+        before = self._todo_revs.get(name)
+        if before is None:
+            self._todo_revs[name] = (rev, None)
+        elif before[0] != rev:
+            self._todo_revs[name] = (rev, now)
+        return self._todo_revs[name][1]
+
+    def _queue_attention_writes(self, name, node, record, active, now):
+        """Changes for NAME's attention record, applied on the next tick. A session out of reach changes nothing:
+        its causes look resolved only because nothing is known."""
+        if node['state'] == 'unavailable':
+            return
+        changes = []
+        if attention.pruned(record, active, node, now) is not None:
+            changes.append(lambda r: attention.pruned(r, active, node, now))
+        marks = _milestones(node, record.get('marks') or {}, now)
+        if marks:
+            changes.append(lambda r: {**r, 'marks': {**(r.get('marks') or {}), **marks}})
+        if changes:
+            self._attention_writes[name] = changes
 
     def subtree(self, root, depth=DEPTH):
         """{name: node} for ROOT and its descendants down to DEPTH levels below it."""
@@ -392,6 +451,39 @@ class StatusHub:
     def _push(subscriber, kind, data):
         subscriber.events.append((kind, data))
         subscriber.wake.set()
+
+
+def _attention_settings():
+    """(stall seconds, {reason: level} overrides) from Settings → Attention; a bad override keeps the defaults."""
+    try:
+        levels = settings_registry.parse_attention_levels(settings_registry.get('attention.levels'))
+    except ValueError:
+        levels = {}
+    return settings_registry.get('attention.stall_minutes') * 60, levels
+
+
+def _write_attention(writes):
+    """Apply each session's queued attention record changes; one that fails waits for the next tick to ask again."""
+    for name, changes in writes.items():
+        for change in changes:
+            try:
+                store.update_attention(name, change)
+            except (OSError, ValueError) as exc:
+                print('status hub: %s: could not update attention: %s' % (name, exc), flush=True)
+
+
+def _milestones(node, marks, now):
+    """Workflow milestones NODE shows that its record lacks: a question or plan asked, and the newest artifact
+    and issue checkpoints (a spike's steps)."""
+    found = {}
+    for kind in ('question', 'plan'):
+        if not marks.get(kind) and any(p.get('type') == kind for p in node.get('prompts') or []):
+            found[kind] = now
+    for kind in ('artifact', 'issue'):
+        newest = max((c.get('at') or 0 for c in attention.checkpoints(node) if c.get('kind') == kind), default=0)
+        if newest > (marks.get(kind) or 0):
+            found[kind] = newest
+    return found
 
 
 def _prompts(status):

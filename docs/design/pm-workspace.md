@@ -255,6 +255,9 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "todo": {"done": 3, "total": 7},                    // the todo widget's items; {"done": 0, "total": 0} when empty
   "needs_open": 1, "blockers": 0,                      // open Needs-me items; todo items in state blocked
   "widget_revs": {"needs": 4, "todo": 9, "journal": 12, "notes": "…"},  // see configuration.md, Session widget state
+  "attention": {"level": "needs", "reason": "pr_ready", "ref": "acme/billing#41", "since": 1764460050, "rev": 3,
+                "workflow": "ticket", "steps": [{"id": "plan", "state": "done"}, /* … */]},  // see attention.md
+  "rollup": {"needs": 2, "check": 1, "unreaped": 0},  // a PM's descendants; null for a session with no children
   "ended_at": null                                    // set for entries in the "Ended" list
 }
 ```

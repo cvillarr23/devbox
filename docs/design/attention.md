@@ -1,0 +1,122 @@
+# Attention
+
+Which sessions need you now, and why. Every session has an attention **level** and a **reason**, separate from its agent state (waiting, working, done, idle). The level comes from a cause and clears when the cause resolves or you act on it. Viewing a session doesn't clear it.
+
+The attention UI, auto-nudge and graph halos build on this contract. The model is `app/devbox/runtime/attention.py`. The status hub (`runtime/status_hub.py`) applies it on every tick, on the gateway, to the tree node it already built. A remote session is therefore judged by the same rules and the same data as a local one, and no helper capability is involved. The one exception is `stuck`, which the gateway can only see for local sessions.
+
+## On the node
+
+Every tree node (`/api/sessions`, the PM tree and its stream, `GET /api/events`) carries:
+
+```jsonc
+"attention": {
+  "level": "needs",              // needs | check | ontrack | idle
+  "reason": "pr_ready",          // see Reasons
+  "ref": "acme/web#231",         // the PR ref or prompt id behind the reason; absent when there is none
+  "since": 1767614400.0,         // when the cause began: its own stamp, else when the gateway first saw it
+  "rev": 3,                      // the attention record's rev, for base_rev on writes
+  "seen_at": 1767614500.0,       // only when the user has seen this cause
+  "snoozed_until": 1767618000.0, // only while a timed snooze hides a cause that would raise attention
+  "snooze_next_event": true,     // only while a next-event snooze does
+  "workflow": "ticket",          // ticket | spike | pm | none
+  "steps": [{"id": "plan", "state": "done"}, {"id": "pr", "state": "done", "n": 2, "of": 2},
+            {"id": "ci", "state": "done", "n": 2, "of": 2}, {"id": "review", "state": "you"},
+            {"id": "merged", "state": "now", "n": 1, "of": 2}],
+  "prs_total": 2                 // only when the session has several PRs
+},
+"rollup": {"needs": 2, "check": 1, "unreaped": 1}  // null for a session with no children
+```
+
+A step's `state` is `done`, `you` (it waits on the user), `now` (the first step that is neither) or `todo`. `n` and `of` are counts, present on steps that count something.
+
+`rollup` counts a PM's descendants at every depth, not only its direct children: how many are at `needs`, how many at `check`, and how many have the reason `unreaped`. A snoozed or dismissed descendant counts at the level it shows.
+
+## Levels and reasons
+
+When several reasons apply, the most urgent level wins. Within a level, the reasons win in the order listed below.
+
+| Level | Reason | Cause | Cause key |
+| --- | --- | --- | --- |
+| needs | `prompt` | a permission, trust or input prompt, or a waiting agent with no prompt record | `prompt:<id>` or `waiting:<since>` |
+| needs | `question` | a question prompt | `prompt:<id>` |
+| needs | `plan` | a plan waiting for approval | `prompt:<id>` |
+| needs | `stuck` | an uninterruptible kernel wait (`DEVBOX_STUCK_AFTER`) | `stuck:<since>` |
+| needs | `ci_red` | failed checks on an open PR | `ci_red:<ref>` |
+| needs | `pr_ready` | an open, non-draft PR that is `ready`, `approved` or `merge_ready`, with checks done | `pr_ready:<ref>` |
+| needs | `blocked` | a todo in state blocked | `blocked` |
+| needs | `needs_item` | an open Needs-me item | `needs_item` |
+| needs | `step` | a workflow step that waits on the user (a spike's comments) | `step:comments:<at>` |
+| check | `stalled` | working, with no hook event, todo change or commit for `attention.stall_minutes` | `stalled:<progress_at>` |
+| check | `unreaped` | done, under a live PM, for `attention.stall_minutes` or longer; never moves up to needs | `done:<since>` |
+| check | `done` | done | `done:<since>` |
+| ontrack | `changes_requested` | review asked for changes; the agent is on it | `changes_requested:<ref>` |
+| ontrack | `ci_wait` | a pending `devbox wait-ci`, or checks running on an open PR | `ci_wait:<ref>` |
+| ontrack | `working` | working | `working` |
+| idle | `idle` | nothing pending | |
+
+**Settings → Attention → `attention.levels`** moves reasons to another level, for example `stalled=needs, done=idle`. A value that doesn't parse keeps the defaults.
+
+**A cause resolving clears its attention.** Each reason exists only while its cause holds:
+
+- an answered prompt leaves `prompts`;
+- a merged or closed PR is no longer open;
+- green checks end `ci_red`;
+- input sent turns `done` back into `working`.
+
+## Stalls
+
+A session is **stalled** when its state is `working` and `now - progress_at >= stall_minutes * 60`. `progress_at` is the newest of:
+
+- the agents' last hook event (`last_activity_at`);
+- the newest commit or PR checkpoint;
+- the last time the gateway saw the todo widget's rev change.
+
+The status hub works this out inside its tick from data it already holds, so `Runtime.poll` gains no remote awaits. A stalled session moves to Check soon.
+
+The same threshold makes a done child **unreaped**: its PM has neither killed it nor given it new work. An unreaped child stays at check, and its PM's `rollup.unreaped` counts it.
+
+## Workflows and steps
+
+A session's workflow is the first of these that applies:
+
+1. the one recorded for it;
+2. `pm` when it has children;
+3. `ticket` when it has a work item;
+4. `none`.
+
+devbox works out each step from events, so agents spend no tool calls on it.
+
+- **ticket:** `plan → pr → ci → review → merged`.
+  - `plan` is `you` while a plan waits for approval. It is done once a plan was asked and answered, a todo exists, or a PR exists.
+  - `ci` is `you` while an open PR's checks failed.
+  - `review` is `you` while a PR is ready for the user. It is done when every PR is approved or merged.
+  - PRs closed without merging don't count. With several PRs, `pr`, `ci` and `merged` carry `n`/`of`, `prs_total` is set, and the PR that needs you sets `ref`.
+- **spike:** `questions → artifact → comments → specs → report`. These come from milestones the status hub records in the attention record's `marks`:
+  - `question`: a question prompt was seen.
+  - `artifact`: the newest `artifact` checkpoint, an Artifact publish.
+  - `issue`: the newest `issue` checkpoint, `gh issue create|edit`.
+  - `report`: a `done` message to the parent.
+  - `comments` is `you`, and raises the `step` reason, from the artifact until the next issue write. A helper older than the issue and artifact checkpoints never ticks those steps.
+- **pm:** `children → merged → epic`.
+  - `children` counts the direct children.
+  - `merged` counts merged PRs over all the descendants' PRs.
+  - `epic` is done when the PM's work item reports `CLOSED`.
+- **none:** no steps.
+
+## The attention record
+
+`<state>/sessions/<name>/attention.json` exists on the gateway only. It is versioned by `rev` and written under the session lock.
+
+```jsonc
+{"rev": 3, "workflow": null,                              // a chosen workflow, or null to infer it
+ "dismissed": ["prompt:0-3"],                             // cause keys the user dismissed
+ "snooze": {"at": 1767614400, "keys": ["pr_ready:acme/web#231"], "until": 1767618000},  // or "next_event": true
+ "seen": {"at": 1767614500, "keys": ["done:1767614000"]},
+ "marks": {"question": 1767600000, "artifact": 1767610000}}
+```
+
+Dismiss, snooze and seen bind to the cause keys that were active when the user acted. A new cause, such as another prompt, a new done or a new stall, therefore raises attention again.
+
+The status hub prunes keys whose cause has resolved, so a cause that comes back later (CI red again after a green run) raises attention again. It also drops a snooze that has run out. It never prunes a session that is out of reach, because its causes only look resolved.
+
+Only `needs` and `check` causes can be hidden. An on-track or idle reason has nothing to dismiss.

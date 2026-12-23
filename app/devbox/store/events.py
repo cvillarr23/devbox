@@ -24,7 +24,8 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  sessions.context_high
     subagent     pane, action (started|stopped), id, agent_type
     compact      pane, trigger (manual|auto)
-    checkpoint   pane, kind (commit|pr), text (short sha and subject, or the PR URL)
+    checkpoint   pane, kind (commit|pr|issue|artifact), text (short sha and subject, the PR or
+                 issue URL, or `published` for an artifact)
     summary      pane, text (the first line of the agent's last message)
     stop_failure pane, error (the API error type that ended the turn)
                  The last five come from the session's own hook signals

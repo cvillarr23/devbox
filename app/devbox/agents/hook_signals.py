@@ -11,7 +11,9 @@ TEXT_MAX bytes; lists are capped, so the file stays small however long the sessi
     subagents    {active: [{id, type, started}], done, seconds}   SubagentStart/Stop
     compact      {at, trigger, count}                             PreCompact
     failures     {count, last: {at, tool, error}}                 PostToolUseFailure
-    checkpoints  [{at, kind: commit|pr, text}], newest last       PostToolUse of `git commit` / `gh pr create`
+    checkpoints  [{at, kind: commit|pr|issue|artifact, text}], newest last
+                                                                  PostToolUse of `git commit`, `gh pr create`,
+                                                                  `gh issue create|edit` and an Artifact publish
     todos        {done, total}                                    PostToolUse of Claude's TodoWrite
     summary      {at, text}: the first line of the agent's last message                 Stop
     stop_failure {at, error}: the turn ended on an API error; cleared by the next Stop  StopFailure
@@ -30,6 +32,9 @@ _GIT_COMMIT = re.compile(r"(?:^|[\s;&|(])git(?:\s+-[Cc]\s+\S+)*\s+commit\b")
 _GH_PR_CREATE = re.compile(r"(?:^|[\s;&|(])gh\s+pr\s+create\b")
 _COMMIT_LINE = re.compile(r"^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] (.+)$", re.MULTILINE)
 _PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
+_GH_ISSUE_WRITE = re.compile(r"(?:^|[\s;&|(])gh\s+issue\s+(?:create|edit)\b")
+_ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+")
+_ARTIFACT_URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w-]+")
 
 
 def update(signals, payload, now):
@@ -127,7 +132,10 @@ def _tool_failure(signals, payload, now):
 def _tool_done(signals, payload, now):
     if payload.get("tool_name") == "TodoWrite":
         return _todos(signals, payload.get("tool_input"))
-    checkpoint = _checkpoint(payload.get("tool_input"), payload.get("tool_response"))
+    if payload.get("tool_name") == "Artifact":
+        checkpoint = _artifact(payload.get("tool_input"), payload.get("tool_response"))
+    else:
+        checkpoint = _checkpoint(payload.get("tool_input"), payload.get("tool_response"))
     if checkpoint is None:
         return None
     signals["checkpoints"] = ((signals.get("checkpoints") or []) + [{"at": now, **checkpoint}])[-MAX_CHECKPOINTS:]
@@ -159,7 +167,21 @@ def _checkpoint(tool_input, response):
     url = _PR_URL.search(output) if _GH_PR_CREATE.search(command) else None
     if url:
         return {"kind": "pr", "text": _line(url[0])}
+    url = _ISSUE_URL.search(output) if _GH_ISSUE_WRITE.search(command) else None
+    if url:
+        return {"kind": "issue", "text": _line(url[0])}
     return None
+
+
+def _artifact(tool_input, response):
+    """{kind: artifact} for an Artifact call that published a page (a spike's design). Its URL is a private
+    link, so it is not kept."""
+    action = tool_input.get("action", "publish") if isinstance(tool_input, dict) else None
+    if action != "publish" or (isinstance(tool_input, dict) and tool_input.get("asset")):
+        return None
+    text = response if isinstance(response, str) else json.dumps(response) if response is not None else ""
+    url = _ARTIFACT_URL.search(text)
+    return {"kind": "artifact", "text": "published"} if url else None
 
 
 def _output(response):
