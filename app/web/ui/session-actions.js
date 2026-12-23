@@ -1,6 +1,7 @@
-// The session actions menu: Open, Terminal, Hand off, Restart and Kill, the same ⋯ on a card, a
-// rail row, the child view and the session's own top bar. Kill always asks first, and the dialog
-// lists what the kill hands up (open Needs-me items) and what it leaves behind (open PRs).
+// The session actions menu: Open, Terminal, Hand off, Hand off to a new session, Restart and Kill, the
+// same ⋯ on a card, a rail row, the child view and the session's own top bar. Kill always asks first, and
+// the dialog lists what the kill hands up (open Needs-me items) and what it leaves behind (open PRs).
+// Hand off to a new session asks too, listing the children that move to the successor.
 import {h, render} from 'preact';
 import {useState, useEffect, useRef} from 'preact/hooks';
 import {html} from './html.js';
@@ -11,6 +12,8 @@ import {Empty, Loading} from './states.js';
 import {PR} from './badge.js';
 
 const HANDOFF_PROMPT = 'Write a hand-off (devbox-handoff skill).';
+const SUCCEED_PROMPT = 'Hand off to a new session: update your hand-off with devbox handoff write, then run devbox succeed. '
+  + 'Your children move to the successor and this session ends once it has started.';
 const enc = encodeURIComponent;
 
 // The menu's entries for session S. HIDE names ids that don't apply here (the page you are on
@@ -20,6 +23,7 @@ export function actionItems(s, {hide = [], extra = []} = {}) {
     {id: 'open', icon: 'ext', label: 'Open'},
     {id: 'terminal', icon: 'terminal', label: 'Terminal'},
     s.kind !== 'shell' && s.handoff !== 'off' && {id: 'handoff', icon: 'handoff', label: 'Hand off'},
+    s.kind !== 'shell' && {id: 'succeed', icon: 'handoff', label: 'Hand off to a new session…'},
     {id: 'restart', icon: 'refresh', label: 'Restart'}]
     .filter((it) => it && !hide.includes(it.id));
   return [...items, ...extra.map(({id, icon, label}) => ({id, icon, label})), '-', {id: 'kill', icon: 'trash', label: 'Kill session…', danger: true}];
@@ -33,6 +37,9 @@ export function handUpTarget(session, sessions) {
 }
 
 const parentName = (s) => String(s.parent || '').split(':')[0];
+
+// The sessions that move to SESSION's successor: its live children, scratch shells excluded.
+export const childrenOf = (session, sessions) => sessions.filter((o) => o.kind !== 'shell' && !o.parent_gone && parentName(o) === session.name).map((o) => o.name);
 
 // The scratch shells that end with their parent.
 export const shellsOf = (session, sessions) => sessions.filter((o) => o.kind === 'shell' && parentName(o) === session.name).map((o) => o.name);
@@ -113,6 +120,34 @@ export function KillDialog({session, sessions, onClose, onKilled}) {
     ${error && html`<${Empty} err title=${error}/>`}<//><//></div>`;
 }
 
+export function SucceedBody({session, impact, sessions, onRetry}) {
+  if (impact.loading) return html`<${Loading}/>`;
+  if (impact.error) return html`<${Empty} err title=${'Could not load what this affects: ' + impact.error}/><${Button} size="sm" variant="ghost" onClick=${onRetry}>Retry<//>`;
+  const kids = childrenOf(session, impact.sessions || sessions || []);
+  const shells = shellsOf(session, impact.sessions || sessions || []);
+  return html`<p>${session.name} writes a hand-off and starts a successor beside it, then ends once the successor has started.</p>
+    <${ImpactList} title=${kids.length ? kids.length + ' child' + (kids.length === 1 ? '' : 'ren') + ' move to the successor' : 'No children to move'}>
+      ${kids.length > 0 && html`<ul class="dx-impact">${kids.map((k) => html`<li key=${k}>${k}</li>`)}</ul>`}<//>
+    <${ImpactList} title=${impact.needs.length ? impact.needs.length + ' open Needs-me item' + (impact.needs.length === 1 ? '' : 's') + ' move to the successor' : 'No open Needs-me items'}><//>
+    ${shells.length > 0 && html`<p>Its scratch shells end with it: ${shells.join(', ')}.</p>`}`;
+}
+
+// Asks before typing the succession prompt into SESSION's agent, which writes the hand-off and runs devbox succeed.
+export function SucceedDialog({session, sessions, onClose, onSent, beforeInput}) {
+  const [impact, reload] = useKillImpact(session);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const send = async () => {
+    setBusy(true); setError('');
+    try { if (beforeInput) await beforeInput(session); await post(session.name, '/input', {text: SUCCEED_PROMPT}); onSent(); }
+    catch (e) { setError(e.message); setBusy(false); }
+  };
+  return html`<div onClick=${(e) => e.stopPropagation()}><${Overlay} onClose=${busy ? undefined : onClose}><${Modal} scroll title=${'Hand ' + (session.title || session.name) + ' off to a new session?'} sub=${'Asks the agent in ' + session.name + ' to hand over and end.'} onClose=${busy ? undefined : onClose}
+    footer=${html`<${Button} variant="ghost" disabled=${busy} onClick=${onClose}>Not now<//><${Button} variant="primary" icon="handoff" loading=${busy} disabled=${impact.loading || !!impact.error} onClick=${send}>Hand off<//>`}>
+    <${SucceedBody} session=${session} impact=${impact} sessions=${sessions} onRetry=${reload}/>
+    ${error && html`<${Empty} err title=${error}/>`}<//><//></div>`;
+}
+
 // The ⋯ menu for SESSION plus the dialog it can open.
 // urls: {open, terminal}; extra: [{id, icon, label, run}]; hide: ids left out; sessions: the list, for the hand-up target.
 // onKill(session), when given, takes over the Kill dialog so a page can host it outside a list that regroups.
@@ -120,6 +155,7 @@ export function KillDialog({session, sessions, onClose, onKilled}) {
 // onChanged() runs after Restart; onKilled() after Kill; onError(message) reports a failed action.
 export function SessionActions({session, sessions = [], urls = {}, extra = [], hide = [], onChanged, onKilled, onKill, onError, beforeInput}) {
   const [killing, setKilling] = useState(false);
+  const [succeeding, setSucceeding] = useState(false);
   const fail = (e) => { if (onError) onError(e.message || String(e)); };
   const pick = async (id) => {
     const own = extra.find((x) => x.id === id);
@@ -128,6 +164,7 @@ export function SessionActions({session, sessions = [], urls = {}, extra = [], h
       if (id === 'open') open(urls.open || '/view/' + enc(session.name));
       if (id === 'terminal') open(urls.terminal);
       if (id === 'handoff') { if (beforeInput) await beforeInput(session); await post(session.name, '/input', {text: HANDOFF_PROMPT}); }
+      if (id === 'succeed') setSucceeding(true);
       if (id === 'restart' && !restarting.has(session.name)) {
         restarting.add(session.name);
         try { await post(session.name, '/reconnect', {force: true}); if (onChanged) onChanged(); } finally { restarting.delete(session.name); }
@@ -136,6 +173,7 @@ export function SessionActions({session, sessions = [], urls = {}, extra = [], h
     } catch (e) { fail(e); }
   };
   return html`<${Menu} label="Session actions" sheetTitle=${session.title || session.name} items=${actionItems(session, {hide, extra})} onPick=${pick}/>
+    ${succeeding && html`<${SucceedDialog} session=${session} sessions=${sessions} beforeInput=${beforeInput} onClose=${() => setSucceeding(false)} onSent=${() => setSucceeding(false)}/>`}
     ${killing && html`<${KillDialog} session=${session} sessions=${sessions} onClose=${() => setKilling(false)} onKilled=${() => { setKilling(false); if (onKilled) onKilled(); }}/>`}`;
 }
 

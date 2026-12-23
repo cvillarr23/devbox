@@ -268,7 +268,11 @@ def page(name):
 
 
 async def view(request):
-    if request.match_info['name'] not in request.app['runtime'].sessions:
+    rt, name = request.app['runtime'], request.match_info['name']
+    if name not in rt.sessions:
+        heir = store.successor_of(name, rt.sessions) if store.valid_name(name) else None
+        if heir:  # the session handed over (devbox succeed): its page is the successor's now
+            raise web.HTTPFound(request.path[:-len(name)] + heir)  # names are [A-Za-z0-9_-]: nothing to quote
         raise web.HTTPNotFound()
     if request.path.startswith('/mobile/'):
         entry = request.app['runtime'].sessions[request.match_info['name']]
@@ -281,6 +285,15 @@ async def view(request):
         return web.Response(text=text.replace('<head>', f'<head><meta name="devbox-terminal-base" content="/s/{entry["port"]-7690}">', 1),
                             content_type='text/html', headers={'Cache-Control': 'no-store'})
     return page('view.html')
+
+
+def _session_not_found(rt, name):
+    """A 404 for NAME; when NAME handed over to a live successor, the body names it, so an open page can follow."""
+    heir = store.successor_of(name, rt.sessions) if store.valid_name(name) else None
+    if not heir:
+        return web.HTTPNotFound()
+    return web.HTTPNotFound(text=json.dumps({'error': '%s handed over to %s' % (name, heir), 'successor': heir}),
+                            content_type='application/json')
 
 
 # Old paths of the files that moved into web/pages/ and web/legacy/. A page opened before the move
@@ -438,7 +451,7 @@ def public_entry(rt, name):
 async def session(request):
     rt, name = request.app['runtime'], request.match_info['name']
     if name not in rt.sessions:
-        raise web.HTTPNotFound()
+        raise _session_not_found(rt, name)
     action = request.match_info.get('action', '')
     data = await request.json() if request.can_read_body else {}
     method = request.method

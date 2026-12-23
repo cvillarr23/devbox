@@ -125,6 +125,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `open_url` | `devbox-open` |
 | `msg_send`, `msg_inbox` | `devbox msg send`, `inbox` (inbox does not acknowledge) |
 | `session_spawn` | `devbox spawn` |
+| `session_succeed` | `devbox succeed` |
 | `session_kill` | `devbox kill`, limited to your own descendants and yourself |
 | `widget_get`, `widget_patch` | `devbox widget get`, `patch` |
 | `needs_add`, `needs_list`, `needs_done` | `devbox needs add`, `list`, `done` / `dismiss` |

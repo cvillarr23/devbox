@@ -303,3 +303,45 @@ def test_session_set_sends_only_the_flags_given(monkeypatch, capsys):
     monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'session', 'set', '--title', 'T', '--pr', 'acme/web#1', '--pr', 'acme/api#2'])
     cli.main()
     assert sent == [('s1', 'session-set', {'title': 'T', 'add_pr': ['acme/web#1', 'acme/api#2']})]
+
+
+def run_succeed_cli(monkeypatch, capsys, *argv, status=None):
+    """`devbox succeed ARGV` against a fake gateway whose status widget holds STATUS (None: no block)."""
+    seen = []
+
+    def invoke(session, op, args):
+        seen.append((session, op, args))
+        if op == 'widget' and args['action'] == 'get':
+            return {'items': [status] if status else []}
+        if op == 'widget' and args['action'] == 'set':
+            return {'items': args['items']}
+        if op == 'widget':
+            return {'changes': [{'after': {'id': 'j1'}}]}
+        return {'successor': 'pm-2', 'url': 'http://x/view/pm-2', 'parent': '', 'moved': ['a', 'b'], 'failed': [], 'timeout': 180}
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'pm', 'pane': '1'})
+    monkeypatch.setattr(cli, 'invoke', invoke)
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'succeed', *argv])
+    cli.main()
+    return seen, capsys.readouterr().out
+
+
+def test_succeed_refuses_without_a_hand_off_to_start_from(monkeypatch, capsys):
+    with pytest.raises(ValueError, match='write a hand-off first'):
+        run_succeed_cli(monkeypatch, capsys)
+
+
+def test_succeed_writes_the_hand_off_before_asking_for_a_successor(monkeypatch, capsys, tmp_path):
+    notes = tmp_path / 'notes.md'
+    notes.write_text('Watch kid2.')
+    seen, out = run_succeed_cli(monkeypatch, capsys, '--goal', 'Ship it', '--next', 'merge', '--prompt-file', str(notes),
+                                '--timeout', '5m', '--model', 'opus')
+    ops = [op if op != 'widget' else 'widget-' + args['action'] for _, op, args in seen]
+    assert ops.index('widget-set') < ops.index('succeed')
+    [(_, _, sent)] = [s for s in seen if s[1] == 'succeed']
+    assert sent == {'notes': 'Watch kid2.', 'timeout': 300.0, 'model': 'opus'}
+    assert out.splitlines()[:3] == ['pm-2', 'http://x/view/pm-2', 'children moved: a, b']
+
+
+def test_succeed_uses_an_existing_hand_off(monkeypatch, capsys):
+    seen, _ = run_succeed_cli(monkeypatch, capsys, '--json', status={'id': 'status', 'goal': 'g', 'state': '', 'next': ''})
+    assert [op for _, op, _ in seen] == ['widget', 'succeed']
