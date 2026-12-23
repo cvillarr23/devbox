@@ -9,6 +9,32 @@ import uuid
 import aiohttp
 
 
+async def _wait_for_terminal_output(ws, timeout=10):
+    """Wait for the shell's first output; a line typed before then can be lost on a slow runner."""
+    async def first_output():
+        async for message in ws:
+            if message.type == aiohttp.WSMsgType.BINARY and message.data[:1] == b'0':
+                return
+        raise RuntimeError('Terminal closed before producing output')
+    try:
+        await asyncio.wait_for(first_output(), timeout)
+    except asyncio.TimeoutError:
+        raise RuntimeError('Terminal produced no output') from None
+
+
+async def _notes_after_typing(api, ws, name, attempts=3):
+    """Type the notes command, resending if the prompt was not ready and the notes stay empty."""
+    command = b'0devbox-notes append "terminal command executed shell=$ZSH_VERSION omz=$ZSH"\r'
+    for _ in range(attempts):
+        await ws.send_bytes(command)
+        for _ in range(30):
+            notes = await api('GET', f'/api/sessions/{name}/notes')
+            if 'terminal command executed' in notes['content']:
+                return notes
+            await asyncio.sleep(.25)
+    return notes
+
+
 async def check(args):
     if args.namespace:
         command = ['kubectl', '-n', args.namespace, 'exec', 'deployment/' + args.deployment,
@@ -78,13 +104,8 @@ async def check(args):
             print('Session card details, client modes, and Driftty backend: passed')
             async with client.ws_connect(base + f'/s/{entry["port"] - 7690}/ws', protocols=['tty']) as ws:
                 await ws.send_str(json.dumps({'AuthToken': '', 'columns': 100, 'rows': 30}))
-                await asyncio.sleep(1)
-                await ws.send_bytes(b'0devbox-notes append "terminal command executed shell=$ZSH_VERSION omz=$ZSH"\r')
-                for _ in range(30):
-                    notes = await api('GET', f'/api/sessions/{name}/notes')
-                    if 'terminal command executed' in notes['content']:
-                        break
-                    await asyncio.sleep(.25)
+                await _wait_for_terminal_output(ws)
+                notes = await _notes_after_typing(api, ws, name)
                 assert 'terminal command executed' in notes['content'], notes
                 assert 'shell=5.' in notes['content'], notes
                 assert 'omz=' in notes['content'] and '.oh-my-zsh' in notes['content'], notes
