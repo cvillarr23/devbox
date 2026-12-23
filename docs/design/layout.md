@@ -158,11 +158,11 @@ CI runs `pytest tests` and `node --test 'tests/web/**/*.test.{cjs,mjs}'`.
 ```
 app/web/
   pages/         index.html home.js            the sessions page
-                 view.html widget-host.js       a session's view and its widget host
-                 settings.html settings.js settings-api.js settings-sections.js
-                 settings-environments.js settings-updates.js
-                 graph.html graph.js            the session graph
-                 catalog.html catalog.js        /dev/components
+                 view.html view.js panes.js widget-host.js   a session's view, its panes and widget host
+                 settings/      settings.html settings.js settings-api.js settings-sections.js
+                                settings-environments.js settings-updates.js
+                 graph/         graph.html graph.js     the session graph
+                 catalog/       catalog.html catalog.js /dev/components
   legacy/        pre-framework classic scripts: browser-clipboard browser-panel client-mode
                  home-model membership report-dialog session-cards typing-lease
                  update-banner usage-chip workspace-model
@@ -221,6 +221,7 @@ Each step is one PR containing only `git mv` plus import and path fixes, with no
 Round 2 splits the folders that round 1 left flat, so no folder under `app/` or `tests/` holds more than about 15 files (snapshot and fixture folders aside). The same rules apply: one area per stacked PR, moves only.
 
 1. **`app/web/ui/`** into `base/` (primitives), `containers/` (components that hold others), `theme/` (tokens, `base.css`, `boot.js`, the theme and terminal models), `widgets/` (the registry, `legacy-widget.js` and one folder per widget with its view, model and panel) and `session/` (session actions, new session, the graph and the work, layout and pane-layout models). `index.js`, `importmap.json` and `fixtures/` stay at the top, so `devbox/ui` doesn't change. `MOVED_STATIC` gets every old `ui/<file>` path: `view.js` loads `session-actions.js` lazily.
+2. **`app/web/pages/`**: `settings/`, `graph/` and `catalog/` hold those pages and their scripts. The session page (`view.html`, `view.js`, `panes.js`, `widget-host.js`) and the home page stay at the top, and so do the URLs that `view.js` loads lazily. `server.page()` takes the page's path under `pages/`. `MOVED_STATIC` maps both the round-1 flat paths and the `pages/<file>` paths straight to the new ones.
 
 Each move PR also adds a short `README.md` to every package or major directory it creates or moves (`app/devbox/<pkg>/`, `tests/unit/`, `tests/web/`, `app/web/pages/`, `docs/guide/`, ...). It says what lives there, which packages it may import (from the layer order above), and where its tests and docs are.
 

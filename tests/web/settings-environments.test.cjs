@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const E=require('../../app/web/pages/settings-environments.js');
+const E=require('../../app/web/pages/settings/settings-environments.js');
 
 test('the editor drops blanks, splits path and leaves unset preferences to the gateway',()=>{
   assert.deepEqual(E.configFrom({type:'ssh',host:' mac ',context:'ignored',path:'/opt/homebrew/bin\n\n /usr/local/bin ',

@@ -97,7 +97,7 @@ test('Update now asks again when busy, then forces',async()=>{
 });
 
 test('Settings > Updates lists this release, the latest, helpers and the last update',()=>{
-  const S=require('../../app/web/pages/settings-updates.js');
+  const S=require('../../app/web/pages/settings/settings-updates.js');
   const rows=S.rows({current:'0.3.0',kind:'native',latest:{version:'0.3.1'},checked_at:null,error:'GitHub answered 403',
     helpers:{mac:'0.2.10'},last_result:{to:'v0.3.0',state:'rolled_back'}});
   assert.deepEqual(rows,[['This devbox','v0.3.0 (native)'],['Latest release','v0.3.1'],['Last check','not yet (GitHub answered 403)'],

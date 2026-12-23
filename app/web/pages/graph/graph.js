@@ -3,7 +3,7 @@
 import dagre from 'dagre';
 import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, PageActions, NewSessionModal, Input, Badge, Button, Icon, Seg, SessionActions, Empty, ErrorRetry, Loading,
   GraphCanvas, GraphFilters, GraphDetail, GraphTree} from 'devbox/ui';
-import {build, layout, place, tree, needsMe, issueLinks, structureKey, KINDS} from '../ui/session/graph-model.js';
+import {build, layout, place, tree, needsMe, issueLinks, structureKey, KINDS} from '../../ui/session/graph-model.js';
 
 const C = window.DEVBOX_CONFIG;
 const H = window.devboxHome;

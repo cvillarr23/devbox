@@ -1,8 +1,8 @@
 // The Settings page: sections come from GET /api/settings, so a section added to the registry on
 // the server appears here without a page change. Text from the server goes through htm, which escapes it.
 import {html, render, useState, useEffect, useRef, Section, Stack, Field, Input, Select, Switch, Seg, Check, Button, Badge, TopBar, Empty, Loading, ErrorRetry} from 'devbox/ui';
-import {appearance, resolved, setAppearance, setDensity, density} from '../ui/theme/boot.js';
-import {THEMES, themeOf, canFollow, modesText, themeHint, modeHint, followHint} from '../ui/theme/theme-model.js';
+import {appearance, resolved, setAppearance, setDensity, density} from '../../ui/theme/boot.js';
+import {THEMES, themeOf, canFollow, modesText, themeHint, modeHint, followHint} from '../../ui/theme/theme-model.js';
 import {api} from './settings-api.js';
 import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, SecuritySection, AboutSection} from './settings-sections.js';
 
