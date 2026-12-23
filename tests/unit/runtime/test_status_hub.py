@@ -661,7 +661,7 @@ async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, p
     add(rt, 'loose')
     event(rt, 'child', 'UserPromptSubmit')
     event(rt, 'loose', 'UserPromptSubmit')
-    monkeypatch.setattr(usage, 'for_status', lambda status, *a: {'level': levels[status['name']], 'pct': 85, 'context': 1}
+    monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {'level': levels[status['name']], 'pct': 85, 'context': 1}
                         if status.get('name') in levels else None)
     monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered: {'name': name, 'state': 'idle', 'agents': []})
     await rt.hub.tick()
