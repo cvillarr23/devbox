@@ -414,3 +414,14 @@ def test_widget_layout_default_refuses_a_bad_shape(home, bad):
     with pytest.raises(ValueError):
         settings_registry.update({"widgets.layout": bad})
     assert settings_registry.get("widgets.layout") == {}
+
+
+def test_concurrent_layout_saves_for_different_levels_both_land(home):
+    import threading
+    for _ in range(20):
+        settings_registry.update({"widgets.layout": None})
+        threads = [threading.Thread(target=settings_registry.update, args=({"widgets.layout": {level: {"order": [level]}}},))
+                   for level in ("worker", "pm")]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        assert set(settings_registry.get("widgets.layout")) == {"worker", "pm"}

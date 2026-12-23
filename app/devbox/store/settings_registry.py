@@ -7,6 +7,7 @@ Writes go to local.toml only, never to a tracked config.toml.
 import json
 import os
 import re
+import threading
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -337,24 +338,28 @@ def hidden_values(env=None):
     return {setting.key: get(setting.key, env) for setting in SETTINGS if setting.hidden}
 
 
+_WRITES = threading.Lock()  # the gateway runs updates in separate threads
+
+
 def update(changes, env=None):
     """Validate CHANGES ({key: value, or None to go back to the default}) and write local.toml.
 
     All or nothing. Returns the keys that need a gateway restart to take effect.
     """
-    env = os.environ if env is None else env
-    tables = {}
-    for key, raw in changes.items():
-        if key not in BY_KEY:
-            raise ValueError('Unknown setting: %s' % key)
-        setting = BY_KEY[key]
-        if resolve(key, env)['read_only']:
-            raise ValueError('%s is set by %s; change it where that is set' % (key, resolve(key, env)['env']))
-        if key == 'widgets.layout' and isinstance(raw, dict):
-            raw = _merged_layout(get(key, env), raw)
-        tables.setdefault(setting.table, {})[setting.name] = None if raw is None else _stored(setting, coerce(setting, raw))
-    user_config.write_local(tables)
-    return [key for key in changes if BY_KEY[key].apply == 'restart']
+    with _WRITES:  # the whole read, merge and write, so two saves can't both start from the same layout
+        env = os.environ if env is None else env
+        tables = {}
+        for key, raw in changes.items():
+            if key not in BY_KEY:
+                raise ValueError('Unknown setting: %s' % key)
+            setting = BY_KEY[key]
+            if resolve(key, env)['read_only']:
+                raise ValueError('%s is set by %s; change it where that is set' % (key, resolve(key, env)['env']))
+            if key == 'widgets.layout' and isinstance(raw, dict):
+                raw = _merged_layout(get(key, env), raw)
+            tables.setdefault(setting.table, {})[setting.name] = None if raw is None else _stored(setting, coerce(setting, raw))
+        user_config.write_local(tables)
+        return [key for key in changes if BY_KEY[key].apply == 'restart']
 
 
 def _stored(setting, value):

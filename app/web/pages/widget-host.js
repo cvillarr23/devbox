@@ -167,7 +167,7 @@ function layoutItems(rows) {
 // The layout in effect: the saved override on the session's meta, resolved against the level's
 // defaults. Edits show at once and save the whole override; a save that fails puts the saved layout
 // back and says so, and a response that a newer save overtook is dropped.
-function useLayout(widgets, base, level, mine) {
+function useLayout(widgets, base, level, mine, ready) {
   const [override, setOverride] = useState(() => (base.meta || {}).layout || {});
   const [failed, setFailed] = useState(null);  // {text, next}: the save that failed, for Retry
   const confirmed = useRef(override);  // the last layout the server accepted: what a failed save returns to
@@ -180,6 +180,7 @@ function useLayout(widgets, base, level, mine) {
   // folded widget's poll would not have shown) isn't undone. A failure returns to the confirmed
   // layout, unless a newer edit is still waiting to be saved.
   const save = (change, literal, attempt) => {
+    if (!ready) return;  // an edit now would be built without the saved default
     setOverride(literal || (attempt && attempt.next) || overrideOf(change(rows))); setFailed(null);
     saving.current++;
     queue.current = queue.current.then(async () => {
@@ -213,30 +214,30 @@ async function settingsCall(method, body) {
 }
 
 // The user's default layout for LEVEL, loaded once, and save() / clear() to change it from the
-// session's current ROWS. A response that a newer call overtook is dropped; a failure leaves the
-// last default in place and is shown with a Retry.
+// session's current ROWS. Calls run one after another, so the stored value follows the order of
+// the actions; only the newest one's result is shown. A failure leaves the last default in place
+// and is shown with a Retry. `ready` is true once a load has succeeded, since an edit made before
+// then would be built without the saved default.
 function useUserDefault(level) {
   const [layouts, setLayouts] = useState({});
+  const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(null);  // {text, run}
   const ticket = useRef(0);
-  const run = (call) => {
+  const queue = useRef(Promise.resolve());
+  const run = (call, what) => {
     const mine = ++ticket.current;
     setFailed(null);
-    call().then((next) => { if (mine === ticket.current) setLayouts(next); },
-      (e) => { if (mine === ticket.current) setFailed({text: 'Could not save your default layout: ' + ((e && e.message) || e), run: () => run(call)}); });
+    queue.current = queue.current.then(call).then((next) => { if (mine === ticket.current) { setLayouts(next); setReady(true); } },
+      (e) => { if (mine === ticket.current) setFailed({text: 'Could not ' + what + ': ' + ((e && e.message) || e), run: () => run(call, what)}); });
   };
-  useEffect(() => { run(() => settingsCall('GET')); return () => { ticket.current++; }; }, []);
-  return {
-    mine: layouts[level],
-    failed,
-    save: (rows) => run(() => settingsCall('PATCH', {'widgets.layout': {[level]: overrideOf(rows)}})),
-    clear: () => run(() => settingsCall('PATCH', {'widgets.layout': {[level]: null}})),
-  };
+  useEffect(() => { run(() => settingsCall('GET'), 'load your default layout'); return () => { ticket.current++; }; }, []);
+  const change = (value) => run(() => settingsCall('PATCH', {'widgets.layout': {[level]: value}}), 'save your default layout');
+  return {mine: layouts[level], ready, failed, save: (rows) => change(overrideOf(rows)), clear: () => change(null)};
 }
 
 export function WidgetHost({widgets, base, env, onBadge, level}) {
   const user = useUserDefault(level);
-  const layout = useLayout(widgets, base, level, user.mine);
+  const layout = useLayout(widgets, base, level, user.mine, user.ready);
   const pick = (action) => {
     if (action === 'save-default') user.save(layout.rows);
     else if (action === 'reset-default') user.clear();
