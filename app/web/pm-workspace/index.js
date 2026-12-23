@@ -36,6 +36,7 @@ function start(options) {
   ws.mode = ws.selected ? 'child' : 'pm';
   buildPane();
   addEventListener('devbox:display', () => { rerender(); syncFrames(); });
+  addEventListener('devbox:layout', () => rerender());  // the rail folds to dots, opens over the terminal or unfolds
   // The phone's children list is phone-only. Maximize follows the window's own resize listener; no
   // rerender here, which would discard an unsent message in the composer.
   matchMedia('(max-width:700px)').addEventListener('change', () => {

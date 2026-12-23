@@ -2,7 +2,7 @@
 // the browser and what ended, drawn with the rail components into ctx.rail.
 import * as N from '../ui/needs-panel.js';
 import * as B from '../ui/board-panel.js';
-import {html, render, useState, useEffect, Badge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, StateDot} from 'devbox/ui';
+import {html, render, useState, useEffect, Badge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot} from 'devbox/ui';
 import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
@@ -25,16 +25,34 @@ export function showRailError(message) {
   renderRail();
 }
 
+// Below the widest layout, or folded, the rail is a column of dots (railView): the rows' leads and
+// counts, with the actions and what ended left for the full rail. The phone's rail is a full-screen list.
 function Rail({now}) {
   const root = ws.state.nodes[ws.state.root];
   const rows = M.railRows(ws.state, expanded);
-  return html`${railError && html`<div role="alert"><${Empty} err title=${railError} action=${html`<${Button} size="sm" variant="ghost" onClick=${() => showRailError('')}>Dismiss<//>`}/></div>`}
-    ${B.hasBoard(ws.state.nodes, ws.state.root) && html`<${BoardRow}/>`}
-    <${NeedsRow}/><${MessagesRow}/>
-    <${RailRow} lead=${html`<${StateDot} state=${root.state}/>`} title=${(root.title || ws.state.root) + ' (this session)'} current=${ws.mode === 'pm'} onClick=${() => select(null)}/>
-    <${RailGroup} label="Children" count=${M.descendants(ws.state.nodes, ws.state.root).length}>${rows.map((row) => html`<${ChildRow} key=${row.name} row=${row} now=${now}/>`)}<//>
-    <${RailGroup} label="Shells">${M.shells(ws.state).map((sh) => html`<${ShellRow} key=${sh.name} sh=${sh}/>`)}<//>
-    <${RailActions}>
+  const view = railView();
+  const dots = view.dots;
+  return html`${view.foldable && html`<${RailFold} folded=${dots} onToggle=${() => ws.ctx.panes.toggleRail()}/>`}
+    ${railError && (dots ? html`<${RailRow} dots lead=${html`<span class="k-blocker"><${Icon} n="alert"/></span>`} title=${railError} onClick=${() => ws.ctx.panes.toggleRail()}/>`
+      : html`<div role="alert"><${Empty} err title=${railError} action=${html`<${Button} size="sm" variant="ghost" onClick=${() => showRailError('')}>Dismiss<//>`}/></div>`)}
+    ${B.hasBoard(ws.state.nodes, ws.state.root) && html`<${BoardRow} dots=${dots}/>`}
+    <${NeedsRow} dots=${dots}/><${MessagesRow} dots=${dots}/>
+    <${RailRow} dots=${dots} lead=${html`<${StateDot} state=${root.state}/>`} title=${(root.title || ws.state.root) + ' (this session)'} current=${ws.mode === 'pm'} onClick=${() => select(null)}/>
+    <${RailGroup} dots=${dots} label="Children" count=${M.descendants(ws.state.nodes, ws.state.root).length}>${rows.map((row) => html`<${ChildRow} key=${row.name} row=${row} now=${now} dots=${dots}/>`)}<//>
+    <${RailGroup} dots=${dots} label="Shells">${M.shells(ws.state).map((sh) => html`<${ShellRow} key=${sh.name} sh=${sh} dots=${dots}/>`)}<//>
+    ${dots ? html`<${BrowserRow} dots/>` : html`<${FullRailEnd}/>`}`;
+}
+
+// How the panes draw the rail; a page without them (or the phone) gets the full rail with no fold.
+function railView() {
+  const p = ws.ctx.panes;
+  if (!p || p.layout === 'phone') return {dots: false, foldable: false};
+  return {dots: p.railView().dots, foldable: true};
+}
+
+// The full rail's actions, browser row and what ended.
+function FullRailEnd() {
+  return html`<${RailActions}>
       <${Button} size="sm" icon="plus" onClick=${addShell}>Shell<//>
       <${Button} size="sm" onClick=${adopt}>Adopt…<//>
       <${Button} size="sm" icon="plus" onClick=${showNewChild}>New child…<//>
@@ -44,30 +62,32 @@ function Rail({now}) {
 }
 
 // A work manager's first rail row: its board of efforts, with the decisions waiting once it has loaded.
-function BoardRow() {
+function BoardRow({dots}) {
   const n = boardDecisions();  // a stale count shows nothing
-  return html`<${RailRow} lead=${html`<${Icon} n="board"/>`} title="Board" current=${ws.mode === 'board'} onClick=${showBoard}
+  return html`<${RailRow} dots=${dots} lead=${html`<${Icon} n="board"/>`} title="Board" current=${ws.mode === 'board'} onClick=${showBoard}
     count=${n > 0 && html`<${Badge} tone="waiting">${n}<//>`} hint=${n ? n + ' decision' + (n === 1 ? '' : 's') + ' waiting on you' : undefined}/>`;
 }
 
 // The subtree's prompts plus its open Needs-me items.
-function NeedsRow() {
+function NeedsRow({dots}) {
   const prompts = M.promptCount(ws.state.nodes, ws.state.root);
   const items = N.treeCount(ws.state.nodes, ws.state.root);
-  return html`<${RailRow} lead=${html`<span class="k-decide"><${Icon} n="flag"/></span>`} title="Needs me" current=${ws.mode === 'prompts'} onClick=${showQueue}
+  return html`<${RailRow} dots=${dots} lead=${html`<span class="k-decide"><${Icon} n="flag"/></span>`} title="Needs me" current=${ws.mode === 'prompts'} onClick=${showQueue}
     count=${prompts + items > 0 && html`<${Badge} tone="waiting">${prompts + items}<//>`} meta=${prompts + items > 0 && N.countText(prompts, items)}/>`;
 }
 
-function MessagesRow() {
+function MessagesRow({dots}) {
   const unread = M.messageThreads(ws.state).reduce((sum, t) => sum + t.unread, 0);
-  return html`<${RailRow} lead=${html`<${Icon} n="message"/>`} title="Messages" current=${ws.mode === 'messages'} onClick=${() => showMessages(null)}
+  return html`<${RailRow} dots=${dots} lead=${html`<${Icon} n="message"/>`} title="Messages" current=${ws.mode === 'messages'} onClick=${() => showMessages(null)}
     count=${unread > 0 && html`<${Badge} tone="accent">${unread}<//>`}/>`;
 }
 
 // A child: its state (or, folded, the worst state below it), title, age, then what it has for you.
-function ChildRow({row, now}) {
+// As a dot, its prompts and open Needs-me items are the count over the dot.
+function ChildRow({row, now, dots}) {
   const n = row.node;
-  return html`<${RailRow} depth=${row.depth} lead=${html`<${StateDot} state=${row.open || !row.descendants ? n.state : row.aggregateState}/>`}
+  const waiting = (n.prompts || []).length + (n.needs_open || 0);
+  return html`<${RailRow} dots=${dots} count=${dots && waiting > 0 && html`<${Badge} tone="waiting">${waiting}<//>`} depth=${row.depth} lead=${html`<${StateDot} state=${row.open || !row.descendants ? n.state : row.aggregateState}/>`}
     title=${n.title || row.name} time=${M.ago(n.last_activity_at, now)} current=${ws.mode === 'child' && ws.selected === row.name} onClick=${() => select(row.name)}
     twisty=${row.descendants ? {open: row.open, count: row.descendants, onToggle: () => toggle(row.name)} : undefined}
     meta=${html`<${ChildMeta} row=${row} now=${now}/>`} todo=${todoOf(n)} blocked=${n.blockers || undefined} menu=${html`<${SessionMenu} n=${n}/>`}/>`;
@@ -104,15 +124,15 @@ function Usage({usage, now}) {
   return d ? html`<${Badge} tone=${USAGE_TONE[d.tone]} title=${d.title}>${d.text}<//>` : null;
 }
 
-function ShellRow({sh}) {
-  return html`<${RailRow} lead=${html`<${Icon} n="terminal"/>`} title=${sh.name} current=${ws.mode === 'child' && ws.selected === sh.name} onClick=${() => select(sh.name)}
+function ShellRow({sh, dots}) {
+  return html`<${RailRow} dots=${dots} lead=${html`<${Icon} n="terminal"/>`} title=${sh.name} current=${ws.mode === 'child' && ws.selected === sh.name} onClick=${() => select(sh.name)}
     menu=${html`<${SessionMenu} n=${{...sh, kind: 'shell'}}/>`}/>`;
 }
 
-function BrowserRow() {
+function BrowserRow({dots}) {
   const open = !!ws.ctx.panel && !ws.ctx.panel.hidden;
   const fresh = M.lastRemoteOpen(ws.state) > ws.seenOpen && !open;
-  return html`<${RailRow} lead=${html`<${Icon} n="globe"/>`} title="Browser" current=${open} onClick=${() => (open ? ws.ctx.hideBrowser() : ws.ctx.showBrowser())}
+  return html`<${RailRow} dots=${dots} lead=${html`<${Icon} n="globe"/>`} title="Browser" current=${open} onClick=${() => (open ? ws.ctx.hideBrowser() : ws.ctx.showBrowser())}
     count=${fresh && html`<span title="A child opened a page here"><${Dot} tone="accent"/><span class="dx-sr">A child opened a page here</span></span>`}/>`;
 }
 

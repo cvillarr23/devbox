@@ -1,6 +1,6 @@
 import {useState} from 'preact/hooks';
 import {html} from '../html.js';
-import {RailRow, RailGroup, RailActions, StateDot} from '../rail.js';
+import {RailRow, RailGroup, RailActions, RailFold, StateDot} from '../rail.js';
 import {TabBar} from '../tabbar.js';
 import {Badge, PRBadge, WorkItem, Dot} from '../badge.js';
 import {Icon} from '../icons.js';
@@ -48,6 +48,20 @@ function RailDemo() {
     <${RailGroup} label="Ended" count=${1} folded><${RailRow} ended lead=${html`<${Dot}/>`} title="Approve flow for staging" meta=${html`<span class="mono">ui-371</span>`}/><//>`);
 }
 
+// The rail folded to dots, as the session page shows it below 1440px or once folded.
+export function dotsRail({current = 'ui-369', error} = {}) {
+  const dot = (s, waiting) => html`<${RailRow} dots lead=${html`<${StateDot} state=${s.state}/>`} title=${s.title} current=${current === s.name} onClick=${() => {}}
+    count=${waiting > 0 && html`<${Badge} tone="waiting">${waiting}<//>`}/>`;
+  return html`<${RailFold} folded onToggle=${() => {}}/>
+    ${error && html`<${RailRow} dots lead=${html`<span class="k-blocker"><${Icon} n="alert"/></span>`} title=${error} onClick=${() => {}}/>`}
+    <${RailRow} dots lead=${html`<span class="k-decide"><${Icon} n="flag"/></span>`} title="Needs me" count=${html`<${Badge} tone="waiting">6<//>`} current=${current === 'needs'} onClick=${() => {}}/>
+    <${RailRow} dots lead=${html`<${Icon} n="message"/>`} title="Messages" count=${html`<${Badge} tone="accent">1<//>`} onClick=${() => {}}/>
+    <${RailRow} dots lead=${html`<${StateDot} state="idle"/>`} title="Widget epic (this session)" onClick=${() => {}}/>
+    <${RailGroup} dots label="Children">${dot(SESSIONS.waiting, 3)}${dot(SESSIONS.blocked, 1)}${dot(SESSIONS.working, 0)}${dot(SESSIONS.idle, 0)}<//>
+    <${RailGroup} dots label="Shells"><${RailRow} dots lead=${html`<${Icon} n="terminal"/>`} title="api-214-sh" onClick=${() => {}}/><//>
+    <${RailRow} dots lead=${html`<${Icon} n="globe"/>`} title="Browser" onClick=${() => {}}/>`;
+}
+
 export const rail = {name: 'Rail', note: 'PM workspace rail rows: lead dot, title and time, meta line, todo bar; section heads and the fold', states: {
   default: () => html`<${RailDemo}/>`,
   current: () => frame(child(SESSIONS.waiting, {current: true, prompts: 1, unread: 2})),
@@ -59,6 +73,11 @@ export const rail = {name: 'Rail', note: 'PM workspace rail rows: lead dot, titl
   longText: () => frame(child(SESSIONS.longName, {prompts: 12, unread: 30})),
   narrow: () => frame(child(SESSIONS.blocked, {prompts: 2}), 220),
   hostile: () => frame(child({...SESSIONS.waiting, name: HOSTILE, title: HOSTILE, wi: {kind: 'github', ref: HOSTILE, url: 'javascript:alert(1)'}})),
+  unfolded: () => frame(html`<${RailFold} onToggle=${() => {}}/>${needsRow(false)}${child(SESSIONS.working)}`),
+  dots: () => frame(dotsRail(), 56),
+  dotsNeedsCurrent: () => frame(dotsRail({current: 'needs'}), 56),
+  dotsError: () => frame(dotsRail({error: 'Could not adopt a session: network error'}), 56),
+  dotsHostile: () => frame(html`<${RailRow} dots lead=${html`<${StateDot} state="waiting"/>`} title=${HOSTILE} onClick=${() => {}}/>`, 56),
 }};
 
 function TabsDemo({manager}) {

@@ -5,7 +5,7 @@ One HTML page per dashboard route, with the scripts only that page uses:
 | Route | Page | Its scripts |
 |---|---|---|
 | `/` | `index.html` | `home.js` |
-| `/view/<name>` | `view.html` | `widget-host.js` |
+| `/view/<name>` | `view.html` | `view.js`, `panes.js`, `widget-host.js` |
 | `/settings` | `settings.html` | `settings.js`, `settings-api.js`, `settings-sections.js`, `settings-environments.js`, `settings-updates.js` |
 | `/graph` | `graph.html` | `graph.js` |
 | `/dev/components` | `catalog.html` | `catalog.js` |

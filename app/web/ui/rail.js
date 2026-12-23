@@ -4,6 +4,7 @@ import {html, cx} from './html.js';
 import {Dot, Time} from './badge.js';
 import {Icon} from './icons.js';
 import {Progress} from './progress.js';
+import {IconButton} from './button.js';
 
 const STATE_DOT = {waiting: 'waiting', working: 'accent', done: 'done'};
 const STATE_TEXT = {waiting: 'needs you', working: 'working', idle: 'idle', done: 'done', ended: 'ended', unavailable: 'unavailable'};
@@ -28,7 +29,9 @@ function Twisty({open, count, onToggle}) {
 // badges in the meta line stay their own controls. depth indents a row of the session tree;
 // twisty: {open, count, onToggle} folds what is below it; menu is the row's ⋯ (SessionActions);
 // count sits before the time (a badge); hint is the title's tooltip.
-export function RailRow({lead, title, time, meta, todo, blocked, count, current, depth = 0, ended, twisty, menu, onClick, label, hint}) {
+// dots draws the row folded: the lead with its count over it, the title for screen readers and as the tooltip.
+export function RailRow({lead, title, time, meta, todo, blocked, count, current, depth = 0, ended, twisty, menu, onClick, label, hint, dots}) {
+  if (dots) return html`<${DotRow} lead=${lead} title=${title} count=${count} current=${current} ended=${ended} onClick=${onClick} label=${label} hint=${hint}/>`;
   const click = (e) => { if (onClick && !ownClick(e)) onClick(e); };
   return html`<div class=${cx('dx-rr', ended && 'ended', current && 'current', onClick && 'clickable')} style=${depth ? {'--depth': depth} : undefined} onClick=${click}>
     <span class="tw">${twisty && html`<${Twisty} ...${twisty}/>`}</span>
@@ -39,8 +42,16 @@ export function RailRow({lead, title, time, meta, todo, blocked, count, current,
   </div>`;
 }
 
-// A head over a run of rows: "Children · 4". folded makes it a disclosure that starts closed.
-export function RailGroup({label, count, folded, children}) {
+function DotRow({lead, title, count, current, ended, onClick, label, hint}) {
+  const name = label || (typeof title === 'string' ? title : undefined);
+  return html`<button type="button" class=${cx('dx-rr', 'dots', ended && 'ended', current && 'current')} aria-current=${current ? 'true' : undefined}
+    title=${hint || name} onClick=${onClick} disabled=${!onClick}><span class="dx-sr">${name || title}</span><span class="lead">${lead}</span>${count && html`<span class="ct">${count}</span>`}</button>`;
+}
+
+// A head over a run of rows: "Children · 4". folded makes it a disclosure that starts closed. dots
+// draws it as a hairline over the run (folded or not), named for screen readers.
+export function RailGroup({label, count, folded, dots, children}) {
+  if (dots) return html`<div class="dx-rr-group dots" role="group" aria-label=${label}>${children}</div>`;
   const head = count === undefined ? label : label + ' · ' + count;
   if (folded) return html`<details class="dx-rr-group"><summary class="dx-rr-sec">${head}</summary>${children}</details>`;
   return html`<div class="dx-rr-group" role="group" aria-label=${label}><div class="dx-rr-sec" aria-hidden="true">${head}</div>${children}</div>`;
@@ -49,4 +60,10 @@ export function RailGroup({label, count, folded, children}) {
 // The rail's buttons and pickers under the rows (+ Shell, Adopt…, the merge policy).
 export function RailActions({children}) {
   return html`<div class="dx-rr-actions">${children}</div>`;
+}
+
+// The rail's fold control, over its rows. folded: the rail shows dots, and the button opens it.
+export function RailFold({folded, onToggle}) {
+  const label = folded ? 'Expand rail' : 'Fold rail';
+  return html`<div class=${cx('dx-rr-fold', folded && 'dots')}><${IconButton} icon=${folded ? 'panelOpen' : 'panelClose'} label=${label} aria-expanded=${String(!folded)} onClick=${onToggle}/></div>`;
 }

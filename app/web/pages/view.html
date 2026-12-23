@@ -25,7 +25,7 @@
    --session-color is the session's own colour from its settings, on the rail and sidebar edge. */
 :root{
   --panel:var(--surface);--panel-2:var(--surface-2);--border:var(--line);--danger:var(--bad);--warn:var(--waiting);
-  --session-color:var(--line);--sidebar-w:340px;
+  --session-color:var(--line);
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:var(--fs)/1.4 var(--font-sans)}
@@ -39,11 +39,14 @@ body{display:flex;flex-direction:column;height:100dvh}
 #term{display:block;flex:1;min-width:0;min-height:0;height:100%;border:0;background:var(--term-bg)}
 #rail{display:none;width:18px;background:var(--panel);border-left:3px solid var(--session-color)}
 #rail button{width:100%;height:48px;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
-#sidebar{position:relative;width:var(--sidebar-w);display:flex;flex-direction:column;background:var(--panel);border-left:3px solid var(--session-color)}
+#sidebar{background:var(--panel);border-left:3px solid var(--session-color)}
 body.collapsed #sidebar{display:none}
 body.collapsed #rail{display:block}
-#resizer{position:absolute;left:-5px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:2}
-body.resizing #term{pointer-events:none}
+/* Splitters mount into these hosts; the splitter itself is the flex item (ui/base.css .dx-panes). */
+.dx-split-host{display:contents}.dx-split-host[hidden]{display:none}
+#rail-split>.dx-splitter{order:-1}
+body.ws-max .dx-splitter{display:none}
+#widgets-count:not(:empty){margin-left:.4em}
 header{display:flex;align-items:center;gap:.5rem;padding:.5rem .6rem;border-bottom:1px solid var(--border)}
 header .titles{flex:1;min-width:0}
 #h-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -67,11 +70,10 @@ button.danger{color:var(--danger);border-color:color-mix(in srgb,var(--bad) 40%,
 .ws-typing-chip{min-width:9.5em;justify-content:center}
 body.ws #browser-panel{position:static!important;flex:1;min-width:0;z-index:auto!important}
 #ws-rail{order:-1}
-.ws-requests{display:flex;flex-direction:column;gap:.3rem;padding:.3rem .5rem}.ws-request{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-radius:6px;padding:.3rem .5rem}.ws-adopt{max-width:min(28rem,92vw)}.ws-adopt>*{display:block;margin:.4rem 0}
+.ws-requests{display:flex;flex-direction:column;gap:.3rem;padding:.3rem .5rem}.ws-requests:empty{display:none}.ws-request{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-radius:6px;padding:.3rem .5rem}.ws-adopt{max-width:min(28rem,92vw)}.ws-adopt>*{display:block;margin:.4rem 0}
 .ws-shell{display:flex;flex-direction:column;flex:1;min-height:0;gap:.5rem}
 .ws-newform{display:grid;gap:var(--s-4);max-width:42rem}
 .ws-link{display:flex;gap:.6rem;align-items:center;overflow-wrap:anywhere}
-#ws-rail{flex:none;width:290px;overflow:auto;background:var(--surface);border-right:1px solid var(--line);padding:var(--s-3);display:grid;gap:2px;align-content:start;grid-auto-rows:max-content}
 #ws-pane{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto;padding:.6rem;gap:.6rem}
 .dx-legacy [data-tone=good]{color:var(--done)}.dx-legacy [data-tone=warn]{color:var(--waiting)}.dx-legacy [data-tone=bad]{color:var(--bad)}
 .ws-head{display:flex;flex-direction:column;gap:.3rem}
@@ -109,7 +111,7 @@ body.ws-max .ws-frame-host{z-index:7}
   #sidebar{position:absolute;inset:0;width:auto;z-index:5;border:0;visibility:hidden}
   body.sv-widgets #sidebar{visibility:visible}
   body.collapsed #sidebar{display:flex}
-  #resizer,#rail,body.collapsed #rail,#close-btn{display:none}
+  #side-split,#rail,body.collapsed #rail,#close-btn{display:none}
   .sv-count{margin-left:.4em}
 }
 </style>
@@ -119,16 +121,17 @@ body.ws-max .ws-frame-host{z-index:7}
   <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button>
   <label for="client-mode">Display</label>
   <select id="client-mode"><option value="auto">Auto</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option></select>
-  <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><span id="unread-status" hidden></span><span id="context-status" role="status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button><span id="session-menu-error" role="alert"></span><span id="session-menu"></span>
+  <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><button class="btn" id="widgets-btn" aria-controls="sidebar" aria-expanded="false" hidden>Widgets<span id="widgets-count"></span></button><span id="unread-status" hidden></span><span id="context-status" role="status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button><span id="session-menu-error" role="alert"></span><span id="session-menu"></span>
 </nav>
-<div id="app">
+<div id="app" class="dx-panes">
   <section id="browser-panel" hidden><nav><button class="btn" id="browser-hide">Back to terminal</button><button class="btn" id="browser-stop">Stop shared browser</button><span id="browser-error" role="alert"></span></nav><iframe id="browser-frame" title="Remote Chrome" allow="clipboard-read; clipboard-write"></iframe></section>
-  <nav id="ws-rail" aria-label="Child sessions" hidden></nav>
+  <nav id="ws-rail" class="dx-pane-rail" aria-label="Child sessions" hidden></nav>
+  <div id="rail-split" class="dx-split-host" hidden></div>
   <iframe id="term" allow="clipboard-read; clipboard-write" title="terminal"></iframe>
   <section id="ws-pane" hidden></section>
   <div id="rail"><button id="open-btn" title="Show sidebar">◂</button></div>
-  <aside id="sidebar">
-    <div id="resizer" title="Drag to resize"></div>
+  <div id="side-split" class="dx-split-host" hidden></div>
+  <aside id="sidebar" class="dx-pane-side">
     <header>
       <a href="/" title="All sessions">←</a>
       <div class="titles"><div id="h-title"></div><div id="h-name"></div></div>
