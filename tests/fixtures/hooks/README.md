@@ -3,7 +3,8 @@
 Test data for pending-prompt capture (`devbox_store`) and the dialog templates
 (`prompt_templates`). Each `<flow>.jsonl` holds one hook payload per line, in
 the order the agent sent them. Local paths are replaced with `/home/user/...`.
-Nothing else in the payloads was changed.
+Nothing else in the payloads was changed. Which events devbox registers, and
+what it does with each, is in [docs/reference/hooks.md](../../../docs/reference/hooks.md).
 
 ## Claude Code 2.1.289 (`claude-2.1.289/`): verified
 
