@@ -2,7 +2,7 @@
 // the browser and what ended, drawn with the rail components into ctx.rail.
 import * as N from '../ui/needs-panel.js';
 import * as B from '../ui/board-panel.js';
-import {html, render, useState, useEffect, Badge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, StateDot} from 'devbox/ui';
+import {html, render, useState, useEffect, Badge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, StateDot} from 'devbox/ui';
 import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
@@ -90,12 +90,14 @@ function ChildMeta({row, now}) {
     ${n.needs_open > 0 && html`<${Badge} tone="waiting" icon="flag" title=${n.needs_open + ' open Needs-me item' + (n.needs_open === 1 ? '' : 's')}>needs ${n.needs_open}<//>`}
     ${n.last_remote_open > 0 && html`<span title="Opened a page in the shared browser"><${Icon} n="globe"/><span class="dx-sr">opened a page in the shared browser</span></span>`}
     <${PrPills} node=${n}/>
-    <${WorkItemPill} item=${n.work_item}/><${Usage} usage=${n.usage} now=${now}/>
+    <${WorkItemPill} item=${n.work_item}/><${Usage} usage=${n.usage} now=${now}/><${ContextBadge} context=${contextOf(n.usage)}/>
     ${row.descendants > 0 && !row.open && html`<span>${row.descendants} below: ${row.aggregate}</span>`}
     ${n.connection && n.connection !== 'connected' && html`<span>${n.connection}</span>`}`;
 }
 
 const USAGE_TONE = {good: 'done', bad: 'bad'};  // amber means "you", so a cooling cache stays neutral
+
+const contextOf = (u) => (u && u.level ? {level: u.level, pct: u.pct, turnCost: u.turn_cost} : null);
 
 function Usage({usage, now}) {
   const d = window.devboxUsage && window.devboxUsage.describe(usage, now * 1000);

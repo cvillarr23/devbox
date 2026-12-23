@@ -1,6 +1,6 @@
 import {html} from '../html.js';
 import {Button, IconButton} from '../button.js';
-import {Badge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time} from '../badge.js';
+import {Badge, ContextBadge, Dot, StatusBadge, PR, PRBadge, WorkItem, Kind, Time} from '../badge.js';
 import {Progress} from '../progress.js';
 import {Icon, ICONS} from '../icons.js';
 import {PRS, HOSTILE} from './data.js';
@@ -21,6 +21,8 @@ export const badge = {name: 'Badge and status', note: 'Tones with icons; status-
   tones: () => row(html`<${Badge}>42<//>`, html`<${Badge} tone="waiting" icon="flag">2 need you<//>`, html`<${Badge} tone="accent" icon="pulse">Running<//>`,
     html`<${Badge} tone="done" icon="check">Clear<//>`, html`<${Badge} tone="bad" icon="alert">1 blocker<//>`, html`<${Badge} tone="merged" icon="merged">Merged<//>`),
   'status-badge': () => row(...['waiting', 'working', 'idle', 'done', 'ended', 'unknown'].map((s) => html`<${StatusBadge} state=${s}/>`)),
+  'context-badge': () => row(html`<${ContextBadge} context=${{level: 'warn', pct: 62, turnCost: 0.04}}/>`, html`<${ContextBadge} context=${{level: 'high', pct: 85, turnCost: 0.17}}/>`,
+    html`<${ContextBadge} context=${{level: 'high', pct: 91}}/>`, html`<${ContextBadge} context=${{level: 'warn', pct: 60, turnCost: 0.004}}/>`, html`<${ContextBadge} context=${null}/>`),
   dots: () => row(html`<${Dot} tone="waiting" pulse/>`, html`<${Dot} tone="accent"/>`, html`<${Dot}/>`, html`<${Dot} tone="done"/>`, html`<${Dot} tone="bad"/>`),
   kinds: () => row(...['do', 'check', 'decide', 'fix', 'pr', 'blocker', 'note'].map((k) => html`<${Kind} k=${k}/>`), html`<${Time} t="11:02"/>`),
 }};

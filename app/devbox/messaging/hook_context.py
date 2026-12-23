@@ -14,7 +14,8 @@ import os
 import time
 
 from devbox.messaging import journal, widgets
-from devbox.store import devbox_store as store, user_config
+from devbox.agents import usage
+from devbox.store import devbox_store as store, settings_registry, user_config
 
 START_BUDGET = 1200
 NOTICE_BUDGET = 400
@@ -26,7 +27,7 @@ JOURNAL_AFTER = 2700
 
 
 MIRROR_FILE = "hook_mirror.json"
-SETTING_DEFAULTS = {"session_state": True, "needs_notice": True, "journal_reminder": False, "journal_after": JOURNAL_AFTER}
+SETTING_DEFAULTS = {"session_state": True, "needs_notice": True, "context_notice": True, "journal_reminder": False, "journal_after": JOURNAL_AFTER}
 
 
 def _mirror_path(name):
@@ -100,7 +101,8 @@ def mirror_for(name):
     status = journal.status_item(widgets.read(name, "status")["items"]) or {}
     return {
         "uid": store.read_meta(name).get("uid") or "",
-        "settings": {k: _setting_local(k) for k in SETTING_DEFAULTS},
+        "model": (store.read_resume(name) or {}).get("model") or "",
+        "settings": {**{k: _setting_local(k) for k in SETTING_DEFAULTS}, **_context_levels_local()},
         "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
         "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed],
         "journal_at": max([e.get("at") or 0 for e in entries], default=0),
@@ -110,6 +112,30 @@ def mirror_for(name):
 def _setting_local(key):
     value = user_config.section("hooks").get(key)
     return value if _valid(value, SETTING_DEFAULTS[key]) else SETTING_DEFAULTS[key]
+
+
+def _context_levels_local():
+    return {"context_warn": settings_registry.get("sessions.context_warn"),
+            "context_high": settings_registry.get("sessions.context_high"),
+            "context_window": settings_registry.get("sessions.context_window")}
+
+
+def _context_levels(name):
+    """(warn, high, window override) for NAME: the mirror's on a remote target, else this machine's settings."""
+    mirror = _mirror(name)
+    levels = (mirror.get("settings") or {}) if mirror else _context_levels_local()
+    warn, high = levels.get("context_warn"), levels.get("context_high")
+    try:
+        window = usage.parse_context_window(levels.get("context_window") or "auto")
+    except ValueError:
+        window = None
+    return (warn if _valid(warn, 60) else 60), (high if _valid(high, 80) else 80), window
+
+
+def _launch_model(name):
+    """The model NAME's agent was launched with, as recorded for resume: the session's own, or the mirror's on a remote target."""
+    mirror = _mirror(name)
+    return (mirror.get("model") if mirror else (store.read_resume(name) or {}).get("model")) or ""
 
 
 def _need(item, name):
@@ -262,3 +288,37 @@ def journal_reminder(name, now=None):
         return None
     return ("[devbox state] No journal entry for %d min. If you decided, fixed or opened something worth "
             "keeping, run devbox journal add; otherwise carry on." % ((now - last) // 60))
+
+
+CONTEXT_TEXT = {
+    "warn": "[devbox state] Your context is %d%% of the window (about $%s per turn at least). "
+            "If a natural stopping point is near, consider handing off to a fresh session.",
+    "high": "[devbox state] Your context is %d%% of the window (about $%s per turn at least) and every turn costs more. "
+            "Finish the current step, then hand off to a fresh session (devbox succeed).",
+}
+
+
+def context_notice(name, transcript_path):
+    """One line when NAME's context first crosses the warning level, and one when it first crosses the high
+    level; None otherwise. Dropping below the warning level (a /clear or compaction) re-arms both."""
+    if not (transcript_path and _setting(name, "context_notice", True)):
+        return None
+    last = usage.last_context(transcript_path)
+    if not last:
+        return None
+    warn, high, window = _context_levels(name)
+    info = usage.context_level(last["context"], last["model"], warn, high, window, (_launch_model(name),))
+    level = info["level"]
+
+    def crossed(state):
+        sent = state.get("context_level")
+        if level is None:
+            state.pop("context_level", None)
+            return False
+        state["context_level"] = level
+        return sent != level and not (sent == "high" and level == "warn")
+
+    if not _update_state(name, crossed):
+        return None
+    cost = info["turn_cost"]
+    return CONTEXT_TEXT[level] % (info["pct"], "%.2f" % cost if cost is not None else "?")

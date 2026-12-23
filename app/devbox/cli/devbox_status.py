@@ -117,7 +117,9 @@ def _state_text(payload, session, pane):
             return hook_context.session_start(session)
         if event == "UserPromptSubmit":
             hook_context.start_clock(session)
-            return hook_context.needs_notice(session)
+            notices = [hook_context.needs_notice(session),
+                       hook_context.context_notice(session, payload.get("transcript_path"))]
+            return "\n".join(n for n in notices if n) or None
         if event == "Stop" and not payload.get("stop_hook_active"):
             return hook_context.journal_reminder(session)
     except Exception:

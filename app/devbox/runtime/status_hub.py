@@ -16,6 +16,7 @@ from pathlib import Path
 from devbox.agents import agent_process
 from devbox.store import devbox_store as store
 from devbox.store import events
+from devbox.store import settings_registry
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
@@ -107,6 +108,8 @@ class StatusHub:
         """Worker thread: one /proc walk for every local session, then file reads only. Widget
         counters are read for remote sessions too: their widget state lives on the gateway."""
         local = [n for n, e in entries.items() if e['local']]
+        levels = (settings_registry.get('sessions.context_warn'), settings_registry.get('sessions.context_high'),
+                  usage.parse_context_window(settings_registry.get('sessions.context_window')))
         discovered = agent_process.processes() if local else []
         statuses, metas, counts = {}, {}, {}
         for name, entry in entries.items():
@@ -115,7 +118,7 @@ class StatusHub:
                     status = store.session_status(name, discovered)
                     status = {**status, 'unread': messages.unread_count(name),
                               'branch': store.session_branch(status, entry['cwd'])}
-                    summary = usage.for_status(status)
+                    summary = usage.for_status(status, *levels, hints=_launch_models(name))
                     if summary:
                         status['usage'] = summary
                 else:
@@ -286,11 +289,16 @@ def _labels(prompt):
     return {'choices': choices, 'options': options}
 
 
-def _usage_chip(usage):
-    """What the rail needs of a session's usage: context size, cache lifetime and the time of the last turn."""
+def _launch_models(name):
+    """The model the session's agent was launched with, as the hooks recorded it (it carries [1m] for the extended window)."""
+    return ((store.read_resume(name) or {}).get('model') or '',)
+
+
+def usage_chip(usage):
+    """What the rail needs of a session's usage: context size, cache lifetime, the time of the last turn and the cost level."""
     if not isinstance(usage, dict):
         return None
-    return {k: usage.get(k) for k in ('context', 'ttl', 'last_at')}
+    return {k: usage.get(k) for k in ('context', 'ttl', 'last_at', 'level', 'pct', 'turn_cost')}
 
 
 def _prs(pr):
@@ -310,7 +318,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'kind': meta.get('kind', ''), 'handoff': meta.get('handoff', 'on'), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
-            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': _usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
+            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),
             'last_remote_open': last_open, 'links': links,
             'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, **_widget_badges(counts)}

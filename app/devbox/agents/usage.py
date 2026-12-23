@@ -30,6 +30,11 @@ PRICES = (
     ('haiku-4-5', _price(1.0, 5.0, 0.10)),
 )
 TTL_5M, TTL_1H = 300, 3600
+# Context window in tokens. A transcript's model id carries no window, but the launch model does
+# for the extended one ("claude-opus-4-7[1m]"), so any model id naming it counts. Otherwise the standard
+# window is assumed, and a context already past it proves the extended one.
+WINDOW, WINDOW_EXTENDED = 200_000, 1_000_000
+TAIL_BYTES = (256 * 1024, 4 * 1024 * 1024)  # how much of a transcript's end last_context reads, then retries with
 
 _cache = {}  # path -> {inode, offset, seen, totals, last}
 
@@ -85,6 +90,41 @@ def _cost(models):
     return round(total, 4)
 
 
+def parse_context_window(text):
+    """The override for a context window: None for "auto" (or empty), else a token count of at least 10000."""
+    text = str(text).strip().lower()
+    if text in ('', 'auto'):
+        return None
+    if not text.isdigit() or int(text) < 10_000:
+        raise ValueError('auto, or a number of tokens of at least 10000')
+    return int(text)
+
+
+def window_of(context, models=(), override=None):
+    """The context window in tokens: OVERRIDE when set, else the extended one when a model id in MODELS names
+    it ([1m]) or CONTEXT is already past the standard one, else the standard one."""
+    if override:
+        return override
+    if any('[1m]' in str(m).lower() for m in models) or context > WINDOW:
+        return WINDOW_EXTENDED
+    return WINDOW
+
+
+def _turn_cost(context, model):
+    """USD to read CONTEXT tokens from a warm cache: what each further turn costs at least. None for a model without a price."""
+    price = next((p for key, p in PRICES if key in model), None)
+    return None if price is None else round(context * price['read'] / 1_000_000, 4)
+
+
+def context_level(context, model, warn, high, window=None, hints=()):
+    """{level, pct, turn_cost} for a context of CONTEXT tokens; `level` is None below WARN percent of the
+    window, 'warn' from WARN and 'high' from HIGH. A HIGH below WARN counts as WARN, so the levels never invert.
+    WINDOW is the configured override in tokens; HINTS are other model ids of the session (its launch model)."""
+    pct = int(context * 100 / window_of(context, (model, *hints), window))
+    level = 'high' if pct >= max(high, warn) else 'warn' if pct >= warn else None
+    return {'level': level, 'pct': pct, 'turn_cost': _turn_cost(context, model)}
+
+
 def summarize(path):
     """{context, ttl, last_at, model, totals, cost, estimate} for the transcript at PATH, or None.
 
@@ -129,11 +169,50 @@ def transcript_path(agent, home=None):
     return os.path.join(home or os.path.expanduser('~'), '.claude/projects', slug, session_id + '.jsonl')
 
 
-def for_status(status):
-    """The usage summary of the newest Claude agent in a session status, or None."""
+def for_status(status, warn=60, high=80, window=None, hints=()):
+    """The usage summary of the newest Claude agent in a session status, or None, with the context level for WARN and HIGH
+    (WINDOW and HINTS as in context_level)."""
     agents = [a for a in status.get('agents', []) if a.get('agent') == 'claude']
     if not agents:
         return None
     agent = max(agents, key=lambda a: a.get('updated_at') or 0)
     path = transcript_path(agent)
-    return summarize(path) if path else None
+    summary = summarize(path) if path else None
+    if summary:
+        summary.update(context_level(summary['context'], summary['model'], warn, high, window, hints))
+    return summary
+
+
+def last_context(path):
+    """{context, model} of the last turn in the transcript at PATH, or None, reading only the end of the file.
+    A hook runs in a fresh process on every prompt, so summarize()'s cache is empty there and it would parse
+    megabytes in exactly the long sessions this is for."""
+    try:
+        with open(path, 'rb') as f:
+            size = os.fstat(f.fileno()).st_size
+            for tail in TAIL_BYTES:
+                start = max(0, size - tail)
+                f.seek(start)
+                found = _last_turn(f.read(), start > 0)
+                if found or start == 0:
+                    return found
+    except OSError:
+        pass
+    return None
+
+
+def _last_turn(chunk, cut):
+    lines = chunk.splitlines()
+    if cut:
+        lines = lines[1:]  # the first line starts before the chunk
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        state = _state()
+        if isinstance(entry, dict):
+            _add(state, entry)
+        if state['last']:
+            return {'context': state['last']['context'], 'model': state['last']['model']}
+    return None

@@ -155,6 +155,10 @@ Delegated-control tools are not exposed yet.
 | Prompt wake delay | `messages.waiting_after` | none | At once |
 | Show hand-off and open items on start | `hooks.session_state` | none | At once |
 | Tell the agent which items you ticked | `hooks.needs_notice` | none | At once |
+| Context warning level (percent of the window, default 60) | `sessions.context_warn` | none | At once |
+| Context high level (default 80) | `sessions.context_high` | none | At once |
+| Context window the levels are a percent of (`auto` or tokens) | `sessions.context_window` | none | At once |
+| Tell the agent when its context grows costly | `hooks.context_notice` | none | At once |
 | Journal reminder at Stop (off by default) | `hooks.journal_reminder` | none | At once |
 | Seconds quiet before the reminder | `hooks.journal_after` | none | At once |
 | Theme | `appearance.theme` | none | At once |
@@ -182,6 +186,10 @@ The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate a
 **Peers** and **Privacy** are placeholders until gateway pairing and telemetry consent ship.
 
 The native macOS install no longer exports `DEVBOX_OPEN_TARGET` or `DEVBOX_LOGIN_DAYS`; their defaults there are `local` and `365`, so the page can change them. A Mac installed earlier keeps the exported values, which show as set by the environment until the install is upgraded and the launchd job reloaded.
+
+## Context cost warning
+
+A Claude session whose context reaches `sessions.context_warn` percent of the model window shows a warning badge with the context size and the least a further turn costs, on its card, its PM rail row and its top bar. At `sessions.context_high` the badge turns red. The agent gets one terse notice per level suggesting a hand-off to a fresh session; `hooks.context_notice` turns it off. Devbox only warns and never hands off for you. The window comes from `sessions.context_window`: `auto` (the default) takes 1M when the session's launch model ends in `[1m]` or its context is already past 200k, and 200k otherwise; a number such as `1000000` overrides that. The agent's notice reads only the end of the transcript, so a long session costs no more to check. Remote sessions show no badge yet.
 
 ## Acting as the user
 

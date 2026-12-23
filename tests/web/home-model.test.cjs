@@ -84,3 +84,10 @@ test('age is short and never negative',()=>{
   assert.equal(M.age(NOW/1000-86400*3,NOW),'3d');
   assert.equal(M.age(null,NOW),undefined);
 });
+
+test('a costly context reaches the card, a cheap one does not',()=>{
+  const costly=M.cardSession(entry({usage:{context:130000,level:'warn',pct:65,turn_cost:0.04}}),[],NOW);
+  assert.deepEqual(costly.context,{level:'warn',pct:65,turnCost:0.04});
+  assert.equal(M.cardSession(entry({usage:{context:1000,level:null,pct:0}}),[],NOW).context,undefined);
+  assert.equal(M.cardSession(entry({}),[],NOW).context,undefined);
+});

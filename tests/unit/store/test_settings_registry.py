@@ -425,3 +425,16 @@ def test_concurrent_layout_saves_for_different_levels_both_land(home):
         [t.start() for t in threads]
         [t.join() for t in threads]
         assert set(settings_registry.get("widgets.layout")) == {"worker", "pm"}
+
+
+def test_context_levels_default_to_sixty_and_eighty():
+    assert settings_registry.get("sessions.context_warn") == 60
+    assert settings_registry.get("sessions.context_high") == 80
+
+
+def test_context_window_is_auto_a_token_count_or_refused():
+    setting = settings_registry.BY_KEY["sessions.context_window"]
+    assert settings_registry.get("sessions.context_window") == "auto"
+    assert settings_registry.coerce(setting, "1000000") == "1000000"
+    with pytest.raises(ValueError):
+        settings_registry.coerce(setting, "huge")
