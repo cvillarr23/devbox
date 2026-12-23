@@ -219,7 +219,7 @@ async def test_rev_moves_only_on_change_and_patches_carry_whole_changed_nodes(rt
     assert got_rev == rev + 2 and changes['child'] is None
     assert changes['pm']['children'] == []  # gone from rt.sessions, not from meta: the parent no longer lists it
     rt.hub.publish_action({'target': 'pm:0', 'prompt_id': '0-1', 'result': 'delivered', 'via': 'pm:pm'})
-    assert subscriber.take()[2] == [{'target': 'pm:0', 'prompt_id': '0-1', 'result': 'delivered', 'via': 'pm:pm'}]
+    assert subscriber.take()[2] == [('action', {'target': 'pm:0', 'prompt_id': '0-1', 'result': 'delivered', 'via': 'pm:pm'})]
     rt.hub.publish_action({'target': 'unrelated:0', 'prompt_id': '0-1', 'result': 'delivered', 'via': 'x'})
     assert subscriber.take()[2] == []
 
@@ -369,6 +369,131 @@ async def test_stopping_server_ends_open_streams(rt, client):
     await app.shutdown()  # what the runner does before it waits on open requests
     assert await asyncio.wait_for(response.content.read(), 2) == b''
     assert rt.hub.subscribers == set()
+
+
+
+# --- the gateway-wide event stream ---
+
+async def next_event(response, kind):
+    """The next event of KIND, skipping pings and other kinds."""
+    while True:
+        got = await asyncio.wait_for(read_event(response), 3)
+        if got[0] == kind:
+            return got
+
+
+@pytest.mark.asyncio
+async def test_gateway_stream_snapshots_every_session_then_patches_and_ends_killed_ones(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(server, 'PING', .3)
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock())
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    add(rt, 'loner')
+    await rt.hub.tick()
+    loop = asyncio.create_task(ticking(rt))
+    try:
+        response = await http.get('/api/events', headers={'Last-Event-ID': '41'})
+        assert response.headers['Content-Type'] == 'text/event-stream'
+        kind, ident, data = await read_event(response)
+        assert kind == 'snapshot' and int(ident) == data['rev'] and set(data) == {'rev', 'nodes'}
+        assert set(data['nodes']) == {'pm', 'child', 'loner'}
+        assert data['nodes']['child']['parent'] == 'pm' and 'depth' not in data['nodes']['child']
+        event(rt, 'loner', 'PermissionRequest')
+        _, ident, data = await next_event(response, 'patch')
+        assert int(ident) == data['rev'] and data['nodes'] == {'loner': rt.hub.nodes['loner']}
+        assert data['nodes']['loner']['state'] == 'waiting'
+        await rt.kill('child')
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['child'] is None and data['nodes']['pm']['children'] == []
+        response.close()
+    finally:
+        loop.cancel()
+
+
+@pytest.mark.asyncio
+async def test_gateway_stream_follows_spawn_adopt_and_detach(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(server, 'PING', .3)
+    add(rt, 'pm')
+    add(rt, 'other')
+    await rt.hub.tick()
+    loop = asyncio.create_task(ticking(rt))
+    try:
+        response = await http.get('/api/events')
+        assert (await read_event(response))[0] == 'snapshot'
+        add(rt, 'kid', parent='pm')  # what a spawn leaves behind
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['kid']['parent'] == 'pm' and data['nodes']['pm']['children'] == ['kid']
+        await rt.adopt('kid', 'other')
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['pm']['children'] == [] and data['nodes']['other']['children'] == ['kid']
+        assert data['nodes']['kid']['parent'] == 'other'
+        await rt.detach('kid')
+        _, _, data = await next_event(response, 'patch')
+        assert data['nodes']['other']['children'] == [] and data['nodes']['kid']['parent'] == ''
+        response.close()
+    finally:
+        loop.cancel()
+
+
+@pytest.mark.asyncio
+async def test_gateway_stream_gets_one_link_event_without_the_url(rt, client, monkeypatch):
+    http, _ = client
+    monkeypatch.setenv('DEVBOX_BROWSER_PANEL', '0')
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    await rt.hub.tick()
+    wide = await http.get('/api/events')
+    tree = await http.get('/api/sessions/pm/tree/events')
+    assert (await read_event(wide))[0] == 'snapshot' and (await read_event(tree))[0] == 'snapshot'
+    queued = await rt.operation('child', 'open', {'url': 'https://example.com/secret-path', 'target': 'local'})
+    raw = await asyncio.wait_for(wide.content.readuntil(b'\n\n'), 3)
+    kind, data = raw.decode().split('\n')[0], json.loads(raw.decode().split('data: ', 1)[1])
+    assert kind == 'event: link' and b'secret-path' not in raw
+    assert data == {'session': 'child', 'id': queued['id'], 'created_at': rt.browser.requests[queued['id']]['created_at']}
+    rt.hub.publish_attention({'session': 'child', 'kind': 'waiting', 'at': 1})
+    assert (await asyncio.wait_for(read_event(wide), 3))[0] == 'attention'
+    assert not any(s.events for s in rt.hub.subscribers if s.root == 'pm')  # the PM page's stream is unchanged
+    wide.close(), tree.close()
+
+
+@pytest.mark.asyncio
+async def test_the_65th_stream_is_refused(rt, client):
+    http, _ = client
+    add(rt, 'pm')
+    await rt.hub.tick()
+    for _ in range(status_hub.MAX_STREAMS - 1):
+        rt.hub.subscribe_all()
+    last = await http.get('/api/sessions/pm/tree/events')  # PM pages and gateway-wide streams share the cap
+    assert (await read_event(last))[0] == 'snapshot'
+    refused = await http.get('/api/events')
+    assert refused.status == 503 and (await refused.json()) == {'error': 'Too many open streams'}
+    last.close()
+
+
+@pytest.mark.asyncio
+async def test_child_prompt_reaches_the_gateway_stream_as_one_attention_event_without_ntfy(rt, prompts, monkeypatch):
+    clock = [1000.0]
+    rt.notifier.clock = lambda: clock[0]
+    assert not rt.notifier.enabled
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    event(rt, 'child', 'UserPromptSubmit')
+    subscriber, _ = rt.hub.subscribe_all()
+    sent = []
+    rt.notifier.send = lambda *a: sent.append(a)
+    for second in range(12):
+        if second == 2:
+            event(rt, 'child', 'PermissionRequest')
+            prompts['child', '0'] = PLAN
+        await rt.hub.tick()
+        await rt.notifier.cycle(rt)
+        clock[0] += 1
+    attention = [data for kind, data in subscriber.take()[2] if kind == 'attention']
+    assert attention == [{'session': 'child', 'kind': 'waiting', 'at': 1000.0 + 2 + notify.HOLD,
+                          'prompt_id': PLAN['id'], 'prompt_type': 'plan', 'pm': 'pm'}]
+    assert sent == []
 
 
 # --- remote children and helper features ---

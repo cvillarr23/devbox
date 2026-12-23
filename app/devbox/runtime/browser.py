@@ -79,6 +79,7 @@ class Browser:
         self.requests = {}
         self.viewers = {}
         self.last_open = {}
+        self.on_link = None  # called with (session, id, created_at) when a local link is queued
         self.env = {**os.environ, 'DISPLAY': ':99'}
 
     @staticmethod
@@ -176,6 +177,8 @@ class Browser:
         request = {'id': ident, 'session': session, 'url': url, 'created_at': now,
                    'status': 'pending', 'owner': None, 'lease_until': 0}
         self.requests[ident] = request
+        if self.on_link:
+            self.on_link(session, ident, now)
         return {'id': ident, 'status': 'pending', 'target': target,
                 'message': 'Queued for the session viewer; opening requires browser acknowledgment'}
 

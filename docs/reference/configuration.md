@@ -47,7 +47,7 @@ Environment variables and settings, mounts, bootstrap, and the network and agent
 | `DEVBOX_NTFY_TOPIC` | unset | ntfy topic to publish to; use a long, unguessable name on a public server. Required together with the URL |
 | `DEVBOX_NTFY_TOKEN` | unset | Optional ntfy access token, sent as a bearer token and never logged |
 | `DEVBOX_NOTIFY_DONE_AFTER` | `120s` | A session that finishes is announced only if it worked at least this long. Accepts `90`, `120s`, `5m`, `1h` |
-| `DEVBOX_NOTIFY_QUIET_HOURS` | unset | `HH:MM-HH:MM` in the server's local time zone, for example `23:00-07:00` (may span midnight). Nothing is sent in this window, and notifications that would have fired are dropped, not delayed |
+| `DEVBOX_NOTIFY_QUIET_HOURS` | unset | `HH:MM-HH:MM` in the server's local time zone, for example `23:00-07:00` (may span midnight). Nothing is sent in this window, and notifications that would have fired are dropped, not delayed. `attention` events on `GET /api/events` ignore it |
 | `DEVBOX_SOCKET` | `/tmp/devbox-control.sock` | Private local CLI socket, mode 0600 |
 | `DEVBOX_CODEX_SOCKET` | autodetected | Optional existing local Codex daemon Unix socket |
 | `DEVBOX_CA_CERTS` | unset | Path inside the container to an extra PEM CA bundle, such as a corporate TLS-inspection root, which every tool a session runs then trusts ([Corporate proxy and CA bundle](#corporate-proxy-and-ca-bundle)). Startup fails if it is set but unreadable |
@@ -219,6 +219,8 @@ Browser requests and remote forwarding use argument lists and quoted SSH command
 Behind a reverse proxy, forward the public `Host` header unchanged. The cross-origin check compares the `Origin` header's host with `Host`, so a proxy that rewrites `Host` to the upstream address makes every mutation fail with 403. When TLS ends at the proxy, set `DEVBOX_TRUST_PROXY=1` (with the proxy sending `X-Forwarded-Proto`) or `DEVBOX_SECURE_COOKIE=1` so the login cookie is `Secure`.
 
 A PM session's page follows its children through one long-lived server-sent event stream (`GET /api/sessions/{name}/tree/events`). The response sets `X-Accel-Buffering: no` and `Cache-Control: no-store`, and sends a comment line every 25 seconds, under the usual 100-second proxy idle timeout. A proxy that buffers responses regardless of that header delays every update, so turn buffering off for `/api/`. Browsers allow about six HTTP/1.1 connections per host. Over HTTP/2, which most TLS front ends speak, streams share one connection. Over plain HTTP/1.1, several PM tabs plus their terminal WebSockets can reach that limit, and further requests then wait.
+
+Native clients follow every session through `GET /api/events`, the same kind of stream with no root. It sends a `snapshot` of every session, then `patch`, `action`, `link` (a queued local link, without its URL) and `attention` (a session is waiting or done) events, with the same headers and heartbeat. PM pages and these streams together are capped at 64 open streams; the next one gets `503`. The events are described in [design/pm-workspace.md](../design/pm-workspace.md#server-sent-events).
 
 In `proxy` authentication mode, protect the whole gateway, including `/s/`, `/browser/`, and `/api/`, with the upstream authentication layer. There is no token form: `/login` redirects to the dashboard (the [token port](#token-port), if set, keeps its own). For local trials, use the default token mode and port-forwarding.
 

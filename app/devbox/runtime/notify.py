@@ -1,8 +1,10 @@
-"""Push notifications (ntfy) when a session's agent is waiting, or done after a long run.
+"""Attention events and push notifications (ntfy) when a session's agent is waiting, or done after a long run.
 
-The poll loop feeds each session's status to `Notifier.observe`. A notification fires
-once per transition, only after the state has held for `HOLD` seconds, never repeats
-once the user acks a "done", and is dropped during quiet hours. Titles carry only the
+The poll loop feeds each session's status to `Notifier.observe`. An attention event fires
+once per transition, only after the state has held for `HOLD` seconds, and never repeats
+once the user acks a "done". It goes to the gateway-wide event stream whether or not ntfy
+is configured, and ignores quiet hours: a client applies its own. The ntfy push follows the
+same event, only when ntfy is configured and outside quiet hours. Titles carry only the
 session name and state: prompt text and message bodies are never sent.
 """
 import asyncio
@@ -52,6 +54,16 @@ def pm_of(name):
     return '' if meta.get('kind') == 'shell' else store.parent_session(meta)
 
 
+def _pending_prompts(status):
+    """{prompt id: record} of the prompts pending on STATUS's agents."""
+    prompts = {}
+    for agent in status.get('agents', []):
+        p = agent.get('prompt')
+        if isinstance(p, dict) and p.get('id'):
+            prompts[str(p['id'])] = p
+    return prompts
+
+
 class Config:
     def __init__(self, env=None):
         env = os.environ if env is None else env
@@ -68,10 +80,11 @@ class Config:
 
 
 class Notifier:
-    def __init__(self, config=None, clock=time.time, send=None):
+    def __init__(self, config=None, clock=time.time, send=None, on_attention=None):
         self.config = config or Config()
         self.clock = clock
         self.send = send or self._send_ntfy
+        self.on_attention = on_attention  # called with each attention event
         self.sessions = {}  # name -> tracking state
         if self.config.quiet_invalid:
             print('notify: DEVBOX_NOTIFY_QUIET_HOURS is not HH:MM-HH:MM; quiet hours are off', flush=True)
@@ -118,27 +131,39 @@ class Notifier:
             track['handled'] = key  # already in this state at startup: don't announce it
         if key == track['handled'] or now - track['seen'] < HOLD:
             return
-        if track['sent_at'] is not None and now - track['sent_at'] < MIN_GAP:
-            return
+        if track['sent_at'] is not None and 0 <= now - track['sent_at'] < MIN_GAP:
+            return  # a clock stepped back does not count as inside the gap
         if state == 'done' and (track['work_start'] is None or now - track['work_start'] < self.config.done_after):
             track['handled'] = key
             return
         track['handled'] = key
-        if self.quiet_now():
-            return
         track['sent_at'] = now
-        await self.send(name, state)
+        self._attention(name, state, now)
+        if self._push_due():
+            await self.send(name, state)
+
+    def _attention(self, name, kind, at, prompt=None):
+        """Hand one attention event to the gateway-wide stream: no prompt text, as with ntfy."""
+        if self.on_attention is None:
+            return
+        event = {'session': name, 'kind': kind, 'at': at}
+        if prompt:
+            event.update(prompt_id=prompt['id'], prompt_type=prompt['type'], pm=prompt['pm'])
+        self.on_attention(event)
+
+    def _push_due(self):
+        """An attention event also goes out over ntfy when it is configured and outside quiet hours."""
+        return self.enabled and not self.quiet_now()
 
     async def _observe_prompts(self, name, status, track, now):
         """One notification per prompt id for a child of a PM. True when it owns the `waiting` state."""
+        prompts = _pending_prompts(status)
+        if not prompts:  # nothing pending: skip the meta read, which runs every cycle on every gateway
+            track['prompts'] = {}
+            return False
         pm = pm_of(name)
         if not pm:
             return False
-        prompts = {}
-        for agent in status.get('agents', []):
-            p = agent.get('prompt')
-            if isinstance(p, dict) and p.get('id'):
-                prompts[str(p['id'])] = p
         known = track['prompts']
         if known is None:  # first sight: prompts already pending at startup are not announced
             known = track['prompts'] = {pid: None for pid in prompts}
@@ -149,8 +174,10 @@ class Notifier:
             if first is None or now - first < HOLD:
                 continue
             known[pid] = None  # handled
-            if not self.quiet_now():
-                await self.send(name, 'waiting', {'id': pid, 'type': p.get('type'), 'pm': pm})
+            prompt = {'id': pid, 'type': p.get('type'), 'pm': pm}
+            self._attention(name, 'waiting', now, prompt)
+            if self._push_due():
+                await self.send(name, 'waiting', prompt)
         if prompts and status.get('state') == 'waiting':
             track['handled'] = (status.get('state'), max((a.get('since') or 0 for a in status.get('agents', [])), default=0))
             return True

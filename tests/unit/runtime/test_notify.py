@@ -287,3 +287,88 @@ async def test_pm_child_prompt_at_startup_and_quiet_hours_are_silent(ntfy, monke
     clock.set(9)
     await n.observe('c1', pm_status(('p1', 'input')))
     assert received == []
+
+
+def listening(clock, **env):
+    """A notifier with ntfy unset (unless ENV sets it) that records attention events and pushes."""
+    events, pushes = [], []
+
+    async def send(*args):
+        pushes.append(args)
+    n = notify.Notifier(notify.Config(env), clock=clock, send=send, on_attention=events.append)
+    return n, events, pushes
+
+
+@pytest.mark.asyncio
+async def test_attention_without_ntfy_follows_the_hold_gap_and_done_rules():
+    clock = Clock()
+    n, events, pushes = listening(clock, DEVBOX_NOTIFY_DONE_AFTER='2m')
+    await n.observe('s1', status('working'))
+    clock.advance(1)
+    await n.observe('s1', status('waiting', 1))
+    clock.advance(2)
+    await n.observe('s1', status('waiting', 1))
+    assert events == []                                         # not held long enough yet
+    clock.advance(4)
+    await n.observe('s1', status('waiting', 1))
+    await n.observe('s1', status('waiting', 1))
+    assert events == [{'session': 's1', 'kind': 'waiting', 'at': clock()}]
+    clock.advance(1)
+    await n.observe('s1', status('working'))
+    clock.advance(1)
+    await n.observe('s1', status('done', 2))
+    clock.advance(6)
+    await n.observe('s1', status('done', 2))
+    assert len(events) == 1                                     # a short run is not announced as done
+    await n.observe('quick', status('working'))
+    clock.advance(1)
+    await n.observe('quick', status('waiting', 3))
+    clock.advance(6)
+    await n.observe('quick', status('waiting', 3))
+    assert [e['session'] for e in events] == ['s1', 'quick']    # the gap is per session
+    assert pushes == []
+
+
+@pytest.mark.asyncio
+async def test_attention_ignores_quiet_hours_but_the_push_does_not(ntfy):
+    url, received = ntfy
+    clock = Clock()
+    events = []
+    n = notify.Notifier(notify.Config({'DEVBOX_NTFY_URL': url, 'DEVBOX_NTFY_TOPIC': 't',
+                                       'DEVBOX_NOTIFY_QUIET_HOURS': '23:00-07:00'}),
+                        clock=clock, on_attention=events.append)
+    clock.set(23, 30)
+    await n.observe('s1', status('working'))
+    clock.advance(1)
+    await n.observe('s1', status('waiting', 1))
+    clock.advance(10)
+    await n.observe('s1', status('waiting', 1))
+    assert [e['kind'] for e in events] == ['waiting'] and received == []
+
+
+@pytest.mark.asyncio
+async def test_pm_child_prompt_gives_one_attention_per_prompt_id_without_ntfy(monkeypatch):
+    monkeypatch.setattr(notify, 'pm_of', lambda name: 'pm')
+    clock = Clock()
+    n, events, pushes = listening(clock)
+    await n.observe('c1', status('working'))
+    clock.advance(1)
+    await n.observe('c1', pm_status(('p1', 'plan')))
+    clock.advance(6)
+    for _ in range(3):
+        await n.observe('c1', pm_status(('p1', 'plan')))
+        clock.advance(1)
+    assert events == [{'session': 'c1', 'kind': 'waiting', 'at': clock() - 3,
+                       'prompt_id': 'p1', 'prompt_type': 'plan', 'pm': 'pm'}]
+    assert pushes == []
+
+
+@pytest.mark.asyncio
+async def test_sessions_without_prompts_never_read_meta(monkeypatch):
+    """The notifier now runs on every gateway: a session with nothing pending costs no file read."""
+    def refuse(name):
+        raise AssertionError('read meta for ' + name)
+    monkeypatch.setattr(notify, 'pm_of', refuse)
+    n, _, _ = listening(Clock())
+    await n.observe('s1', status('working'))
+    await n.observe('s1', status('waiting', 1))

@@ -18,3 +18,5 @@ Behavior:
 - Sessions already waiting or done when the server starts are not announced.
 - During quiet hours nothing is sent.
 - Delivery failures are logged by session name and error type only; the token and topic never appear in logs.
+
+Native clients get the same decisions as `attention` events on the gateway's event stream (`GET /api/events`), whether or not ntfy is configured. These events ignore `DEVBOX_NOTIFY_QUIET_HOURS`, because the client applies its own quiet hours. Like the push, they carry no prompt text or message body.
