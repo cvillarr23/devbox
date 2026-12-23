@@ -108,7 +108,8 @@ class StatusHub:
         """Worker thread: one /proc walk for every local session, then file reads only. Widget
         counters are read for remote sessions too: their widget state lives on the gateway."""
         local = [n for n, e in entries.items() if e['local']]
-        levels = (settings_registry.get('sessions.context_warn'), settings_registry.get('sessions.context_high'))
+        levels = (settings_registry.get('sessions.context_warn'), settings_registry.get('sessions.context_high'),
+                  usage.parse_context_window(settings_registry.get('sessions.context_window')))
         discovered = agent_process.processes() if local else []
         statuses, metas, counts = {}, {}, {}
         for name, entry in entries.items():
@@ -117,7 +118,7 @@ class StatusHub:
                     status = store.session_status(name, discovered)
                     status = {**status, 'unread': messages.unread_count(name),
                               'branch': store.session_branch(status, entry['cwd'])}
-                    summary = usage.for_status(status, *levels)
+                    summary = usage.for_status(status, *levels, hints=_launch_models(name))
                     if summary:
                         status['usage'] = summary
                 else:
@@ -286,6 +287,11 @@ def _labels(prompt):
     options = [o.get('label', '') for q in (prompt.get('question') or {}).get('questions') or []
                for o in q.get('options') or [] if isinstance(o, dict)]
     return {'choices': choices, 'options': options}
+
+
+def _launch_models(name):
+    """The model the session's agent was launched with, as the hooks recorded it (it carries [1m] for the extended window)."""
+    return ((store.read_resume(name) or {}).get('model') or '',)
 
 
 def usage_chip(usage):

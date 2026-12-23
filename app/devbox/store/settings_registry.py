@@ -11,6 +11,7 @@ import threading
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from devbox.agents import usage
 from devbox.store import user_config
 
 # Same kinds as messages.URGENT; test_settings_registry keeps the two in step.
@@ -167,6 +168,10 @@ SETTINGS = (
     Setting('sessions.context_high', 'int', 80, 'Sessions', 'live',
             'Percent of the context window where the badge turns red, the agent is told to hand off, and the session\'s '
             'actions menu suggests Hand off to a new session. Below the warning level it counts as that level.', minimum=1),
+    Setting('sessions.context_window', 'str', 'auto', 'Sessions', 'live',
+            'The context window in tokens that the warning levels are a percent of: auto (1M when the session\'s model id '
+            'ends in [1m] or its context is already past 200k, else 200k), or a number such as 1000000.',
+            check=usage.parse_context_window),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
             'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',

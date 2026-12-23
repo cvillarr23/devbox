@@ -68,3 +68,22 @@ def test_notice_can_be_switched_off(tmp_path, state):
 def test_missing_transcript_is_silent(tmp_path):
     assert hook_context.context_notice("pm", None) is None
     assert hook_context.context_notice("pm", str(tmp_path / "none.jsonl")) is None
+
+
+def test_a_one_million_token_launch_model_is_not_warned_at_sixteen_percent(tmp_path):
+    from devbox.store import devbox_store
+    path = transcript(tmp_path, 160_000)
+    devbox_store._atomic_write(store.session_dir("pm") + "/resume.json", json.dumps({"agent": "claude", "session_id": "s1", "model": "claude-opus-4-7[1m]"}))
+    assert hook_context.context_notice("pm", path) is None  # 16% of 1M
+
+
+def test_the_window_setting_overrides_the_detected_window(tmp_path, state):
+    (state / "config.toml").write_text('[sessions]\ncontext_window = "1000000"\n')
+    assert hook_context.context_notice("pm", transcript(tmp_path, 170_000)) is None
+    (state / "config.toml").write_text('[sessions]\ncontext_window = "100000"\n')
+    assert "devbox succeed" in hook_context.context_notice("pm", transcript(tmp_path, 90_000))
+
+
+def test_the_notice_does_not_parse_the_whole_transcript(tmp_path, monkeypatch):
+    monkeypatch.setattr(hook_context.usage, "summarize", lambda path: (_ for _ in ()).throw(AssertionError("full parse")))
+    assert hook_context.context_notice("pm", transcript(tmp_path, 130_000))

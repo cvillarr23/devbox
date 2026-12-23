@@ -110,3 +110,72 @@ def test_context_past_the_standard_window_uses_the_extended_one():
 def test_turn_cost_is_the_warm_cache_read_price():
     assert usage.context_level(100_000, 'claude-opus-5-5', 60, 80)['turn_cost'] == round(100_000 * 0.20 / 1e6, 4)
     assert usage.context_level(100_000, 'mystery', 60, 80)['turn_cost'] is None
+
+
+def test_window_override_wins_and_the_extended_model_suffix_counts():
+    assert usage.window_of(100_000) == 200_000
+    assert usage.window_of(100_000, ['claude-opus-4-7[1m]']) == 1_000_000
+    assert usage.window_of(100_000, ['', 'claude-opus-4-7']) == 200_000
+    assert usage.window_of(100_000, ['claude-opus-4-7[1m]'], override=300_000) == 300_000
+    got = usage.context_level(160_000, 'claude-opus-4-7', 60, 80, hints=('claude-opus-4-7[1m]',))
+    assert got['level'] is None and got['pct'] == 16  # a 1M session is nowhere near high at 160k
+    assert usage.context_level(160_000, 'claude-opus-4-7', 60, 80, window=1_000_000)['pct'] == 16
+
+
+def test_parse_context_window():
+    assert usage.parse_context_window('auto') is None and usage.parse_context_window('') is None
+    assert usage.parse_context_window(' 1000000 ') == 1_000_000
+    for bad in ('big', '5', '-1', '1.5'):
+        try:
+            usage.parse_context_window(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def _turn(i, context):
+    return json.dumps({'type': 'assistant', 'timestamp': 't', 'requestId': 'r%d' % i,
+                       'message': {'id': 'm%d' % i, 'model': 'claude-sonnet-5-5',
+                                   'usage': {'input_tokens': 0, 'output_tokens': 1, 'cache_read_input_tokens': context}}}) + '\n'
+
+
+def test_last_context_reads_only_the_end_of_a_large_transcript(tmp_path, monkeypatch):
+    path = tmp_path / 'big.jsonl'
+    path.write_text(''.join(_turn(i, 1000 + i) + json.dumps({'type': 'user', 'text': 'x' * 2000}) + '\n' for i in range(4000))
+                    + _turn(9999, 123_456))
+    assert path.stat().st_size > 8_000_000
+    read = []
+    real_open = open
+
+    class Counting:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.f.close()
+
+        def read(self, *n):
+            data = self.f.read(*n)
+            read.append(len(data))
+            return data
+
+        def __getattr__(self, name):
+            return getattr(self.f, name)
+
+    monkeypatch.setattr(usage, 'open', lambda p, mode='r': Counting(real_open(p, mode)), raising=False)
+    assert usage.last_context(str(path)) == {'context': 123_456, 'model': 'claude-sonnet-5-5'}
+    assert sum(read) <= usage.TAIL_BYTES[0]
+
+
+def test_last_context_widens_when_the_tail_has_no_turn_and_handles_small_or_missing_files(tmp_path):
+    path = tmp_path / 't.jsonl'
+    path.write_text(_turn(1, 777) + json.dumps({'type': 'user', 'text': 'y' * 400_000}) + '\n')
+    assert usage.last_context(str(path))['context'] == 777  # the turn is older than the first 256 KB
+    path.write_text(_turn(1, 5))
+    assert usage.last_context(str(path))['context'] == 5
+    path.write_text('')
+    assert usage.last_context(str(path)) is None
+    assert usage.last_context(str(tmp_path / 'none')) is None

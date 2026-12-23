@@ -101,6 +101,7 @@ def mirror_for(name):
     status = journal.status_item(widgets.read(name, "status")["items"]) or {}
     return {
         "uid": store.read_meta(name).get("uid") or "",
+        "model": (store.read_resume(name) or {}).get("model") or "",
         "settings": {**{k: _setting_local(k) for k in SETTING_DEFAULTS}, **_context_levels_local()},
         "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
         "needs": [_need(i, name) for i in items if i.get("state") == "open"] + [_need(i, name) for i in closed],
@@ -115,15 +116,26 @@ def _setting_local(key):
 
 def _context_levels_local():
     return {"context_warn": settings_registry.get("sessions.context_warn"),
-            "context_high": settings_registry.get("sessions.context_high")}
+            "context_high": settings_registry.get("sessions.context_high"),
+            "context_window": settings_registry.get("sessions.context_window")}
 
 
 def _context_levels(name):
-    """(warn, high) percent for NAME: the mirror's on a remote target, else this machine's settings."""
+    """(warn, high, window override) for NAME: the mirror's on a remote target, else this machine's settings."""
     mirror = _mirror(name)
     levels = (mirror.get("settings") or {}) if mirror else _context_levels_local()
     warn, high = levels.get("context_warn"), levels.get("context_high")
-    return (warn if _valid(warn, 60) else 60), (high if _valid(high, 80) else 80)
+    try:
+        window = usage.parse_context_window(levels.get("context_window") or "auto")
+    except ValueError:
+        window = None
+    return (warn if _valid(warn, 60) else 60), (high if _valid(high, 80) else 80), window
+
+
+def _launch_model(name):
+    """The model NAME's agent was launched with, as recorded for resume: the session's own, or the mirror's on a remote target."""
+    mirror = _mirror(name)
+    return (mirror.get("model") if mirror else (store.read_resume(name) or {}).get("model")) or ""
 
 
 def _need(item, name):
@@ -291,10 +303,11 @@ def context_notice(name, transcript_path):
     level; None otherwise. Dropping below the warning level (a /clear or compaction) re-arms both."""
     if not (transcript_path and _setting(name, "context_notice", True)):
         return None
-    summary = usage.summarize(transcript_path)
-    if not summary:
+    last = usage.last_context(transcript_path)
+    if not last:
         return None
-    info = usage.context_level(summary["context"], summary["model"], *_context_levels(name))
+    warn, high, window = _context_levels(name)
+    info = usage.context_level(last["context"], last["model"], warn, high, window, (_launch_model(name),))
     level = info["level"]
 
     def crossed(state):
