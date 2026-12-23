@@ -5,7 +5,7 @@ let focusedFrame = null;  // the frame the user put focus in, until it loses foc
 
 // --- typing: the selected terminal is live, and typing into it holds the child's lease -------
 // A key or a tap in the terminal takes this tab's user-typing lease, and it is dropped after a short
-// idle or when the terminal loses focus (M.typingLease has the timing). While anyone holds it, the
+// idle or when the terminal loses focus (typingLease in typing-lease.js has the timing). While anyone holds it, the
 // child's message nudges wait and other tabs pause its prompt buttons. Several tabs may hold it at
 // once. Taking it is audited once per burst of typing.
 export const leaseEvent = (child, event) => ws.leases.event(child, event);

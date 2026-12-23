@@ -88,9 +88,9 @@ async def check(args):
             assert listed['folders'] == [entry['cwd']]
             assert isinstance(listed['repositories'], list)
             assert isinstance(listed['agent_names'], list)
-            for path, marker in [('/', 'session-cards.js'),
+            for path, marker in [('/', 'pages/home.js'),
                                  (f'/view/{name}', 'client-mode.js'),
-                                 ('/static/legacy/session-cards.js', 'devboxCards'),
+                                 ('/static/ui/session/cards-model.js', 'export {arrange'),
                                  ('/static/legacy/client-mode.js', 'devboxClientMode'),
                                  (f'/mobile/{name}?backend=https://example.com',
                                   f'<meta name="devbox-terminal-base" content="/s/{entry["port"] - 7690}">')]:

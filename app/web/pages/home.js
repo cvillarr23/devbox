@@ -1,10 +1,10 @@
 // The home page: every session as a card (a row on a phone), grouped by what needs the user.
-// Data comes from /api/sessions; devboxHome maps an entry to the session-card's props.
+// Data comes from /api/sessions; home-model.js maps an entry to the session-card's props.
 import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, PageActions, NewSessionModal, Badge, ContextBadge, Button, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
+import * as H from '../ui/session/home-model.js';
+import * as S from '../ui/session/cards-model.js';
 
 const C = window.DEVBOX_CONFIG;
-const H = window.devboxHome;
-const S = window.devboxCards;
 const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;
 const open = (url) => window.open(url, '_blank', 'noopener');
 const api = (path, options) => fetch(path, options).then(async (r) => {

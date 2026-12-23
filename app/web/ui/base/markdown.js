@@ -1,19 +1,18 @@
-// Markdown for untrusted agent and user text: parseMarkdown's token tree (workspace-model.js)
+// Markdown for untrusted agent and user text: parseMarkdown's token tree (markdown-model.js)
 // mapped to vnodes. No raw HTML ever passes through and only http(s) links survive, so
-// dangerouslySetInnerHTML is never needed. workspace-model.js is a classic script, so a page
-// loads it before its modules; node tests require() it onto globalThis.
+// dangerouslySetInnerHTML is never needed.
 import {html} from './html.js';
 import {Check} from '../containers/list.js';
 import {Button} from './button.js';
 import {useState} from 'preact/hooks';
-
-const model = () => globalThis.devboxWorkspaceModel;
+import {safeUrl} from './safe-url.js';
+import {parseMarkdown} from './markdown-model.js';
 
 function span(tok, i) {
   if (tok.t === 'code') return html`<code key=${i}>${tok.text}</code>`;
   if (tok.t === 'strong') return html`<strong key=${i}>${tok.text}</strong>`;
   if (tok.t === 'em') return html`<em key=${i}>${tok.text}</em>`;
-  if (tok.t === 'link') return html`<a key=${i} href=${model().safeUrl(tok.href)} target="_blank" rel="noopener noreferrer">${tok.text}</a>`;
+  if (tok.t === 'link') return html`<a key=${i} href=${safeUrl(tok.href)} target="_blank" rel="noopener noreferrer">${tok.text}</a>`;
   return tok.text;
 }
 
@@ -90,7 +89,7 @@ function folded(blocks, opts) {
 // (and folds, the folded level-2 titles) each level-2 section folds; copyable adds a Copy button
 // to code blocks.
 export function Markdown({src, onToggleTask, folds = [], onFold, copyable}) {
-  const blocks = model().parseMarkdown(src || '');
+  const blocks = parseMarkdown(src || '');
   const opts = {onToggleTask, copyable, folds, onFold};
   return html`<div class="dx-md">${onFold ? folded(blocks, opts) : blocks.map((b, i) => block(b, i, opts))}</div>`;
 }

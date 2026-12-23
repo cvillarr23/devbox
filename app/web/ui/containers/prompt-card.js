@@ -6,8 +6,7 @@ import {useEffect, useRef, useState} from 'preact/hooks';
 import {html, cx} from '../base/html.js';
 import {Button} from '../base/button.js';
 import {Markdown} from '../base/markdown.js';
-
-const model = () => globalThis.devboxWorkspaceModel;
+import {atScrollEnd} from '../session/workspace-model.js';
 
 // m: cardModel(prompt), its choices each with the tier's {needsText, needsScrollEnd}.
 // meta: who, agent and age. locked: '' or why the buttons wait (typing in another view).
@@ -41,7 +40,7 @@ function Plan({text, draft, full, onFull, onSeen}) {
   useEffect(() => {
     const el = box.current;
     const check = () => {
-      if (draft.scrolled || !model().atScrollEnd({connected: el.isConnected, clientHeight: el.clientHeight, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight})) return;
+      if (draft.scrolled || !atScrollEnd({connected: el.isConnected, clientHeight: el.clientHeight, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight})) return;
       draft.scrolled = true;
       onSeen();
     };

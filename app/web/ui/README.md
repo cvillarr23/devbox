@@ -2,11 +2,11 @@
 
 The component framework, imported as `devbox/ui`. `index.js` exports every component, and `importmap.json` maps the bare specifiers (`devbox/ui`, `preact`, `htm`, `dagre`) for every page. Both stay at this level, so `import … from 'devbox/ui'` is the same whatever moves below.
 
-- `base/`: primitives with no layout of their own: `html`, `icons`, `button`, `badge`, `chip`, `progress`, `states`, `cmd`, `markdown`, `fields`, `combobox`, plus `safe-url` and `use-poll`.
+- `base/`: primitives with no layout of their own: `html`, `icons`, `button`, `badge`, `chip`, `progress`, `states`, `cmd`, `markdown`, `fields`, `combobox`, plus `safe-url`, `use-poll` and `markdown-model` (the parser `markdown` renders).
 - `containers/`: components that lay out or hold others: `card`, `section`, `list`, `rail`, `tabbar`, `topbar`, `splitter`, `overlay`, `menu`, `thread`, `prompt-card`.
 - `theme/`: `tokens.css`, `base.css` (the `dx-*` rules), `boot.js` (applies the theme before first paint), `theme-model.js` and `terminal-theme.js`.
 - `widgets/`: the widget registry (`registry.js`), `legacy-widget.js`, and one folder per widget with its view, pure model and panel: `activity/`, `board/`, `needs/`, `notes/`, `todo/`.
-- `session/`: the session menu and new-session modal, the session graph and its model, and the work-item, widget-layout and pane-layout models.
+- `session/`: the session menu and new-session modal, the session graph and its model, the work-item, widget-layout and pane-layout models, the PM workspace's model (`workspace-model`), and the session list's models (`cards-model`: sort, group, summarise; `home-model`: an `/api/sessions` entry as session-card props).
 - `fixtures/`: the catalog's named states (`/dev/components`), which the snapshot tests and the CI screenshots also read.
 
 A component imports its neighbours by relative path, never through `devbox/ui`, so `index.js` can import it without a cycle.

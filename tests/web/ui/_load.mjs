@@ -1,7 +1,7 @@
 // Lets node load the dashboard's ES modules as the browser does: bare specifiers resolve through
-// app/web/ui/importmap.json, and workspace-model.js (a classic script) lands on globalThis.
+// app/web/ui/importmap.json.
 // Import this first, then import components dynamically, since static imports resolve earlier.
-import {registerHooks, createRequire} from 'node:module';
+import {registerHooks} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
@@ -22,8 +22,6 @@ registerHooks({
     return next(url, context);
   },
 });
-
-createRequire(import.meta.url)('../../../app/web/legacy/workspace-model.js');
 
 // Server rendering skips error boundaries unless asked; the registry's fallback relies on one.
 (await import('preact')).options.errorBoundaries = true;

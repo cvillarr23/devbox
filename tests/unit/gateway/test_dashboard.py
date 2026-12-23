@@ -13,8 +13,8 @@ from devbox.gateway import server
 @pytest.mark.asyncio
 async def test_pages_and_shared_modules(dashboard):
     client, _ = dashboard
-    for route, expected in [('/', 'session-cards.js'), ('/view/one', 'client-mode.js'),
-                            ('/static/legacy/session-cards.js', 'devboxCards'),
+    for route, expected in [('/', 'pages/home.js'), ('/view/one', 'client-mode.js'),
+                            ('/static/ui/session/cards-model.js', 'export {arrange'),
                             ('/static/legacy/client-mode.js', 'devboxClientMode')]:
         response = await client.get(route)
         assert response.status == 200
@@ -25,9 +25,9 @@ async def test_pages_and_shared_modules(dashboard):
 @pytest.mark.asyncio
 async def test_static_modules_revalidate_so_an_upgrade_is_never_served_stale(dashboard):
     client, _ = dashboard
-    response = await client.get('/static/legacy/session-cards.js')
+    response = await client.get('/static/ui/session/cards-model.js')
     assert response.headers['Cache-Control'] == 'no-cache'
-    again = await client.get('/static/legacy/session-cards.js', headers={'If-Modified-Since': response.headers['Last-Modified']})
+    again = await client.get('/static/ui/session/cards-model.js', headers={'If-Modified-Since': response.headers['Last-Modified']})
     assert again.status == 304
 
 
@@ -39,9 +39,9 @@ async def test_pages_load_static_modules_under_the_release_tag(dashboard):
         body = await (await client.get(route)).text()
         assert tagged in body
         assert body.count('/static/') == body.count(tagged)
-    response = await client.get(tagged + 'legacy/session-cards.js')
+    response = await client.get(tagged + 'ui/session/cards-model.js')
     assert response.status == 200
-    assert 'devboxCards' in await response.text()
+    assert 'export {arrange' in await response.text()
     assert (await client.get('/static/v-old/../../server.py')).status == 404
 
 
@@ -51,9 +51,11 @@ async def test_old_flat_static_paths_redirect_to_the_moved_files(dashboard):
     old paths (PM view loads workspace-model, membership, home-model and widget-host lazily, view.js loads
     session-actions), with its old tag or none."""
     client, _ = dashboard
-    for old, location in [('v-old/workspace-model.js', '/static/v-old/legacy/workspace-model.js'),
+    for old, location in [('v-old/workspace-model.js', '/static/v-old/ui/session/workspace-model.js'),
+                          ('v-old/legacy/workspace-model.js', '/static/v-old/ui/session/workspace-model.js'),
+                          ('legacy/session-cards.js', '/static/ui/session/cards-model.js'),
                           ('membership.js', '/static/legacy/membership.js'),
-                          ('v-old/home-model.js', '/static/v-old/legacy/home-model.js'),
+                          ('v-old/home-model.js', '/static/v-old/ui/session/home-model.js'),
                           ('v-old/widget-host.js', '/static/v-old/pages/widget-host.js'),
                           ('v-old/ui/session-actions.js', '/static/v-old/ui/session/session-actions.js'),
                           ('ui/tokens.css', '/static/ui/theme/tokens.css'),

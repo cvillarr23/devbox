@@ -1,6 +1,7 @@
 // What the rail and the child header both show for a session: its PR pills, its work item and
 // its ⋯ menu.
 import {html, registry, WorkItem, SessionActions} from 'devbox/ui';
+import {cardPr} from '../ui/session/home-model.js';
 import {M, ws, isPhone, hideKey} from './state.js';
 import {render, showMessages} from './index.js';
 import {setMaximized, syncFrames} from './frames.js';
@@ -8,7 +9,7 @@ import {showRailError} from './rail.js';
 
 // A PR as the overridable pr-badge pill, linked when it has a URL; a PR without a ref shows nothing.
 export function PrPill({pr}) {
-  const props = window.devboxHome.cardPr(pr);
+  const props = cardPr(pr);
   if (!props) return null;
   const Pill = registry.get('pr-badge');
   return props.url ? html`<a href=${props.url} target="_blank" rel="noopener noreferrer"><${Pill} pr=${props}/></a>` : html`<${Pill} pr=${props}/>`;

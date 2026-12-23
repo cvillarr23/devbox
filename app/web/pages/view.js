@@ -426,9 +426,7 @@ async function activateWorkspace() {
   workspaceOn = true;
   if (widgetHost) widgetHost.setLevel('pm');
   document.getElementById('pm-view-btn').hidden = true;
-  await loadScript(ASSET + 'legacy/workspace-model.js');
   await loadScript(ASSET + 'legacy/membership.js');
-  await loadScript(ASSET + 'legacy/home-model.js');  // cardPr: the rail's PR pills
   await import(ASSET + 'pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
   const panes = await panesReady.catch(() => null);  // without them the rail stays full width, as before
   const rail = document.getElementById('ws-rail');

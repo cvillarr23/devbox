@@ -1,6 +1,8 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const M=require('../../../app/web/legacy/workspace-model.js');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ui} from '../_load.mjs';
+
+const M = await ui('session/workspace-model.js');
 
 const node=(name,state,children=[],extra={})=>({name,state,children,prompts:[],unread:0,pr:null,...extra});
 const snap=(nodes,rev=1)=>({rev,root:'pm',nodes:Object.fromEntries(nodes.map(n=>[n.name,n])),ended:[]});
@@ -58,21 +60,6 @@ test('cards: question, plan and permission models',()=>{
   assert.equal(M.cardModel({type:'input',context:'x'.repeat(5000)}).context.length,2048);
 });
 
-test('markdown keeps no raw HTML and only http(s) links',()=>{
-  const blocks=M.parseMarkdown('# Title\n\n<script>alert(1)</script> and **bold** `code`\n\n- one\n- [ok](https://e.com) [bad](javascript:alert(1))\n\n```\n<b>x</b>\n```');
-  assert.equal(blocks[0].t,'h');
-  const para=blocks[1].inline;
-  assert.equal(para[0].t,'text');
-  assert.match(para[0].text,/<script>/,'HTML stays text');
-  assert.ok(para.some(i=>i.t==='strong'));
-  const items=blocks[2].items;
-  assert.equal(items[1][0].t,'link');
-  assert.equal(items[1][0].href,'https://e.com');
-  assert.ok(items[1].every(i=>i.t!=='link'||i.href.startsWith('https://')),'the javascript: link became text');
-  assert.equal(blocks[3].t,'pre');
-  assert.equal(blocks[3].text,'<b>x</b>');
-});
-
 test('scratch shells are not children: no rail row, no aggregate, no prompt count',()=>{
   const s=snap([node('pm','idle',['a','pm-sh1']),node('a','working'),node('pm-sh1','idle',[],{kind:'shell',prompts:[{id:'x'}]})]);
   assert.deepEqual(M.railRows(s,new Set()).map(r=>r.name),['a']);
@@ -107,33 +94,6 @@ test('prompt cards pause only while someone else types, and the chip says who',(
   const both=M.typing(n(['me','them']),'me',true);
   assert.equal(both.mine,true);assert.equal(both.locked,true);assert.equal(both.chip,'⌨ typing');
   assert.equal(M.typing(undefined,'me',false).locked,false);
-});
-
-test('the typing lease: a key takes it, keys renew it at most every 5 s, 10 s idle or a blur drop it',()=>{
-  const L=M.typingLease;
-  let r=L(undefined,'tick',0);
-  assert.deepEqual([r.send,r.wakeAt],[null,null]);  // focus or a tick alone never takes it
-  r=L(undefined,'key',1000);
-  assert.deepEqual([r.send,r.wakeAt],['take',11000]);
-  r=L(r.state,'key',3000);
-  assert.deepEqual([r.send,r.wakeAt],[null,13000]);  // within the renew window: no request
-  r=L(r.state,'key',6000);
-  assert.deepEqual([r.send,r.wakeAt],['take',16000]);  // 5 s since the last send: renewed
-  r=L(r.state,'tick',15999);
-  assert.deepEqual([r.send,r.wakeAt],[null,16000]);
-  r=L(r.state,'tick',16000);
-  assert.deepEqual([r.send,r.wakeAt,r.state.holding],['release',null,false]);
-  r=L(r.state,'tick',17000);
-  assert.equal(r.send,null);  // released once
-  r=L(r.state,'key',20000);
-  assert.equal(r.send,'take');  // the next key takes it again at once
-  const blur=L(r.state,'blur',21000);
-  assert.deepEqual([blur.send,blur.state.holding],['release',false]);
-  assert.equal(L(blur.state,'blur',22000).send,null);
-  const failed=L(r.state,'failed',20100);
-  assert.deepEqual([failed.send,failed.state.holding],['release',false]);  // it may have landed anyway
-  assert.equal(L(failed.state,'key',20200).send,'take');  // a failed take is retried on the next key
-  assert.ok(M.TYPING_RENEW+M.TYPING_IDLE<=15000);  // the server's lease (TYPING_LEASE) outlives an idle renewal
 });
 
 test('confirmation tiers follow the design table',()=>{
@@ -297,53 +257,6 @@ test('prompt cards: an unknown or missing preference behaves as auto',()=>{
   assert.equal(M.cardsEnabled(undefined,'mobile'),true);
   assert.equal(M.cardsEnabled('bogus','desktop'),false);
   assert.equal(M.cardsEnabled('auto',undefined),false);
-});
-
-test('markdown: HTML and unsafe links in headings, tables and tasks stay text',()=>{
-  const b=M.parseMarkdown('## <img src=x onerror=1>\n\n- [ ] [bad](javascript:1) <b>x</b>\n\n| <i>h</i> | [ok](http://e.com) |\n|:--|--:|\n| [bad](data:x) | `c` |');
-  assert.match(b[0].inline[0].text,/<img/);
-  assert.equal(b[1].items[0][0].t,'text');
-  assert.ok(b[1].items[0].every(i=>i.t!=='link'));
-  assert.equal(b[2].t,'table');
-  assert.match(b[2].head[0][0].text,/<i>/);
-  assert.equal(b[2].head[1][0].href,'http://e.com');
-  assert.ok(b[2].rows[0][0].every(i=>i.t!=='link'));
-  assert.equal(b[2].rows[0][1][0].t,'code');
-});
-
-test('markdown: task lists, plain lists, rules and a pipe without a rule row',()=>{
-  const b=M.parseMarkdown('- [ ] a\n- [x] b\n- [X] c\n- plain\n- [] not a task\n\n---\n\na | b\nno table');
-  const l=b[0];
-  assert.deepEqual(l.tasks.map(t=>t&&t.checked),[false,true,true,null,null]);
-  assert.deepEqual(l.tasks[1],{checked:true,line:1,label:'b'});
-  assert.equal(b[1].t,'hr');
-  assert.equal(b[2].t,'p');
-});
-
-test('markdown: code blocks keep their text and ordered lists stay ordered',()=>{
-  const b=M.parseMarkdown('1. one\n2) two\n\n```sh\necho "<hi>" # `x`\n  indented\n```\n```\nunclosed');
-  assert.equal(b[0].ordered,true);
-  assert.equal(b[0].items.length,2);
-  assert.equal(b[1].text,'echo "<hi>" # `x`\n  indented');
-  assert.equal(b[2].text,'unclosed');
-});
-
-test('ticking a box changes only that line, and survives an appended or moved file',()=>{
-  const src='# N\n- [ ] one\n- [ ] two\n';
-  assert.equal(M.setTask(src,2,'two',true),'# N\n- [ ] one\n- [x] two\n');
-  assert.equal(M.setTask('- [x] a\r\n- [ ] b\r\n',1,'b',true),'- [x] a\r\n- [x] b\r\n');
-  assert.equal(M.setTask(src,1,'one',false),src,'unticking an unticked box is a no-op');
-  const raced=src+'- [ ] agent line\nnotes from an agent\n';
-  assert.equal(M.setTask(raced,2,'two',true),'# N\n- [ ] one\n- [x] two\n- [ ] agent line\nnotes from an agent\n');
-  const moved='agent note\n\n'+src;
-  assert.equal(M.setTask(moved,2,'two',true),'agent note\n\n# N\n- [ ] one\n- [x] two\n');
-  assert.equal(M.setTask('# N\n- [ ] one\n',2,'two',true),null,'a task an agent removed is not recreated');
-});
-
-test('a task-looking line in a code block is not ticked in its place',()=>{
-  const src='- [ ] one\n```\n- [ ] two\n```\n';
-  assert.equal(M.setTask(src,0,'two',true),null,'only the example is left, so the task is gone');
-  assert.equal(M.setTask('- [ ] two\n```\n- [ ] two\n```\n',3,'two',true),'- [x] two\n```\n- [ ] two\n```\n');
 });
 
 test('prList gives every PR of a node, falling back to its one pr',()=>{
