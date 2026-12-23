@@ -663,7 +663,8 @@ async def _wait_outcome(session, wait, node, now):
 
 
 def _told_record(session, wait, pr, text):
-    """What the watcher must not repeat once TEXT reports PR's failed checks to its owner: {ref, sha, names}, or
+    """What the watcher must not repeat once TEXT reports PR's failed checks to its owner: {ref, sha, names,
+    reported_at}, or
     None when TEXT reports no CI failure, WAIT is on a commit, or PR is another session's (its owner's blocker
     stays)."""
     if not text.startswith("CI failed on ") or ci_waits.is_commit(wait["ref"]) or not pr or pr is MISSING:
@@ -671,7 +672,7 @@ def _told_record(session, wait, pr, text):
     if _load().get(_canonical(pr), {}).get("session") != session:
         return None
     ci = ci_state(_head(pr))
-    return {"ref": _canonical(pr), "sha": ci["sha"], "names": [c["name"] for c in ci["failed"]]}
+    return {"ref": _canonical(pr), "sha": ci["sha"], "names": [c["name"] for c in ci["failed"]], "reported_at": time.time()}
 
 
 async def _deliver(rt, session, text, pane):
@@ -753,6 +754,9 @@ def _expired(wait, now):
     return now >= wait["deadline"] or bool(wait.get("outcome"))
 
 
+_polled = {}  # target -> when a fetch of it last started, so a cycle cut off by its budget resumes with the rest
+
+
 async def wait_cycle(rt, now=None):
     """Poll each PR and commit an agent waits on, a few at a time, and end the waits whose CI finished, failed
     or ran out of time. Each wait settles as its own fetch completes, so a budget that cuts the cycle short keeps
@@ -772,11 +776,12 @@ async def wait_cycle(rt, now=None):
 
     async def one(target):
         async with gate:
+            _polled[target] = time.time()
             node = await (_fetch(target[1], MISSING) if target[0] == "pr" else _fetch_commit(target[1], target[2]))
             for session, wait in by_target[target]:  # under the gate: failed targets read their job logs too
                 await _settle(rt, session, wait, node, now)
 
-    pending = [asyncio.ensure_future(one(t)) for t in sorted(by_target)]
+    pending = [asyncio.ensure_future(one(t)) for t in sorted(by_target, key=lambda t: (_polled.get(t, 0), t))]
     try:
         await asyncio.gather(*pending)
     finally:

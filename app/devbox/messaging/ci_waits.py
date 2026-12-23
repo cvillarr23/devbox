@@ -31,18 +31,19 @@ def _path():
 
 
 def _load():
-    """{"waits": {session: {key: wait}}, "told": {ref key: {sha, names}}}."""
+    """{"waits": {session: {key: wait}}, "told": {ref key: {sha, names, at}}, "seen": {ref key: {sha, failed, at}}}.
+    SEEN is the watcher's latest reading of each PR's failing checks."""
     try:
         data = json.loads(_path().read_text())
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {"waits": data.get("waits") or {}, "told": data.get("told") or {}}
+    return {"waits": data.get("waits") or {}, "told": data.get("told") or {}, "seen": data.get("seen") or {}}
 
 
 def _save(data):
     waits = {s: w for s, w in data["waits"].items() if w}
-    store._atomic_write(str(_path()), json.dumps({"waits": waits, "told": data["told"]}, sort_keys=True))
+    store._atomic_write(str(_path()), json.dumps({"waits": waits, "told": data["told"], "seen": data["seen"]}, sort_keys=True))
 
 
 def _key(ref):
@@ -196,10 +197,17 @@ def record_outcome(session, wait, text, told=None):
     return wait
 
 
-def mark_told(ref, sha, names):
+def mark_told(ref, sha, names, reported_at=None):
     """Record that a wait reported REF's failed checks NAMES at SHA to the PR's owner, so the watcher's own
-    pass sends no blocker for them. Only the newest commit per PR is kept."""
+    pass sends no blocker for them. Only the newest commit per PR is kept. A delivery that was retried after
+    the watcher read some of NAMES passing again (a reading after REPORTED_AT, when the text was decided) does
+    not record those, so a later failure of them at the same SHA is still news."""
     data = _load()
+    seen = data["seen"].get(_key(ref)) or {}
+    if reported_at and seen.get("sha") == sha and seen.get("at", 0) > reported_at:
+        names = [n for n in names if n in seen["failed"]]
+    if not names:
+        return
     data["told"][_key(ref)] = {"sha": sha, "names": sorted(names), "at": time.time()}
     _save(data)
 
@@ -211,10 +219,14 @@ def told(ref, sha):
 
 
 def settle_told(ref, sha, failed, seen_at):
-    """Forget the told checks of REF that are no longer failing at SHA (FAILED: the names failing now, as read at
+    """Note that FAILED is what the watcher read failing on REF at SHA at SEEN_AT. Forget the told checks of REF that are no longer failing at SHA (FAILED: the names failing now, as read at
     SEEN_AT), so a rerun that fails again at the same SHA is news. Drops the entry for another SHA. An entry made
     after SEEN_AT is newer than that reading and stays."""
     data = _load()
+    previous = data["seen"].get(_key(ref)) or {}
+    if previous.get("at", 0) <= seen_at:
+        data["seen"][_key(ref)] = {"sha": sha, "failed": sorted(failed), "at": seen_at}
+        _save(data)
     entry = data["told"].get(_key(ref))
     if not entry or entry.get("at", 0) > seen_at:
         return

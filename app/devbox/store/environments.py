@@ -159,15 +159,12 @@ async def run_tail(argv, limit, timeout=20):
             del tail[:-keep]
         return bytes(tail)
 
-    readers = [asyncio.ensure_future(drain(proc.stdout, limit)), asyncio.ensure_future(drain(proc.stderr, 2000))]
+    done = asyncio.gather(drain(proc.stdout, limit), drain(proc.stderr, 2000), proc.wait())
     try:
-        out, err = await asyncio.wait_for(asyncio.gather(*readers), timeout)
-        await proc.wait()
+        out, err, _ = await asyncio.wait_for(asyncio.shield(done), timeout)  # a timeout leaves the readers running
     except BaseException:
-        proc.kill()
-        for reader in readers:
-            reader.cancel()
-        await proc.wait()
+        proc.kill()  # the readers keep draining until the pipes close, so the child never blocks on a full pipe
+        await asyncio.gather(done, return_exceptions=True)
         raise
     if proc.returncode:
         raise RuntimeError(err.decode(errors='replace') or f'{argv[0]} exited {proc.returncode}')

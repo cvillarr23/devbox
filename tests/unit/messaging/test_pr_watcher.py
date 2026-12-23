@@ -1365,3 +1365,40 @@ def test_failed_targets_read_their_logs_under_the_fetch_gate(waits, monkeypatch)
 def test_a_child_filling_stderr_does_not_stall_the_tail():
     argv = [sys.executable, "-c", "import sys; sys.stderr.write('e' * 1000000); sys.stdout.write('ok')"]
     assert asyncio.run(asyncio.wait_for(environments.run_tail(argv, 100), 10)) == b"ok"
+
+
+def test_a_child_that_keeps_writing_is_cut_off_at_the_timeout():
+    argv = [sys.executable, "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536); sys.stdout.flush()"]
+
+    async def go():
+        with pytest.raises(asyncio.TimeoutError):
+            await environments.run_tail(argv, 100, timeout=.5)
+
+    asyncio.run(asyncio.wait_for(go(), 10))
+
+
+def test_a_retried_failure_the_watcher_saw_recover_is_not_told(env):
+    ci_waits = pr_watcher.ci_waits
+    reported_at = time.time()
+    ci_waits.settle_told("o/r#5", "abc", [], reported_at + 1)  # the watcher read the check passing again
+    ci_waits.mark_told("o/r#5", "abc", ["test"], reported_at)  # the retry then delivers the old failure
+    assert ci_waits.told("o/r#5", "abc") == []
+
+
+def test_a_cycle_cut_off_by_its_budget_resumes_with_the_targets_it_never_reached(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    monkeypatch.setattr(pr_watcher, "FETCH_CONCURRENCY", 1)
+    monkeypatch.setattr(pr_watcher, "_polled", {})
+    for n in range(5, 9):
+        pr_watcher.ci_waits.add("c1", "o/r#%d" % n)
+    started = []
+
+    async def slow(argv, data=None, timeout=20):
+        started.append(next(a for a in argv if a.startswith("number=")))
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(environments, "run", slow)
+    for _ in range(2):
+        with pytest.raises(asyncio.TimeoutError):
+            asyncio.run(asyncio.wait_for(pr_watcher.wait_cycle(rt), 0.3))
+    assert started == ["number=5", "number=6"]
