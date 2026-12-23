@@ -73,7 +73,7 @@ async def boundary(request, handler):
     if policy != 'unix' and request.path not in _unauthenticated_paths(policy):
         denied = await _denied(request, policy)
         if denied:
-            _add_csp(denied)
+            _add_csp(denied, request)
             return denied
         origin = request.headers.get('Origin')
         if origin and urlsplit(origin).netloc != request.host:
@@ -87,7 +87,7 @@ async def boundary(request, handler):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers.setdefault('Referrer-Policy', 'same-origin')
         response.headers['X-Frame-Options'] = 'SAMEORIGIN'
-        _add_csp(response)
+        _add_csp(response, request)
         return response
     except store.Conflict as exc:
         return web.json_response({'error': 'notes changed', 'content': exc.content, 'version': exc.version}, status=409)
@@ -105,38 +105,53 @@ async def boundary(request, handler):
 
 # Scripts come from this origin only. The few inline ones (the import map, the login form, a
 # vendored page's bundle) are allowed by hash, so injected markup cannot run script. WebAssembly
-# may compile (the mobile terminal's sixel decoder), JavaScript eval may not. Styles stay
-# open to inline until the pages' style attributes are gone.
-CSP_BASE = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self'; "
+# may compile (the mobile terminal's sixel decoder), JavaScript eval may not. Styles follow
+# suit: a page's own <style> blocks are allowed by hash, and a style attribute in markup is not.
+CSP_BASE = ("default-src 'none'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self'; "
             "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; "
             "form-action 'self'; object-src 'none'; worker-src 'self' blob:; manifest-src 'self'")
 _INLINE_SCRIPT = re.compile(r'<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>', re.S | re.I)
+_INLINE_STYLE = re.compile(r'<style(?P<attrs>[^>]*)>(?P<body>.*?)</style>', re.S | re.I)
 
 
-def _inline_script_hashes(html):
-    """The CSP source for each script in the page that has its code inline: its sha256 over the exact text.
+def _inline_hashes(pattern, html):
+    """The CSP source for each element of this kind that has its code inline: its sha256 over the exact text.
 
     The text is read off the finished page, which is safe only while no page embeds request-controlled
     markup: pages come from files, the upstream terminal and gateway strings, and the one user-chosen
     value in a script (a session name) is validated and JSON-encoded. A page that reflects input must
     not be served through this path.
     """
-    for match in _INLINE_SCRIPT.finditer(html):
-        attrs = match['attrs']
-        if 'src=' in attrs or 'application/json' in attrs:
-            continue
-        yield "'sha256-" + base64.b64encode(hashlib.sha256(match['body'].encode()).digest()).decode() + "'"
+    for match in pattern.finditer(html):
+        if 'src=' not in match['attrs'] and 'application/json' not in match['attrs']:
+            yield "'sha256-" + base64.b64encode(hashlib.sha256(match['body'].encode()).digest()).decode() + "'"
 
 
-def _csp(html):
-    return f"{CSP_BASE}; script-src 'self' 'wasm-unsafe-eval' {' '.join(sorted(set(_inline_script_hashes(html))))}".replace('  ', ' ')
+# The terminal clients (ttyd's xterm.js, driftty and noVNC) are vendored and set inline styles at
+# run time, which a hash cannot cover, so their pages keep inline styles; scripts stay strict.
+TERMINAL_PREFIXES = ('/s/', '/mobile/', '/browser/', '/static/vendor/driftty/')
 
 
-def _add_csp(response):
+def _untagged(path):
+    """The path without its release tag: /static/v-<tag>/x serves the same file as /static/x."""
+    return re.sub(r'^/static/v-[^/]+/', '/static/', path)
+
+
+def _csp(html, terminal=False):
+    if terminal:
+        styles = "'unsafe-inline'"
+    else:
+        styles = ' '.join(sorted(set(_inline_hashes(_INLINE_STYLE, html))))
+    scripts = ' '.join(sorted(set(_inline_hashes(_INLINE_SCRIPT, html))))
+    return f"{CSP_BASE}; script-src 'self' 'wasm-unsafe-eval' {scripts}; style-src 'self' {styles}".replace(' ;', ';').rstrip()
+
+
+def _add_csp(response, request=None):
     """The policy on every HTML page the gateway builds, hashed over that page's own inline scripts."""
     if (type(response) is web.Response and response.content_type == 'text/html' and isinstance(response.body, bytes)
             and 'Content-Security-Policy' not in response.headers):
-        response.headers['Content-Security-Policy'] = _csp(_html_text(response))
+        terminal = request is not None and _untagged(request.path).startswith(TERMINAL_PREFIXES)
+        response.headers['Content-Security-Policy'] = _csp(_html_text(response), terminal)
 
 
 def _html_text(response):

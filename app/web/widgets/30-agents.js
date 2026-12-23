@@ -10,7 +10,7 @@ devbox.registerWidget({
     const COLORS = {working: '#60a5fa', waiting: '#f59e0b', done: '#22c55e', idle: 'var(--muted)'};
     el.innerHTML = `
       <div class="rows"></div>
-      <div class="notify muted" style="margin-top:.5rem"></div>`;
+      <div class="notify muted wg-notify"></div>`;
     const rows = el.querySelector('.rows');
     const notify = el.querySelector('.notify');
 
