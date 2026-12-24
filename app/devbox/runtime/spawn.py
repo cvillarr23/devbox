@@ -147,8 +147,14 @@ def _ready_when():
     return "only when it is done from your side"
 
 
-def child_prompt(prompt, parent):
-    """Append the one context line that tells the child who spawned it."""
+PM_LINE = ("As a PM, don't poll: the digest wakes you for decisions, and for anything else run "
+           "`devbox watch child|pr|run ...` and end your turn. No until/sleep loops, and `gh pr view` only to read a "
+           "PR you are reviewing.")
+
+
+def child_prompt(prompt, parent, workflow=None):
+    """Append the one context line that tells the child who spawned it, and for a PM (WORKFLOW pm) how it
+    waits."""
     if not parent:
         return prompt
     session = parent.partition(":")[0]
@@ -158,6 +164,8 @@ def child_prompt(prompt, parent):
             "(`gh pr create --draft`) and mark one ready (`gh pr ready`) %s; "
             "devbox reports its review, checks and merge to `%s`. To wait for a PR's checks, run "
             "`devbox wait-ci` and end your turn instead of polling." % (session, _ready_when(), session))
+    if workflow == "pm":
+        line += " " + PM_LINE
     return (prompt.rstrip() + "\n\n" if prompt.strip() else "") + line
 
 
