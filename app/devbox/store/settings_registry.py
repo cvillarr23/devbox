@@ -185,7 +185,7 @@ SETTINGS = (
             'resends the whole context, so the cost follows the size, not the share of the window. Sessions only warn; '
             'they never hand off by themselves.', minimum=1000),
     Setting('sessions.context_high_tokens', 'int', usage.CONTEXT_HIGH, 'Sessions', 'live',
-            'Context size in tokens where the badge turns red, the agent is told to hand off, and the session\'s '
+            'Context size in tokens where the badge turns red, the agent is told its cost and to hand off at its next milestone, and the session\'s '
             'actions menu suggests Hand off to a new session. Below the warning level it counts as that level.',
             minimum=1000),
     Setting('sessions.context_window', 'str', 'auto', 'Sessions', 'live',
@@ -234,7 +234,7 @@ SETTINGS = (
             'Tell the agent on its next prompt which of its Needs-me items you ticked or dismissed.'),
     Setting('hooks.context_notice', 'bool', True, 'Messages', 'live',
             'When a session\'s context crosses the sessions.context_warn_tokens or sessions.context_high_tokens level, tell its agent once, '
-            'suggesting a hand-off. Only a PM (a session with children) is told: a worker\'s agent auto-compacts.'),
+            'with its cost and, at the high level, to hand off at its next milestone. Only a PM (a session with children) is told: a worker\'s agent auto-compacts.'),
     Setting('hooks.journal_reminder', 'bool', False, 'Messages', 'live',
             'When an agent finishes a turn after a long stretch with no journal entry, remind it once. Off: it adds a turn.'),
     Setting('hooks.journal_after', 'int', 2700, 'Messages', 'live',
