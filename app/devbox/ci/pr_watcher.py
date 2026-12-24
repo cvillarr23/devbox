@@ -17,6 +17,7 @@ import urllib.parse
 from pathlib import Path
 
 from devbox.ci import ci_waits
+from devbox.ci import github_health
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
@@ -73,7 +74,6 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 LOG_JOBS, LOG_LINES, LOG_LINE_CHARS, LOG_JOB_CHARS = 3, 12, 200, 800
 REVIEW_STATES = {"CHANGES_REQUESTED": "requested changes on", "COMMENTED": "commented on",
                  "APPROVED": "approved"}
-_warned = False
 STARTED = time.time()
 
 
@@ -223,19 +223,46 @@ async def _listed(rt, matched):
 MISSING = object()  # a PR or repository GitHub says does not exist (or this auth cannot see)
 
 
-async def _fetch(ref, missing=None):
-    """The GraphQL node of the PR REF ("owner/repo#N"), or None when it cannot be read: MISSING instead when
-    GitHub says there is no such PR or repository, so a CI wait on it ends at once."""
+GH_ERRORS = (RuntimeError, OSError, ValueError, asyncio.TimeoutError)
+
+
+async def _gh_json(argv, timeout):
+    """gh's JSON output for ARGV, with how the call went noted on github_health's `api` channel. Raises what
+    environments.run raises, or ValueError for output that is not JSON."""
+    try:
+        data = json.loads(await environments.run(argv, timeout=timeout))
+    except GH_ERRORS as exc:
+        github_health.note("api", exc)
+        raise
+    github_health.note("api")
+    return data
+
+
+def _unread(exc, missing):
+    """(node, failure) for a read that raised EXC: MISSING when GitHub says the thing does not exist, else None
+    with why it could not be read."""
+    failure = github_health.classify(exc)
+    return (missing if failure is None else None), failure
+
+
+async def _fetch_pr(ref, missing=None):
+    """(node, failure) for the PR REF ("owner/repo#N"): its GraphQL node, or None with why it could not be read;
+    MISSING with no failure when GitHub says there is no such PR or repository, so a CI wait on it ends at once."""
     repo, number = ref.rsplit("#", 1)
     owner_name, name = repo.split("/")
     try:
-        out = await environments.run(["gh", "api", "graphql", "-f", "query=" + PR_QUERY, "-f", "owner=" + owner_name,
-                                      "-f", "name=" + name, "-F", "number=" + number], timeout=FETCH_TIMEOUT)
-        return json.loads(out)["data"]["repository"]["pullRequest"]
-    except RuntimeError as exc:
-        return missing if "Could not resolve to a" in str(exc) else None
-    except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError):
-        return None
+        data = await _gh_json(["gh", "api", "graphql", "-f", "query=" + PR_QUERY, "-f", "owner=" + owner_name,
+                               "-f", "name=" + name, "-F", "number=" + number], FETCH_TIMEOUT)
+        return data["data"]["repository"]["pullRequest"], None
+    except GH_ERRORS as exc:
+        return _unread(exc, missing)
+    except (KeyError, TypeError):
+        return None, {"kind": "error", "reason": "unexpected answer from GitHub"}
+
+
+async def _fetch(ref, missing=None):
+    """The GraphQL node of the PR REF, or None when it cannot be read (MISSING instead, see _fetch_pr)."""
+    return (await _fetch_pr(ref, missing))[0]
 
 
 def _kept(old, current, wanted):
@@ -611,9 +638,33 @@ async def _finished_text(ref, url, ci):
 
 def _timeout_text(ref, wait, ci, url):
     hours = round((wait["deadline"] - wait["since"]) / 3600, 1)
+    if _never_read(wait, ci):
+        return "Stopped waiting for CI on %s after %gh: could not read it from GitHub (%s) (%s)" % (
+            ref, hours, wait["unread"], url)
     names = _names(ci["running"]) if ci and ci["running"] else (ci is None and wait.get("running")) or ""
     running = " with %s still running" % names if names else ""
     return "Stopped waiting for CI on %s after %gh%s (%s)" % (ref, hours, running, url)
+
+
+def _never_read(wait, ci):
+    """True when no read of WAIT's PR or commit worked in its whole life and one at least said why: the first
+    read that works pins the wait's SHA."""
+    return ci is None and not wait.get("sha") and bool(wait.get("unread"))
+
+
+def _unreadable_text(ref, failure, url):
+    """The message for a wait that gh cannot read and will not until someone acts: logged out, token refused,
+    no gh."""
+    return "Stopped waiting for CI on %s: %s (%s)" % (ref, github_health.advice(failure), url)
+
+
+def _note_unread(session, wait, failure):
+    """Keep why WAIT's last read failed, so a wait that never reads its PR can say why when it times out."""
+    if not failure or wait.get("unread") == failure["reason"]:
+        return wait
+    wait = {**wait, "unread": failure["reason"]}
+    ci_waits.update(session, wait)
+    return wait
 
 
 def _follow_head(session, wait, ci, now):
@@ -654,13 +705,17 @@ def _web_url(ref, sha=""):
     return "https://github.com/" + ref.replace("#", "/pull/")
 
 
-async def _wait_outcome(session, wait, node, now):
+async def _wait_outcome(session, wait, node, now, failure=None):
     """(ended, text, wait) for one wait: whether it is over, the message to send, and the wait as now stored.
-    NODE is the PR, or for a commit wait the commit; None when it could not be read, MISSING when it does not exist."""
+    NODE is the PR, or for a commit wait the commit; None when it could not be read (FAILURE says why, when gh
+    did), MISSING when it does not exist."""
     ref = wait["ref"]
     if node is MISSING:
         return True, "GitHub has no PR %s that devbox can read; stopped waiting for its CI (%s)" % (ref, _web_url(ref)), wait
+    if node is None and github_health.fatal(failure):
+        return True, _unreadable_text(ref, failure, _web_url(ref, wait.get("sha"))), wait
     if node is None:
+        wait = _note_unread(session, wait, failure)
         return now >= wait["deadline"], _timeout_text(ref, wait, None, _web_url(ref, wait.get("sha"))), wait
     if ci_waits.is_commit(ref):
         ci = ci_state(node)
@@ -711,7 +766,7 @@ def _live_uid(rt, name):
         return None
 
 
-async def _settle(rt, session, wait, pr, now):
+async def _settle(rt, session, wait, pr, now, failure=None):
     """End one wait whose outcome is in: send its message, then drop it, unless it was cancelled or restarted
     during the fetches or its session was replaced. The first decided text is kept on the wait, so a failed
     delivery retries that text, not a recomputed outcome."""
@@ -720,7 +775,7 @@ async def _settle(rt, session, wait, pr, now):
     if wait.get("outcome"):
         ended, text = True, wait["outcome"]
     else:
-        ended, text, wait = await _wait_outcome(session, wait, pr, now)
+        ended, text, wait = await _wait_outcome(session, wait, pr, now, failure)
     if not ended or not ci_waits.current(session, wait):
         return
     if not ci_waits.owned_by(session, wait, _live_uid(rt, session)):
@@ -750,15 +805,18 @@ def _target(wait):
 
 
 async def _fetch_commit(repo, rev):
-    """The commit node of REV (a SHA, branch or tag) in REPO, or None when it cannot be read."""
+    """(node, failure) for REV (a SHA, branch or tag) in REPO: its commit node, or None, with why it could not be
+    read when gh failed (none for a REV GitHub cannot resolve, which is retried until the timeout)."""
     owner_name, name = repo.split("/")
     try:
-        out = await environments.run(["gh", "api", "graphql", "-f", "query=" + COMMIT_QUERY, "-f", "owner=" + owner_name,
-                                      "-f", "name=" + name, "-f", "rev=%s^{commit}" % rev], timeout=FETCH_TIMEOUT)
-        commit = json.loads(out)["data"]["repository"]["object"]
-    except (RuntimeError, OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError):
-        return None
-    return commit if commit and "oid" in commit else None
+        data = await _gh_json(["gh", "api", "graphql", "-f", "query=" + COMMIT_QUERY, "-f", "owner=" + owner_name,
+                               "-f", "name=" + name, "-f", "rev=%s^{commit}" % rev], FETCH_TIMEOUT)
+        commit = data["data"]["repository"]["object"]
+    except GH_ERRORS as exc:
+        return _unread(exc, None)
+    except (KeyError, TypeError):
+        return None, None
+    return (commit if commit and "oid" in commit else None), None
 
 
 def _expired(wait, now):
@@ -789,9 +847,10 @@ async def wait_cycle(rt, now=None):
     async def one(target):
         async with gate:
             _polled[target] = time.time()
-            node = await (_fetch(target[1], MISSING) if target[0] == "pr" else _fetch_commit(target[1], target[2]))
+            node, failure = await (_fetch_pr(target[1], MISSING) if target[0] == "pr"
+                                   else _fetch_commit(target[1], target[2]))
             for session, wait in by_target[target]:  # under the gate: failed targets read their job logs too
-                await _settle(rt, session, wait, node, now)
+                await _settle(rt, session, wait, node, now, failure)
 
     pending = [asyncio.ensure_future(one(t)) for t in sorted(by_target, key=lambda t: (_polled.get(t, 0), t))]
     try:
@@ -861,19 +920,14 @@ async def cycle(rt):
 
 
 async def _cycle(rt):
-    global _warned
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - MERGED_WINDOW))
     query = "is:pr author:@me sort:updated-desc (is:open OR closed:>=%s)" % since  # closed: merged or not
     fetched = time.time()
     try:
-        out = await environments.run(["gh", "api", "graphql", "-f", "query=" + QUERY, "-f", "q=" + query], timeout=30)
-        prs = [p for p in json.loads(out)["data"]["search"]["nodes"] if p]
-    except (RuntimeError, OSError, ValueError, KeyError, asyncio.TimeoutError) as exc:
-        if not _warned:
-            print("pr_watcher: gh query failed: %s" % exc, file=sys.stderr)
-            _warned = True
-        return
-    _warned = False
+        data = await _gh_json(["gh", "api", "graphql", "-f", "query=" + QUERY, "-f", "q=" + query], 30)
+        prs = [p for p in data["data"]["search"]["nodes"] if p]
+    except (*GH_ERRORS, KeyError, TypeError):
+        return  # github_health logged it when the reads started failing
     stored = _load()
     result = dict(stored)
     matched = {}

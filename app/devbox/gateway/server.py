@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 import aiohttp
 from aiohttp import web
 from devbox.gateway import access_auth
+from devbox.ci import github_health
 from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
 from devbox.secrets import gh_login
@@ -1089,7 +1090,8 @@ async def github_status(request):
         status = {'host': gh_login.HOST, 'error': str(exc), 'env_token': gh_login.env_token(), 'login': gh.progress()}
     # While a login is pending the page polls every few seconds; the target is looked up once it ends.
     pending = status['login']['state'] == 'pending'
-    return web.json_response({**status, **({} if pending else await _github_target(request.app['runtime']))})
+    watcher = {'watcher': github_health.summary().get('api')}
+    return web.json_response({**status, **watcher, **({} if pending else await _github_target(request.app['runtime']))})
 
 
 async def _github_target(runtime):
@@ -1106,8 +1108,14 @@ async def _github_target(runtime):
 def _github_login(runtime):
     """The gateway's GitHub login, which hands each new login on to the environment sessions run in."""
     login = gh_login.GhLogin()
-    login.on_login = lambda: _deliver_github_token(runtime, login)
+    login.on_login = lambda: _after_github_login(runtime, login)
     return login
+
+
+async def _after_github_login(runtime, login):
+    """Forget the watcher's failed reads, so wait-ci takes waits again before its next pass, then deliver the token."""
+    github_health.forget('api')
+    return await _deliver_github_token(runtime, login)
 
 
 async def _deliver_github_token(runtime, login):
@@ -1285,7 +1293,7 @@ async def _doctor_data(rt):
             {k: a.get(k) for k in ('agent', 'pane', 'state', 'source', 'updated_at', 'pid', 'pid_start')}
             for a in rt.status(n)['agents']]} for n in rt.sessions],
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
-        'update': updates.doctor(rt)}
+        'update': updates.doctor(rt), 'github': github_health.summary()}
 
 
 async def doctor(request):

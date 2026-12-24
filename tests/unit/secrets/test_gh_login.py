@@ -11,6 +11,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.ci import github_health
 from devbox.secrets import gh_login
 from devbox.runtime import runtime
 from devbox.gateway import server
@@ -301,6 +302,17 @@ async def test_routes_log_in_and_out_without_showing_the_token(devbox, gh):
     assert TOKEN not in text
     out = await post(client, '/api/github/logout')
     assert (await out.json())['logged_in'] is False
+
+
+@pytest.mark.asyncio
+async def test_a_login_clears_the_watchers_failed_reads_so_wait_ci_takes_waits_again(devbox, gh):
+    client, app = devbox
+    github_health.note('api', RuntimeError('To get started with GitHub CLI, please run:  gh auth login'))
+    assert (await (await client.get('/api/github')).json())['watcher']['reason'] == 'not logged in'
+    await post(client, '/api/github/login')
+    await finish(app['github'], gh, 'success')
+    assert github_health.blocked() is None
+    assert (await (await client.get('/api/github')).json())['watcher'] is None
 
 
 @pytest.mark.asyncio

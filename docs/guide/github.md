@@ -10,6 +10,8 @@ The gateway's `gh` drives the PR watcher, `devbox wait-ci` and the PR links on s
 
 The device flow needs no callback URL, so it works behind Cloudflare Access or any other proxy in front of the dashboard. The PR watcher and `wait-ci` use the new login on their next poll, with no restart.
 
+The **PR watcher** row says whether the gateway's last read of GitHub worked ("Reading GitHub") or why it failed. While it fails because `gh` is logged out or its token was refused, `devbox wait-ci` refuses new waits and ends pending ones with that reason instead of timing out after hours. A login here clears that at once.
+
 `gh` asks for its default scopes (`repo`, `read:org` and `gist`) plus `workflow`, and sets `https` as the git protocol for github.com.
 
 ## Where the token lives

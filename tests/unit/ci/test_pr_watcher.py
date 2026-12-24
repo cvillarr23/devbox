@@ -964,6 +964,90 @@ def test_an_unknown_commit_times_out(waits):
     assert sent[0][2].startswith("Stopped waiting for CI on o/r@nope after ")
 
 
+LOGGED_OUT = ("To get started with GitHub CLI, please run:  gh auth login\n"
+              "Alternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.")
+
+
+def gh_fails(monkeypatch, error):
+    """Make every `gh api graphql` call raise ERROR, or with a list the next ones, each popped from its front: once
+    the list is empty gh works again."""
+    real = environments.run
+
+    async def failing(argv, data=None, timeout=20):
+        if argv[:3] == ["gh", "api", "graphql"] and (not isinstance(error, list) or error):
+            raise error.pop(0) if isinstance(error, list) else error
+        return await real(argv, data, timeout)
+
+    monkeypatch.setattr(environments, "run", failing)
+
+
+def test_a_wait_ends_at_once_when_the_gateways_gh_is_not_logged_in(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+    gh_fails(monkeypatch, RuntimeError(LOGGED_OUT))
+    wait_cycle(rt, now=1015)
+    assert sent == [("c1", "github", "Stopped waiting for CI on o/r#5: the gateway's gh is not logged in "
+                                     "(Settings → GitHub, gh auth login or GH_TOKEN) (https://github.com/o/r/pull/5)")]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_commit_wait_ends_at_once_when_github_refuses_the_token(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@main", now=1000)
+    gh_fails(monkeypatch, RuntimeError("HTTP 401: Bad credentials (https://api.github.com/graphql)"))
+    wait_cycle(rt, now=1015)
+    [(_, _, body)] = sent
+    assert body.startswith("Stopped waiting for CI on o/r@main: GitHub refused the gateway's gh token (HTTP 401")
+    assert body.endswith("(https://github.com/o/r/commit/main)")
+
+
+def test_a_wait_whose_reads_all_fail_says_so_when_it_times_out(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", timeout=600, now=1000)
+    gh_fails(monkeypatch, RuntimeError("HTTP 502: Bad Gateway"))
+    wait_cycle(rt, now=1015)
+    assert sent == [] and pr_watcher.ci_waits.listing("c1")[0]["unread"] == "HTTP 502: Bad Gateway"
+    wait_cycle(rt, now=1600)  # past the deadline: no fetch, the stored reason is used
+    assert sent == [("c1", "github", "Stopped waiting for CI on o/r#5 after 0.2h: could not read it from GitHub "
+                                     "(HTTP 502: Bad Gateway) (https://github.com/o/r/pull/5)")]
+
+
+def test_a_wait_read_once_keeps_its_running_checks_when_later_reads_fail(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", timeout=600, now=1000)
+    node[0] = ci_pr([run_node("build", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt, now=1015)
+    gh_fails(monkeypatch, RuntimeError("HTTP 502: Bad Gateway"))
+    wait_cycle(rt, now=1030)
+    wait_cycle(rt, now=1600)
+    assert sent == [("c1", "github", "Stopped waiting for CI on o/r#5 after 0.2h with build still running "
+                                     "(https://github.com/o/r/pull/5)")]
+
+
+def test_wait_ci_refuses_a_wait_while_the_gateways_gh_is_logged_out(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    store.update_meta("c10", {"prs": ["o/r#4"]})
+    rt.wait_ci("c10", {"pr": "o/r#3"})
+    gh_fails(monkeypatch, [RuntimeError(LOGGED_OUT)])
+    cycle(rt)
+    with pytest.raises(ValueError, match="devbox cannot check CI: the gateway's gh is not logged in"):
+        rt.wait_ci("c10", {})
+    assert [w["ref"] for w in rt.wait_ci("c10", {"action": "list"})["waits"]] == ["o/r#3"]
+    assert rt.wait_ci("c10", {"action": "cancel"}) == {"cancelled": ["o/r#3"]}
+    cycle(rt)  # gh works again
+    assert rt.wait_ci("c10", {})["wait"]["ref"] == "o/r#4"
+
+
+def test_the_watcher_logs_when_gh_starts_failing_and_when_it_works_again(waits, monkeypatch, capsys):
+    rt, sent, prs, node, logs, calls = waits
+    gh_fails(monkeypatch, [RuntimeError(LOGGED_OUT), RuntimeError(LOGGED_OUT)])
+    cycle(rt)
+    cycle(rt)
+    cycle(rt)
+    assert [line for line in capsys.readouterr().err.splitlines() if line.startswith("github:")] == [
+        "github: api reads failing (auth): not logged in", "github: api reads work again"]
+
+
 def test_parse_ref_forms():
     parse = pr_watcher.ci_waits.parse_ref
     assert parse("O/R@Feature/X") == "O/R@Feature/X" and parse("o/r@0123abc", known="o/r#1") == "o/r@0123abc"
@@ -1027,13 +1111,13 @@ def test_a_wait_cancelled_or_restarted_during_its_fetch_is_left_alone(waits, mon
     rt, sent, prs, node, logs, calls = waits
     pr_watcher.ci_waits.add("c1", "o/r#5")
     node[0] = ci_pr([run_node("test")])
-    real = pr_watcher._fetch
+    real = pr_watcher._fetch_pr
 
     async def restarting(ref, missing=None):
         pr_watcher.ci_waits.add("c1", "o/r#5", timeout=900)  # the agent restarts its wait meanwhile
         return await real(ref, missing)
 
-    monkeypatch.setattr(pr_watcher, "_fetch", restarting)
+    monkeypatch.setattr(pr_watcher, "_fetch_pr", restarting)
     wait_cycle(rt)
     [wait] = pr_watcher.ci_waits.listing("c1")
     assert sent == [] and wait["deadline"] - wait["since"] == 900
