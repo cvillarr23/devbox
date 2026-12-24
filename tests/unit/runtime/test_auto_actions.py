@@ -103,16 +103,32 @@ async def test_only_plan_prompts_are_answered_and_only_when_on(env):
     assert [a[2]['prompt_id'] for a in rt.answers] == ['0-1']
     assert LOG == [('s', 'user_action', {'actor': 'devbox', 'via': 'auto', 'viewer': None, 'policy': None, 'action': 'answer',
                                          'target': 's:0', 'prompt_id': '0-1', 'prompt_type': 'plan',
-                                         'choice': 'yes_manual', 'text': None, 'result': 'delivered'})]
+                                         'choice': 'yes_auto', 'text': None, 'result': 'delivered'})]
 
 
 @pytest.mark.asyncio
-async def test_a_busy_answer_is_tried_again(env):
+async def test_a_busy_answer_is_tried_again_without_an_audit(env):
     META['auto_approve_plans'] = True
     auto, rt = auto_actions.AutoActions(), Runtime()
     rt.result = {'result': 'busy'}
     node = {'attention': {'reason': 'plan'}, 'prompts': [prompt('plan', '0-1')]}
-    await run(auto, rt, node)
+    for _ in range(5):
+        await run(auto, rt, node)
+    assert LOG == []
     rt.result = {'result': 'delivered'}
     await run(auto, rt, node)
-    assert len(rt.answers) == 2
+    assert len(rt.answers) == 6 and len(LOG) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failing_answer_gives_up_after_three_tries_and_logs_it_once(env):
+    META['auto_approve_plans'] = True
+    auto, rt = auto_actions.AutoActions(), Runtime()
+    rt.result = {'result': 'failed', 'reason': 'x'}
+    node = {'attention': {'reason': 'plan'}, 'prompts': [prompt('plan', '0-1')]}
+    for _ in range(6):
+        await run(auto, rt, node)
+    assert len(rt.answers) == 3 and len(LOG) == 3
+    assert 'giving up' in LOG[-1][2]['result'] and all('giving up' not in e[2]['result'] for e in LOG[:2])
+    await run(auto, rt, {'attention': {'reason': 'plan'}, 'prompts': [prompt('plan', '0-2')]})
+    assert len(rt.answers) == 4  # a new prompt is tried afresh

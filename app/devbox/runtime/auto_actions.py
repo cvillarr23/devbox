@@ -10,7 +10,8 @@ from devbox.messaging import message_router, messages
 from devbox.store import devbox_store as store
 from devbox.store import events, settings_registry
 
-APPROVE_CHOICE = 'yes_manual'
+APPROVE_CHOICE = 'yes_auto'  # like a PM's delegated approval: the agent isn't then asked about every edit
+MAX_FAILURES = 3
 NUDGE_BODY = ('devbox: you have made no progress for %d minutes. Reply with your status, or carry on '
               'if you are still working.')
 
@@ -18,7 +19,7 @@ NUDGE_BODY = ('devbox: you have made no progress for %d minutes. Reply with your
 class AutoActions:
     def __init__(self):
         self.stalls = {}      # session -> the stall `since` already seen (nudged, or present at first sight)
-        self.answered = {}    # session -> plan prompt ids already tried
+        self.answered = {}    # session -> {plan prompt id: failed answers so far, MAX_FAILURES once settled}
 
     def forget(self, name):
         self.stalls.pop(name, None)
@@ -69,13 +70,15 @@ class AutoActions:
             print('auto-nudge: %s: %s' % (name, type(exc).__name__), flush=True)
 
     def _unanswered_plans(self, name, node):
-        done = self.answered.setdefault(name, set())
-        pending = [p for p in node.get('prompts', ()) if p.get('type') == 'plan' and p.get('id') not in done]
-        done.update(p['id'] for p in pending)
-        return pending
+        tries = self.answered.setdefault(name, {})
+        return [p for p in node.get('prompts', ()) if p.get('type') == 'plan' and tries.get(p.get('id'), 0) < MAX_FAILURES]
 
     async def _approve(self, runtime, name, prompt):
-        """Answer one plan prompt like the user would, audited as `auto`. Other prompt types never get here."""
+        """Answer one plan prompt like the user would, audited as `auto`. Other prompt types never get here.
+
+        A busy answer (the user is typing) is tried again next pass and not audited. A failure is audited and
+        retried until MAX_FAILURES, whose audit says it gave up; the prompt then stays open for the user."""
+        tries = self.answered[name]
         audit = {'actor': 'devbox', 'via': 'auto', 'viewer': None, 'policy': None, 'action': 'answer',
                  'target': '%s:%s' % (name, prompt['id'].split('-')[0]), 'prompt_id': prompt['id'],
                  'prompt_type': 'plan', 'choice': APPROVE_CHOICE, 'text': None}
@@ -84,8 +87,14 @@ class AutoActions:
             outcome = result.get('result') or 'failed'
         except Exception as exc:
             outcome = 'failed:' + type(exc).__name__
-        if outcome in ('busy', 'failed') or outcome.startswith('failed'):
-            self.answered[name].discard(prompt['id'])  # the prompt is still open: try again next pass
+        if outcome == 'busy':
+            return
+        if outcome.startswith('failed'):
+            tries[prompt['id']] = tries.get(prompt['id'], 0) + 1
+            if tries[prompt['id']] >= MAX_FAILURES:
+                outcome += ' (giving up after %d tries)' % MAX_FAILURES
+        else:
+            tries[prompt['id']] = MAX_FAILURES  # delivered, or stale: nothing left to answer
         try:
             events.append(name, 'user_action', **audit, result=outcome)
         except (OSError, ValueError) as exc:
