@@ -1,6 +1,11 @@
 import {create as createLeases} from '../ui/terminal/typing-lease.js';
 import {resolveMode} from '../ui/terminal/client-mode.js';
 import {mount as mountBrowserPanel} from '../ui/terminal/browser-panel.js';
+import {onAttention} from '../ui/app/attention-feed.js';
+import {titleWith} from '../ui/app/attention-feed-model.js';
+import {h, render} from 'preact';
+import {LifecycleStrip} from '../ui/base/attention.js';
+import {cardPr} from '../ui/session/home-model.js';
 
 // The release-tagged /static/ prefix this script was served under, so its imports share the page's modules.
 const ASSET = new URL('../', import.meta.url).pathname;
@@ -154,18 +159,20 @@ function applyMeta(m) {
   for (const cb of metaListeners) { try { cb({...m}); } catch (e) { console.error(e); } }
 }
 
-// --- agent status: favicon badge, title prefix, ack, notifications ------
+// --- agent status: favicon badge, title prefix and needs-you count, ack ------
+// Browser notifications come from attention-feed.js: one per session entering needs, on every page.
 const STATUS_PREFIX = {working: '⏳ ', waiting: '❗ ', done: '✓ '};
-const NOTIFY_TEXT = {waiting: 'is waiting for input', done: 'finished'};
 const statusListeners = new Set();
 let status = {state: 'idle', agents: []};
 let statusLoaded = false;
 let spinFrame = 0;
 let doneTimer = null;
+let needsCount = 0;
 const tabActive = () => document.visibilityState === 'visible' && document.hasFocus();
 
-// SVG favicons don't animate, so "working" is redrawn frame by frame.
-function iconSvg(color, state, frame) {
+// SVG favicons don't animate, so "working" is redrawn frame by frame. NEEDS (sessions that need you,
+// anywhere) adds an amber dot at the top left, unless this session's own badge already says waiting.
+function iconSvg(color, state, frame, needs) {
   let dot = `<circle cx="16" cy="16" r="14" fill="${color}"/>`;
   let badge = '';
   if (state === 'working') {
@@ -180,19 +187,38 @@ function iconSvg(color, state, frame) {
     badge = '<circle cx="23" cy="23" r="9" fill="#22c55e" stroke="#111" stroke-width="2"/>' +
       '<path d="M18.5 23.2l3 3 5.5-6" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>';
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${dot}${badge}</svg>`;
+  const elsewhere = needs > 0 && state !== 'waiting' ? '<circle cx="7" cy="7" r="6" fill="#f59e0b" stroke="#111" stroke-width="2"/>' : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${dot}${badge}${elsewhere}</svg>`;
 }
 
 function renderChrome() {
-  document.title = (STATUS_PREFIX[status.state] || '') + (meta.title || NAME);
-  const svg = iconSvg(meta.color || '#4b5563', status.state, spinFrame);
+  document.title = titleWith((STATUS_PREFIX[status.state] || '') + (meta.title || NAME), needsCount);
+  const svg = iconSvg(meta.color || '#4b5563', status.state, spinFrame, needsCount);
   document.getElementById('favicon').href = 'data:image/svg+xml,' + encodeURIComponent(svg);
 }
+onAttention((msg) => { if ('count' in msg && msg.count !== needsCount) { needsCount = msg.count; renderChrome(); } });
 setInterval(() => {
   if (status.state !== 'working') return;
   spinFrame = (spinFrame + 1) % 8;
   renderChrome();
 }, 250);
+
+// --- lifecycle strip: the session's workflow steps and one line per PR, under the header ------
+let lifeTicket = 0;
+function drawLifecycle(entry) {
+  const box = document.getElementById('h-life');
+  const att = entry && entry.attention;
+  const prs = ((entry && entry.pr_list) || []).map(cardPr).filter(Boolean);
+  box.hidden = !(att && att.steps && att.steps.length);
+  render(box.hidden ? null : h(LifecycleStrip, {att, prs, list: true}), box);
+}
+// Re-read while the page is visible; a slower answer never replaces a newer one.
+async function refreshLifecycle() {
+  if (document.hidden) return;
+  const mine = ++lifeTicket;
+  const r = await api('').catch(() => null);
+  if (mine === lifeTicket && r && r.ok) drawLifecycle(r.data);
+}
 
 // --- reconnect -----------------------------------------------------------
 // Reload the terminal iframe (xterm or the mobile client) so it attaches to a
@@ -276,7 +302,6 @@ function renderCiWait(ciWait) {
 }
 
 function setStatus(next) {
-  const prev = status;
   status = next;
   renderConnection(next);
   renderContext(next.usage);
@@ -287,7 +312,6 @@ function setStatus(next) {
   unread.style.cursor = 'pointer';
   unread.onclick = () => window.devboxWorkspace && window.devboxWorkspace.openMessages && window.devboxWorkspace.openMessages(null);
   unread.title = next.unread + ' unread devbox message' + (next.unread === 1 ? '' : 's') + ' (devbox-msg inbox)';
-  if (statusLoaded) notifyTransitions(prev, next);
   const first = !statusLoaded;
   statusLoaded = true;
   renderChrome();
@@ -326,21 +350,6 @@ async function ackDone() {
 document.addEventListener('visibilitychange', () => maybeAck(document.visibilityState === 'visible'));
 addEventListener('focus', () => maybeAck(true));
 
-function notifyTransitions(prev, next) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  if (!prefs.get('notify', true) || tabActive()) return;
-  const before = {};
-  for (const a of prev.agents) before[a.pane] = a.state;
-  for (const a of next.agents) {
-    if (!NOTIFY_TEXT[a.state] || before[a.pane] === a.state || (a.state === 'done' && a.acked)) continue;
-    const n = new Notification(`${meta.title || NAME}: ${a.agent} ${NOTIFY_TEXT[a.state]}`, {
-      tag: `devbox-${NAME}-${a.pane}`,
-      body: `pane ${a.pane}`,
-      icon: document.getElementById('favicon').href,
-    });
-    n.onclick = () => { window.focus(); focusTerminal(); n.close(); };
-  }
-}
 
 // Widget files load as modules, so a component widget can import from devbox/ui. A widget or a
 // host that fails to load shows in the sidebar and leaves the rest of the page running.
@@ -514,6 +523,8 @@ async function watchForChildren() {
   term.addEventListener('load', focusTerminal);
   const {title, description, cwd, color, work_item, prs, layout} = s;
   applyMeta({title, description, cwd, color, work_item, prs, layout});
+  drawLifecycle(s);
+  setInterval(refreshLifecycle, 15000);
 
   await startWidgets();
   mountBrowserPanel({api, term, focusTerminal});

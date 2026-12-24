@@ -1,6 +1,7 @@
 // The child pane: the child's header, its prompt cards and links, a scratch shell's view, and the
 // New child form, drawn with the components into the pane's boxes.
-import {html, render, useState, useEffect, useRef, Badge, Button, CiWaitBadge, Empty, Field, Input, Select, Textarea, StateDot} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, Badge, Button, CiWaitBadge, Empty, Field, Input, Select, Textarea, StateDot, LifecycleStrip, registry} from 'devbox/ui';
+import {cardPr} from '../ui/session/home-model.js';
 import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
 import {post} from './dom.js';
 import {select, showMessages} from './index.js';
@@ -25,14 +26,18 @@ export function renderChild() {
 // leaves the count alone. An older gateway sends only the count.
 const linksRev = (n) => (n.link_ids ? n.link_ids.join(',') : String(n.links || 0));
 
-// Title, name and ⋯, then state, agent and branch, PRs, the typing chip, work item and unread mail.
+// Title, name and ⋯, then state, agent and branch, the attention reason, PRs, the typing chip, work
+// item and unread mail, then the lifecycle strip with a line per PR when there are several.
 function Header({n}) {
+  const Reason = registry.get('attention-reason');
+  const prs = M.prList(n).map(cardPr).filter(Boolean);
   const parts = [n.state + (n.agents && n.agents[0] ? ' · ' + n.agents[0].agent : '')];
   if (n.branch) parts.push(n.branch);
   return html`<div class="ws-title"><${StateDot} state=${n.state}/><strong>${n.title || n.name}</strong>${n.title && html`<span class="muted">${n.name}</span>`}
       <div class="ws-actions"><${SessionMenu} key=${n.name} n=${n} inHeader/></div></div>
-    <div class="ws-bar"><span>${parts.join(' · ')}</span><${CiWaitBadge} ciWait=${n.ci_wait}/><${PrPills} node=${n}/><${TypingChip} n=${n}/><${WorkItemPill} item=${n.work_item}/>
-      ${n.unread > 0 && html`<${Button} size="sm" icon="message" title="Open the message thread" onClick=${() => showMessages(n.name)}>${n.unread}<//>`}</div>`;
+    <div class="ws-bar"><span>${parts.join(' · ')}</span>${n.attention && html`<${Reason} att=${n.attention} todo=${n.todo && n.todo.total ? [n.todo.done, n.todo.total] : undefined} prs=${prs}/>`}<${CiWaitBadge} ciWait=${n.ci_wait}/><${PrPills} node=${n}/><${TypingChip} n=${n}/><${WorkItemPill} item=${n.work_item}/>
+      ${n.unread > 0 && html`<${Button} size="sm" icon="message" title="Open the message thread" onClick=${() => showMessages(n.name)}>${n.unread}<//>`}</div>
+    ${n.attention && html`<div class="ws-life"><${LifecycleStrip} att=${n.attention} prs=${prs}/></div>`}`;
 }
 
 // The one typing signal. Its slot is always there (hidden, not removed), so it never moves the layout.

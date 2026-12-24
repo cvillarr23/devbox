@@ -9,6 +9,7 @@ import {attentionCommand, attentionError} from '../ui/session/session-actions.js
 import {joinPm} from '../ui/session/membership.js';
 import {openReport} from '../ui/app/report-dialog.js';
 import {mountUpdateBanner} from '../ui/app/update-banner.js';
+import {mountChrome} from '../ui/app/attention-feed.js';
 
 const C = window.DEVBOX_CONFIG;
 const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;
@@ -258,3 +259,4 @@ function Home() {
 
 render(html`<${Home}/>`, document.getElementById('home'));
 mountUpdateBanner(document.getElementById('update'));
+mountChrome();

@@ -67,7 +67,7 @@ devbox.registerWidget({
       } else {
         const on = ctx.prefs.get('notify', true);
         btn.textContent = on ? 'Notifications on' : 'Notifications off';
-        btn.title = 'Notify when an agent needs input or finishes while this tab is in the background';
+        btn.title = 'Notify when a session starts needing you while devbox is in the background';
         btn.onclick = () => { ctx.prefs.set('notify', !on); renderNotify(); ctx.focusTerminal(); };
       }
       notify.appendChild(btn);

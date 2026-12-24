@@ -26,13 +26,23 @@ test('rail rows hide grandchildren but still aggregate them',()=>{
   const s=snap([node('pm','idle',['a','b']),node('a','working',['a1','a2']),node('a1','waiting',[],{prompts:[{id:'0-1'}]}),
     node('a2','working'),node('b','done')]);
   const rows=M.railRows(s,new Set());
-  assert.deepEqual(rows.map(r=>r.name),['a','b']);
+  assert.deepEqual(rows.map(r=>r.name),['a','b'],'a ranks by the prompt below it');
   assert.equal(rows[0].descendants,2);
   assert.equal(rows[0].aggregate,'1 waiting, 1 working');
   assert.equal(rows[0].aggregateState,'waiting');
   assert.equal(M.promptCount(s.nodes,'pm'),1,'a collapsed prompt is still counted');
   const open=M.railRows(s,new Set(['a']));
   assert.deepEqual(open.map(r=>[r.name,r.depth]),[['a',0],['a1',1],['a2',1],['b',0]]);
+});
+
+test('rail rows sort by attention level, the oldest first, and a folded row leads with the worst level below it',()=>{
+  const att=(level,since)=>({attention:{level,reason:'x',since,steps:[]}});
+  const s=snap([node('pm','idle',['idle1','ok','late','early','sub']),node('idle1','idle',[],att('idle')),node('ok','working',[],att('ontrack',5)),
+    node('late','waiting',[],att('needs',300)),node('early','waiting',[],att('needs',100)),node('sub','working',['subkid'],att('ontrack',1)),node('subkid','done',[],att('check',50))]);
+  const rows=M.railRows(s,new Set());
+  assert.deepEqual(rows.map(r=>r.name),['early','late','sub','ok','idle1']);
+  const sub=rows.find(r=>r.name==='sub');
+  assert.deepEqual([sub.level,sub.groupLevel],['ontrack','check']);
 });
 
 test('a parent loop does not hang the rail or the aggregate',()=>{

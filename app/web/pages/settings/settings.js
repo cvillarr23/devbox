@@ -4,6 +4,8 @@ import {html, render, useState, useEffect, useRef, Section, Stack, Field, Input,
 import {appearance, resolved, setAppearance, setDensity, density} from '../../ui/theme/boot.js';
 import {THEMES, themeOf, canFollow, themeText, themeHint, modeHint, followHint} from '../../ui/theme/theme-model.js';
 import {api} from './settings-api.js';
+import {mountChrome} from '../../ui/app/attention-feed.js';
+import {REASONS_BY_LEVEL, LEVELS, LEVEL_LABEL, parseLevels, withLevel} from '../../ui/session/attention-model.js';
 import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, GitHubSection, SecuritySection, AboutSection} from './settings-sections.js';
 
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
@@ -52,6 +54,34 @@ function SettingField({setting, onSave}) {
 
 function RegistrySection({section, onSave, children}) {
   return html`<${Section} title=${section.name} heading=${2}>${section.settings.map((s) => html`<${SettingField} key=${s.key} setting=${s} onSave=${onSave}/>`)}${children}<//>`;
+}
+
+const LEVEL_OPTIONS = LEVELS.map((l) => ({value: l, label: LEVEL_LABEL[l]}));
+
+// attention.levels as one level picker per reason; each change saves the whole override list. The text
+// is kept here too, so two quick picks both build on the first before it is saved.
+function AttentionLevels({setting, onSave}) {
+  const [text, setText] = useState(setting.value || '');
+  useEffect(() => setText(setting.value || ''), [setting.value]);
+  const moved = parseLevels(text);
+  const pick = (reason) => (level) => {
+    const next = withLevel(text, reason, level);
+    setText(next);
+    onSave(setting.key, next);
+  };
+  return html`<div data-key=${setting.key}><${Field} id="f-attention-levels" label=${html`${setting.key} <${Badge} tone=${setting.source === 'default' ? '' : 'accent'}>${setting.source}<//>`}
+      hint="The level each reason raises. Needs you notifies, Check soon and On track don't, Idle hides the reason.">
+    <div class="att-levels" role="group" aria-label="Level for each reason">${REASONS_BY_LEVEL.map(([reason, level, what]) => html`
+      <div class="att-level" key=${reason}><label for=${'f-level-' + reason}><code>${reason}</code><span>${what}</span></label>
+        <${Select} id=${'f-level-' + reason} value=${moved[reason] || level} options=${LEVEL_OPTIONS} disabled=${setting.read_only} onChange=${pick(reason)}/></div>`)}</div><//>
+    ${!setting.read_only && setting.source === 'local.toml' && html`<${Button} size="sm" variant="ghost" onClick=${() => onSave(setting.key, null)}>Reset to default<//>`}</div>`;
+}
+
+// Settings → Attention: the stall time, the levels as pickers rather than text, and Clear done when I view it.
+function AttentionSection({section, onSave}) {
+  return html`<${Section} title="Attention" heading=${2}>${section.settings.map((s) => (s.key === 'attention.levels'
+    ? html`<${AttentionLevels} key=${s.key} setting=${s} onSave=${onSave}/>`
+    : html`<${SettingField} key=${s.key} setting=${s} onSave=${onSave}/>`))}<//>`;
 }
 
 // Re-renders when boot.js changes the root's theme or mode, as it does when the OS switches; returns a
@@ -154,7 +184,9 @@ function App() {
   const named = (name) => (sections || []).find((s) => s.name === name);
   const known = [...ORDER_BEFORE, ...ORDER_AFTER];
   const middle = (sections || []).filter((s) => !known.includes(s.name)).map((s) => s.name);
-  const registry = (name) => named(name) && html`<${RegistrySection} key=${name} section=${named(name)} onSave=${save}>${name === 'Updates' && html`<${UpdatesSection}/>`}<//>`;
+  const registry = (name) => named(name) && (name === 'Attention'
+    ? html`<${AttentionSection} key=${name} section=${named(name)} onSave=${save}/>`
+    : html`<${RegistrySection} key=${name} section=${named(name)} onSave=${save}>${name === 'Updates' && html`<${UpdatesSection}/>`}<//>`);
   return html`<${TopBar} crumb="Settings"><a href="/">Sessions</a><//>
     <main class="dx-page"><p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>
     ${pending.size > 0 && html`<${RestartBar}/>`}
@@ -171,3 +203,4 @@ function App() {
 }
 
 render(html`<${App}/>`, document.getElementById('app'));
+mountChrome();

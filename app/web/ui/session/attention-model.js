@@ -206,3 +206,35 @@ export function tomorrowNine(nowMs = Date.now()) {
 export const nudgeMessage = () => ({to: 'pm', kind: 'question', body: 'Are you stuck? Nothing has moved for a while: say what you are waiting on, or carry on.'});
 export const tellPmMessage = (child) => ({to: 'pm', kind: 'update', body: `${child} is done and waiting for you to reap it: review its report, then kill it or give it new work.`});
 
+// --- Settings → Attention: attention.levels moves reasons to another level ------------------------------
+
+// Each reason's default level and what raises it, as docs/design/attention.md lists them.
+export const REASONS_BY_LEVEL = [
+  ['prompt', 'needs', 'A permission, trust or input prompt'], ['question', 'needs', 'A question prompt'],
+  ['plan', 'needs', 'A plan waiting for approval'], ['stuck', 'needs', 'An uninterruptible kernel wait'],
+  ['ci_red', 'needs', 'Failed checks on an open PR'], ['pr_ready', 'needs', 'A PR ready for your review'],
+  ['blocked', 'needs', 'A todo in state blocked'], ['needs_item', 'needs', 'An open Needs-me item'],
+  ['step', 'needs', 'A workflow step that waits on you'], ['stalled', 'check', 'Working, with no progress for the stall time'],
+  ['unreaped', 'check', 'A done child its PM has not killed'], ['done', 'check', 'Done'],
+  ['changes_requested', 'ontrack', 'Review asked for changes; the agent is on it'], ['ci_wait', 'ontrack', 'Checks running'],
+  ['working', 'ontrack', 'Working'],
+];
+const DEFAULT_LEVEL = Object.fromEntries(REASONS_BY_LEVEL.map(([r, l]) => [r, l]));
+
+// {reason: level} from "stalled=needs, done=idle", leaving out pairs that don't parse (the gateway
+// refuses those, so a stored value only has good ones) and pairs that repeat the default.
+export function parseLevels(text) {
+  const out = {};
+  for (const part of String(text || '').split(',')) {
+    const [reason, level] = part.split('=').map((x) => x.trim());
+    if (reason in DEFAULT_LEVEL && LEVELS.includes(level) && DEFAULT_LEVEL[reason] !== level) out[reason] = level;
+  }
+  return out;
+}
+
+// The setting's text for OVERRIDES, in the reasons' order, with defaults left out ('' for none).
+export const formatLevels = (overrides) => REASONS_BY_LEVEL
+  .filter(([r]) => overrides[r] && overrides[r] !== DEFAULT_LEVEL[r]).map(([r]) => `${r}=${overrides[r]}`).join(', ');
+
+// TEXT with REASON moved to LEVEL (back to its default drops it).
+export const withLevel = (text, reason, level) => formatLevels({...parseLevels(text), [reason]: level});

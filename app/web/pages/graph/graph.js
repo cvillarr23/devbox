@@ -6,6 +6,7 @@ import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, Pag
 import {build, layout, place, tree, needsMe, issueLinks, structureKey, KINDS} from '../../ui/session/graph-model.js';
 import * as H from '../../ui/session/home-model.js';
 import * as S from '../../ui/session/cards-model.js';
+import {mountChrome} from '../../ui/app/attention-feed.js';
 
 const C = window.DEVBOX_CONFIG;
 const ROOT = new URLSearchParams(location.search).get('root') || '';
@@ -161,3 +162,4 @@ function Graph() {
 }
 
 render(html`<${Graph}/>`, document.getElementById('graph'));
+mountChrome();

@@ -129,3 +129,11 @@ test('the attention components render nothing without data, and name what colour
   assert.match(render(h(StepTrack, {att: ATTENTION.severalPrs})), /style="--p:50%;?"/);
   assert.match(render(h(LevelHeader, {level: 'idle', count: 2, folded: true, onToggle() {}})), /<h2 class="dx-lvl idle"><button type="button" class="tw" aria-expanded="false"/);
 });
+
+test('attention.levels round-trips, dropping defaults and pairs that do not parse', () => {
+  assert.deepEqual(A.parseLevels('stalled=needs, done=idle, prompt=needs, bogus=needs, ci_red=nowhere'), {stalled: 'needs', done: 'idle'});
+  assert.equal(A.formatLevels({done: 'idle', stalled: 'needs', working: 'ontrack'}), 'stalled=needs, done=idle');
+  assert.equal(A.withLevel('stalled=needs', 'done', 'idle'), 'stalled=needs, done=idle');
+  assert.equal(A.withLevel('stalled=needs, done=idle', 'stalled', 'check'), 'done=idle', 'back to the default drops it');
+  assert.equal(A.withLevel('', 'working', 'ontrack'), '');
+});
