@@ -1,6 +1,6 @@
 # Design: telemetry
 
-Status: accepted (2026-12-24). This is the decision record for the telemetry epic (#292). The security side is in the threat model (#294).
+Status: accepted (2026-12-24). This is the decision record for the telemetry epic (#292). The security side is in [the threat model](telemetry-threat-model.md).
 
 The maintainer tunes skills, model and effort defaults, the PM workspace and the status loop by feel. They find bugs only when the bugs hit their own installs. Telemetry gives them numbers instead: which skills and models sessions use, what a PM costs compared with its workers, the cost per merged PR, the error rate per devbox version, latency, and which features get used.
 
