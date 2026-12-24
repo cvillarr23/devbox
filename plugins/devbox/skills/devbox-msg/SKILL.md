@@ -1,28 +1,29 @@
 ---
 name: devbox-msg
-description: Send and read messages between devbox sessions - a parent PM, the child sessions it spawned, and their siblings. Use to ask the parent a design question, report a blocker or a finished ticket, tell a sibling about a contract or API change, send review feedback to a child, or when a devbox message arrives ("devbox message", "[#12 ... from=... kind=...]", "N devbox messages: run devbox-msg inbox").
+description: Send and read messages between devbox sessions - a parent PM, the child sessions it spawned, and their siblings. Use to ask the parent a design question, report a blocker or a finished ticket, tell a sibling about a contract or API change, send review feedback to a child, or when a devbox message arrives ("devbox message", "[#12 ... from=... kind=...]", "N devbox messages").
 ---
 
 # devbox messages
 
 ```bash
-devbox-msg who                                   # me, parent, children, siblings + status (STUCK (U: cmd) = blocked in an uninterruptible wait)
 devbox-msg send parent --kind question "core#419: A (direct SQL) or B (API key)? I lean A because ..."
 devbox-msg send siblings --kind contract "GET /v1/trade/offers now takes offer_key"
 devbox-msg send children --kind update "main is red until infra#230 merges; don't rebase yet"
 devbox-msg send core-417:3 --kind review "Round 1 posted on PR #420: fix items 1-3"
 git log -1 --format=%B | devbox-msg send parent --kind done -
-devbox-msg inbox --unread                        # * marks unread
-devbox-msg ack 12 13 ; devbox-msg ack --all
 ```
 
 `devbox msg ...` is the same command.
 
+Messages for you arrive in your prompt and count as read from then on, so don't
+run `inbox`, `ack` or `who` to look for them. Those commands stay for people and for
+agents that have no prompt hooks.
+
 An address is `SESSION` or `SESSION:PANE`, or `parent`, `children` or `siblings`,
 which resolve through the parent link `devbox spawn` records. A bare `SESSION`
 goes to its only agent. If the session runs several agents, `send` refuses and
-lists their panes: pick one with `SESSION:PANE`. Never guess. If `who` shows no
-parent, ask the user instead.
+lists their panes: pick one with `SESSION:PANE`. Never guess. If `send` says there
+is no parent, ask the user instead.
 
 The sender is detected from your session and pane. It can't be set by an
 argument, so the receiver can always reply to the `from=` address.

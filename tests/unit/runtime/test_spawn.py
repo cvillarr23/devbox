@@ -35,6 +35,11 @@ def test_child_prompt_pr_flow_is_configurable(monkeypatch, tmp_path):
     assert 'Copilot reviews only ready PRs' not in text
 
 
+def test_child_prompt_does_not_send_the_child_to_the_inbox():
+    text = spawn.child_prompt('do it', 'boss:3')
+    assert not any(word in text for word in ('inbox', ' ack', 'msg who', 'msg ack'))
+
+
 def test_child_prompt_names_parent_and_protocol():
     text = spawn.child_prompt('do it', 'boss:3')
     assert text.startswith('do it\n\n')

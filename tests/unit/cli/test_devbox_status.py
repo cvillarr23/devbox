@@ -49,6 +49,80 @@ class DevboxStatusCliTest(unittest.TestCase):
         r = self.hook({"hook_event_name": "UserPromptSubmit", "prompt": "again"})
         self.assertEqual(r.stdout, "")
 
+    def unread(self, pane=None):
+        """Ids still unread in s1's inbox, as `devbox-msg inbox --unread` would list them."""
+        sys.path.insert(0, os.path.dirname(CLI))
+        from devbox.messaging import messages
+        with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
+            return [m["id"] for m in messages.inbox("s1", pane, unread=True)]
+
+    def test_injected_messages_are_read_afterwards(self):
+        for event in ("SessionStart", "UserPromptSubmit"):
+            first = self.send("update", "for " + event)
+            self.assertEqual(self.unread("3"), [first])
+            self.assertIn("for " + event, self.hook({"hook_event_name": event}).stdout)
+            self.assertEqual(self.unread("3"), [])
+
+    def test_a_stop_block_marks_its_urgent_messages_read_and_leaves_the_rest(self):
+        quiet = self.send("update", "later")
+        self.send("question", "A or B?")
+        self.assertIn("A or B?", self.hook({"hook_event_name": "Stop"}).stdout)
+        self.assertEqual(self.unread("3"), [quiet])
+        self.assertIn("later", self.hook({"hook_event_name": "UserPromptSubmit"}).stdout)
+        self.assertEqual(self.unread("3"), [])
+
+    def test_a_message_for_another_pane_stays_unread_after_this_pane_is_delivered(self):
+        mine, other = self.send("update", "mine"), self.send("update", "theirs", pane="9")
+        self.assertNotIn("theirs", self.hook({"hook_event_name": "UserPromptSubmit"}).stdout)
+        self.assertEqual(self.unread(), [other])
+        self.assertNotEqual(mine, other)
+
+    def test_a_message_arriving_during_delivery_is_not_marked_read(self):
+        from devbox.cli import devbox_status
+        from devbox.messaging import messages
+        sys.path.insert(0, os.path.dirname(CLI))
+        self.send("update", "before")
+        real_pending = messages.pending
+        late = []
+
+        def pending_then_arrival(*args, **kw):
+            found = real_pending(*args, **kw)
+            late.append(messages.deliver("s1", {"session": "pm", "pane": "2"}, None, "question", "mid-turn"))
+            return found
+
+        with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}), \
+                mock.patch.object(messages, "pending", pending_then_arrival):
+            devbox_status._deliver_messages({"hook_event_name": "UserPromptSubmit"}, "s1", "3")
+        self.assertEqual(self.unread("3"), late)
+        out = self.hook({"hook_event_name": "UserPromptSubmit"}).stdout
+        self.assertIn("mid-turn", out)
+        self.assertEqual(self.unread("3"), [])
+
+    def test_two_hooks_racing_on_one_message_deliver_it_once(self):
+        """A second hook process (a duplicate registration, a subagent's Stop) reads the unread list before the
+        first one acks: only the one that wins the ack may inject or block."""
+        import io
+        from devbox.cli import devbox_status
+        from devbox.messaging import messages
+        sys.path.insert(0, os.path.dirname(CLI))
+        for event in ("UserPromptSubmit", "Stop"):
+            self.send("question", "once only: " + event)
+            real_pending, out = messages.pending, []
+
+            def pending_then_rival(*args, **kw):
+                found = real_pending(*args, **kw)
+                with mock.patch.object(messages, "pending", real_pending):
+                    devbox_status._deliver_messages({"hook_event_name": event}, "s1", "3")  # the rival wins
+                return found
+
+            with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}), \
+                    mock.patch.object(messages, "pending", pending_then_rival), \
+                    mock.patch.object(sys, "stdout", io.StringIO()) as stdout:
+                devbox_status._deliver_messages({"hook_event_name": event}, "s1", "3")
+            out = [json.loads(line) for line in stdout.getvalue().splitlines()]
+            self.assertEqual(len(out), 1, event)  # the rival's; the loser stays silent
+            self.assertEqual(self.unread("3"), [])
+
     def test_stop_blocks_only_for_urgent_messages(self):
         self.send("done")
         self.assertEqual(self.hook({"hook_event_name": "Stop"}).stdout, "")

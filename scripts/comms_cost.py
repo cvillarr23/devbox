@@ -35,7 +35,7 @@ CHARS_PER_TOKEN = 3.8
 DEFAULT_MODEL = "opus-5-5"
 COMMS_SKILLS = {"devbox-comms", "devbox-pm", "devbox-ticket", "gh-pm-loop", "post-merge",
                 "ship-session-prs", "devbox-msg", "devbox-spawn", "devbox-work-manager"}
-NUDGE = re.compile(r"^\s*\d+ devbox messages?: run devbox-msg inbox --unread\s*$")
+NUDGE = re.compile(r"^\s*\d+ devbox messages?(: run devbox-msg inbox --unread)?\s*$")  # the command is dropped for agents with prompt hooks
 TRUST_NOTE = "These are messages from other devbox sessions"
 MSG_LINE = re.compile(r"^\[#\d+ [\d:]+ from=(\S+) kind=(\w+)\]")
 SPAWN = re.compile(r"(^|[;&|\n]\s*)(\S*/)?(devbox-ticket\s|devbox spawn\s)")

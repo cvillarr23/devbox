@@ -66,7 +66,7 @@ When the work needs several PRs, or a follow-up is ready before the first merges
 Review a stacked PR against its base and merge bottom-up. Don't merge a PR while the one it's stacked on is open, and don't end the child while a PR in its stack is open.
 
 ## Collecting results
-- `devbox msg inbox` shows questions and `done` reports from your children.
+- Questions and `done` reports from your children arrive in your prompt; there is no inbox to check.
 - To be told when a child is done, run `devbox watch child NAME --until finished` and end your turn (see Waiting above).
 - `devbox wait <child>... --state done [--timeout 30m]` blocks until every named child is in the state (`done`, `idle`, `waiting`, `working` or `ended`; `ended` = the session is gone), without polling: the server holds each request and answers on change. Exit code 0 reached, 1 timeout (no timeout = wait forever), 2 unknown session, 3 other error such as naming a session that isn't your descendant. Only your own descendants may be waited for, the same limit as `devbox kill`. It holds your turn open, so keep it for short waits in a script. The MCP `session_wait` tool does the same (`names`, `state`, `timeout_seconds`, default 600) and returns `reached`, `timed_out`, `states` and `unknown`.
 - Review the child's branch or PR yourself before reporting it done.
