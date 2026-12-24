@@ -51,3 +51,21 @@ Still unverified:
 - The `tool_name` Codex reports for shell commands. The fixtures use `Bash`.
 - The approval dialog's row order and keys. Templates match the labels found in the binary ("Yes, just this once", "Yes, and don't ask again …", "No, and tell Codex what to do differently") under the headings "Would you like to run the following command?" and "… make the following edits?". Delivery presses only the digit shown next to the label on screen, so a wrong guess refuses the answer instead of typing the wrong key.
 - The Codex rollout transcript format used for `context`.
+
+## Codex CLI 0.180 (`codex-0.180/`): schemas from the binary, two flows
+
+No authenticated Codex session was available, so no payload from a logged-in session was recorded. `schemas/` holds the hook input JSON Schemas embedded in the 0.180.0 binary (`@openai/codex@0.180.0-linux-x64`), extracted the same way as the 0.160 set. The binary has no input schema for `PreModelRequest` or `PostModelRequest`, so those are not here. `tests/repo/test_hooks_doc.py` checks every line of both flows against these schemas.
+
+| Flow | Source | Events |
+|---|---|---|
+| `plan-compact` | The real 0.180.0 binary, run with `codex exec` against a local mock Responses server that answered with an `update_plan` call and reported enough token usage to force an auto-compaction. Hook commands dumped their stdin. No login or network. Only paths were changed. | SessionStart → UserPromptSubmit → PreToolUse → PostToolUse (`update_plan`) → PreCompact → PostCompact → SessionStart (`source: compact`) → Stop → SessionEnd |
+| `subagent` | Written by hand to match the schemas (unverified). The mock could not drive a subagent. | SubagentStart → PostToolUse (`update_plan` from inside the subagent, carrying `agent_id`) → SubagentStop |
+
+What the real payloads show:
+- `update_plan` reaches `PreToolUse` and `PostToolUse` with `tool_name: "update_plan"`, `tool_input: {explanation?, plan: [{step, status}]}` (`status` is `pending`, `in_progress` or `completed`) and `tool_response: "Plan updated"`.
+- `PreCompact` and `PostCompact` carry `trigger` (`auto` here) and `turn_id`, with no `compact_summary` or `custom_instructions`. A `SessionStart` with `source: "compact"` follows.
+- A hook in the user's `hooks.json` runs only once it is trusted. A new event shows as a hook to review, in 0.160 as in 0.180. Managed hooks (`requirements.toml`) need no review.
+
+Still unverified:
+- The `session_id` a subagent's own tool events carry. `hook_signals` doesn't depend on it.
+- The `PostToolUse` of an `update_plan` call that fails or is refused in Plan mode.

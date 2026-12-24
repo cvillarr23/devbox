@@ -2,7 +2,7 @@
 
 devbox learns what an agent is doing from its hooks. Claude Code and Codex run a command on each lifecycle event and pass it a JSON payload on stdin. This page lists every event each harness offers at the pinned versions, which ones devbox registers, what the payload carries and what devbox does with it.
 
-The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.289 and Codex 0.160. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `devbox_store` and against the recorded fixtures.
+The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.289 and Codex 0.180. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `devbox_store` and against the recorded fixtures.
 
 ## How hooks are registered
 
@@ -22,23 +22,23 @@ The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` i
 
 Status: **registered** means devbox installs a hook for the event; offered means the harness fires it but devbox doesn't listen; — means the harness doesn't have it.
 
-| Event | Claude 2.1.289 | Codex 0.160 | Fields devbox reads | What devbox does |
+| Event | Claude 2.1.289 | Codex 0.180 | Fields devbox reads | What devbox does |
 |---|---|---|---|---|
 | `SessionStart` | **registered** | **registered** | `session_id`, `transcript_path`, `cwd`, `model`, `source` | State `idle`. Clears the pending prompt. Writes the pane record and `resume.json`. Injects the hand-off status, open Needs-me items and unread messages as `additionalContext`. |
 | `UserPromptSubmit` | **registered** | **registered** | `transcript_path` | State `working`. Clears the pending prompt. Injects unread messages, a Needs-me notice and a context-size notice as `additionalContext`. The prompt text is not kept. |
 | `PreToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id` | State `working`. Adds the tool to the pane's recent tools (name, id and a hash of the input, last 8). |
 | `PermissionRequest` | **registered** | **registered** | `tool_name`, `tool_input`, `permission_suggestions` | State `waiting`. Writes the pending prompt (permission, question or plan) with the agent's last words from the transcript. Neither harness sends `tool_use_id`, so it comes from the matching `PreToolUse`. |
-| `PostToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` | State `working`. Clears the matching pending prompt and recent tool. Claude's `TodoWrite` is mirrored into the session's todo widget, and its counts go to the signals. A shell call whose output shows a new commit or a new PR is a checkpoint. |
+| `PostToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` | State `working`. Clears the matching pending prompt and recent tool. Claude's `TodoWrite` is mirrored into the session's todo widget, and its counts go to the signals, as do the counts of Codex's `update_plan` (`tool_input.plan`: `step` and `status`; the todo widget doesn't mirror it, and a subagent's plan is ignored). A shell call whose output shows a new commit or a new PR is a checkpoint. |
 | `PostToolUseFailure` | **registered** | — | `tool_name`, `tool_use_id`, `error`, `is_interrupt` | State `working`. Clears the matching pending prompt and recent tool, as `PostToolUse` does. Counts the failure and keeps the last error, unless the user interrupted the tool. |
 | `PostToolBatch` | offered | — | | |
 | `PermissionDenied` | offered | — | | |
 | `Notification` | **registered** | — | `notification_type` | State `waiting` for `permission_prompt` and `elicitation_dialog`, through the matcher. A `permission_prompt` with no `PermissionRequest` before it describes the newest tool. |
 | `Stop` | **registered** | **registered** | `stop_hook_active`, `last_assistant_message` | State `done`. Clears the pending prompt. Blocks the stop once (`decision: block`) when urgent messages are unread or the journal reminder is due. Keeps the first line of the agent's last message as the summary. |
 | `StopFailure` | **registered** | — | `error` | Fires instead of `Stop` when a turn ends on an API error (rate limit, authentication, server error). State `done`. Clears the pending prompt. Keeps the error type until the next `Stop`. |
-| `SubagentStart` | **registered** | — | `agent_id`, `agent_type` | Adds the subagent to the pane's active subagents. State unchanged. |
-| `SubagentStop` | **registered** | — | `agent_id` | Fires instead of `Stop` for a subagent. Moves it from active to done and adds its run time. State unchanged. Payload also has `agent_type`, `agent_transcript_path`, `stop_hook_active` and `last_assistant_message`. |
-| `PreCompact` | **registered** | — | `trigger` (`manual` or `auto`) | Counts the compaction and keeps when and why. State unchanged. Payload also has `custom_instructions`. |
-| `PostCompact` | offered | — | | Payload: `trigger`, `compact_summary`. |
+| `SubagentStart` | **registered** | **registered** | `agent_id`, `agent_type` | Adds the subagent to the pane's active subagents. State unchanged. |
+| `SubagentStop` | **registered** | **registered** | `agent_id` | Fires instead of `Stop` for a subagent. Moves it from active to done and adds its run time. State unchanged. Payload also has `agent_type`, `agent_transcript_path`, `stop_hook_active` and `last_assistant_message`. |
+| `PreCompact` | **registered** | **registered** | `trigger` (`manual` or `auto`) | Counts the compaction and keeps when and why. State unchanged. Claude's payload also has `custom_instructions`. Codex's is the common fields and `trigger`. |
+| `PostCompact` | offered | offered | | Payload: `trigger`; Claude also sends `compact_summary`. |
 | `SessionEnd` | **registered** | **registered** | `reason` | Drops the pane record, its pending prompt and its signals. |
 | `Interrupt` | — | **registered** | | State `idle`. Clears the pending prompt. |
 | `Setup` | offered | — | | |
@@ -59,12 +59,12 @@ Status: **registered** means devbox installs a hook for the event; offered means
 | `WorktreeRemove` | offered | — | | |
 | `MessageDisplay` | offered | — | | |
 
-The Claude list comes from the 2.1.289 binary. Payload fields of `PostToolUseFailure`, `StopFailure`, `SubagentStart`, `SubagentStop`, `PreCompact` and the unregistered events come from the same binary; no live payload of them is recorded yet. The Codex list is the set of hook input schemas embedded in the 0.160 binary (`tests/fixtures/hooks/codex-0.160/schemas/`). Newer Codex versions add `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact` and model-request events.
+The Claude list comes from the 2.1.289 binary. Payload fields of `PostToolUseFailure`, `StopFailure`, `SubagentStart`, `SubagentStop`, `PreCompact` and the unregistered events come from the same binary; no live payload of them is recorded yet. The Codex list is the set of hook input schemas embedded in the 0.180 binary (`tests/fixtures/hooks/codex-0.180/schemas/`). Codex 0.180's hook configuration also names `PreModelRequest` and `PostModelRequest`, but the binary has no input schema for them, so they are not listed. Codex before 0.180 has no `SubagentStart`, `SubagentStop`, `PreCompact` or `PostCompact`, and ignores a hook registered for an event it doesn't know (checked on 0.160), so devbox registers those events for every Codex.
 
 ## Common payload fields
 
 - **Claude:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `prompt_id` (the user turn, not a dialog), `permission_mode` on most events, and `scratchpad_dir`. Tool events from inside a subagent also carry `agent_id` and `agent_type`.
-- **Codex:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `model` and `permission_mode` on most events, and `turn_id` on turn events. Tool events also carry `agent_id` and `agent_type`.
+- **Codex:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `model` and `permission_mode` on most events, and `turn_id` on turn events. Tool, compaction and prompt events from inside a subagent also carry `agent_id` and `agent_type`. The signals treat such an event as the session's own, whatever `session_id` it carries.
 
 Neither harness puts its own version in the payload. Claude writes it on each transcript line (`version`); Codex writes it in the rollout's first line (`session_meta`, `cli_version`).
 
@@ -94,7 +94,7 @@ The pane files are removed on `SessionEnd`, or when the agent process is gone.
 | `compact` | `PreCompact` | The last compaction's time and trigger, and how many there were. |
 | `failures` | `PostToolUseFailure` | How many tool calls failed, and the last one's tool and first error line. |
 | `checkpoints` | `PostToolUse` | The last 8 commits (`git commit` printing `[branch sha] subject`: the short sha and subject) and PRs (`gh pr create` printing the PR's URL). |
-| `todos` | `PostToolUse` of `TodoWrite` | Completed and total items. The items themselves go to the todo widget. |
+| `todos` | `PostToolUse` of `TodoWrite` (Claude) or `update_plan` (Codex) | Completed and total items. Claude's items go to the todo widget; Codex's don't yet. |
 | `summary` | `Stop` | The first line of the agent's last message. |
 | `stop_failure` | `StopFailure` | The error type of a turn that ended on an API error, until the next `Stop`. |
 
@@ -113,4 +113,4 @@ The status hub (`devbox.runtime.status_hub`) reads each agent's signals once a s
 
 ## Fixtures
 
-`tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.289 payloads were recorded from a live session (verified). The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.
+`tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.289 payloads were recorded from a live session (verified). The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The Codex 0.180 plan and compaction payloads were captured from the real binary driven by a local mock model server, so no Codex login was involved; its subagent payloads are written by hand (unverified). The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.

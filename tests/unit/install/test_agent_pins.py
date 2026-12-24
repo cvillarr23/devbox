@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +23,18 @@ class AgentPinsTest(unittest.TestCase):
             claude = json.loads(real(tmp, 'etc/claude-code/managed-settings.json').read_text())
             self.assertEqual(claude['env']['DISABLE_AUTOUPDATER'], '1')
             self.assertIn('check_for_update_on_startup = false', real(tmp, 'etc/codex/config.toml').read_text())
+
+    def test_managed_codex_hooks_include_the_subagent_and_compaction_events(self):
+        real = bootstrap.Path
+        with tempfile.TemporaryDirectory() as tmp:
+            redirect = lambda p, *a: real(tmp + p) if str(p).startswith('/etc') else real(p, *a)
+            with patch.object(bootstrap, 'Path', side_effect=redirect):
+                bootstrap.install_hooks(real(ROOT), tmp, managed=True)
+            hooks = tomllib.loads(real(tmp, 'etc/codex/requirements.toml').read_text())['hooks']
+        events = {name for name in hooks if isinstance(hooks[name], list)}
+        self.assertEqual(events, set(bootstrap.CODEX_EVENTS))
+        self.assertLessEqual({'SubagentStart', 'SubagentStop', 'PreCompact'}, events)
+        self.assertIn('devbox-status', hooks['PreCompact'][0]['hooks'][0]['command'])
 
     def test_managed_settings_stay_readable_by_the_agent_user(self):
         """Root writes them at container start; claude runs as devbox and must read them, even over a 0600 file."""

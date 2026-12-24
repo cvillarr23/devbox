@@ -11,6 +11,7 @@ from devbox.store import devbox_store
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / 'docs/reference/hooks.md'
 FIXTURES = ROOT / 'tests/fixtures/hooks'
+CODEX = FIXTURES / 'codex-0.180'
 HARNESSES = ('claude', 'codex')
 STATUSES = ('**registered**', 'offered', '—')
 
@@ -37,9 +38,13 @@ def _registered(home, agent):
 
 
 def _schema_events():
-    """Codex 0.160 events, from the schema file names (`pre-tool-use.input.json` -> PreToolUse)."""
-    names = (p.name.split('.')[0] for p in (FIXTURES / 'codex-0.160/schemas').glob('*.input.json'))
-    return {''.join(part.title() for part in name.split('-')) for name in names}
+    """Codex 0.180 events, from the schema file names (`pre-tool-use.input.json` -> PreToolUse)."""
+    names = (p.name.split('.')[0] for p in (CODEX / 'schemas').glob('*.input.json'))
+    return {_event_name(name) for name in names}
+
+
+def _event_name(schema_name):
+    return ''.join(part.title() for part in schema_name.split('-'))
 
 
 def _fixture_events():
@@ -70,3 +75,12 @@ def test_every_event_devbox_handles_or_has_recorded_is_listed():
     listed = set(_event_table())
     assert set(devbox_store._EVENT_STATES) <= listed
     assert _fixture_events() <= listed
+
+
+@pytest.mark.parametrize('flow', sorted(p.stem for p in CODEX.glob('*.jsonl')))
+def test_codex_fixtures_fit_the_binarys_schemas(flow):
+    schemas = {_event_name(p.name.split('.')[0]): json.loads(p.read_text()) for p in (CODEX / 'schemas').glob('*.input.json')}
+    for line in (CODEX / f'{flow}.jsonl').read_text().splitlines():
+        payload = json.loads(line)
+        schema = schemas[payload['hook_event_name']]
+        assert set(schema['required']) <= set(payload) <= set(schema['properties']), payload['hook_event_name']

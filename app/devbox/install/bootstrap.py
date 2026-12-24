@@ -29,8 +29,11 @@ CODEX_MCP_ENV = ('DEVBOX_APP_DIR', 'DEVBOX_PYTHON', 'DEVBOX_BIN_DIR', 'DEVBOX_ST
 BUNDLE_MARKERS = ('/.local/share/devbox/', '/Library/Application Support/devbox/', '/opt/devbox/')
 EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
           'PermissionRequest', 'Stop', 'SessionEnd', 'Interrupt']
-# Claude has Notification rather than Interrupt, and events Codex 0.160 lacks: progress signals
-# (hook_signals) and the failures that end a tool call or a turn without PostToolUse or Stop.
+# Codex 0.180 added the subagent and compaction hooks that feed the progress signals (hook_signals).
+# Older Codex ignores events it doesn't know, so user installs register these whatever Codex they run.
+CODEX_EVENTS = EVENTS + ['SubagentStart', 'SubagentStop', 'PreCompact']
+# Claude has Notification rather than Interrupt, and the failures that end a tool call or a turn
+# without PostToolUse or Stop, which Codex has no event for.
 CLAUDE_EVENTS = EVENTS[:-1] + ['Notification', 'PostToolUseFailure', 'StopFailure', 'SubagentStart',
                                'SubagentStop', 'PreCompact']
 
@@ -377,7 +380,7 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None, p
             if agent == 'codex':
                 path = Path('/etc/codex/requirements.toml')
                 text = '[features]\nhooks = true\n\n[hooks]\nmanaged_dir = ' + json.dumps(str(root)) + '\n'
-                for event in EVENTS:
+                for event in CODEX_EVENTS:
                     text += f'\n[[hooks.{event}]]\n[[hooks.{event}.hooks]]\ntype = "command"\ncommand = {json.dumps(command)}\ntimeout = {3 if event in ("SessionEnd", "Interrupt") else 5}\n'
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text)
@@ -402,7 +405,7 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None, p
             # Marketplace only: enabling lives in user settings (home_setup) so users can disable it.
             content.setdefault('extraKnownMarketplaces', {}).update(managed_plugin['extraKnownMarketplaces'])
         hooks = content.setdefault('hooks', {})
-        events = EVENTS if agent == 'codex' else CLAUDE_EVENTS
+        events = CODEX_EVENTS if agent == 'codex' else CLAUDE_EVENTS
         for event in events:
             groups = [g for g in hooks.get(event, []) if not _devbox_group(g)]
             group = {'hooks': [{'type': 'command', 'command': command, 'timeout': 3 if event in ('SessionEnd', 'Interrupt') else 5}]}
