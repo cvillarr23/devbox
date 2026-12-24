@@ -148,3 +148,9 @@ def test_doctor_section_shows_whether_the_gateway_can_read_github():
     assert 'github api FAIL auth: not logged in' in lines
     assert 'github api ok' in report.doctor_section({'data': {**DOCTOR, 'github': {'api': {'ok': True}}}})
     assert not any(line.startswith('github') for line in report.doctor_section({'data': DOCTOR}))
+
+
+def test_doctor_section_shows_the_compaction_size_each_role_gets():
+    lines = report.doctor_section({'data': {**DOCTOR, 'autocompact': {'worker': 250_000, 'pm': None}}})
+    assert 'autocompact worker 250000' in lines and 'autocompact pm off' in lines
+    assert not any(line.startswith('autocompact') for line in report.doctor_section({'data': DOCTOR}))

@@ -440,3 +440,14 @@ def test_context_window_is_auto_a_token_count_or_refused():
     assert settings_registry.coerce(setting, "1000000") == "1000000"
     with pytest.raises(ValueError):
         settings_registry.coerce(setting, "huge")
+
+
+def test_autocompact_defaults_to_250k_for_workers_and_off_for_a_pm():
+    assert settings_registry.get("sessions.autocompact") == "250k"
+    assert settings_registry.get("sessions.autocompact_pm") == "off"
+    for key in ("sessions.autocompact", "sessions.autocompact_pm"):
+        setting = settings_registry.BY_KEY[key]
+        assert settings_registry.coerce(setting, " 300k ") == "300k" and settings_registry.coerce(setting, "off") == "off"
+        for bad in ("50k", "2m", "lots"):
+            with pytest.raises(ValueError):
+                settings_registry.coerce(setting, bad)

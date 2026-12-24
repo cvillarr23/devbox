@@ -39,6 +39,7 @@ from devbox.gateway import report
 from devbox.secrets import secrets_config
 from devbox.agents import session_details
 from devbox.store import settings_registry
+from devbox.runtime import spawn as child_session
 from devbox.runtime import status_hub
 from devbox.store import themes, work_items
 from devbox.install import updates
@@ -1302,7 +1303,8 @@ async def _doctor_data(rt):
             {k: a.get(k) for k in ('agent', 'pane', 'state', 'source', 'updated_at', 'pid', 'pid_start')}
             for a in rt.status(n)['agents']]} for n in rt.sessions],
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
-        'update': updates.doctor(rt), 'github': github_health.summary(), 'ci_push': rt.pr_events.stats()}
+        'update': updates.doctor(rt), 'github': github_health.summary(), 'ci_push': rt.pr_events.stats(),
+        'autocompact': {role: child_session.autocompact_for(role) for role in ('worker', 'pm')}}
 
 
 async def doctor(request):
