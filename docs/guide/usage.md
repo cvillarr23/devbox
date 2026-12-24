@@ -17,7 +17,7 @@ The `usage` helper feature announces this. A gateway shows no usage for a helper
 
 ## `devbox stats`: usage, cost and reliability over days
 
-`devbox stats` prints this install's numbers for the last 7 UTC days, today included. `--since DAYS` picks another span, from 1 to 400 days, and `--json` prints the raw report. The numbers come from `GET /api/stats?since=DAYS`, which the dashboard reads too. Everything is computed from data devbox already keeps on this machine, and nothing is sent anywhere: there is no consent to give and no network involved.
+`devbox stats` prints this install's numbers for the last 7 UTC days, today included. `--since DAYS` picks another span, from 1 to 400 days, and `--json` prints the raw report. The numbers come from `GET /api/stats?since=DAYS`. The dashboard's **Stats** page (`/stats`, the chart icon in every page's top bar) shows the same numbers for 7, 30 or 90 days. Everything is computed from data devbox already keeps on this machine, and nothing is sent anywhere: there is no consent to give and no network involved.
 
 What it counts:
 
