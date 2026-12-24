@@ -317,3 +317,63 @@ test('attention changes alone keep the structure, so the layout stays put', () =
   const moved = epicTeam.map((s) => (s.name === 'w2' ? {...s, ...att('needs', 'ci_red')} : s));
   assert.equal(G.structureKey(G.build(moved)), k);
 });
+
+// --- history ---------------------------------------------------------------------------------
+
+const H = await ui('session/history-model.js');
+const HEPIC = {provider: 'github', key: 'acme/web#120', title: 'Epic'};
+const hist = (name, extra) => ({archive: name + '-1', uid: 'h-' + name, name, kind: 'worker', parent_uid: '', started_at: 1, ended_at: 2, work_item: {}, prs: [], epic: null, ...extra});
+const histResponse = (...entries) => ({epics: [{epic: HEPIC, pms: [{pm: null, sessions: entries}]}]});
+const livePm = S('pm-web', {uid: 'live', key: 'acme/web#120', wi: {kind: 'github', ref: '#120'}});
+const liveKid = S('ui-chips', {uid: 'k1', parent: 'pm-web', key: 'acme/web#214', wi: {kind: 'github', ref: '#214'}, epic: HEPIC});
+
+test('history adds ended sessions greyed under their epic and lane, after everything live', () => {
+  const ended = hist('ui-nav', {parent_uid: 'live', work_item: {provider: 'github', key: 'acme/web#210', parent: HEPIC}, prs: [{ref: 'acme/web#224', state: 'merged'}]});
+  const g = G.build(H.withHistory([livePm, liveKid], histResponse(ended)));
+  const node = g.nodes.find((n) => n.id === 's:ui-nav#h-ui-nav');
+  assert.ok(node.hist);
+  assert.equal(edge(g, 's:pm-web#live', node.id).kind, 'parent', 'under its live PM by uid');
+  assert.ok(g.nodes.find((n) => n.id === 'p:acme/web#224').hist, 'its merged PR is history too');
+  assert.ok(!g.nodes.find((n) => n.id === 'w:github:acme/web#120').hist, 'the epic a live session reaches stays live');
+  assert.ok(edge(g, 'w:github:acme/web#210', 'w:github:acme/web#120').hist);
+  const firstHist = g.nodes.findIndex((n) => n.hist);
+  assert.ok(g.nodes.slice(firstHist).every((n) => n.hist), 'history comes last, so the cap drops it first');
+});
+
+test('an ended session whose name a live one reuses hangs by uid, never under the live namesake', () => {
+  const live = [S('pm-devbox', {uid: 'new'}), S('w', {uid: 'w1', parent: 'pm-devbox'})];
+  const ended = hist('pm-devbox', {kind: 'pm', uid: 'old'});
+  const kid = hist('old-kid', {parent_uid: 'old'});
+  const g = G.build(H.withHistory(live, {epics: [{epic: null, pms: [{pm: ended, sessions: [kid]}]}]}));
+  assert.equal(edge(g, 's:pm-devbox#old', 's:old-kid#h-old-kid').kind, 'parent');
+  assert.equal(edge(g, 's:pm-devbox#new', 's:old-kid#h-old-kid'), undefined);
+  assert.equal(edge(g, 's:pm-devbox#new', 's:w#w1').kind, 'parent', 'live children still go by name, to the live session');
+});
+
+test('an earlier PM sits at the head of its successor\'s lane with a preceded-by edge; with no live successor its chain keeps a lane', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const earlier = hist('pm-web-1', {kind: 'pm', work_item: {provider: 'github', key: 'acme/web#120'}, epic: HEPIC});
+  const L = G.layout(G.build(H.withHistory([livePm, liveKid], histResponse(earlier))), dagre);
+  const pre = L.edges.find((e) => e.kind === 'preceded');
+  assert.deepEqual([pre.from, pre.to], ['s:pm-web-1#h-pm-web-1', 's:pm-web#live']);
+  assert.deepEqual(L.lanes.map((l) => l.root), ['pm-web'], 'one lane, the live PM\'s');
+  const at = (id) => L.nodes.find((n) => n.id === id);
+  assert.ok(at('s:pm-web-1#h-pm-web-1').x < at('s:pm-web#live').x, 'the earlier PM is at the head of the lane');
+  const alone = G.layout(G.build(H.withHistory([S('z-live')], histResponse(earlier))), dagre);
+  assert.deepEqual(alone.lanes.map((l) => l.root), ['z-live', 'pm-web-1 (ended)'], 'a history-only lane comes after the live ones');
+});
+
+test('epic scope keeps the sessions on that epic and their paths to their roots, live and history alike', () => {
+  const other = S('ui-x', {uid: 'k2', parent: 'pm-web', key: 'acme/web#9', wi: {kind: 'github', ref: '#9'}, epic: {provider: 'github', key: 'acme/web#7'}});
+  const ended = hist('ui-nav', {parent_uid: 'live', work_item: {provider: 'github', key: 'acme/web#210', parent: HEPIC}});
+  const all = H.withHistory([S('wm', {uid: 'wm'}), {...livePm, parent: 'wm'}, liveKid, other], histResponse(ended));
+  const names = G.build(all, {epic: 'acme/web#120'}).nodes.filter((n) => n.kind === 'session').map((n) => n.session.name).sort();
+  assert.deepEqual(names, ['pm-web', 'ui-chips', 'ui-nav', 'wm']);
+  assert.deepEqual(G.scopedTree(all, {epic: 'acme/web#7'}).map((r) => r.session.name), ['wm', 'pm-web', 'ui-x']);
+});
+
+test('turning history on changes the structure, so the layout runs again', () => {
+  const live = [livePm, liveKid];
+  const on = H.withHistory(live, histResponse(hist('ui-nav', {parent_uid: 'live'})));
+  assert.notEqual(G.structureKey(G.build(on)), G.structureKey(G.build(live)));
+});

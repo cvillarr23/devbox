@@ -1,6 +1,7 @@
 import dagre from 'dagre';
 import {html} from '../base/html.js';
-import {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree} from '../session/graph.js';
+import {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree, GraphHistory} from '../session/graph.js';
+import {withHistory} from '../session/history-model.js';
 import {build, layout, tree, needsMe, issueLinks, blockersOf, KINDS} from '../session/graph-model.js';
 import {Empty, Loading} from '../base/states.js';
 import {Button} from '../base/button.js';
@@ -42,6 +43,13 @@ const counts = {...Object.fromEntries(Object.keys(KINDS).map((k) => [k, GRAPH.no
 const BIG = [S('pm-big', {title: 'Big epic', rollup: {needs: 4, check: 1}, ...att('needs', 'blocked', 6)}),
   ...Array.from({length: 64}, (_, i) => S('w' + i, {parent: 'pm-big', ...att('ontrack', 'working', 1)}))];
 const FOLD = {big: new Set(['pm-big']), collapsed: new Set(['pm-big']), onToggle: () => {}};
+// History on: pm-ui took over the epic from pm-ui-1, whose worker ui-nav merged its PR and closed its issue.
+const ENDED = NOW - 3 * 86400;
+const PAST = {epics: [{epic: EPIC, pms: [{pm: {archive: 'pm-ui-1-9', uid: 'u-old', name: 'pm-ui-1', kind: 'pm', parent_uid: '', started_at: ENDED - 86400, ended_at: ENDED,
+  work_item: {provider: 'github', key: 'acme/web#120'}, prs: [], epic: EPIC, predecessor: null}, sessions: [{archive: 'ui-nav-9', uid: 'u-nav', name: 'ui-nav', kind: 'worker',
+  parent_uid: 'u-old', started_at: ENDED - 20000, ended_at: ENDED - 600, work_item: {provider: 'github', key: 'acme/web#210', title: 'Rail keyboard nav', state: 'CLOSED', parent: EPIC},
+  prs: [{ref: 'acme/web#224', state: 'merged'}], epic: EPIC}]}]}]};
+const WITH_PAST = withHistory(GRAPH_SESSIONS, PAST);
 
 const canvas = (props) => html`<div style=${{height: '520px', display: 'grid'}}><${GraphCanvas} ...${props}/></div>`;
 const at0 = (n) => ({...n, x: 0, y: 0});
@@ -59,6 +67,9 @@ export const graph = {name: 'Graph view', note: 'Session tree, work items, epics
   'needs me only': () => canvas({layout: LAYOUT, dim: (id) => !lit.has(id)}),
   'work items hidden': () => canvas({layout: filtered({wi: false})}),
   'subagents shown': () => canvas({layout: filtered({subagent: true})}),
+  'history on: an earlier PM and its ended worker': () => canvas({layout: layout(build(WITH_PAST, {deps: DEPS}), dagre)}),
+  'history chip': () => html`<div class="cat-col"><${GraphHistory} range="" onRange=${() => {}}/><${GraphHistory} range="30d" onRange=${() => {}}/></div>`,
+  'phone: history rows': () => html`<div data-density="comfortable" class="cat-col"><${GraphTree} rows=${tree(WITH_PAST, {root: 'pm-ui'})} onOpen=${() => {}}/></div>`,
   'a big lane folded to its PM': () => canvas({layout: layout(build(BIG, {collapsed: FOLD.collapsed}), dagre), fold: FOLD}),
   'filters': () => html`<${GraphFilters} kinds=${{...KINDS, repo: false}} counts=${counts} needsOnly onKinds=${() => {}} onNeedsOnly=${() => {}}/>`,
   'selected: a Jira key spanning repos': () => html`<${GraphDetail} graph=${GRAPH} id="w:jira:jira-214"/>`,
