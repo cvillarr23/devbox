@@ -111,6 +111,45 @@ def test_todo_counts():
     assert signals["todos"] == {"done": 1, "total": 3}
 
 
+def codex_flow(name):
+    return [json.loads(line) for line in (FIXTURES / "codex-0.180" / name).read_text().splitlines() if line]
+
+
+def test_codex_plan_updates_are_counted_from_the_recorded_payloads():
+    signals = run(*codex_flow("plan-compact.jsonl"))
+    assert signals["todos"] == {"done": 1, "total": 3}
+
+
+def test_codex_compaction_is_counted_from_the_recorded_payloads():
+    signals = run(*codex_flow("plan-compact.jsonl"))
+    assert signals["compact"]["trigger"] == "auto" and signals["compact"]["count"] == 1
+    assert "subagents" not in signals
+
+
+def test_codex_subagents_are_tracked_and_their_own_plan_is_not_the_sessions():
+    start, plan, stop = codex_flow("subagent.jsonl")
+    parent = run(start, start={"session_id": start["session_id"], "todos": {"done": 2, "total": 5}})
+    assert [a["id"] for a in parent["subagents"]["active"]] == [start["agent_id"]]
+    assert hook_signals.update(parent, plan, 2000.0) is None
+    done = run(plan, stop, start=parent)
+    assert done["subagents"]["active"] == [] and done["subagents"]["done"] == 1
+    assert done["todos"] == {"done": 2, "total": 5}
+
+
+def test_a_subagents_tool_events_do_not_restart_the_session_whatever_thread_id_they_carry():
+    old = run(event("PreCompact", trigger="auto"), event("SubagentStart", agent_id="a1", agent_type="explorer"))
+    from_inside = {**bash("cat x", stdout=""), "session_id": "the-subagents-thread", "agent_id": "a1", "agent_type": "explorer"}
+    failure = {**event("PostToolUseFailure", tool_name="Bash", error="boom"), "session_id": "the-subagents-thread", "agent_id": "a1"}
+    after = hook_signals.update(old, failure, 2000.0)
+    assert after["session_id"] == SID and after["compact"]["count"] == 1 and after["failures"]["count"] == 1
+    assert hook_signals.update(old, from_inside, 2000.0) is None
+
+
+@pytest.mark.parametrize("tool_input", [None, "x", {}, {"plan": "x"}, {"plan": [None, 3]}])
+def test_malformed_codex_plans_never_raise(tool_input):
+    hook_signals.update({}, event("PostToolUse", tool_name="update_plan", tool_input=tool_input), 1.0)
+
+
 def test_stop_keeps_a_summary_and_clears_a_stop_failure():
     failed = run(event("StopFailure", error="rate_limit", last_assistant_message=""))
     assert failed["stop_failure"] == {"at": 1000.0, "error": "rate_limit"}

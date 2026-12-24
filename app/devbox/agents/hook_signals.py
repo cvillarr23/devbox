@@ -14,7 +14,7 @@ TEXT_MAX bytes; lists are capped, so the file stays small however long the sessi
     checkpoints  [{at, kind: commit|pr|issue|artifact, text}], newest last
                                                                   PostToolUse of `git commit`, `gh pr create`,
                                                                   `gh issue create|edit` and an Artifact publish
-    todos        {done, total}                                    PostToolUse of Claude's TodoWrite
+    todos        {done, total}                                    PostToolUse of Claude's TodoWrite, Codex's update_plan
     summary      {at, text}: the first line of the agent's last message                 Stop
     stop_failure {at, error}: the turn ended on an API error; cleared by the next Stop  StopFailure
 """
@@ -42,12 +42,21 @@ def update(signals, payload, now):
     handler = _HANDLERS.get(payload.get("hook_event_name"))
     if handler is None:
         return None
-    session_id = _text(payload.get("session_id"))
+    session_id = _owner_session(signals, payload)
     current = signals if signals.get("session_id") == session_id else {"session_id": session_id}
     changed = handler(dict(current), payload, now)
     if changed is None:
         return None if current is signals else current
     return changed
+
+
+def _owner_session(signals, payload):
+    """The conversation PAYLOAD belongs to. A subagent's own tool events carry its `agent_id` and belong to
+    the session running it, whatever thread id the harness stamps on them."""
+    inside_subagent = payload.get("agent_id") and payload.get("hook_event_name") not in ("SubagentStart", "SubagentStop")
+    if inside_subagent and signals.get("session_id"):
+        return signals["session_id"]
+    return _text(payload.get("session_id"))
 
 
 def harness_version(agent, transcript_path):
@@ -132,6 +141,8 @@ def _tool_failure(signals, payload, now):
 def _tool_done(signals, payload, now):
     if payload.get("tool_name") == "TodoWrite":
         return _todos(signals, payload.get("tool_input"))
+    if payload.get("tool_name") == "update_plan":
+        return _plan(signals, payload)
     if payload.get("tool_name") == "Artifact":
         checkpoint = _artifact(payload.get("tool_input"), payload.get("tool_response"))
     else:
@@ -144,11 +155,23 @@ def _tool_done(signals, payload, now):
 
 def _todos(signals, tool_input):
     """Counts only: the items themselves go to the todo widget (todo.mirror_claude)."""
-    todos = tool_input.get("todos") if isinstance(tool_input, dict) else None
-    if not isinstance(todos, list):
+    return _step_counts(signals, tool_input.get("todos") if isinstance(tool_input, dict) else None)
+
+
+def _plan(signals, payload):
+    """Counts from Codex's update_plan, `{explanation, plan: [{step, status}]}`. A subagent's own plan
+    (its tool events carry `agent_id`) is not the session's."""
+    if payload.get("agent_id"):
         return None
-    done = sum(1 for t in todos if isinstance(t, dict) and t.get("status") == "completed")
-    signals["todos"] = {"done": done, "total": len(todos)}
+    tool_input = payload.get("tool_input")
+    return _step_counts(signals, tool_input.get("plan") if isinstance(tool_input, dict) else None)
+
+
+def _step_counts(signals, steps):
+    if not isinstance(steps, list):
+        return None
+    done = sum(1 for t in steps if isinstance(t, dict) and t.get("status") == "completed")
+    signals["todos"] = {"done": done, "total": len(steps)}
     return signals
 
 
