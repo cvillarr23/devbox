@@ -160,6 +160,18 @@ Viewing a session marks it seen; it doesn't clear its attention. The session pag
 
 The setting **`attention.ack_on_view`** ("Clear done when I view it", off by default) restores the old behaviour, where viewing clears the done.
 
+## In the dashboard
+
+The UI's model is `app/web/ui/session/attention-model.js`; [Dashboard UI](ui.md) has the components.
+
+- **Home** groups sessions by level, the oldest attention first. Idle starts folded.
+- **Session card.** The reason sits on the card's name line, the step track replaces the todo bar, and the footer has the action that fits the reason. The ⋯ menu has the actions above, each only where it applies.
+- **PM rail.** Rows sort by level and show the reason. PM rows show `rollup`.
+- **Lifecycle strip.** The session page and the rail's selected row show it, with a line per PR.
+- **Title and favicon.** Every page's title and favicon carry the number of sessions at needs, from the gateway-wide stream that one shared worker holds for every tab.
+- **Browser notifications** follow the `attention` event, one per session tagged `devbox-attention-<session>`.
+- **Settings → Attention** edits `attention.levels` as one level picker per reason.
+
 ## Notifications
 
 The notifier (`runtime/notify.py`) watches each node's level. It sends one `attention` event on the gateway-wide stream (`GET /api/events`) per **entry** into needs, once the level has held for 5 seconds:

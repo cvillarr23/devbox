@@ -2,7 +2,7 @@
 
 ## Push notifications
 
-The tab title and icon show a session's status only while the tab is open. With ntfy configured, devbox also pushes a notification when a session **enters Needs you**, its most urgent [attention](../design/attention.md) level. That happens when a prompt or question is waiting, a PR is ready for you, CI failed, a todo is blocked, the agent is stuck, or a workflow step waits on you. Done, stalled and the other Check soon reasons never notify.
+Every dashboard page's title and icon carry the number of sessions that need you, for example `(3) devbox`, and a session page's icon also shows that session's own status. While devbox is open in a background tab, the browser shows a notification each time a session enters Needs you, once you have allowed notifications (the session page's Agents widget has the switch). The notification names the session and the reason, and clicking it opens that session. One notification shows per session, however many tabs are open. All the tabs of a browser share one event stream (a shared worker); a browser without shared workers keeps one stream per tab. With ntfy configured, devbox also pushes a notification when a session **enters Needs you**, its most urgent [attention](../design/attention.md) level. That happens when a prompt or question is waiting, a PR is ready for you, CI failed, a todo is blocked, the agent is stuck, or a workflow step waits on you. Done, stalled and the other Check soon reasons never notify.
 
 Set `DEVBOX_NTFY_URL` and `DEVBOX_NTFY_TOPIC` to enable it; leave the URL unset to turn it off. Subscribe to the topic in the ntfy app on your phone or desktop.
 

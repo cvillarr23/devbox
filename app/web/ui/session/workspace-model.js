@@ -1,6 +1,7 @@
 // Pure logic of the PM workspace: no DOM, so node can test it. The Markdown parser is ui/base/markdown-model.js
 // and the typing-lease timing is ui/terminal/typing-lease-model.js.
 import {safeUrl} from '../base/safe-url.js';
+import {attentionOf, LEVELS} from './attention-model.js';
 
 const ORDER = ['waiting', 'working', 'done', 'idle'];
 
@@ -52,18 +53,35 @@ function promptCount(nodes, name) {
   return descendants(nodes, name).reduce((n, c) => n + (c.prompts || []).length, 0);
 }
 
-// Rail rows: the root's children, each followed by its descendants when expanded.
+const rank = (node) => LEVELS.indexOf(attentionOf(node).level);
+const sinceOf = (node) => attentionOf(node).since || Infinity;
+
+// The most urgent level among a node and every node below it: a folded row's lead, and its rank.
+function worstLevel(nodes, name) {
+  return [nodes[name], ...descendants(nodes, name)].reduce((best, n) => (n && rank(n) < LEVELS.indexOf(best) ? attentionOf(n).level : best), 'idle');
+}
+
+// Children by the most urgent level in their subtree (a sub-PM whose child needs you rises with it), the
+// oldest attention first within a level, else in the server's order.
+function byAttention(nodes, names) {
+  const key = (c) => [LEVELS.indexOf(worstLevel(nodes, c)), sinceOf(nodes[c])];
+  return names.map((c, i) => [c, i, nodes[c] ? key(c) : [LEVELS.length, Infinity]])
+    .sort(([, i, x], [, j, y]) => x[0] - y[0] || x[1] - y[1] || i - j).map(([c]) => c);
+}
+
+// Rail rows: the root's children by attention level, each followed by its descendants when expanded.
 function railRows(state, expanded) {
   const rows = [];
   const walk = (name, depth, seen) => {
-    for (const c of state.nodes[name].children || []) {
+    for (const c of byAttention(state.nodes, state.nodes[name].children || [])) {
       const node = state.nodes[c];
       if (!node || seen.has(c) || node.kind === 'shell') continue;
       const kids = descendants(state.nodes, c);
       const open = kids.length > 0 && expanded.has(c);
       rows.push({name: c, node, depth, descendants: kids.length, open,
         aggregate: kids.length ? aggregateText(aggregate(state.nodes, c)) : '',
-        aggregateState: kids.length ? groupState(aggregate(state.nodes, c)) : node.state});
+        aggregateState: kids.length ? groupState(aggregate(state.nodes, c)) : node.state,
+        level: attentionOf(node).level, groupLevel: kids.length ? worstLevel(state.nodes, c) : attentionOf(node).level});
       if (open) walk(c, depth + 1, new Set([...seen, c]));
     }
   };

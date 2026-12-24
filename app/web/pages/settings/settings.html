@@ -13,7 +13,10 @@
 <script src="/static/pages/settings/settings-github.js"></script>
 <script type="module" src="/static/ui/theme/boot.js"></script>
 <script type="module" src="/static/pages/settings/settings.js"></script>
-<style>body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs)/var(--lh) var(--font-sans)}</style>
+<style>body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs)/var(--lh) var(--font-sans)}
+.att-levels{display:grid;gap:var(--s-2)}
+.att-level{display:grid;grid-template-columns:minmax(0,1fr) minmax(8.5rem,auto);gap:var(--s-3);align-items:center;padding:var(--s-2) 0;border-top:1px solid var(--line-soft)}
+.att-level label{display:grid;gap:2px;min-width:0;font-size:var(--fs-sm)}.att-level label span{color:var(--muted);font-size:var(--fs-xs)}</style>
 </head>
 <body>
 <div id="app"></div>

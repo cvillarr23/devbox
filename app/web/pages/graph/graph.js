@@ -9,6 +9,7 @@ import {build, layout, place, tree, needsMe, issueLinks, structureKey, bigLanes,
 import {reduce, roster, overlay, subagents, boardDeps, boards} from '../../ui/session/graph-live.js';
 import * as H from '../../ui/session/home-model.js';
 import * as S from '../../ui/session/cards-model.js';
+import {mountChrome} from '../../ui/app/attention-feed.js';
 
 const C = window.DEVBOX_CONFIG;
 const ROOT = new URLSearchParams(location.search).get('root') || '';
@@ -263,3 +264,4 @@ function Graph() {
 }
 
 render(html`<${Graph}/>`, document.getElementById('graph'));
+mountChrome();

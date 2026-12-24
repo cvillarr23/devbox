@@ -182,6 +182,8 @@ a.dx-btn { text-decoration: none }
 .dx-rr > .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-sm)/1.3 var(--font-sans); color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: inherit }
 .dx-rr > .end { display: flex; gap: var(--s-2); align-items: center }
 .dx-rr > .sb { grid-column: 3 / 5; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0 }
+.dx-rr > .dt { grid-column: 3 / 5; min-width: 0 }
+.dx-rr .sbl .dx-reason { max-width: 100% }
 .dx-rr .sbl { display: flex; flex-wrap: wrap; gap: 4px var(--s-3); align-items: center; color: var(--muted); font-size: var(--fs-xs); min-width: 0 }
 .dx-rr .sbl .mono { font-family: var(--font-mono); min-width: 0; max-width: 100%; overflow-wrap: anywhere }
 .dx-rr .sbl a { color: inherit; min-width: 0; max-width: 100% }

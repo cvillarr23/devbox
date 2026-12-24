@@ -2,9 +2,11 @@
 // the browser and what ended, drawn with the rail components into ctx.rail.
 import * as N from '../ui/widgets/needs/needs-panel.js';
 import * as B from '../ui/widgets/board/board-panel.js';
-import {html, render, useState, useEffect, Badge, CiWaitBadge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot} from 'devbox/ui';
+import {html, render, useState, useEffect, registry, Badge, CiWaitBadge, ContextBadge, Dot, Icon, Select, Button, Empty, RailRow, RailGroup, RailActions, RailFold, StateDot, LevelDot, LifecycleStrip, RollupBadge, Tip} from 'devbox/ui';
 import {describe as describeUsage} from '../ui/session/usage-model.js';
 import * as membership from '../ui/session/membership.js';
+import {cardPr} from '../ui/session/home-model.js';
+import {rollupView} from '../ui/session/attention-model.js';
 import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
@@ -39,7 +41,8 @@ function Rail({now}) {
       : html`<div role="alert"><${Empty} err title=${railError} action=${html`<${Button} size="sm" variant="ghost" onClick=${() => showRailError('')}>Dismiss<//>`}/></div>`)}
     ${B.hasBoard(ws.state.nodes, ws.state.root) && html`<${BoardRow} dots=${dots}/>`}
     <${NeedsRow} dots=${dots}/><${MessagesRow} dots=${dots}/>
-    <${RailRow} dots=${dots} lead=${html`<${StateDot} state=${root.state}/>`} title=${(root.title || ws.state.root) + ' (this session)'} current=${ws.mode === 'pm'} onClick=${() => select(null)}/>
+    <${RailRow} dots=${dots} lead=${html`<${StateDot} state=${root.state}/>`} title=${(root.title || ws.state.root) + ' (this session)'} current=${ws.mode === 'pm'} onClick=${() => select(null)}
+      count=${!dots && html`<${Rollup} rollup=${root.rollup}/>`}/>
     <${RailGroup} dots=${dots} label="Children" count=${M.descendants(ws.state.nodes, ws.state.root).length}>${rows.map((row) => html`<${ChildRow} key=${row.name} row=${row} now=${now} dots=${dots}/>`)}<//>
     <${RailGroup} dots=${dots} label="Shells">${M.shells(ws.state).map((sh) => html`<${ShellRow} key=${sh.name} sh=${sh} dots=${dots}/>`)}<//>
     ${dots ? html`<${BrowserRow} dots/>` : html`<${FullRailEnd}/>`}`;
@@ -84,15 +87,27 @@ function MessagesRow({dots}) {
     count=${unread > 0 && html`<${Badge} tone="accent">${unread}<//>`}/>`;
 }
 
-// A child: its state (or, folded, the worst state below it), title, age, then what it has for you.
-// As a dot, its prompts and open Needs-me items are the count over the dot.
+// A PM's roll-up ("3 need you · 1 unreaped"), named in a Tip; nothing without children.
+function Rollup({rollup}) {
+  const v = rollupView(rollup);
+  if (!v) return null;
+  const text = `Below this session: ${rollup.needs || 0} need you, ${rollup.check || 0} to check soon, of them ${rollup.unreaped || 0} done and not killed yet`;
+  return html`<${Tip} text=${text} label=${v.text} align="end" side="bottom"><${RollupBadge} rollup=${rollup}/><//>`;
+}
+
+// A child: its attention level (or, folded, the most urgent level below it), title, age, then the reason
+// and what else it has for you. The current row also shows its lifecycle strip. As a dot, its prompts
+// and open Needs-me items are the count over the dot.
 function ChildRow({row, now, dots}) {
   const n = row.node;
   const waiting = (n.prompts || []).length + (n.needs_open || 0);
-  return html`<${RailRow} dots=${dots} count=${dots && waiting > 0 && html`<${Badge} tone="waiting">${waiting}<//>`} depth=${row.depth} lead=${html`<${StateDot} state=${row.open || !row.descendants ? n.state : row.aggregateState}/>`}
-    title=${n.title || row.name} time=${M.ago(n.last_activity_at, now)} current=${ws.mode === 'child' && ws.selected === row.name} onClick=${() => select(row.name)}
+  const current = ws.mode === 'child' && ws.selected === row.name;
+  const lead = n.attention ? html`<${LevelDot} level=${row.open || !row.descendants ? row.level : row.groupLevel}/>` : html`<${StateDot} state=${row.open || !row.descendants ? n.state : row.aggregateState}/>`;
+  const strip = current && !dots && n.attention && html`<${LifecycleStrip} att=${n.attention} prs=${M.prList(n).map(cardPr).filter(Boolean)}/>`;
+  return html`<${RailRow} dots=${dots} count=${dots && waiting > 0 && html`<${Badge} tone="waiting">${waiting}<//>`} depth=${row.depth} lead=${lead}
+    title=${n.title || row.name} time=${M.ago(n.last_activity_at, now)} current=${current} onClick=${() => select(row.name)}
     twisty=${row.descendants ? {open: row.open, count: row.descendants, onToggle: () => toggle(row.name)} : undefined}
-    meta=${html`<${ChildMeta} row=${row} now=${now}/>`} todo=${todoOf(n)} blocked=${n.blockers || undefined} menu=${html`<${SessionMenu} n=${n}/>`}/>`;
+    meta=${html`<${ChildMeta} row=${row} now=${now}/>`} todo=${!n.attention && todoOf(n)} blocked=${n.blockers || undefined} detail=${strip} menu=${html`<${SessionMenu} n=${n}/>`}/>`;
 }
 
 const todoOf = (n) => (n.todo && n.todo.total ? [n.todo.done, n.todo.total] : undefined);
@@ -102,9 +117,11 @@ function toggle(name) {
   renderWorkspace();
 }
 
-// The meta line: name, then prompts, unread, needs, a shared-browser open, PRs, work item, usage, what is below and the connection.
+// The meta line: name, then the reason (or, without an attention block, prompts and CI wait), unread,
+// needs, a shared-browser open, PRs, work item, usage, what is below (a PM's roll-up) and the connection.
 function ChildMeta({row, now}) {
   const n = row.node;
+  if (n.attention) return html`<${AttentionMeta} row=${row} now=${now}/>`;
   const prompts = (n.prompts || []).length;
   return html`<span class="mono">${row.name}</span>
     ${prompts > 0 && html`<${Badge} tone="waiting" title=${prompts + ' pending prompt' + (prompts === 1 ? '' : 's')}>⚑ ${prompts}<//>`}
@@ -115,6 +132,19 @@ function ChildMeta({row, now}) {
     <${PrPills} node=${n}/>
     <${WorkItemPill} item=${n.work_item}/><${Usage} usage=${n.usage} now=${now}/><${ContextBadge} context=${contextOf(n.usage)}/>
     ${row.descendants > 0 && !row.open && html`<span>${row.descendants} below: ${row.aggregate}</span>`}
+    ${n.connection && n.connection !== 'connected' && html`<span>${n.connection}</span>`}`;
+}
+
+function AttentionMeta({row, now}) {
+  const n = row.node;
+  const Reason = registry.get('attention-reason');
+  const todo = todoOf(n);
+  return html`<span class="mono">${row.name}</span><${Reason} att=${n.attention} todo=${todo} prs=${M.prList(n).map(cardPr).filter(Boolean)} now=${now * 1000}/>
+    ${n.unread > 0 && html`<${Badge} tone="accent" title=${n.unread + ' unread message' + (n.unread === 1 ? '' : 's')}>✉ ${n.unread}<//>`}
+    ${n.last_remote_open > 0 && html`<span title="Opened a page in the shared browser"><${Icon} n="globe"/><span class="dx-sr">opened a page in the shared browser</span></span>`}
+    <${PrPills} node=${n}/>
+    <${WorkItemPill} item=${n.work_item}/><${Usage} usage=${n.usage} now=${now}/><${ContextBadge} context=${contextOf(n.usage)}/>
+    ${row.descendants > 0 && (n.rollup ? html`<${Rollup} rollup=${n.rollup}/>` : !row.open && html`<span>${row.descendants} below: ${row.aggregate}</span>`)}
     ${n.connection && n.connection !== 'connected' && html`<span>${n.connection}</span>`}`;
 }
 
