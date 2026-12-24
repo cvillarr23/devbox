@@ -6,5 +6,6 @@
   --fg: #ffffff; --muted: #e2e2e2; --accent: #ffd60a; --accent-fg: #000000; --accent-soft: #262000;
   --waiting: #ffb224; --waiting-soft: #000000; --done: #5cf08b; --done-soft: #000000;
   --bad: #ff7a6b; --bad-soft: #000000; --bad-fg: #000000; --merged: #d0a8ff; --merged-soft: #000000;
+  --soon: #e8e25a; --soon-soft: #000000;
   --focus: #ffd60a; --scrim: rgba(0,0,0,.82); --term-bg: #000000; --term-fg: #ffffff;
   --shadow-1: none; --shadow-2: 0 0 0 2px #ffffff; color-scheme: dark }

@@ -1,4 +1,4 @@
-// The four components a trusted plugin may replace, each behind a versioned props contract.
+// The components a trusted plugin may replace, each behind a versioned props contract.
 // Core always renders them through get(name). An override renders only when it implements the
 // core's contract major, and an error boundary falls back to the default if it throws, so a
 // broken plugin can never blank a page. errors() feeds Settings › Plugins.
@@ -7,12 +7,15 @@ import {html} from '../base/html.js';
 import {SessionCard} from '../containers/card.js';
 import {Section} from '../containers/section.js';
 import {PRBadge, StatusBadge} from '../base/badge.js';
+import {AttentionReason, StepTrack} from '../base/attention.js';
 
 const CORE = {
   'session-card': {contract: 1, component: SessionCard},
   'widget-shell': {contract: 1, component: Section},
   'status-badge': {contract: 1, component: StatusBadge},
   'pr-badge': {contract: 1, component: PRBadge},
+  'attention-reason': {contract: 1, component: AttentionReason},
+  'step-track': {contract: 1, component: StepTrack},
 };
 export const contracts = Object.fromEntries(Object.entries(CORE).map(([name, c]) => [name, c.contract]));
 

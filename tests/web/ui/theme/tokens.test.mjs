@@ -47,7 +47,7 @@ function ratio(a, b) {
 const color = (theme, v) => (v.startsWith('#') ? v : theme[v]);
 
 const SURFACES = ['--bg', '--surface', '--surface-2'];
-const STATES = ['--waiting', '--done', '--bad', '--merged'];
+const STATES = ['--waiting', '--done', '--bad', '--merged', '--soon'];
 
 // [foreground, background, minimum] for one theme; `body` is the body-text minimum.
 function pairs(body) {
