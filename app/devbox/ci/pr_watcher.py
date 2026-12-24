@@ -825,13 +825,48 @@ def _expired(wait, now):
 
 
 _polled = {}  # target -> when a fetch of it last started, so a cycle cut off by its budget resumes with the rest
+_needs_poll = {}  # PR target -> True while its last read showed something push never reports (see _push_blind)
 
 
-async def wait_cycle(rt, now=None):
-    """Poll each PR and commit an agent waits on, a few at a time, and end the waits whose CI finished, failed
+def push_refs():
+    """{PR key: ref} of the PRs agents wait on, for pr_events to listen on; none while gh cannot read GitHub."""
+    if github_health.blocked():
+        return {}
+    return {_target(w)[1]: w["ref"] for _, w in ci_waits.all_waits() if not ci_waits.is_commit(w["ref"])}
+
+
+def _push_blind(node):
+    """True when a PR's last read shows what no event will report: a commit status still pending (statuses are
+    not check suites), or no checks yet, which only a later read can turn into "no checks reported"."""
+    if node is MISSING:
+        return False
+    ci = ci_state(_head(node))
+    contexts = ((_head(node).get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
+    pending_status = any(n.get("__typename") == "StatusContext" and n.get("state") in PENDING_STATUSES
+                         for n in contexts)
+    return pending_status or ci["state"] == "none"
+
+
+def _read_now(rt, target, due, polling):
+    """True when this pass reads TARGET: push said the PR has news (DUE), or, on a polling pass, its PR has no
+    attached listener or its last read showed something push never reports."""
+    if target[0] == "pr" and target[1] in due:
+        rt.pr_events.counts["pushed_reads"] += 1
+        return True
+    if not polling:
+        return False
+    if target[0] == "pr" and rt.pr_events.pushed(target[1]) and not _needs_poll.get(target):
+        rt.pr_events.counts["skipped_polls"] += 1
+        return False
+    return True
+
+
+async def wait_cycle(rt, now=None, due=frozenset(), polling=True):
+    """Read each PR and commit an agent waits on, a few at a time, and end the waits whose CI finished, failed
     or ran out of time. Each wait settles as its own fetch completes, so a budget that cuts the cycle short keeps
-    what was settled; a wait past its deadline ends without a fetch. The runtime runs it in the background, one
-    at a time, within WAIT_BUDGET."""
+    what was settled; a wait past its deadline ends without a fetch. DUE is the PR keys push said have news; a
+    polling pass also reads every target push does not cover, a push pass (POLLING false) only DUE. The runtime
+    runs it in the background, one at a time, within WAIT_BUDGET."""
     ci_waits.drop_stale(_live_uids(rt))
     now = now or time.time()
     waits = ci_waits.all_waits()
@@ -842,6 +877,9 @@ async def wait_cycle(rt, now=None):
     by_target = {}
     for session, wait in waits:
         by_target.setdefault(_target(wait), []).append((session, wait))
+    for gone in set(_needs_poll) - set(by_target):
+        del _needs_poll[gone]
+    by_target = {t: items for t, items in by_target.items() if _read_now(rt, t, due, polling)}
     gate = asyncio.Semaphore(FETCH_CONCURRENCY)
 
     async def one(target):
@@ -849,6 +887,8 @@ async def wait_cycle(rt, now=None):
             _polled[target] = time.time()
             node, failure = await (_fetch_pr(target[1], MISSING) if target[0] == "pr"
                                    else _fetch_commit(target[1], target[2]))
+            if target[0] == "pr" and node is not None:
+                _needs_poll[target] = _push_blind(node)
             for session, wait in by_target[target]:  # under the gate: failed targets read their job logs too
                 await _settle(rt, session, wait, node, now, failure)
 

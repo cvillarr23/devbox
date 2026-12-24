@@ -1,6 +1,7 @@
 """Whether the gateway can read GitHub right now, as its own gh calls found it.
 
-One entry per channel, a way the gateway learns about GitHub: `api` is the PR watcher's `gh api` reads. Each call
+One entry per channel, a way the gateway learns about GitHub: `api` is the PR watcher's `gh api` reads, `push` the
+`gh event listen` streams of pr_events (a push failure only means CI waits poll). Each call
 notes its outcome; a channel's entry is {ok, kind, reason, since, at}, where KIND is `auth` (gh is logged out or
 its token was refused), `missing` (no gh on the gateway) or `error` (anything that may pass: a timeout, a 5xx, a
 rate limit). `auth` and `missing` do not pass by themselves, so `devbox wait-ci` refuses a wait while the `api`

@@ -785,6 +785,7 @@ def waits(env, monkeypatch):
 
     monkeypatch.setattr(environments, "run", fake_run)
     monkeypatch.setattr(environments, "run_tail", lambda argv, limit, timeout=20: environments.run(argv, timeout=timeout))
+    monkeypatch.setattr(pr_watcher, "_needs_poll", {})
     add = pr_watcher.ci_waits.add
 
     def add_with_uid(session, ref, timeout=None, pane=None, uid=None, now=None):
@@ -1046,6 +1047,87 @@ def test_the_watcher_logs_when_gh_starts_failing_and_when_it_works_again(waits, 
     cycle(rt)
     assert [line for line in capsys.readouterr().err.splitlines() if line.startswith("github:")] == [
         "github: api reads failing (auth): not logged in", "github: api reads work again"]
+
+
+def pr_reads(calls):
+    return sum(1 for argv in calls if any(a.startswith("number=") for a in argv))
+
+
+def test_a_pushed_pr_is_read_only_when_push_says_it_has_news(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)])
+    rt.pr_events._attached.add("o/r#5")  # its listener is attached
+    wait_cycle(rt)
+    assert pr_reads(calls) == 0 and rt.pr_events.counts["skipped_polls"] == 1
+    asyncio.run(pr_watcher.wait_cycle(rt, due={"o/r#5"}, polling=False))
+    assert pr_reads(calls) == 1 and rt.pr_events.counts["pushed_reads"] == 1
+    node[0] = ci_pr([run_node("test")])
+    asyncio.run(pr_watcher.wait_cycle(rt, due={"o/r#5"}, polling=False))
+    assert sent == [("c1", "github", "CI passed on o/r#5 at a1b2c3d: 1 checks (https://github.com/o/r/pull/5)")]
+
+
+def test_a_push_pass_reads_nothing_else(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    pr_watcher.ci_waits.add("c1", "o/r@main")
+    node[0], node[1] = ci_pr([run_node("t", status="QUEUED", conclusion=None)]), None
+    asyncio.run(pr_watcher.wait_cycle(rt, due=set(), polling=False))
+    assert calls == []
+
+
+def test_a_pr_whose_listener_is_down_or_absent_is_polled(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt)
+    rt.pr_events._attached.add("o/r#5")
+    wait_cycle(rt)
+    rt.pr_events._attached.discard("o/r#5")  # the stream dropped: polling resumes
+    wait_cycle(rt)
+    assert pr_reads(calls) == 2
+
+
+def test_a_pushed_pr_with_a_pending_commit_status_or_no_checks_keeps_polling(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    rt.pr_events._attached.add("o/r#5")
+    status = {"__typename": "StatusContext", "context": "ci/jenkins", "state": "PENDING", "targetUrl": ""}
+    node[0] = ci_pr([status])
+    asyncio.run(pr_watcher.wait_cycle(rt, due={"o/r#5"}, polling=False))
+    wait_cycle(rt)  # statuses send no events
+    assert pr_reads(calls) == 2
+    node[0] = ci_pr([])
+    wait_cycle(rt)
+    wait_cycle(rt)  # no checks yet: only a read can find "no checks reported"
+    assert pr_reads(calls) == 4
+    node[0] = ci_pr([run_node("test", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt)
+    wait_cycle(rt)
+    assert pr_reads(calls) == 5
+
+
+def test_push_listens_on_waited_prs_only_and_not_while_gh_is_logged_out(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "O/R#5")
+    pr_watcher.ci_waits.add("c1", "o/r@main")
+    assert pr_watcher.push_refs() == {"o/r#5": "O/R#5"}
+    pr_watcher.github_health.note("api", RuntimeError(LOGGED_OUT))
+    assert pr_watcher.push_refs() == {}
+
+
+def test_a_ci_wait_pass_cut_off_leaves_what_push_said_due(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    passes = []
+
+    async def cut_off(rt_, now=None, due=frozenset(), polling=True):
+        passes.append((set(due), polling))
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(pr_watcher, "wait_cycle", cut_off)
+    rt.pr_events.requeue({"o/r#5"})
+    asyncio.run(rt._ci_wait_cycle(polling=False))
+    assert passes == [({"o/r#5"}, False)] and rt.pr_events.take_due() == {"o/r#5"}
 
 
 def test_parse_ref_forms():

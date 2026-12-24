@@ -1294,7 +1294,7 @@ async def _doctor_data(rt):
             {k: a.get(k) for k in ('agent', 'pane', 'state', 'source', 'updated_at', 'pid', 'pid_start')}
             for a in rt.status(n)['agents']]} for n in rt.sessions],
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
-        'update': updates.doctor(rt), 'github': github_health.summary()}
+        'update': updates.doctor(rt), 'github': github_health.summary(), 'ci_push': rt.pr_events.stats()}
 
 
 async def doctor(request):

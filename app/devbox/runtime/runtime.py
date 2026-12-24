@@ -22,6 +22,7 @@ from devbox.widgets import board
 from devbox.install import bootstrap
 from devbox.ci import ci_waits
 from devbox.ci import github_health
+from devbox.ci import pr_events
 from devbox.install import diagnostics
 from devbox.messaging import hook_context
 from devbox.messaging import message_router
@@ -320,6 +321,7 @@ class Runtime:
         self.spawning = 0  # spawns under way; the auto-update waits for them
         self.browser = Browser()
         self._ci_wait_task = None
+        self.pr_events = pr_events.PrEvents()
         self._release_task = None
         self.hub = status_hub.StatusHub(self)
         self.browser.on_link = self.hub.publish_link
@@ -1531,8 +1533,13 @@ class Runtime:
             if ticks % 2 == 0:  # attention events reach the event stream with ntfy unset too
                 with contextlib.suppress(Exception):
                     await self.notifier.cycle(self)
-            if ticks % pr_watcher.WAIT_TICKS == 0 and self._ci_wait_due():
-                self._ci_wait_task = asyncio.ensure_future(self._ci_wait_cycle())
+            if ticks % pr_watcher.WAIT_TICKS == 0:
+                with contextlib.suppress(Exception):
+                    self.pr_events.sync(pr_watcher.push_refs())
+                if self._ci_wait_due():
+                    self._ci_wait_task = asyncio.ensure_future(self._ci_wait_cycle())
+            elif self.pr_events.due() and self._ci_wait_idle():
+                self._ci_wait_task = asyncio.ensure_future(self._ci_wait_cycle(polling=False))
             if ticks % pr_watcher.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await pr_watcher.cycle(self)
@@ -1548,14 +1555,21 @@ class Runtime:
         with contextlib.suppress(Exception):
             await pr_watcher.release_cycle(self)
 
+    def _ci_wait_idle(self):
+        return self._ci_wait_task is None or self._ci_wait_task.done()
+
     def _ci_wait_due(self):
         """A fast CI-wait poll is due while a wait is pending and the last poll has finished."""
-        return (self._ci_wait_task is None or self._ci_wait_task.done()) and ci_waits.pending()
+        return self._ci_wait_idle() and ci_waits.pending()
 
-    async def _ci_wait_cycle(self):
-        """One fast CI-wait poll, off the poll loop so its fetches and log tails never hold up the sessions."""
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(pr_watcher.wait_cycle(self), pr_watcher.WAIT_BUDGET)
+    async def _ci_wait_cycle(self, polling=True):
+        """One CI-wait pass, off the poll loop so its fetches and log tails never hold up the sessions: a poll
+        (POLLING), or only the PRs push said have news. A pass cut off by its budget leaves those PRs due."""
+        due = self.pr_events.take_due()
+        try:
+            await asyncio.wait_for(pr_watcher.wait_cycle(self, due=due, polling=polling), pr_watcher.WAIT_BUDGET)
+        except Exception:
+            self.pr_events.requeue(due)
 
     async def _poll_remote(self, name, remote):
         """Exchange one snapshot with a remote session and start its new requests."""
@@ -1647,6 +1661,7 @@ class Runtime:
 
     async def close(self):
         await self.browser.stop()
+        await self.pr_events.close()
         for task in self._relay_tasks.values():
             task.cancel()
         await asyncio.gather(*self._relay_tasks.values(), return_exceptions=True)
