@@ -754,9 +754,10 @@ def test_listed_fetches_start_with_the_least_recently_fetched(env, monkeypatch):
 JOB = "https://github.com/o/r/actions/runs/7/job/%d"
 
 
-def run_node(name, status="COMPLETED", conclusion="SUCCESS", job=None):
-    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+def run_node(name, status="COMPLETED", conclusion="SUCCESS", job=None, done_at=None):
+    node = {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
             "detailsUrl": JOB % job if job else ""}
+    return {**node, "completedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(done_at))} if done_at else node
 
 
 def ci_pr(nodes, sha="a1b2c3d4", **extra):
@@ -890,6 +891,52 @@ def test_a_commit_with_no_checks_ends_the_wait_after_the_grace(waits):
     assert sent == []
     wait_cycle(rt, now=1000 + pr_watcher.ci_waits.NO_CHECKS_GRACE)
     assert sent[0][2].startswith("No checks reported on o/r#5 at a1b2c3d")
+
+
+def test_a_pass_waits_for_checks_that_have_not_been_created_yet(waits):
+    rt, sent, prs, node, logs, calls = waits
+    settle = pr_watcher.ci_waits.SETTLE
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+    node[0] = ci_pr([run_node("lint", done_at=1000)])  # `test` is not created yet
+    wait_cycle(rt, now=1005)
+    assert sent == [] and pr_watcher.ci_waits.waiting("c1", "o/r#5")
+    node[0] = ci_pr([run_node("lint", done_at=1000), run_node("test", status="QUEUED", conclusion=None)])
+    wait_cycle(rt, now=1000 + settle + 5)  # the lint pass is old enough, but a check is running
+    assert sent == []
+    node[0] = ci_pr([run_node("lint", done_at=1000), run_node("test", done_at=1200)])
+    wait_cycle(rt, now=1200 + settle - 1)
+    assert sent == []
+    wait_cycle(rt, now=1200 + settle)
+    assert sent == [("c1", "github", "CI passed on o/r#5 at a1b2c3d: 2 checks (https://github.com/o/r/pull/5)")]
+
+
+def test_a_pass_that_was_read_long_after_it_finished_ends_the_wait_at_once(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=5000)
+    node[0] = ci_pr([run_node("lint", done_at=1000)])
+    wait_cycle(rt, now=5000)
+    assert [m[2][:9] for m in sent] == ["CI passed"]
+
+
+def test_a_cancel_waits_out_the_settle_window_but_a_failure_does_not(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
+    node[0] = ci_pr([run_node("lint", conclusion="CANCELLED", done_at=1000)])
+    wait_cycle(rt, now=1001)
+    assert sent == []
+    wait_cycle(rt, now=1000 + pr_watcher.ci_waits.SETTLE)
+    assert [m[2][:12] for m in sent] == ["CI cancelled"]
+    pr_watcher.ci_waits.add("c1", "o/r#5", now=2000, pane="2")
+    node[0] = ci_pr([run_node("lint", conclusion="FAILURE", done_at=2000)])
+    wait_cycle(rt, now=2001)
+    assert [m[2][:9] for m in sent[1:]] == ["CI failed"]
+
+
+def test_a_settling_pr_is_read_by_poll_since_no_event_ends_the_window(waits):
+    settle = pr_watcher.ci_waits.SETTLE
+    pr = ci_pr([run_node("lint", done_at=1000)])
+    assert pr_watcher._push_blind(pr, 1000 + settle - 1)
+    assert not pr_watcher._push_blind(pr, 1000 + settle)
 
 
 def test_a_merge_or_close_ends_the_wait_with_a_message(waits):

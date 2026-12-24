@@ -26,6 +26,7 @@ from devbox.store import devbox_store as store
 DEFAULT_TIMEOUT = 2 * 3600
 MAX_TIMEOUT = 24 * 3600
 NO_CHECKS_GRACE = 5 * 60  # a commit with no checks this long after the wait began has no CI to wait for
+SETTLE = 30  # a pass counts once the newest check finished this long ago: checks GitHub has not created yet are unseen
 REF_RE = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].*)?$")
 NUMBER_RE = re.compile(r"^#?(\d+)$")

@@ -32,8 +32,8 @@ MERGED_WINDOW = 24 * 3600
 SENDER = {"session": "devbox", "pane": None}
 COMMIT_FIELDS = """oid statusCheckRollup { state
     contexts(first: 50) { nodes { __typename
-      ... on CheckRun { name status conclusion detailsUrl }
-      ... on StatusContext { context state targetUrl } } } }"""
+      ... on CheckRun { name status conclusion detailsUrl completedAt }
+      ... on StatusContext { context state targetUrl createdAt } } } }"""
 PR_FIELDS = """
   number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
   mergeCommit { oid }
@@ -573,15 +573,17 @@ async def _handle(rt, pr, seen, session, fetched=None):
 # --- CI waits -----------------------------------------------------------------
 
 def _check(node):
-    """One check of the head commit: name, link, and whether it is done and failed."""
+    """One check of the head commit: name, link, whether it is done and failed, and when it finished (0 if unknown)."""
     if node.get("__typename") == "StatusContext":
         state = node.get("state")
         return {"name": node.get("context", ""), "url": node.get("targetUrl") or "",
-                "done": state not in PENDING_STATUSES, "failed": state in FAILED, "cancelled": False}
+                "done": state not in PENDING_STATUSES, "failed": state in FAILED, "cancelled": False,
+                "at": _epoch(node.get("createdAt"))}
     conclusion = node.get("conclusion")
     done = node.get("status") == "COMPLETED" if node.get("status") else conclusion is not None
     return {"name": node.get("name", ""), "url": node.get("detailsUrl") or "", "done": done,
-            "failed": conclusion in FAILED, "cancelled": conclusion == CANCELLED}
+            "failed": conclusion in FAILED, "cancelled": conclusion == CANCELLED,
+            "at": _epoch(node.get("completedAt"))}
 
 
 def _head(pr):
@@ -595,7 +597,8 @@ def _rollup_failed(overall, cancelled):
 
 
 def ci_state(commit):
-    """{sha, state, checks, failed, cancelled, running} for COMMIT. STATE is failed as soon as one check fails, so
+    """{sha, state, checks, failed, cancelled, running, finished_at} for COMMIT. FINISHED_AT is when the newest
+    done check finished, 0 when unknown. STATE is failed as soon as one check fails, so
     a wait wakes the agent without the slower checks; cancelled once the rest is done and a check was cancelled
     but none failed; none while the commit has no checks yet. The rollup's own state covers checks past the first
     50 that the query lists."""
@@ -614,7 +617,16 @@ def ci_state(commit):
     else:
         state = "cancelled" if cancelled else "passed"
     return {"sha": commit.get("oid", ""), "state": state, "checks": checks, "failed": failed,
-            "cancelled": cancelled, "running": running}
+            "cancelled": cancelled, "running": running,
+            "finished_at": max((c["at"] for c in checks if c["done"]), default=0)}
+
+
+def _settling(ci, now):
+    """True when CI's pass or cancel is too fresh to trust: the newest check finished less than SETTLE ago, and
+    GitHub creates some checks (a job that `needs` another, a second workflow) only after the first ones ran, so
+    the ones not yet created cannot be seen. A failure is never held back; unknown times do not settle."""
+    return (ci["state"] in ("passed", "cancelled") and 0 < ci["finished_at"]
+            and now - ci["finished_at"] < ci_waits.SETTLE)
 
 
 def _log_tail(text):
@@ -760,7 +772,7 @@ def _note_running(session, wait, ci):
 async def _ci_outcome(ref, wait, ci, url, now):
     """(ended, text) once the wait's commit is known: CI reached a state the wait's `until` ends on (wait-ci: it
     passed, was cancelled or failed; green: passed; red: failed), no checks after the grace, or timed out."""
-    if ci["state"] in CI_ENDS[ci_waits.until(wait)]:
+    if ci["state"] in CI_ENDS[ci_waits.until(wait)] and not _settling(ci, now):
         return True, await _finished_text(ref, url, ci)
     if ci["state"] == "none" and now - wait.get("sha_since", wait["since"]) >= ci_waits.NO_CHECKS_GRACE:
         return True, "No checks reported on %s at %s; nothing to wait for (%s)" % (ref, ci["sha"][:7], url)
@@ -1009,16 +1021,17 @@ def push_refs():
     return {_target(w)[1]: w["ref"] for _, w in ci_waits.all_waits() if ci_waits.kind(w) == "pr"}
 
 
-def _push_blind(node):
+def _push_blind(node, now):
     """True when a PR's last read shows what no event will report: a commit status still pending (statuses are
-    not check suites), or no checks yet, which only a later read can turn into "no checks reported"."""
+    not check suites), no checks yet, which only a later read can turn into "no checks reported", or a pass
+    still settling, which only the clock can end."""
     if node is MISSING:
         return False
     ci = ci_state(_head(node))
     contexts = ((_head(node).get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
     pending_status = any(n.get("__typename") == "StatusContext" and n.get("state") in PENDING_STATUSES
                          for n in contexts)
-    return pending_status or ci["state"] == "none"
+    return pending_status or ci["state"] == "none" or _settling(ci, now)
 
 
 def _read_now(rt, target, due, polling):
@@ -1061,7 +1074,7 @@ async def wait_cycle(rt, now=None, due=frozenset(), polling=True):
             _polled[target] = time.time()
             node, failure = await _fetch_target(target)
             if target[0] == "pr" and node is not None:
-                _needs_poll[target] = _push_blind(node)
+                _needs_poll[target] = _push_blind(node, now)
             for session, wait in by_target[target]:  # under the gate: failed targets read their job logs too
                 await _settle(rt, session, wait, node, now, failure)
 
