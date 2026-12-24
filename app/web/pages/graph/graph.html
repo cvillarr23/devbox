@@ -12,6 +12,7 @@
 html, body { height: 100% }
 body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/var(--lh) var(--font-sans) }
 #graph { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh }
+#graph.embed { grid-template-rows: minmax(0, 1fr); height: 100vh }
 .graph-body { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0 }
 .graph-desk { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0 }
 .graph-main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--surface) }

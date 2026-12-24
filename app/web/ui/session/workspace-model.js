@@ -294,9 +294,10 @@ function terminalHref(child, pm, mobile) {
 }
 
 // Which bottom tab is lit: the Children tab covers the child, messages and new-child views.
+const MODE_TAB = {prompts: 'prompts', pm: 'terminal', board: 'board', graph: 'graph'};
 function activeTab(mode, railOpen) {
   if (railOpen) return 'children';
-  return mode === 'prompts' ? 'prompts' : mode === 'pm' ? 'terminal' : mode === 'board' ? 'board' : 'children';
+  return MODE_TAB[mode] || 'children';
 }
 
 // --- child terminal frames (doc section 3) --------------------------------------
