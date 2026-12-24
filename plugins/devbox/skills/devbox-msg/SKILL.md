@@ -84,7 +84,9 @@ run on cheaper models, so structured reports beat chatter.
 - Waiting on CI? Run `devbox wait-ci` (your PR by default, or `devbox wait-ci OWNER/REPO#N`)
   and end your turn. Don't run `gh pr checks --watch`, sleep loops or monitors. devbox sends
   one `github` message when the checks pass or one fails, with the failed jobs' log tails,
-  so you can start fixing without `gh run view --log`.
+  so you can start fixing without `gh run view --log`. `CI cancelled on …` means a check was
+  cancelled (superseded, or GitHub had no runner) and none failed: the code is not at fault,
+  so rerun that check instead of changing code.
   After a merge, `devbox wait-ci OWNER/REPO@SHA` (or `@main`, `@v1.2.0`) waits the same way for
   the build on that commit.
   If wait-ci refuses because the gateway's gh can't read GitHub (or a wait ends saying so),

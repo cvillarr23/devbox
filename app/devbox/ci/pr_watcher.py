@@ -63,7 +63,8 @@ LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved"
 MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
 # Lines that never go into a merge message: agent attribution trailers and footers.
 TRAILER_RE = re.compile(r"^\s*(co-authored-by:|claude-session:|🤖 generated with|https://claude\.ai/code/session_)", re.I)
-FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR", "ACTION_REQUIRED", "STALE"}
+FAILED = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR", "ACTION_REQUIRED", "STALE"}
+CANCELLED = "CANCELLED"  # superseded by a newer run, or GitHub had no runner: not a verdict on the code
 PENDING_STATUSES = {"PENDING", "EXPECTED"}
 WAIT_BUDGET = 120  # seconds for one fast CI-wait poll, fetches and log tails included
 LOG_READ_BYTES = 256 * 1024  # of a job log only its end is read: the failure lines are near it
@@ -546,33 +547,44 @@ def _check(node):
     if node.get("__typename") == "StatusContext":
         state = node.get("state")
         return {"name": node.get("context", ""), "url": node.get("targetUrl") or "",
-                "done": state not in PENDING_STATUSES, "failed": state in FAILED}
+                "done": state not in PENDING_STATUSES, "failed": state in FAILED, "cancelled": False}
     conclusion = node.get("conclusion")
     done = node.get("status") == "COMPLETED" if node.get("status") else conclusion is not None
     return {"name": node.get("name", ""), "url": node.get("detailsUrl") or "", "done": done,
-            "failed": conclusion in FAILED}
+            "failed": conclusion in FAILED, "cancelled": conclusion == CANCELLED}
 
 
 def _head(pr):
     return (pr["commits"]["nodes"] or [{}])[0].get("commit") or {}
 
 
+def _rollup_failed(overall, cancelled):
+    """True when the rollup's own state is a failure no listed cancelled check explains: GitHub rolls a cancelled
+    check up as FAILURE, so it covers a failed check past the first 50 only while nothing listed was cancelled."""
+    return overall == "ERROR" or (overall == "FAILURE" and not cancelled)
+
+
 def ci_state(commit):
-    """{sha, state, checks, failed, running} for COMMIT. STATE is failed as soon as one check fails, so a wait
-    wakes the agent without the slower checks; none while the commit has no checks yet. The rollup's own state
-    covers checks past the first 50 that the query lists."""
+    """{sha, state, checks, failed, cancelled, running} for COMMIT. STATE is failed as soon as one check fails, so
+    a wait wakes the agent without the slower checks; cancelled once the rest is done and a check was cancelled
+    but none failed; none while the commit has no checks yet. The rollup's own state covers checks past the first
+    50 that the query lists."""
     rollup = commit.get("statusCheckRollup") or {}
     checks = [_check(n) for n in (rollup.get("contexts") or {}).get("nodes") or []]
     failed = [c for c in checks if c["failed"]]
+    cancelled = [c for c in checks if c["cancelled"]]
     running = [c for c in checks if not c["done"]]
     overall = rollup.get("state")
-    if failed or overall in ("FAILURE", "ERROR"):
+    if failed or _rollup_failed(overall, cancelled):
         state = "failed"
     elif not checks:
         state = "none"
+    elif running or overall in PENDING_STATUSES:
+        state = "running"
     else:
-        state = "running" if running or overall in PENDING_STATUSES else "passed"
-    return {"sha": commit.get("oid", ""), "state": state, "checks": checks, "failed": failed, "running": running}
+        state = "cancelled" if cancelled else "passed"
+    return {"sha": commit.get("oid", ""), "state": state, "checks": checks, "failed": failed,
+            "cancelled": cancelled, "running": running}
 
 
 def _log_tail(text):
@@ -626,10 +638,12 @@ def _ended_text(ref, pr):
 
 
 async def _finished_text(ref, url, ci):
-    """The message for a wait whose commit's CI passed or failed."""
+    """The message for a wait whose commit's CI passed, was cancelled or failed."""
     sha = ci["sha"][:7]
     if ci["state"] == "passed":
         return "CI passed on %s at %s: %d checks (%s)" % (ref, sha, len(ci["checks"]), url)
+    if ci["state"] == "cancelled":
+        return "CI cancelled on %s at %s: %s (%s)" % (ref, sha, _names(ci["cancelled"]), url)
     still = " (%d still running)" % len(ci["running"]) if ci["running"] else ""
     names = _names(ci["failed"]) or "a check past the first 50"
     head = "CI failed on %s at %s: %s%s (%s)" % (ref, sha, names, still, url)
@@ -689,8 +703,9 @@ def _note_running(session, wait, ci):
 
 
 async def _ci_outcome(ref, wait, ci, url, now):
-    """(ended, text) once the wait's commit is known: CI passed or failed, no checks after the grace, or timed out."""
-    if ci["state"] in ("passed", "failed"):
+    """(ended, text) once the wait's commit is known: CI passed, was cancelled or failed, no checks after the
+    grace, or timed out."""
+    if ci["state"] in ("passed", "cancelled", "failed"):
         return True, await _finished_text(ref, url, ci)
     if ci["state"] == "none" and now - wait.get("sha_since", wait["since"]) >= ci_waits.NO_CHECKS_GRACE:
         return True, "No checks reported on %s at %s; nothing to wait for (%s)" % (ref, ci["sha"][:7], url)
