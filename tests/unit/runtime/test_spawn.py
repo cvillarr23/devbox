@@ -51,6 +51,23 @@ def test_child_prompt_names_parent_and_protocol():
     assert 'devbox watch' not in text
 
 
+def test_a_child_is_told_devbox_reports_its_pr_and_to_send_done_only_without_one(monkeypatch, tmp_path):
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    text = spawn.child_prompt('do it', 'boss:3')
+    assert 'devbox reports it to `boss` when it opens, goes ready with green checks' in text
+    assert 'send no update or done about it' in text
+    assert 'With no PR, finish with `devbox msg send --to parent --kind done "<one line>"`' in text
+    assert 'and finish with' not in text
+
+
+def test_without_the_wake_filter_every_child_still_finishes_with_done(monkeypatch, tmp_path):
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    (tmp_path / 'local.toml').write_text('[messages]\nwake_filter = false\n')
+    text = spawn.child_prompt('do it', 'boss:3')
+    assert 'instead of guessing, and finish with `devbox msg send --to parent --kind done "..."`' in text
+    assert 'devbox reports its review, checks and merge to `boss`.' in text and 'With no PR' not in text
+
+
 def test_a_pm_child_is_told_to_watch_and_end_its_turn_instead_of_polling():
     text = spawn.child_prompt('run epic 9', 'boss:3', 'pm')
     assert 'the digest wakes you for decisions' in text and '`devbox watch child|pr|run ...` and end your turn' in text

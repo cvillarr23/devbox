@@ -396,12 +396,31 @@ def _log(rt, session, type, **fields):
     The parent learns of it from the digest (messages.digest_due), never from a message per event."""
     try:
         events.append(session, type, **fields)
+    except (OSError, ValueError) as exc:
+        print("pr_watcher: %s: could not log %s: %s" % (session, type, exc), file=sys.stderr)
+        return
+    _log_to_parent(rt, session, type, **fields)
+
+
+def _log_to_parent(rt, session, type, **fields):
+    """One event in SESSION's live parent's log, naming SESSION as the child."""
+    try:
         link = message_router._parent(session)
         parent = message_router._split(link)[0] if link else None
         if parent in rt.sessions:
             events.append(parent, type, child=session, **fields)
     except (OSError, ValueError) as exc:
-        print("pr_watcher: %s: could not log %s: %s" % (session, type, exc), file=sys.stderr)
+        print("pr_watcher: %s: could not log %s to its parent: %s" % (session, type, exc), file=sys.stderr)
+
+
+def _finished_head(pr):
+    """The head SHA of PR while it is open, out of draft and green (or has no checks), else None. The child's work is
+    then done from its side, so devbox reports it finished, once per head: the stored `finished` keeps the last one
+    reported, so a re-run of the same commit says nothing. State stored before the field seeds it silently."""
+    info = summary(pr)
+    if info["state"] != "OPEN" or info["draft"] or info["checks"] not in (None, "SUCCESS"):
+        return None
+    return _head(pr).get("oid") or None
 
 
 def _journal_pr(rt, session, ref, pr, stage):
@@ -526,6 +545,10 @@ async def _handle(rt, pr, seen, session, fetched=None):
     if known and seen.get("lifecycle") != stage:
         _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"],
              **{"from": seen.get("lifecycle"), "to": stage})
+    head = _finished_head(pr)
+    state["finished"] = head or seen.get("finished")
+    if known and (first or "finished" in seen) and head and head != seen.get("finished"):
+        _log_to_parent(rt, session, "child_finished", child_uid=state["uid"], ref=ref, url=pr["url"], title=pr["title"], sha=head)
     _journal_pr(rt, session, ref, pr, stage)
     if pr["merged"]:
         if not seen.get("merged") and (seen or _merged_since_start(pr)):

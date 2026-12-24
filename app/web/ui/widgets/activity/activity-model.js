@@ -148,9 +148,10 @@ export function journalRow(entry) {
 
 // --- system events (events.jsonl) -------------------------------------------
 
-export const TIMELINE_TYPES = ['user_action', 'membership', 'child_ended', 'child_done', 'pr', 'prompt', 'pr_merge', 'digest'];
-const EVENT_ICONS = {user_action: 'user', membership: 'plus', child_ended: 'check', child_done: 'check', pr: 'pr', prompt: 'help',
-  pr_merge: 'merged', digest: 'send'};
+export const TIMELINE_TYPES = ['user_action', 'membership', 'child_started', 'child_ended', 'child_done', 'child_finished', 'pr',
+  'prompt', 'pr_merge', 'digest'];
+const EVENT_ICONS = {user_action: 'user', membership: 'plus', child_started: 'pulse', child_ended: 'check', child_done: 'check',
+  child_finished: 'check', pr: 'pr', prompt: 'help', pr_merge: 'merged', digest: 'send'};
 
 // A PM's wake (a `digest` record): how many of its lines needed the PM, were finished children or quiet news.
 function wakeSummary(e) {
@@ -168,6 +169,8 @@ export function eventSummary(e) {
     case 'prompt': return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
     case 'pr_merge': return who + (e.ref || 'PR') + ' merge ' + (e.result || '');
     case 'child_done': return e.child + ' reported done';
+    case 'child_started': return e.child + ' started';
+    case 'child_finished': return e.child + ' finished' + (e.ref ? ' · ' + e.ref + ' ready, checks green' : '');
     case 'digest': return wakeSummary(e);
     default: return e.type;
   }

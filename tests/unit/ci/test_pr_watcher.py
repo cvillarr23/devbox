@@ -1875,3 +1875,87 @@ def test_a_watch_is_refused_while_gh_is_logged_out(waits, monkeypatch):
     pr_watcher.github_health.note("api", RuntimeError(LOGGED_OUT))
     with pytest.raises(ValueError, match="devbox cannot read GitHub"):
         watch_op(rt, "c10", what="pr", target="o/r#5", until="merged")
+
+
+# --- automatic child reports: a PR ready with green checks reports its child finished ---
+
+
+def checked(pr, state):
+    pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = state
+    return pr
+
+
+def finished_events():
+    return [(e["child"], e["ref"], e["sha"]) for e in events.read("pm", "child_finished")]
+
+
+def test_a_pr_ready_with_green_checks_reports_its_child_finished_once_per_head(env):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    for pr in (make_pr(body, isDraft=True, created_at=NOW), checked(make_pr(body, isDraft=True, created_at=NOW), "SUCCESS"),
+               checked(make_pr(body, created_at=NOW), "PENDING")):
+        prs[:] = [pr]
+        cycle(rt)
+    assert finished_events() == []  # a draft, even green, and a ready PR with checks running are not finished
+    prs[:] = [checked(make_pr(body, created_at=NOW), "SUCCESS")]
+    cycle(rt)
+    cycle(rt)
+    assert finished_events() == [("c1", "o/r#5", "a1")]
+    [record] = events.read("pm", "child_finished")
+    assert record["url"] == "https://github.com/o/r/pull/5" and "child_uid" in record
+    assert events.read("c1", "child_finished") == []  # the parent's report only
+    assert sent == []  # and no message to anyone
+
+
+def test_a_rerun_of_the_same_head_says_nothing_and_a_new_green_head_reports_again(env):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    for state, sha in (("SUCCESS", "a1"), ("FAILURE", "a1"), ("SUCCESS", "a1"), ("PENDING", "b2"), ("SUCCESS", "b2")):
+        prs[:] = [checked(make_pr(body, sha=sha, created_at=NOW), state)]
+        cycle(rt)
+    assert finished_events() == [("c1", "o/r#5", "a1"), ("c1", "o/r#5", "b2")]
+
+
+def test_state_from_before_finished_reports_seeds_silently(env):
+    rt, sent, prs = env
+    body = "https://d.example/view/c1"
+    prs.append(checked(make_pr(body, created_at=NOW), "SUCCESS"))
+    cycle(rt)
+    events_before = finished_events()
+    state = json.loads(pr_watcher._state_path().read_text())
+    for value in state.values():
+        del value["finished"]  # state written by an older watcher
+    pr_watcher._state_path().write_text(json.dumps(state))
+    prs[:] = [checked(make_pr(body, sha="b2", created_at=NOW), "SUCCESS")]
+    cycle(rt)
+    assert finished_events() == events_before  # seeded, not replayed
+    prs[:] = [checked(make_pr(body, sha="c3", created_at=NOW), "SUCCESS")]
+    cycle(rt)
+    assert finished_events()[-1] == ("c1", "o/r#5", "c3")
+
+
+def test_an_old_green_pr_or_a_parentless_child_reports_nothing(env):
+    rt, sent, prs = env
+    prs.append(checked(make_pr("https://d.example/view/c1"), "SUCCESS"))  # opened before the watcher started
+    prs.append(dict(checked(make_pr("https://d.example/view/c10", created_at=NOW), "SUCCESS"), number=6))
+    cycle(rt)
+    assert finished_events() == []
+
+
+def test_a_child_that_opens_readies_and_greens_a_pr_reaches_its_pm_as_one_finished_line(env, monkeypatch, tmp_path):
+    from devbox.messaging import messages
+    monkeypatch.setenv("DEVBOX_CONFIG", str(tmp_path / "config.toml"))  # the wake filter on, its default
+    rt, sent, prs = env
+    start = time.time()
+    Path(store.session_dir("pm")).mkdir(parents=True, exist_ok=True)
+    messages._set_digest_cursor("pm", start - 1, None)
+    body = "https://d.example/view/c1"
+    for pr in (make_pr(body, isDraft=True, created_at=NOW), checked(make_pr(body, created_at=NOW), "PENDING"),
+               checked(make_pr(body, created_at=NOW), "SUCCESS")):
+        prs[:] = [pr]
+        cycle(rt)
+    assert pr_events("pm") == [(None, "draft"), ("draft", "ready")] and finished_events() == [("c1", "o/r#5", "a1")]
+    assert sent == [] and messages.inbox("pm") == []  # nobody sent a message
+    wake, urgent, _ = messages.digest_due("pm", now=start + messages.rollup_after() + 5, since=start - 1)
+    assert urgent and wake.startswith("finished: c1 o/r#5 https://github.com/o/r/pull/5 (rolled up over")
+    assert " · " not in wake  # the PR's own line (one per PR: where it stands) folds into the finished one

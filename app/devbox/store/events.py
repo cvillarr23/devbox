@@ -23,6 +23,9 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  the parent's copy adds child
     child_done   child, child_uid, message_id (None while queued for an offline target); in the
                  parent's log when a child reports done
+    child_started  child, child_uid; in the parent's log when the child's agent runs its first hook
+    child_finished child, child_uid, ref, url, title, sha; in the parent's log when the child's PR is
+                 open, out of draft and green (or has no checks), once per head sha
     stalled      child, action (opened|cleared), reason (working|draft_idle), since; in the parent's log
     ci_gave_up   child, ref, since (when its checks were first seen failing); in the parent's log
     digest       woke, reasons ([{type, at}] of the records that woke the PM), needs, finished,
@@ -39,7 +42,8 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  (hook_signals), logged by the status hub when they change.
 
 The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended, child_done,
-membership, context_high, stuck, stalled and ci_gave_up records from a parent's log.
+child_started, child_finished, membership, context_high, stuck, stalled and ci_gave_up records
+from a parent's log.
 """
 import json
 import os
