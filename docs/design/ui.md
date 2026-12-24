@@ -28,7 +28,7 @@ Engineering rules that ride along:
 | Surfaces | `--bg`, `--surface`, `--surface-2`, `--line`, `--line-soft` |
 | Text | `--fg`, `--muted` |
 | Accent | `--accent`, `--accent-fg`, `--accent-soft`, `--focus` (blue also means "agent working") |
-| State | `--waiting`, `--done`, `--bad` and `--merged` (merged PRs only), each with a `-soft` partner for tinted badges; `--bad-fg` is text on `--bad` |
+| State | `--waiting` (needs you), `--soon` (check soon), `--done`, `--bad` and `--merged` (merged PRs only), each with a `-soft` partner for tinted badges; `--bad-fg` is text on `--bad` |
 | Terminal | `--term-bg`, `--term-fg` |
 | Type | `--font-sans` (IBM Plex Sans), `--font-mono` (JetBrains Mono), `--fs-lg`, `--fs`, `--fs-sm`, `--fs-xs`, `--lh` |
 | Space | `--s-1` … `--s-7` (2, 4, 8, 12, 16, 24 and 32px) |
@@ -57,7 +57,7 @@ A theme is one CSS file and one manifest entry. Nothing else in the code lists t
 
 **Loading.** The gateway serves every theme file, built-in then custom, as one stylesheet at `/themes.css` (an ETag, revalidated each time), linked in each page's `<head>` after `tokens.css`. It blocks rendering, so a theme never flashes. It lists the themes for the page in `window.devboxThemes` (`/page-config.js`), which `theme-model.js` reads. `boot.js` sets `data-theme` and `data-mode`, and the file's rules match them.
 
-**What a theme file may contain.** For each mode it declares, one rule: `:root[data-theme="<id>"]` for its first mode and `:root[data-theme="<id>"][data-mode="dark"]` for the dark mode of a two-mode theme. Inside, only custom properties that `tokens.css` declares, and `color-scheme`. Those are the colours (`--bg`, `--surface`, `--surface-2`, `--line`, `--line-soft`, `--fg`, `--muted`, `--accent`, `--accent-fg`, `--accent-soft`, `--focus`, `--scrim`, `--shadow-1`, `--shadow-2`), the state colours (`--waiting`, `--done`, `--bad`, `--merged` with `-soft`, and `--bad-fg`), the terminal (`--term-bg`, `--term-fg`), the faces (`--font-sans`, `--font-mono`) and the sizes and motion (`--fs*`, `--lh`, `--s-*`, `--r-*`, `--dur-*`, `--ease`). A theme sets the colours and, if it wants, a face; leave density and sizes alone. A theme may also declare `@font-face` for the face it names. The contrast test (`tests/web/ui/tokens.test.mjs`) covers every built-in theme and mode.
+**What a theme file may contain.** For each mode it declares, one rule: `:root[data-theme="<id>"]` for its first mode and `:root[data-theme="<id>"][data-mode="dark"]` for the dark mode of a two-mode theme. Inside, only custom properties that `tokens.css` declares, and `color-scheme`. Those are the colours (`--bg`, `--surface`, `--surface-2`, `--line`, `--line-soft`, `--fg`, `--muted`, `--accent`, `--accent-fg`, `--accent-soft`, `--focus`, `--scrim`, `--shadow-1`, `--shadow-2`), the state colours (`--waiting`, `--soon`, `--done`, `--bad`, `--merged` with `-soft`, and `--bad-fg`), the terminal (`--term-bg`, `--term-fg`), the faces (`--font-sans`, `--font-mono`) and the sizes and motion (`--fs*`, `--lh`, `--s-*`, `--r-*`, `--dur-*`, `--ease`). A theme sets the colours and, if it wants, a face; leave density and sizes alone. A theme may also declare `@font-face` for the face it names. The contrast test (`tests/web/ui/tokens.test.mjs`) covers every built-in theme and mode.
 
 **User themes.** Drop a theme into `$DEVBOX_STATE_DIR/themes/` (`/data/themes/` in the container): a `themes.json` with the same `id`, `label`, `modes` and optional `font` and `file` (default `<id>.css`), plus the CSS file. Nothing to turn on: reload and it is in Appearance with a "custom" tag and in `/dev/components`. `docs/examples/user-theme/` has a sample. The gateway checks each theme and skips one that fails, with a log line naming why. The rules:
 
@@ -104,13 +104,14 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 |---|---|
 | Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last, a `suggested` item tinted; an action sheet on a phone), `SessionActions` (the session ⋯: Open, Terminal, Hand off, Restart, Kill; Hand off to a new session is suggested past the high context level with its live Kill dialog; classic scripts use `session-actions.js`'s `mount`) |
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `ContextBadge` (context past the warn or high level), `Kind`, `Time`, `Progress` |
+| Attention | `AttentionReason` (the reason on a card's name line: icon in the level's colour, the PR ref as a link, the age), `StepTrack` (one segment per workflow step, in place of the todo bar), `LifecycleStrip` (the labelled steps with counts, and a line per PR), `LevelHeader` (a level group's header, foldable), `RollupBadge` (a PM's "3 need you · 1 unreaped"); the pure model is `ui/session/attention-model.js`, over the node's `attention` block ([Attention](attention.md)) |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
 | Lists | `List`, `ListGroup` (a labelled run of rows, such as one day), `Row` (lead column, title, meta line, trail; optional `detail` under the meta line), `Check`, `Chip`, `FilterBar` (single-select, or `multi` for independent chips) |
 | Containers | `Section` (the widget shell, foldable), `Stack`, `Card`, `SessionCard`, `TopBar` (with `PageActions`: New session, Settings, Report), `TabBar` (the phone's bottom tabs), `Splitter` (resizes the pane beside it: drag, arrow keys, Home and End, double-click resets) |
 | States | `Empty` (one line or big), `Loading` (skeleton), `ErrorRetry` (countdown retry) |
 | Forms | `Field`, `Input`, `Textarea`, `Select`, `Combobox`, `Switch`, `Seg` |
 | Overlays | `Modal`, `Sheet`, `Overlay` (scrim, Escape to close), `openOverlay(view)` (a dialog opened from outside a component tree) |
-| Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths) |
+| Text | `Markdown`, `Cmd` (copyable command), `Icon` (Lucide paths), `Tip` (an instant tooltip on hover, focus or tap, in place of the native `title`) |
 | Domain | `ActivityFeed` (journal and event-log rows by day; its pure model is `ui/widgets/activity/activity-model.js`), `WorkBoard`, `Effort` and `Decisions` (the work-manager board; `ui/widgets/board/board-model.js`) |
 | PM workspace | `PromptCard` (a pending prompt: permission, plan with its read-to-the-end gate, question steps; locked while someone types), `Thread` and `Compose` (a message thread and its compose box) |
 | PM rail | `RailRow` (lead dot or icon, title and time, meta line, todo bar, fold and ⋯; `dots` draws it as its lead with the count over it), `RailGroup` (a section head, or a folded one; a hairline with `dots`), `RailActions`, `RailFold` (Fold rail / Expand rail), `StateDot` |
@@ -134,13 +135,15 @@ Tests run with `node --test 'tests/web/**/*.test.{cjs,mjs}'`, with no npm depend
 
 ## Overridable components (registry)
 
-Plugins may replace exactly four components. Core always renders them through `registry.get(name)`:
+Plugins may replace exactly six components. Core always renders them through `registry.get(name)`:
 
 | Name | Contract | Props |
 |---|---|---|
 | `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?: true or a count, needs?, age?, prs?}` |
 | `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), heading?: 2–6, children}` |
 | `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended, ciWait?: {ref, since}, now?}`; `ciWait` (a pending `devbox wait-ci`) shows "Waiting on CI" in place of idle or working, and an override that ignores it still fits |
+| `attention-reason` | 1 | `{att, todo?: [done, total], prs?: [{repo, n, url}], now?}`; `att` is the node's `attention` block |
+| `step-track` | 1 | `{att, todo?: [done, total]}`; one segment per `att.steps` entry, the step in work filled by its count or the todo |
 | `pr-badge` | 1 | `{pr: {repo, n, state: open\|draft\|merged\|closed, checks?, title?, url?, review?: in_review\|changes_requested\|approved\|merge_ready, failed?: [check names]}}`; `review` and `failed` are optional additions, so an override that ignores them still fits |
 
 ```js

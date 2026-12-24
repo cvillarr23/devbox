@@ -10,8 +10,8 @@ const session = {name: 'ui-1', title: 'A title', state: 'working'};
 
 beforeEach(() => { registry.reset(); registry.clearErrors(); });
 
-test('the four overridable components have contract 1', () => {
-  assert.deepEqual(registry.contracts, {'session-card': 1, 'widget-shell': 1, 'status-badge': 1, 'pr-badge': 1});
+test('every overridable component has contract 1', () => {
+  assert.deepEqual(registry.contracts, {'session-card': 1, 'widget-shell': 1, 'status-badge': 1, 'pr-badge': 1, 'attention-reason': 1, 'step-track': 1});
 });
 
 test('without an override the default renders', () => {

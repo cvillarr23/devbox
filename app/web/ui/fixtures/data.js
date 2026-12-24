@@ -29,3 +29,26 @@ export const MODELS = ['qwen/qwen3-coder', 'deepseek/deepseek-chat', 'mistralai/
 
 // Untrusted text as an agent might write it: none of it may become markup or a live link.
 export const HOSTILE = '<img src=x onerror="alert(1)"> **bold** [click](javascript:alert(1)) <script>alert(2)</script>';
+
+// Attention blocks as nodes carry them (docs/design/attention.md), dated from NOW so ages stay fixed.
+export const NOW = Date.UTC(2026, 0, 5, 12, 0, 0);
+const ago = (min) => NOW / 1000 - min * 60;
+const TICKET = (plan, pr, ci, review, merged) => [{id: 'plan', state: plan}, {id: 'pr', state: pr}, {id: 'ci', state: ci}, {id: 'review', state: review}, {id: 'merged', state: merged}];
+export const ATTENTION = {
+  prReady: {level: 'needs', reason: 'pr_ready', ref: 'acme/web#231', since: ago(12), rev: 3, workflow: 'ticket', steps: TICKET('done', 'done', 'done', 'you', 'now')},
+  severalPrs: {level: 'needs', reason: 'pr_ready', ref: 'acme/web#233', since: ago(8), rev: 5, workflow: 'ticket', prs_total: 2,
+    steps: [{id: 'plan', state: 'done'}, {id: 'pr', state: 'done', n: 2, of: 2}, {id: 'ci', state: 'done', n: 2, of: 2}, {id: 'review', state: 'you'}, {id: 'merged', state: 'now', n: 1, of: 2}]},
+  ciRed: {level: 'needs', reason: 'ci_red', ref: 'acme/web#229', since: ago(3), rev: 1, workflow: 'ticket', steps: TICKET('done', 'done', 'you', 'now', 'todo')},
+  question: {level: 'needs', reason: 'question', ref: '0-3', since: ago(4), rev: 2, workflow: 'pm',
+    steps: [{id: 'children', state: 'done', n: 2, of: 2}, {id: 'merged', state: 'now', n: 1, of: 4}, {id: 'epic', state: 'todo'}]},
+  plan: {level: 'needs', reason: 'plan', ref: '0-1', since: ago(1), rev: 1, workflow: 'ticket', steps: TICKET('you', 'now', 'todo', 'todo', 'todo')},
+  stalled: {level: 'check', reason: 'stalled', since: ago(23), rev: 4, workflow: 'ticket', steps: TICKET('now', 'todo', 'todo', 'todo', 'todo')},
+  unreaped: {level: 'check', reason: 'unreaped', since: ago(25), rev: 6, seen_at: ago(2), workflow: 'ticket', steps: TICKET('done', 'done', 'done', 'done', 'done')},
+  ciWait: {level: 'ontrack', reason: 'ci_wait', ref: 'acme/web#235', since: ago(4), rev: 1, workflow: 'ticket', steps: TICKET('done', 'done', 'now', 'todo', 'todo')},
+  working: {level: 'ontrack', reason: 'working', since: ago(30), rev: 0, workflow: 'ticket', steps: TICKET('done', 'now', 'todo', 'todo', 'todo')},
+  spike: {level: 'needs', reason: 'step', since: ago(40), rev: 2, workflow: 'spike',
+    steps: [{id: 'questions', state: 'done'}, {id: 'artifact', state: 'done'}, {id: 'comments', state: 'you'}, {id: 'specs', state: 'now'}, {id: 'report', state: 'todo'}]},
+  pm: {level: 'ontrack', reason: 'working', since: ago(90), rev: 0, workflow: 'pm',
+    steps: [{id: 'children', state: 'done', n: 6, of: 6}, {id: 'merged', state: 'now', n: 3, of: 6}, {id: 'epic', state: 'todo'}]},
+  idle: {level: 'idle', reason: 'idle', rev: 0, workflow: 'none', steps: []},
+};
