@@ -47,7 +47,6 @@ Environment variables and settings, mounts, bootstrap, and the network and agent
 | `DEVBOX_NTFY_URL` | unset | [ntfy](https://ntfy.sh) server, for example `https://ntfy.sh` or your own. Unset turns push notifications off ([Push notifications](../guide/notifications.md#push-notifications)) |
 | `DEVBOX_NTFY_TOPIC` | unset | ntfy topic to publish to; use a long, unguessable name on a public server. Required together with the URL |
 | `DEVBOX_NTFY_TOKEN` | unset | Optional ntfy access token, sent as a bearer token and never logged |
-| `DEVBOX_NOTIFY_DONE_AFTER` | `120s` | A session that finishes is announced only if it worked at least this long. Accepts `90`, `120s`, `5m`, `1h` |
 | `DEVBOX_NOTIFY_QUIET_HOURS` | unset | `HH:MM-HH:MM` in the server's local time zone, for example `23:00-07:00` (may span midnight). Nothing is sent in this window, and notifications that would have fired are dropped, not delayed. `attention` events on `GET /api/events` ignore it |
 | `DEVBOX_SOCKET` | `/tmp/devbox-control.sock` | Private local CLI socket, mode 0600 |
 | `DEVBOX_CODEX_SOCKET` | autodetected | Optional existing local Codex daemon Unix socket |
@@ -133,6 +132,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `journal_add`, `journal_list` | `devbox journal add`, `list` |
 | `handoff_write`, `handoff_show` | `devbox handoff write`, `show` |
 | `ci_wait` | `devbox wait-ci` (`action`: `add`, `list` or `cancel`) |
+| `session_attention` | `devbox attention dismiss`, `snooze`, `seen`, `unseen`, `workflow`, on yourself or a descendant |
 
 Delegated-control tools are not exposed yet.
 
@@ -160,6 +160,7 @@ Delegated-control tools are not exposed yet.
 | Context high level (default 80) | `sessions.context_high` | none | At once |
 | Stall threshold in minutes (default 20): a working session with no hook event, todo change or commit shows as stalled, and a done child its PM has not killed as unreaped ([attention](../design/attention.md)) | `attention.stall_minutes` | none | At once |
 | Reasons moved to another attention level, like `stalled=needs, done=idle` | `attention.levels` | none | At once |
+| Clear done when I view it (off: viewing a done session only marks it seen) | `attention.ack_on_view` | none | At once |
 | Context window the levels are a percent of (`auto` or tokens) | `sessions.context_window` | none | At once |
 | Tell the agent when its context grows costly | `hooks.context_notice` | none | At once |
 | Journal reminder at Stop (off by default) | `hooks.journal_reminder` | none | At once |

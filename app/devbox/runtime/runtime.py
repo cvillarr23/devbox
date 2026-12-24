@@ -26,6 +26,7 @@ from devbox.install import diagnostics
 from devbox.messaging import hook_context
 from devbox.messaging import message_router
 from devbox.messaging import messages
+from devbox.runtime import attention
 from devbox.runtime import notify
 from devbox.install import release
 from devbox.store import settings_registry
@@ -275,7 +276,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci', 'board', 'succeed')
+                  'prompt-answer', 'wait-ci', 'board', 'succeed', 'attention')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -953,6 +954,16 @@ class Runtime:
             print('Hook state for %s not mirrored: %s' % (name, exc), flush=True)
 
     async def ack(self, name):
+        """The session page viewed a done session. With "Clear done when I view it" (attention.ack_on_view) on,
+        the done is cleared as before; off, the session is only marked seen and keeps its attention."""
+        if settings_registry.get('attention.ack_on_view'):
+            return await self.ack_done(name)
+        with contextlib.suppress(RuntimeError):  # no status yet: nothing to mark
+            self.attention_command_now(name, {'action': 'seen'})
+        return self.status(name)
+
+    async def ack_done(self, name):
+        """Mark every pane's done as handled, so the session reads as idle."""
         if self.sessions[name]['target']['type'] == 'local':
             store.ack_done(name)
             self.hub.forget(name)
@@ -983,6 +994,8 @@ class Runtime:
             await self.ensure(name, spec['environment'], cwd)
             if spec.get('issue'):
                 store.update_meta(name, {'work_item': spec['issue']})
+            if spec.get('workflow'):
+                store.update_attention(name, lambda r: {**r, 'workflow': spec['workflow']})
             if link:
                 store.set_parent(name, link)
             if link or spec.get('issue'):
@@ -1134,6 +1147,8 @@ class Runtime:
             return self.widget_command(name, args)
         if operation == 'session-set':
             return await self.session_set(name, args)
+        if operation == 'attention':
+            return await self.attention_command(name, args)
         if operation == 'wait-ci':
             return self.wait_ci(name, args)
         if operation == 'board':
@@ -1204,6 +1219,36 @@ class Runtime:
             raise ValueError('action must be list, get, set or patch')
         self.notify_adders(target, widget, result['changes'], by)
         return result
+
+    async def attention_command(self, caller, args):
+        """`devbox attention` for CALLER on its own session or a descendant's: dismiss, snooze, seen, unseen or
+        workflow. Dismissing a done also clears the done itself, as viewing did before."""
+        result = self.attention_command_now(caller, args)
+        if result.pop('done_dismissed'):
+            try:
+                await self.ack_done(result['session'])
+            except (RuntimeError, OSError, asyncio.TimeoutError) as exc:  # attention is already cleared
+                print('attention: could not clear the done of %s: %s' % (result['session'], exc), flush=True)
+        return result
+
+    def attention_command_now(self, caller, args):
+        """The attention write itself. Nothing awaits between reading the causes from the hub and the write under
+        the session lock, so the check and the act are atomic on the event loop without rt.lock, which ensure()
+        holds across a whole session start."""
+        target = args.get('session') or caller
+        self._check_widget_access(caller, target)
+        node = self.hub.nodes.get(target)
+        if node is None:
+            raise RuntimeError('%s has no status yet; try again in a second' % target)
+        now = time.time()
+        action, options = args.get('action'), _attention_options(args, now)
+        keys = attention.hideable_keys(node, self.hub.attention_context(target, node, store.read_attention(target), now))
+        record = store.update_attention(target, lambda r: attention.apply(r, action, keys, now, **options),
+                                        args.get('base_rev'))
+        below = attention.descendants(target, self.hub.nodes)
+        found, _ = attention.block(node, self.hub.attention_context(target, node, record, now), below)
+        return {'session': target, 'attention': found,
+                'done_dismissed': action == 'dismiss' and any(k.startswith('done:') for k in keys)}
 
     def widget_read(self, target, widget, scope=None, type=None, limit=None):
         """TARGET's WIDGET, or with SCOPE `subtree` TARGET's and its live descendants' together."""
@@ -1657,6 +1702,22 @@ class Runtime:
             entry['restore'] = entry['connection'] == 'connected' or bool(entry.get('restore_pending'))
         for name in list(self.children):
             await self.disconnect(name)
+
+
+def _attention_options(args, now):
+    """The snooze end or workflow an attention action carries. A snooze takes `for` (1h, 30m, tomorrow or an
+    epoch) or `next_event`; a workflow of '' or `auto` goes back to inferring it."""
+    action = args.get('action')
+    if action == 'snooze':
+        if args.get('next_event'):
+            return {'next_event': True}
+        if not args.get('for'):
+            raise ValueError('snooze needs for (1h, 30m, tomorrow or an epoch) or next_event')
+        return {'until': attention.snooze_until(args['for'], now)}
+    if action == 'workflow':
+        flow = args.get('workflow') or None
+        return {'flow': None if flow == 'auto' else flow}
+    return {}
 
 
 def _widget_change_text(target, widget, change, by):

@@ -69,7 +69,8 @@ def ci_wait(args):
     return cli.wait_ci_request(action, args.get('pr') or None, timeout)
 
 
-SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue')
+SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue',
+                'workflow')
 
 
 def session_spawn(args):
@@ -139,6 +140,17 @@ def session_set(args):
             raise ValueError(f'{key} must be a string')
     data = {k: args[k] for k in ('title', 'issue', 'add_pr', 'remove_pr') if args.get(k) not in (None, [])}
     return cli.invoke(cli.current_session()['session'], 'session-set', data)
+
+
+def session_attention(args):
+    """Dismiss, snooze, mark seen or set the workflow of this session's attention, or a descendant's."""
+    from devbox.cli import cli
+    for key in ('action', 'session', 'for', 'workflow'):
+        if args.get(key) is not None and not isinstance(args[key], str):
+            raise ValueError(f'{key} must be a string')
+    data = {k: args[k] for k in ('action', 'session', 'for', 'next_event', 'workflow', 'base_rev')
+            if args.get(k) not in (None, '', False)}
+    return cli.invoke(cli.current_session()['session'], 'attention', data)
 
 
 def _widget_call(action, args, **extra):
@@ -320,7 +332,9 @@ def _tools():
                   'effort': _string('Reasoning effort; claude: low, medium, high, xhigh, max; codex: minimal, low, medium, high, xhigh',
                                     enum=['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
                   'permission_mode': _string('Claude permission mode', enum=['plan', 'auto']),
-                  'prompt': _string('Initial prompt for the agent')}), session_spawn),
+                  'prompt': _string('Initial prompt for the agent'),
+                  'workflow': _string('The workflow whose steps the session shows; default: inferred',
+                                      enum=['ticket', 'spike', 'pm', 'none'])}), session_spawn),
         ('session_succeed', 'Hand this session over to a new session that takes its children, then end this one: '
                             'the successor starts beside it (same parent, environment and directory) with a hand-off '
                             'document, the children move to it, and this session ends once the successor has started '
@@ -357,6 +371,17 @@ def _tools():
                   'add_pr': {'type': 'array', 'items': {'type': 'string'}, 'description': 'PRs to track, as OWNER/REPO#N'},
                   'remove_pr': {'type': 'array', 'items': {'type': 'string'},
                                 'description': 'PRs to stop tracking, as OWNER/REPO#N'}}), session_set),
+        ('session_attention', "Act on a session's attention (needs you / check soon), your own or a descendant's: "
+                              'dismiss clears it until a new cause, snooze hides it for a while, seen dims it, '
+                              'unseen undoes seen, workflow picks the steps it shows.',
+         _schema({'action': _string('What to do', enum=['dismiss', 'snooze', 'seen', 'unseen', 'workflow']),
+                  'session': _string('A descendant; default: this session'),
+                  'for': _string('snooze: 1h, 30m, 2d, tomorrow (09:00 on the gateway) or a unix time'),
+                  'next_event': {'type': 'boolean', 'description': "snooze: until the session's next hook event"},
+                  'workflow': _string('workflow: the one to show; auto infers it again',
+                                      enum=['ticket', 'spike', 'pm', 'none', 'auto']),
+                  'base_rev': {'type': 'integer', 'description': 'Refuse if the attention changed since this rev'}},
+                 required=('action',)), session_attention),
         ('widget_get', 'Read a devbox session widget: needs (what the user must do), todo (your plan), '
                        'journal (what happened) or notes. Items carry id and version v.',
          _schema({'widget': _string('Widget name', enum=sorted(widgets.REGISTRY)),

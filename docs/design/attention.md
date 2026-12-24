@@ -120,3 +120,52 @@ Dismiss, snooze and seen bind to the cause keys that were active when the user a
 The status hub prunes keys whose cause has resolved, so a cause that comes back later (CI red again after a green run) raises attention again. It also drops a snooze that has run out. It never prunes a session that is out of reach, because its causes only look resolved.
 
 Only `needs` and `check` causes can be hidden. An on-track or idle reason has nothing to dismiss.
+
+## Actions
+
+| Action | Effect |
+| --- | --- |
+| `dismiss` | Hides the active needs and check causes now. Dismissing a `done` or `unreaped` also clears the done itself, so the session reads as idle. |
+| `snooze` | Hides them until a time (`for`: `1h`, `30m`, `2d`, `tomorrow` for 09:00 in the gateway's local time, or a unix time), or until the session's next hook event (`next_event`). They then return at the same level, unless the cause resolved meanwhile. |
+| `seen` | Dims the card (`seen_at`) and keeps the level and place. |
+| `unseen` | Undoes `seen`. |
+| `workflow` | Sets the workflow (`ticket`, `spike`, `pm`, `none`), or `auto` to infer it again. |
+
+They are available in three places:
+
+- **HTTP.** The dashboard sends `POST /api/sessions/<name>/attention` with `{action, for?, next_event?, workflow?, base_rev?}`.
+- **CLI.** Agents and terminals use `devbox attention dismiss|snooze|seen|unseen|workflow [--session NAME] [--base-rev N]`, with `snooze --for DUR | --until tomorrow|EPOCH | --next-event`.
+- **MCP.** The tool is `session_attention`.
+
+How a request is handled:
+
+- **Access.** An agent acts on its own session or a descendant's. The operation is also relayed from remote targets.
+- **The answer.** The reply is `{session, attention}`, with the new block.
+- **Stale writes.** A stale `base_rev` gets a 409 with the current record.
+- **Atomicity.** The write reads the active causes from the status hub and writes under the session lock with no await in between, so the check and the act are atomic on the event loop. It does not take `rt.lock`, which `ensure()` holds across a whole session start.
+- **Timing.** Before the session's first tick there is nothing to act on, so the request is refused with 503.
+
+`devbox spawn --workflow NAME` (MCP `session_spawn` `workflow`) records the workflow when the session starts.
+
+## Viewing
+
+Viewing a session marks it seen; it doesn't clear its attention. The session page's `POST /api/sessions/<name>/status/ack` (sent when you look at a done session) records `seen`.
+
+The setting **`attention.ack_on_view`** ("Clear done when I view it", off by default) restores the old behaviour, where viewing clears the done.
+
+## Notifications
+
+The notifier (`runtime/notify.py`) watches each node's level. It sends one `attention` event on the gateway-wide stream (`GET /api/events`) per **entry** into needs, once the level has held for 5 seconds:
+
+```jsonc
+{"session": "api-auth", "level": "needs", "reason": "plan", "ref": "0-3", "at": 1767614400.0,
+ "prompt_id": "0-3", "prompt_type": "plan", "pm": "pm-web"}   // the prompt fields only for a prompt reason
+```
+
+ntfy pushes follow the same event, outside quiet hours. The following are not entries, so they send nothing:
+
+- a new cause while the session is already at needs;
+- a session already at needs when the gateway starts;
+- any Check soon reason.
+
+A snooze running out back into needs is an entry.

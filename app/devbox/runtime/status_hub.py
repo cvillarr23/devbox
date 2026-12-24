@@ -323,12 +323,12 @@ class StatusHub:
     def _judge(self, nodes, judging):
         """Add `attention` to every node and `rollup` to every PM, and queue the attention record changes the
         nodes call for: resolved causes pruned, workflow milestones marked."""
-        now, (stall, levels) = time.time(), judging['settings']
+        now = time.time()
         seen_keys = set()
         for name, node in nodes.items():
             record = judging['records'].get(name) or dict(store.ATTENTION_DEFAULTS)
-            ctx = attention.Context(now, stall, levels, record, attention.progress_at(node, self._todo_change(name, node, now)),
-                                    first_seen=lambda key, name=name: self._first_seen.setdefault((name, key), now))
+            self._todo_change(name, node, now)
+            ctx = self.attention_context(name, node, record, now, judging['settings'], remember=True)
             below = attention.descendants(name, nodes) if node['children'] else []
             node['attention'], active = attention.block(node, ctx, below)
             seen_keys |= {(name, key) for key in active}
@@ -337,6 +337,17 @@ class StatusHub:
             node['rollup'] = attention.rollup(attention.descendants(name, nodes)) if node['children'] else None
         self._first_seen = {k: v for k, v in self._first_seen.items() if k in seen_keys}
         self._todo_revs = {n: v for n, v in self._todo_revs.items() if n in nodes}
+
+    def attention_context(self, name, node, record, now, settings=None, remember=False):
+        """What judging NAME's NODE needs beyond the node: the settings, its RECORD, its last progress and when
+        each cause without a stamp of its own was first seen (recorded only with REMEMBER, on a tick)."""
+        stall, levels = settings or _attention_settings()
+        if remember:
+            first_seen = lambda key: self._first_seen.setdefault((name, key), now)  # noqa: E731
+        else:
+            first_seen = lambda key: self._first_seen.get((name, key), now)  # noqa: E731
+        todo_at = (self._todo_revs.get(name) or (None, None))[1]
+        return attention.Context(now, stall, levels, record, attention.progress_at(node, todo_at), first_seen)
 
     def _todo_change(self, name, node, now):
         """When NAME's todo widget last changed, as far as this gateway saw; None before it changed once."""

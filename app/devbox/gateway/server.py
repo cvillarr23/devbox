@@ -95,6 +95,8 @@ async def boundary(request, handler):
         return response
     except store.Conflict as exc:
         return web.json_response({'error': 'notes changed', 'content': exc.content, 'version': exc.version}, status=409)
+    except store.AttentionConflict as exc:
+        return web.json_response({'error': str(exc), **exc.record}, status=409)
     except widgets.ItemConflict as exc:
         return web.json_response({'error': str(exc), 'widget': exc.widget, 'id': exc.item_id, 'item': exc.item}, status=409)
     except (widgets.AccessDenied, Refused) as exc:
