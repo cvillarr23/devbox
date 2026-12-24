@@ -132,6 +132,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `journal_add`, `journal_list` | `devbox journal add`, `list` |
 | `handoff_write`, `handoff_show` | `devbox handoff write`, `show` |
 | `ci_wait` | `devbox wait-ci` (`action`: `add`, `list` or `cancel`) |
+| `session_watch` | `devbox watch` (`what`: `pr` or `run`; `action`: `add`, `list` or `cancel`) |
 | `session_attention` | `devbox attention dismiss`, `snooze`, `seen`, `unseen`, `workflow`, on yourself or a descendant |
 
 Delegated-control tools are not exposed yet.

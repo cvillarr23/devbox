@@ -597,11 +597,17 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
 
 
 def _ci_wait_nodes():
-    """session -> its oldest pending `devbox wait-ci` as {ref, since, sha}, for the node's `ci_wait`."""
+    """session -> its oldest pending wait on CI as {ref, since, sha}, for the node's `ci_wait`: a `devbox wait-ci`,
+    or a watch of a PR until it is green or red. A watch for a merge or a workflow run is not a CI wait."""
     found = {}
     for session, wait in sorted(ci_waits.all_waits(), key=lambda item: item[1].get('since', 0), reverse=True):
-        found[session] = {'ref': wait['ref'], 'since': wait.get('since'), 'sha': wait.get('sha') or ''}
+        if _waits_on_ci(wait):
+            found[session] = {'ref': wait['ref'], 'since': wait.get('since'), 'sha': wait.get('sha') or ''}
     return found
+
+
+def _waits_on_ci(wait):
+    return ci_waits.kind(wait) in ('pr', 'commit') and ci_waits.until(wait) in ('ci', 'green', 'red')
 
 
 def _widget_badges(counts):

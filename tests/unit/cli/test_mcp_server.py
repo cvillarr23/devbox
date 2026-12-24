@@ -15,7 +15,7 @@ from devbox.cli import mcp_server  # noqa: E402
 
 TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_succeed', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done', 'todo_add', 'todo_list', 'todo_start', 'todo_done', 'todo_block', 'todo_complete', 'board_show', 'board_order', 'board_dep',
-         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait', 'session_attention'}
+         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait', 'session_watch', 'session_attention'}
 
 
 class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -268,6 +268,31 @@ def test_ci_wait_starts_a_wait_through_the_wait_ci_operation(monkeypatch):
     assert calls == [('c1', 'wait-ci', {'action': 'add', 'pr': 'o/r#5', 'timeout': 1800.0, 'pane': '2'})]
     mcp_server.call_tool(tools, 'ci_wait', {'action': 'list'})
     assert calls[-1] == ('c1', 'wait-ci', {'action': 'list', 'pane': '2'})
+
+
+def test_session_watch_starts_lists_and_cancels_watches_through_the_watch_operation(monkeypatch):
+    from devbox.cli import cli
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'c1', 'pane': '2'})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'watch': {}})
+    tools = mcp_server.tool_table()
+    result = mcp_server.call_tool(tools, 'session_watch', {'what': 'run', 'target': 'o/r', 'workflow': 'release',
+                                                           'ref': 'v1.4.0', 'until': 'completed', 'timeout': '1h'})
+    assert not result['isError']
+    assert calls == [('c1', 'watch', {'action': 'add', 'pane': '2', 'timeout': 3600.0, 'what': 'run', 'target': 'o/r',
+                                      'until': 'completed', 'workflow': 'release', 'ref': 'v1.4.0'})]
+    mcp_server.call_tool(tools, 'session_watch', {'action': 'cancel', 'ids': ['abc']})
+    assert calls[-1] == ('c1', 'watch', {'action': 'cancel', 'pane': '2', 'ids': ['abc']})
+
+
+def test_watch_for_another_session_never_sends_the_callers_pane(monkeypatch):
+    from devbox.cli import cli
+    calls = []
+    monkeypatch.setenv('ZELLIJ_PANE_ID', '7')
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'other', 'pane': None})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {})
+    cli.watch_request('add', 'other', what='pr', target='o/r#5', until='merged')
+    assert calls == [('other', 'watch', {'action': 'add', 'what': 'pr', 'target': 'o/r#5', 'until': 'merged'})]
 
 
 def test_wait_ci_for_another_session_never_sends_the_callers_pane(monkeypatch):
