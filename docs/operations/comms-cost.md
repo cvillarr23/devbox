@@ -17,7 +17,7 @@ python scripts/comms_cost.py --since 2026-12-08 --until 2026-12-23 --exclude 574
 | `--root DIR` | Transcript root (default `~/.claude/projects`). |
 | `--json` | Print the summaries as JSON. |
 
-A transcript is in the window when its file was last written inside it. Sessions with fewer than 5 API calls are skipped. A session is a **PM** when it spawned a child (`devbox spawn`, `devbox-ticket` or `session_spawn`), a **worker** when its first prompt carries the spawn prompt's protocol lines, and is otherwise left out.
+A transcript is in the window when its file was last written inside it. Sessions with fewer than 5 API calls are skipped. A session is a **PM** when it spawned a child (`devbox spawn`, `devbox-ticket` or `session_spawn`), a **worker** when its first prompt carries the spawn prompt's protocol line ("Your parent is `PM`.", or the older "You were spawned by devbox session" and "Your parent PM session is" wording), and is otherwise left out.
 
 ## Method
 

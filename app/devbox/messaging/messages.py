@@ -239,13 +239,27 @@ def address(endpoint):
     return endpoint["session"] + (":" + endpoint["pane"] if endpoint.get("pane") else "")
 
 
+# What a reply to a kind that rarely needs the generic one looks like. The rest get `--kind ... '...'`.
+REPLY_HINTS = {
+    "review": "push the fixes, devbox reports the PR; reply with `--kind question` only to disagree",
+    "contract": "no reply needed; send `--kind blocker` only if it breaks your work",
+}
+
+
+def _reply_hint(message, sender):
+    """The parenthesised tail that tells the receiver how, and whether, to answer MESSAGE."""
+    if message["kind"] in REPLY_HINTS:
+        return "(reply: %s; devbox-msg send %s)" % (REPLY_HINTS[message["kind"]], sender)
+    return "(reply: devbox-msg send %s --kind ... '...')" % sender
+
+
 def render(message):
     stamp = time.strftime("%H:%M", time.localtime(message["at"]))
     sender = address(message["from"])
     head = "[#%d %s from=%s kind=%s] %s" % (message["id"], stamp, sender, message["kind"], message["body"])
     if message["from"]["session"] == USER:
         return head
-    return head + "  (reply: devbox-msg send %s --kind ... '...')" % sender
+    return head + "  " + _reply_hint(message, sender)
 
 
 def context_text(messages):

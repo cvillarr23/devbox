@@ -43,6 +43,22 @@ def test_pane_targeted_messages_reach_only_that_pane():
     assert len(messages.inbox("a")) == 2
 
 
+def rendered(kind):
+    messages.deliver("a", SENDER, None, kind, "body")
+    return messages.render(messages.inbox("a")[-1])
+
+
+def test_a_question_keeps_the_generic_reply_suffix():
+    assert rendered("question").endswith("body  (reply: devbox-msg send pm:2 --kind ... '...')")
+
+
+def test_a_review_tells_the_child_to_push_and_a_contract_needs_no_reply():
+    review, contract = rendered("review"), rendered("contract")
+    assert "push the fixes, devbox reports the PR" in review and "devbox-msg send pm:2" in review
+    assert "no reply needed" in contract and "--kind blocker" in contract
+    assert "--kind ... '...'" not in review + contract
+
+
 def test_ack_marks_read_and_unread_filter():
     for _ in range(3):
         messages.deliver("a", SENDER, None, "update", "x")

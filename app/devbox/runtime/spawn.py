@@ -155,21 +155,21 @@ def _ready_when():
     return "only when it is done from your side"
 
 
-DONE_COMMAND = "`devbox msg send --to parent --kind done \"%s\"`"
+DONE_COMMAND = "`devbox-msg send parent --kind done \"%s\"`"
 
 
 def _finish_clause():
     """How a child ends its work: with the wake filter, devbox reports a PR child finished, so only the old digest
     still needs every child to send done."""
-    return "" if messages.wake_filter() else ", and finish with " + DONE_COMMAND % "..."
+    return "" if messages.wake_filter() else " Finish with " + DONE_COMMAND % "..." + "."
 
 
 def _reports(session):
-    """What devbox tells SESSION about the child's PR, and when the child still sends done."""
+    """What devbox tells the parent about the child's PR, and when the child still sends done."""
     if not messages.wake_filter():
-        return "devbox reports its review, checks and merge to `%s`." % session
-    return ("devbox reports it to `%s` when it opens, goes ready with green checks, is reviewed and merges, so send no "
-            "update or done about it. With no PR, finish with %s." % (session, DONE_COMMAND % "<one line>"))
+        return "devbox tells the parent about your review, checks and merge itself."
+    return ("devbox tells the parent about your PR and CI itself, so send no update or done about it. With no PR, "
+            "finish with %s." % (DONE_COMMAND % "<one line>"))
 
 
 PM_LINE = ("As a PM, don't poll: the digest wakes you for decisions, and for anything else run "
@@ -183,11 +183,11 @@ def child_prompt(prompt, parent, workflow=None):
     if not parent:
         return prompt
     session = parent.partition(":")[0]
-    line = ("You were spawned by devbox session `%s`. If anything is ambiguous, ask it with "
-            "`devbox msg send --to parent --kind question \"...\"` instead of guessing%s. Open pull requests as drafts "
-            "(`gh pr create --draft`) and mark one ready (`gh pr ready`) %s; "
-            "%s To wait for a PR's checks, run "
-            "`devbox wait-ci` and end your turn instead of polling." % (session, _finish_clause(), _ready_when(), _reports(session)))
+    line = ("Your parent is `%s`. To ask it something, run `devbox-msg send parent --kind question \"...\"`. "
+            "If you are blocked: `--kind blocker`.%s Open pull requests as drafts (`gh pr create --draft`) and mark "
+            "one ready (`gh pr ready`) %s; %s To wait for a PR's checks, run `devbox wait-ci` and end your turn "
+            "instead of polling. Messages for you arrive in your prompt; don't check the inbox."
+            % (session, _finish_clause(), _ready_when(), _reports(session)))
     if workflow == "pm":
         line += " " + PM_LINE
     return (prompt.rstrip() + "\n\n" if prompt.strip() else "") + line
