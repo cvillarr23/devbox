@@ -608,6 +608,13 @@ class Target:
         return result
 
 
+async def poll_remote(rt, name):
+    """One poll of NAME's remote, with its background hook mirror finished: Target swaps the process-wide
+    DEVBOX_STATE_DIR for each helper call, so a mirror still running would swap it under the tick's thread."""
+    await rt._poll_remote(name, rt.remotes[name])
+    await asyncio.gather(*rt._hook_tasks.values())
+
+
 def remote_child(rt, prompts, features=release.FEATURES):
     add(rt, 'pm')
     add(rt, 'child', parent='pm', kind='remote')

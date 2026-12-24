@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from devbox.agents import proc_info
 from devbox.ci import github_health
 from devbox.ci import pr_events
 
@@ -50,8 +51,7 @@ def alive(pid):
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    with open("/proc/%d/stat" % pid) as f:  # a zombie the event loop has not reaped yet is gone too
-        return f.read().split(") ")[1][0] != "Z"
+    return proc_info.start(pid) is not None  # a zombie the event loop has not reaped yet is gone too
 
 
 @pytest.mark.asyncio
