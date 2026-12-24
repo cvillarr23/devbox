@@ -438,28 +438,48 @@ const validName = (n) => /^[A-Za-z0-9_-]{1,64}$/.test(n || '');
 })();
 
 let workspaceOn = false;
+// Resolves true once the workspace is up. A failure leaves the page as it was, with the PM view button back and the error shown.
 async function activateWorkspace() {
-  if (workspaceOn) return;
+  if (workspaceOn) return true;
   workspaceOn = true;
-  if (widgetHost) widgetHost.setLevel('pm');
-  document.getElementById('pm-view-btn').hidden = true;
-  await import(ASSET + 'pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
-  const panes = await panesReady.catch(() => null);  // without them the rail stays full width, as before
-  const rail = document.getElementById('ws-rail');
-  rail.hidden = false;
-  document.getElementById('ws-toggle').classList.add('on');
-  document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
-  document.body.classList.add('ws');
-  if (panes) panes.setHasRail(true);
-  devboxWorkspace.start({pm: NAME, prefs, panes, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
-    panel: document.getElementById('browser-panel'),
-    showBrowser: () => document.getElementById('browser-toggle').click(),
-    hideBrowser: () => document.getElementById('browser-hide').click(),
-    onMode: (m) => { document.body.classList.remove('ws-open'); if (panes) panes.closePeek(); if (m === 'pm') focusTerminal(); }});
+  let panes = null;
+  try {
+    await import(ASSET + 'pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
+    if (widgetHost) widgetHost.setLevel('pm');
+    document.getElementById('pm-view-btn').hidden = true;
+    panes = await panesReady.catch(() => null);  // without them the rail stays full width, as before
+    const rail = document.getElementById('ws-rail');
+    rail.hidden = false;
+    document.getElementById('ws-toggle').classList.add('on');
+    document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
+    document.body.classList.add('ws');
+    if (panes) panes.setHasRail(true);
+    devboxWorkspace.start({pm: NAME, prefs, panes, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
+      panel: document.getElementById('browser-panel'),
+      showBrowser: () => document.getElementById('browser-toggle').click(),
+      hideBrowser: () => document.getElementById('browser-hide').click(),
+      onMode: (m) => { document.body.classList.remove('ws-open'); if (panes) panes.closePeek(); if (m === 'pm') focusTerminal(); }});
+    return true;
+  } catch (e) {
+    workspaceFailed(e, panes);
+    return false;
+  }
+}
+// Undo what activation had done so far, so the button can try again, and say why it failed.
+function workspaceFailed(e, panes) {
+  console.error('PM workspace failed to start', e);
+  workspaceOn = false;
+  if (widgetHost) widgetHost.setLevel('worker');
+  document.body.classList.remove('ws', 'ws-open');
+  document.getElementById('ws-rail').hidden = true;
+  document.getElementById('ws-toggle').classList.remove('on');
+  if (panes) panes.setHasRail(false);
+  document.getElementById('pm-view-btn').hidden = false;
+  document.getElementById('session-menu-error').textContent = 'The PM view did not start: ' + (e && e.message || e);
 }
 // A session without children gets the rail from the PM view button; the choice is remembered per session.
 const pmViewKey = () => 'pmView.' + NAME;
-document.getElementById('pm-view-btn').onclick = () => { prefs.set(pmViewKey(), true); activateWorkspace(); };
+document.getElementById('pm-view-btn').onclick = async () => { if (await activateWorkspace()) prefs.set(pmViewKey(), true); };
 // The session's own ⋯ menu: Hand off (typed to the agent as the user), Restart and Kill. It is the page you are on, so no Open or Terminal.
 let sessionMenuModule = null;
 async function drawSessionMenu(s) {
@@ -474,14 +494,15 @@ async function drawSessionMenu(s) {
 }
 async function watchForChildren() {
   if (workspaceOn) return;
-  if (query.get('workspace') === '1' || validName(query.get('child')) || prefs.get(pmViewKey(), false)) return activateWorkspace();
-  document.getElementById('pm-view-btn').hidden = false;
+  if (query.get('workspace') === '1' || validName(query.get('child')) || prefs.get(pmViewKey(), false)) { await activateWorkspace(); return; }
   try {
     const r = await api('/tree?depth=0');
     const root = r.ok && r.data.nodes[NAME] || {};
     // Children, or a work manager's board that outlived its last PM.
-    if ((root.children || []).length || ((root.widget_revs || {}).board || 0) > 0) return activateWorkspace();
+    if ((root.children || []).length || ((root.widget_revs || {}).board || 0) > 0) { await activateWorkspace(); return; }
   } catch {}
+  // Shown only now, so a session with children never flashes it.
+  document.getElementById('pm-view-btn').hidden = false;
   setTimeout(watchForChildren, 15000);
 }
 

@@ -13,7 +13,7 @@ export {AttentionReason, StepTrack, LifecycleStrip, LevelHeader, RollupBadge} fr
 export {Chip, FilterBar} from './base/chip.js';
 export {List, ListGroup, Row, Check} from './containers/list.js';
 export {Section, Stack} from './containers/section.js';
-export {RailRow, RailGroup, RailActions, RailFold, StateDot} from './containers/rail.js';
+export {RailRow, RailGroup, RailActions, RailFold, StateDot, LevelDot} from './containers/rail.js';
 export {Splitter} from './containers/splitter.js';
 export {TabBar} from './containers/tabbar.js';
 export {PromptCard} from './containers/prompt-card.js';
