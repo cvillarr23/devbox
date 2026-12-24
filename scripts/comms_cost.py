@@ -43,7 +43,7 @@ MSG_CLI = re.compile(r"(^|[;&|\n]\s*)(\S*/)?devbox[- ]msg\s+(\w+)")
 POLL_DEVBOX = re.compile(r"(^|[;&|\n]\s*)(\S*/)?(devbox-pm|devbox (wait|wait-ci|prompts|events|status)|wait-ci|pm_loop_status)\b")
 POLL_GH = re.compile(r"gh pr (checks|view)|gh run (view|watch|list)")
 LOOP = re.compile(r"\s*(until|while|sleep)\b")
-SPAWN_PROTOCOL = ("Your parent PM session is", "You were spawned by devbox session")
+SPAWN_PROTOCOL = ("Your parent is `", "Your parent PM session is", "You were spawned by devbox session")
 
 
 def price_of(model):

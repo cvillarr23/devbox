@@ -37,7 +37,7 @@ Use a stronger coordinator (opus) with cheaper children (mostly sonnet). A cheap
 3. **Acceptance checks**: exact commands that must pass.
 4. **Definition of done**: what to hand back (branch, PR, summary) and what is out of scope.
 
-Spawn appends one line to the prompt naming you and how to reach you. The child sends ambiguity up with `devbox msg send --to parent --kind question ...` instead of guessing. devbox reports the child's PR to you itself, so a child sends `devbox msg send --to parent --kind done "<one line>"` only for work with no PR. Answer its questions rather than letting it stall.
+Spawn appends a few sentences to the prompt that name you and teach the child the protocol, so it needs no skill: ``devbox-msg send parent --kind question "..."`` for an ambiguity, `--kind blocker` when it is blocked, and ``--kind done "<one line>"`` only for work with no PR (devbox reports its PR and CI to you itself). Messages reach it in its prompt, so it never reads an inbox. Answer its questions rather than letting it stall.
 
 ### Pull requests: draft, then ready
 Children open PRs as drafts (`gh pr create --draft`) and mark them ready (`gh pr ready`) when the work is done from their side; spawn's appended line says so. Ready means "review me". Devbox's PR watcher tracks every child's PR (draft, ready, checks failed, changes requested, approved, merge-ready, merged, closed), so neither you nor the child needs `gh` to see where a PR stands.
@@ -54,6 +54,8 @@ The digest wakes you when something needs a decision, so between decisions end y
 - `devbox watch run OWNER/REPO --workflow release [--ref v1.4.0] --until completed`: a workflow run, such as a release, finishes.
 - `devbox wait-ci OWNER/REPO@SHA`: the build on a commit, such as the merge commit on main.
 - `devbox watch list` and `devbox watch cancel [ID...]`.
+
+A child waits on its own PR with `devbox wait-ci` (or `devbox wait-ci OWNER/REPO#N`) and ends its turn, never `gh pr checks --watch`. devbox sends it one `github` message when the checks pass or one fails, with the failed jobs' log tails. `CI cancelled on …` means a check was cancelled (superseded, or GitHub had no runner) and none failed, so it reruns that check instead of changing code. If wait-ci refuses because the gateway's `gh` can't read GitHub, the child sends you a `blocker` with that message.
 
 Don't write until/while/sleep loops. Don't run `gh pr view`, `gh pr checks` or `gh run` to check on state: the digest and the watches report it. Use `gh pr view` only to read a PR you are reviewing.
 

@@ -31,11 +31,29 @@ def transcript(tmp_path, context):
 def test_notice_is_sent_once_per_level(tmp_path):
     assert hook_context.context_notice("pm", transcript(tmp_path, 100_000)) is None  # below 150K
     warn = hook_context.context_notice("pm", transcript(tmp_path, 160_000))  # 16% of the 1M window
-    assert "160K tokens (16%" in warn and "handing off" in warn
+    assert "160K tokens (16%" in warn and "hand" not in warn  # information only
     assert hook_context.context_notice("pm", transcript(tmp_path, 170_000)) is None  # still warn
     high = hook_context.context_notice("pm", transcript(tmp_path, 260_000))
     assert "devbox succeed" in high
     assert hook_context.context_notice("pm", transcript(tmp_path, 280_000)) is None  # still high
+
+
+def test_the_high_notice_gives_the_cost_and_the_milestone_rule_not_an_order_to_hand_off_now(tmp_path):
+    high = hook_context.context_notice("pm", transcript(tmp_path, 260_000))
+    assert "about $0.05 per warm turn, $1.04 per cold wake" in high  # sonnet 5.5: read 0.20, 1h write 4.00 per M
+    assert "Hand off with devbox succeed at the next milestone" in high
+    assert "the current wave's PRs have merged and their children have ended" in high
+    assert "Don't ask the user" in high
+    assert "Finish the current step" not in high
+    assert hook_context.context_notice("pm", transcript(tmp_path, 262_000)) is None  # once per crossing
+
+
+def test_an_unpriced_model_shows_question_marks_for_the_cost(tmp_path):
+    path = tmp_path / "t.jsonl"
+    path.write_text(json.dumps({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "requestId": "r",
+                                "message": {"id": "m", "model": "mystery", "usage": {"input_tokens": 0, "output_tokens": 1,
+                                                                                    "cache_read_input_tokens": 260_000}}}) + "\n")
+    assert "about $? per warm turn, $? per cold wake" in hook_context.context_notice("pm", str(path))
 
 
 def test_a_worker_gets_no_notice_and_a_new_parent_does(tmp_path):

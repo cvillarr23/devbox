@@ -141,14 +141,21 @@ def _turn_cost(context, model):
     return None if price is None else round(context * price['read'] / 1_000_000, 4)
 
 
+def _cold_cost(context, model):
+    """USD to write CONTEXT tokens to the cache again: what a wake after the cache expired costs, at the 1-hour write price. None for a model without a price."""
+    price = next((p for key, p in PRICES if key in model), None)
+    return None if price is None else round(context * price['write_1h'] / 1_000_000, 4)
+
+
 def context_level(context, model, warn, high, window=None, hints=()):
-    """{level, pct, context, turn_cost} for a context of CONTEXT tokens; `level` is None below WARN tokens, 'warn' from
+    """{level, pct, context, turn_cost, cold_cost} for a context of CONTEXT tokens; `level` is None below WARN tokens, 'warn' from
     WARN and 'high' from HIGH. A HIGH below WARN counts as WARN, so the levels never invert. `pct` is only
     for display: the share of the window.
     WINDOW is the configured override in tokens; HINTS are other model ids of the session (its launch model)."""
     pct = int(context * 100 / window_of(context, (model, *hints), window))
     level = 'high' if context >= max(high, warn) else 'warn' if context >= warn else None
-    return {'level': level, 'pct': pct, 'context': context, 'turn_cost': _turn_cost(context, model)}
+    return {'level': level, 'pct': pct, 'context': context, 'turn_cost': _turn_cost(context, model),
+            'cold_cost': _cold_cost(context, model)}
 
 
 def summarize(path):

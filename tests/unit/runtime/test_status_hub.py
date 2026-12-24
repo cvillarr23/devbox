@@ -608,6 +608,13 @@ class Target:
         return result
 
 
+async def poll_remote(rt, name):
+    """One poll of NAME's remote, with its background hook mirror finished: Target swaps the process-wide
+    DEVBOX_STATE_DIR for each helper call, so a mirror still running would swap it under the tick's thread."""
+    await rt._poll_remote(name, rt.remotes[name])
+    await asyncio.gather(*rt._hook_tasks.values())
+
+
 def remote_child(rt, prompts, features=release.FEATURES):
     add(rt, 'pm')
     add(rt, 'child', parent='pm', kind='remote')
@@ -618,10 +625,18 @@ def remote_child(rt, prompts, features=release.FEATURES):
     return target
 
 
+async def poll_remote(rt, name):
+    """Poll NAME's remote and let its background hook sync finish. `Target.on_workers` swaps the process-wide
+    state dir, so a sync still running during a tick would swap it under the hub's thread, and an attention
+    record read from the workers dir could be written over the gateway's."""
+    await rt._poll_remote(name, rt.remotes[name])
+    await asyncio.gather(*rt._hook_tasks.values())
+
+
 @pytest.mark.asyncio
 async def test_remote_child_shows_in_the_tree_with_prompts(rt, prompts):
     remote_child(rt, prompts)
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     node = rt.hub.tree('pm')['nodes']['child']
     assert node['state'] == 'waiting' and node['environment'] == 'workers'
@@ -632,7 +647,7 @@ async def test_remote_child_shows_in_the_tree_with_prompts(rt, prompts):
 @pytest.mark.asyncio
 async def test_helper_without_the_features_still_works_without_prompts(rt, prompts):
     remote_child(rt, prompts, features=())
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     node = rt.hub.tree('pm')['nodes']['child']
     assert node['state'] == 'waiting' and node['prompts'] == [] and node['branch'] == ''
@@ -1059,7 +1074,7 @@ async def test_a_remote_child_gets_the_same_attention_as_a_local_one(rt, prompts
     add(rt, 'local-child')
     event(rt, 'local-child', 'PermissionRequest')
     prompts['local-child', '0'] = PLAN
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     remote, local = rt.hub.nodes['child']['attention'], rt.hub.nodes['local-child']['attention']
     assert (remote['level'], remote['reason'], remote['ref']) == (local['level'], local['reason'], local['ref']) == ('needs', 'plan', '0-3')
@@ -1105,7 +1120,7 @@ async def test_a_resolved_cause_is_pruned_from_the_record_so_it_can_raise_again(
 @pytest.mark.asyncio
 async def test_an_unreachable_remote_session_keeps_its_dismissals(rt, prompts):
     remote_child(rt, prompts)
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     store.update_attention('child', lambda r: {**r, 'dismissed': ['prompt:0-3']})
     rt.remote_states['child'] = {'state': 'unavailable', 'agents': []}

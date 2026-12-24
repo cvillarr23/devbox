@@ -279,7 +279,7 @@ The Activity widget shows the session's journal newest first, grouped by day: de
 
 ## Messages between sessions
 
-Agents in different sessions message each other with `devbox-msg` (also `devbox msg`). The `devbox-msg` skill tells agents when to use each kind.
+Agents in different sessions message each other with `devbox-msg` (also `devbox msg`). A spawned worker learns the protocol (ask, blocker, done) from its prompt; the `devbox-msg` skill tells PMs when to use each kind.
 
 ```sh
 devbox-msg who                                       # me, parent, children, siblings

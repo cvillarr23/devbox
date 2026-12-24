@@ -275,6 +275,20 @@ def address(endpoint):
     return endpoint["session"] + (":" + endpoint["pane"] if endpoint.get("pane") else "")
 
 
+# What a reply to a kind that rarely needs the generic one looks like. The rest get `--kind ... '...'`.
+REPLY_HINTS = {
+    "review": "push the fixes, devbox reports the PR; reply with `--kind question` only to disagree",
+    "contract": "no reply needed; send `--kind blocker` only if it breaks your work",
+}
+
+
+def _reply_hint(envelope, sender):
+    """The parenthesised tail that tells the receiver how, and whether, to answer ENVELOPE."""
+    if envelope["kind"] in REPLY_HINTS:
+        return "(reply: %s; devbox-msg send %s)" % (REPLY_HINTS[envelope["kind"]], sender)
+    return "(reply: devbox-msg send %s --kind ... '...')" % sender
+
+
 def render(envelope):
     """One ENVELOPE (see envelope) as the line every channel shows: hook injection, a Stop block and the CLI."""
     stamp = time.strftime("%H:%M", time.localtime(envelope["sent_at"]))
@@ -282,7 +296,7 @@ def render(envelope):
     head = "[#%d %s from=%s kind=%s] %s" % (envelope["id"], stamp, sender, envelope["kind"], envelope["body"])
     if envelope["from"]["session"] == USER:
         return head
-    return head + "  (reply: devbox-msg send %s --kind ... '...')" % sender
+    return head + "  " + _reply_hint(envelope, sender)
 
 
 def context_text(envelopes):
@@ -707,8 +721,8 @@ def _event_item(e, child, batch, pm):
     if kind == "child_started":
         return _item(e, "%s started" % child)
     if kind == "context_high":
-        return _item(e, "%s: context is %s%% of the window and each turn is getting costly; consider a hand-off to a new "
-                        "session" % (child, e.get("pct", "?")), short="%s: context is %s%% of the window" % (child, e.get("pct", "?")))
+        return _item(e, "%s: context is %s%% of the window and each turn is getting costly; it can hand off to a new "
+                        "session at its next milestone" % (child, e.get("pct", "?")), short="%s: context is %s%% of the window" % (child, e.get("pct", "?")))
     if kind == "stuck":
         line = _stuck_line(child, e, batch)
         if line is None:
