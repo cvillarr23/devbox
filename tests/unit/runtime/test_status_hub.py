@@ -809,7 +809,7 @@ async def test_send_digests_delivers_one_update_to_the_parent(rt, tmp_path, prom
     await rt.send_digests()
     [message] = messages.inbox('pm')
     assert message['from'] == {'session': 'devbox', 'pane': None} and message['kind'] == 'update'
-    assert message['body'] == 'child is waiting on a plan approval · child: o/r#1 is ready for review'
+    assert message['body'] == 'needs you: child is waiting on a plan approval · quiet since last wake: child: o/r#1 is ready for review'
     assert message['urgent']  # a new prompt wakes the PM
     assert messages.inbox('child') == []
 
@@ -849,7 +849,15 @@ async def test_a_former_pm_still_hears_that_its_last_child_ended(rt, tmp_path, m
     assert rt.hub.nodes['pm']['children'] == []
     time.sleep(0.01)
     await rt.send_digests()
-    assert [m['body'] for m in messages.inbox('pm')] == ['child: o/r#1 merged', 'child ended']
+    assert [m['body'] for m in messages.inbox('pm')] == ['needs you: child ended · quiet since last wake: child: o/r#1 merged']
+
+
+def test_a_pms_cache_for_the_digest_comes_from_its_usage():
+    node = {'usage': {'last_at': '2026-12-23T10:00:00.500Z', 'ttl': 300}}
+    assert runtime._pm_cache(node) == {'last_at': 1798020000.5, 'ttl': 300}
+    assert runtime._pm_cache({'usage': {'last_at': None, 'ttl': None}}) is None
+    assert runtime._pm_cache({'usage': {'last_at': 'garbled', 'ttl': 300}}) is None
+    assert runtime._pm_cache({'usage': None}) is None
 
 
 def connect_counting_installs(monkeypatch, hello_after, config):
@@ -1120,5 +1128,5 @@ async def test_spike_milestones_are_recorded_from_checkpoints_and_the_done_repor
     assert record['marks']['artifact'] > 0
     found = rt.hub.nodes['spike']['attention']
     assert (found['level'], found['reason']) == ('needs', 'step')
-    message_router._record_done('pm', 'spike', store.ensure_uid('spike'))
+    message_router._record_done('pm', 'spike', store.ensure_uid('spike'), 1)
     assert store.read_attention('spike')['marks']['report'] > 0

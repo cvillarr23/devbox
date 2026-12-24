@@ -10,6 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.store import devbox_store as store
+from devbox.store import events
 from devbox.messaging import messages
 from devbox.runtime import runtime
 from devbox.gateway import server
@@ -155,16 +156,19 @@ async def test_remote_delivery_carries_the_resolved_urgency(rt):
     remote = AsyncMock()
     remote.call.return_value = {"id": 1}
     rt.remotes["remote"] = remote
-    await send(rt, "c1", "remote", kind="done")           # remote has a child: done is urgent
+    store.update_meta("remote", {"messages": {"nudge": ["done"]}})
+    await send(rt, "c1", "remote", kind="done")           # the server's copy of the setting: done is urgent
     await send(rt, "c1", "remote", kind="question", urgency="quiet")
     assert [c.args[0]["urgent"] for c in remote.call.call_args_list] == [True, False]
 
 
 @pytest.mark.asyncio
-async def test_a_childs_done_nudges_its_parent_pm(rt):
+async def test_a_childs_done_waits_for_its_pm_digest(rt):
     link("c1", "pm:2")
     await send(rt, "c1", "parent", kind="done")
-    assert [m["urgent"] for m in messages.inbox("pm")] == [True]
+    assert [m["urgent"] for m in messages.inbox("pm")] == [False]  # the digest rolls it up into one wake
+    [record] = events.read("pm", "child_done", 0)
+    assert record["message_id"] == messages.inbox("pm")[0]["id"]
     await send(rt, "c1", "solo", kind="done")
     assert [m["urgent"] for m in messages.inbox("solo")] == [False]
 

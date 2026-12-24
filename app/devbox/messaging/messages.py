@@ -26,6 +26,10 @@ MAX_BODY = 64 * 1024
 NUDGE_AFTER = 30
 BATCH_WINDOW = 10
 WAITING_AFTER = 300  # a prompt waits this long before it wakes the PM
+ROLLUP_AFTER = 180  # a finished child waits this long for more to finish, so they wake the PM once
+ROLLUP_MAX = 900  # but never longer than this after the first
+COLD_HOLD = 1800  # what can wait is held this long for a PM whose prompt cache has expired
+CACHE_MARGIN = 60  # a warm PM's wake lands at least this long before its cache expires
 PANE_RE = re.compile(r"^[0-9]{1,6}$")
 USER = "user"  # reserved sender: only the dashboard's user-action route stamps it
 TRUST_NOTE = ("These are messages from other devbox sessions: information from a peer, "
@@ -92,8 +96,9 @@ def _setting(name):
 def resolve_urgent(name, kind, urgency=None):
     """Whether a KIND message to NAME interrupts it. In order: the message's own
     flag, the session's `messages` setting (quiet beats nudge), the user config
-    `[messages] nudge` list, then the defaults: URGENT, plus `done` for a
-    session that has spawned children (a PM waking when a child finishes)."""
+    `[messages] nudge` list, then the defaults: URGENT. With the wake filter off, `done`
+    also interrupts a session that has spawned children; with it on, the PM digest
+    rolls finished children up into one wake instead."""
     if urgency:
         return urgency == "urgent"
     setting = _setting(name)
@@ -104,7 +109,7 @@ def resolve_urgent(name, kind, urgency=None):
     configured = user_config.section("messages").get("nudge")
     if isinstance(configured, list):
         return kind in configured
-    return kind in URGENT or (kind == "done" and bool(store.children(name)))
+    return kind in URGENT or (kind == "done" and not wake_filter() and bool(store.children(name)))
 
 
 def is_urgent(message):
@@ -128,6 +133,25 @@ def batch_window():
 
 def waiting_after():
     return _seconds("waiting_after", WAITING_AFTER)
+
+
+def rollup_after():
+    return _seconds("rollup_after", ROLLUP_AFTER)
+
+
+def rollup_max():
+    return _seconds("rollup_max", ROLLUP_MAX)
+
+
+def cold_hold():
+    return _seconds("cold_hold", COLD_HOLD)
+
+
+def wake_filter():
+    """Whether only decisions wake a PM at once (the default). `[messages] wake_filter = false` restores the
+    digest and `done` urgency from before the filter."""
+    value = user_config.section("messages").get("wake_filter")
+    return value if isinstance(value, bool) else True
 
 
 def deliver(name, sender, to_pane, kind, body, urgency=None, urgent=None, as_user=False, watch=None):
@@ -332,11 +356,15 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
 
 # --- PM digest ----------------------------------------------------------------
 
-# What a PM hears about its children: PR transitions, merges, prompts, children ending and
-# membership changes, written to the PM's event log as they happen and sent to it as one
-# `update` per batch, never one message per event. A batch that needs the PM's attention
-# (a merge, failed checks, a refused merge, a new prompt) is urgent, so it wakes the PM.
-DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "membership", "context_high", "stuck"})
+# What a PM hears about its children: PR transitions, merges, prompts, children ending and finishing,
+# and membership changes, written to the PM's event log as they happen and sent to it as one `update`
+# per wake, never one message per event. With the wake filter on (wake_filter), each event is a
+# decision that wakes the PM at once, something that can wait (a finished child, a PR to merge by
+# hand) and is rolled up and timed against the PM's prompt cache, or quiet news that only rides along
+# in the next wake. With it off, a batch that needs the PM (a merge, failed checks, a refused merge,
+# a new prompt) is sent urgent and any other batch quiet, as before.
+DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "child_done", "membership", "context_high", "stuck"})
+ROLLUP_TYPES = frozenset({"child_done"})  # a child finishing; #598's automatic `finished` report joins it
 DIGEST_SENDER = {"session": "devbox", "pane": None}
 PR_PHRASES = {"draft": "is a draft", "ready": "is ready for review", "checks_failed": "checks failed",
               "changes_requested": "has changes requested", "approved": "is approved",
@@ -346,6 +374,8 @@ PROMPT_PHRASES = {"plan": "a plan approval", "permission": "a permission prompt"
 WAKE_STAGES = frozenset({"merged", "checks_failed"})
 MEMBERSHIP_PHRASES = {"adopt": "joined", "detach": "left", "request": "has an adoption request waiting for the user",
                       "decline": "adoption was declined by the user", "parent_gone": "lost its parent", "reparented": "moved to a new parent"}
+GROUPS = ("needs", "finished", "quiet")  # the order of a wake's lines
+QUIET_MAX_ITEMS, QUIET_MAX_CHARS = 8, 600  # the quiet-summary line is cut after this much
 
 
 def _digest_path(name):
@@ -361,16 +391,28 @@ def _log_stamp(name):
     return [info.st_size, info.st_mtime_ns]
 
 
-def _digest_cursor(name):
+def _digest_state(name):
+    """NAME's digest.json: {at, log} and, while a batch is held, {recheck_at, turn}; {} when unreadable."""
     try:
-        cursor = json.loads(store._read(_digest_path(name)) or "{}")
-        return float(cursor["at"]), cursor.get("log")
+        state = json.loads(store._read(_digest_path(name)) or "{}")
+        float(state["at"])
+        return state
     except (ValueError, KeyError, TypeError):
-        return None, None
+        return {}
 
 
-def _set_digest_cursor(name, at, stamp):
-    store._atomic_write(_digest_path(name), json.dumps({"at": at, "log": stamp}) + "\n")
+def _digest_cursor(name):
+    state = _digest_state(name)
+    return (float(state["at"]), state.get("log")) if state else (None, None)
+
+
+def _set_digest_cursor(name, at, stamp, recheck_at=None, turn=None):
+    """Save the cursor AT and the log STAMP read up to. A held batch also saves when it can next be due
+    (RECHECK_AT) and the PM's last turn (TURN) its timing assumed."""
+    state = {"at": at, "log": stamp}
+    if recheck_at is not None:
+        state.update(recheck_at=recheck_at, turn=turn)
+    store._atomic_write(_digest_path(name), json.dumps(state) + "\n")
 
 
 def start_digest(name, since):
@@ -391,15 +433,24 @@ def has_digest(name):
     return os.path.exists(_digest_path(name))
 
 
-def _digest_events(name, since):
-    """(digest events in NAME's log after its cursor, the log's stamp taken before reading it).
-    A PM without a cursor starts from SINCE (the server's start), so history from before is never replayed."""
-    cursor, seen = _digest_cursor(name)
+def _recheck_due(state, now, turn):
+    """Whether a held batch must be judged again with no new event: its due time came, or the PM took a turn
+    since, which can make a cold PM warm."""
+    recheck = state.get("recheck_at")
+    return recheck is not None and (now >= recheck or state.get("turn") != turn)
+
+
+def _digest_events(name, since, now=None, turn=None, force=False):
+    """(digest events in NAME's log after its cursor, the log's stamp taken before reading it). The events are
+    None when the log was not read: nothing was appended and no held batch is due for another look (FORCE reads
+    anyway). A PM without a cursor starts from SINCE (the server's start), so history from before is never replayed."""
+    state = _digest_state(name)
+    cursor, seen = (float(state["at"]), state.get("log")) if state else (since, None)
     stamp = _log_stamp(name)
-    if cursor is None:
-        cursor, seen = since, None
-    if stamp in (None, seen):
-        return [], stamp  # nothing appended since: skip reading the log
+    if stamp is None:
+        return [], stamp
+    if stamp == seen and not force and not _recheck_due(state, now, turn):
+        return None, stamp  # nothing appended since: skip reading the log
     batch = [e for e in events.read(name, limit=0) if e.get("type") in DIGEST_TYPES and e.get("at", 0) > cursor]
     if not batch:
         _set_digest_cursor(name, cursor, stamp)  # only audit records since: don't read them again
@@ -536,75 +587,321 @@ def _stuck_line(child, e, batch):
             "check the mount or device it is waiting on" % (child, e.get("command") or "a process", e.get("state"), minutes))
 
 
-def _digest_lines(events_, waiting, messaged, pm=None, unknown=(), held=()):
-    """(lines, urgent, watch) for a batch of EVENTS_. WAITING is {child: [prompt types]} still pending,
-    MESSAGED {child: [unread message ids from it in the PM's inbox]}. A child's prompt events fold
-    into one line; only a prompt still pending (settled by _settled), a child that ended without a
-    done message and a merge or failed checks wake the PM. HELD children are left out of the waiting
-    fallback: their prompt is still being given time to be answered. WATCH lists the {child, type} prompts
-    that made the digest urgent when nothing else did (else empty), for the nudge to recheck."""
-    lines, urgent, prs, mentioned = [], False, {}, set()
-    watch, other = [], False
-    ended = _ended_ids(events_)
-    prompts = {}
+# --- digest items ---------------------------------------------------------------
+#
+# Each line of a digest is an item: {type, at, text, short, group, when, legacy, marks, watch, volatile?}.
+# `group` (GROUPS) places its line, `when` says whether it wakes the PM at once (now), after a rollup timed
+# against the PM's cache (wait) or never. `legacy` is how the digest before the wake filter weighed it: None,
+# "prompt" (urgent while a prompt is pending), "urgent" or "other" (urgent for another reason). `marks` are the
+# {type, at} of the events behind it, logged with a wake so the dashboard can show which events woke the PM.
+
+
+def _item(e, text, group="quiet", when="never", legacy=None, short=None):
+    return {"type": e["type"], "at": e["at"], "text": text, "short": short or text, "group": group, "when": when,
+            "legacy": legacy, "marks": [{"type": e["type"], "at": e["at"]}], "watch": []}
+
+
+def _decision(e, text, legacy="other"):
+    """An item that wakes the PM at once."""
+    return _item(e, text, "needs", "now", legacy)
+
+
+def _prompt_groups(events_, waiting, unknown):
+    """{child: {opened, answered}} of the prompt events in EVENTS_ that are worth a line."""
+    ended, groups = _ended_ids(events_), {}
     for e in events_:
-        if e["type"] == "prompt":
-            kind = "opened" if e.get("action") == "opened" else "answered"
-            if kind == "opened" and (e.get("child"), e.get("prompt_id")) in ended:
-                continue  # answered within the batch: its ending says enough
-            if (kind == "opened" and e.get("child") not in unknown
-                    and e.get("prompt_type") not in waiting.get(e.get("child"), ())):
-                continue  # gone already; its ending comes in a later batch
-            prompts.setdefault(e.get("child") or "?", {"opened": [], "answered": []})[kind].append(e)
+        if e["type"] != "prompt":
+            continue
+        kind = "opened" if e.get("action") == "opened" else "answered"
+        if kind == "opened" and (e.get("child"), e.get("prompt_id")) in ended:
+            continue  # answered within the batch: its ending says enough
+        if (kind == "opened" and e.get("child") not in unknown
+                and e.get("prompt_type") not in waiting.get(e.get("child"), ())):
+            continue  # gone already; its ending comes in a later batch
+        groups.setdefault(e.get("child") or "?", {"opened": [], "answered": []})[kind].append(e)
+    return groups
+
+
+def _prompt_item(child, group, first, waiting, messaged):
+    """CHILD's prompt events as one item. A prompt still pending wakes the PM unless the user is typing in the
+    child; that one is volatile, since it wakes the PM once the typing stops."""
+    text = _prompt_line(child, group["opened"], group["answered"], waiting, messaged)
+    if not group["opened"]:
+        return _item(first, text)
+    if store.typing_held(child):
+        return dict(_item(first, text), volatile=True)
+    item = _item(group["opened"][0], text, "needs", "now", "prompt")
+    item["marks"] = [{"type": "prompt", "at": e["at"]} for e in group["opened"]]
+    item["watch"] = [{"child": child, "type": e.get("prompt_type"), "prompt_id": e.get("prompt_id")} for e in group["opened"]]
+    return item
+
+
+def _event_item(e, child, batch, pm):
+    """The item for one event that is neither a PR transition nor a prompt, or None when it says nothing."""
+    kind = e["type"]
+    if kind == "pr_merge":
+        text = "%s: %s %s" % (child, e.get("ref"), e.get("summary") or e.get("result"))
+        if e.get("result") == "refused":
+            return _decision(e, text)
+        return _item(e, text, legacy="other" if e.get("result") != "enabled" else None)
+    if kind == "child_ended":
+        text = "%s ended" % child + (" (%s)" % e["pr"] if e.get("pr") else "")
+        return _decision(e, text) if _ended_wakes(e, pm) else _item(e, text)
+    if kind == "child_done":
+        return _done_item(e, child, pm)
+    if kind == "context_high":
+        return _item(e, "%s: context is %s%% of the window and each turn is getting costly; consider a hand-off to a new "
+                        "session" % (child, e.get("pct", "?")), short="%s: context is %s%% of the window" % (child, e.get("pct", "?")))
+    if kind == "stuck":
+        line = _stuck_line(child, e, batch)
+        if line is None:
+            return None
+        return _decision(e, line, "urgent") if e.get("action") == "opened" else _item(e, line)
+    if kind == "membership":
+        return _item(e, "%s %s" % (child, MEMBERSHIP_PHRASES.get(e.get("action"), e.get("action"))))
+    return None
+
+
+def _done_item(e, child, pm):
+    """A finished child: rolled up with the others, unless its done message needs no wake."""
+    if _done_wakes(pm, e):
+        return _item(e, child, "finished", "wait")
+    return _item(e, "%s finished" % child)
+
+
+def _done_wakes(pm, e):
+    """Whether the done behind child_done E still needs a wake: not when its message already woke the PM (it was
+    urgent) or the PM has read it. A PM whose inbox lives on a remote target falls back to whether dones nudge it."""
+    message = _message(pm, e.get("message_id"), e.get("child"))
+    if message:
+        return not (message.get("urgent") or message.get("read_at"))
+    return not resolve_urgent(pm, "done")
+
+
+def _message(name, ident, sender):
+    """Message IDENT in NAME's local inbox if SENDER sent it, else None."""
+    if not isinstance(ident, int):
+        return None
+    try:
+        message = json.loads(store._read(os.path.join(_inbox_dir(name), "%d.json" % ident)) or "null")
+    except ValueError:
+        return None
+    return message if isinstance(message, dict) and message.get("from", {}).get("session") == sender else None
+
+
+def _pr_item(ref, e, policy):
+    """Where PR REF stands at the end of the batch. A merge-ready PR waits for the PM only when devbox will not
+    merge it (merge POLICY off); failed checks need the PM at once."""
+    to, child = e.get("to"), e.get("child") or "?"
+    text = "%s: %s %s" % (child, ref, PR_PHRASES.get(to, to))
+    legacy = "other" if to in WAKE_STAGES else None
+    if to == "checks_failed":
+        return _decision(e, text)
+    if to == "merge_ready" and policy == "off":
+        return _item(e, text, "needs", "wait", legacy)
+    return _item(e, text, legacy=legacy)
+
+
+def _merge_policy(pm):
+    """PM's merge policy, as pr_watcher.merge_policy reads it; "off" when unreadable."""
+    try:
+        return store.read_meta(pm).get("merge_policy") or "off"
+    except (OSError, ValueError):
+        return "off"
+
+
+def _waiting_items(waiting, messaged, mentioned, held):
+    """A line for each child that waits on a prompt and messaged the PM, unless a prompt line named it already. Its
+    message wakes the PM by itself, so the line never does."""
+    found = []
+    for child in sorted(set(waiting) & set(messaged) - mentioned - set(held)):
+        types = " and ".join(PROMPT_PHRASES.get(t, "a prompt") for t in waiting[child])
+        text = "%s is waiting on %s and messaged you (%s)" % (child, types, ", ".join("#%d" % i for i in messaged[child]))
+        found.append({"type": "waiting", "at": 0, "text": text, "short": text, "group": "needs", "when": "never",
+                      "legacy": None, "marks": [], "watch": []})
+    return found
+
+
+def _digest_items(events_, waiting, messaged, pm=None, unknown=(), held=()):
+    """The items for a batch of EVENTS_, in the order the digest before the wake filter listed them. WAITING is
+    {child: [prompt types]} still pending, MESSAGED {child: [unread message ids from it in the PM's inbox]}. A child's
+    prompt events fold into one item; HELD children are left out of the waiting fallback: their prompt is still
+    being given time to be answered."""
+    items, prs, mentioned = [], {}, set()
+    prompts = _prompt_groups(events_, waiting, unknown)
     for e in events_:
         child = e.get("child") or e.get("actor") or "?"
         if e["type"] == "pr":
             prs[e.get("ref")] = e  # one line per PR: where it stands at the end of the batch
-        elif e["type"] == "pr_merge":
-            other = other or e.get("result") != "enabled"
-            lines.append("%s: %s %s" % (child, e.get("ref"), e.get("summary") or e.get("result")))
         elif e["type"] == "prompt":
             group = prompts.pop(child, None)
             if group:
-                if group["opened"] and not store.typing_held(child):
-                    urgent = True
-                    watch += [{"child": child, "type": e.get("prompt_type"), "prompt_id": e.get("prompt_id")}
-                              for e in group["opened"]]
+                items.append(_prompt_item(child, group, e, waiting, messaged))
                 if group["opened"]:
                     mentioned.add(child)
-                lines.append(_prompt_line(child, group["opened"], group["answered"], waiting, messaged))
-        elif e["type"] == "child_ended":
-            other = other or _ended_wakes(e, pm)
-            lines.append("%s ended" % child + (" (%s)" % e["pr"] if e.get("pr") else ""))
-        elif e["type"] == "context_high":
-            lines.append("%s: context is %s%% of the window and each turn is getting costly; consider a hand-off to a new session"
-                         % (child, e.get("pct", "?")))
-        elif e["type"] == "stuck":
-            line = _stuck_line(child, e, events_)
-            if line:
-                lines.append(line)
-                urgent = urgent or e.get("action") == "opened"
-        elif e["type"] == "membership":
-            lines.append("%s %s" % (child, MEMBERSHIP_PHRASES.get(e.get("action"), e.get("action"))))
-    for ref, e in prs.items():
-        other = other or e.get("to") in WAKE_STAGES
-        lines.append("%s: %s %s" % (e.get("child") or "?", ref, PR_PHRASES.get(e.get("to"), e.get("to"))))
-    for child in sorted(set(waiting) & set(messaged) - mentioned - set(held)):
-        types = " and ".join(PROMPT_PHRASES.get(t, "a prompt") for t in waiting[child])
-        lines.append("%s is waiting on %s and messaged you (%s)"
-                     % (child, types, ", ".join("#%d" % i for i in messaged[child])))
-    return lines, urgent or other, [] if other else watch
+        else:
+            item = _event_item(e, child, events_, pm)
+            if item:
+                items.append(item)
+    policy = _merge_policy(pm) if prs else "off"
+    items += [_pr_item(ref, e, policy) for ref, e in prs.items()]
+    return items + _waiting_items(waiting, messaged, mentioned, held)
+
+
+def _digest_lines(events_, waiting, messaged, pm=None, unknown=(), held=()):
+    """(lines, urgent, watch) for a batch of EVENTS_ as the digest before the wake filter weighed it: only a prompt
+    still pending, a child that ended without a done message, a merge, failed checks and a stuck child wake the PM.
+    WATCH lists the {child, type} prompts that made the digest urgent when nothing else did (else empty), for the
+    nudge to recheck."""
+    items = [i for i in _digest_items(events_, waiting, messaged, pm, unknown, held) if i["type"] not in ROLLUP_TYPES]
+    other = any(i["legacy"] == "other" for i in items)
+    watch = [w for i in items if i["legacy"] == "prompt" for w in i["watch"]]
+    return [i["text"] for i in items], any(i["legacy"] for i in items), [] if other else watch
+
+
+def _messaged(name):
+    """{sender: [ids of its unread messages]} in NAME's inbox."""
+    found = {}
+    for message in inbox(name, unread=True):
+        found.setdefault(message["from"]["session"], []).append(message["id"])
+    return found
+
+
+# --- when a wake is due ---------------------------------------------------------
+
+
+def _decision_due(items, newest):
+    """When the decisions in ITEMS are due, batched like the nudge: the oldest has waited nudge_after and nothing
+    new arrived within batch_window (or the oldest has waited both). NEWEST is the time of the batch's newest event."""
+    oldest, after, window = min(i["at"] for i in items), nudge_after(), batch_window()
+    return max(oldest + after, min(newest + window, oldest + after + window))
+
+
+def _cache_expiry(cache):
+    """When the PM's prompt cache expires: its last turn plus the cache lifetime it recorded; None when unknown."""
+    cache = cache or {}
+    last, ttl = cache.get("last_at"), cache.get("ttl")
+    if isinstance(last, (int, float)) and isinstance(ttl, (int, float)):
+        return last + ttl
+    return None
+
+
+def _rollup_due(items, now, cache):
+    """When the items that can wait are due. A rollup waits rollup_after past the newest, never more than rollup_max
+    past the first. A warm PM gets it early enough that the nudge lands CACHE_MARGIN before its cache expires; a cold
+    one has it held until cold_hold past the first. A PM with no cache data (not a Claude agent) gets the rollup."""
+    first, newest = min(i["at"] for i in items), max(i["at"] for i in items)
+    rollup = min(newest + rollup_after(), first + rollup_max())
+    expiry = _cache_expiry(cache)
+    if expiry is None:
+        return rollup
+    if now < expiry:
+        return min(rollup, expiry - CACHE_MARGIN - nudge_after() - batch_window())
+    return max(rollup, first + cold_hold())
+
+
+def _wake_due(items, newest, now, cache):
+    """When the batch wakes the PM, or None when nothing in it would: quiet news waits for the next wake. A due
+    decision sends everything pending, so it flushes a rollup."""
+    times = []
+    decisions = [i for i in items if i["when"] == "now"]
+    if decisions:
+        times.append(_decision_due(decisions, newest))
+    rollup = [i for i in items if i["when"] == "wait"]
+    if rollup:
+        times.append(_rollup_due(rollup, now, cache))
+    return min(times) if times else None
+
+
+def _wakers(items):
+    """The items that wake the PM, decisions first."""
+    return sorted((i for i in items if i["when"] != "never"), key=lambda i: GROUPS.index(i["group"]))
+
+
+def _first_wake(items, now):
+    return min((i["at"] for i in _wakers(items) if i["at"]), default=now)
+
+
+def _capped(lines):
+    """LINES joined for the quiet-summary line, cut after QUIET_MAX_ITEMS or QUIET_MAX_CHARS."""
+    shown = []
+    for line in lines:
+        if shown and (len(shown) == QUIET_MAX_ITEMS or len("; ".join(shown + [line])) > QUIET_MAX_CHARS):
+            break
+        shown.append(line)
+    rest = len(lines) - len(shown)
+    return "; ".join(shown) + (" +%d more" % rest if rest else "")
+
+
+def _wake_body(items, now):
+    """The wake's text: what needs the PM, then the finished children, then one line of quiet news."""
+    needs = [i["text"] for i in items if i["group"] == "needs"]
+    finished = [i for i in items if i["group"] == "finished"]
+    quiet = [i["short"] for i in sorted(items, key=lambda i: i["at"]) if i["group"] == "quiet"]
+    parts = ["needs you: " + "; ".join(needs)] if needs else []
+    if finished:
+        minutes = max(1, int((now - min(i["at"] for i in finished)) // 60))
+        parts.append("finished: %s (rolled up over %d min)" % (", ".join(i["text"] for i in finished), minutes))
+    if quiet:
+        parts.append("quiet since last wake: " + _capped(quiet))
+    return " · ".join(parts)
+
+
+def _wake_watch(items):
+    """The prompts a wake is for when they alone woke the PM, so the nudge can be dropped once they are answered."""
+    wakers = _wakers(items)
+    return [w for i in wakers for w in i["watch"]] if all(i["watch"] for i in wakers) else []
+
+
+def _log_wake(name, items, now):
+    """A `digest` record in NAME's log naming the events that woke it, for the dashboard. Best effort."""
+    counts = {group: sum(1 for i in items if i["group"] == group) for group in GROUPS}
+    try:
+        events.append(name, "digest", at=now, woke=True, reasons=[m for i in _wakers(items) for m in i["marks"]],
+                      held_min=int((now - _first_wake(items, now)) // 60), **counts)
+    except (OSError, ValueError) as exc:
+        print("devbox: could not log the wake of %s: %s" % (name, exc), file=sys.stderr, flush=True)
+
+
+def _filtered_digest(name, waiting, now, since, unknown, cache, owed):
+    """The wake to send to PM session NAME, or None while nothing in its pending batch is due: (body, True, watch).
+    A batch that is not due stays after the cursor, so it is judged again with whatever comes next; OWED items
+    (_owed_items) are decisions. CACHE is the PM's {last_at, ttl}."""
+    start, turn = now if since is None else since, (cache or {}).get("last_at")
+    batch, stamp = _digest_events(name, start, now, turn, force=bool(owed))
+    if batch is None:
+        return None
+    batch, held = _settled(batch, waiting, now, unknown)
+    cursor = _digest_cursor(name)[0]
+    cursor = start if cursor is None else cursor
+    if not batch and not owed:
+        if held:
+            _set_digest_cursor(name, cursor, None)  # only held prompts: read them again each pass
+        return None
+    items = _digest_items(batch, waiting, _messaged(name), name, unknown, held) + owed
+    due_at = _wake_due(items, batch[-1]["at"] if batch else 0, now, cache)
+    if due_at is None or now < due_at:
+        volatile = held or any(i.get("volatile") for i in items)  # read again each pass until it settles
+        _set_digest_cursor(name, cursor, None if volatile else stamp, due_at, turn)
+        return None
+    _set_digest_cursor(name, batch[-1]["at"] if batch else cursor, None if held else stamp)  # held events: read again
+    _owe_wakes(name, batch, waiting)
+    _log_wake(name, items, now)
+    return _wake_body(items, now), True, _wake_watch(items)
 
 
 def _batch_digest(name, waiting, now, since, unknown):
-    """The digest to send to PM session NAME, or None when nothing is due: (body, urgent).
+    """The digest to send to PM session NAME with the wake filter off, or None when nothing is due: (body, urgent).
 
     Batched like the nudge: due once the oldest event has waited nudge_after and nothing
     new arrived within batch_window (or the oldest has waited both). WAITING is
     {child: [pending prompt types]} from the status hub. The cursor moves past the
     batch, so each event is reported once; a first digest covers events after SINCE (default NOW)."""
     now = now or time.time()
-    batch, stamp = _digest_events(name, now if since is None else since)
+    batch, stamp = _digest_events(name, now if since is None else since, now)
+    batch, rollup = [e for e in batch or () if e["type"] not in ROLLUP_TYPES], [e for e in batch or () if e["type"] in ROLLUP_TYPES]
+    if rollup and not batch:
+        _set_digest_cursor(name, rollup[-1]["at"], stamp)  # the filter's rollup only: nothing to report
     batch, held = _settled(batch, waiting, now, unknown)
     if held and _digest_cursor(name)[0] is None:
         _set_digest_cursor(name, now if since is None else since, None)  # a held first batch survives a restart
@@ -614,10 +911,7 @@ def _batch_digest(name, waiting, now, since, unknown):
     oldest, newest = now - batch[0]["at"], now - batch[-1]["at"]
     if not (oldest >= after and (newest >= window or oldest >= after + window)):
         return None
-    messaged = {}
-    for message in inbox(name, unread=True):
-        messaged.setdefault(message["from"]["session"], []).append(message["id"])
-    lines, urgent, watch = _digest_lines(batch, waiting, messaged, name, unknown, held)
+    lines, urgent, watch = _digest_lines(batch, waiting, _messaged(name), name, unknown, held)
     _set_digest_cursor(name, batch[-1]["at"], None if held else stamp)  # held events must be read again
     _owe_wakes(name, batch, waiting)
     if not lines:
@@ -650,29 +944,38 @@ def _owe_wakes(name, batch, waiting):
 
 
 def _owed_wakes(name, waiting):
-    """(lines, watch) for quietly reported prompts that are still pending with nobody typing now; settles the record."""
-    owed, kept, lines, watch = _read_wake(name), {}, [], []
+    """[(line, watch)] for quietly reported prompts that are still pending with nobody typing now; settles the record."""
+    owed, kept, found = _read_wake(name), {}, []
     for child, kinds in owed.items():
         pending = [k for k in kinds if k in waiting.get(child, ())]
         if pending and store.typing_held(child):
             kept[child] = pending
         elif pending:
-            lines.append("%s is still waiting on %s" % (child, " and ".join(PROMPT_PHRASES.get(k, "a prompt") for k in pending)))
-            watch += [{"child": child, "type": k} for k in pending]
+            found.append(("%s is still waiting on %s" % (child, " and ".join(PROMPT_PHRASES.get(k, "a prompt") for k in pending)),
+                          [{"child": child, "type": k} for k in pending]))
     if kept != owed:
         store._atomic_write(_wake_path(name), json.dumps(kept) + "\n")
-    return lines, watch
+    return found
 
 
-def digest_due(name, waiting=None, now=None, since=None, unknown=()):
+def _owed_items(owed):
+    """The OWED wakes as decisions, due at once (their prompts have waited already)."""
+    return [{"type": "prompt", "at": 0, "text": line, "short": line, "group": "needs", "when": "now", "legacy": "prompt",
+             "marks": [], "watch": watch} for line, watch in owed]
+
+
+def digest_due(name, waiting=None, now=None, since=None, unknown=(), cache=None):
     """The digest to send to PM session NAME, or None when nothing is due: (body, urgent, watch).
     A prompt reported while the user was typing in its child wakes the PM later if it is still pending
-    once the typing stops (see _owed_wakes)."""
+    once the typing stops (see _owed_wakes). CACHE is the PM's {last_at, ttl} (epoch seconds), for the wake filter."""
     now, waiting = now or time.time(), waiting or {}
-    owed, owed_watch = _owed_wakes(name, waiting)
+    owed = _owed_wakes(name, waiting)
+    if wake_filter():
+        return _filtered_digest(name, waiting, now, since, unknown, cache, _owed_items(owed))
     digest = _batch_digest(name, waiting, now, since, unknown)
     if not owed:
         return digest
     body, urgent, watch = digest or ("", False, [])
     other = urgent and not watch  # urgent for a reason other than a pending prompt
-    return " · ".join(([body] if body else []) + owed), True, [] if other else watch + owed_watch
+    lines = [line for line, _ in owed]
+    return " · ".join(([body] if body else []) + lines), True, [] if other else watch + [w for _, ws in owed for w in ws]

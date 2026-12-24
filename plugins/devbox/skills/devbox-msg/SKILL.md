@@ -102,9 +102,12 @@ run on cheaper models, so structured reports beat chatter.
 - Answer questions briefly and decisively, with the reason. If it's the user's
   call, say so and ask the user.
 - Send review feedback with `--kind review` after commenting on the PR.
-- Children's PR transitions, merges, endings and prompts arrive as one `update`
-  digest from `devbox` per batch. It is factual: decide what to do from it, and use
-  `devbox prompts` to see what a waiting child is asking the user.
+- Children's PR transitions, merges, endings, dones and prompts arrive as one `update`
+  digest from `devbox` per wake: `needs you: …`, then `finished: …` (children rolled
+  up over a few minutes), then one `quiet since last wake: …` line. Only decisions wake
+  you at once; finished children and PRs to merge by hand can wait a little. It is
+  factual: decide what to do from it, and use `devbox prompts` to see what a waiting
+  child is asking the user.
 - Between decisions, end your turn. Don't poll `gh` or loop on `sleep`: for what the digest
   doesn't report, run `devbox watch child|pr|run ...` (see the devbox-spawn skill) and end your turn.
 - A child waiting on a **plan** prompt: if the user turned on `pm.approve_child_plans`,

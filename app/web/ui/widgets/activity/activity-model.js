@@ -148,8 +148,15 @@ export function journalRow(entry) {
 
 // --- system events (events.jsonl) -------------------------------------------
 
-export const TIMELINE_TYPES = ['user_action', 'membership', 'child_ended', 'pr', 'prompt', 'pr_merge'];
-const EVENT_ICONS = {user_action: 'user', membership: 'plus', child_ended: 'check', pr: 'pr', prompt: 'help', pr_merge: 'merged'};
+export const TIMELINE_TYPES = ['user_action', 'membership', 'child_ended', 'child_done', 'pr', 'prompt', 'pr_merge', 'digest'];
+const EVENT_ICONS = {user_action: 'user', membership: 'plus', child_ended: 'check', child_done: 'check', pr: 'pr', prompt: 'help',
+  pr_merge: 'merged', digest: 'send'};
+
+// A PM's wake (a `digest` record): how many of its lines needed the PM, were finished children or quiet news.
+function wakeSummary(e) {
+  const parts = [[e.needs, 'need you'], [e.finished, 'finished'], [e.quiet, 'quiet']].filter(([n]) => n > 0).map(([n, what]) => n + ' ' + what);
+  return 'woke the PM: ' + (parts.join(' · ') || 'nothing listed') + (e.held_min > 0 ? ' (held ' + e.held_min + ' min)' : '');
+}
 
 export function eventSummary(e) {
   const who = e.child ? e.child + ': ' : '';
@@ -160,23 +167,34 @@ export function eventSummary(e) {
     case 'pr': return who + (e.ref || 'PR') + ' ' + (e.from ? e.from + ' → ' : '') + e.to;
     case 'prompt': return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
     case 'pr_merge': return who + (e.ref || 'PR') + ' merge ' + (e.result || '');
+    case 'child_done': return e.child + ' reported done';
+    case 'digest': return wakeSummary(e);
     default: return e.type;
   }
 }
 
+// The `type:at` keys of the records a PM's wakes (`digest` records) name as what woke it.
+function wakeKeys(records) {
+  return new Set(records.filter((e) => e.type === 'digest' && Array.isArray(e.reasons))
+    .flatMap((e) => e.reasons.filter((r) => r && typeof r === 'object').map((r) => r.type + ':' + r.at)));
+}
+
 // Event-log records as timeline rows, newest first. `type` limits to one record type; unknown
-// types still show (as their type name) so a newer server's records are never hidden.
+// types still show (as their type name) so a newer server's records are never hidden. `woke` marks
+// the records a later wake of the PM names as its reason; any other record did not wake it.
 export function timelineRows(events, type) {
-  return (Array.isArray(events) ? events : [])
-    .filter((e) => e && typeof e === 'object' && typeof e.type === 'string' && (!type || e.type === type))
-    .map((e) => ({at: e.at, type: e.type, text: eventSummary(e), url: safeUrl(e.url)}))
+  const records = (Array.isArray(events) ? events : []).filter((e) => e && typeof e === 'object' && typeof e.type === 'string');
+  const woke = wakeKeys(records);
+  return records.filter((e) => !type || e.type === type)
+    .map((e) => ({at: e.at, type: e.type, text: eventSummary(e), url: safeUrl(e.url), woke: woke.has(e.type + ':' + e.at)}))
     .reverse();
 }
 
 // A timeline row as an Activity row. The index keeps keys apart for records in the same second.
 export function systemRow(r, i) {
   return {key: 's:' + r.at + ':' + i, at: r.at, source: 'system', kind: 'system', label: r.type.replace(/_/g, ' '),
-    icon: EVENT_ICONS[r.type] || 'pulse', title: r.text, who: 'system', link: r.url};
+    icon: EVENT_ICONS[r.type] || 'pulse', title: r.text, who: 'system', link: r.url,
+    stage: r.woke ? {text: 'woke PM', tone: 'waiting'} : null};
 }
 
 // --- the merged list ----------------------------------------------------------

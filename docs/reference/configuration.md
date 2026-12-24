@@ -155,6 +155,10 @@ Delegated-control tools are not exposed yet.
 | Nudge delay | `messages.nudge_after` | none | At once |
 | Batch window | `messages.batch_window` | none | At once |
 | Prompt wake delay | `messages.waiting_after` | none | At once |
+| PM wake filter (only decisions wake a PM at once; off restores the old digest) | `messages.wake_filter` | none | At once |
+| Finished-child rollup wait in seconds (default 180) | `messages.rollup_after` | none | At once |
+| Longest rollup in seconds (default 900) | `messages.rollup_max` | none | At once |
+| Cold-cache hold in seconds (default 1800) | `messages.cold_hold` | none | At once |
 | Show hand-off and open items on start | `hooks.session_state` | none | At once |
 | Tell the agent which items you ticked | `hooks.needs_notice` | none | At once |
 | Context warning level (tokens, default 150000) | `sessions.context_warn_tokens` | none | At once |

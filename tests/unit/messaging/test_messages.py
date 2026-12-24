@@ -13,6 +13,9 @@ from devbox.messaging import messages
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("DEVBOX_CONFIG", str(tmp_path / "config.toml"))
+    # These tests pin the digest and done urgency from before the wake filter, which this override
+    # restores; test_wake_filter.py covers the filter. In local.toml, so write_config leaves it alone.
+    (tmp_path / "local.toml").write_text("[messages]\nwake_filter = false\n")
     return tmp_path
 
 

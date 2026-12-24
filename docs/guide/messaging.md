@@ -14,6 +14,10 @@ Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent messa
    nudge_after = 30    # seconds an urgent message waits before the nudge
    batch_window = 10   # wait this long after the newest message so a burst gets one line
    waiting_after = 300 # seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken
+   wake_filter = true  # only decisions wake a PM at once; false restores the old digest and done urgency
+   rollup_after = 180  # a finished child waits this long for others, so they wake the PM once
+   rollup_max = 900    # but never longer than this after the first
+   cold_hold = 1800    # what can wait is held this long for a PM whose prompt cache has expired
    ```
 
    A missing or invalid file means the defaults.
@@ -26,8 +30,8 @@ Which `devbox-msg` kinds interrupt the receiver is configurable. An urgent messa
    ```
 
    A `local.toml` in the same directory (untracked, for this machine only) is read over it: a key set in both takes the `local.toml` value, and tables merge key by key. A missing or invalid `local.toml` changes nothing. This applies to every table of the user config, not only `[messages]`. Environment variables still win over both files.
-4. The defaults: `question`, `blocker`, `contract`, `review` and `github` are urgent. `update` and `done` are not, except that a session which has spawned children (a PM) also nudges on `done`.
+4. The defaults: `question`, `blocker`, `contract`, `review` and `github` are urgent. `update` and `done` are not. A PM hears of finished children through its digest, which rolls them up into one wake ([What wakes the PM](pm-workspace.md#what-wakes-the-pm)). With `wake_filter = false`, a session which has spawned children (a PM) also nudges on `done`, as before.
 
-A message gets one pointer line per pane per batch, never one per message. An idle PM wakes within `nudge_after` + `batch_window` of a child's `done`. On a managed target the server resolves each message's urgency and the target stores it, but `nudge_after` and `batch_window` use the defaults there. The server also copies the session's `meta.json` (parent link, title, message settings) to the target when it connects, when it spawns a child and after every change, so the target's own copy matches the server's. If typing a nudge fails (no focusable pane, `zellij` unavailable), the message is nudged again after 30 seconds.
+A message gets one pointer line per pane per batch, never one per message. An idle PM wakes within `nudge_after` + `batch_window` of a child's `question` or `blocker`. On a managed target the server resolves each message's urgency and the target stores it, but `nudge_after` and `batch_window` use the defaults there. The server also copies the session's `meta.json` (parent link, title, message settings) to the target when it connects, when it spawns a child and after every change, so the target's own copy matches the server's. If typing a nudge fails (no focusable pane, `zellij` unavailable), the message is nudged again after 30 seconds.
 
 
