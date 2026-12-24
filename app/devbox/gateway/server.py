@@ -414,9 +414,15 @@ async def static(request):
     return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
 
 
+# Seconds between pings to the browser. Each terminal websocket is a zellij client, and zellij sizes the
+# session to its smallest client: a sleeping phone or a dropped network never sends a close, so without
+# a missed pong to end the relay its client would keep the session at its size for every viewer.
+TERMINAL_HEARTBEAT = 20
+
+
 async def _relay_websocket(request, client, url, protocols):
     async with client.ws_connect(url, protocols=protocols, max_msg_size=16*1024*1024) as upstream:
-        downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=16*1024*1024)
+        downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=16*1024*1024, heartbeat=TERMINAL_HEARTBEAT)
         await downstream.prepare(request)
         async def relay(source, dest):
             async for message in source:

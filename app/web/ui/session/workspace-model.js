@@ -312,6 +312,12 @@ function framePrewarm(state, order, cap = FRAME_CAP) {
   return top.filter((n) => frameKeep(state, n) && !order.includes(n)).slice(0, room);
 }
 
+// The frames a phone drops: each kept frame would size its child to the phone's width for every
+// other viewer, so a phone keeps only the frame it shows, and none while no terminal is shown.
+function framePhoneDrops(order, {selected, shown}) {
+  return order.filter((n) => !shown || n !== selected);
+}
+
 // How NAME's frame shows: 'live' (the selected, shown terminal: a click goes straight in) or
 // 'hidden' (inert, so a key can never reach a terminal the user can't see).
 function frameView(name, {selected, shown}) {
@@ -356,5 +362,5 @@ const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', 
 
 export {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows,
   selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome, afterAnswer,
-  ago, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve,
+  ago, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, framePhoneDrops, frameView, frameSlotHeight, slotReserve,
   maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, descendants};

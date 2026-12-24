@@ -1,11 +1,13 @@
 import {M, ws, isPhone} from './state.js';
 import {html, render as renderUi, Button} from 'devbox/ui';
 import {render} from './index.js';
+import {releaseShell} from './child.js';
 import {leaseEvent, watchTyping} from './typing.js';
+import {releaseWhenHidden} from '../ui/terminal/hidden-release.js';
 
 let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
 const frames = new Map();  // child -> {iframe, loaded}: its terminal, loaded once (see syncFrames)
-let frameOrder = [], warming = null;
+let frameOrder = [], warming = null, hidden = null;
 
 // The frame host, laid over the pane's slot, and the maximize bar; both live beside the pane.
 export function initFrames() {
@@ -26,6 +28,15 @@ export function initFrames() {
   ro.observe(ws.frameNote);
   ws.pane.addEventListener('scroll', () => placeHost(), {passive: true});
   addEventListener('resize', () => { syncMax(); sizeSlot(); placeHost(); });
+  hidden = releaseWhenHidden({graceMs: isPhone() || matchMedia('(pointer: coarse)').matches ? 0 : 30000, release: releaseFrames,
+    restore: () => { render(); syncFrames(); }});
+}
+
+// The page is hidden: every frame goes, the shell's too, so a background tab holds no zellij client
+// (see hidden-release.js).
+function releaseFrames() {
+  for (const n of [...frames.keys()]) dropFrame(n);
+  releaseShell();
 }
 
 // --- child terminals ---------------------------------------------------
@@ -35,6 +46,9 @@ export function initFrames() {
 // Only the selected, shown frame is live: a click goes straight into it. Every other frame is
 // `inert` (no focus, keys or pointer). A switch never focuses the terminal by itself, so a stray
 // key meant for the page can't answer a prompt.
+//
+// A phone keeps only the frame it shows and loads none ahead (M.framePhoneDrops), and a hidden page
+// keeps none (releaseFrames).
 //
 // Frames sit in frameHost, laid over frameSlot and never hidden with display:none: moving an
 // iframe reloads it, and a terminal that loads or resizes with no layout box would send zellij
@@ -143,14 +157,15 @@ function dropFrame(child) {
 }
 
 export function syncFrames() {
-  if (!ws.ctx || !ws.state || !ws.frameHost) return;
+  if (!ws.ctx || !ws.state || !ws.frameHost || (hidden && hidden.released())) return;
   syncMax();
   const pruned = M.framePrune(frameOrder, ws.state);
   frameOrder = pruned.order;
   for (const n of pruned.evicted) dropFrame(n);
+  const shown = slotShown(), phone = isPhone();
+  if (phone) for (const n of M.framePhoneDrops(frameOrder, {selected: ws.selected, shown})) dropFrame(n);
   for (const n of [...frames.keys()]) if (!frameOrder.includes(n)) dropFrame(n);  // dropped before its lookup returned
-  const shown = slotShown();
-  if (ws.mode === 'child' && M.frameKeep(ws.state, ws.selected)) {
+  if (ws.mode === 'child' && M.frameKeep(ws.state, ws.selected) && (shown || !phone)) {
     const touched = M.frameTouch(frameOrder, ws.selected);
     frameOrder = touched.order;
     for (const n of touched.evicted) dropFrame(n);
@@ -167,7 +182,7 @@ export function syncFrames() {
     if (view === 'hidden') leaseEvent(name, 'blur');  // switched away or covered: typing there stopped
   }
   placeHost();
-  if (shown || ws.frameHost.style.width) warm();
+  if (!phone && (shown || ws.frameHost.style.width)) warm();
 }
 
 // Loads the PM's children ahead, one at a time, once the host has a size to load them at.

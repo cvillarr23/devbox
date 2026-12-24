@@ -72,6 +72,12 @@ export async function renderShell() {
   if (shellShown === name && res.ok) ws.shellFrame.src = '/s/' + (info.port - 7690) + '/';
 }
 
+// The page is hidden: the shell's terminal goes too; the next renderShell loads it again.
+export function releaseShell() {
+  shellShown = null;
+  if (ws.shellFrame) ws.shellFrame.removeAttribute('src');
+}
+
 function ShellHead({name, sh}) {
   return html`<strong>${name}</strong>${sh.environment && html`<span class="muted">${sh.environment}</span>`}
     <a class="dx-btn sm" href=${M.terminalHref(name, ws.ctx.pm, isPhone())}>Open full page ↗</a>
