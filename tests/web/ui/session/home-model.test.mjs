@@ -67,12 +67,6 @@ test('hostile text stays text: the model passes it through unparsed',()=>{
   assert.equal(M.cardSession(entry({title:evil}),[],NOW).title,evil);
 });
 
-test('buckets put what needs the user first and drop empty groups',()=>{
-  const groups=M.buckets([entry({name:'a',status:'idle'}),entry({name:'b',status:'working'}),entry({name:'c',status:'idle',needs_open:1})]);
-  assert.deepEqual(groups.map(([t,items])=>[t,items.map(s=>s.name)]),[['Needs you',['c']],['Working',['b']],['Idle and done',['a']]]);
-  assert.deepEqual(M.buckets([entry({status:'idle'})]).map(g=>g[0]),['Idle and done']);
-});
-
 test('the filter matches title, name, work item and repository',()=>{
   const s=entry({work_item_shown:{key:'JIRA-214'},repositories:[{name:'acme/web'}]});
   for(const q of ['filter','ui-1','jira-214','acme/web',''])assert.ok(M.matches(s,q),q);
@@ -103,4 +97,15 @@ test('a pending CI wait reaches the card props, and no wait leaves them out',()=
   const wait={ref:'acme/web#412',since:NOW/1000-600,sha:''};
   assert.deepEqual(M.cardSession(entry({ci_wait:wait}),[],NOW).ciWait,wait);
   assert.equal('ciWait' in M.cardSession(entry({ci_wait:null}),[],NOW),false);
+});
+
+test('cardSession carries the attention block and the live PM', () => {
+  const pm = entry({name: 'pm-web'});
+  const child = entry({name: 'ui-1', parent: 'pm-web:0', attention: {level: 'check', reason: 'unreaped', steps: []}});
+  const c = M.cardSession(child, [pm, child], NOW);
+  assert.deepEqual(c.attention, child.attention);
+  assert.equal(c.pm, 'pm-web');
+  assert.equal(M.cardSession({...child, parent_gone: true}, [pm, child], NOW).pm, undefined);
+  assert.equal(M.cardSession(child, [child], NOW).pm, undefined, 'a parent that is not running is no PM to tell');
+  assert.equal(M.cardSession(entry(), [], NOW).attention, undefined);
 });

@@ -8,12 +8,32 @@ import {Icon} from '../base/icons.js';
 import {Menu} from '../containers/menu.js';
 import {Modal, Sheet} from '../containers/overlay.js';
 import {Cmd} from '../base/cmd.js';
-import {SESSIONS, MENU} from './data.js';
+import {SESSIONS, MENU, ATTENTION, NOW} from './data.js';
 import {actionItems, KillBody, SucceedBody} from '../session/session-actions.js';
 
 const actions = () => html`<${Button} size="sm" variant="ghost" icon="terminal">Terminal<//><${Button} size="sm">Open<//><${Menu} items=${MENU}/>`;
 
-export const card = {name: 'Session card', note: 'Overridable session-card: title, then name, work item and age, then progress, attention badges and a PR block', states: {
+// Attention cards as home draws them: the one action that fits the reason, then ⋯.
+const act = (label, primary) => html`<${Button} size="sm" variant=${primary ? 'primary' : undefined}>${label}<//><${Menu} items=${MENU}/>`;
+const PR231 = [{repo: 'acme/web', n: 231, state: 'open', checks: 'pass', url: 'https://github.com/acme/web/pull/231'}];
+const att = (name, title, wi, attention, extra = {}) => ({name, title, state: 'working', wi: {kind: 'github', ref: wi, url: 'https://github.com/acme/web/issues/' + wi.slice(1)}, attention, now: NOW, prs: [], ...extra});
+const ATT = {
+  prReady: att('api-auth', 'Rate-limit the login endpoint', '#212', ATTENTION.prReady, {prs: PR231}),
+  ciRed: att('ci-upload', 'Fix flaky upload test', '#219', ATTENTION.ciRed),
+  question: att('pm-web', 'Web dashboard epic', '#120', ATTENTION.question),
+  unreaped: att('docs-pass', 'Docs pass for settings', '#205', ATTENTION.unreaped, {pm: 'pm-web'}),
+  stalled: att('ui-chips', 'Theme picker chips', '#214', ATTENTION.stalled, {todo: [3, 7]}),
+  plain: att('scratch', '', '#1', ATTENTION.idle, {wi: undefined, todo: [2, 5]}),
+};
+
+export const card = {name: 'Session card', note: 'Overridable session-card: with an attention block, the quiet card (reason, step track, action); without, title, name, progress, badges and PRs', states: {
+  'attention: PR ready': () => html`<${SessionCard} session=${ATT.prReady} actions=${act('Review PR')}/>`,
+  'attention: CI red': () => html`<${SessionCard} session=${ATT.ciRed} actions=${act('Open checks')}/>`,
+  'attention: question on a PM': () => html`<${SessionCard} session=${ATT.question} actions=${act('Answer', true)}/>`,
+  'attention: unreaped child, seen': () => html`<${SessionCard} session=${ATT.unreaped} actions=${act('Tell PM')}/>`,
+  'attention: stalled': () => html`<${SessionCard} session=${ATT.stalled} actions=${act('Nudge')}/>`,
+  'attention: no workflow, todo bar': () => html`<${SessionCard} session=${ATT.plain} actions=${html`<${Menu} items=${MENU}/>`}/>`,
+  'attention: narrow': () => html`<div style=${{maxWidth: '300px'}}><${SessionCard} session=${{...ATT.stalled, name: 'a-rather-long-session-name'}} actions=${act('Nudge')}/></div>`,
   waiting: () => html`<${SessionCard} session=${SESSIONS.waiting} actions=${actions()}/>`,
   'PR checks failing, PRs in two repos': () => html`<${SessionCard} session=${SESSIONS.blocked}/>`,
   'PR checks passing': () => html`<${SessionCard} session=${SESSIONS.working}/>`,

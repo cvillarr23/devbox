@@ -206,4 +206,3 @@ export function tomorrowNine(nowMs = Date.now()) {
 export const nudgeMessage = () => ({to: 'pm', kind: 'question', body: 'Are you stuck? Nothing has moved for a while: say what you are waiting on, or carry on.'});
 export const tellPmMessage = (child) => ({to: 'pm', kind: 'update', body: `${child} is done and waiting for you to reap it: review its report, then kill it or give it new work.`});
 
-export const WORKFLOWS = ['auto', 'ticket', 'spike', 'pm', 'none'];

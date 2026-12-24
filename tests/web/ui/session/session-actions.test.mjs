@@ -2,17 +2,18 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ui} from '../_load.mjs';
 
-const {actionItems, handUpTarget, shellsOf, childrenOf, openPr} = await ui('session/session-actions.js');
+const {actionItems, handUpTarget, shellsOf, childrenOf, openPr, attentionCommand, attentionError} = await ui('session/session-actions.js');
+const {ATTENTION} = await ui('fixtures/data.js');
 
 const ids = (items) => items.map((i) => (i === '-' ? '-' : i.id));
 
 test('every action is offered, with Kill last after a divider', () => {
-  assert.deepEqual(ids(actionItems({name: 'a', kind: 'agent'})), ['open', 'terminal', 'handoff', 'succeed', 'restart', '-', 'kill']);
+  assert.deepEqual(ids(actionItems({name: 'a', kind: 'agent'})), ['open', 'terminal', 'handoff', 'succeed', 'restart', 'copy', '-', 'kill']);
   assert.equal(actionItems({name: 'a'}).at(-1).danger, true);
 });
 
 test('the page you are on has no Open or Terminal', () => {
-  assert.deepEqual(ids(actionItems({name: 'a'}, {hide: ['open', 'terminal']})), ['handoff', 'succeed', 'restart', '-', 'kill']);
+  assert.deepEqual(ids(actionItems({name: 'a'}, {hide: ['open', 'terminal']})), ['handoff', 'succeed', 'restart', 'copy', '-', 'kill']);
 });
 
 test('a scratch shell, or a session with hand-off off, has no Hand off', () => {
@@ -63,4 +64,45 @@ test('past the high context level the succession entry is suggested for a PM onl
   assert.equal(find({name: 'a', children: [], usage: {level: 'high', pct: 85}}).suggested, undefined);  // a worker auto-compacts
   assert.equal(find({name: 'a', usage: {level: 'warn', pct: 65}}).suggested, undefined);
   assert.equal(find({name: 'a'}).suggested, undefined);
+});
+
+test('a session with attention gets its attention actions first, then the session actions, Copy name and Kill', () => {
+  assert.deepEqual(ids(actionItems({name: 'a', attention: ATTENTION.unreaped}, {pm: 'pm-web'})),
+    ['snooze-1h', 'snooze-tomorrow', 'snooze-next', 'dismiss', 'unseen', 'tellPm', 'workflow', '-', 'open', 'terminal', 'handoff', 'succeed', 'restart', 'copy', '-', 'kill']);
+  assert.deepEqual(ids(actionItems({name: 'a', attention: ATTENTION.idle}, {hide: ['open', 'terminal']})), ['workflow', '-', 'handoff', 'succeed', 'restart', 'copy', '-', 'kill']);
+  assert.ok(!ids(actionItems({name: 'a', attention: ATTENTION.unreaped})).includes('tellPm'), 'no live PM, no Tell PM');
+});
+
+async function withFetch(reply, run) {
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url, options) => { calls.push([url, JSON.parse(options.body)]); return reply(); };
+  try { return [await run(), calls]; } finally { globalThis.fetch = saved; }
+}
+const ok = () => ({ok: true, status: 200, json: async () => ({})});
+
+test('attention commands post the action with base_rev, and Nudge and Tell PM send a message', async () => {
+  const s = {name: 'api-auth', attention: ATTENTION.prReady};
+  let [ran, calls] = await withFetch(ok, () => attentionCommand('dismiss', s));
+  assert.equal(ran, true);
+  assert.deepEqual(calls, [['/api/sessions/api-auth/attention', {action: 'dismiss', base_rev: 3}]]);
+  [, calls] = await withFetch(ok, () => attentionCommand('nudge', s));
+  assert.equal(calls[0][0], '/api/sessions/api-auth/messages');
+  assert.equal(calls[0][1].to, 'pm');
+  [, calls] = await withFetch(ok, () => attentionCommand('tellPm', s, {pm: 'pm-web'}));
+  assert.equal(calls[0][0], '/api/sessions/pm-web/messages');
+  assert.match(calls[0][1].body, /^api-auth is done/);
+  [ran, calls] = await withFetch(ok, () => attentionCommand('copy', s));
+  assert.equal(ran, false);
+  assert.deepEqual(calls, []);
+});
+
+test('a stale rev reads as someone else having acted first', async () => {
+  const stale = () => ({ok: false, status: 409, json: async () => ({error: 'stale base_rev'})});
+  await assert.rejects(withFetch(stale, () => attentionCommand('snooze-1h', {name: 'a', attention: ATTENTION.prReady})), (e) => {
+    assert.equal(e.status, 409);
+    assert.match(attentionError(e), /changed since the page loaded/);
+    return true;
+  });
+  assert.equal(attentionError(new Error('boom')), 'boom');
 });

@@ -1,7 +1,7 @@
 // The home page's data: an /api/sessions entry as the props of the overridable session-card
-// (contract 1), and the groups the cards sit in. Pure, so node tests cover it.
+// (contract 1), and the filter. The groups are attention-model.js's. Pure, so node tests cover it.
 import {safeUrl} from '../base/safe-url.js';
-import {summary} from './cards-model.js';
+import {summary, parentOf} from './cards-model.js';
 
 const STATE = {draft: 'draft', merged: 'merged', closed: 'closed'};
 // The PR's check rollup (GitHub's statusCheckRollup state), independent of its review state.
@@ -39,6 +39,12 @@ function age(stamp, nowMs) {
   return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd';
 }
 
+// The PM above S while it runs: a live parent session, else undefined.
+function livePm(s, sessions) {
+  const parent = parentOf(s);
+  return parent && !s.parent_gone && (sessions || []).some((o) => o.name === parent) ? parent : undefined;
+}
+
 function cardSession(s, sessions, nowMs) {
   const below = summary(sessions, s.name).needs;
   const out = {name: s.name, title: s.title || undefined, state: s.status || 'idle', needs: (s.needs_open || 0) + below || undefined,
@@ -49,16 +55,10 @@ function cardSession(s, sessions, nowMs) {
   if (s.blockers) out.blocked = s.blockers;
   if (s.stuck) out.stuck = {state: s.stuck.state, command: s.stuck.command};
   if (s.usage && s.usage.level) out.context = {level: s.usage.level, pct: s.usage.pct, turnCost: s.usage.turn_cost};
+  if (s.attention) out.attention = s.attention;
+  const pm = livePm(s, sessions);
+  if (pm) out.pm = pm;
   return out;
-}
-
-const BUCKETS = [['Needs you', (s) => s.status === 'waiting' || (s.needs_open || 0) > 0], ['Working', (s) => s.status === 'working'], ['Idle and done', () => true]];
-
-// The design's default grouping: what needs the user first, then what runs, then the rest.
-function buckets(sessions) {
-  const out = BUCKETS.map(([title]) => [title, []]);
-  for (const s of sessions) out[BUCKETS.findIndex(([, test]) => test(s))][1].push(s);
-  return out.filter(([, items]) => items.length);
 }
 
 // Filter text matches the title, name, work item and repositories.
@@ -70,4 +70,4 @@ function matches(s, text) {
 }
 
 
-export {cardSession, cardPr, cardWorkItem, buckets, matches, age};
+export {cardSession, cardPr, cardWorkItem, matches, age, livePm};
