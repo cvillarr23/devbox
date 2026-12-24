@@ -1,9 +1,12 @@
-// The graph page: the session tree, each session's work item, its PRs grouped by repo and links between
-// issues, laid out by dagre. ?root=<session> shows one subtree. A phone gets a tree of rows instead.
+// The graph page: the session tree, each session's work item, its PRs grouped by repo, their epics,
+// links between issues and the board's dependencies between efforts, laid out by dagre. ?root=<session>
+// shows one subtree. A phone gets a tree of rows instead. Live state comes from the gateway's event
+// stream (/api/events); the 5 s poll of /api/sessions runs only while the stream is down.
 import dagre from 'dagre';
 import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, PageActions, NewSessionModal, Input, Badge, Button, Icon, Seg, SessionActions, Empty, ErrorRetry, Loading,
-  GraphCanvas, GraphFilters, GraphDetail, GraphTree} from 'devbox/ui';
-import {build, layout, place, tree, needsMe, issueLinks, structureKey, KINDS} from '../../ui/session/graph-model.js';
+  GraphCanvas, GraphFilters, GraphDetail, GraphTree, safeUrl} from 'devbox/ui';
+import {build, layout, place, tree, needsMe, issueLinks, structureKey, bigLanes, blockersOf, KINDS} from '../../ui/session/graph-model.js';
+import {reduce, roster, overlay, subagents, boardDeps, boards} from '../../ui/session/graph-live.js';
 import * as H from '../../ui/session/home-model.js';
 import * as S from '../../ui/session/cards-model.js';
 
@@ -11,6 +14,10 @@ const C = window.DEVBOX_CONFIG;
 const ROOT = new URLSearchParams(location.search).get('root') || '';
 const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;
 const open = (url) => window.open(url, '_blank', 'noopener');
+// A stream the gateway refused (too many open streams) is closed for good; try again after this long.
+const RECONNECT_MS = 15000;
+// Every layer on, for the chips' counts.
+const ALL_KINDS = Object.fromEntries(Object.keys(KINDS).map((k) => [k, true]));
 
 /** An /api/sessions entry as a graph session: the session-card's props plus the tree link, the full
  * work-item key and its own open needs. */
@@ -20,7 +27,8 @@ function graphSession(s, sessions) {
   const titles = new Map((s.pr_list || []).map((pr) => [String(pr.ref).toLowerCase(), pr.title]));
   const prs = card.prs.map((pr) => ({...pr, title: titles.get(`${pr.repo}#${pr.n}`.toLowerCase()) || undefined}));
   return {...card, prs, wi: card.wi && {...card.wi, title: shown.title || undefined}, parent: S.parentOf(s), parentGone: !!s.parent_gone,
-    uid: s.uid || undefined, kind: s.kind, key: shown.key, needsOwn: s.needs_open || 0, links: shown.links};
+    uid: s.uid || undefined, kind: s.kind, key: shown.key, needsOwn: s.needs_open || 0, links: shown.links,
+    attention: s.attention || undefined, rollup: s.rollup || undefined, epic: shown.parent || undefined, subagents: subagents(s)};
 }
 
 // Matches the density breakpoint in boot.js and the home page.
@@ -35,9 +43,40 @@ function usePhone() {
   return phone;
 }
 
-function useSessions() {
+/** The event stream as {rev, nodes} (null before its first snapshot), and whether it is down. EventSource
+ * reconnects by itself after a dropped connection and the server answers with a fresh snapshot; a
+ * refusal closes it, so that case opens a new one after RECONNECT_MS. */
+function useStream() {
+  const [live, setLive] = useState(null);
+  const [down, setDown] = useState(typeof EventSource === 'undefined');
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return undefined;
+    let es = null, timer = null, state = null, stopped = false;
+    const on = (kind) => (e) => {
+      let next;
+      try { next = reduce(state, kind, JSON.parse(e.data)); } catch (err) { console.error(err); return; }
+      if (next !== state) { state = next; setLive(next); setDown(false); }
+    };
+    const connect = () => {
+      es = new EventSource('/api/events');
+      es.addEventListener('snapshot', on('snapshot'));
+      es.addEventListener('patch', on('patch'));
+      es.onerror = () => {
+        setDown(true);
+        if (es.readyState === EventSource.CLOSED && !stopped) timer = setTimeout(connect, RECONNECT_MS);
+      };
+    };
+    connect();
+    return () => { stopped = true; clearTimeout(timer); if (es) es.close(); };
+  }, []);
+  return [live, down];
+}
+
+/** /api/sessions, read again when ROSTER (the sessions the stream holds) changes, and every 5 s while
+ * the stream is DOWN. */
+function useSessions(rosterKey, down) {
   const [state, setState] = useState({sessions: null, error: ''});
-  // One counter for the poll and the retry, so an older answer never lands after a newer one.
+  // One counter for every read and the retry, so an older answer never lands after a newer one.
   const latest = useRef(0);
   const refresh = () => {
     const mine = ++latest.current;
@@ -47,13 +86,60 @@ function useSessions() {
       if (mine === latest.current) setState({sessions: data, error: ''});
     }).catch((e) => { if (mine === latest.current) setState((s) => ({...s, error: 'Could not refresh sessions: ' + e.message})); });
   };
-  usePoll(refresh, 5000);
+  usePoll(refresh, 5000, {enabled: down});
+  useEffect(() => { if (!down) refresh(); }, [rosterKey, down]);
   return [state, refresh];
 }
 
+/** The board dependencies of every session in LIST with a board widget, read again when that board's
+ * rev changes: [{from, to}] session uids, the read's error, and a retry. Only work managers have a
+ * board, so this is a read or two. A ticket per board drops an answer a later read superseded. */
+function useDeps(list) {
+  const [held, setHeld] = useState({});   // name -> {rev, deps}
+  const [error, setError] = useState('');
+  const [again, setAgain] = useState(0);
+  const tickets = useRef(new Map());
+  const wanted = boards(list);
+  const sig = [...wanted].map(([n, r]) => `${n}:${r}`).sort().join('|');
+  useEffect(() => {
+    for (const [name, rev] of wanted) {
+      if (held[name] && held[name].rev === rev) continue;
+      const mine = (tickets.current.get(name) || 0) + 1;
+      tickets.current.set(name, mine);
+      fetch(`/api/sessions/${encodeURIComponent(name)}/widgets/board`).then(async (r) => {
+        const data = await r.json().catch(() => null);
+        if (!r.ok || !data) throw new Error((data && data.error) || 'HTTP ' + r.status);
+        if (tickets.current.get(name) !== mine) return;
+        setHeld((h) => ({...h, [name]: {rev, deps: boardDeps(data)}}));
+        setError('');
+      }).catch((e) => { if (tickets.current.get(name) === mine) setError(`Could not read ${name}'s board dependencies: ${e.message}`); });
+    }
+  }, [sig, again]);
+  const deps = useMemo(() => Object.entries(held).filter(([n]) => wanted.has(n)).flatMap(([, d]) => d.deps), [held, sig]);
+  return [deps, error, () => { setHeld({}); setAgain((n) => n + 1); }];
+}
+
+/** Which lanes are folded: a lane too big to show whole starts folded, and its button flips it. */
+function useFolds(sessions, deps) {
+  const [toggled, setToggled] = useState(() => new Map());
+  const big = useMemo(() => bigLanes(sessions, {root: ROOT, deps}), [sessions, deps]);
+  const collapsed = new Set([...big].filter((r) => (toggled.has(r) ? toggled.get(r) : true)));
+  const onToggle = (r) => setToggled((m) => new Map(m).set(r, !collapsed.has(r)));
+  return {big, collapsed, onToggle};
+}
+
+/** Where opening node N goes: a session's page, or the issue, epic or PR on GitHub or Jira. */
+function nodeUrl(n) {
+  if (n.kind === 'session') return viewUrl(n.session.name);
+  return safeUrl((n.kind === 'wi' && n.wi.url) || (n.kind === 'epic' && n.epic.url) || (n.kind === 'pr' && n.pr.url) || '');
+}
+
+const openNode = (n) => { const url = nodeUrl(n); if (url) open(url); };
+
 /** The graph of SESSIONS (graph sessions), laid out again only when its structure changes. */
-function useGraph(sessions, kinds) {
-  const graph = useMemo(() => build(sessions, {root: ROOT, kinds}), [sessions, kinds]);
+function useGraph(sessions, kinds, deps, collapsed) {
+  const foldKey = [...collapsed].sort().join('|');
+  const graph = useMemo(() => build(sessions, {root: ROOT, kinds, deps, collapsed}), [sessions, kinds, deps, foldKey]);
   const key = structureKey(graph);
   const placed = useMemo(() => layout(graph, dagre), [key]);
   return [graph, place(graph, placed)];
@@ -93,10 +179,11 @@ function Notices({graph, needsOnly, onNeedsOnly, onClear}) {
 }
 
 /** How many nodes of each type the unfiltered graph has, for the chips: without the display cap, so a
- * type the cap pushed out still shows its count. */
-function kindCounts(sessions) {
-  const nodes = build(sessions, {root: ROOT, max: Infinity}).nodes;
-  return Object.fromEntries(Object.keys(KINDS).map((k) => [k, nodes.filter((n) => n.kind === k).length]));
+ * type the cap pushed out still shows its count. Blocked-by counts the links it draws. */
+function kindCounts(sessions, deps) {
+  const all = build(sessions, {root: ROOT, max: Infinity, kinds: ALL_KINDS, deps});
+  const counts = Object.fromEntries(Object.keys(KINDS).map((k) => [k, all.nodes.filter((n) => n.kind === k).length]));
+  return {...counts, links: all.edges.filter((e) => e.kind === 'relates' || e.kind === 'dep').length};
 }
 
 const dimmer = (graph, needsOnly) => {
@@ -104,59 +191,74 @@ const dimmer = (graph, needsOnly) => {
   return (id) => needsOnly && byId.has(id) && !needsMe(byId.get(id));
 };
 
-function Desktop({clearAll, graph, placed, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected}) {
+function Desktop({clearAll, graph, placed, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected, fold}) {
   const dim = dimmer(graph, needsOnly);
   return html`<div class="graph-desk"><div class="graph-main">
       <${GraphFilters} kinds=${kinds} onKinds=${setKinds} counts=${counts} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly}/>
       <div><${Notices} graph=${graph} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly} onClear=${clearAll}/></div>
-      ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} dim=${dim} label=${ROOT ? ROOT + ' tree' : 'Session graph'}/>` : html`<div></div>`}</div>
+      ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} onOpen=${openNode} fold=${fold} dim=${dim} label=${ROOT ? ROOT + ' tree' : 'Session graph'}/>` : html`<div></div>`}</div>
     <aside class="graph-side" aria-label="Selection"><h2>Selected</h2><${GraphDetail} graph=${graph} id=${selected} actions=${actions}/></aside></div>`;
 }
 
 // The phone canvas has the same filters as the desktop, so a type hidden there can be shown again here.
-function Phone({clearAll, graph, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected}) {
+function Phone({clearAll, graph, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected, fold}) {
   const [canvas, setCanvas] = useState(false);
   if (canvas) return html`<div class="graph-phone canvas"><div><div class="graph-back"><${Button} size="sm" variant="ghost" icon="list" onClick=${() => setCanvas(false)}>Show as rows<//></div>
     <${GraphFilters} kinds=${kinds} onKinds=${setKinds} counts=${counts} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly}/>
     <${Notices} graph=${graph} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly} onClear=${clearAll}/></div>
-    ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} dim=${dimmer(graph, needsOnly)}/>` : html`<div></div>`}
+    ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} onOpen=${openNode} fold=${fold} dim=${dimmer(graph, needsOnly)}/>` : html`<div></div>`}
     ${selected && html`<div class="graph-pick" role="region" aria-label="Selection"><${GraphDetail} graph=${graph} id=${selected} actions=${actions}/></div>`}</div>`;
   return html`<div class="graph-phone"><div><${Button} size="sm" variant="ghost" icon="graph" onClick=${() => setCanvas(true)}>Open graph<//></div>
-    <${GraphTree} rows=${tree(sessions, {root: ROOT})} links=${issueLinks(graph)} onOpen=${(s) => open(viewUrl(s.name))}/></div>`;
+    <${GraphTree} rows=${tree(sessions, {root: ROOT})} links=${issueLinks(graph)} blockers=${blockersOf(graph)} onOpen=${(s) => open(viewUrl(s.name))}/></div>`;
 }
 
-function Body({state, refresh, phone, filter, onClearText}) {
+function Body({state, list, refresh, phone, filter, onClearText}) {
   const [kinds, setKinds] = useState(KINDS);
   const [needsOnly, setNeedsOnly] = useState(false);
   const [selected, setSelected] = useState(null);
   const [problem, setProblem] = useState('');
-  const list = state.sessions || [];
-  const shown = useMemo(() => matching(list, filter), [state.sessions, filter]);
+  const shown = useMemo(() => matching(list, filter), [list, filter]);
   const sessions = useMemo(() => shown.map((s) => graphSession(s, list)), [shown]);
-  const entries = useMemo(() => new Map(list.map((s) => [s.name, s])), [state.sessions]);
-  const counts = useMemo(() => kindCounts(sessions), [sessions]);
-  const [graph, placed] = useGraph(sessions, kinds);
+  const entries = useMemo(() => new Map(list.map((s) => [s.name, s])), [list]);
+  const [deps, depsError, retryDeps] = useDeps(list);
+  const counts = useMemo(() => kindCounts(sessions, deps), [sessions, deps]);
+  const fold = useFolds(sessions, deps);
+  const [graph, placed] = useGraph(sessions, kinds, deps, fold.collapsed);
   if (state.sessions === null) return state.error ? html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>` : html`<${Loading}/>`;
   if (ROOT && !list.some((s) => s.name === ROOT)) return html`<${Empty} big title=${`No session named ${ROOT}.`} hint="It may have ended." action=${html`<a class="dx-btn sm" href="/graph">Show every session</a>`}/>`;
   if (!list.length) return html`<${Empty} big title="No registered sessions" hint="New session on the home page starts one."/>`;
   const actions = (s) => html`<${CardActions} entry=${entries.get(s.name)} entries=${entries} refresh=${refresh} onError=${setProblem}/>`;
   const clearAll = () => { setKinds(KINDS); setNeedsOnly(false); onClearText(); };
-  const props = {clearAll, graph, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected};
-  return html`<div class="graph-body"><div>${state.error && html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>`}${problem && html`<${Empty} err title=${problem}/>`}</div>
+  const props = {clearAll, graph, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected, fold};
+  return html`<div class="graph-body"><div>${state.error && html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>`}${problem && html`<${Empty} err title=${problem}/>`}
+      ${depsError && html`<${ErrorRetry} text=${depsError} onRetry=${retryDeps}/>`}</div>
     ${phone ? html`<${Phone} ...${props}/>` : html`<${Desktop} ...${props}/>`}</div>`;
 }
 
+/** /api/sessions with each entry's live fields from the stream laid over it. While the stream is down
+ * its nodes are stale, so the polled entries stand alone. */
+function useLiveSessions() {
+  const [live, down] = useStream();
+  const nodes = live && !down ? live.nodes : null;
+  const [state, refresh] = useSessions(roster(live && live.nodes), down);
+  const list = useMemo(() => (state.sessions || []).map((e) => (nodes ? overlay(e, nodes[e.name]) : e)), [state.sessions, nodes]);
+  return [state, list, refresh];
+}
+
+// Who needs you, for the crumb: a session at the needs level, or one with open needs before attention arrives.
+const needsYou = (s) => (s.attention ? s.attention.level === 'needs' : s.status === 'waiting') || s.needs_open > 0;
+
 function Graph() {
-  const [state, refresh] = useSessions();
+  const [state, list, refresh] = useLiveSessions();
   const [filter, setFilter] = useState('');
   const [creating, setCreating] = useState(false);
   const phone = usePhone();
-  const needing = (state.sessions || []).filter((s) => s.status === 'waiting' || s.needs_open > 0).length;
+  const needing = list.filter(needsYou).length;
   return html`<${TopBar} crumb=${html`<${Crumb} needing=${needing} phone=${phone}/>`}>
     <span class="tgrp"><${Seg} size="sm" label="View" options=${['List', 'Graph']} value="Graph" onChange=${(v) => { if (v === 'List') location.href = '/'; }}/>
     <${Input} id="graph-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${filter} onInput=${setFilter}/>
     <${PageActions} onNew=${() => setCreating(true)}/></span><//>
-    <${Body} state=${state} refresh=${refresh} phone=${phone} filter=${filter} onClearText=${() => setFilter('')}/>
+    <${Body} state=${state} list=${list} refresh=${refresh} phone=${phone} filter=${filter} onClearText=${() => setFilter('')}/>
     ${creating && html`<${NewSessionModal} onClose=${() => setCreating(false)} onCreated=${() => { setCreating(false); refresh(); }}/>`}`;
 }
 

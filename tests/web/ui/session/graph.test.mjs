@@ -85,3 +85,31 @@ test('a work item\'s panel names each session\'s state in text, not only by the 
   const out = render(h(GraphDetail, {graph, id: 'w:github:acme/web#369'}));
   assert.match(out, /<span class="dx-sr">needs you: <\/span>/);
 });
+
+test('a click selects a node and a second click on it, or Enter, opens it', async () => {
+  const {nodeClick} = await ui('session/graph.js');
+  const seen = [];
+  const n = {id: 's:a'};
+  nodeClick(n, false, (id) => seen.push(['select', id]), (x) => seen.push(['open', x.id]))();
+  nodeClick(n, true, (id) => seen.push(['select', id]), (x) => seen.push(['open', x.id]))();
+  assert.deepEqual(seen, [['select', 's:a'], ['open', 's:a']]);
+});
+
+test('a session node names its level and reason, and a folded PM how much it folds', async () => {
+  const {GraphNode} = await ui('session/graph.js');
+  const n = {id: 's:pm', kind: 'session', x: 0, y: 0, w: 184, h: 58, children: 0, folded: 64,
+    session: {name: 'pm', state: 'working', attention: {level: 'check', reason: 'stalled', steps: []}, rollup: {needs: 2, check: 0, unreaped: 1}}};
+  const out = render(h(GraphNode, {n}));
+  assert.match(out, /class="dx-gnode session soon pm"/);
+  assert.match(out, /aria-label="Session pm, PM, check soon, no progress, 2 need you · 1 unreaped, 64 sessions folded"/);
+});
+
+test('a big lane\'s fold button names its lane and state, and toggles without selecting a node', async () => {
+  const {GraphCanvas} = await ui('session/graph.js');
+  const layout = {width: 300, height: 100, edges: [], lanes: [{root: 'pm-big', y: 0, h: 100}],
+    nodes: [{id: 's:pm-big', kind: 'session', x: 0, y: 24, w: 184, h: 58, children: 0, folded: 70, session: {name: 'pm-big', state: 'working'}}]};
+  const fold = {big: new Set(['pm-big']), collapsed: new Set(['pm-big']), onToggle: () => {}};
+  const out = render(h(GraphCanvas, {layout, fold}));
+  assert.match(out, /<button type="button" class="ln-fold" aria-expanded="false" aria-label="Unfold the pm-big lane"/);
+  assert.ok(!/class="ln-fold"[^>]*aria-pressed/.test(out), 'the fold button is not a node');
+});

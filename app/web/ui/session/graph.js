@@ -1,6 +1,7 @@
 // The graph view's components: GraphCanvas (pan, zoom, fit), GraphNode, GraphEdge, GraphLegend,
-// GraphFilters (node-type chips) and GraphDetail (the selection panel). They draw what
-// graph-model.js lays out and are built from the shared pieces (Dot, Badge, Progress, PR, WorkItem).
+// GraphFilters (layer chips) and GraphDetail (the selection panel). They draw what graph-model.js
+// lays out and are built from the shared pieces (Dot, Badge, Progress, PR, WorkItem). A session's halo
+// is its attention level (docs/design/attention.md): needs you, check soon, on track or idle.
 import {useState, useEffect, useRef} from 'preact/hooks';
 import {html, cx} from '../base/html.js';
 import {Icon} from '../base/icons.js';
@@ -11,13 +12,21 @@ import {IconButton, Button} from '../base/button.js';
 import {Card} from '../containers/card.js';
 import {Empty} from '../base/states.js';
 import {Section} from '../containers/section.js';
-import {sessionId} from './graph-model.js';
+import {sessionId, level, reasonText, progress, rollupText} from './graph-model.js';
 import {List, Row} from '../containers/list.js';
 import {get} from '../widgets/registry.js';
 import {safeUrl} from '../base/safe-url.js';
 
 const STATE_DOT = {waiting: 'waiting', working: 'accent', done: 'done'};
 const STATE_TEXT = {waiting: 'needs you', working: 'working', idle: 'idle', done: 'done', ended: 'ended'};
+const LEVEL_DOT = {needs: 'waiting', check: 'soon', ontrack: 'accent', idle: ''};
+const LEVEL_TEXT = {needs: 'needs you', check: 'check soon', ontrack: 'on track', idle: 'idle'};
+// The node's halo class for each level; on track has none.
+const LEVEL_CLASS = {needs: 'waiting', check: 'soon', idle: 'quiet'};
+
+// A session's dot: its level's tone once the gateway sends attention, else its state's.
+const dotTone = (s) => (s.attention ? LEVEL_DOT[level(s)] : STATE_DOT[s.state]);
+const stateText = (s) => (s.attention ? LEVEL_TEXT[level(s)] : STATE_TEXT[s.state] || s.state);
 const PR_ICON = {open: 'pr', draft: 'prdraft', merged: 'merged', closed: 'prclosed'};
 const CHECK_ICON = {pass: 'check', fail: 'x', pending: 'circle'};
 // The buttons zoom between min and max; Fit may go below min, down to fitMin, so a wide graph fits a phone.
@@ -25,25 +34,47 @@ const ZOOM = {min: 0.4, max: 1.6, step: 0.1, fitMin: 0.1};
 
 const box = (n) => ({left: n.x + 'px', top: n.y + 'px', width: n.w + 'px', height: n.h + 'px'});
 
-function sessionLabel(s, pm) {
-  const parts = [`Session ${s.name}`, s.title, pm && 'PM', STATE_TEXT[s.state] || s.state, s.needs && `${s.needs} need you`, s.todo && `todo ${s.todo[0]} of ${s.todo[1]}`];
+function sessionLabel(n, pm) {
+  const s = n.session, bar = progress(s);
+  const parts = [`Session ${s.name}`, s.title, pm && 'PM', stateText(s), reasonText(s), rollupText(s.rollup) || (s.needs && `${s.needs} need you`),
+    n.folded && `${n.folded} sessions folded`, bar && `${s.todo ? 'todo' : 'steps'} ${bar[0]} of ${bar[1]}`];
   return parts.filter(Boolean).join(', ');
 }
 
+// What the meta line says: why the session needs you or should be checked, else its name.
+const metaText = (s) => (['needs', 'check'].includes(level(s)) && reasonText(s)) || s.name;
+// A PM counts its descendants at the needs level; anyone else counts its open needs.
+const needsCount = (s) => (s.rollup ? s.rollup.needs : s.needs) || 0;
+
 function SessionNode({n, common}) {
-  const s = n.session, pm = n.children > 0;
-  return html`<button type="button" ...${common} class=${cx(common.class, s.state === 'waiting' && 'waiting', pm && 'pm')} aria-label=${sessionLabel(s, pm)}>
-    <span class="t">${pm && html`<${Badge} tone="accent">PM<//>`}<span class="tt">${s.title || s.name}</span></span>
-    <span class="m"><${Dot} tone=${STATE_DOT[s.state]} pulse=${s.state === 'waiting'}/><span class="nm">${s.name}</span>${s.needs ? html`<${Badge} tone="waiting" icon="flag">${s.needs}<//>` : null}</span>
-    ${s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${s.blocked} thin label=${false}/>`}</button>`;
+  const s = n.session, pm = n.children > 0 || !!n.folded, bar = progress(s);
+  return html`<button type="button" ...${common} class=${cx(common.class, LEVEL_CLASS[level(s)], pm && 'pm')} aria-label=${sessionLabel(n, pm)}>
+    <span class="t">${pm && html`<${Badge} tone="accent">PM<//>`}<span class="tt">${s.title || s.name}</span>${n.folded ? html`<${Badge}>+${n.folded}<//>` : null}</span>
+    <span class="m"><${Dot} tone=${dotTone(s)} pulse=${level(s) === 'needs'}/><span class="nm">${metaText(s)}</span>${needsCount(s) ? html`<${Badge} tone="waiting" icon="flag" title=${rollupText(s.rollup) || undefined}>${needsCount(s)}<//>` : null}</span>
+    ${bar && html`<${Progress} done=${bar[0]} total=${bar[1]} blocked=${s.blocked} thin label=${false}/>`}</button>`;
 }
 
-/** One node: a session, a work item, a PR or a repo box. Every node but a repo box is a button, so Tab
- * reaches it and Enter selects it. */
-export function GraphNode({n, selected, dim, onSelect}) {
+function EpicNode({n, common}) {
+  const r = n.rollup || {};
+  const sums = [r.needs && `${r.needs} need you`, r.total && `${r.merged} of ${r.total} PRs merged`].filter(Boolean).join(', ');
+  return html`<button type="button" ...${common} aria-label=${`Epic ${n.key}${n.epic.title ? ', ' + n.epic.title : ''}${sums ? ', ' + sums : ''}`} title=${n.epic.title || undefined}>
+    <${Icon} n="board"/><span class="tt">${n.label}</span><span class="sums">${r.needs ? html`<${Badge} tone="waiting" icon="flag">${r.needs}<//>` : null}${r.total ? html`<span class="mono">${r.merged}/${r.total}</span>` : null}</span></button>`;
+}
+
+/** What a click on node N does: select it, or open it when it is already selected. */
+export const nodeClick = (n, selected, onSelect, onOpen) => () => {
+  if (selected && onOpen) onOpen(n);
+  else if (onSelect) onSelect(n.id);
+};
+
+/** One node: a session, a work item, an epic, a PR, a subagent or a repo box. Every node but a repo
+ * box is a button, so Tab reaches it; a click or Enter selects it, and another opens it (onOpen). */
+export function GraphNode({n, selected, dim, onSelect, onOpen}) {
   if (n.kind === 'repo') return html`<div class="dx-gnode repo" style=${box(n)}><span class="rl">${n.label}</span></div>`;
-  const common = {class: cx('dx-gnode', n.kind, selected && 'sel', dim && 'dim'), style: box(n), 'aria-pressed': String(!!selected), onClick: () => onSelect && onSelect(n.id)};
+  const common = {class: cx('dx-gnode', n.kind, selected && 'sel', dim && 'dim'), style: box(n), 'aria-pressed': String(!!selected), onClick: nodeClick(n, selected, onSelect, onOpen)};
   if (n.kind === 'session') return html`<${SessionNode} n=${n} common=${common}/>`;
+  if (n.kind === 'epic') return html`<${EpicNode} n=${n} common=${common}/>`;
+  if (n.kind === 'subagent') return html`<button type="button" ...${common} aria-label=${`Subagent ${n.label}`}><${Icon} n="bot"/><span class="tt">${n.label}</span></button>`;
   if (n.kind === 'wi') {
     const jira = n.wi.kind === 'jira';
     return html`<button type="button" ...${common} aria-label=${`${jira ? 'Jira issue' : 'GitHub issue'} ${n.key}`}><${Icon} n=${jira ? 'jira' : 'issue'}/><span class="tt">${n.label}</span></button>`;
@@ -54,19 +85,35 @@ export function GraphNode({n, selected, dim, onSelect}) {
     ${pr.checks && html`<span class=${cx('ck', pr.checks)}><${Icon} n=${CHECK_ICON[pr.checks]} size="13px"/></span>`}</button>`;
 }
 
-/** One edge: parent session (solid), works on or opened (light) and a link between issues (dashed, arrowed). */
+// A blocking link, between issues or between efforts on the board, is red; any other link is muted.
+const blocking = (e) => e.kind === 'dep' || (e.kind === 'relates' && e.label === 'blocks');
+const ARROWED = new Set(['relates', 'dep']);
+
+/** One edge: parent session (solid), works on or opened (light), part of an epic (dotted), a blocking
+ * link (red, dashed, arrowed) and any other link between issues (dashed, arrowed). */
 export function GraphEdge({e, dim}) {
-  return html`<path class=${cx('dx-gedge', e.kind, dim && 'dim')} d=${e.d} marker-end=${e.kind === 'relates' ? 'url(#dx-garrow)' : undefined}><title>${e.label || ''}</title></path>`;
+  const marker = ARROWED.has(e.kind) ? (blocking(e) ? 'url(#dx-garrow-bad)' : 'url(#dx-garrow)') : undefined;
+  return html`<path class=${cx('dx-gedge', e.kind, blocking(e) && 'blocks', dim && 'dim')} d=${e.d} marker-end=${marker}><title>${e.label || ''}</title></path>`;
 }
 
-export function GraphLegend({links}) {
+/** What LAYOUT draws, for the legend: which edge styles and halos appear. */
+export function legendOf(layout) {
+  const sessions = layout.nodes.filter((n) => n.kind === 'session').map((n) => n.session);
+  return {blocks: layout.edges.some(blocking), relates: layout.edges.some((e) => e.kind === 'relates' && !blocking(e)),
+    epic: layout.edges.some((e) => e.kind === 'epic'), soon: sessions.some((s) => level(s) === 'check')};
+}
+
+/** The legend. has: {blocks, relates, epic, soon} turns on the entries for what the graph draws. */
+export function GraphLegend({has = {}}) {
   return html`<div class="dx-glegend" aria-label="Legend"><span><i class="ln parent"></i>parent session</span><span><i class="ln link"></i>works on, opened</span>
-    ${links && html`<span><i class="ln relates"></i>blocks, relates to</span>`}<span><${Dot} tone="waiting"/>needs you</span></div>`;
+    ${has.epic && html`<span><i class="ln epic"></i>part of epic</span>`}${has.blocks && html`<span><i class="ln blocks"></i>blocks</span>`}
+    ${has.relates && html`<span><i class="ln relates"></i>relates to</span>`}<span><i class="ring waiting"></i>needs you</span>
+    ${has.soon && html`<span><i class="ring soon"></i>check soon</span>`}</div>`;
 }
 
-const KIND_LABELS = [['session', 'Sessions'], ['wi', 'Work items'], ['pr', 'PRs'], ['repo', 'Repos']];
+const KIND_LABELS = [['session', 'Sessions'], ['wi', 'Work items'], ['pr', 'PRs'], ['repo', 'Repos'], ['epic', 'Epics'], ['links', 'Blocked-by'], ['subagent', 'Subagents']];
 
-/** The node-type chips, Needs me only, and an optional trailing control. counts: {kind: n}. */
+/** The layer chips, Needs me only, and an optional trailing control. counts: {kind: n}. */
 export function GraphFilters({kinds, onKinds, counts = {}, needsOnly, onNeedsOnly, trailing}) {
   const options = [...KIND_LABELS.map(([k, label]) => ({value: k, label, pressed: kinds[k], count: counts[k]})),
     {value: 'needs', label: 'Needs me only', icon: 'flag', pressed: needsOnly}];
@@ -76,10 +123,17 @@ export function GraphFilters({kinds, onKinds, counts = {}, needsOnly, onNeedsOnl
 
 const clampZoom = (z) => Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round(z * 100) / 100));
 
-/** A lane's band behind its tree, named for its PM. The unnamed lane (nodes no session reaches) has no band. */
-function GraphLane({lane, width}) {
+/** A lane's band behind its tree, named for its PM, with the PM's roll-up. A lane big enough to start
+ * folded has a button that folds it to its PM or unfolds it again (fold: {big, collapsed, onToggle}).
+ * The unnamed lane (nodes no session reaches) has no band. */
+function GraphLane({lane, width, pm, fold}) {
   if (!lane.root) return null;
-  return html`<div class="dx-glane" style=${{top: lane.y + 'px', height: lane.h + 'px', width: width + 'px'}}><span class="ln-name">${lane.root}</span></div>`;
+  const sums = pm && rollupText(pm.session.rollup);
+  const big = fold && fold.big && fold.big.has(lane.root), folded = big && fold.collapsed.has(lane.root);
+  return html`<div class="dx-glane" style=${{top: lane.y + 'px', height: lane.h + 'px', width: width + 'px'}}><span class="ln-name">${lane.root}
+    ${sums && html`<${Badge} tone=${pm.session.rollup.needs ? 'waiting' : 'soon'}>${sums}<//>`}
+    ${big && html`<button type="button" class="ln-fold" aria-expanded=${String(!folded)} aria-label=${`${folded ? 'Unfold' : 'Fold'} the ${lane.root} lane`}
+      onClick=${() => fold.onToggle(lane.root)}><${Icon} n=${folded ? 'right' : 'chev'}/>${folded ? 'Unfold' : 'Fold'}</button>`}</span></div>`;
 }
 
 /** The scale that fits a W x H layout in the element: never above 1, and below the buttons' minimum when
@@ -121,36 +175,43 @@ export function startPan(el, e) {
 
 /** The laid-out graph in a scrolling, zoomable plane. It starts fitted; zoom buttons and Fit sit in
  * its corner and the legend at its foot. dim(id) fades a node; Escape clears the selection. */
-export function GraphCanvas({layout, selected, onSelect, dim = () => false, label = 'Session graph'}) {
+export function GraphCanvas({layout, selected, onSelect, onOpen, fold, dim = () => false, label = 'Session graph'}) {
   const ref = useRef(null);
   const fit = useFit(ref, layout);
   const [zoom, setZoom] = useState(null);   // null follows the fitted scale
   const scale = zoom == null ? fit : zoom;
   const step = (d) => setZoom(clampZoom(scale + d));
   const onKeyDown = (e) => { if (e.key === 'Escape' && onSelect) onSelect(null); };
-  const links = layout.edges.some((e) => e.kind === 'relates');
+  const pms = new Map(layout.nodes.filter((n) => n.kind === 'session').map((n) => [n.session.name, n]));
   return html`<div class="dx-graph" onKeyDown=${onKeyDown}>
     <div class="dx-gcanvas" ref=${ref} role="group" aria-label=${label} onPointerDown=${(e) => startPan(ref.current, e)}>
       <div class="dx-gsize" style=${{width: layout.width * scale + 'px', height: layout.height * scale + 'px'}}>
         <div class="dx-gplane" style=${{width: layout.width + 'px', height: layout.height + 'px', transform: `scale(${scale})`}}>
           <svg class="dx-gedges" width=${layout.width} height=${layout.height} aria-hidden="true">
-            <defs><marker id="dx-garrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker></defs>
+            <defs><marker id="dx-garrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker>
+              <marker id="dx-garrow-bad" class="bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker></defs>
             ${layout.edges.map((e) => html`<${GraphEdge} key=${e.id} e=${e} dim=${dim(e.from) && dim(e.to)}/>`)}</svg>
-          ${(layout.lanes || []).map((l) => html`<${GraphLane} key=${l.root} lane=${l} width=${layout.width}/>`)}
-          ${layout.nodes.map((n) => html`<${GraphNode} key=${n.id} n=${n} selected=${selected === n.id} dim=${n.kind !== 'repo' && dim(n.id)} onSelect=${onSelect}/>`)}</div></div></div>
+          ${(layout.lanes || []).map((l) => html`<${GraphLane} key=${l.root} lane=${l} width=${layout.width} pm=${pms.get(l.root)} fold=${fold}/>`)}
+          ${layout.nodes.map((n) => html`<${GraphNode} key=${n.id} n=${n} selected=${selected === n.id} dim=${n.kind !== 'repo' && dim(n.id)} onSelect=${onSelect} onOpen=${onOpen}/>`)}</div></div></div>
     <div class="dx-gzoom" role="group" aria-label="Zoom">
       <${IconButton} icon="minus" label="Zoom out" onClick=${() => step(-ZOOM.step)} disabled=${scale <= ZOOM.min}/>
       <span class="pct" aria-live="polite">${Math.round(scale * 100)}%</span>
       <${IconButton} icon="plus" label="Zoom in" onClick=${() => step(ZOOM.step)} disabled=${scale >= ZOOM.max}/>
       <${Button} size="sm" variant="ghost" onClick=${() => setZoom(null)}>Fit<//></div>
-    <${GraphLegend} links=${links}/></div>`;
+    <${GraphLegend} has=${legendOf(layout)}/></div>`;
 }
 
 // The session-card contract's props, without the graph's own fields.
 const cardProps = (s) => ({name: s.name, title: s.title, state: s.state, wi: s.wi, todo: s.todo, blocked: s.blocked, needs: s.needs, age: s.age, prs: s.prs, ciWait: s.ciWait});
 
 function SessionLine({s}) {
-  return html`<div class="foot"><${Dot} tone=${STATE_DOT[s.state]}/><span class="dx-sr">${STATE_TEXT[s.state] || s.state}: </span><span class="mono">${s.name}</span><span>${s.title || ''}</span></div>`;
+  return html`<div class="foot"><${Dot} tone=${dotTone(s)}/><span class="dx-sr">${stateText(s)}: </span><span class="mono">${s.name}</span><span>${s.title || ''}</span></div>`;
+}
+
+// A button-styled link to an issue, epic or PR on GitHub or Jira, or nothing without a safe URL.
+function ExternalLink({url, jira}) {
+  const href = safeUrl(url);
+  return href ? html`<div class="foot"><span class="sp"></span><a class="dx-btn sm" href=${href} target="_blank" rel="noopener noreferrer"><${Icon} n="ext"/>${jira ? 'Jira' : 'GitHub'}</a></div>` : null;
 }
 
 function linkLine(graph, e, id) {
@@ -169,7 +230,20 @@ function WorkItemDetail({graph, n}) {
     <div class="ids"><span>${n.wi.kind === 'jira' ? 'Jira issue, can span repos' : 'GitHub issue'}</span>${n.wi.title && html`<span>${n.wi.title}</span>`}</div>
     ${into.length > 0 && html`<div class="st">Sessions</div>${into.map((x) => html`<${SessionLine} key=${x.id} s=${x.session}/>`)}`}
     ${links.map((e) => linkLine(graph, e, n.id))}
-    ${prs.length > 0 && html`<div class="prs">${prs.map((p) => html`<${PR} key=${p.id} pr=${p.pr}/>`)}</div>`}<//>`;
+    ${prs.length > 0 && html`<div class="prs">${prs.map((p) => html`<${PR} key=${p.id} pr=${p.pr}/>`)}</div>`}
+    <${ExternalLink} url=${n.wi.url} jira=${n.wi.kind === 'jira'}/><//>`;
+}
+
+function EpicDetail({graph, n}) {
+  const items = graph.edges.filter((e) => e.to === n.id && e.kind === 'epic').map((e) => graph.nodes.find((x) => x.id === e.from)).filter(Boolean);
+  const own = graph.edges.filter((e) => e.to === n.id && e.kind === 'link').map((e) => graph.nodes.find((x) => x.id === e.from)).filter((x) => x && x.kind === 'session');
+  const r = n.rollup || {};
+  return html`<${Card} title=${html`<${WorkItem} wi=${n.epic}/>`}>
+    <div class="ids"><span>Epic</span>${n.epic.title && html`<span>${n.epic.title}</span>`}</div>
+    <div class="foot">${r.needs ? html`<${Badge} tone="waiting" icon="flag">${r.needs} need you<//>` : html`<${Badge}>nothing needs you<//>`}${r.total ? html`<${Badge} tone="merged" icon="merged">${r.merged}/${r.total} merged<//>` : null}</div>
+    ${own.length > 0 && html`<div class="st">PM</div>${own.map((x) => html`<${SessionLine} key=${x.id} s=${x.session}/>`)}`}
+    ${items.length > 0 && html`<div class="st">Items</div><div class="foot">${items.map((x) => html`<${WorkItem} key=${x.id} wi=${x.wi}/>`)}</div>`}
+    <${ExternalLink} url=${n.epic.url} jira=${n.epic.kind === 'jira'}/><//>`;
 }
 
 function PRDetail({graph, n}) {
@@ -182,7 +256,8 @@ function PRDetail({graph, n}) {
 }
 
 /** The selection panel: a session's card (through the session-card registry, with actions(session)),
- * a work item with its sessions, links and PRs, or a PR with what it was opened for. */
+ * a work item with its sessions, links and PRs, an epic with its roll-up and items, or a PR with what
+ * it was opened for. */
 export function GraphDetail({graph, id, actions}) {
   const n = id && graph.nodes.find((x) => x.id === id);
   if (!n) return html`<${Empty} big title="Select a node" hint="Its card opens here."/>`;
@@ -191,6 +266,7 @@ export function GraphDetail({graph, id, actions}) {
     return html`<${SessionCard} session=${cardProps(n.session)} actions=${actions ? actions(n.session) : undefined}/>`;
   }
   if (n.kind === 'wi') return html`<${WorkItemDetail} graph=${graph} n=${n}/>`;
+  if (n.kind === 'epic') return html`<${EpicDetail} graph=${graph} n=${n}/>`;
   if (n.kind === 'pr') return html`<${PRDetail} graph=${graph} n=${n}/>`;
   return null;
 }
@@ -207,20 +283,25 @@ function PRLink({pr, Pill}) {
   return url ? html`<a class="dx-gtree-pr" href=${url} target="_blank" rel="noopener noreferrer"><${Pill} pr=${pr}/></a>` : html`<${Pill} pr=${pr}/>`;
 }
 
-function TreeRow({row, onOpen}) {
+// The reason badge on a phone row: shown for the levels that ask for you.
+const REASON_TONE = {needs: 'waiting', check: 'soon'};
+
+function TreeRow({row, onOpen, blockedBy}) {
   const s = row.session;
   const PRPill = get('pr-badge');
+  const why = REASON_TONE[level(s)] && reasonText(s);
   return html`<div class="dx-gtree" style=${{'--depth': row.depth}}><${Row} onClick=${onOpen && unlessLink(() => onOpen(s))}
-    lead=${html`<${Dot} tone=${STATE_DOT[s.state]} pulse=${s.state === 'waiting'}/><span class="dx-sr">${STATE_TEXT[s.state] || s.state}</span>`} title=${html`<b>${s.title || s.name}</b>`}
-    meta=${html`<span class="mono">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}${s.needs ? html`<${Badge} tone="waiting" icon="flag">${s.needs}<//>` : null}
+    lead=${html`<${Dot} tone=${dotTone(s)} pulse=${level(s) === 'needs'}/><span class="dx-sr">${stateText(s)}</span>`} title=${html`<b>${s.title || s.name}</b>`}
+    meta=${html`<span class="mono">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}${why ? html`<${Badge} tone=${REASON_TONE[level(s)]}>${why}<//>` : null}
+      ${(blockedBy || []).length > 0 && html`<${Badge} tone="bad" icon="alert" title=${'Blocked by ' + blockedBy.join(', ')}>⟵ ${blockedBy.join(', ')}<//>`}${needsCount(s) ? html`<${Badge} tone="waiting" icon="flag">${needsCount(s)}<//>` : null}
       ${s.todo && html`<span class="mono" title="Agent todo">${s.todo[0]}/${s.todo[1]}</span>`}${s.blocked ? html`<${Badge} tone="bad" icon="alert">${blockedCount(s)} blocked<//>` : null}
       ${(s.prs || []).map((pr) => html`<${PRLink} key=${pr.repo + pr.n} pr=${pr} Pill=${PRPill}/>`)}`}
     trail=${onOpen && html`<${Icon} n="right"/>`}/></div>`;
 }
 
 /** Rows of a root and its subtree, or of the standalone sessions, under one section. */
-function TreeGroup({rows, title, badge, onOpen}) {
-  return html`<${Section} title=${title} badge=${badge} heading=${2}><${List}>${rows.map((r) => html`<${TreeRow} key=${sessionId(r.session)} row=${r} onOpen=${onOpen}/>`)}<//><//>`;
+function TreeGroup({rows, title, badge, onOpen, blockers}) {
+  return html`<${Section} title=${title} badge=${badge} heading=${2}><${List}>${rows.map((r) => html`<${TreeRow} key=${sessionId(r.session)} row=${r} onOpen=${onOpen} blockedBy=${blockers.get(sessionId(r.session))}/>`)}<//><//>`;
 }
 
 /** Tree rows as runs that each start at a root: the runs with children, and the roots standing alone. */
@@ -234,13 +315,17 @@ function groups(rows) {
 }
 
 /** The phone's graph: an indented tree of rows, one section per root with children, then the links
- * between issues. rows come from graph-model tree(); links are the graph's relates edges with their nodes. */
-export function GraphTree({rows, links = [], onOpen}) {
+ * between issues. rows come from graph-model tree(); links are the graph's relates edges with their
+ * nodes; blockers is graph-model blockersOf(), what blocks each session. */
+export function GraphTree({rows, links = [], blockers = new Map(), onOpen}) {
   if (!rows.length) return html`<${Empty} big title="No sessions to show." hint="Sessions you start show up here."/>`;
   const {kept, alone} = groups(rows);
-  return html`${kept.map((rs) => html`<${TreeGroup} key=${sessionId(rs[0].session)} rows=${rs} onOpen=${onOpen}
-      title=${rs[0].session.title || rs[0].session.name} badge=${html`<${Badge} tone="accent">PM<//>`}/>`)}
-    ${alone.length > 0 && html`<${TreeGroup} rows=${alone} title=${kept.length ? 'Other sessions' : 'Sessions'} onOpen=${onOpen}/>`}
+  // A section head has little room, so the roll-up is a count there and the full line is its title.
+  const pmBadge = (s) => html`<${Badge} tone="accent">PM<//>${rollupText(s.rollup) && html` <${Badge} tone=${s.rollup.needs ? 'waiting' : 'soon'} icon="flag"
+    title=${rollupText(s.rollup)}>${s.rollup.needs || s.rollup.check || s.rollup.unreaped}<span class="dx-sr"> ${rollupText(s.rollup)}</span><//>`}`;
+  return html`${kept.map((rs) => html`<${TreeGroup} key=${sessionId(rs[0].session)} rows=${rs} onOpen=${onOpen} blockers=${blockers}
+      title=${rs[0].session.title || rs[0].session.name} badge=${pmBadge(rs[0].session)}/>`)}
+    ${alone.length > 0 && html`<${TreeGroup} rows=${alone} title=${kept.length ? 'Other sessions' : 'Sessions'} onOpen=${onOpen} blockers=${blockers}/>`}
     ${links.length > 0 && html`<${Section} title="Links between issues" heading=${2}><${List}>${links.map((l) => html`<${Row} key=${l.from.id + l.to.id}
       lead=${html`<${Icon} n=${l.label === 'blocks' ? 'alert' : 'split'}/>`} title=${html`<${WorkItem} wi=${l.from.wi}/> ${l.label} <${WorkItem} wi=${l.to.wi}/>`}/>`)}<//><//>`}`;
 }

@@ -1,14 +1,20 @@
 // The graph view's model: sessions as a layered graph of the session tree, each session's work item,
-// its PRs grouped by repo, and links between work items. Pure, so node tests cover it; the layout
-// takes dagre as an argument (app/web/vendor/dagre) instead of importing it.
+// its PRs grouped by repo, the epics the work items belong to, links between work items and the
+// board's dependencies between efforts. Pure, so node tests cover it; the layout takes dagre as an
+// argument (app/web/vendor/dagre) instead of importing it.
 //
 // A session here is the session-card's props plus what the graph needs:
 // {name, title?, state, parent?, parentGone?, kind?, key? (the full work-item key), wi?, prs?, needs?,
 //  needsOwn? (its own open needs, without its descendants'), todo?, blocked?,
-//  links?: [{type: blocks|blocked_by|relates, key}] (the work item's links to other issues)}.
+//  links?: [{type: blocks|blocked_by|relates, key}] (the work item's links to other issues),
+//  attention?, rollup? (docs/design/attention.md), epic?: {provider, key, title?, url?} (the work item's parent),
+//  subagents?: [{id, type}] (the agents' active subagents)}.
 
-export const KINDS = {session: true, wi: true, pr: true, repo: true};
+// The layers: node types, plus epics, links (blocked-by and relates-to) and subagents, which is off by default.
+export const KINDS = {session: true, wi: true, pr: true, repo: true, epic: true, links: true, subagent: false};
 export const MAX_NODES = 200;
+// A lane with more nodes than this starts folded to its PM.
+export const LANE_LIMIT = 60;
 const SESSION_BOX = [184, 58];
 const PILL_H = 30;
 const CHAR_W = 8.2;   // a JetBrains Mono character at --fs-xs (12.5px compact, 13.5px comfortable)
@@ -36,22 +42,62 @@ function childrenOf(list) {
   return kids;
 }
 
-/** The sessions to show, depth first from each root, with their depth: the phone's tree of rows.
- * `root` limits it to that session and everything below it. Scratch shells are left out. */
+/** The sessions to show, depth first from each root, with their depth and the name of their root:
+ * the phone's tree of rows. `root` limits it to that session and everything below it. Scratch shells
+ * are left out. */
 export function tree(sessions, {root} = {}) {
   const list = (sessions || []).filter((s) => s && s.name && s.kind !== 'shell');
   const names = new Set(list.map((s) => s.name));
   const kids = childrenOf(list);
   const start = root ? list.filter((s) => s.name === root) : roots(list, names);
   const out = [], seen = new Set();
-  const walk = (s, depth) => {
+  const walk = (s, depth, top) => {
     if (seen.has(s.name)) return;
     seen.add(s.name);
-    out.push({session: s, depth});
-    for (const c of kids.get(s.name) || []) walk(c, depth + 1);
+    out.push({session: s, depth, root: top});
+    for (const c of kids.get(s.name) || []) walk(c, depth + 1, top);
   };
-  start.forEach((s) => walk(s, 0));
+  start.forEach((s) => walk(s, 0, s.name));
   return out;
+}
+
+/** A session's attention level: the gateway's, or one read from its state before the first tick sends it. */
+export function level(s) {
+  const given = s && s.attention && s.attention.level;
+  if (given) return given;
+  return s && s.state === 'waiting' ? 'needs' : s && s.state === 'idle' ? 'idle' : 'ontrack';
+}
+
+const REASONS = {prompt: 'prompt waiting', question: 'question asked', plan: 'plan to approve', stuck: 'stuck',
+  ci_red: 'CI red', pr_ready: 'PR ready for review', blocked: 'blocked', needs_item: 'needs you', step: 'step needs you',
+  stalled: 'no progress', unreaped: 'done · unreaped', done: 'done', changes_requested: 'changes requested',
+  ci_wait: 'waiting on CI', working: 'working', idle: 'idle'};
+
+/** Why a session has its level, with how long the cause has held: "PR ready for review · 12m". Empty
+ * without attention. */
+export function reasonText(s, nowMs = Date.now()) {
+  const a = s && s.attention;
+  if (!a || !a.reason) return '';
+  const text = REASONS[a.reason] || String(a.reason).replace(/_/g, ' ');
+  return a.since ? `${text} · ${since(a.since, nowMs)}` : text;
+}
+
+function since(stamp, nowMs) {
+  const m = Math.max(0, Math.floor((nowMs - stamp * 1000) / 60000));
+  return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd';
+}
+
+/** [done, total] for a session node's bar: its todo, or else how many of its workflow steps are done. */
+export function progress(s) {
+  if (s.todo) return s.todo;
+  const steps = (s.attention && s.attention.steps) || [];
+  return steps.length ? [steps.filter((x) => x.state === 'done').length, steps.length] : null;
+}
+
+/** A PM's roll-up as one line: "3 need you · 1 unreaped". Empty when nothing below it needs you. */
+export function rollupText(r) {
+  if (!r) return '';
+  return [r.needs && `${r.needs} need you`, r.check && `${r.check} to check`, r.unreaped && `${r.unreaped} unreaped`].filter(Boolean).join(' · ');
 }
 
 function workItemProvider(s) {
@@ -91,6 +137,25 @@ function sessionNode(s) {
   return {id: sessionId(s), kind: 'session', label: s.title || s.name, session: s, w: SESSION_BOX[0], h: SESSION_BOX[1]};
 }
 
+/** The id of the epic S's work item belongs to, or null (no parent, or a GitHub key without a repo). */
+const epicOf = (s) => (s.epic && s.epic.key ? linkTarget(s.epic.key) : null);
+
+// The epic pill has room for its roll-up after the label: a needs count and merged/total PRs.
+function epicNode(id, epic) {
+  const provider = epic.provider === 'jira' || JIRA_KEY.test(String(epic.key)) ? 'jira' : 'github';
+  const label = workItemLabel(provider, epic.key);
+  return {id, kind: 'epic', label, epic: {...epic, kind: provider, ref: label}, key: epic.key, w: pill(label, 72), h: PILL_H};
+}
+
+/** One epic's roll-up over the sessions on it, its own PM included: needs count, merged and total PRs. */
+function epicRollup(list, id, wiOf) {
+  const on = list.filter((s) => epicOf(s) === id || wiOf.get(s.name) === id);
+  const prs = on.flatMap((s) => s.prs || []);
+  return {needs: on.filter((s) => level(s) === 'needs').length, merged: prs.filter((p) => p.state === 'merged').length, total: prs.length};
+}
+
+const subagentId = (s, a) => `a:${sessionId(s).slice(2)}:${a.id}`;
+
 function workItemNode(s, id) {
   const provider = workItemProvider(s);
   const key = s.key || (s.wi && s.wi.ref);
@@ -117,14 +182,17 @@ function joinLink(join, edges, from, to, type) {
   else join(to, from, 'relates', 'blocks');
 }
 
-// Every node and edge before the cap, in priority order: sessions (tree order), work items, PRs, repos.
-function collect(order, kinds) {
+// Every node and edge before the cap, in priority order: sessions (tree order), work items, epics, PRs,
+// repos, subagents. DEPS are the board's [{from, to}] session uids: effort TO waits on effort FROM.
+function collect(order, kinds, deps = []) {
   const nodes = new Map(), edges = new Map();
   const add = (n) => { if (!nodes.has(n.id)) nodes.set(n.id, n); return nodes.get(n.id); };
   const join = (from, to, kind, label) => { const id = `${from}>${to}`; if (!edges.has(id)) edges.set(id, {id, from, to, kind, label}); };
   const names = new Set(order.map((r) => r.session.name));
   const ids = new Map(order.map((r) => [r.session.name, sessionId(r.session)]));
   const wiOf = new Map();
+  const epics = new Map();
+  for (const {session: s} of order) if (kinds.epic && kinds.wi && epicOf(s) && !epics.has(epicOf(s))) epics.set(epicOf(s), s.epic);
   if (kinds.session) {
     for (const {session: s} of order) {
       add(sessionNode(s));
@@ -134,10 +202,17 @@ function collect(order, kinds) {
   for (const {session: s} of order) {
     if (!kinds.wi || !(s.key || (s.wi && s.wi.ref))) continue;
     const id = workItemId(workItemProvider(s), s.key || s.wi.ref, sessionId(s).slice(2));
-    add(workItemNode(s, id));
+    add(epics.has(id) ? epicNode(id, {...epics.get(id), ...s.wi, key: epics.get(id).key}) : workItemNode(s, id));
     wiOf.set(s.name, id);
     if (kinds.session) join(sessionId(s), id, 'link');
   }
+  for (const {session: s} of order) {
+    const to = epicOf(s), from = wiOf.get(s.name);
+    if (!to || !epics.has(to) || !from) continue;
+    add(epicNode(to, epics.get(to)));
+    if (from !== to) join(from, to, 'epic', 'part of');
+  }
+  for (const id of epics.keys()) if (nodes.has(id)) nodes.get(id).rollup = epicRollup(order.map((r) => r.session), id, wiOf);
   for (const {session: s} of order) {
     if (!kinds.pr) break;
     const from = wiOf.get(s.name) || (kinds.session ? sessionId(s) : null);
@@ -152,7 +227,21 @@ function collect(order, kinds) {
     const from = wiOf.get(s.name);
     for (const link of (from && s.links) || []) {
       const to = linkTarget(link && link.key);
-      if (to && to !== from && nodes.has(to)) joinLink(join, edges, from, to, link.type);
+      if (kinds.links && to && to !== from && nodes.has(to)) joinLink(join, edges, from, to, link.type);
+    }
+  }
+  const byUid = new Map(order.filter((r) => r.session.uid).map((r) => [r.session.uid, sessionId(r.session)]));
+  for (const d of (kinds.links && kinds.session && deps) || []) {
+    const from = byUid.get(d.from), to = byUid.get(d.to);
+    if (from && to && from !== to) join(from, to, 'dep', 'blocks');
+  }
+  for (const {session: s} of order) {
+    if (!kinds.subagent || !kinds.session) break;
+    for (const a of s.subagents || []) {
+      if (!a || !a.id) continue;
+      const label = String(a.type || 'subagent');
+      add({id: subagentId(s, a), kind: 'subagent', label, subagent: a, w: pill(label, 0), h: PILL_H});
+      join(sessionId(s), subagentId(s, a), 'sub');
     }
   }
   return {nodes: [...nodes.values()], edges: [...edges.values()]};
@@ -171,18 +260,55 @@ function cap(all, max) {
   return {nodes: all.nodes.filter((n) => kept.has(n.id)), edges: all.edges.filter((e) => kept.has(e.from) && kept.has(e.to))};
 }
 
-/** The nodes, each session with the number of its children shown (a PM shows as one). */
-function withChildren({nodes, edges}) {
+/** The nodes, each session with the number of its children shown (a PM shows as one) and, for the
+ * root of a folded lane, how many sessions it folds. */
+function withChildren({nodes, edges}, folded) {
   const count = new Map();
   for (const e of edges) if (e.kind === 'parent') count.set(e.from, (count.get(e.from) || 0) + 1);
-  return nodes.map((n) => (n.kind === 'session' ? {...n, children: count.get(n.id) || 0} : n));
+  return nodes.map((n) => (n.kind === 'session' ? {...n, children: count.get(n.id) || 0, folded: folded.get(n.session.name) || 0} : n));
 }
 
-/** {nodes, edges, total} for SESSIONS. Options: root (one subtree), kinds (node types shown) and max. */
-export function build(sessions, {root, kinds = KINDS, max = MAX_NODES} = {}) {
-  const all = collect(tree(sessions, {root}), {...KINDS, ...kinds});
+/** The rows of ORDER with the lanes in COLLAPSED folded to their root, and how many sessions each fold hides. */
+function fold(order, collapsed) {
+  const hidden = new Map();
+  const kept = order.filter((r) => {
+    if (r.depth === 0 || !collapsed || !collapsed.has(r.root)) return true;
+    hidden.set(r.root, (hidden.get(r.root) || 0) + 1);
+    return false;
+  });
+  return {kept, hidden};
+}
+
+/** {nodes, edges, total} for SESSIONS. Options: root (one subtree), kinds (the layers shown), max,
+ * deps (the board's [{from, to}] session uids) and collapsed (root names whose lane shows its PM only). */
+export function build(sessions, {root, kinds = KINDS, max = MAX_NODES, deps, collapsed} = {}) {
+  const {kept, hidden} = fold(tree(sessions, {root}), collapsed);
+  const all = collect(kept, {...KINDS, ...kinds}, deps);
   const shown = cap(all, max);
-  return {...shown, nodes: withChildren(shown), total: all.nodes.length};
+  return {...shown, nodes: withChildren(shown, hidden), total: all.nodes.length};
+}
+
+/** The roots whose lane has more than LIMIT nodes with every layer of KINDS shown: the lanes that start folded. */
+export function bigLanes(sessions, {root, kinds = KINDS, deps, limit = LANE_LIMIT} = {}) {
+  const all = collect(tree(sessions, {root}), {...KINDS, ...kinds}, deps);
+  const {lane} = laneOf({...all, nodes: withChildren(all, new Map())});
+  const size = new Map();
+  for (const [id, name] of lane) if (name !== NO_LANE && !id.startsWith('r:')) size.set(name, (size.get(name) || 0) + 1);
+  return new Set([...size].filter(([, n]) => n > limit).map(([name]) => name));
+}
+
+/** What blocks each session, as the labels of the blockers: the work items blocking its own, and the
+ * efforts the board says it waits on. For the phone's rows, which have no edges to draw. */
+export function blockersOf(graph) {
+  const by = new Map(graph.nodes.map((n) => [n.id, n]));
+  const out = new Map();
+  const note = (id, label) => { if (!out.has(id)) out.set(id, []); out.get(id).push(label); };
+  for (const e of graph.edges) {
+    if (e.kind === 'dep') note(e.to, by.get(e.from).session.name);
+    if (e.kind !== 'relates' || e.label !== 'blocks') continue;
+    for (const w of graph.edges) if (w.kind === 'link' && w.to === e.to && by.get(w.from).kind === 'session') note(w.from, by.get(e.from).label);
+  }
+  return out;
 }
 
 /** The links between issues as {from, to, label} with their work-item nodes, for the phone's list. */
@@ -191,9 +317,9 @@ export function issueLinks(graph) {
   return graph.edges.filter((e) => e.kind === 'relates').map((e) => ({from: by.get(e.from), to: by.get(e.to), label: e.label}));
 }
 
-/** Whether node N waits on the user: a waiting session, one with open needs, or a PR whose checks fail. */
+/** Whether node N waits on the user: a session at the needs level or with open needs, or a PR whose checks fail. */
 export function needsMe(n) {
-  if (n.kind === 'session') return n.session.state === 'waiting' || (n.session.needsOwn || 0) > 0;
+  if (n.kind === 'session') return level(n.session) === 'needs' || (n.session.needsOwn || 0) > 0;
   if (n.kind === 'pr') return n.pr.checks === 'fail';
   return false;
 }
@@ -233,6 +359,9 @@ const center = (n) => [Math.round(n.x + n.w / 2), n.y];
 const LANE_GAP = 16;
 const LANE_HEAD = 24;   // room at the top of a lane for its PM's name
 const NO_LANE = '';
+// Edges that may join any two nodes, so they neither decide a node's lane nor take part in a lane's
+// layout: they are arcs drawn once the lanes are placed.
+const LOOSE = new Set(['relates', 'dep']);
 
 /** Each node's lane, the name of its root session. A session belongs to its root; a work item or PR
  * to the first lane (by name) whose sessions reach it, so one shared by two lanes is drawn in the first
@@ -245,7 +374,7 @@ function laneOf(graph) {
   for (const n of sessions) lane.set(n.id, graph.nodes.find((r) => r.id === rootOf(n.id)).session.name);
   const names = [...new Set(lane.values())].sort((a, b) => byName({name: a}, {name: b}));
   const out = new Map();
-  for (const e of graph.edges) if (e.kind !== 'relates') { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); }
+  for (const e of graph.edges) if (!LOOSE.has(e.kind)) { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); }
   for (const name of names) {
     const todo = sessions.filter((n) => lane.get(n.id) === name).map((n) => n.id);
     while (todo.length) for (const to of out.get(todo.pop()) || []) if (!lane.has(to)) { lane.set(to, name); todo.push(to); }
@@ -267,7 +396,7 @@ function laneGraph(graph, lane, name) {
     } else nodes.push(n);
   }
   const mine = new Set(nodes.map((n) => n.id));
-  return {nodes: [...boxes.values(), ...nodes], edges: graph.edges.filter((e) => e.kind !== 'relates' && mine.has(e.from) && mine.has(e.to))};
+  return {nodes: [...boxes.values(), ...nodes], edges: graph.edges.filter((e) => !LOOSE.has(e.kind) && mine.has(e.from) && mine.has(e.to))};
 }
 
 /** One lane laid out by DAGRE, moved down by DY: {nodes, paths (edge id -> bend points), width, height}. */
