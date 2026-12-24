@@ -60,7 +60,9 @@ def test_done_no_longer_wakes_a_pm_by_itself(pm):
     ({"type": "stuck", "child": "c", "action": "opened", "state": "D", "command": "ls", "since": T0 - 900}, None),
     ({"type": "child_ended", "child": "c"}, None),
     ({"type": "pr_merge", "child": "c", "ref": "o/r#1", "result": "refused", "summary": "merge refused: protected"}, None),
-    ({"type": "pr", "child": "c", "ref": "o/r#1", "from": "ready", "to": "checks_failed"}, None),
+    ({"type": "stalled", "child": "c", "action": "opened", "reason": "working", "since": T0 - 1200}, None),
+    ({"type": "stalled", "child": "c", "action": "opened", "reason": "draft_idle", "since": T0 - 1800}, None),
+    ({"type": "ci_gave_up", "child": "c", "ref": "o/r#1", "since": T0 - 600}, None),
 ])
 def test_each_decision_wakes_the_pm(pm, record, waiting):
     events.append("pm", record.pop("type"), at=T0, **record)
@@ -73,6 +75,8 @@ def test_each_decision_wakes_the_pm(pm, record, waiting):
     {"type": "pr", "child": "c", "ref": "o/r#1", "from": "draft", "to": "ready"},
     {"type": "pr", "child": "c", "ref": "o/r#1", "from": "ready", "to": "approved"},
     {"type": "pr", "child": "c", "ref": "o/r#1", "from": "merge_ready", "to": "merged"},
+    {"type": "pr", "child": "c", "ref": "o/r#1", "from": "ready", "to": "checks_failed"},  # the child is on it
+    {"type": "stalled", "child": "c", "action": "cleared", "reason": "working", "since": T0 - 1200},
     {"type": "pr_merge", "child": "c", "ref": "o/r#1", "result": "merged", "summary": "merged by the merge policy"},
     {"type": "pr_merge", "child": "c", "ref": "o/r#1", "result": "enabled", "summary": "auto-merge enabled"},
     {"type": "membership", "child": "c", "action": "adopt"},
@@ -188,3 +192,19 @@ def test_a_held_batch_is_read_again_only_when_it_can_be_due(pm, monkeypatch):
     assert due(T0 + 25, cache={"last_at": T0 + 24, "ttl": 300}) is None and reads  # the PM's cache changed
     reads.clear()
     assert due(T0 + messages.rollup_after())[0].startswith("finished: a") and reads
+
+
+def test_decision_lines_for_stalled_and_gave_up_children(pm):
+    events.append("pm", "stalled", child="a", action="opened", reason="working", since=T0 - 1500, at=T0)
+    events.append("pm", "stalled", child="b", action="opened", reason="draft_idle", since=T0 - 2000, at=T0)
+    events.append("pm", "ci_gave_up", child="c", ref="o/r#3", since=T0 - 700, at=T0)
+    body, _, _ = due(T0 + 60)
+    assert body == ("needs you: a looks stalled: working with no hook event for 25+ min; "
+                    "b looks stalled: idle for 33+ min with a draft PR and no done; "
+                    "c: o/r#3 checks failed 11+ min ago and c has sat idle since without a push or a message")
+
+
+def test_a_stall_that_ends_within_the_batch_says_nothing(pm):
+    events.append("pm", "stalled", child="a", action="opened", reason="working", since=T0 - 1500, at=T0)
+    events.append("pm", "stalled", child="a", action="cleared", reason="working", since=T0 - 1500, at=T0 + 5)
+    assert due(T0 + 600) is None

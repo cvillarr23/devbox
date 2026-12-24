@@ -535,3 +535,11 @@ def test_stuck_events_in_the_digest():
     assert messages._digest_lines([opened, cleared], {}, {}, "pm") == ([], False, [])  # both within one batch
     lines, urgent, _ = messages._digest_lines([cleared], {}, {}, "pm")
     assert lines == ["ui-1 is no longer stuck"] and not urgent
+
+
+def test_the_old_digest_ignores_the_wake_filters_own_events():
+    now = started_digest()
+    events.append("pm", "stalled", child="a", action="opened", reason="working", since=1)
+    events.append("pm", "ci_gave_up", child="b", ref="o/r#1", since=1)
+    events.append("pm", "child_done", child="c")
+    assert messages.digest_due("pm", now=now) is None
