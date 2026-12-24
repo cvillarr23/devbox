@@ -30,7 +30,9 @@ PARENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}(:[0-9]+)?$")
 MESSAGE_KINDS = ("update", "question", "blocker", "contract", "review", "done", "github")
 MESSAGE_SETTING_KEYS = ("nudge", "quiet")
 META_DEFAULTS = {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {},
-                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": [], "layout": {}}
+                "uid": "", "parent_uid": "", "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": [], "layout": {},
+                "auto_nudge": False, "auto_approve_plans": False}
+BOOL_META_KEYS = ("auto_nudge", "auto_approve_plans")
 META_MAX_LEN = {"title": 80, "description": 500, "cwd": 4096, "color": 7, "parent": 80, "kind": 16,
                 "uid": 64, "parent_uid": 64, "merge_policy": 16, "handoff": 8}
 LAYOUT_KEYS = ("order", "hidden", "closed")
@@ -228,6 +230,10 @@ def _validate(patch):
             continue
         if key == "layout":
             _validate_layout(value)
+            continue
+        if key in BOOL_META_KEYS:
+            if not isinstance(value, bool):
+                raise InvalidMeta("%s must be true or false" % key)
             continue
         if key == "work_item":
             problem = work_items.validate(value)

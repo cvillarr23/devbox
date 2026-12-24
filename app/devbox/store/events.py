@@ -10,7 +10,9 @@ seconds, set here) and `type`; the remaining fields depend on the type:
 
     user_action  actor, via, viewer, target, prompt_id, prompt_type, action,
                  choice, text (capped at MAX_TEXT bytes), result; actor is `user`,
-                 or the PM session when via is `delegated` (a plan it approved)
+                 or the PM session when via is `delegated` (a plan it approved); via is
+                 `auto` for a plan the session's auto_approve_plans setting answered
+    auto_nudge   stalled_since; the session's auto_nudge setting messaged a stalled agent
     membership   actor, action, child, parent
     child_ended  child, pr
     pr           ref, url, title, from, to (lifecycle states; from is None on
