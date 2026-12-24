@@ -294,9 +294,10 @@ function terminalHref(child, pm, mobile) {
 }
 
 // Which bottom tab is lit: the Children tab covers the child, messages and new-child views.
+const MODE_TAB = {prompts: 'prompts', pm: 'terminal', board: 'board', graph: 'graph'};
 function activeTab(mode, railOpen) {
   if (railOpen) return 'children';
-  return mode === 'prompts' ? 'prompts' : mode === 'pm' ? 'terminal' : mode === 'board' ? 'board' : 'children';
+  return MODE_TAB[mode] || 'children';
 }
 
 // --- child terminal frames (doc section 3) --------------------------------------
@@ -328,6 +329,12 @@ function framePrewarm(state, order, cap = FRAME_CAP) {
   if (room <= 0) return [];
   const top = railRows(state, new Set()).map((r) => r.name);
   return top.filter((n) => frameKeep(state, n) && !order.includes(n)).slice(0, room);
+}
+
+// The frames a phone drops: each kept frame would size its child to the phone's width for every
+// other viewer, so a phone keeps only the frame it shows, and none while no terminal is shown.
+function framePhoneDrops(order, {selected, shown}) {
+  return order.filter((n) => !shown || n !== selected);
 }
 
 // How NAME's frame shows: 'live' (the selected, shown terminal: a click goes straight in) or
@@ -374,5 +381,5 @@ const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', 
 
 export {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows,
   selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome, afterAnswer,
-  ago, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, frameView, frameSlotHeight, slotReserve,
+  ago, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, framePhoneDrops, frameView, frameSlotHeight, slotReserve,
   maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, descendants};

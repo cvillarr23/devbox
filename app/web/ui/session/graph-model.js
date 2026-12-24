@@ -9,6 +9,9 @@
 //  links?: [{type: blocks|blocked_by|relates, key}] (the work item's links to other issues),
 //  attention?, rollup? (docs/design/attention.md), epic?: {provider, key, title?, url?} (the work item's parent),
 //  subagents?: [{id, type}] (the agents' active subagents)}.
+// A session that has ended (from /api/history, ui/session/history-model.js) also has ended: true, endedAt,
+// parentUid (its parent by uid, since names are reused) and preceded (its parentUid is the PM that took
+// over from it, not its parent).
 
 // The layers: node types, plus epics, links (blocked-by and relates-to) and subagents, which is off by default.
 export const KINDS = {session: true, wi: true, pr: true, repo: true, epic: true, links: true, subagent: false};
@@ -24,45 +27,67 @@ const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined,
 const pill = (label, extra) => Math.round(Math.min(240, Math.max(96, 44 + label.length * CHAR_W + extra)));
 const shortRepo = (repo) => String(repo || '').split('/').pop();
 
-// The link to a parent counts only when the parent is shown and the link is not to a reused name.
-const parentShown = (s, names) => !!s.parent && !s.parentGone && names.has(s.parent);
-
-function roots(list, names) {
-  return list.filter((s) => !parentShown(s, names)).sort(byName);
+/** S's parent among the shown sessions, or null. An ended session names its parent by uid; a live one
+ * by name, which counts only when the link is not to a reused name and only a live session holds it. */
+function parentOf(s, byUid, byLiveName) {
+  if (s.parentUid) return byUid.get(s.parentUid) || null;
+  return s.parent && !s.parentGone ? byLiveName.get(s.parent) || null : null;
 }
 
-function childrenOf(list) {
-  const kids = new Map();
-  for (const s of list) {
-    if (!s.parent || s.parentGone) continue;
-    if (!kids.has(s.parent)) kids.set(s.parent, []);
-    kids.get(s.parent).push(s);
-  }
-  for (const k of kids.values()) k.sort(byName);
-  return kids;
-}
+/** A lane's name: its root's, marked when only ended sessions keep it. */
+export const laneName = (s) => (s.ended ? `${s.name} (ended)` : s.name);
 
-/** The sessions to show, depth first from each root, with their depth and the name of their root:
- * the phone's tree of rows. `root` limits it to that session and everything below it. Scratch shells
- * are left out. */
+/** The sessions to show, depth first from each root, each with its depth, its parent row's session (up)
+ * and its lane's name (root): the phone's tree of rows. `root` limits it to the live session of that
+ * name and everything below it. Scratch shells are left out. */
 export function tree(sessions, {root} = {}) {
   const list = (sessions || []).filter((s) => s && s.name && s.kind !== 'shell');
-  const names = new Set(list.map((s) => s.name));
-  const kids = childrenOf(list);
-  const start = root ? list.filter((s) => s.name === root) : roots(list, names);
+  const byUid = new Map(list.filter((s) => s.uid).map((s) => [s.uid, s]));
+  const byLiveName = new Map();
+  for (const s of list) if (!s.ended && !byLiveName.has(s.name)) byLiveName.set(s.name, s);
+  const kids = new Map(), tops = [];
+  for (const s of list) {
+    const up = parentOf(s, byUid, byLiveName);
+    if (!up || up === s) { tops.push(s); continue; }
+    if (!kids.has(up)) kids.set(up, []);
+    kids.get(up).push(s);
+  }
+  for (const k of kids.values()) k.sort(byName);
+  const start = root ? list.filter((s) => s.name === root && !s.ended) : tops.sort(byName);
   const out = [], seen = new Set();
-  const walk = (s, depth, top) => {
-    if (seen.has(s.name)) return;
-    seen.add(s.name);
-    out.push({session: s, depth, root: top});
-    for (const c of kids.get(s.name) || []) walk(c, depth + 1, top);
+  const walk = (s, depth, up, lane) => {
+    if (seen.has(s)) return;
+    seen.add(s);
+    out.push({session: s, depth, up, root: lane});
+    for (const c of kids.get(s) || []) walk(c, depth + 1, s, lane);
   };
-  start.forEach((s) => walk(s, 0, s.name));
+  start.forEach((s) => walk(s, 0, null, laneName(s)));
+  // A loop of parents (two ended PMs each naming the other) has no root; show it from its first session.
+  if (!root) for (const s of list) if (!seen.has(s)) walk(s, 0, null, laneName(s));
   return out;
+}
+
+/** The tree of rows (tree) kept to epic EPIC when there is one: the phone's rows for what the graph shows. */
+export const scopedTree = (sessions, {root, epic} = {}) => onEpic(tree(sessions, {root}), epic);
+
+/** ROWS kept to those on epic KEY (by their work item's epic, or by working the epic itself) and the
+ * rows above them, so each keeps its path to its lane's root. No KEY keeps every row. */
+function onEpic(rows, key) {
+  const id = key && linkTarget(key);
+  if (!key) return rows;
+  const keep = new Set();
+  for (const r of rows) {
+    const s = r.session;
+    const own = s.key && workItemId(workItemProvider(s), s.key, '');
+    if (epicOf(s) !== id && own !== id) continue;
+    for (let at = r; at && !keep.has(at.session); at = rows.find((x) => x.session === at.up)) keep.add(at.session);
+  }
+  return rows.filter((r) => keep.has(r.session));
 }
 
 /** A session's attention level: the gateway's, or one read from its state before the first tick sends it. */
 export function level(s) {
+  if (s && s.ended) return 'idle';
   const given = s && s.attention && s.attention.level;
   if (given) return given;
   return s && s.state === 'waiting' ? 'needs' : s && s.state === 'idle' ? 'idle' : 'ontrack';
@@ -80,6 +105,11 @@ export function reasonText(s, nowMs = Date.now()) {
   if (!a || !a.reason) return '';
   const text = REASONS[a.reason] || String(a.reason).replace(/_/g, ' ');
   return a.since ? `${text} · ${since(a.since, nowMs)}` : text;
+}
+
+/** An ended session's line: "ended · 3d", with the PM that took over from it when there is one. */
+export function endedText(s, nowMs = Date.now()) {
+  return ['ended', s.endedAt && since(s.endedAt, nowMs), s.preceded && s.successor && `preceded ${s.successor}`].filter(Boolean).join(' · ');
 }
 
 function since(stamp, nowMs) {
@@ -134,7 +164,7 @@ function linkTarget(key) {
 export const sessionId = (s) => 's:' + (s.uid ? `${s.name}#${s.uid}` : s.name);
 
 function sessionNode(s) {
-  return {id: sessionId(s), kind: 'session', label: s.title || s.name, session: s, w: SESSION_BOX[0], h: SESSION_BOX[1]};
+  return {id: sessionId(s), kind: 'session', label: s.title || s.name, session: s, w: SESSION_BOX[0], h: SESSION_BOX[1], hist: !!s.ended};
 }
 
 /** The id of the epic S's work item belongs to, or null (no parent, or a GitHub key without a repo). */
@@ -149,7 +179,7 @@ function epicNode(id, epic) {
 
 /** One epic's roll-up over the sessions on it, its own PM included: needs count, merged and total PRs. */
 function epicRollup(list, id, wiOf) {
-  const on = list.filter((s) => epicOf(s) === id || wiOf.get(s.name) === id);
+  const on = list.filter((s) => epicOf(s) === id || wiOf.get(sessionId(s)) === id);
   const prs = on.flatMap((s) => s.prs || []);
   return {needs: on.filter((s) => level(s) === 'needs').length, merged: prs.filter((p) => p.state === 'merged').length, total: prs.length};
 }
@@ -188,26 +218,25 @@ function collect(order, kinds, deps = []) {
   const nodes = new Map(), edges = new Map();
   const add = (n) => { if (!nodes.has(n.id)) nodes.set(n.id, n); return nodes.get(n.id); };
   const join = (from, to, kind, label) => { const id = `${from}>${to}`; if (!edges.has(id)) edges.set(id, {id, from, to, kind, label}); };
-  const names = new Set(order.map((r) => r.session.name));
-  const ids = new Map(order.map((r) => [r.session.name, sessionId(r.session)]));
-  const wiOf = new Map();
+  const wiOf = new Map();   // session id -> its work item's node id
   const epics = new Map();
   for (const {session: s} of order) if (kinds.epic && kinds.wi && epicOf(s) && !epics.has(epicOf(s))) epics.set(epicOf(s), s.epic);
   if (kinds.session) {
-    for (const {session: s} of order) {
+    for (const {session: s, up} of order) {
       add(sessionNode(s));
-      if (parentShown(s, names)) join(ids.get(s.parent), sessionId(s), 'parent');
+      if (up && s.preceded) join(sessionId(s), sessionId(up), 'preceded', 'preceded by');
+      else if (up) join(sessionId(up), sessionId(s), 'parent');
     }
   }
   for (const {session: s} of order) {
     if (!kinds.wi || !(s.key || (s.wi && s.wi.ref))) continue;
     const id = workItemId(workItemProvider(s), s.key || s.wi.ref, sessionId(s).slice(2));
     add(epics.has(id) ? epicNode(id, {...epics.get(id), ...s.wi, key: epics.get(id).key}) : workItemNode(s, id));
-    wiOf.set(s.name, id);
+    wiOf.set(sessionId(s), id);
     if (kinds.session) join(sessionId(s), id, 'link');
   }
   for (const {session: s} of order) {
-    const to = epicOf(s), from = wiOf.get(s.name);
+    const to = epicOf(s), from = wiOf.get(sessionId(s));
     if (!to || !epics.has(to) || !from) continue;
     add(epicNode(to, epics.get(to)));
     if (from !== to) join(from, to, 'epic', 'part of');
@@ -215,7 +244,7 @@ function collect(order, kinds, deps = []) {
   for (const id of epics.keys()) if (nodes.has(id)) nodes.get(id).rollup = epicRollup(order.map((r) => r.session), id, wiOf);
   for (const {session: s} of order) {
     if (!kinds.pr) break;
-    const from = wiOf.get(s.name) || (kinds.session ? sessionId(s) : null);
+    const from = wiOf.get(sessionId(s)) || (kinds.session ? sessionId(s) : null);
     for (const pr of s.prs || []) {
       if (!pr || !pr.repo || pr.n == null) continue;
       add(prNode(pr, kinds));
@@ -224,7 +253,7 @@ function collect(order, kinds, deps = []) {
     }
   }
   for (const {session: s} of order) {
-    const from = wiOf.get(s.name);
+    const from = wiOf.get(sessionId(s));
     for (const link of (from && s.links) || []) {
       const to = linkTarget(link && link.key);
       if (kinds.links && to && to !== from && nodes.has(to)) joinLink(join, edges, from, to, link.type);
@@ -244,7 +273,21 @@ function collect(order, kinds, deps = []) {
       join(sessionId(s), subagentId(s, a), 'sub');
     }
   }
-  return {nodes: [...nodes.values()], edges: [...edges.values()]};
+  return markHistory(order, nodes, [...edges.values()]);
+}
+
+/** NODES and EDGES with what only ended sessions reach marked hist, drawn greyed and dashed, and history
+ * moved after everything live so the cap drops it first. */
+function markHistory(order, nodes, edges) {
+  const live = order.filter((r) => !r.session.ended).map((r) => sessionId(r.session));
+  const out = new Map();
+  for (const e of edges) if (e.kind !== 'parent' && e.kind !== 'preceded') { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); }
+  const reached = new Set(live);
+  for (const todo = [...live]; todo.length;) for (const to of out.get(todo.pop()) || []) if (!reached.has(to)) { reached.add(to); todo.push(to); }
+  const all = [...nodes.values()].map((n) => (n.kind === 'repo' || reached.has(n.id) ? n : {...n, hist: true}));
+  const hist = new Set(all.filter((n) => n.hist).map((n) => n.id));
+  return {nodes: [...all.filter((n) => !n.hist), ...all.filter((n) => n.hist)],
+    edges: edges.map((e) => (hist.has(e.from) || hist.has(e.to) ? {...e, hist: true} : e))};
 }
 
 /** Keep at most MAX nodes, sessions first; a PR brings its repo box along. */
@@ -265,7 +308,7 @@ function cap(all, max) {
 function withChildren({nodes, edges}, folded) {
   const count = new Map();
   for (const e of edges) if (e.kind === 'parent') count.set(e.from, (count.get(e.from) || 0) + 1);
-  return nodes.map((n) => (n.kind === 'session' ? {...n, children: count.get(n.id) || 0, folded: folded.get(n.session.name) || 0} : n));
+  return nodes.map((n) => (n.kind === 'session' ? {...n, children: count.get(n.id) || 0, folded: folded.get(laneName(n.session)) || 0} : n));
 }
 
 /** The rows of ORDER with the lanes in COLLAPSED folded to their root, and how many sessions each fold hides. */
@@ -280,17 +323,18 @@ function fold(order, collapsed) {
 }
 
 /** {nodes, edges, total} for SESSIONS. Options: root (one subtree), kinds (the layers shown), max,
- * deps (the board's [{from, to}] session uids) and collapsed (root names whose lane shows its PM only). */
-export function build(sessions, {root, kinds = KINDS, max = MAX_NODES, deps, collapsed} = {}) {
-  const {kept, hidden} = fold(tree(sessions, {root}), collapsed);
+ * deps (the board's [{from, to}] session uids), collapsed (lane names that show their PM only) and
+ * epic (an epic key: only the sessions on it, with their paths to their roots). */
+export function build(sessions, {root, kinds = KINDS, max = MAX_NODES, deps, collapsed, epic} = {}) {
+  const {kept, hidden} = fold(onEpic(tree(sessions, {root}), epic), collapsed);
   const all = collect(kept, {...KINDS, ...kinds}, deps);
   const shown = cap(all, max);
   return {...shown, nodes: withChildren(shown, hidden), total: all.nodes.length};
 }
 
 /** The roots whose lane has more than LIMIT nodes with every layer of KINDS shown: the lanes that start folded. */
-export function bigLanes(sessions, {root, kinds = KINDS, deps, limit = LANE_LIMIT} = {}) {
-  const all = collect(tree(sessions, {root}), {...KINDS, ...kinds}, deps);
+export function bigLanes(sessions, {root, kinds = KINDS, deps, epic, limit = LANE_LIMIT} = {}) {
+  const all = collect(onEpic(tree(sessions, {root}), epic), {...KINDS, ...kinds}, deps);
   const {lane} = laneOf({...all, nodes: withChildren(all, new Map())});
   const size = new Map();
   for (const [id, name] of lane) if (name !== NO_LANE && !id.startsWith('r:')) size.set(name, (size.get(name) || 0) + 1);
@@ -327,7 +371,7 @@ export function needsMe(n) {
 /** What the layout depends on: node ids and sizes and the edges. Live state (a session going from
  * working to waiting, a check turning green) leaves it alone, so nodes stay where they are. */
 export function structureKey(graph) {
-  return graph.nodes.map((n) => `${n.id}:${n.w}:${n.repo || ''}`).join('|') + '#' + graph.edges.map((e) => e.id).join('|');
+  return graph.nodes.map((n) => `${n.id}:${n.w}:${n.repo || ''}${n.hist ? ':h' : ''}`).join('|') + '#' + graph.edges.map((e) => e.id).join('|');
 }
 
 // A uniform cubic B-spline through dagre's bend points (d3's curveBasis): it starts and ends on the
@@ -363,16 +407,20 @@ const NO_LANE = '';
 // layout: they are arcs drawn once the lanes are placed.
 const LOOSE = new Set(['relates', 'dep']);
 
-/** Each node's lane, the name of its root session. A session belongs to its root; a work item or PR
- * to the first lane (by name) whose sessions reach it, so one shared by two lanes is drawn in the first
- * and linked from the other. Nodes no session reaches go to the unnamed lane. */
+/** Each node's lane, named for its root session (laneName). A session belongs to its root, and an
+ * earlier PM to the lane of the PM that took over from it; a work item or PR to the first lane (by name)
+ * whose sessions reach it, so one shared by two lanes is drawn in the first and linked from the other.
+ * Nodes no session reaches go to the unnamed lane. */
 function laneOf(graph) {
-  const parent = new Map(graph.edges.filter((e) => e.kind === 'parent').map((e) => [e.to, e.from]));
+  const parent = new Map([...graph.edges.filter((e) => e.kind === 'parent').map((e) => [e.to, e.from]),
+    ...graph.edges.filter((e) => e.kind === 'preceded').map((e) => [e.from, e.to])]);
   const rootOf = (id) => { let at = id; for (let i = 0; parent.has(at) && i < graph.nodes.length; i++) at = parent.get(at); return at; };
   const lane = new Map();
   const sessions = graph.nodes.filter((n) => n.kind === 'session');
-  for (const n of sessions) lane.set(n.id, graph.nodes.find((r) => r.id === rootOf(n.id)).session.name);
-  const names = [...new Set(lane.values())].sort((a, b) => byName({name: a}, {name: b}));
+  for (const n of sessions) lane.set(n.id, laneName(graph.nodes.find((r) => r.id === rootOf(n.id)).session));
+  // Live lanes by name, then the lanes only ended sessions keep.
+  const ended = new Set(sessions.filter((n) => n.session.ended).map((n) => laneName(n.session)));
+  const names = [...new Set(lane.values())].sort((a, b) => ended.has(a) - ended.has(b) || byName({name: a}, {name: b}));
   const out = new Map();
   for (const e of graph.edges) if (!LOOSE.has(e.kind)) { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); }
   for (const name of names) {

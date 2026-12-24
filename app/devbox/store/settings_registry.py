@@ -180,16 +180,18 @@ SETTINGS = (
             'Let a PM session approve its descendants\' plan prompts on your behalf (devbox prompts answer), '
             'so children can start in plan mode and still run unattended. Permission and question prompts '
             'stay yours. Each answer is logged with the PM that gave it.', env='DEVBOX_PM_APPROVE_CHILD_PLANS'),
-    Setting('sessions.context_warn', 'int', 60, 'Sessions', 'live',
-            'Percent of the model\'s context window where a session shows a cost warning badge and its agent gets one '
-            'notice. Sessions only warn; they never hand off by themselves.', minimum=1),
-    Setting('sessions.context_high', 'int', 80, 'Sessions', 'live',
-            'Percent of the context window where the badge turns red, the agent is told to hand off, and the session\'s '
-            'actions menu suggests Hand off to a new session. Below the warning level it counts as that level.', minimum=1),
+    Setting('sessions.context_warn_tokens', 'int', usage.CONTEXT_WARN, 'Sessions', 'live',
+            'Context size in tokens where a session shows a cost warning badge and its agent gets one notice. Every turn '
+            'resends the whole context, so the cost follows the size, not the share of the window. Sessions only warn; '
+            'they never hand off by themselves.', minimum=1000),
+    Setting('sessions.context_high_tokens', 'int', usage.CONTEXT_HIGH, 'Sessions', 'live',
+            'Context size in tokens where the badge turns red, the agent is told to hand off, and the session\'s '
+            'actions menu suggests Hand off to a new session. Below the warning level it counts as that level.',
+            minimum=1000),
     Setting('sessions.context_window', 'str', 'auto', 'Sessions', 'live',
-            'The context window in tokens that the warning levels are a percent of: auto (1M when the session\'s model id '
-            'ends in [1m] or its context is already past 200k, else 200k), or a number such as 1000000.',
-            check=usage.parse_context_window),
+            'The context window in tokens that the badge\'s percent is measured against: auto (1M for Opus 5, Sonnet 5 and '
+            'Fable 5, or when the session\'s model id ends in [1m] or its context is already past 200k, else 200k), or a '
+            'number such as 1000000. It does not move the warning levels.', check=usage.parse_context_window),
     Setting('attention.stall_minutes', 'int', 20, 'Attention', 'live',
             'Minutes a working session may go without a hook event, todo change or commit before it shows as '
             'stalled (Check soon). A done child its PM has not killed shows as unreaped after the same time.',
@@ -208,12 +210,22 @@ SETTINGS = (
             'Seconds to wait after the newest message so a burst gets one nudge.'),
     Setting('messages.waiting_after', 'int', 300, 'Messages', 'live',
             'Seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken.'),
+    Setting('messages.wake_filter', 'bool', True, 'Messages', 'live',
+            'Wake a PM only for decisions: roll finished children up into one wake, time what can wait by the PM\'s '
+            'prompt cache and keep other news for the next wake. Off: every digest is sent and done messages wake the PM, as before.'),
+    Setting('messages.rollup_after', 'int', 180, 'Messages', 'live',
+            'Seconds a finished child waits for others to finish, so they wake the PM once.'),
+    Setting('messages.rollup_max', 'int', 900, 'Messages', 'live',
+            'Most seconds a finished child waits for others, counted from the first.'),
+    Setting('messages.cold_hold', 'int', 1800, 'Messages', 'live',
+            'Seconds finished children and merge-ready PRs are held for a PM whose prompt cache has expired. '
+            'Questions, blockers and pending prompts still wake it at once.'),
     Setting('hooks.session_state', 'bool', True, 'Messages', 'live',
             'On session start, resume and /clear, show the agent its hand-off status and open Needs-me items (a few lines).'),
     Setting('hooks.needs_notice', 'bool', True, 'Messages', 'live',
             'Tell the agent on its next prompt which of its Needs-me items you ticked or dismissed.'),
     Setting('hooks.context_notice', 'bool', True, 'Messages', 'live',
-            'When a session\'s context crosses the sessions.context_warn or sessions.context_high level, tell its agent once, '
+            'When a session\'s context crosses the sessions.context_warn_tokens or sessions.context_high_tokens level, tell its agent once, '
             'suggesting a hand-off. Only a PM (a session with children) is told: a worker\'s agent auto-compacts.'),
     Setting('hooks.journal_reminder', 'bool', False, 'Messages', 'live',
             'When an agent finishes a turn after a long stretch with no journal entry, remind it once. Off: it adds a turn.'),

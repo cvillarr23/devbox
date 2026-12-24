@@ -1,6 +1,7 @@
 """PR event watcher: ownership, dedupe and which message each event sends."""
 import asyncio
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -771,8 +772,16 @@ def waits(env, monkeypatch):
     rt, sent, prs = env
     node, logs, calls = [None, None], {}, []
 
+    rt.runs = []  # what `gh run list` answers, newest first; `gh run view N` answers run N of it
+
     async def fake_run(argv, data=None, timeout=20):
         calls.append(argv)
+        if argv[:3] == ["gh", "run", "list"]:
+            if rt.runs is None:
+                raise RuntimeError("could not find any workflows named nope")
+            return json.dumps(rt.runs).encode()
+        if argv[:3] == ["gh", "run", "view"]:
+            return json.dumps(next(r for r in rt.runs if str(r["databaseId"]) == argv[3])).encode()
         if argv[:2] == ["gh", "api"] and argv[2].endswith("/logs"):
             return logs[argv[2].split("/")[-2]].encode()
         if argv[0] == "gh" and any(a.startswith("rev=") for a in argv):
@@ -788,9 +797,10 @@ def waits(env, monkeypatch):
     monkeypatch.setattr(pr_watcher, "_needs_poll", {})
     add = pr_watcher.ci_waits.add
 
-    def add_with_uid(session, ref, timeout=None, pane=None, uid=None, now=None):
+    def add_with_uid(session, ref, timeout=None, pane=None, uid=None, now=None, **watch):
         """A wait of a live session carries its uid, as Runtime.wait_ci stores it."""
-        return add(session, ref, timeout, pane, store.ensure_uid(session, create=True) if uid is None else uid, now)
+        return add(session, ref, timeout, pane, store.ensure_uid(session, create=True) if uid is None else uid, now,
+                   **watch)
 
     monkeypatch.setattr(pr_watcher.ci_waits, "add", add_with_uid)
     return rt, sent, prs, node, logs, calls
@@ -1652,3 +1662,216 @@ def test_a_cycle_cut_off_by_its_budget_resumes_with_the_targets_it_never_reached
         with pytest.raises(asyncio.TimeoutError):
             asyncio.run(asyncio.wait_for(pr_watcher.wait_cycle(rt), 0.3))
     assert started == ["number=5", "number=6"]
+
+
+# --- devbox watch: PRs and workflow runs ---------------------------------------
+
+def gh_run(run_id, status="in_progress", conclusion="", created_at=NOW, updated_at=NOW, branch="v1.4.0"):
+    return {"databaseId": run_id, "status": status, "conclusion": conclusion, "createdAt": created_at,
+            "startedAt": created_at, "updatedAt": updated_at, "url": "https://github.com/o/r/actions/runs/%d" % run_id,
+            "displayTitle": "Release", "headBranch": branch, "workflowName": "release"}
+
+
+def watch_run(session="c1", **extra):
+    return pr_watcher.ci_waits.add(session, "o/r", watch="run", until="completed", workflow="release",
+                                   branch="v1.4.0", **extra)
+
+
+def test_a_merged_watch_ends_on_the_merge_with_its_merge_commit(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("pm", "o/r#5", watch="pr", until="merged")
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE")])
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.pending()  # red CI is not what it waits for
+    node[0] = {**ci_pr([]), "merged": True, "state": "MERGED", "mergeCommit": {"oid": "f00dfeed"}}
+    wait_cycle(rt)
+    wait_cycle(rt)
+    assert sent == [("pm", "github", "o/r#5 merged; `devbox wait-ci o/r@f00dfeed` waits for the CI of its merge "
+                                     "commit (https://github.com/o/r/pull/5)")]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_merged_watch_ends_when_the_pr_closes_unmerged(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("pm", "o/r#5", watch="pr", until="merged")
+    node[0] = {**ci_pr([]), "state": "CLOSED"}
+    wait_cycle(rt)
+    assert sent == [("pm", "github", "o/r#5 was closed without merging (https://github.com/o/r/pull/5)")]
+
+
+def test_a_merged_watch_that_times_out_says_the_pr_is_open(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("pm", "o/r#5", timeout=3600, now=1000, watch="pr", until="merged")
+    node[0] = ci_pr([run_node("test")])
+    wait_cycle(rt, now=4600)
+    assert sent == [("pm", "github", "Stopped watching o/r#5 for a merge after 1h; it is still open "
+                                     "(https://github.com/o/r/pull/5)")]
+
+
+def test_a_green_watch_waits_through_red_and_a_push_then_ends_on_a_pass(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("pm", "o/r#5", watch="pr", until="green")
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE")], sha="aaaaaaa1")
+    wait_cycle(rt)
+    assert sent == []
+    node[0] = ci_pr([run_node("test")], sha="bbbbbbb2")
+    wait_cycle(rt)
+    assert sent == [("pm", "github", "CI passed on o/r#5 at bbbbbbb: 1 checks (https://github.com/o/r/pull/5)")]
+
+
+def test_a_green_watch_that_times_out_on_red_says_so(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("pm", "o/r#5", timeout=3600, now=1000, watch="pr", until="green")
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE")])
+    wait_cycle(rt, now=2000)
+    wait_cycle(rt, now=4600)  # past its deadline: no read, the last one's verdict
+    assert sent == [("pm", "github", "Stopped waiting for green CI on o/r#5 after 1h; CI failed at a1b2c3d: test "
+                                     "(https://github.com/o/r/pull/5)")]
+
+
+def test_a_red_watch_ignores_a_pass_and_ends_on_a_failure_with_its_log(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("pm", "o/r#5", watch="pr", until="red")
+    node[0] = ci_pr([run_node("test")], sha="aaaaaaa1")
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.pending()
+    logs["9"] = "2026-12-21T10:00:01.0000000Z E   assert 1 == 2\n"
+    node[0] = ci_pr([run_node("test", conclusion="FAILURE", job=9)], sha="bbbbbbb2")
+    wait_cycle(rt)
+    [(name, kind, body)] = sent
+    assert body.startswith("CI failed on o/r#5 at bbbbbbb: test") and "assert 1 == 2" in body
+
+
+def test_only_a_ci_or_red_watch_stands_in_for_the_owners_failed_checks_blocker(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="merged")
+    pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="green")
+    assert not pr_watcher.ci_waits.waiting("c1", "o/r#5")
+    pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="red")
+    assert pr_watcher.ci_waits.waiting("c1", "o/r#5")
+
+
+def test_a_watch_and_a_wait_ci_on_one_pr_are_separate_and_wait_ci_cancels_only_its_own(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="merged")
+    assert [w["ref"] for w in pr_watcher.ci_waits.listing("c1")] == ["o/r#5"]
+    assert len(pr_watcher.ci_waits.listing("c1", everything=True)) == 2
+    assert pr_watcher.ci_waits.cancel("c1") == ["o/r#5"]
+    [left] = pr_watcher.ci_waits.listing("c1", everything=True)
+    assert left["until"] == "merged"
+    assert pr_watcher.ci_waits.cancel_ids("c1", [left["id"]]) == [left]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_merge_or_run_watch_is_not_shown_as_a_ci_wait(waits):
+    from devbox.runtime import status_hub
+    pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="merged")
+    watch_run("c10")
+    assert status_hub._ci_wait_nodes() == {}
+    pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="green")
+    assert list(status_hub._ci_wait_nodes()) == ["c1"]
+
+
+def test_a_run_watch_pins_the_running_run_and_ends_when_it_completes(waits):
+    rt, sent, prs, node, logs, calls = waits
+    rt.runs = [gh_run(81234, created_at="2026-12-23T14:00:00Z"),
+               gh_run(81200, status="completed", conclusion="success", created_at=EARLIER)]
+    watch_run()
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.listing("c1", everything=True)[0]["run_id"] == 81234
+    assert calls[-1][:3] == ["gh", "run", "list"] and calls[-1][-2:] == ["--branch", "v1.4.0"]
+    rt.runs[0] = gh_run(81234, status="completed", conclusion="success", created_at="2026-12-23T14:00:00Z",
+                        updated_at="2026-12-23T14:21:00Z")
+    wait_cycle(rt)
+    assert calls[-1][:4] == ["gh", "run", "view", "81234"]
+    assert sent == [("c1", "github", "release run 81234 on v1.4.0 succeeded in 21m "
+                                     "(https://github.com/o/r/actions/runs/81234)")]
+    assert not pr_watcher.ci_waits.pending()
+
+
+def test_a_run_watch_waits_for_a_new_run_instead_of_an_old_completed_one(waits):
+    rt, sent, prs, node, logs, calls = waits
+    rt.runs = [gh_run(81200, status="completed", conclusion="success", created_at=EARLIER)]
+    watch_run(timeout=3600, now=time.time())
+    wait_cycle(rt)
+    assert sent == [] and "run_id" not in pr_watcher.ci_waits.listing("c1", everything=True)[0]
+    rt.runs.insert(0, gh_run(81300, status="completed", conclusion="failure", created_at=NOW, updated_at=NOW))
+    wait_cycle(rt)
+    assert sent == [("c1", "github", "release run 81300 on v1.4.0 failed after 0s "
+                                     "(https://github.com/o/r/actions/runs/81300); "
+                                     "`gh run view 81300 -R o/r --log-failed` shows why")]
+
+
+def test_a_run_watch_that_times_out_with_no_run_says_so(waits):
+    rt, sent, prs, node, logs, calls = waits
+    watch_run(timeout=3600, now=1000)
+    wait_cycle(rt, now=4600)
+    assert sent == [("c1", "github", "Stopped watching the release run on v1.4.0 in o/r after 1h: no run started "
+                                     "(https://github.com/o/r/actions)")]
+
+
+def test_a_watch_survives_a_gateway_restart_and_sends_one_message(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("pm", "o/r#5", watch="pr", until="merged")
+    node[0] = ci_pr([])
+    wait_cycle(rt)
+    restarted = runtime.Runtime()
+    restarted.sessions.update(rt.sessions)
+    node[0] = {**ci_pr([]), "merged": True, "state": "MERGED"}
+    wait_cycle(restarted)
+    wait_cycle(restarted)
+    assert [body for _, _, body in sent] == ["o/r#5 merged (https://github.com/o/r/pull/5)"]
+
+
+
+def watch_op(rt, session, **args):
+    return asyncio.run(rt.operation(session, "watch", args))
+
+
+def test_the_watch_operation_starts_lists_and_cancels_pr_and_run_watches(waits):
+    rt, sent, prs, node, logs, calls = waits
+    store.update_meta("c10", {"prs": ["o/r#4"]})
+    pr = watch_op(rt, "c10", what="pr", until="merged", pane="1")["watch"]
+    assert (pr["ref"], pr["watch"], pr["until"], pr["pane"], pr["uid"]) == ("o/r#4", "pr", "merged", "1", store.ensure_uid("c10"))
+    assert watch_op(rt, "c10", what="pr", target="7", until="green")["watch"]["ref"] == "o/r#7"
+    run = watch_op(rt, "c10", what="run", target="o/r", workflow="release", ref="v1.4.0", until="completed",
+                   timeout=600)["watch"]
+    assert (run["workflow"], run["branch"], run["deadline"] - run["since"]) == ("release", "v1.4.0", 600)
+    assert [w["id"] for w in watch_op(rt, "c10", action="list")["watches"]][-1] == run["id"]
+    assert [w["id"] for w in watch_op(rt, "c10", action="cancel", ids=[run["id"]])["cancelled"]] == [run["id"]]
+    assert len(watch_op(rt, "c10", action="cancel")["cancelled"]) == 2
+    assert watch_op(rt, "c10", action="list") == {"watches": []}
+
+
+@pytest.mark.parametrize("args, error", [
+    ({"what": "pr", "target": "o/r@main", "until": "merged"}, "watch pr takes a PR"),
+    ({"what": "pr", "target": "o/r#5", "until": "completed"}, "--until merged|green|red"),
+    ({"what": "run", "target": "o/r", "until": "merged", "workflow": "ci"}, "--until completed"),
+    ({"what": "run", "target": "nope", "until": "completed", "workflow": "ci"}, "owner/repo"),
+    ({"what": "run", "target": "o/r", "until": "completed"}, "needs --workflow"),
+    ({"what": "tree", "target": "c1", "until": "finished"}, "watch child, pr or run"),
+    ({"what": "child", "target": "c1", "until": "finished"}, "c1 is not a live descendant of c10"),
+    ({"what": "child", "target": "c10", "until": "finished"}, "one of your child sessions"),
+    ({"what": "child", "target": "c1", "until": "merged"}, "--until finished|asks|ended"),
+    ({"action": "remove"}, "action must be"),
+])
+def test_the_watch_operation_refuses_what_it_cannot_watch(waits, args, error):
+    rt, sent, prs, node, logs, calls = waits
+    with pytest.raises(ValueError, match=re.escape(error)):
+        watch_op(rt, "c10", **args)
+    assert not pr_watcher.ci_waits.listing("c10", everything=True)
+
+
+def test_a_run_watch_on_an_unknown_workflow_is_refused_with_ghs_reason(waits):
+    rt, sent, prs, node, logs, calls = waits
+    rt.runs = None
+    with pytest.raises(ValueError, match="cannot list the nope runs of o/r: could not find any workflows named nope"):
+        watch_op(rt, "c10", what="run", target="o/r", workflow="nope", until="completed")
+
+
+def test_a_watch_is_refused_while_gh_is_logged_out(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.github_health.note("api", RuntimeError(LOGGED_OUT))
+    with pytest.raises(ValueError, match="devbox cannot read GitHub"):
+        watch_op(rt, "c10", what="pr", target="o/r#5", until="merged")

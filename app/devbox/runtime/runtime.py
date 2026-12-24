@@ -1,6 +1,7 @@
 """Single-user session lifecycle, remote control, and explicit TCP forwards."""
 import asyncio
 import contextlib
+import datetime
 import functools
 import itertools
 import json
@@ -36,6 +37,7 @@ from devbox.ci import pr_watcher
 from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
 from devbox.runtime import succession
+from devbox.runtime import watches
 from devbox.install import updates
 from devbox.store import user_config
 from devbox.widgets import widgets
@@ -82,6 +84,22 @@ def _same_prompt(watched, prompt):
     if watched.get('prompt_id') is not None:
         return prompt.get('id') == watched['prompt_id']
     return prompt.get('type') == watched['type']
+
+
+def _pm_cache(node):
+    """{last_at, ttl} of a PM's prompt cache from its tree node's usage (the transcript's last turn), for the
+    digest's wake timing; None when its agent has recorded none."""
+    usage = node.get('usage') or {}
+    stamp, ttl = usage.get('last_at'), usage.get('ttl')
+    if not (isinstance(stamp, str) and isinstance(ttl, (int, float))):
+        return None
+    try:
+        last = datetime.datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=datetime.timezone.utc)
+    return {'last_at': last.timestamp(), 'ttl': ttl}
 
 
 class Remote:
@@ -278,7 +296,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci', 'board', 'succeed', 'attention')
+                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -323,6 +341,7 @@ class Runtime:
         self.spawning = 0  # spawns under way; the auto-update waits for them
         self.browser = Browser()
         self._ci_wait_task = None
+        self._watch_task = None
         self.pr_events = pr_events.PrEvents()
         self._release_task = None
         self.hub = status_hub.StatusHub(self)
@@ -1007,7 +1026,7 @@ class Runtime:
                 store.update_meta(name, settings)
             if link or spec.get('issue') or settings:
                 await self.sync_meta(name)
-            await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link))
+            await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link, spec.get('workflow')))
         except BaseException:
             await self._discard_spawn(name, parent, worktree)
             raise
@@ -1158,6 +1177,8 @@ class Runtime:
             return await self.attention_command(name, args)
         if operation == 'wait-ci':
             return self.wait_ci(name, args)
+        if operation == 'watch':
+            return await watches.command(self, name, args)
         if operation == 'board':
             return await asyncio.to_thread(board.snapshot, name, self.hub.subtree(name, depth=10), list(self.sessions))
         if operation == 'notes':
@@ -1555,7 +1576,8 @@ class Runtime:
                        if c in nodes and nodes[c]['prompts']}
             try:
                 unknown = {c for c in node['children'] if c in nodes and nodes[c].get('state') == 'unavailable'}
-                digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown)
+                digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown,
+                                                 _pm_cache(node))
                 if digest:
                     body, urgent, watch = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
@@ -1586,6 +1608,8 @@ class Runtime:
                     await self.notifier.cycle(self)
                 with contextlib.suppress(Exception):
                     await self.auto_actions.cycle(self)
+            if ticks % watches.CYCLE_TICKS == 0 and self._watch_idle():
+                self._watch_task = asyncio.ensure_future(self._watch_cycle())
             if ticks % pr_watcher.WAIT_TICKS == 0:
                 with contextlib.suppress(Exception):
                     self.pr_events.sync(pr_watcher.push_refs())
@@ -1607,6 +1631,22 @@ class Runtime:
         """One pass of release discovery, off the poll loop so slow GitHub reads never hold up the sessions."""
         with contextlib.suppress(Exception):
             await pr_watcher.release_cycle(self)
+
+    def _watch_idle(self):
+        return self._watch_task is None or self._watch_task.done()
+
+    async def _watch_cycle(self):
+        """One pass over the child watches, off the poll loop so a slow delivery to a remote watcher never holds
+        up the sessions."""
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(watches.cycle(self), watches.BUDGET)
+
+    def note_child_message(self, sender, recipient, kind, body):
+        """The message router's report of a message SENDER sent: it may end a watch of SENDER (watches)."""
+        try:
+            watches.note_message(self, sender, recipient, kind, body)
+        except (OSError, ValueError) as exc:
+            print('Could not check the watches of %s: %s' % (sender, exc), flush=True)
 
     def _ci_wait_idle(self):
         return self._ci_wait_task is None or self._ci_wait_task.done()

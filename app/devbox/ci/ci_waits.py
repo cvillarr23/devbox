@@ -1,9 +1,15 @@
-"""CI waits an agent handed to devbox: `devbox wait-ci` stores one, the PR watcher ends it.
+"""Waits an agent handed to devbox: `devbox wait-ci` and `devbox watch` store one, the PR watcher ends it.
 
 A wait names a session, its pane and a PR ("owner/repo#N") or a commit ("owner/repo@REV": a SHA, branch or tag,
 pinned to its commit when first seen, such as the main build after a merge). The watcher polls what is waited on
 fast while any wait is pending (pr_watcher.wait_cycle) and, when the commit's CI finishes or a check fails, sends
 that pane one `github` message and drops the wait. The agent ends its turn instead of polling GitHub.
+
+A `devbox watch` is a wait with a `watch` kind and an `until`: a PR until it is merged, green or red, a
+workflow run ("owner/repo" with a `workflow` and an optional `branch`) until it completes, or a descendant
+session (its name, with its `child_uid`) until it finishes, asks or ends. A wait-ci wait has neither field,
+which reads as until "ci": the commit's CI finished or a check failed. The runtime's watches module ends the
+child watches; the PR watcher ends the rest.
 
 Every function here reads and writes the file without awaiting, so the runtime's event loop never interleaves
 two of them. A wait has an id: the watcher updates or ends a wait only while the stored one still has that id,
@@ -24,6 +30,10 @@ REF_RE = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].*)?$")
 NUMBER_RE = re.compile(r"^#?(\d+)$")
 COMMIT_RE = re.compile(r"^([\w.-]+/[\w.-]+)@(\S+)$")  # any ref: tags like v1.2.3+build.1, branches like fix#12
+REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
+UNTILS = {"pr": ("merged", "green", "red"), "run": ("completed",), "child": ("finished", "asks", "ended")}
+GITHUB_KINDS = ("pr", "commit", "run")
+CI_REPORTS = ("ci", "red")  # the conditions whose message reports a PR's failed checks
 
 
 def _path():
@@ -56,9 +66,30 @@ def is_commit(ref):
     return "@" in ref
 
 
-def _wait_key(ref, pane):
-    """One wait per PR and pane: two agents of a session can wait on the same PR, each to be woken."""
-    return "%s|%s" % (_key(ref), pane or "")
+def kind(wait):
+    """What WAIT watches: "pr", "commit", "run" or "child". A wait-ci wait has no kind stored and is read from its
+    ref."""
+    return wait.get("watch") or ("commit" if is_commit(wait["ref"]) else "pr")
+
+
+def until(wait):
+    """The condition that ends WAIT; "ci" for a wait-ci wait."""
+    return wait.get("until") or "ci"
+
+
+def _target_key(wait):
+    if kind(wait) == "run":
+        return "run:%s:%s:%s" % (wait["ref"].lower(), wait["workflow"], wait.get("branch") or "")
+    if kind(wait) == "child":
+        return "child:" + wait["ref"]
+    return _key(wait["ref"])
+
+
+def _wait_key(wait):
+    """One wait per target, condition and pane: two agents of a session can wait on the same PR, each to be
+    woken, and one agent can wait on a PR's CI and on its merge. A wait-ci wait keeps the key it always had."""
+    key = "%s|%s" % (_target_key(wait), wait.get("pane") or "")
+    return key if until(wait) == "ci" else key + "|" + until(wait)
 
 
 def parse_ref(text, known=None):
@@ -80,25 +111,30 @@ def parse_ref(text, known=None):
     raise ValueError("give a PR as owner/repo#N, a PR URL or a number, or a commit as owner/repo@SHA, BRANCH or TAG")
 
 
-def add(session, ref, timeout=None, pane=None, uid="", now=None):
+def add(session, ref, timeout=None, pane=None, uid="", now=None, watch=None, until="ci", **fields):
     """Start (or restart) the wait of SESSION's PANE on REF; returns the stored wait. UID is the session's, so a
-    later session that reuses the name does not inherit it."""
+    later session that reuses the name does not inherit it. A `devbox watch` names its WATCH kind, its UNTIL
+    and the FIELDS of its target (a run's workflow and branch)."""
     now = now or time.time()
     timeout = DEFAULT_TIMEOUT if timeout is None else min(max(float(timeout), 1), MAX_TIMEOUT)
     data = _load()
     wait = {"id": uuid.uuid4().hex[:12], "ref": ref, "pane": pane, "uid": uid or "", "since": now,
             "deadline": now + timeout, "sha": ""}
-    data["waits"].setdefault(session, {})[_wait_key(ref, pane)] = wait
+    if watch:
+        wait.update(watch=watch, until=until, **fields)
+    data["waits"].setdefault(session, {})[_wait_key(wait)] = wait
     _save(data)
     return wait
 
 
 def _matches(wait, ref, pane):
-    return (not ref or _key(wait["ref"]) == _key(ref)) and (pane is None or wait.get("pane") == pane)
+    return (until(wait) == "ci" and (not ref or _key(wait["ref"]) == _key(ref))
+            and (pane is None or wait.get("pane") == pane))
 
 
 def cancel(session, ref=None, pane=None):
-    """Drop SESSION's waits on REF (all PRs without it) of PANE (all panes without it); returns the refs dropped."""
+    """Drop SESSION's wait-ci waits on REF (all PRs without it) of PANE (all panes without it); returns the refs
+    dropped. Watches stay: `devbox watch cancel` drops those."""
     data = _load()
     mine = data["waits"].get(session, {})
     keys = [k for k, w in mine.items() if _matches(w, ref, pane)]
@@ -108,20 +144,33 @@ def cancel(session, ref=None, pane=None):
     return dropped
 
 
-def listing(session):
-    """SESSION's pending waits, oldest first."""
-    return sorted(_load()["waits"].get(session, {}).values(), key=lambda w: w["since"])
+def cancel_ids(session, ids=None):
+    """Drop SESSION's waits whose id is in IDS (all of them without IDS); returns the waits dropped."""
+    data = _load()
+    mine = data["waits"].get(session, {})
+    keys = [k for k, w in mine.items() if not ids or w["id"] in ids]
+    dropped = sorted((mine.pop(k) for k in keys), key=lambda w: w["since"])
+    if dropped:
+        _save(data)
+    return dropped
+
+
+def listing(session, everything=False):
+    """SESSION's pending wait-ci waits, oldest first; with EVERYTHING, its watches too."""
+    waits = _load()["waits"].get(session, {}).values()
+    return sorted((w for w in waits if everything or until(w) == "ci"), key=lambda w: w["since"])
 
 
 def pending():
-    """True while any session waits on CI, so the watcher polls fast."""
-    return any(_load()["waits"].values())
+    """True while any session waits on GitHub, so the watcher polls fast."""
+    return any(kind(w) in GITHUB_KINDS for _, w in all_waits())
 
 
 def waiting(session, ref):
-    """True while any pane of SESSION waits on REF: the wait's message reports failed checks, not the
-    watcher's blocker."""
-    return any(_key(w["ref"]) == _key(ref) for w in _load()["waits"].get(session, {}).values())
+    """True while any pane of SESSION waits on REF's CI: the wait's message reports failed checks, not the
+    watcher's blocker. A wait for a merge or for green CI reports none, so the blocker still goes out."""
+    return any(kind(w) == "pr" and until(w) in CI_REPORTS and _key(w["ref"]) == _key(ref)
+               for w in _load()["waits"].get(session, {}).values())
 
 
 def all_waits():
@@ -130,7 +179,7 @@ def all_waits():
 
 
 def _stored(data, session, wait):
-    key = _wait_key(wait["ref"], wait.get("pane"))
+    key = _wait_key(wait)
     found = data["waits"].get(session, {}).get(key)
     return key if found and found.get("id") == wait.get("id") else None
 

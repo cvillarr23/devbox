@@ -89,7 +89,8 @@ run on cheaper models, so structured reports beat chatter.
   cancelled (superseded, or GitHub had no runner) and none failed: the code is not at fault,
   so rerun that check instead of changing code.
   After a merge, `devbox wait-ci OWNER/REPO@SHA` (or `@main`, `@v1.2.0`) waits the same way for
-  the build on that commit.
+  the build on that commit. For a PR's merge or a workflow run such as a release, use
+  `devbox watch pr N --until merged` or `devbox watch run OWNER/REPO --workflow W --until completed`.
   If wait-ci refuses because the gateway's gh can't read GitHub (or a wait ends saying so),
   send the parent a `blocker` with that message, then watch the checks yourself with
   `gh pr checks --watch`.
@@ -102,9 +103,14 @@ run on cheaper models, so structured reports beat chatter.
 - Answer questions briefly and decisively, with the reason. If it's the user's
   call, say so and ask the user.
 - Send review feedback with `--kind review` after commenting on the PR.
-- Children's PR transitions, merges, endings and prompts arrive as one `update`
-  digest from `devbox` per batch. It is factual: decide what to do from it, and use
-  `devbox prompts` to see what a waiting child is asking the user.
+- Children's PR transitions, merges, endings, dones and prompts arrive as one `update`
+  digest from `devbox` per wake: `needs you: …`, then `finished: …` (children rolled
+  up over a few minutes), then one `quiet since last wake: …` line. Only decisions wake
+  you at once; finished children and PRs to merge by hand can wait a little. It is
+  factual: decide what to do from it, and use `devbox prompts` to see what a waiting
+  child is asking the user.
+- Between decisions, end your turn. Don't poll `gh` or loop on `sleep`: for what the digest
+  doesn't report, run `devbox watch child|pr|run ...` (see the devbox-spawn skill) and end your turn.
 - A child waiting on a **plan** prompt: if the user turned on `pm.approve_child_plans`,
   you may answer it for them. Read the plan (`devbox prompts --child NAME`), check it
   against the issue and your brief, then either approve with

@@ -21,9 +21,12 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  ({choices: {id: label}, options: [label]}); in the parent's log
     pr_merge     ref, url, policy, result (merged|enabled|refused), summary;
                  the parent's copy adds child
-    child_done   child, child_uid; in the parent's log when a child reports done
+    child_done   child, child_uid, message_id (None while queued for an offline target); in the
+                 parent's log when a child reports done
+    digest       woke, reasons ([{type, at}] of the records that woke the PM), needs, finished,
+                 quiet (line counts), held_min; in a PM's log for each wake its digest sent
     context_high child, pct; in the parent's log when a child's context crosses
-                 sessions.context_high
+                 sessions.context_high_tokens
     subagent     pane, action (started|stopped), id, agent_type
     compact      pane, trigger (manual|auto)
     checkpoint   pane, kind (commit|pr|issue|artifact), text (short sha and subject, the PR or
@@ -33,8 +36,8 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  The last five come from the session's own hook signals
                  (hook_signals), logged by the status hub when they change.
 
-The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended,
-membership and context_high records from a parent's log.
+The PM digest (messages.digest_due) reads pr, pr_merge, prompt, child_ended, child_done,
+membership, context_high and stuck records from a parent's log.
 """
 import json
 import os

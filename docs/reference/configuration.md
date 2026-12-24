@@ -132,6 +132,7 @@ Detection tries these in order: the pane a Claude background job is attached fro
 | `journal_add`, `journal_list` | `devbox journal add`, `list` |
 | `handoff_write`, `handoff_show` | `devbox handoff write`, `show` |
 | `ci_wait` | `devbox wait-ci` (`action`: `add`, `list` or `cancel`) |
+| `session_watch` | `devbox watch` (`what`: `child`, `pr` or `run`; `action`: `add`, `list` or `cancel`) |
 | `session_attention` | `devbox attention dismiss`, `snooze`, `seen`, `unseen`, `workflow`, on yourself or a descendant |
 
 Delegated-control tools are not exposed yet.
@@ -154,14 +155,18 @@ Delegated-control tools are not exposed yet.
 | Nudge delay | `messages.nudge_after` | none | At once |
 | Batch window | `messages.batch_window` | none | At once |
 | Prompt wake delay | `messages.waiting_after` | none | At once |
+| PM wake filter (only decisions wake a PM at once; off restores the old digest) | `messages.wake_filter` | none | At once |
+| Finished-child rollup wait in seconds (default 180) | `messages.rollup_after` | none | At once |
+| Longest rollup in seconds (default 900) | `messages.rollup_max` | none | At once |
+| Cold-cache hold in seconds (default 1800) | `messages.cold_hold` | none | At once |
 | Show hand-off and open items on start | `hooks.session_state` | none | At once |
 | Tell the agent which items you ticked | `hooks.needs_notice` | none | At once |
-| Context warning level (percent of the window, default 60) | `sessions.context_warn` | none | At once |
-| Context high level (default 80) | `sessions.context_high` | none | At once |
+| Context warning level (tokens, default 150000) | `sessions.context_warn_tokens` | none | At once |
+| Context high level (tokens, default 250000) | `sessions.context_high_tokens` | none | At once |
 | Stall threshold in minutes (default 20): a working session with no hook event, todo change or commit shows as stalled, and a done child its PM has not killed as unreaped ([attention](../design/attention.md)) | `attention.stall_minutes` | none | At once |
 | Reasons moved to another attention level, like `stalled=needs, done=idle` | `attention.levels` | none | At once |
 | Clear done when I view it (off: viewing a done session only marks it seen) | `attention.ack_on_view` | none | At once |
-| Context window the levels are a percent of (`auto` or tokens) | `sessions.context_window` | none | At once |
+| Context window the badge's percent is measured against (`auto` or tokens) | `sessions.context_window` | none | At once |
 | Tell the agent when its context grows costly | `hooks.context_notice` | none | At once |
 | Journal reminder at Stop (off by default) | `hooks.journal_reminder` | none | At once |
 | Seconds quiet before the reminder | `hooks.journal_after` | none | At once |
@@ -193,7 +198,7 @@ The native macOS install no longer exports `DEVBOX_OPEN_TARGET` or `DEVBOX_LOGIN
 
 ## Context cost warning
 
-A Claude session whose context reaches `sessions.context_warn` percent of the model window shows a warning badge with the context size and the least a further turn costs, on its card, its PM rail row and its top bar. At `sessions.context_high` the badge turns red. The badge shows for every session. Only a PM (a session with children) gets the agent notice, one terse line per level suggesting a hand-off to a fresh session, and the actions menu suggests **Hand off to a new session…** only for a PM; a worker's agent auto-compacts when its context fills. `hooks.context_notice` turns the notice off. Devbox only warns and never hands off for you. The window comes from `sessions.context_window`: `auto` (the default) takes 1M when the session's launch model ends in `[1m]` or its context is already past 200k, and 200k otherwise; a number such as `1000000` overrides that. The agent's notice reads only the end of the transcript, so a long session costs no more to check. Remote sessions show no badge yet.
+A Claude session whose context reaches `sessions.context_warn_tokens` tokens shows a warning badge with the context size and the least a further turn costs, on its card, its PM rail row and its top bar. The levels are absolute token counts, not a share of the window, because every turn resends the whole context and costs more as it grows. At `sessions.context_high_tokens` the badge turns red. The badge shows for every session. Only a PM (a session with children) gets the agent notice, one terse line per level suggesting a hand-off to a fresh session, and the actions menu suggests **Hand off to a new session…** only for a PM; a worker's agent auto-compacts when its context fills. `hooks.context_notice` turns the notice off. Devbox only warns and never hands off for you. The percent on the badge is the share of the window, which comes from `sessions.context_window`: `auto` (the default) takes 1M for Opus 5, Sonnet 5 and Fable 5, when the session's launch model ends in `[1m]` or when its context is already past 200k, and 200k otherwise; a number such as `1000000` overrides that. The window never moves the levels. An older `sessions.context_warn` or `sessions.context_high` percent in `config.toml` is ignored. The agent's notice reads only the end of the transcript, so a long session costs no more to check. Remote sessions show no badge yet.
 
 ## Acting as the user
 

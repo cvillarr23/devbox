@@ -176,6 +176,7 @@ test('activeTab maps the workspace mode onto the bottom tabs', () => {
   assert.equal(M.activeTab('pm', false), 'terminal');
   assert.equal(M.activeTab('child', false), 'children');
   assert.equal(M.activeTab('board', false), 'board');
+  assert.equal(M.activeTab('graph', false), 'graph');
   assert.equal(M.activeTab('prompts', true), 'children');
 });
 
@@ -213,6 +214,12 @@ test('prewarm loads the PM\'s connected children in rail order within the cap',(
   assert.deepEqual(M.framePrewarm(s,['b']),['a','d'],'grandchildren, shells and disconnected children are skipped');
   assert.deepEqual(M.framePrewarm(s,['b'],2),['a']);
   assert.deepEqual(M.framePrewarm(s,['b','x'],2),[]);
+});
+
+test('a phone keeps only the frame it shows, and none while no terminal is shown',()=>{
+  assert.deepEqual(M.framePhoneDrops(['a','b','c'],{selected:'b',shown:true}),['a','c']);
+  assert.deepEqual(M.framePhoneDrops(['a','b'],{selected:'b',shown:false}),['a','b']);
+  assert.deepEqual(M.framePhoneDrops([],{selected:'b',shown:true}),[]);
 });
 
 test('only the selected, shown frame is visible, and it is live',()=>{

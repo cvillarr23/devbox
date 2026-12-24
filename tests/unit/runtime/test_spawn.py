@@ -47,6 +47,13 @@ def test_child_prompt_names_parent_and_protocol():
     assert 'gh pr create --draft' in text and 'gh pr ready' in text  # the draft/ready contract
     assert '`devbox wait-ci` and end your turn' in text  # CI waits go to devbox, not a polling loop
     assert spawn.child_prompt('do it', '') == 'do it'
+    assert 'devbox watch' not in text
+
+
+def test_a_pm_child_is_told_to_watch_and_end_its_turn_instead_of_polling():
+    text = spawn.child_prompt('run epic 9', 'boss:3', 'pm')
+    assert 'the digest wakes you for decisions' in text and '`devbox watch child|pr|run ...` and end your turn' in text
+    assert 'No until/sleep loops' in text
 
 
 def test_child_name_skips_taken():
