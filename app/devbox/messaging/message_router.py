@@ -14,6 +14,7 @@ from devbox.store import events
 from devbox.messaging import messages
 
 RELATIONS = ("parent", "children", "siblings")
+WATCHED_KINDS = ("done", "question", "blocker")  # what a sender's messages can end a `devbox watch child` on
 
 
 def _split(address):
@@ -130,7 +131,9 @@ async def _route(rt, sender, session, pane, kind, body, urgency=None, watch=None
     reporter = store.ensure_uid(sender["session"]) if kind == "done" and sender["session"] != messages.USER else None
     result = await _deliver(rt, session, pane, kind, body, sender, record, address)  # the sender's name may be reused meanwhile
     if reporter is not None:
-        _record_done(session, sender["session"], reporter, result["id"])
+        _record_done(session, sender["session"], reporter, result.get("id"))
+    if kind in WATCHED_KINDS and sender["session"] in rt.sessions and hasattr(rt, "note_child_message"):
+        rt.note_child_message(sender["session"], session, kind, body)  # a watch of the sender may end on it
     return result
 
 

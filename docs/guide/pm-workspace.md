@@ -12,6 +12,23 @@ The server sends each PM one `update` message from `devbox` per wake that covers
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) returns the pending prompt records of the caller's descendants, keyed by child, over the control socket and the remote relay. Answering stays a dashboard user action, with one opt-in exception: while `pm.approve_child_plans` is on (Settings › Agents, `DEVBOX_PM_APPROVE_CHILD_PLANS`, off by default), `devbox prompts answer CHILD PROMPT_ID --choice yes_auto|yes_manual|feedback [--text ...]` (MCP `session_prompt_answer`) lets a session answer a descendant's **plan** prompt on the user's behalf, so children can start in plan mode and still run unattended. The gateway checks the setting, that CHILD is a descendant and that the prompt is a pending plan, on every path; otherwise it answers 403. Permission, question, trust and idle-input prompts stay the user's. The answer goes through the same claim and screen check as the dashboard's, and is recorded as a `user_action` with `actor` set to the PM and `via: delegated` in both sessions' logs, plus a `plan` journal entry in the child with the plan text and who answered it. The PM's digest names the PM, not the user, as the one who approved.
 
+### Waiting without polling
+
+A PM ends its turn between decisions. The digest wakes it for those. For anything else, the PM hands the wait to devbox and ends its turn again:
+- `devbox watch child NAME --until finished|asks|ended` for a descendant;
+- `devbox watch pr N --until merged|green|red` for a PR;
+- `devbox watch run OWNER/REPO --workflow W --until completed` for a release or another workflow run;
+- `devbox wait-ci OWNER/REPO@SHA` for the build on a commit.
+
+Each sends one message when its condition is met or it gives up. A child watch ends when one of these happens:
+- **finished**: the child ended, or it has been `done` or `idle` for a minute with no pending prompt and no CI wait or watch of its own. A worker that ended its turn on `devbox wait-ci` is not finished. This is read from the session's state, so it does not depend on the child reporting. A `done` message to an ancestor also ends the watch at once.
+- **asks**: the child has a pending prompt, or it sends a `question` or `blocker`.
+- **ended**: the child was killed, or its name now belongs to another session. A remote child that is out of reach is not ended.
+
+The child-watch messages are urgent `update` messages from `devbox`, checked every two seconds. The others are `github` messages; see [watches](work-items.md#watches-devbox-watch). A watch is stored with the CI waits, so it survives a gateway restart, and a decided message that could not be delivered is tried again.
+
+A child spawned with `--workflow pm` gets one more line in its prompt: the digest wakes it for decisions; for anything else it runs `devbox watch` and ends its turn, with no until/sleep loops, and `gh pr view` only to read a PR it is reviewing.
+
 Children are told to open PRs as drafts, mark them ready when they are done from their side, and hand CI waits to `devbox wait-ci` (the line spawn appends to the prompt). Setting `spawn.pr_flow` (`DEVBOX_SPAWN_PR_FLOW`) chooses the wording: `ready_when_done` (default) or `ready_when_green`, which also waits for passing checks and says so, for repositories where Copilot review waits for ready PRs.
 
 ### What wakes the PM

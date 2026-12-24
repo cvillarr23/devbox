@@ -733,6 +733,71 @@ def wait_ci_parser(sub):
     wait_ci.add_argument('--session', help='override automatic detection')
 
 
+def watch_request(action, session=None, **fields):
+    """One `watch` operation as the detected session (or SESSION), with the caller's pane for the message."""
+    me = current_session(session)
+    pane = me.get('pane') or (None if session else os.environ.get('ZELLIJ_PANE_ID'))  # never ours for another session
+    data = {'action': action, 'pane': pane, **fields}
+    return invoke(me['session'], 'watch', {k: v for k, v in data.items() if v not in (None, '', [])})
+
+
+def watch_line(watch):
+    """One `devbox watch list` line: id, what is watched, until what and until when."""
+    import time
+    what = watch.get('watch') or 'ci'
+    target = watch['ref'] + (' %s' % watch['workflow'] if what == 'run' else '') + (
+        '@' + watch['branch'] if watch.get('branch') else '')
+    return '%s  %s %s until %s (gives up %s)' % (watch['id'], what if what != 'ci' else 'wait-ci', target,
+                                               watch.get('until') or 'ci',
+                                               time.strftime('%H:%M', time.localtime(watch['deadline'])))
+
+
+WATCH_PROMISE = {'merged': 'merges or closes', 'green': 'has green CI', 'red': 'has a failed check',
+                 'completed': 'completes', 'finished': 'finishes (sits done or idle with nothing pending, reports done, or ends)',
+                 'asks': 'asks (a pending prompt, a question or a blocker)', 'ended': 'ends'}
+
+
+def run_watch(args):
+    """`devbox watch`: hand a wait for a child, a PR or a workflow run to devbox, then end the turn instead of
+    polling."""
+    if args.what == 'list':
+        print('\n'.join(watch_line(w) for w in watch_request('list', args.session)['watches']) or 'no watches')
+        return
+    if args.what == 'cancel':
+        cancelled = watch_request('cancel', args.session, ids=args.ids)['cancelled']
+        print('cancelled ' + ', '.join(w['id'] for w in cancelled) if cancelled else 'no watches')
+        return
+    timeout = parse_duration(args.timeout) if args.timeout else None
+    watch = watch_request('add', args.session, what=args.what, target=args.target, until=args.until, timeout=timeout,
+                          workflow=getattr(args, 'workflow', None), ref=getattr(args, 'ref', None))['watch']
+    label = 'the next %s run in %s' % (watch['workflow'], watch['ref']) if args.what == 'run' else watch['ref']
+    print('devbox will message you once when %s %s, or when it gives up; end your turn now'
+          % (label, WATCH_PROMISE[watch['until']]))
+
+
+def watch_parser(sub):
+    watch = sub.add_parser('watch', help='hand a wait for a child, a PR or a workflow run to devbox: it messages you once')
+    forms = watch.add_subparsers(dest='what', required=True)
+    child = forms.add_parser('child', help='until a descendant session finishes, asks something or ends')
+    child.add_argument('target', metavar='SESSION')
+    child.add_argument('--until', required=True, choices=('finished', 'asks', 'ended'))
+    pr = forms.add_parser('pr', help='until the PR is merged, its CI is green, or a check fails')
+    pr.add_argument('target', nargs='?', metavar='PR', help="owner/repo#N, a PR URL or a number; default: this session's PR")
+    pr.add_argument('--until', required=True, choices=('merged', 'green', 'red'))
+    run = forms.add_parser('run', help='until a workflow run completes, such as a release')
+    run.add_argument('target', metavar='OWNER/REPO')
+    run.add_argument('--workflow', required=True, help="the workflow's name, file name or id")
+    run.add_argument('--ref', help='only runs on this branch or tag')
+    run.add_argument('--until', required=True, choices=('completed',))
+    for form in (child, pr, run):
+        form.add_argument('--timeout', metavar='DUR', help='give up and say so after DUR (5m, 2h); default 2h, at most 24h')
+    forms.add_parser('list', help="list this session's watches and CI waits")
+    cancel = forms.add_parser('cancel', help='cancel the watches with these ids, or all of them')
+    cancel.add_argument('ids', nargs='*', metavar='ID')
+    for form in forms.choices.values():
+        form.add_argument('--session', help='override automatic detection')
+
+
 def attention_parser(sub):
     attention = sub.add_parser('attention', help="dismiss, snooze or mark seen a session's attention, or set its workflow")
     actions = attention.add_subparsers(dest='action', required=True)
@@ -1228,6 +1293,7 @@ def main():
         session_parser(sub)
         attention_parser(sub)
         wait_ci_parser(sub)
+        watch_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
@@ -1263,6 +1329,8 @@ def main():
             return run_attention(args)
         if args.command == 'wait-ci':
             return run_wait_ci(args)
+        if args.command == 'watch':
+            return run_watch(args)
         if args.command in ('adopt', 'detach'):
             return run_membership(args)
         if args.command == 'events':

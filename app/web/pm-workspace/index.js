@@ -119,6 +119,27 @@ export function showBoard() {
   syncFrames();
 }
 
+// The Graph view: this PM's subtree on the graph page, embedded. The frame exists only while the view
+// shows, so leaving it closes the graph's event stream.
+export function showGraph() {
+  if (ws.ctx.panel && !ws.ctx.panel.hidden) ws.ctx.hideBrowser();
+  ws.selected = null;
+  ws.mode = 'graph';
+  setUrl(null);
+  ws.ctx.onMode && ws.ctx.onMode(ws.mode);
+  render();
+  syncFrames();
+}
+
+function renderGraph() {
+  if (ws.graphBox.firstChild) return;
+  const frame = document.createElement('iframe');
+  frame.title = 'Graph of ' + ws.ctx.pm;
+  frame.className = 'ws-graph-frame';
+  frame.src = '/graph?' + new URLSearchParams({root: ws.ctx.pm, embed: '1'});
+  ws.graphBox.append(frame);
+}
+
 export function showMessages(child) {
   if (!ws.state) return;
   if (ws.ctx.panel && !ws.ctx.panel.hidden) ws.ctx.hideBrowser();
@@ -148,16 +169,18 @@ export function render() {
   if (browserOpen) return;
   const shell = ws.mode === 'child' && ws.state.nodes[ws.selected] && ws.state.nodes[ws.selected].kind === 'shell';
   sections({head: ws.mode === 'child' && !shell, cards: ws.mode === 'child' && !shell, links: ws.mode === 'child' && !shell,
-    term: ws.mode === 'child' && !shell, queue: ws.mode === 'prompts', board: ws.mode === 'board', messages: ws.mode === 'messages', shell, form: ws.mode === 'new'});
+    term: ws.mode === 'child' && !shell, queue: ws.mode === 'prompts', board: ws.mode === 'board', messages: ws.mode === 'messages', graph: ws.mode === 'graph', shell, form: ws.mode === 'new'});
   if (shell) renderShell();
   else if (ws.mode === 'child') renderChild();
   else if (ws.mode === 'prompts') renderQueue();
   else if (ws.mode === 'board') renderBoard();
   else if (ws.mode === 'messages') renderMessages();
+  else if (ws.mode === 'graph') renderGraph();
   else if (ws.mode === 'new') renderForm();
 }
 
-// The phone's bottom tab bar: Needs me (prompts and items), Children (the rail as a full-width list) and the PM's own terminal.
+// The phone's bottom tab bar: Needs me (prompts and items), Children (the rail as a full-width list), Graph
+// (this PM's subtree) and the PM's own terminal.
 export function renderTabs() {
   const bar = ws.ctx.tabs;
   if (!bar) return;
@@ -174,6 +197,7 @@ export function renderTabs() {
   const tabs = [{id: 'prompts', label: 'Needs me', icon: 'flag', count, run: leave(showQueue)},
     manager ? {id: 'board', label: 'Board', icon: 'board', count: unread, tone: 'accent', run: () => { leaveWidgets(); document.body.classList.remove('ws-open'); showBoard(); }}
       : {id: 'children', label: 'Children', icon: 'list', count: unread, tone: 'accent', run: () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }},
+    {id: 'graph', label: 'Graph', icon: 'graph', run: leave(showGraph)},
     {id: 'terminal', label: 'Terminal', icon: 'terminal', run: leave(() => select(null))},
     {id: 'widgets', label: 'Widgets', icon: 'sliders', count: window.devboxNeedsOpen || 0, run: () => document.body.classList.add('sv-widgets')}];
   const pick = (id) => { tabs.find((t) => t.id === id).run(); renderTabs(); };
@@ -193,6 +217,8 @@ function sections(show) {
   ws.boardBox.hidden = !show.board;
   if (!show.board) B.clearBoard(ws.boardBox);
   if (!show.messages) stopMessagePoll();
+  ws.graphBox.hidden = !show.graph;
+  if (!show.graph) ws.graphBox.replaceChildren();  // the graph's stream and timers end with its frame
   ws.shellBox.hidden = !show.shell;
   ws.formBox.hidden = !show.form;
 }
@@ -207,6 +233,7 @@ function buildPane() {
   ws.queue.append(ws.promptBox, ws.needsBox);
   ws.msgBox = el('div', undefined, 'ws-messages');
   ws.boardBox = el('div', undefined, 'ws-board');
+  ws.graphBox = el('div', undefined, 'ws-graph');
   ws.termBox = el('div', undefined, 'ws-term');
   ws.frameNote = el('div', '', 'muted ws-note');
   ws.frameSlot = el('div', undefined, 'ws-frame-slot');  // where the selected child's frame is laid over
@@ -221,5 +248,5 @@ function buildPane() {
   ws.shellFrame.allow = 'clipboard-read; clipboard-write';
   ws.shellBox.append(ws.shellTitle, ws.shellFrame);
   ws.formBox = el('div', undefined, 'ws-form');
-  ws.pane.append(ws.header, ws.linksBox, ws.cards, ws.queue, ws.boardBox, ws.msgBox, ws.termBox, ws.shellBox, ws.formBox);
+  ws.pane.append(ws.header, ws.linksBox, ws.cards, ws.queue, ws.boardBox, ws.graphBox, ws.msgBox, ws.termBox, ws.shellBox, ws.formBox);
 }

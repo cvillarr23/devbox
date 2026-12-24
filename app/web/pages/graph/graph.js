@@ -3,7 +3,8 @@
 // shows one subtree. A phone gets a tree of rows instead. Live state comes from the gateway's event
 // stream (/api/events); the 5 s poll of /api/sessions runs only while the stream is down.
 // ?history=7d|30d|all turns History on (ended sessions from /api/history), and ?epic=<key> scopes the
-// graph to one epic: /history links here with both.
+// graph to one epic: /history links here with both. ?embed=1 drops the top bar, for the PM workspace's
+// Graph tab, where opening a session selects it in the workspace.
 import dagre from 'dagre';
 import {html, render, useState, useEffect, useMemo, useRef, usePoll, TopBar, PageActions, NewSessionModal, Input, Badge, Button, Icon, Seg, SessionActions, Empty, ErrorRetry, Loading,
   GraphCanvas, GraphFilters, GraphDetail, GraphTree, GraphHistory, safeUrl} from 'devbox/ui';
@@ -19,6 +20,7 @@ const QUERY = new URLSearchParams(location.search);
 const ROOT = QUERY.get('root') || '';
 const EPIC = QUERY.get('epic') || '';
 const START_RANGE = RANGES.includes(QUERY.get('history')) ? QUERY.get('history') : '';
+const EMBED = QUERY.get('embed') === '1';
 const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;
 const open = (url) => window.open(url, '_blank', 'noopener');
 // A stream the gateway refused (too many open streams) is closed for good; try again after this long.
@@ -180,7 +182,23 @@ function nodeUrl(n) {
   return safeUrl((n.kind === 'wi' && n.wi.url) || (n.kind === 'epic' && n.epic.url) || (n.kind === 'pr' && n.pr.url) || '');
 }
 
-const openNode = (n) => { const url = nodeUrl(n); if (url) open(url); };
+/** The PM workspace this page is embedded in, when it is: same origin, so its API is reachable. */
+function workspace() {
+  try { return EMBED && window.parent !== window && window.parent.devboxWorkspace ? window.parent.devboxWorkspace : null; } catch { return null; }
+}
+
+/** Open live session S: in the embedding workspace, select it there (the root is the PM itself); else a new tab. */
+function openSession(s) {
+  const host = !s.ended && workspace();
+  if (host) host.select(s.name === ROOT ? null : s.name);
+  else open(sessionUrl(s));
+}
+
+const openNode = (n) => {
+  if (n.kind === 'session') return openSession(n.session);
+  const url = nodeUrl(n);
+  if (url) open(url);
+};
 
 /** The graph of SESSIONS (graph sessions), laid out again only when its structure changes. */
 function useGraph(sessions, kinds, deps, collapsed) {
@@ -263,7 +281,7 @@ function Phone({clearAll, graph, placed, sessions, counts, actions, kinds, setKi
     ${graph.nodes.length > 0 ? html`<${GraphCanvas} layout=${placed} selected=${selected} onSelect=${setSelected} onOpen=${openNode} fold=${fold} dim=${dimmer(graph, needsOnly)}/>` : html`<div></div>`}
     ${selected && html`<div class="graph-pick" role="region" aria-label="Selection"><${GraphDetail} graph=${graph} id=${selected} actions=${actions}/></div>`}</div>`;
   return html`<div class="graph-phone"><div class="graph-tools"><${Button} size="sm" variant="ghost" icon="graph" onClick=${() => setCanvas(true)}>Open graph<//>${historyChip}</div><${EpicScope}/>
-    <${GraphTree} rows=${graph.rows} links=${issueLinks(graph)} blockers=${blockersOf(graph)} onOpen=${(s) => open(sessionUrl(s))}/></div>`;
+    <${GraphTree} rows=${graph.rows} links=${issueLinks(graph)} blockers=${blockersOf(graph)} onOpen=${openSession}/></div>`;
 }
 
 /** Ended sessions matching the filter TEXT, by name, title or work item. */
@@ -317,6 +335,7 @@ function Graph() {
   const [creating, setCreating] = useState(false);
   const phone = usePhone();
   const needing = list.filter(needsYou).length;
+  if (EMBED) return html`<${Body} state=${state} list=${list} refresh=${refresh} rosterKey=${rosterKey} phone=${phone} filter="" onClearText=${() => {}}/>`;
   return html`<${TopBar} crumb=${html`<${Crumb} needing=${needing} phone=${phone}/>`}>
     <span class="tgrp"><${Seg} size="sm" label="View" options=${['List', 'Graph']} value="Graph" onChange=${(v) => { if (v === 'List') location.href = '/'; }}/>
     <${Input} id="graph-filter" label="Filter sessions" placeholder="Filter by title, issue or repo" value=${filter} onInput=${setFilter}/>
@@ -325,5 +344,6 @@ function Graph() {
     ${creating && html`<${NewSessionModal} onClose=${() => setCreating(false)} onCreated=${() => { setCreating(false); refresh(); }}/>`}`;
 }
 
+document.getElementById('graph').classList.toggle('embed', EMBED);
 render(html`<${Graph}/>`, document.getElementById('graph'));
 mountChrome();

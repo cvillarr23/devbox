@@ -1,4 +1,4 @@
-# Work items, PRs and CI waits
+# Work items, PRs, CI waits and watches
 
 ## Jira work items
 
@@ -47,4 +47,30 @@ For a waited PR the gateway also listens for GitHub's push events with `gh event
 A push while waiting moves the wait to the new head commit. A message that cannot be delivered keeps the wait, and is tried again on each poll until an hour past its deadline. A cancel or a restart of the wait while a poll is fetching wins over that poll. While a session waits on its own PR, the watcher's `Failed checks` blocker holds back the new failures, since the wait reports them; once the wait has reported them to the PR's owner they are not repeated, and if the wait is cancelled first the blocker sends them. A wait on another session's PR leaves the owner's blocker alone. Waits of ended sessions are dropped. Reviews and merges keep arriving as before, with or without a wait.
 
 A wait can also name a commit outside any PR: `devbox wait-ci OWNER/REPO@REV`, where REV is a SHA, a branch or a tag. Use it for the build on `main` after a merge or a release tag's workflows. The first poll pins the wait to the commit REV names then, so a later push to the branch does not move it. For the merge commit itself, give its SHA: `devbox wait-ci o/r@$(gh pr view 12 --json mergeCommit -q .mergeCommit.oid)`. The messages are the same, with the commit's page as the link (`CI passed on o/r@main at abc1234: 3 checks (https://github.com/o/r/commit/…)`). A REV that GitHub cannot resolve is retried until the timeout.
+
+## Watches (`devbox watch`)
+
+`devbox watch` (MCP `session_watch`) hands devbox a wait that is not a PR's CI, so a PM or an agent ends its turn instead of looping on `gh pr view`, `gh run watch`, `devbox wait` or `sleep`. Like a CI wait, a watch returns at once. It is stored in `<state>/ci-waits.json` with the calling pane and the session's UID. Each watch ends with exactly one urgent message (`github` for a PR or run, `update` for a child), when its condition is met or when it gives up. It survives a gateway restart. `--timeout DUR` defaults to `2h`, at most `24h`. A PR or run watch is refused while the gateway's `gh` is logged out, its token is refused or `gh` is missing.
+
+- `devbox watch pr [PR] --until merged|green|red` watches a PR: `OWNER/REPO#N`, a PR URL or a number, by default the session's own. It reads the PR on the same 15-second poll and push events as a CI wait.
+  - `merged`. When the PR merges: `o/r#12 merged; `devbox wait-ci o/r@<sha>` waits for the CI of its merge commit (URL)`. When it closes unmerged: `o/r#12 was closed without merging (URL)`. It does not read CI.
+  - `green`. When the head commit's CI passes, with the `CI passed …` message. A failed or cancelled check does not end it: the PR's owner is expected to fix it, and a push moves the watch to the new head. On a timeout, the message names the last verdict: `Stopped waiting for green CI on o/r#12 after 2h; CI failed at abc1234: test (URL)`.
+  - `red`. On the first failed check, with the `CI failed …` message and its log tails. Passing CI does not end it, because a later push can still fail.
+  - A `green` or `red` watch also ends when the PR merges or closes, or when the head has no checks five minutes after the watch began, as a CI wait does.
+- `devbox watch run OWNER/REPO --workflow W [--ref R] --until completed` watches a workflow run, such as a release. W is the workflow's name, file name or id, and R limits it to runs on a branch or tag.
+  - The watch is refused at once when `gh run list` cannot list that workflow, with gh's reason.
+  - It follows the newest matching run that is still going, or that was created at most five minutes before the watch began. So a run triggered by the push just before `devbox watch` counts, and an older finished run does not. If there is no such run yet, it waits for one.
+  - It ends when the run completes: `release run 81234 on v1.4.0 succeeded in 21m (URL)`, or `… failed after 4m (URL); `gh run view 81234 -R o/r --log-failed` shows why`. On a timeout it says either `… no run started` or `… run 81234 is still in_progress`.
+  - Runs have no push events, so a run watch is polled every 15 seconds.
+- `devbox watch child NAME --until finished|asks|ended` watches a descendant session, at any depth, and sends an urgent `update` message. It ends with one of:
+  - `kid reported done: <first line>`
+  - `kid ended its turn with nothing pending (o/r#5 ready)`
+  - `kid has a permission prompt pending: …`
+  - `kid asked a question: …` or `kid is blocked: …`
+  - `kid ended`, which also ends an until-finished watch, or `kid ended before it asked anything`
+
+  See [PM workspace: waiting without polling](pm-workspace.md#waiting-without-polling) for when each condition counts.
+- `devbox watch list` lists the session's watches and CI waits, each with its id. `devbox watch cancel [ID…]` cancels those ids, or all of them. `devbox wait-ci --list` and `--cancel` still touch only CI waits.
+
+A `merged` or `green` watch on a session's own PR does not hold back the watcher's `Failed checks` blocker, since its message reports no failures. A `red` watch holds it back, as a CI wait does. Only CI waits and `green`/`red` watches show as the session card's CI wait.
 

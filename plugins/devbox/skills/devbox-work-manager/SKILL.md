@@ -27,7 +27,7 @@ Ask PMs to keep their status block current with `devbox handoff write`, and to g
 ## Keeping up
 - Digests only come from direct children: you hear PR, prompt and ended events for your PMs, not their workers. Ask a PM for status rather than reading its workers.
 - `devbox prompts` covers your whole subtree to depth 10: use it to see which workers wait on the user.
-- `devbox wait <name> --state done` and `devbox kill <name>` accept any descendant, grandchildren included.
+- `devbox watch child <name> --until finished|asks|ended`, `devbox wait <name> --state done` and `devbox kill <name>` accept any descendant, grandchildren included. Prefer the watch, then end your turn: it sends one message, so nothing holds your turn open.
 - Message a worker directly (`devbox msg send --to <worker> ...`) only when its PM is unresponsive, and tell the PM you did.
 
 ## Priorities and capacity

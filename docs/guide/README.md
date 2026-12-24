@@ -4,7 +4,7 @@ How to use devbox's features, one page each. Settings and environment variables 
 
 - [Session widgets](session-widgets.md): notes, needs, todo, journal and the widget store.
 - [Messaging](messaging.md): messages between sessions and their urgency.
-- [Work items, PRs and CI waits](work-items.md): GitHub and Jira items, a session's PRs, `devbox wait-ci`.
+- [Work items, PRs, CI waits and watches](work-items.md): GitHub and Jira items, a session's PRs, `devbox wait-ci`, `devbox watch`.
 - [PM workspace](pm-workspace.md): the PM digest, spawning child sessions, the workspace.
 - [GitHub login](github.md): logging the gateway's `gh` in from Settings.
 - [Secrets and logins](secrets.md): OpenBao or Vault, OIDC logins, elevated access, privileged SSH.

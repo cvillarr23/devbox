@@ -1,4 +1,4 @@
-// The rail: Board, Needs me, Messages, this session, the child tree, shells, the rail's actions,
+// The rail: Board, Needs me, Messages, Graph, this session, the child tree, shells, the rail's actions,
 // the browser and what ended, drawn with the rail components into ctx.rail.
 import * as N from '../ui/widgets/needs/needs-panel.js';
 import * as B from '../ui/widgets/board/board-panel.js';
@@ -11,7 +11,7 @@ import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
 import {confirmModal} from './confirm.js';
-import {select, setUrl, showQueue, showBoard, showMessages, render as renderWorkspace} from './index.js';
+import {select, setUrl, showQueue, showBoard, showMessages, showGraph, render as renderWorkspace} from './index.js';
 import {openShell} from './child.js';
 import {boardDecisions} from './board.js';
 import {syncFrames} from './frames.js';
@@ -40,7 +40,7 @@ function Rail({now}) {
     ${railError && (dots ? html`<${RailRow} dots lead=${html`<span class="k-blocker"><${Icon} n="alert"/></span>`} title=${railError} onClick=${() => ws.ctx.panes.toggleRail()}/>`
       : html`<div role="alert"><${Empty} err title=${railError} action=${html`<${Button} size="sm" variant="ghost" onClick=${() => showRailError('')}>Dismiss<//>`}/></div>`)}
     ${B.hasBoard(ws.state.nodes, ws.state.root) && html`<${BoardRow} dots=${dots}/>`}
-    <${NeedsRow} dots=${dots}/><${MessagesRow} dots=${dots}/>
+    <${NeedsRow} dots=${dots}/><${MessagesRow} dots=${dots}/><${GraphRow} dots=${dots}/>
     <${RailRow} dots=${dots} lead=${html`<${StateDot} state=${root.state}/>`} title=${(root.title || ws.state.root) + ' (this session)'} current=${ws.mode === 'pm'} onClick=${() => select(null)}
       count=${!dots && html`<${Rollup} rollup=${root.rollup}/>`}/>
     <${RailGroup} dots=${dots} label="Children" count=${M.descendants(ws.state.nodes, ws.state.root).length}>${rows.map((row) => html`<${ChildRow} key=${row.name} row=${row} now=${now} dots=${dots}/>`)}<//>
@@ -93,6 +93,11 @@ function Rollup({rollup}) {
   if (!v) return null;
   const text = `Below this session: ${rollup.needs || 0} need you, ${rollup.check || 0} to check soon, of them ${rollup.unreaped || 0} done and not killed yet`;
   return html`<${Tip} text=${text} label=${v.text} align="end" side="bottom"><${RollupBadge} rollup=${rollup}/><//>`;
+}
+
+// This PM's subtree on the graph: who needs you, who is blocked on what, how its epic stands.
+function GraphRow({dots}) {
+  return html`<${RailRow} dots=${dots} lead=${html`<${Icon} n="graph"/>`} title="Graph" current=${ws.mode === 'graph'} onClick=${showGraph}/>`;
 }
 
 // A child: its attention level (or, folded, the most urgent level below it), title, age, then the reason
