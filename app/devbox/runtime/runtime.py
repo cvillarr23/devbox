@@ -1580,9 +1580,9 @@ class Runtime:
                 digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown,
                                                  _pm_cache(node))
                 if digest:
-                    body, urgent, watch = digest
+                    body, urgent, watch, fields = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
-                                                'urgent' if urgent else 'quiet', watch)
+                                                'urgent' if urgent else 'quiet', watch, **fields)
             except (OSError, ValueError) as exc:
                 print('Could not send the digest to %s: %s' % (name, exc), flush=True)
 

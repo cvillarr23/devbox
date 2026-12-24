@@ -1,0 +1,96 @@
+"""Delivery adapters: how a message envelope (messages.envelope) reaches the agent of each harness.
+
+Every message waits in its recipient's inbox. An adapter says which channels its harness has to put
+that message in front of the agent, and renders the envelope for each. Channels, best first:
+
+  prompt  inject on the agent's next prompt (UserPromptSubmit `additionalContext`)
+  start   inject at session start (SessionStart `additionalContext`)
+  stop    block the agent's stop while urgent messages are unread (Stop `decision: block`)
+  mcp     the agent reads its inbox with the devbox MCP server's msg_inbox tool
+  cli     the agent runs devbox-msg inbox --unread
+  type    devbox types a line into the agent's pane while it sits idle at its prompt
+
+Typing never carries the message itself: it only wakes an idle agent, which then takes its messages
+from the best pickup channel it has. docs/reference/hooks.md lists the channels each harness has at
+the pinned versions; tests/repo/test_hooks_doc.py checks that table against ADAPTERS.
+
+Runs in the agent hook and the nudge, on a remote target's helper too, so it must run on Python 3.10.
+"""
+from devbox.messaging import messages
+
+CHANNELS = ("prompt", "start", "stop", "mcp", "cli", "type")
+CHANNEL_LABELS = {"prompt": "Inject on prompt", "start": "Inject at session start", "stop": "Block stop",
+                  "mcp": "MCP tool", "cli": "CLI", "type": "Type into an idle pane"}
+HOOK_CHANNELS = {"SessionStart": "start", "UserPromptSubmit": "prompt", "Stop": "stop"}
+PICKUP = ("prompt", "mcp", "cli")  # where an agent woken by typing finds its messages, best first
+WAKE_HINTS = {"prompt": "", "mcp": ": call the devbox msg_inbox tool", "cli": ": run devbox-msg inbox --unread"}
+STOP_REASON = "Unread urgent devbox messages arrived; handle them before stopping.\n"
+CLI_ONLY = "cli-only"
+
+
+class Adapter:
+    """One harness: the channels it has, and the envelope rendered for each."""
+
+    def __init__(self, name, channels):
+        self.name = name
+        self.channels = frozenset(channels)
+
+    def best(self, offered=CHANNELS):
+        """The first channel, in order of preference, that this harness has and OFFERED includes."""
+        return next((c for c in CHANNELS if c in self.channels and c in offered), None)
+
+    def hook_output(self, payload, envelopes, state=None, reminder=None):
+        """(hook JSON, the envelopes it delivers) for the hook event in PAYLOAD; (None, []) when the event
+        carries nothing. ENVELOPES are the unread ones for this pane. STATE is the structured-state text for a
+        start or prompt (hook_context); REMINDER is the journal reminder for a Stop."""
+        event = payload.get("hook_event_name")
+        if HOOK_CHANNELS.get(event) not in self.channels:
+            return None, []
+        if event in ("SessionStart", "UserPromptSubmit"):
+            return _injected(event, envelopes, state)
+        # stop_hook_active means this Stop already follows one of our blocks.
+        if payload.get("stop_hook_active"):
+            return None, []
+        return _stop_block([e for e in envelopes if e["urgency"] == "wake"], reminder)
+
+
+def _injected(event, envelopes, state):
+    """ENVELOPES and STATE as the event's `additionalContext`, or nothing when there is neither."""
+    if not (envelopes or state):
+        return None, []
+    text = "\n".join(([state] if state else []) + ([messages.context_text(envelopes)] if envelopes else []))
+    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}, envelopes
+
+
+def _stop_block(urgent, reminder):
+    """A Stop block for the URGENT envelopes and the journal REMINDER, or nothing when there is neither."""
+    if not (urgent or reminder):
+        return None, []
+    text = (STOP_REASON + messages.context_text(urgent)) if urgent else ""
+    text += ("\n" if text and reminder else "") + (reminder or "")
+    return {"decision": "block", "reason": text}, urgent
+
+
+HOOKS = ("prompt", "start", "stop")
+ADAPTERS = {
+    "claude": Adapter("claude", HOOKS + ("mcp", "cli", "type")),
+    "codex": Adapter("codex", HOOKS + ("mcp", "cli", "type")),
+    CLI_ONLY: Adapter(CLI_ONLY, ("cli", "type")),
+}
+
+
+def for_agent(agent):
+    """The adapter for a pane's AGENT: Claude and Codex by name, anything else (or no agent) CLI only."""
+    return ADAPTERS.get(agent) or ADAPTERS[CLI_ONLY]
+
+
+def pickup(agents):
+    """The best pickup channel every one of AGENTS (the agents on one pane) has; CLI when none is known."""
+    adapters = [for_agent(a) for a in agents] or [ADAPTERS[CLI_ONLY]]
+    return next((c for c in PICKUP if all(c in a.channels for a in adapters)), "cli")
+
+
+def wake_line(count, agents):
+    """The line typed to wake an idle pane running AGENTS about COUNT messages. When every agent on the pane
+    has messages injected on the prompt it receives, the count alone; else it says where to read them."""
+    return "%d devbox message%s" % (count, "" if count == 1 else "s") + WAKE_HINTS[pickup(agents)]

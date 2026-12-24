@@ -66,7 +66,7 @@ def test_done_no_longer_wakes_a_pm_by_itself(pm):
 ])
 def test_each_decision_wakes_the_pm(pm, record, waiting):
     events.append("pm", record.pop("type"), at=T0, **record)
-    body, urgent, _ = due(T0 + 400, waiting)
+    body, urgent, _, _ = due(T0 + 400, waiting)
     assert urgent and body.startswith("needs you: c")
 
 
@@ -95,7 +95,7 @@ def test_quiet_events_ride_along_in_the_next_wake(pm):
     events.append("pm", "context_high", child="b", pct=84, at=T0 + 1)
     assert due(T0 + 600) is None
     events.append("pm", "child_ended", child="lost", at=T0 + 600)
-    body, urgent, _ = due(T0 + 700)
+    body, urgent, _, _ = due(T0 + 700)
     assert urgent
     assert body == "needs you: lost ended · quiet since last wake: a marked o/r#1 ready; b: context is 84% of the window"
 
@@ -104,22 +104,29 @@ def test_three_dones_within_rollup_after_make_one_wake(pm):
     for i, child in enumerate(("a", "b", "c")):
         done(child, T0 + 60 * i)
     assert due(T0 + 120 + messages.rollup_after() - 1) is None
-    body, urgent, watch = due(T0 + 120 + messages.rollup_after())
+    body, urgent, watch, _ = due(T0 + 120 + messages.rollup_after())
     assert body == "finished: a, b, c (rolled up over 5 min)" and urgent and watch == []
     assert due(T0 + 2000) is None  # each done is reported once
+
+
+def test_a_rolled_up_wake_names_its_children_and_the_done_messages_it_folds_in(pm):
+    events.append("pm", "child_done", child="a", child_uid="u-a", message_id=7, at=T0)
+    events.append("pm", "child_done", child="b", child_uid="u-b", message_id=3, at=T0 + 30)
+    *_, fields = due(T0 + 30 + messages.rollup_after())
+    assert fields == {"refs": {"children": ["a", "b"]}, "rollup": [3, 7]}
 
 
 def test_rollup_max_caps_a_stream_of_dones(pm):
     for i in range(8):
         done("c%d" % i, T0 + 120 * i)  # each within rollup_after of the one before
-    body, _, _ = due(T0 + messages.rollup_max())
+    body, _, _, _ = due(T0 + messages.rollup_max())
     assert body.startswith("finished: c0, c1, c2, c3, c4, c5, c6, c7")
 
 
 def test_a_decision_flushes_a_pending_rollup(pm):
     done("a", T0)
     events.append("pm", "child_ended", child="lost", at=T0 + 10)
-    body, urgent, _ = due(T0 + 60)
+    body, urgent, _, _ = due(T0 + 60)
     assert body == "needs you: lost ended · finished: a (rolled up over 1 min)" and urgent
 
 
@@ -136,11 +143,11 @@ def test_a_cold_pm_holds_what_can_wait_but_a_prompt_wakes_it_at_once(pm):
     done("a", T0)
     pr("b", "o/r#2", "merge_ready", T0 + 5)
     assert due(T0 + messages.rollup_max() + 1, cache=cold(T0)) is None  # past the rollup: held for the cold cache
-    body, _, _ = due(T0 + messages.cold_hold(), cache=cold(T0))
+    body, _, _, _ = due(T0 + messages.cold_hold(), cache=cold(T0))
     assert body == "needs you: b: o/r#2 is merge-ready · finished: a (rolled up over 30 min)"
     done("c", T0 + 2000)
     events.append("pm", "prompt", child="d", action="opened", prompt_id="0-1", prompt_type="plan", at=T0 + 2001)
-    body, urgent, _ = due(T0 + 2001 + messages.waiting_after(), {"d": ["plan"]}, cache=cold(T0))
+    body, urgent, _, _ = due(T0 + 2001 + messages.waiting_after(), {"d": ["plan"]}, cache=cold(T0))
     assert urgent and body == "needs you: d is waiting on a plan approval · finished: c (rolled up over 5 min)"
 
 
@@ -198,7 +205,7 @@ def test_decision_lines_for_stalled_and_gave_up_children(pm):
     events.append("pm", "stalled", child="a", action="opened", reason="working", since=T0 - 1500, at=T0)
     events.append("pm", "stalled", child="b", action="opened", reason="draft_idle", since=T0 - 2000, at=T0)
     events.append("pm", "ci_gave_up", child="c", ref="o/r#3", since=T0 - 700, at=T0)
-    body, _, _ = due(T0 + 60)
+    body, _, _, _ = due(T0 + 60)
     assert body == ("needs you: a looks stalled: working with no hook event for 25+ min; "
                     "b looks stalled: idle for 33+ min with a draft PR and no done; "
                     "c: o/r#3 checks failed 11+ min ago and c has sat idle since without a push or a message")
@@ -222,7 +229,7 @@ def test_a_finished_pr_rolls_up_with_its_link_like_a_done(pm):
     finished("a", "o/r#1", T0)
     done("b", T0 + 60)  # a child with no PR still reports with done
     assert due(T0 + 60 + messages.rollup_after() - 1) is None
-    body, urgent, _ = due(T0 + 60 + messages.rollup_after())
+    body, urgent, _, _ = due(T0 + 60 + messages.rollup_after())
     assert urgent and body == "finished: a o/r#1 https://github.com/o/r/pull/1, b (rolled up over 4 min)"
 
 
@@ -232,7 +239,7 @@ def test_started_and_opened_are_quiet_news_in_their_own_words(pm):
     pr("b", "o/r#2", "ready", T0 + 2, frm=None)
     assert due(T0 + 7200) is None and due(T0 + 7200, cache=cold(T0 + 7200)) is None
     events.append("pm", "child_ended", child="lost", at=T0 + 7200)
-    body, _, _ = due(T0 + 7300)
+    body, _, _, _ = due(T0 + 7300)
     assert body == "needs you: lost ended · quiet since last wake: a started; a opened o/r#1 as a draft; b opened o/r#2"
 
 
@@ -240,14 +247,14 @@ def test_a_finished_pr_takes_the_place_of_its_pr_line_and_its_childs_done(pm):
     pr("a", "o/r#1", "ready", T0, frm="draft")
     finished("a", "o/r#1", T0)
     done("a", T0 + 30)  # an old habit: the finished line says it already
-    body, _, _ = due(T0 + 30 + messages.rollup_after())
+    body, _, _, _ = due(T0 + 30 + messages.rollup_after())
     assert body == "finished: a o/r#1 https://github.com/o/r/pull/1 (rolled up over 3 min)"
 
 
 def test_a_pr_moving_on_after_it_finished_keeps_its_line(pm):
     finished("a", "o/r#1", T0)
     pr("a", "o/r#1", "merged", T0 + 10, frm="merge_ready")
-    body, _, _ = due(T0 + 10 + messages.rollup_after())
+    body, _, _, _ = due(T0 + 10 + messages.rollup_after())
     assert body == "finished: a o/r#1 https://github.com/o/r/pull/1 (rolled up over 3 min) · quiet since last wake: a: o/r#1 merged"
 
 

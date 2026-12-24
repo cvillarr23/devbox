@@ -92,7 +92,7 @@ class DevboxStatusCliTest(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}), \
                 mock.patch.object(messages, "pending", pending_then_arrival):
-            devbox_status._deliver_messages({"hook_event_name": "UserPromptSubmit"}, "s1", "3")
+            devbox_status._deliver_messages("claude", {"hook_event_name": "UserPromptSubmit"}, "s1", "3")
         self.assertEqual(self.unread("3"), late)
         out = self.hook({"hook_event_name": "UserPromptSubmit"}).stdout
         self.assertIn("mid-turn", out)
@@ -112,13 +112,13 @@ class DevboxStatusCliTest(unittest.TestCase):
             def pending_then_rival(*args, **kw):
                 found = real_pending(*args, **kw)
                 with mock.patch.object(messages, "pending", real_pending):
-                    devbox_status._deliver_messages({"hook_event_name": event}, "s1", "3")  # the rival wins
+                    devbox_status._deliver_messages("claude", {"hook_event_name": event}, "s1", "3")  # the rival wins
                 return found
 
             with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}), \
                     mock.patch.object(messages, "pending", pending_then_rival), \
                     mock.patch.object(sys, "stdout", io.StringIO()) as stdout:
-                devbox_status._deliver_messages({"hook_event_name": event}, "s1", "3")
+                devbox_status._deliver_messages("claude", {"hook_event_name": event}, "s1", "3")
             out = [json.loads(line) for line in stdout.getvalue().splitlines()]
             self.assertEqual(len(out), 1, event)  # the rival's; the loser stays silent
             self.assertEqual(self.unread("3"), [])
