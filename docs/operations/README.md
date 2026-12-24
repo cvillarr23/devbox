@@ -242,7 +242,7 @@ A release made with `scripts/release.sh` gets the same gate once its tag exists.
 
 ## PR event notifications
 
-The runtime checks the user's recent PRs once a minute (one `gh api graphql` search, using the runtime's own `gh` auth; if `gh` is missing or logged out it skips the pass). The gateway log gets one `github: api reads failing (KIND): REASON` line when its reads start failing or fail in a new way, and `github: api reads work again` when they recover. `devbox doctor` (`github.api`) and **Settings → GitHub** (the **PR watcher** row) show the same state. A PR belongs to the session whose view URL (`DEVBOX_PUBLIC_URL`/view/NAME) appears in the PR body, else to the session whose cwd has the PR's repository and branch checked out. Events:
+The runtime checks the user's recent PRs once a minute (one `gh api graphql` search, using the runtime's own `gh` auth; if `gh` is missing or logged out it skips the pass). The gateway log gets one `github: api reads failing (KIND): REASON` line when its reads start failing or fail in a new way, and `github: api reads work again` when they recover. `devbox doctor` (`github.api`) and **Settings → GitHub** (the **PR watcher** row) show the same state; `github.push` and `ci_push` cover the `gh event listen` streams that CI waits on PRs use ([CI waits](../guide/work-items.md#ci-waits-devbox-wait-ci)). A PR belongs to the session whose view URL (`DEVBOX_PUBLIC_URL`/view/NAME) appears in the PR body, else to the session whose cwd has the PR's repository and branch checked out. Events:
 
 | Event | Message |
 | --- | --- |
