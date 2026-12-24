@@ -534,7 +534,7 @@ def test_a_watched_prompt_is_matched_by_id_and_unknown_children_still_need_the_p
 
 def test_digest_names_a_child_whose_context_crossed_the_high_level_without_waking_the_pm():
     lines, urgent, watch = messages._digest_lines([{"type": "context_high", "at": 1, "child": "ui-1", "pct": 84}], {}, {}, "pm")
-    assert lines == ["ui-1: context is 84% of the window and each turn is getting costly; consider a hand-off to a new session"]
+    assert lines == ["ui-1: context is 84% of the window and each turn is getting costly; it can hand off to a new session at its next milestone"]
     assert urgent is False and watch == []
     assert "context_high" in messages.DIGEST_TYPES
 

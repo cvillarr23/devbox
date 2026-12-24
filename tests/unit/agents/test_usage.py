@@ -119,6 +119,11 @@ def test_current_models_default_to_the_extended_window():
     assert usage.context_level(150_000, 'claude-opus-5-5', 150_000, 250_000)['pct'] == 15
 
 
+def test_cold_cost_is_the_one_hour_cache_write_price():
+    assert usage.context_level(250_000, 'claude-opus-5-5', 60, 80)['cold_cost'] == 2.0  # 4.0 input x 2
+    assert usage.context_level(250_000, 'mystery', 60, 80)['cold_cost'] is None
+
+
 def test_turn_cost_is_the_warm_cache_read_price():
     assert usage.context_level(100_000, 'claude-opus-5-5', 60, 80)['turn_cost'] == round(100_000 * 0.20 / 1e6, 4)
     assert usage.context_level(100_000, 'mystery', 60, 80)['turn_cost'] is None

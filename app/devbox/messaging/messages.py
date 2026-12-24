@@ -676,8 +676,8 @@ def _event_item(e, child, batch, pm):
     if kind == "child_started":
         return _item(e, "%s started" % child)
     if kind == "context_high":
-        return _item(e, "%s: context is %s%% of the window and each turn is getting costly; consider a hand-off to a new "
-                        "session" % (child, e.get("pct", "?")), short="%s: context is %s%% of the window" % (child, e.get("pct", "?")))
+        return _item(e, "%s: context is %s%% of the window and each turn is getting costly; it can hand off to a new "
+                        "session at its next milestone" % (child, e.get("pct", "?")), short="%s: context is %s%% of the window" % (child, e.get("pct", "?")))
     if kind == "stuck":
         line = _stuck_line(child, e, batch)
         if line is None:
