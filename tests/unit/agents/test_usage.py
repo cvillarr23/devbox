@@ -86,25 +86,35 @@ def test_feature_announced_and_bundled():
     assert 'devbox/agents/usage.py' in bootstrap.BUNDLE_APP_FILES
 
 
-def test_context_level_thresholds():
-    level = lambda context, warn=60, high=80: usage.context_level(context, 'claude-sonnet-5-5', warn, high)  # noqa: E731
-    assert level(119_999)['level'] is None
-    assert level(120_000)['level'] == 'warn'
-    assert level(159_999)['level'] == 'warn'
-    assert level(160_000)['level'] == 'high'
-    assert level(160_000)['pct'] == 80
-    assert level(100_000, warn=40, high=45)['level'] == 'high'
+def test_context_level_thresholds_are_absolute_tokens():
+    level = lambda context, model='claude-opus-5-5', warn=150_000, high=250_000: usage.context_level(context, model, warn, high)  # noqa: E731
+    assert level(149_999)['level'] is None
+    assert level(150_000)['level'] == 'warn'
+    assert level(249_999)['level'] == 'warn'
+    assert level(250_000)['level'] == 'high'
+    assert level(300_000)['level'] == 'high'  # 30% of 1M: the old percent levels stayed silent until 600K
+    assert level(300_000)['pct'] == 30
+    assert level(100_000, warn=40_000, high=45_000)['level'] == 'high'
 
 
 def test_high_below_warn_counts_as_warn():
-    got = usage.context_level(130_000, 'claude-sonnet-5-5', 60, 50)
-    assert got['level'] == 'high'  # 65% passes the raised level of 60
-    assert usage.context_level(110_000, 'claude-sonnet-5-5', 60, 50)['level'] is None
+    got = usage.context_level(130_000, 'claude-sonnet-5-5', 120_000, 100_000)
+    assert got['level'] == 'high'  # passes the raised level of 120K
+    assert usage.context_level(110_000, 'claude-sonnet-5-5', 120_000, 100_000)['level'] is None
 
 
-def test_context_past_the_standard_window_uses_the_extended_one():
-    assert usage.context_level(250_000, 'claude-sonnet-5-5', 60, 80)['level'] is None  # 25% of 1M
-    assert usage.context_level(700_000, 'claude-sonnet-5-5', 60, 80)['level'] == 'warn'
+def test_the_window_only_sets_the_displayed_percent():
+    assert usage.context_level(300_000, 'claude-sonnet-5-5', 150_000, 250_000, window=500_000)['pct'] == 60
+    assert usage.context_level(300_000, 'claude-sonnet-5-5', 150_000, 250_000, window=500_000)['level'] == 'high'
+    assert usage.context_level(100_000, 'claude-haiku-4-5', 150_000, 250_000)['pct'] == 50  # a 200K model
+
+
+def test_current_models_default_to_the_extended_window():
+    for model in ('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1'):
+        assert usage.window_of(100_000, [model]) == 1_000_000, model
+    for model in ('claude-haiku-4-5-20251001', 'claude-opus-4-5', 'claude-opus-4-7', 'claude-sonnet-4-5'):
+        assert usage.window_of(100_000, [model]) == 200_000, model
+    assert usage.context_level(150_000, 'claude-opus-5-5', 150_000, 250_000)['pct'] == 15
 
 
 def test_turn_cost_is_the_warm_cache_read_price():
@@ -117,9 +127,9 @@ def test_window_override_wins_and_the_extended_model_suffix_counts():
     assert usage.window_of(100_000, ['claude-opus-4-7[1m]']) == 1_000_000
     assert usage.window_of(100_000, ['', 'claude-opus-4-7']) == 200_000
     assert usage.window_of(100_000, ['claude-opus-4-7[1m]'], override=300_000) == 300_000
-    got = usage.context_level(160_000, 'claude-opus-4-7', 60, 80, hints=('claude-opus-4-7[1m]',))
-    assert got['level'] is None and got['pct'] == 16  # a 1M session is nowhere near high at 160k
-    assert usage.context_level(160_000, 'claude-opus-4-7', 60, 80, window=1_000_000)['pct'] == 16
+    got = usage.context_level(160_000, 'claude-opus-4-7', 150_000, 250_000, hints=('claude-opus-4-7[1m]',))
+    assert got['level'] == 'warn' and got['pct'] == 16  # the level is in tokens, the percent is only the display
+    assert usage.context_level(160_000, 'claude-opus-4-7', 150_000, 250_000, window=1_000_000)['pct'] == 16
 
 
 def test_parse_context_window():

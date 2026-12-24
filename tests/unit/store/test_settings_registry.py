@@ -427,9 +427,11 @@ def test_concurrent_layout_saves_for_different_levels_both_land(home):
         assert set(settings_registry.get("widgets.layout")) == {"worker", "pm"}
 
 
-def test_context_levels_default_to_sixty_and_eighty():
-    assert settings_registry.get("sessions.context_warn") == 60
-    assert settings_registry.get("sessions.context_high") == 80
+def test_context_levels_default_to_150k_and_250k_tokens():
+    assert settings_registry.get("sessions.context_warn_tokens") == 150_000
+    assert settings_registry.get("sessions.context_high_tokens") == 250_000
+    assert "sessions.context_warn" not in settings_registry.BY_KEY  # the old percent keys are gone
+    assert "sessions.context_high" not in settings_registry.BY_KEY
 
 
 def test_context_window_is_auto_a_token_count_or_refused():

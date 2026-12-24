@@ -31,9 +31,14 @@ PRICES = (
 )
 TTL_5M, TTL_1H = 300, 3600
 # Context window in tokens. A transcript's model id carries no window, but the launch model does
-# for the extended one ("claude-opus-4-7[1m]"), so any model id naming it counts. Otherwise the standard
-# window is assumed, and a context already past it proves the extended one.
+# for the extended one ("claude-opus-4-7[1m]"), so any model id naming it counts. The models that run
+# with it by default are matched by a substring of the id, like PRICES. Otherwise the standard window
+# is assumed, and a context already past it proves the extended one.
 WINDOW, WINDOW_EXTENDED = 200_000, 1_000_000
+EXTENDED_BY_DEFAULT = ('opus-5', 'sonnet-5', 'fable-5')
+# Where a session's context turns costly, in tokens: every turn resends the whole history, so cost
+# follows the absolute size and not the share of the window.
+CONTEXT_WARN, CONTEXT_HIGH = 150_000, 250_000
 TAIL_BYTES = (256 * 1024, 4 * 1024 * 1024)  # how much of a transcript's end last_context reads, then retries with
 
 _cache = {}  # path -> {inode, offset, seen, totals, last}
@@ -102,12 +107,16 @@ def parse_context_window(text):
 
 def window_of(context, models=(), override=None):
     """The context window in tokens: OVERRIDE when set, else the extended one when a model id in MODELS names
-    it ([1m]) or CONTEXT is already past the standard one, else the standard one."""
+    it ([1m]) or is one that has it by default or CONTEXT is already past the standard one, else the standard one."""
     if override:
         return override
-    if any('[1m]' in str(m).lower() for m in models) or context > WINDOW:
+    if any(_extended(str(m).lower()) for m in models) or context > WINDOW:
         return WINDOW_EXTENDED
     return WINDOW
+
+
+def _extended(model):
+    return '[1m]' in model or any(key in model for key in EXTENDED_BY_DEFAULT)
 
 
 def _turn_cost(context, model):
@@ -117,12 +126,13 @@ def _turn_cost(context, model):
 
 
 def context_level(context, model, warn, high, window=None, hints=()):
-    """{level, pct, turn_cost} for a context of CONTEXT tokens; `level` is None below WARN percent of the
-    window, 'warn' from WARN and 'high' from HIGH. A HIGH below WARN counts as WARN, so the levels never invert.
+    """{level, pct, context, turn_cost} for a context of CONTEXT tokens; `level` is None below WARN tokens, 'warn' from
+    WARN and 'high' from HIGH. A HIGH below WARN counts as WARN, so the levels never invert. `pct` is only
+    for display: the share of the window.
     WINDOW is the configured override in tokens; HINTS are other model ids of the session (its launch model)."""
     pct = int(context * 100 / window_of(context, (model, *hints), window))
-    level = 'high' if pct >= max(high, warn) else 'warn' if pct >= warn else None
-    return {'level': level, 'pct': pct, 'turn_cost': _turn_cost(context, model)}
+    level = 'high' if context >= max(high, warn) else 'warn' if context >= warn else None
+    return {'level': level, 'pct': pct, 'context': context, 'turn_cost': _turn_cost(context, model)}
 
 
 def summarize(path):
@@ -169,7 +179,7 @@ def transcript_path(agent, home=None):
     return os.path.join(home or os.path.expanduser('~'), '.claude/projects', slug, session_id + '.jsonl')
 
 
-def for_status(status, warn=60, high=80, window=None, hints=()):
+def for_status(status, warn=CONTEXT_WARN, high=CONTEXT_HIGH, window=None, hints=()):
     """The usage summary of the newest Claude agent in a session status, or None, with the context level for WARN and HIGH
     (WINDOW and HINTS as in context_level)."""
     agents = [a for a in status.get('agents', []) if a.get('agent') == 'claude']
