@@ -12,11 +12,11 @@ from devbox.ci import pr_watcher
 from devbox.store import devbox_store as store
 
 ACTIONS = ('add', 'list', 'cancel')
-SETTLE = 60  # seconds a child stays done with nothing pending before its turn counts as finished
+SETTLE = 60  # seconds a child stays done or idle with nothing pending before it counts as finished
 CYCLE_TICKS = 2
 BUDGET = 30  # seconds for one pass; delivery to a remote watcher is the only await
 MESSAGE_UNTILS = {'done': 'finished', 'question': 'asks', 'blocker': 'asks'}
-_done_since = {}  # watch id -> when its child was first read done with nothing pending
+_done_since = {}  # watch id -> when its child was first read done or idle with nothing pending
 
 
 async def command(rt, name, args):
@@ -146,9 +146,8 @@ async def _settle(rt, session, wait, now, busy):
 def _outcome(rt, wait, now, busy):
     """The message that ends a child watch now, or None while it waits on."""
     child, until = wait['ref'], ci_waits.until(wait)
-    if _ended(rt, wait):
-        return '%s ended' % child if until == 'ended' else '%s ended before it %s' % (
-            child, 'finished' if until == 'finished' else 'asked anything')
+    if _ended(rt, wait):  # a child that ended has finished too
+        return '%s ended before it asked anything' % child if until == 'asks' else '%s ended' % child
     node = rt.hub.nodes.get(child) or {}
     if until == 'asks' and node.get('prompts'):
         return _prompt_text(child, node['prompts'][0])
@@ -168,10 +167,10 @@ def _ended(rt, wait):
 
 
 def _turn_settled(wait, node, now, busy):
-    """True once the child has been done (or idle after done: the user viewed it) for SETTLE seconds with no
-    prompt and no wait-ci or watch of its own: a worker that ended its turn on a CI wait is not finished."""
-    seen = wait['id'] in _done_since
-    if node.get('prompts') or busy or node.get('state') not in (('done', 'idle') if seen else ('done',)):
+    """True once the child has been done or idle for SETTLE seconds with no prompt and no wait-ci or watch of its
+    own: a worker that ended its turn on a CI wait is not finished. Read from the session's state, so it does not
+    depend on the child sending a done message; a done message is one more signal (note_message)."""
+    if node.get('prompts') or busy or node.get('state') not in ('done', 'idle'):
         _done_since.pop(wait['id'], None)
         return False
     return now - _done_since.setdefault(wait['id'], now) >= SETTLE

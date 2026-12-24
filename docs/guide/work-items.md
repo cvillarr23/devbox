@@ -67,7 +67,7 @@ A wait can also name a commit outside any PR: `devbox wait-ci OWNER/REPO@REV`, w
   - `kid ended its turn with nothing pending (o/r#5 ready)`
   - `kid has a permission prompt pending: …`
   - `kid asked a question: …` or `kid is blocked: …`
-  - `kid ended`, or `kid ended before it finished`
+  - `kid ended`, which also ends an until-finished watch, or `kid ended before it asked anything`
 
   See [PM workspace: waiting without polling](pm-workspace.md#waiting-without-polling) for when each condition counts.
 - `devbox watch list` lists the session's watches and CI waits, each with its id. `devbox watch cancel [ID…]` cancels those ids, or all of them. `devbox wait-ci --list` and `--cancel` still touch only CI waits.

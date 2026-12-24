@@ -102,7 +102,7 @@ def test_finished_by_a_settled_done_turn_but_not_while_the_child_waits_on_ci(rt)
     cycle(rt, 2000)
     cycle(rt, 2000 + watches.SETTLE - 1)
     assert rt.sent == []
-    rt.hub.nodes['kid']['state'] = 'idle'  # the user viewed it, which acks the done
+    rt.hub.nodes['kid']['state'] = 'idle'  # the user viewed it, which acks the done; idle counts the same
     cycle(rt, 2000 + watches.SETTLE)
     assert rt.sent == [('pm', '3', 'update', 'kid ended its turn with nothing pending (o/r#5 ready)', 'urgent')]
 
@@ -144,7 +144,7 @@ def test_ended_by_a_kill_or_a_reused_name(rt):
     shutil.rmtree(store.session_dir('grandkid'))  # a new session took the name: it gets a new uid
     store.ensure_uid('grandkid', create=True)
     cycle(rt)
-    assert rt.sent[-1][3] == 'grandkid ended before it finished' and len(rt.sent) == 2
+    assert rt.sent[-1][3] == 'grandkid ended' and len(rt.sent) == 2  # ended counts as finished
 
 
 def test_a_remote_child_out_of_reach_is_not_ended(rt, monkeypatch):
@@ -185,3 +185,19 @@ def test_the_watches_of_a_killed_watcher_go_and_a_stale_hub_waits(rt):
     rt.hub.ticked_at = time.monotonic()
     cycle(rt)
     assert rt.sent == [] and ci_waits.listing('pm', everything=True) == []
+
+
+def test_finished_by_an_idle_child_without_a_done_message(rt):
+    watch(rt)
+    rt.hub.nodes['kid']['state'] = 'idle'
+    cycle(rt, 1000)
+    cycle(rt, 1000 + watches.SETTLE)
+    assert [s[3] for s in rt.sent] == ['kid ended its turn with nothing pending']
+
+
+def test_an_asks_watch_on_a_child_that_ends_says_it_asked_nothing(rt):
+    watch(rt, until='asks')
+    del rt.sessions['kid']
+    cycle(rt)
+    assert [s[3] for s in rt.sent] == ['kid ended before it asked anything']
+

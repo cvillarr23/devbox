@@ -21,7 +21,7 @@ A PM ends its turn between decisions. The digest wakes it for those. For anythin
 - `devbox wait-ci OWNER/REPO@SHA` for the build on a commit.
 
 Each sends one message when its condition is met or it gives up. A child watch ends when one of these happens:
-- **finished**: the child sends a `done` message to an ancestor, or stays `done` for a minute with no pending prompt and no CI wait or watch of its own. A worker that ended its turn on `devbox wait-ci` is not finished.
+- **finished**: the child ended, or it has been `done` or `idle` for a minute with no pending prompt and no CI wait or watch of its own. A worker that ended its turn on `devbox wait-ci` is not finished. This is read from the session's state, so it does not depend on the child reporting. A `done` message to an ancestor also ends the watch at once.
 - **asks**: the child has a pending prompt, or it sends a `question` or `blocker`.
 - **ended**: the child was killed, or its name now belongs to another session. A remote child that is out of reach is not ended.
 

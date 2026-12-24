@@ -49,7 +49,7 @@ You hear about your children as one digest message (`kind: update`, from `devbox
 ### Waiting: end your turn, don't poll
 The digest wakes you when something needs a decision, so between decisions end your turn. Every poll re-reads your whole context. For anything the digest doesn't cover, hand the wait to devbox with `devbox watch` (MCP `session_watch`), then end your turn. devbox sends you one message when the condition is met, or when the watch gives up (default 2h, `--timeout` up to 24h):
 
-- `devbox watch child NAME --until finished|asks|ended`: a descendant reports done, or ends its turn with no prompt and no CI wait of its own; it has a pending prompt or sends a question or blocker; or it ends.
+- `devbox watch child NAME --until finished|asks|ended`: a descendant has been done or idle for a minute with no prompt and no CI wait of its own, reports done, or ends; it has a pending prompt or sends a question or blocker; or it ends.
 - `devbox watch pr OWNER/REPO#N --until merged|green|red`: the PR merges, its CI passes, or a check fails.
 - `devbox watch run OWNER/REPO --workflow release [--ref v1.4.0] --until completed`: a workflow run, such as a release, finishes.
 - `devbox wait-ci OWNER/REPO@SHA`: the build on a commit, such as the merge commit on main.

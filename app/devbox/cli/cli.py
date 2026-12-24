@@ -753,7 +753,7 @@ def watch_line(watch):
 
 
 WATCH_PROMISE = {'merged': 'merges or closes', 'green': 'has green CI', 'red': 'has a failed check',
-                 'completed': 'completes', 'finished': 'finishes (reports done, or ends its turn with nothing pending)',
+                 'completed': 'completes', 'finished': 'finishes (sits done or idle with nothing pending, reports done, or ends)',
                  'asks': 'asks (a pending prompt, a question or a blocker)', 'ended': 'ends'}
 
 
