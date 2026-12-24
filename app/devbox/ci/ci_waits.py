@@ -5,9 +5,11 @@ pinned to its commit when first seen, such as the main build after a merge). The
 fast while any wait is pending (pr_watcher.wait_cycle) and, when the commit's CI finishes or a check fails, sends
 that pane one `github` message and drops the wait. The agent ends its turn instead of polling GitHub.
 
-A `devbox watch` is a wait with a `watch` kind and an `until`: a PR until it is merged, green or red, or a
-workflow run ("owner/repo" with a `workflow` and an optional `branch`) until it completes. A wait-ci wait has
-neither field, which reads as until "ci": the commit's CI finished or a check failed.
+A `devbox watch` is a wait with a `watch` kind and an `until`: a PR until it is merged, green or red, a
+workflow run ("owner/repo" with a `workflow` and an optional `branch`) until it completes, or a descendant
+session (its name, with its `child_uid`) until it finishes, asks or ends. A wait-ci wait has neither field,
+which reads as until "ci": the commit's CI finished or a check failed. The runtime's watches module ends the
+child watches; the PR watcher ends the rest.
 
 Every function here reads and writes the file without awaiting, so the runtime's event loop never interleaves
 two of them. A wait has an id: the watcher updates or ends a wait only while the stored one still has that id,
@@ -29,7 +31,7 @@ URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].
 NUMBER_RE = re.compile(r"^#?(\d+)$")
 COMMIT_RE = re.compile(r"^([\w.-]+/[\w.-]+)@(\S+)$")  # any ref: tags like v1.2.3+build.1, branches like fix#12
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
-UNTILS = {"pr": ("merged", "green", "red"), "run": ("completed",)}
+UNTILS = {"pr": ("merged", "green", "red"), "run": ("completed",), "child": ("finished", "asks", "ended")}
 GITHUB_KINDS = ("pr", "commit", "run")
 CI_REPORTS = ("ci", "red")  # the conditions whose message reports a PR's failed checks
 
@@ -65,7 +67,8 @@ def is_commit(ref):
 
 
 def kind(wait):
-    """What WAIT watches: "pr", "commit" or "run". A wait-ci wait has no kind stored and is read from its ref."""
+    """What WAIT watches: "pr", "commit", "run" or "child". A wait-ci wait has no kind stored and is read from its
+    ref."""
     return wait.get("watch") or ("commit" if is_commit(wait["ref"]) else "pr")
 
 
@@ -77,6 +80,8 @@ def until(wait):
 def _target_key(wait):
     if kind(wait) == "run":
         return "run:%s:%s:%s" % (wait["ref"].lower(), wait["workflow"], wait.get("branch") or "")
+    if kind(wait) == "child":
+        return "child:" + wait["ref"]
     return _key(wait["ref"])
 
 

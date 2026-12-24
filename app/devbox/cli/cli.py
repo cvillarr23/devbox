@@ -753,11 +753,13 @@ def watch_line(watch):
 
 
 WATCH_PROMISE = {'merged': 'merges or closes', 'green': 'has green CI', 'red': 'has a failed check',
-                 'completed': 'completes'}
+                 'completed': 'completes', 'finished': 'finishes (sits done or idle with nothing pending, reports done, or ends)',
+                 'asks': 'asks (a pending prompt, a question or a blocker)', 'ended': 'ends'}
 
 
 def run_watch(args):
-    """`devbox watch`: hand a wait for a PR or a workflow run to devbox, then end the turn instead of polling."""
+    """`devbox watch`: hand a wait for a child, a PR or a workflow run to devbox, then end the turn instead of
+    polling."""
     if args.what == 'list':
         print('\n'.join(watch_line(w) for w in watch_request('list', args.session)['watches']) or 'no watches')
         return
@@ -768,14 +770,17 @@ def run_watch(args):
     timeout = parse_duration(args.timeout) if args.timeout else None
     watch = watch_request('add', args.session, what=args.what, target=args.target, until=args.until, timeout=timeout,
                           workflow=getattr(args, 'workflow', None), ref=getattr(args, 'ref', None))['watch']
-    label = watch['ref'] if args.what == 'pr' else 'the next %s run in %s' % (watch['workflow'], watch['ref'])
+    label = 'the next %s run in %s' % (watch['workflow'], watch['ref']) if args.what == 'run' else watch['ref']
     print('devbox will message you once when %s %s, or when it gives up; end your turn now'
           % (label, WATCH_PROMISE[watch['until']]))
 
 
 def watch_parser(sub):
-    watch = sub.add_parser('watch', help='hand a wait for a PR or a workflow run to devbox: it messages you once')
+    watch = sub.add_parser('watch', help='hand a wait for a child, a PR or a workflow run to devbox: it messages you once')
     forms = watch.add_subparsers(dest='what', required=True)
+    child = forms.add_parser('child', help='until a descendant session finishes, asks something or ends')
+    child.add_argument('target', metavar='SESSION')
+    child.add_argument('--until', required=True, choices=('finished', 'asks', 'ended'))
     pr = forms.add_parser('pr', help='until the PR is merged, its CI is green, or a check fails')
     pr.add_argument('target', nargs='?', metavar='PR', help="owner/repo#N, a PR URL or a number; default: this session's PR")
     pr.add_argument('--until', required=True, choices=('merged', 'green', 'red'))
@@ -784,7 +789,7 @@ def watch_parser(sub):
     run.add_argument('--workflow', required=True, help="the workflow's name, file name or id")
     run.add_argument('--ref', help='only runs on this branch or tag')
     run.add_argument('--until', required=True, choices=('completed',))
-    for form in (pr, run):
+    for form in (child, pr, run):
         form.add_argument('--timeout', metavar='DUR', help='give up and say so after DUR (5m, 2h); default 2h, at most 24h')
     forms.add_parser('list', help="list this session's watches and CI waits")
     cancel = forms.add_parser('cancel', help='cancel the watches with these ids, or all of them')

@@ -46,6 +46,17 @@ You hear about your children as one digest message (`kind: update`, from `devbox
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) shows the pending prompts of your descendants: the question, plan or command each one waits on. It is read-only. Only the user answers prompts, from the dashboard; you can advise the user or message the child.
 
+### Waiting: end your turn, don't poll
+The digest wakes you when something needs a decision, so between decisions end your turn. Every poll re-reads your whole context. For anything the digest doesn't cover, hand the wait to devbox with `devbox watch` (MCP `session_watch`), then end your turn. devbox sends you one message when the condition is met, or when the watch gives up (default 2h, `--timeout` up to 24h):
+
+- `devbox watch child NAME --until finished|asks|ended`: a descendant has been done or idle for a minute with no prompt and no CI wait of its own, reports done, or ends; it has a pending prompt or sends a question or blocker; or it ends.
+- `devbox watch pr OWNER/REPO#N --until merged|green|red`: the PR merges, its CI passes, or a check fails.
+- `devbox watch run OWNER/REPO --workflow release [--ref v1.4.0] --until completed`: a workflow run, such as a release, finishes.
+- `devbox wait-ci OWNER/REPO@SHA`: the build on a commit, such as the merge commit on main.
+- `devbox watch list` and `devbox watch cancel [ID...]`.
+
+Don't write until/while/sleep loops. Don't run `gh pr view`, `gh pr checks` or `gh run` to check on state: the digest and the watches report it. Use `gh pr view` only to read a PR you are reviewing.
+
 ### More than one PR: stack them
 When the work needs several PRs, or a follow-up is ready before the first merges, the child shouldn't wait. Tell it to stack:
 1. Branch from the previous PR's branch, and open the next PR against it: `gh pr create --draft --base <previous branch>`. Its diff then shows only the new work. Start the body with `Stacked on #N`.
@@ -56,6 +67,7 @@ Review a stacked PR against its base and merge bottom-up. Don't merge a PR while
 
 ## Collecting results
 - `devbox msg inbox` shows questions and `done` reports from your children.
-- `devbox wait <child>... --state done [--timeout 30m]` blocks until every named child is in the state (`done`, `idle`, `waiting`, `working` or `ended`; `ended` = the session is gone), without polling: the server holds each request and answers on change. Exit code 0 reached, 1 timeout (no timeout = wait forever), 2 unknown session, 3 other error such as naming a session that isn't your descendant. Only your own descendants may be waited for, the same limit as `devbox kill`. The MCP `session_wait` tool does the same (`names`, `state`, `timeout_seconds`, default 600) and returns `reached`, `timed_out`, `states` and `unknown`.
+- To be told when a child is done, run `devbox watch child NAME --until finished` and end your turn (see Waiting above).
+- `devbox wait <child>... --state done [--timeout 30m]` blocks until every named child is in the state (`done`, `idle`, `waiting`, `working` or `ended`; `ended` = the session is gone), without polling: the server holds each request and answers on change. Exit code 0 reached, 1 timeout (no timeout = wait forever), 2 unknown session, 3 other error such as naming a session that isn't your descendant. Only your own descendants may be waited for, the same limit as `devbox kill`. It holds your turn open, so keep it for short waits in a script. The MCP `session_wait` tool does the same (`names`, `state`, `timeout_seconds`, default 600) and returns `reached`, `timed_out`, `states` and `unknown`.
 - Review the child's branch or PR yourself before reporting it done.
 - End finished children with `devbox kill NAME...`, or `devbox kill --children` for all of yours that are done or idle with no unread urgent messages (lists them and asks first; `--yes` skips the prompt). `devbox kill --self` ends your own session; without `--self` the calling session is refused. The MCP `session_kill` tool does the same but only for your own children and yourself; `devbox kill` over the control socket has the same server-side limit (your descendants and yourself). Exit code 0 only if every named session was ended.

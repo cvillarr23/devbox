@@ -515,7 +515,7 @@ async def _handle(rt, pr, seen, session, fetched=None):
     state = {"session": session, "merged": bool(pr["merged"]), "reviews": sorted(r["id"] for r in reviews),
              "failed": {"sha": oid, "names": failed}, "lifecycle": stage}
     # The UID of the session that first owned the PR stays, so a name reused later does not inherit its releases.
-    keep = seen["uid"] if seen.get("session") == session and seen.get("uid") else _live_uid(rt, session) or _uid(session)
+    keep = seen["uid"] if seen.get("session") == session and seen.get("uid") else live_uid(rt, session) or _uid(session)
     state["uid"], state["merged_at"] = keep, _epoch(pr["mergedAt"])
     if seen.get("released") or ref in _released:
         state["released"] = seen.get("released") or _released[ref]
@@ -860,20 +860,20 @@ def _told_record(session, wait, pr, text):
     return {"ref": _canonical(pr), "sha": ci["sha"], "names": [c["name"] for c in ci["failed"]], "reported_at": time.time()}
 
 
-async def _deliver(rt, session, text, pane):
+async def deliver(rt, session, text, pane, kind="github"):
     """Send one wait's message, always urgent: the agent ended its turn on the promise of a wake-up, whatever its
-    session or the user config say about `github` messages. False when it could not be delivered, so the wait
+    session or the user config say about KIND messages. False when it could not be delivered, so the wait
     stays and is tried again."""
     try:
         pane = pane or message_router._primary_pane(rt, session)
-        await message_router._route(rt, SENDER, session, pane, "github", text, "urgent")
+        await message_router._route(rt, SENDER, session, pane, kind, text, "urgent")
         return True
     except (ValueError, OSError) as exc:
-        print("pr_watcher: %s: could not deliver a CI wait: %s" % (session, exc), file=sys.stderr)
+        print("pr_watcher: %s: could not deliver a wait's message: %s" % (session, exc), file=sys.stderr)
         return False
 
 
-def _live_uid(rt, name):
+def live_uid(rt, name):
     """NAME's uid while it is a live session (a session without one gets it now); "" when it is not live; None
     when the uid cannot be read right now, which is no verdict on the session."""
     if name not in rt.sessions:
@@ -896,11 +896,11 @@ async def _settle(rt, session, wait, pr, now, failure=None):
         ended, text, wait = await _wait_outcome(session, wait, pr, now, failure)
     if not ended or not ci_waits.current(session, wait):
         return
-    if not ci_waits.owned_by(session, wait, _live_uid(rt, session)):
+    if not ci_waits.owned_by(session, wait, live_uid(rt, session)):
         return  # killed or recreated under the same name during the fetches; drop_stale ends the wait
     if not wait.get("outcome"):
         wait = ci_waits.record_outcome(session, wait, text, _told_record(session, wait, pr, text))
-    if await _deliver(rt, session, text, wait.get("pane")):
+    if await deliver(rt, session, text, wait.get("pane")):
         if wait.get("told"):
             ci_waits.mark_told(**wait["told"])
     elif now < wait["deadline"] + DELIVERY_GRACE:
@@ -908,10 +908,10 @@ async def _settle(rt, session, wait, pr, now, failure=None):
     ci_waits.finish(session, wait)
 
 
-def _live_uids(rt):
+def live_uids(rt):
     """{session: uid} for the live sessions that have waits, so a wait never outlives its session. A uid that
     cannot be read now is None."""
-    return {name: _live_uid(rt, name) for name in {s for s, _ in ci_waits.all_waits()} & set(rt.sessions)}
+    return {name: live_uid(rt, name) for name in {s for s, _ in ci_waits.all_waits()} & set(rt.sessions)}
 
 
 def _target(wait):
@@ -1018,7 +1018,7 @@ async def wait_cycle(rt, now=None, due=frozenset(), polling=True):
     what was settled; a wait past its deadline ends without a fetch. DUE is the PR keys push said have news; a
     polling pass also reads every target push does not cover, a push pass (POLLING false) only DUE. The runtime
     runs it in the background, one at a time, within WAIT_BUDGET."""
-    ci_waits.drop_stale(_live_uids(rt))
+    ci_waits.drop_stale(live_uids(rt))
     now = now or time.time()
     waits = [(s, w) for s, w in ci_waits.all_waits() if ci_waits.kind(w) in ci_waits.GITHUB_KINDS]
     for session, wait in waits:

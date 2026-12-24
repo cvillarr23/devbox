@@ -524,13 +524,15 @@ def _tools():
                                 "(the main build after a merge); default: this session's PR"),
                   'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
                   'action': _string('add (default), list or cancel', enum=['add', 'list', 'cancel'])}), ci_wait),
-        ('session_watch', 'Hand a wait to devbox instead of polling gh or looping on sleep: returns at once, then devbox '
-                          'sends you one message when a PR is merged, has green CI or a failed check, or a workflow '
-                          'run (a release) completes, or when it gives up. End your turn after calling it.',
-         _schema({'what': _string('pr or run', enum=['pr', 'run']),
-                  'target': _string("pr: OWNER/REPO#N, a PR URL or N (default: this session's PR); run: OWNER/REPO"),
-                  'until': _string('pr: merged, green or red; run: completed',
-                                   enum=['merged', 'green', 'red', 'completed']),
+        ('session_watch', 'Hand a wait to devbox instead of polling gh, session_wait or sleep loops: returns at once, '
+                          'then devbox sends you one message when a descendant session finishes, asks something or '
+                          'ends, a PR is merged, has green CI or a failed check, or a workflow run (a release) '
+                          'completes, or when it gives up. End your turn after calling it.',
+         _schema({'what': _string('child, pr or run', enum=['child', 'pr', 'run']),
+                  'target': _string("child: the session name; pr: OWNER/REPO#N, a PR URL or N (default: this "
+                                    "session's PR); run: OWNER/REPO"),
+                  'until': _string('child: finished, asks or ended; pr: merged, green or red; run: completed',
+                                   enum=['finished', 'asks', 'ended', 'merged', 'green', 'red', 'completed']),
                   'workflow': _string("run: the workflow's name, file name or id"),
                   'ref': _string('run: only runs on this branch or tag'),
                   'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
