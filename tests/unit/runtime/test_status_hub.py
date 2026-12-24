@@ -1210,3 +1210,62 @@ async def test_a_child_given_its_uid_after_it_started_is_not_reported_again(rt):
     store.ensure_uid('child', create=True)  # uids are given lazily, e.g. on the child's first done
     await rt.hub.tick()
     assert [r['child'] for r in events.read('pm', 'child_started', 0)] == ['child']
+
+
+# --- Stats: the tick meter and the per-session sidecar ---
+
+def _usage_status(name, discovered=None):
+    signals = {'session_id': 'c1', 'failures': {'count': 2}, 'subagents': {'done': 1, 'seconds': 4}}
+    return {'state': 'working', 'agents': [{'agent': 'claude', 'session_id': 'c1', 'updated_at': 1, 'signals': signals}]}
+
+
+@pytest.mark.asyncio
+async def test_ticks_are_timed_and_a_failed_one_is_counted(rt, monkeypatch, capsys):
+    add(rt, 'one')
+    await rt.hub.tick()
+
+    def broken(*args):
+        raise OSError('disk gone')
+    monkeypatch.setattr(rt.hub, '_compute', broken)
+    await rt.hub.tick()
+    (day,) = rt.hub.meter.pending().values()
+    assert sum(day['counts']) == 2 and day['failures'] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_hub_keeps_each_sessions_sidecar_on_its_worker_thread(rt, monkeypatch):
+    import threading
+    from devbox.agents import usage
+    from devbox.store import stats
+    totals = {'input': 100, 'output': 10, 'read': 0, 'write_5m': 0, 'write_1h': 0}
+    add(rt, 'one')
+    store.update_meta('one', {'title': 't'})
+    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+    monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {
+        'model': 'claude-opus-5-5', 'totals': totals, 'models': {'claude-opus-5-5': {'totals': totals, 'cost': 0.1}}})
+    writes, real = [], stats.record
+
+    def record(*args, **kwargs):
+        writes.append(threading.current_thread() is threading.main_thread())
+        return real(*args, **kwargs)
+    monkeypatch.setattr(stats, 'record', record)
+    await rt.hub.tick()
+    await rt.hub.tick()  # nothing changed: nothing written
+    assert writes == [False]
+    car = json.loads((Path(store.session_dir('one')) / stats.SIDECAR).read_text())
+    (day,) = car['days'].values()
+    assert day['tokens']['opus-5-5']['input'] == 100 and day['failures'] == 2 and car['env_type'] == 'local'
+
+
+@pytest.mark.asyncio
+async def test_a_failed_sidecar_write_does_not_fail_the_tick(rt, monkeypatch, capsys):
+    from devbox.store import stats
+    add(rt, 'one')
+    store.update_meta('one', {'title': 't'})
+    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+
+    def broken(*args, **kwargs):
+        raise OSError('disk full')
+    monkeypatch.setattr(stats, 'record', broken)
+    await rt.hub.tick()
+    assert rt.hub.fresh and 'could not record stats: disk full' in capsys.readouterr().out

@@ -539,6 +539,78 @@ def run_report(args):
     return 0
 
 
+def run_stats(args):
+    found = request('/api/stats?since=%d' % args.since)
+    print(json.dumps(found, indent=2) if args.json else '\n'.join(stats_lines(found)))
+
+
+def stats_lines(found):
+    """`devbox stats` as text: sessions, cost and reliability from the gateway's summary."""
+    summary = found['summary']
+    sessions, cost, reliability = summary['sessions'], summary['cost'], summary['reliability']
+    lines = ['Last %d days (UTC). Costs are estimates at list prices; nothing leaves this machine.' % found['since'], '',
+             '%-13s %d%s' % ('Sessions', sessions['total'], _breakdown(sessions['by_role'])),
+             '%-13s %s' % ('Agents', _pairs(sessions['by_agent']) or '-'),
+             '%-13s p50 %s, p90 %s' % ('Lifetime', _duration(sessions['lifetime_seconds']['p50']),
+                                         _duration(sessions['lifetime_seconds']['p90'])),
+             '%-13s %d' % ('PRs merged', sessions['prs_merged']), '',
+             '%-13s %s%s, per merged PR %s' % ('Cost', _usd(cost['usd']), _breakdown(cost['by_role'], _usd),
+                                               _usd(cost['per_merged_pr']))]
+    lines += ['  %-11s %-9s %s' % (family, _usd(cost['by_family'].get(family)), _token_line(tokens))
+              for family, tokens in sorted(cost['tokens'].items())]
+    lines += ['', '%-13s per 100 sessions (count)' % 'Reliability']
+    lines += ['  %-18s %7s  (%s)' % (kind, _rate(reliability['per_100_sessions'].get(kind)), count)
+              for kind, count in reliability['counts'].items()]
+    tick = reliability['tick']
+    lines += ['', '%-13s p50 %s, p95 %s, %d failed of %d' % ('Status tick', _ms(tick['p50']), _ms(tick['p95']),
+                                                            tick['failures'], tick['count'])]
+    return lines
+
+
+def _breakdown(values, show=str):
+    return ' (%s)' % ', '.join('%s %s' % (k, show(v)) for k, v in sorted(values.items())) if values else ''
+
+
+def _pairs(values):
+    return ', '.join('%s %s' % (k, v) for k, v in sorted(values.items()))
+
+
+def _token_line(tokens):
+    return '  '.join('%s %s' % (_tokens(tokens.get(kind, 0)), label)
+                     for kind, label in (('input', 'in'), ('output', 'out'), ('read', 'cache read'), ('write', 'cache write')))
+
+
+def _usd(value):
+    return '-' if value is None else '$%.2f' % value
+
+
+def _rate(value):
+    return '-' if value is None else '%.1f' % value
+
+
+def _ms(seconds):
+    return '-' if seconds is None else '%d ms' % round(seconds * 1000)
+
+
+def _tokens(count):
+    for scale, unit in ((1e9, 'G'), (1e6, 'M'), (1e3, 'k')):
+        if count >= scale:
+            return '%.1f%s' % (count / scale, unit)
+    return str(int(count))
+
+
+def _duration(seconds):
+    if seconds is None:
+        return '-'
+    minutes = int(seconds) // 60
+    if minutes < 60:
+        return '%dm' % minutes if minutes else '%ds' % int(seconds)
+    hours, minutes = divmod(minutes, 60)
+    if hours < 48:
+        return '%dh%02dm' % (hours, minutes) if minutes else '%dh' % hours
+    return '%dd%dh' % divmod(hours, 24)
+
+
 def with_view_url(result):
     from devbox.store import devbox_store
     view_url = devbox_store.public_view_url(result['session'])
@@ -1226,6 +1298,9 @@ def main():
         report.add_argument('--no-errors', dest='skip', action='append_const', const='errors')
         report.add_argument('--session', help='override automatic detection (used to open the browser)')
         report.set_defaults(skip=[])
+        stats = sub.add_parser('stats', help='usage, cost and reliability numbers of this install, from local data only')
+        stats.add_argument('--since', metavar='DAYS', type=int, default=7, help='the last DAYS UTC days, today included (default 7)')
+        stats.add_argument('--json', action='store_true')
         update = sub.add_parser('update', help='check for a new devbox release and install it (native macOS)')
         update.add_argument('--check', action='store_true', help='only say whether a release is available')
         update.add_argument('--yes', action='store_true', help='install without asking')
@@ -1305,6 +1380,8 @@ def main():
             sys.exit(run_wait(args))
         if args.command == 'report':
             sys.exit(run_report(args))
+        if args.command == 'stats':
+            return run_stats(args)
         if args.command == 'spawn':
             return run_spawn(args)
         if args.command == 'kill':

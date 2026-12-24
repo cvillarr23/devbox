@@ -58,6 +58,7 @@ def ttyd_client_options():
 
 
 DEFAULT_SPAWN_LIMIT = 5
+STATS_FLUSH_TICKS = 300  # poll ticks (seconds) between two writes of the tick meter to the stats folder
 
 
 def spawn_limit():
@@ -653,6 +654,17 @@ class Runtime:
             except Exception as exc:
                 print('Could not rebuild the history index: %s' % exc, flush=True)
         task = asyncio.get_running_loop().create_task(rebuild())
+        self._deferred.add(task)
+        task.add_done_callback(self._deferred.discard)
+
+    def _flush_stats_later(self):
+        """Write the status hub's tick meter to the stats folder, off the event loop and in a task of its own."""
+        async def flush():
+            try:
+                await asyncio.to_thread(self.hub.meter.flush)
+            except Exception as exc:
+                print('Could not save the tick stats: %s' % exc, flush=True)
+        task = asyncio.get_running_loop().create_task(flush())
         self._deferred.add(task)
         task.add_done_callback(self._deferred.discard)
 
@@ -1599,6 +1611,8 @@ class Runtime:
             await asyncio.gather(*(self._poll_remote(name, remote) for name, remote in list(self.remotes.items())))
             # After the remote snapshots, so a remote change reaches the hub in the same second.
             await self.hub.tick()
+            if ticks % STATS_FLUSH_TICKS == 0:
+                self._flush_stats_later()
             if ticks % 5 == 0:
                 with contextlib.suppress(Exception):
                     await asyncio.to_thread(self._nudge_local)
@@ -1766,6 +1780,8 @@ class Runtime:
             entry['restore'] = entry['connection'] == 'connected' or bool(entry.get('restore_pending'))
         for name in list(self.children):
             await self.disconnect(name)
+        with contextlib.suppress(Exception):  # best effort, after the cleanup that matters
+            await asyncio.wait_for(asyncio.to_thread(self.hub.meter.flush), 5)
 
 
 def _attention_options(args, now):

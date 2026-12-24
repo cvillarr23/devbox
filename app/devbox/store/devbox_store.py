@@ -143,11 +143,11 @@ def _locked(name, create=True):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def _atomic_write(path, text):
+def _atomic_write(path, text, mode=0o644):
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
     try:
         with os.fdopen(fd, "w") as f:
-            os.fchmod(f.fileno(), 0o644)
+            os.fchmod(f.fileno(), mode)
             f.write(text)
         _hand_to_owner(tmp)
         os.replace(tmp, path)
