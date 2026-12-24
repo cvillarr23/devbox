@@ -1850,7 +1850,10 @@ def test_the_watch_operation_starts_lists_and_cancels_pr_and_run_watches(waits):
     ({"what": "run", "target": "o/r", "until": "merged", "workflow": "ci"}, "--until completed"),
     ({"what": "run", "target": "nope", "until": "completed", "workflow": "ci"}, "owner/repo"),
     ({"what": "run", "target": "o/r", "until": "completed"}, "needs --workflow"),
-    ({"what": "child", "target": "c1", "until": "finished"}, "watch pr or run"),
+    ({"what": "tree", "target": "c1", "until": "finished"}, "watch child, pr or run"),
+    ({"what": "child", "target": "c1", "until": "finished"}, "c1 is not a live descendant of c10"),
+    ({"what": "child", "target": "c10", "until": "finished"}, "one of your child sessions"),
+    ({"what": "child", "target": "c1", "until": "merged"}, "--until finished|asks|ended"),
     ({"action": "remove"}, "action must be"),
 ])
 def test_the_watch_operation_refuses_what_it_cannot_watch(waits, args, error):
