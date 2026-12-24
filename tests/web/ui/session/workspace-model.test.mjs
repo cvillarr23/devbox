@@ -176,6 +176,7 @@ test('activeTab maps the workspace mode onto the bottom tabs', () => {
   assert.equal(M.activeTab('pm', false), 'terminal');
   assert.equal(M.activeTab('child', false), 'children');
   assert.equal(M.activeTab('board', false), 'board');
+  assert.equal(M.activeTab('graph', false), 'graph');
   assert.equal(M.activeTab('prompts', true), 'children');
 });
 
