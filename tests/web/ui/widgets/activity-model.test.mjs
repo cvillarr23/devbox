@@ -101,6 +101,19 @@ test('a child_ended record shows its PR string', () => {
   assert.equal(row.text, 'a ended (done) · o/r#9');
 });
 
+test('the events that woke the PM carry a badge, and the wake says what it covered', () => {
+  const ev = [{at: 10, type: 'child_done', child: 'a'}, {at: 11, type: 'pr', child: 'b', ref: 'o/r#1', to: 'ready'},
+    {at: 12, type: 'child_ended', child: 'c'},
+    {at: 70, type: 'digest', woke: true, reasons: [{type: 'child_ended', at: 12}, {type: 'child_done', at: 10}],
+      needs: 1, finished: 1, quiet: 1, held_min: 1}];
+  const rows = A.timelineRows(ev);
+  assert.deepEqual(rows.map((r) => r.woke), [false, true, false, true]);
+  assert.equal(rows[0].text, 'woke the PM: 1 need you · 1 finished · 1 quiet (held 1 min)');
+  assert.equal(rows[3].text, 'a reported done');
+  assert.deepEqual(A.systemRow(rows[1], 0).stage, {text: 'woke PM', tone: 'waiting'});
+  assert.equal(A.systemRow(rows[2], 0).stage, null, 'quiet news has no badge');
+});
+
 test('timeline rows are newest first, filter by type and keep unknown types', () => {
   const ev = [{at: 1, type: 'pr', child: 'a', ref: 'o/r#5', from: null, to: 'open', url: 'https://x/5'},
     {at: 2, type: 'user_action', actor: 'user', action: 'merge', target: 'a', result: 'merged'},

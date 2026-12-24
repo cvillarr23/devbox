@@ -210,6 +210,16 @@ SETTINGS = (
             'Seconds to wait after the newest message so a burst gets one nudge.'),
     Setting('messages.waiting_after', 'int', 300, 'Messages', 'live',
             'Seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken.'),
+    Setting('messages.wake_filter', 'bool', True, 'Messages', 'live',
+            'Wake a PM only for decisions: roll finished children up into one wake, time what can wait by the PM\'s '
+            'prompt cache and keep other news for the next wake. Off: every digest is sent and done messages wake the PM, as before.'),
+    Setting('messages.rollup_after', 'int', 180, 'Messages', 'live',
+            'Seconds a finished child waits for others to finish, so they wake the PM once.'),
+    Setting('messages.rollup_max', 'int', 900, 'Messages', 'live',
+            'Most seconds a finished child waits for others, counted from the first.'),
+    Setting('messages.cold_hold', 'int', 1800, 'Messages', 'live',
+            'Seconds finished children and merge-ready PRs are held for a PM whose prompt cache has expired. '
+            'Questions, blockers and pending prompts still wake it at once.'),
     Setting('hooks.session_state', 'bool', True, 'Messages', 'live',
             'On session start, resume and /clear, show the agent its hand-off status and open Needs-me items (a few lines).'),
     Setting('hooks.needs_notice', 'bool', True, 'Messages', 'live',

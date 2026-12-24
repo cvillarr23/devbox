@@ -1,6 +1,7 @@
 """Single-user session lifecycle, remote control, and explicit TCP forwards."""
 import asyncio
 import contextlib
+import datetime
 import functools
 import itertools
 import json
@@ -82,6 +83,22 @@ def _same_prompt(watched, prompt):
     if watched.get('prompt_id') is not None:
         return prompt.get('id') == watched['prompt_id']
     return prompt.get('type') == watched['type']
+
+
+def _pm_cache(node):
+    """{last_at, ttl} of a PM's prompt cache from its tree node's usage (the transcript's last turn), for the
+    digest's wake timing; None when its agent has recorded none."""
+    usage = node.get('usage') or {}
+    stamp, ttl = usage.get('last_at'), usage.get('ttl')
+    if not (isinstance(stamp, str) and isinstance(ttl, (int, float))):
+        return None
+    try:
+        last = datetime.datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=datetime.timezone.utc)
+    return {'last_at': last.timestamp(), 'ttl': ttl}
 
 
 class Remote:
@@ -1555,7 +1572,8 @@ class Runtime:
                        if c in nodes and nodes[c]['prompts']}
             try:
                 unknown = {c for c in node['children'] if c in nodes and nodes[c].get('state') == 'unavailable'}
-                digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown)
+                digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown,
+                                                 _pm_cache(node))
                 if digest:
                     body, urgent, watch = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,

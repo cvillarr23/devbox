@@ -21,6 +21,8 @@ const EVENTS = [
   {at: at(21, 10, 47), type: 'pr', child: 'ui-369', ref: 'acme/web#412', from: null, to: 'draft', url: 'https://github.com/acme/web/pull/412'},
   {at: at(21, 11, 1), type: 'prompt', child: 'ui-369', action: 'opened', prompt_type: 'permission'},
   {at: at(21, 11, 3), type: 'user_action', actor: 'user', action: 'answer', target: 'ui-369', result: 'allowed'},
+  {at: at(21, 11, 4), type: 'child_done', child: 'ui-370'},
+  {at: at(21, 11, 7), type: 'digest', woke: true, reasons: [{type: 'child_done', at: at(21, 11, 4)}], needs: 0, finished: 1, quiet: 2, held_min: 3},
 ];
 
 // The widget's filter state over fixed data, so the catalog's chips, author and search all work.
