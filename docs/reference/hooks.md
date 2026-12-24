@@ -24,8 +24,8 @@ Status: **registered** means devbox installs a hook for the event; offered means
 
 | Event | Claude 2.1.289 | Codex 0.180 | Fields devbox reads | What devbox does |
 |---|---|---|---|---|
-| `SessionStart` | **registered** | **registered** | `session_id`, `transcript_path`, `cwd`, `model`, `source` | State `idle`. Clears the pending prompt. Writes the pane record and `resume.json`. Injects the hand-off status, open Needs-me items and unread messages as `additionalContext`. |
-| `UserPromptSubmit` | **registered** | **registered** | `transcript_path` | State `working`. Clears the pending prompt. Injects unread messages, a Needs-me notice and a context-size notice as `additionalContext`. The prompt text is not kept. |
+| `SessionStart` | **registered** | **registered** | `session_id`, `transcript_path`, `cwd`, `model`, `source` | State `idle`. Clears the pending prompt. Writes the pane record and `resume.json`. Injects the hand-off status, open Needs-me items and unread messages as `additionalContext`, and marks those messages read. |
+| `UserPromptSubmit` | **registered** | **registered** | `transcript_path` | State `working`. Clears the pending prompt. Injects unread messages, a Needs-me notice and a context-size notice as `additionalContext`, and marks those messages read. The prompt text is not kept. |
 | `PreToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id` | State `working`. Adds the tool to the pane's recent tools (name, id and a hash of the input, last 8). |
 | `PermissionRequest` | **registered** | **registered** | `tool_name`, `tool_input`, `permission_suggestions` | State `waiting`. Writes the pending prompt (permission, question or plan) with the agent's last words from the transcript. Neither harness sends `tool_use_id`, so it comes from the matching `PreToolUse`. |
 | `PostToolUse` | **registered** | **registered** | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` | State `working`. Clears the matching pending prompt and recent tool. Claude's `TodoWrite` is mirrored into the session's todo widget, and its counts go to the signals, as do the counts of Codex's `update_plan` (`tool_input.plan`: `step` and `status`; the todo widget doesn't mirror it, and a subagent's plan is ignored). A shell call whose output shows a new commit or a new PR is a checkpoint. |
@@ -33,7 +33,7 @@ Status: **registered** means devbox installs a hook for the event; offered means
 | `PostToolBatch` | offered | — | | |
 | `PermissionDenied` | offered | — | | |
 | `Notification` | **registered** | — | `notification_type` | State `waiting` for `permission_prompt` and `elicitation_dialog`, through the matcher. A `permission_prompt` with no `PermissionRequest` before it describes the newest tool. |
-| `Stop` | **registered** | **registered** | `stop_hook_active`, `last_assistant_message` | State `done`. Clears the pending prompt. Blocks the stop once (`decision: block`) when urgent messages are unread or the journal reminder is due. Keeps the first line of the agent's last message as the summary. |
+| `Stop` | **registered** | **registered** | `stop_hook_active`, `last_assistant_message` | State `done`. Clears the pending prompt. Blocks the stop once (`decision: block`) when urgent messages are unread or the journal reminder is due, and marks those messages read. Keeps the first line of the agent's last message as the summary. |
 | `StopFailure` | **registered** | — | `error` | Fires instead of `Stop` when a turn ends on an API error (rate limit, authentication, server error). State `done`. Clears the pending prompt. Keeps the error type until the next `Stop`. |
 | `SubagentStart` | **registered** | **registered** | `agent_id`, `agent_type` | Adds the subagent to the pane's active subagents. State unchanged. |
 | `SubagentStop` | **registered** | **registered** | `agent_id` | Fires instead of `Stop` for a subagent. Moves it from active to done and adds its run time. State unchanged. Payload also has `agent_type`, `agent_transcript_path`, `stop_hook_active` and `last_assistant_message`. |
@@ -101,7 +101,7 @@ The pane files are removed on `SessionEnd`, or when the agent process is gone.
 Never kept: prompts, tool inputs other than what's listed above, tool output other than the commit line or the PR URL, and file contents.
 
 What hooks send back:
-- `additionalContext` on `SessionStart` and `UserPromptSubmit`: unread messages and the session's structured state (see `devbox.messaging.hook_context`).
+- `additionalContext` on `SessionStart` and `UserPromptSubmit`: unread messages (marked read as they are injected) and the session's structured state (see `devbox.messaging.hook_context`).
 - `decision: block` on `Stop`, once per stop, for urgent unread messages or the journal reminder.
 
 ## Where signals go

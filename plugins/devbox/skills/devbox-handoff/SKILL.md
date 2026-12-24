@@ -27,7 +27,6 @@ A hand-off is structured, not a notes paragraph:
    devbox handoff show          # the current status block, open Needs-me items, recent journal
    devbox events --limit 50     # this session's event log
    devbox prompts               # PM: children's pending prompts
-   devbox-msg inbox             # unread messages
    ```
 
    Check PR and issue state with `gh pr view` / `gh issue view` rather than from memory.

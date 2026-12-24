@@ -39,7 +39,7 @@ from devbox.agents import pane_input  # noqa: E402
 
 A, B, C = 'msgchk-a', 'msgchk-b', 'msgchk-c'
 HOME_DIR = Path.home() / 'msgchk'
-POINTER = '1 devbox message: run devbox-msg inbox --unread'
+POINTER = '1 devbox message'
 
 AGENT = r'''
 import json, os, subprocess, sys, time

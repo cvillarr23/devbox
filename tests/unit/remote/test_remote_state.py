@@ -142,7 +142,7 @@ def test_idle_remote_agent_is_nudged_about_urgent_mail(pods, instant, monkeypatc
     state = _snapshot(target)['states']['child']
     assert state['unread'] == 1
     assert done.wait(5)
-    assert calls == [('child', '3', '1 devbox message: run devbox-msg inbox --unread')]
+    assert calls == [('child', '3', '1 devbox message')]
 
 
 def test_busy_agent_and_quiet_mail_are_not_nudged(pods, instant, monkeypatch):
