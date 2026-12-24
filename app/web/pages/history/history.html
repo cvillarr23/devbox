@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>devbox · history</title>
+<link rel="stylesheet" href="/static/ui/theme/tokens.css">
+<link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/static/ui/theme/base.css">
+<style>
+/* Page layout only: components bring their own look. */
+body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/var(--lh) var(--font-sans) }
+.history-main { max-width: 960px; margin: 0 auto; padding: var(--s-4) var(--s-4) var(--s-7); display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) }
+.history-tools { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center }
+.history-tools .grow { flex: 1 }
+.history-sum { color: var(--muted); font-size: var(--fs-sm) }
+.history-crumb { color: inherit; text-decoration: none }
+#history-q { width: 18rem; max-width: 100% }
+</style>
+<!--devbox-importmap-->
+<script type="module" src="/static/ui/theme/boot.js"></script>
+</head>
+<body>
+<div id="history"></div>
+<script type="module" src="/static/pages/history/history.js"></script>
+</body>
+</html>

@@ -38,7 +38,7 @@ export {UpdateBanner} from './app/update-banner.js';
 export {NeedRow, NeedsList, PmNeeds} from './widgets/needs/needs.js';
 export {TodoList} from './widgets/todo/todo.js';
 export {WorkBoard, Effort, Decisions} from './widgets/board/board.js';
-export {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree} from './session/graph.js';
+export {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree, GraphHistory} from './session/graph.js';
 export {Markdown} from './base/markdown.js';
 export {usePoll, pollScheduler, browserEnv} from './base/use-poll.js';
 export {LegacyWidget, mountLegacy} from './widgets/legacy-widget.js';

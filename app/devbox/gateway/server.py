@@ -1517,6 +1517,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/doctor', doctor)
     app.router.add_get('/settings', lambda _: page('settings/settings.html'))
     app.router.add_get('/graph', lambda _: page('graph/graph.html'))
+    app.router.add_get('/history', lambda _: page('history/history.html'))
     app.router.add_get('/dev/components', lambda _: page('catalog/catalog.html'))
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)

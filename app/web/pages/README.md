@@ -8,9 +8,10 @@ One HTML page per dashboard route, with the scripts only that page uses:
 | `/view/<name>` | `view.html` | `view.js`, `panes.js`, `widget-host.js` |
 | `/settings` | `settings/settings.html` | `settings/settings.js`, `settings-api.js`, `settings-sections.js`, `settings-environments.js`, `settings-updates.js` |
 | `/graph` | `graph/graph.html` | `graph/graph.js` |
+| `/history` | `history/history.html` | `history/history.js` |
 | `/dev/components` | `catalog/catalog.html` | `catalog/catalog.js` |
 
-Settings, graph and catalog each have a folder. The home page and the session page stay at the top. Tabs opened before an upgrade load the session page's `panes.js` and `widget-host.js` lazily, so those URLs must not change.
+Settings, graph, history and catalog each have a folder. The home page and the session page stay at the top. Tabs opened before an upgrade load the session page's `panes.js` and `widget-host.js` lazily, so those URLs must not change.
 
 `server.page()` reads the HTML from here, by its path under `pages/`. It fills in `__DEVBOX_CONFIG__`, inlines the import map and tags every `/static/` URL. A new page script imports from `devbox/ui` and uses the shared components. See [Dashboard UI](../../../docs/design/ui.md).
 

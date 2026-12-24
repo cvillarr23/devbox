@@ -7,12 +7,13 @@ import {html, cx} from '../base/html.js';
 import {Icon} from '../base/icons.js';
 import {Badge, Dot, PR, PRBadge, WorkItem} from '../base/badge.js';
 import {Progress} from '../base/progress.js';
-import {FilterBar} from '../base/chip.js';
+import {FilterBar, Chip} from '../base/chip.js';
+import {Seg} from '../base/fields.js';
 import {IconButton, Button} from '../base/button.js';
 import {Card} from '../containers/card.js';
 import {Empty} from '../base/states.js';
 import {Section} from '../containers/section.js';
-import {sessionId, level, reasonText, progress, rollupText} from './graph-model.js';
+import {sessionId, level, reasonText, endedText, progress, rollupText} from './graph-model.js';
 import {List, Row} from '../containers/list.js';
 import {get} from '../widgets/registry.js';
 import {safeUrl} from '../base/safe-url.js';
@@ -41,8 +42,9 @@ function sessionLabel(n, pm) {
   return parts.filter(Boolean).join(', ');
 }
 
-// What the meta line says: why the session needs you or should be checked, else its name.
-const metaText = (s) => (['needs', 'check'].includes(level(s)) && reasonText(s)) || s.name;
+// What the meta line says: when an ended session ended, why a live one needs you or should be checked,
+// else its name.
+const metaText = (s) => (s.ended ? `${s.name} · ${endedText(s)}` : (['needs', 'check'].includes(level(s)) && reasonText(s)) || s.name);
 // A PM counts its descendants at the needs level; anyone else counts its open needs.
 const needsCount = (s) => (s.rollup ? s.rollup.needs : s.needs) || 0;
 
@@ -71,7 +73,7 @@ export const nodeClick = (n, selected, onSelect, onOpen) => () => {
  * box is a button, so Tab reaches it; a click or Enter selects it, and another opens it (onOpen). */
 export function GraphNode({n, selected, dim, onSelect, onOpen}) {
   if (n.kind === 'repo') return html`<div class="dx-gnode repo" style=${box(n)}><span class="rl">${n.label}</span></div>`;
-  const common = {class: cx('dx-gnode', n.kind, selected && 'sel', dim && 'dim'), style: box(n), 'aria-pressed': String(!!selected), onClick: nodeClick(n, selected, onSelect, onOpen)};
+  const common = {class: cx('dx-gnode', n.kind, n.hist && 'hist', selected && 'sel', dim && 'dim'), style: box(n), 'aria-pressed': String(!!selected), onClick: nodeClick(n, selected, onSelect, onOpen)};
   if (n.kind === 'session') return html`<${SessionNode} n=${n} common=${common}/>`;
   if (n.kind === 'epic') return html`<${EpicNode} n=${n} common=${common}/>`;
   if (n.kind === 'subagent') return html`<button type="button" ...${common} aria-label=${`Subagent ${n.label}`}><${Icon} n="bot"/><span class="tt">${n.label}</span></button>`;
@@ -90,25 +92,28 @@ const blocking = (e) => e.kind === 'dep' || (e.kind === 'relates' && e.label ===
 const ARROWED = new Set(['relates', 'dep']);
 
 /** One edge: parent session (solid), works on or opened (light), part of an epic (dotted), a blocking
- * link (red, dashed, arrowed) and any other link between issues (dashed, arrowed). */
+ * link (red, dashed, arrowed), any other link between issues (dashed, arrowed) and an earlier PM to the
+ * one that took over (dashed). An edge to anything only ended sessions reach is greyed and dashed. */
 export function GraphEdge({e, dim}) {
   const marker = ARROWED.has(e.kind) ? (blocking(e) ? 'url(#dx-garrow-bad)' : 'url(#dx-garrow)') : undefined;
-  return html`<path class=${cx('dx-gedge', e.kind, blocking(e) && 'blocks', dim && 'dim')} d=${e.d} marker-end=${marker}><title>${e.label || ''}</title></path>`;
+  return html`<path class=${cx('dx-gedge', e.kind, blocking(e) && 'blocks', e.hist && 'hist', dim && 'dim')} d=${e.d} marker-end=${marker}><title>${e.label || ''}</title></path>`;
 }
 
 /** What LAYOUT draws, for the legend: which edge styles and halos appear. */
 export function legendOf(layout) {
   const sessions = layout.nodes.filter((n) => n.kind === 'session').map((n) => n.session);
   return {blocks: layout.edges.some(blocking), relates: layout.edges.some((e) => e.kind === 'relates' && !blocking(e)),
-    epic: layout.edges.some((e) => e.kind === 'epic'), soon: sessions.some((s) => level(s) === 'check')};
+    epic: layout.edges.some((e) => e.kind === 'epic'), soon: sessions.some((s) => level(s) === 'check'),
+    hist: layout.nodes.some((n) => n.hist), preceded: layout.edges.some((e) => e.kind === 'preceded')};
 }
 
-/** The legend. has: {blocks, relates, epic, soon} turns on the entries for what the graph draws. */
+/** The legend. has: {blocks, relates, epic, soon, hist, preceded} turns on the entries for what the graph draws. */
 export function GraphLegend({has = {}}) {
   return html`<div class="dx-glegend" aria-label="Legend"><span><i class="ln parent"></i>parent session</span><span><i class="ln link"></i>works on, opened</span>
     ${has.epic && html`<span><i class="ln epic"></i>part of epic</span>`}${has.blocks && html`<span><i class="ln blocks"></i>blocks</span>`}
     ${has.relates && html`<span><i class="ln relates"></i>relates to</span>`}<span><i class="ring waiting"></i>needs you</span>
-    ${has.soon && html`<span><i class="ring soon"></i>check soon</span>`}</div>`;
+    ${has.soon && html`<span><i class="ring soon"></i>check soon</span>`}${has.preceded && html`<span><i class="ln preceded"></i>preceded by</span>`}
+    ${has.hist && html`<span><i class="ring hist"></i>ended</span>`}</div>`;
 }
 
 const KIND_LABELS = [['session', 'Sessions'], ['wi', 'Work items'], ['pr', 'PRs'], ['repo', 'Repos'], ['epic', 'Epics'], ['links', 'Blocked-by'], ['subagent', 'Subagents']];
@@ -119,6 +124,16 @@ export function GraphFilters({kinds, onKinds, counts = {}, needsOnly, onNeedsOnl
     {value: 'needs', label: 'Needs me only', icon: 'flag', pressed: needsOnly}];
   const toggle = (v) => (v === 'needs' ? onNeedsOnly(!needsOnly) : onKinds({...kinds, [v]: !kinds[v]}));
   return html`<${FilterBar} multi label="Node types" options=${options} onChange=${toggle} trailing=${trailing}/>`;
+}
+
+export const HISTORY_RANGES = ['7d', '30d', 'all'];
+
+/** The History chip: off by default; on, it adds ended sessions, merged PRs and closed issues in RANGE
+ * (7d, 30d or all), whose Seg sits beside it. range '' is off; onRange(range) turns it on, changes it or
+ * ('') turns it off. */
+export function GraphHistory({range, onRange, last = '7d'}) {
+  return html`<span class="dx-ghistory"><${Chip} pressed=${!!range} icon="clock" onClick=${() => onRange(range ? '' : last)}>History<//>
+    ${range && html`<${Seg} size="sm" label="History range" options=${HISTORY_RANGES} value=${range} onChange=${onRange}/>`}</span>`;
 }
 
 const clampZoom = (z) => Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round(z * 100) / 100));
@@ -290,9 +305,9 @@ function TreeRow({row, onOpen, blockedBy}) {
   const s = row.session;
   const PRPill = get('pr-badge');
   const why = REASON_TONE[level(s)] && reasonText(s);
-  return html`<div class="dx-gtree" style=${{'--depth': row.depth}}><${Row} onClick=${onOpen && unlessLink(() => onOpen(s))}
+  return html`<div class=${cx('dx-gtree', s.ended && 'hist')} style=${{'--depth': row.depth}}><${Row} onClick=${onOpen && unlessLink(() => onOpen(s))}
     lead=${html`<${Dot} tone=${dotTone(s)} pulse=${level(s) === 'needs'}/><span class="dx-sr">${stateText(s)}</span>`} title=${html`<b>${s.title || s.name}</b>`}
-    meta=${html`<span class="mono">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}${why ? html`<${Badge} tone=${REASON_TONE[level(s)]}>${why}<//>` : null}
+    meta=${html`<span class="mono">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}${s.ended ? html`<${Badge}>${endedText(s)}<//>` : null}${why ? html`<${Badge} tone=${REASON_TONE[level(s)]}>${why}<//>` : null}
       ${(blockedBy || []).length > 0 && html`<${Badge} tone="bad" icon="alert" title=${'Blocked by ' + blockedBy.join(', ')}>⟵ ${blockedBy.join(', ')}<//>`}${needsCount(s) ? html`<${Badge} tone="waiting" icon="flag">${needsCount(s)}<//>` : null}
       ${s.todo && html`<span class="mono" title="Agent todo">${s.todo[0]}/${s.todo[1]}</span>`}${s.blocked ? html`<${Badge} tone="bad" icon="alert">${blockedCount(s)} blocked<//>` : null}
       ${(s.prs || []).map((pr) => html`<${PRLink} key=${pr.repo + pr.n} pr=${pr} Pill=${PRPill}/>`)}`}
