@@ -24,7 +24,8 @@ seconds, set here) and `type`; the remaining fields depend on the type:
     child_done   child, child_uid, message_id (None while queued for an offline target); in the
                  parent's log when a child reports done
     stalled      child, action (opened|cleared), reason (working|draft_idle), since; in the parent's log
-    ci_gave_up   child, ref, since (when its checks were first seen failing); in the parent's log
+    ci_gave_up   child, ref, since (when its checks were first seen failing; a run that was only
+                 cancelled does not count); in the parent's log
     digest       woke, reasons ([{type, at}] of the records that woke the PM), needs, finished,
                  quiet (line counts), held_min; in a PM's log for each wake its digest sent
     context_high child, pct; in the parent's log when a child's context crosses

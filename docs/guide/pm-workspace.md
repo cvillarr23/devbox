@@ -43,7 +43,7 @@ With `messages.wake_filter` on (the default), only decisions wake a PM at once:
 - a merge the merge policy tried and GitHub refused;
 - a stuck child.
 
-The status hub logs the stalled and gave-up checks to the PM's event log as `stalled` (`opened` or `cleared`, with `reason` `working` or `draft_idle`) and `ci_gave_up` (`ref`, and `since`: when the checks were first seen failing) events. Like the stuck check, the first tick after a start only records what it sees, so a red PR from before a restart is not reported. Whether the child messaged its PM is read from the PM's inbox on the gateway, so for a PM on a managed target only the push and the idle time count.
+The status hub logs the stalled and gave-up checks to the PM's event log as `stalled` (`opened` or `cleared`, with `reason` `working` or `draft_idle`) and `ci_gave_up` (`ref`, and `since`: when the checks were first seen failing) events. A run whose only non-passing check was cancelled is not failing. Like the stuck check, the first tick after a start only records what it sees, so a red PR from before a restart is not reported. Whether the child messaged its PM is read from the PM's inbox on the gateway, so for a PM on a managed target only the push and the idle time count.
 
 Two things can wait: a child's `done`, and a PR that is merge-ready while the PM's merge policy is `off`. They are rolled up. A finished child waits `rollup_after` seconds (180) for others to finish, never more than `rollup_max` (900) after the first. The timing follows the PM's prompt cache, read from the `ttl` and `last_at` of its agent's last turn (the `usage` on its tree node):
 

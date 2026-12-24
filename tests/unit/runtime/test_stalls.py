@@ -7,7 +7,8 @@ from devbox.runtime import stalls
 NOW = 1_000_000.0
 DRAFT = [{'ref': 'acme/web#1', 'state': 'OPEN', 'draft': True, 'checks': 'SUCCESS'}]
 READY = [{'ref': 'acme/web#1', 'state': 'OPEN', 'draft': False, 'checks': 'SUCCESS'}]
-RED = [{'ref': 'acme/web#1', 'state': 'OPEN', 'draft': False, 'checks': 'FAILURE'}]
+RED = [{'ref': 'acme/web#1', 'state': 'OPEN', 'draft': False, 'checks': 'FAILURE', 'failed': ['build']}]
+CANCELLED = [{'ref': 'acme/web#1', 'state': 'OPEN', 'draft': False, 'checks': 'FAILURE', 'failed': []}]
 
 
 def status(state, since=NOW, updated=None, stuck=None):
@@ -57,6 +58,15 @@ def test_red_checks_the_child_gave_up_on_are_reported_once_per_red_spell():
     tracker.update({'a': child(resting, RED)}, NOW + 900)
     assert tracker.update({'a': child(resting, RED)}, NOW + 1500) == [
         ('ci_gave_up', 'a', {'ref': 'acme/web#1', 'since': NOW + 900})]
+
+
+def test_a_cancelled_only_run_is_not_red_checks_to_give_up_on():
+    tracker = stalls.Tracker()
+    tracker.update({}, NOW)
+    resting = status('idle', NOW - 100)
+    assert tracker.update({'a': child(resting, CANCELLED)}, NOW) == []
+    assert tracker.update({'a': child(resting, CANCELLED)}, NOW + 600) == []
+    assert tracker.update({'a': child(resting, CANCELLED)}, NOW + 5000) == []
 
 
 def test_a_child_that_works_or_messages_after_red_has_not_given_up():

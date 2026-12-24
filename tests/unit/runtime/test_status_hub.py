@@ -1153,7 +1153,7 @@ async def test_red_checks_a_child_gave_up_on_are_logged_for_its_pm(rt, monkeypat
         add(rt, name, parent='pm')
         event(rt, name, 'Stop')
     await rt.hub.tick()
-    red = {'state': 'OPEN', 'draft': False, 'checks': 'FAILURE'}
+    red = {'state': 'OPEN', 'draft': False, 'checks': 'FAILURE', 'failed': ['build']}
     (Path(store.state_dir()) / 'pr-status.json').write_text(json.dumps(
         {'quiet': {**red, 'ref': 'acme/web#1'}, 'talker': {**red, 'ref': 'acme/web#2'}}))
     await rt.hub.tick()
