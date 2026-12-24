@@ -37,4 +37,5 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 - [Layout](design/layout.md): the repository layout and why paths are where they are.
 - [Session runtime](design/session-runtime.md): the separate workers pod.
 - [PM workspace](design/pm-workspace.md): the PM workspace's design.
+- [Attention](design/attention.md): which sessions need you and why: levels, reasons, workflows and their steps.
 - [Dashboard UI](design/ui.md): the design system, components and tokens.

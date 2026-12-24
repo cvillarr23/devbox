@@ -85,6 +85,20 @@ def test_other_commands_and_lookalike_output_are_not_checkpoints():
     assert hook_signals.update(signals, bash("git log -1", stdout="https://github.com/o/r/pull/1"), 1.0) is None
 
 
+def test_an_issue_write_and_an_artifact_publish_are_checkpoints():
+    issue = bash("gh issue edit 12 --body-file spec.md", stdout="https://github.com/o/r/issues/12\n")
+    published = event("PostToolUse", tool_name="Artifact", tool_input={"file_path": "spike.html"},
+                      tool_response=[{"type": "text", "text": "Published https://claude.ai/artifact/8fqWP8Fg8Z"}])
+    read = event("PostToolUse", tool_name="Artifact", tool_input={"action": "read", "url": "https://claude.ai/artifact/x"},
+                 tool_response="https://claude.ai/artifact/x")
+    upload = event("PostToolUse", tool_name="Artifact", tool_input={"asset": True, "url": "https://claude.ai/artifact/y"},
+                   tool_response="https://claude.ai/artifact/y")
+    signals = run(issue, published, read, upload)
+    assert signals["checkpoints"] == [{"at": 1000.0, "kind": "issue", "text": "https://github.com/o/r/issues/12"},
+                                      {"at": 1001.0, "kind": "artifact", "text": "published"}]
+    assert hook_signals.update({"session_id": SID}, bash("gh issue view 12", stdout="https://github.com/o/r/issues/12"), 1.0) is None
+
+
 def test_checkpoints_are_capped_newest_last():
     signals = run(*(bash("git commit -m x", stdout="[main %07x] c%d" % (i, i)) for i in range(20)))
     assert len(signals["checkpoints"]) == hook_signals.MAX_CHECKPOINTS

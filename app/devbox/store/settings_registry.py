@@ -16,6 +16,10 @@ from devbox.store import themes, user_config
 
 # Same kinds as messages.URGENT; test_settings_registry keeps the two in step.
 MESSAGE_KINDS = ('question', 'blocker', 'contract', 'review', 'github', 'update', 'done')
+# Same reasons and levels as runtime/attention.py; test_attention keeps them in step.
+ATTENTION_LEVELS = ('needs', 'check', 'ontrack', 'idle')
+ATTENTION_REASONS = ('prompt', 'question', 'plan', 'stuck', 'ci_red', 'pr_ready', 'blocked', 'needs_item', 'step',
+                     'stalled', 'unreaped', 'done', 'changes_requested', 'ci_wait', 'working', 'idle')
 
 
 # What a bool may be written as in an env var; the Claude toggles have always taken 0/false/no/off.
@@ -105,6 +109,20 @@ LAYOUT_LEVELS = ('worker', 'pm')
 LAYOUT_LIMIT = 20000
 
 
+def parse_attention_levels(raw):
+    """{reason: level} from "stalled=needs, done=idle": the reasons moved off their default level."""
+    found = {}
+    for part in (p.strip() for p in (raw or '').split(',')):
+        if not part:
+            continue
+        reason, _, level = (x.strip() for x in part.partition('='))
+        if reason not in ATTENTION_REASONS or level not in ATTENTION_LEVELS:
+            raise ValueError('reason=level pairs like stalled=needs, with a reason of %s and a level of %s'
+                             % (', '.join(ATTENTION_REASONS), ', '.join(ATTENTION_LEVELS)))
+        found[reason] = level
+    return found
+
+
 def parse_layout(raw):
     """A widget layout default, {worker: {order, hidden, closed}, pm: {...}}, from a dict or its JSON text.
 
@@ -172,6 +190,13 @@ SETTINGS = (
             'The context window in tokens that the warning levels are a percent of: auto (1M when the session\'s model id '
             'ends in [1m] or its context is already past 200k, else 200k), or a number such as 1000000.',
             check=usage.parse_context_window),
+    Setting('attention.stall_minutes', 'int', 20, 'Attention', 'live',
+            'Minutes a working session may go without a hook event, todo change or commit before it shows as '
+            'stalled (Check soon). A done child its PM has not killed shows as unreaped after the same time.',
+            minimum=1),
+    Setting('attention.levels', 'str', '', 'Attention', 'live',
+            'Reasons moved to another level, like stalled=needs, done=idle. Levels: needs, check, ontrack, idle. '
+            'Empty keeps the defaults.', check=parse_attention_levels),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
             'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',

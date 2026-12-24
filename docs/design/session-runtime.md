@@ -225,6 +225,14 @@ Gaps to close:
 - Agents reach it the way remote sessions do today: `devbox open` is relayed, and a page served on a workers `localhost` port is forwarded into the gateway's loopback.
 - Chrome restarts with the gateway. Open tabs are lost, but the profile with its logins and cookies persists. This is accepted: browser state is cheap to recreate, and moving Chrome to the workers pod would put a display server and a VNC endpoint next to the agents with no benefit to session survival.
 
+### Attention
+
+**Decision:** attention is judged on the gateway.
+
+- The status hub computes each session's [attention](attention.md) level, reason and workflow steps from the tree node, which already merges the remote snapshot, the PR cache, CI waits and the widget counters.
+- The user's dismissals, snoozes and seen marks are in `sessions/<name>/attention.json` on the gateway volume. That file is never mirrored to the workers pod.
+- A workers-pod session is judged exactly like a gateway one, and no helper change or capability is involved.
+
 ## 5. Upgrades
 
 The two Deployments have independent image pins. Both point at a devbox release. The gateway moves with every release, and the workers pod only when it has to.

@@ -524,6 +524,7 @@ def public_entry(rt, name):
     return {**{k: entry[k] for k in ('name', 'port', 'environment', 'connection')},
             **meta, **details, 'parent_gone': bool(meta['parent']) and meta['kind'] != 'shell' and not store.link_valid(meta), **({'restore_status': entry['restore_status']} if entry.get('restore_status') else {}), 'status': status['state'], 'unread': status.get('unread', 0),
             'needs_open': counters['needs_open'], 'todo': counters['todo'], 'blockers': counters['blockers'], 'pr_list': rt.hub.pr_list(name), 'ci_wait': rt.hub.ci_wait(name), 'usage': status_hub.usage_chip(status.get('usage')),
+            'attention': rt.hub.attention(name), 'rollup': rt.hub.rollup(name),
             'work_item_shown': work_items.resolve(meta.get('work_item'), (rt.hub.pr_list(name) or [None])[0], rt.hub.branch(name)),
             **({'stuck': status['stuck']} if status.get('stuck') else {}),
             **({'view_url': view_url} if view_url else {}),
