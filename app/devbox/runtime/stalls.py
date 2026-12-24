@@ -51,6 +51,12 @@ def _draft_without_done(child):
     return any(p.get('draft') for p in _open(child['prs'])) and not child['reported']()
 
 
+def _really_red(pr):
+    """Whether PR has a failed check. GitHub rolls a run whose only non-passing check was cancelled up as FAILURE, but the
+    summary then lists no failed check, and nothing is broken."""
+    return pr.get('checks') == 'FAILURE' and bool(pr.get('failed'))
+
+
 def _gave_up(child, red_since, now):
     """Whether CHILD has sat at its prompt GAVE_UP_AFTER seconds since its checks went red at RED_SINCE and has not
     messaged its PM since."""
@@ -87,7 +93,7 @@ class Tracker:
 
     def _track_red(self, children, now, seed):
         """Start a red spell for each newly failed PR and end the spells whose checks are no longer failing."""
-        red = {(name, p.get('ref')) for name, child in children.items() for p in _open(child['prs']) if p.get('checks') == 'FAILURE'}
+        red = {(name, p.get('ref')) for name, child in children.items() for p in _open(child['prs']) if _really_red(p)}
         self._red = {key: self._red.get(key, now) for key in red}
         if seed:
             self._reported |= {(*key, since) for key, since in self._red.items()}
