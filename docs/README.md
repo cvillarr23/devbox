@@ -30,6 +30,7 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 
 - [Operations](operations/README.md): storage, backup and restore, upgrades, the two-pod deployment, releasing and the release gate.
 - [Validation](operations/validation.md): the smoke and acceptance checks, and the manual checklists.
+- [Comms cost](operations/comms-cost.md): how much usage goes to devbox comms, `scripts/comms_cost.py` and the baseline.
 
 ## Design
 
