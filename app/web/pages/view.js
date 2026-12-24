@@ -1,5 +1,6 @@
 import {create as createLeases} from '../ui/terminal/typing-lease.js';
 import {resolveMode} from '../ui/terminal/client-mode.js';
+import {releaseWhenHidden} from '../ui/terminal/hidden-release.js';
 import {mount as mountBrowserPanel} from '../ui/terminal/browser-panel.js';
 import {onAttention} from '../ui/app/attention-feed.js';
 import {titleWith} from '../ui/app/attention-feed-model.js';
@@ -500,7 +501,10 @@ async function watchForChildren() {
   // Freeze device detection before an on-screen keyboard can change dimensions.
   const coarse = matchMedia('(pointer: coarse)').matches;
   const width = innerWidth;
-  let currentMode;
+  let currentMode, termUrl;
+  // A hidden page lets its terminal go (see hidden-release.js); a phone at once, a desktop after a grace.
+  const hidden = releaseWhenHidden({graceMs: resolveMode('auto', coarse, width) === 'mobile' ? 0 : 30000,
+    release: () => { term.src = 'about:blank'; }, restore: () => { term.src = termUrl; }});
   function selectClient() {
     const mode = resolveMode(selector.value, coarse, width);
     if (mode === currentMode) return;
@@ -508,10 +512,10 @@ async function watchForChildren() {
     window.devboxCurrentMode = mode;
     window.dispatchEvent(new Event('devbox:display'));
     document.getElementById('client-status').textContent = mode === 'mobile' ? 'Driftty' : 'Standard terminal';
-    term.src = mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}` :
-      `/s/${offset}/`;
+    termUrl = mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}` : `/s/${offset}/`;
+    if (!hidden.released()) term.src = termUrl;
   }
-  reloadTerminal = () => { term.src = term.src; };
+  reloadTerminal = () => { if (!hidden.released()) term.src = termUrl; };
   selector.addEventListener('change', () => {
     prefs.set('clientMode', selector.value);
     const url = new URL(location.href);

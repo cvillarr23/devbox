@@ -215,6 +215,12 @@ test('prewarm loads the PM\'s connected children in rail order within the cap',(
   assert.deepEqual(M.framePrewarm(s,['b','x'],2),[]);
 });
 
+test('a phone keeps only the frame it shows, and none while no terminal is shown',()=>{
+  assert.deepEqual(M.framePhoneDrops(['a','b','c'],{selected:'b',shown:true}),['a','c']);
+  assert.deepEqual(M.framePhoneDrops(['a','b'],{selected:'b',shown:false}),['a','b']);
+  assert.deepEqual(M.framePhoneDrops([],{selected:'b',shown:true}),[]);
+});
+
 test('only the selected, shown frame is visible, and it is live',()=>{
   const v=(name,o)=>M.frameView(name,{selected:'a',shown:true,...o});
   assert.equal(v('a'),'live');
