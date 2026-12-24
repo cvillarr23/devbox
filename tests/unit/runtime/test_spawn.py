@@ -38,34 +38,43 @@ def test_child_prompt_pr_flow_is_configurable(monkeypatch, tmp_path):
 
 def test_child_prompt_does_not_send_the_child_to_the_inbox():
     text = spawn.child_prompt('do it', 'boss:3')
-    assert not any(word in text for word in ('inbox', ' ack', 'msg who', 'msg ack'))
+    assert not any(command in text for command in ('msg inbox', 'msg ack', 'msg who', 'devbox-msg inbox', 'devbox-msg ack'))
+    assert "Messages for you arrive in your prompt; don't check the inbox." in text
 
 
 def test_child_prompt_names_parent_and_protocol():
     text = spawn.child_prompt('do it', 'boss:3')
     assert text.startswith('do it\n\n')
-    assert '`boss`' in text and '--to parent --kind question' in text and '--kind done' in text
+    assert text.count('Your parent is `boss`.') == 1
     assert 'gh pr create --draft' in text and 'gh pr ready' in text  # the draft/ready contract
     assert '`devbox wait-ci` and end your turn' in text  # CI waits go to devbox, not a polling loop
     assert spawn.child_prompt('do it', '') == 'do it'
     assert 'devbox watch' not in text
 
 
+def test_the_prompt_alone_teaches_a_worker_to_ask_report_a_blocker_and_finish_without_a_pr():
+    text = spawn.child_prompt('do it', 'boss:3')
+    assert 'devbox-msg send parent --kind question "..."' in text
+    assert 'If you are blocked: `--kind blocker`' in text
+    assert 'devbox-msg send parent --kind done "<one line>"' in text
+    assert 'skill' not in text and 'devbox msg send' not in text
+
+
 def test_a_child_is_told_devbox_reports_its_pr_and_to_send_done_only_without_one(monkeypatch, tmp_path):
     monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
     text = spawn.child_prompt('do it', 'boss:3')
-    assert 'devbox reports it to `boss` when it opens, goes ready with green checks' in text
+    assert 'devbox tells the parent about your PR and CI itself' in text
     assert 'send no update or done about it' in text
-    assert 'With no PR, finish with `devbox msg send --to parent --kind done "<one line>"`' in text
-    assert 'and finish with' not in text
+    assert 'With no PR, finish with `devbox-msg send parent --kind done "<one line>"`' in text
+    assert 'Finish with' not in text
 
 
 def test_without_the_wake_filter_every_child_still_finishes_with_done(monkeypatch, tmp_path):
     monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
     (tmp_path / 'local.toml').write_text('[messages]\nwake_filter = false\n')
     text = spawn.child_prompt('do it', 'boss:3')
-    assert 'instead of guessing, and finish with `devbox msg send --to parent --kind done "..."`' in text
-    assert 'devbox reports its review, checks and merge to `boss`.' in text and 'With no PR' not in text
+    assert 'Finish with `devbox-msg send parent --kind done "..."`.' in text
+    assert 'devbox tells the parent about your review, checks and merge itself.' in text and 'With no PR' not in text
 
 
 def test_a_pm_child_is_told_to_watch_and_end_its_turn_instead_of_polling():

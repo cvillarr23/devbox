@@ -1,6 +1,6 @@
 ---
 name: devbox-msg
-description: Send and read messages between devbox sessions - a parent PM, the child sessions it spawned, and their siblings. Use to ask the parent a design question, report a blocker or a finished ticket, tell a sibling about a contract or API change, send review feedback to a child, or when a devbox message arrives ("devbox message", "[#12 ... from=... kind=...]", "N devbox messages").
+description: Send messages between devbox sessions - a parent PM, the child sessions it spawned, and their siblings. Mainly for PMs and for telling a sibling about a contract or API change; a spawned worker already has its protocol (ask, blocker, done) in its prompt. Use to send review feedback to a child, route a contract, change what is urgent, or when a devbox message arrives ("devbox message", "[#12 ... from=... kind=...]", "N devbox messages").
 ---
 
 # devbox messages
@@ -72,48 +72,25 @@ you're asking, your recommendation, and what you need back. Leave out greetings
 and play-by-play. Every message costs the receiver's tokens, and children often
 run on cheaper models, so structured reports beat chatter.
 
-## For children
+## Who to tell what
 
-- Ask the parent (`question`) about a design ambiguity the brief doesn't settle,
-  after two failed attempts at the same problem, or when the work grows beyond
-  the ticket. Keep working on whatever the answer doesn't block.
-- Ask the user, not the parent, about secrets, production writes, account access,
-  and anything the user said they'd decide.
+A spawned worker already has the protocol in its prompt: `question` and `blocker` to the parent, a `done` only
+for work with no PR, and devbox reports its PRs. Beyond that:
+
+- Ask the parent about a design ambiguity the brief doesn't settle, after two failed attempts at the same
+  problem, or when the work grows beyond the ticket. Keep working on whatever the answer doesn't block.
+- Ask the user, not the parent, about secrets, production writes, account access, and anything the user said
+  they'd decide.
 - Send `contract` to siblings the moment you change something they consume.
-- Open PRs as drafts (`gh pr create --draft`) and run `gh pr ready` when the work is
-  done from your side. devbox tells the parent itself when the PR opens, goes ready with
-  green checks, is reviewed and merges, and the PR body is the summary of your work. So
-  send no `update` or `done` about a PR.
-- Waiting on CI? Run `devbox wait-ci` (your PR by default, or `devbox wait-ci OWNER/REPO#N`)
-  and end your turn. Don't run `gh pr checks --watch`, sleep loops or monitors. devbox sends
-  one `github` message when the checks pass or one fails, with the failed jobs' log tails,
-  so you can start fixing without `gh run view --log`. `CI cancelled on …` means a check was
-  cancelled (superseded, or GitHub had no runner) and none failed: the code is not at fault,
-  so rerun that check instead of changing code.
-  After a merge, `devbox wait-ci OWNER/REPO@SHA` (or `@main`, `@v1.2.0`) waits the same way for
-  the build on that commit. For a PR's merge or a workflow run such as a release, use
-  `devbox watch pr N --until merged` or `devbox watch run OWNER/REPO --workflow W --until completed`.
-  If wait-ci refuses because the gateway's gh can't read GitHub (or a wait ends saying so),
-  send the parent a `blocker` with that message, then watch the checks yourself with
-  `gh pr checks --watch`.
-- With no PR, finish with a one-line `--kind done` to the parent: what you did and anything left.
-- Need a second PR before the first merges? Stack it on the first (`gh pr create --draft --base <first branch>`,
-  `Stacked on #N` in the body; see the devbox-spawn skill). devbox reports each PR.
+- Waiting on CI, stacking PRs: see the devbox-spawn skill.
 
 ## For the parent
 
 - Answer questions briefly and decisively, with the reason. If it's the user's
   call, say so and ask the user.
 - Send review feedback with `--kind review` after commenting on the PR.
-- Children's starts, PR transitions, finished PRs (ready with green checks, linked), merges,
-  endings, dones and prompts arrive as one `update`
-  digest from `devbox` per wake: `needs you: …`, then `finished: …` (children rolled
-  up over a few minutes), then one `quiet since last wake: …` line. Only decisions wake
-  you at once; finished children and PRs to merge by hand can wait a little. It is
-  factual: decide what to do from it, and use `devbox prompts` to see what a waiting
-  child is asking the user.
-- Between decisions, end your turn. Don't poll `gh` or loop on `sleep`: for what the digest
-  doesn't report, run `devbox watch child|pr|run ...` (see the devbox-spawn skill) and end your turn.
+- Children's PR events, endings and prompts arrive as one `update` digest from `devbox` per wake, and between
+  decisions you end your turn without polling. The devbox-spawn skill covers the digest and `devbox watch`.
 - A child waiting on a **plan** prompt: if the user turned on `pm.approve_child_plans`,
   you may answer it for them. Read the plan (`devbox prompts --child NAME`), check it
   against the issue and your brief, then either approve with

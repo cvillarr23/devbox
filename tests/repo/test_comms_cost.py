@@ -104,6 +104,12 @@ def test_a_spawn_makes_a_pm_and_a_spawn_prompt_a_worker(tmp_path):
     assert comms_cost.analyse([human('hello'), call('s1', USAGE_A)])['role'] == 'solo'
 
 
+def test_the_current_spawn_prompt_makes_a_worker():
+    rows = [human('Fix it.\n\nYour parent is `pm-x`. To ask it something, run `devbox-msg send parent --kind question "..."`.')]
+    rows += [call(f'w{i}', USAGE_B) for i in range(5)]
+    assert comms_cost.analyse(rows)['role'] == 'worker'
+
+
 def test_each_api_call_is_counted_and_priced_once(tmp_path):
     analysed = comms_cost.analyse(pm_rows())
     assert len(analysed['calls']) == 7
