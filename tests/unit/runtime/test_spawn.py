@@ -10,6 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.store import devbox_store as store
+from devbox.store import settings_registry
 from devbox.runtime import runtime
 from devbox.gateway import server
 from devbox.runtime import spawn
@@ -501,3 +502,95 @@ def test_bootstrap_ships_the_journal_module_and_skill():
     names = tarfile.open(fileobj=io.BytesIO(base64.b64decode(bootstrap.archive())), mode='r:gz').getnames()
     assert {'devbox/widgets/journal.py', 'plugins/devbox/skills/devbox-journal/SKILL.md'} <= set(names)
     assert 'devbox-journal' in bootstrap.SKILLS
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A HOME of its own, so settings written by a test never reach the real ~/.config/devbox."""
+    monkeypatch.delenv('DEVBOX_CONFIG', raising=False)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    (tmp_path / '.config/devbox').mkdir(parents=True)
+    return tmp_path
+
+
+def test_autocompact_for_follows_the_role_and_the_setting(home):
+    assert spawn.autocompact_for('ticket') == 250_000 and spawn.autocompact_for(None) == 250_000
+    assert spawn.autocompact_for('pm') is None  # a PM hands off instead
+    settings_registry.update({'sessions.autocompact': 'off', 'sessions.autocompact_pm': '400k'})
+    assert spawn.autocompact_for('ticket') is None and spawn.autocompact_for('pm') == 400_000
+
+
+def test_autocompact_env_sets_claude_only_and_never_overrides():
+    assert spawn.autocompact_env({}, {'agent': 'claude', 'autocompact': 250_000}) == {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '250000'}
+    assert spawn.autocompact_env({}, {'autocompact': 250_000}) == {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '250000'}
+    assert spawn.autocompact_env({}, {'agent': 'claude', 'autocompact': None}) == {}
+    assert spawn.autocompact_env({}, {'agent': 'codex', 'autocompact': 250_000}) == {}
+    assert spawn.autocompact_env({}, {}) == {}
+    hand = {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '123456'}
+    assert spawn.autocompact_env(dict(hand), {'agent': 'claude', 'autocompact': 250_000}) == hand
+
+
+def test_codex_gets_its_compaction_limit_as_a_flag():
+    script = spawn.agent_script('codex', '', '', '/p.md', '', 250_000)
+    assert script.startswith('codex -c model_auto_compact_token_limit=250000 -- ')
+    assert 'auto_compact' not in spawn.agent_script('claude', '', '', '/p.md', '', 250_000)
+    for bad in (None, 5, 2_000_000, '250000; rm -rf /', True):
+        assert 'auto_compact' not in spawn.agent_script('codex', '', '', '/p.md', '', bad)
+    assert 'model_auto_compact_token_limit=250000' in spawn.resume_script({'agent': 'codex', 'session_id': UUID, 'autocompact': 250_000})
+    assert 'auto_compact' not in spawn.resume_script({'agent': 'claude', 'session_id': UUID, 'autocompact': 250_000})
+
+
+def test_start_agent_gives_claude_its_compaction_window_and_records_it(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.delenv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', raising=False)
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    monkeypatch.setattr(spawn, '_create_detached', lambda name, cwd, layout_file, env: seen.update(env))
+    monkeypatch.setattr(spawn, 'watch_trust', lambda name, cwd: None)
+    spec = {'agent': 'claude', 'model': 'opus', 'permission_mode': 'auto', 'autocompact': 250_000}
+    spawn.start_agent('s', str(tmp_path), spec, 'p')
+    assert seen['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] == '250000'
+    assert store.read_spawn('s')['autocompact'] == 250_000
+    seen.clear()
+    spawn.start_agent('t', str(tmp_path), {**spec, 'autocompact': None}, 'p')
+    assert 'CLAUDE_CODE_AUTO_COMPACT_WINDOW' not in seen
+
+
+def test_restore_session_keeps_the_compaction_window(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.delenv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', raising=False)
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    store.write_spawn('s', {'agent': 'claude', 'autocompact': 250_000})
+    monkeypatch.setattr(spawn, 'live_sessions', lambda: [])
+    monkeypatch.setattr(spawn.subprocess, 'run', lambda *a, **k: None)
+    monkeypatch.setattr(spawn, '_create_detached', lambda name, cwd, layout_file, env: seen.update(env))
+    spawn.restore_session('s', str(tmp_path))
+    assert seen['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] == '250000'
+    seen.clear()
+    spawn.restore_session('never-spawned', str(tmp_path))
+    assert 'CLAUDE_CODE_AUTO_COMPACT_WINDOW' not in seen
+
+
+def test_resume_json_carries_the_compaction_limit_for_codex(monkeypatch, tmp_path):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    store.write_spawn('s', {'agent': 'codex', 'autocompact': 250_000})
+    store.record_agent_event('s', '1', 'codex', {'hook_event_name': 'Stop', 'session_id': UUID, 'cwd': '/w'}, 1)
+    assert store.read_resume('s')['autocompact'] == 250_000
+
+
+@pytest.mark.asyncio
+async def test_spawn_resolves_the_compaction_count_per_role_when_it_spawns(gateway, home):
+    client, rt, started, repo = gateway
+    for body in ({'prompt': 'a'}, {'prompt': 'b', 'workflow': 'pm'}):
+        assert (await client.post('/api/sessions/boss/spawn', json=body)).status == 200
+    settings_registry.update({'sessions.autocompact': '300k'})
+    assert (await client.post('/api/sessions/boss/spawn', json={'prompt': 'c'})).status == 200
+    assert [spec['autocompact'] for _, _, spec, _ in started] == [250_000, None, 300_000]
+
+
+@pytest.mark.asyncio
+async def test_doctor_shows_the_compaction_size_new_sessions_get(gateway, home):
+    client, *_ = gateway
+    assert (await (await client.get('/api/doctor')).json())['autocompact'] == {'worker': 250_000, 'pm': None}
+    settings_registry.update({'sessions.autocompact': 'off', 'sessions.autocompact_pm': '1m'})
+    assert (await (await client.get('/api/doctor')).json())['autocompact'] == {'worker': None, 'pm': 1_000_000}

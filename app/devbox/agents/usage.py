@@ -39,6 +39,8 @@ EXTENDED_BY_DEFAULT = ('opus-5', 'sonnet-5', 'fable-5')
 # Where a session's context turns costly, in tokens: every turn resends the whole history, so cost
 # follows the absolute size and not the share of the window.
 CONTEXT_WARN, CONTEXT_HIGH = 150_000, 250_000
+# The range Claude Code accepts for its auto-compact window, in tokens.
+AUTOCOMPACT_MIN, AUTOCOMPACT_MAX = 100_000, 1_000_000
 TAIL_BYTES = (256 * 1024, 4 * 1024 * 1024)  # how much of a transcript's end last_context reads, then retries with
 
 _cache = {}  # path -> {inode, offset, seen, totals, last}
@@ -103,6 +105,20 @@ def parse_context_window(text):
     if not text.isdigit() or int(text) < 10_000:
         raise ValueError('auto, or a number of tokens of at least 10000')
     return int(text)
+
+
+def parse_autocompact(text):
+    """The token count a session auto-compacts at: None for "off" (also "auto" or empty), else a count in
+    Claude Code's range, plain or with a k or m suffix (250k, 250000, 1m)."""
+    text = str(text).strip().lower()
+    if text in ('', 'off', 'auto'):
+        return None
+    scale = {'k': 1000, 'm': 1_000_000}.get(text[-1], 1)
+    digits = text[:-1] if scale > 1 else text
+    count = int(digits) * scale if digits.isdigit() else 0
+    if not AUTOCOMPACT_MIN <= count <= AUTOCOMPACT_MAX:
+        raise ValueError('off, or a number of tokens from 100000 to 1000000, like 250k')
+    return count
 
 
 def window_of(context, models=(), override=None):

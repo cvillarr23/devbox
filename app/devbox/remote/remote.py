@@ -146,6 +146,7 @@ def attach(name, cwd):
                       PATH=str(ROOT / 'bin') + ':' + os.environ['PATH'])
     child_session.color_env(os.environ)
     child_session.chrome_device_env(os.environ)
+    child_session.autocompact_env(os.environ, store.read_spawn(name))
     # Metadata and hooks use the Zellij session name on either side of the relay.
     args = child_session.terminal_command(name, ROOT / 'layout.kdl')
     os.execvp(args[0], args)

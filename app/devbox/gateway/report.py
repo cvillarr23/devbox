@@ -74,7 +74,13 @@ def doctor_section(doctor):
     lines += [f"{agent} login {'unknown' if not entry.get('checked') else 'yes' if entry.get('logged_in') else 'no'}"
               for agent, entry in (data.get('logins') or {}).items()]
     lines += [_github_line(channel, entry) for channel, entry in (data.get('github') or {}).items()]
+    lines += _autocompact_lines(data.get('autocompact'))
     return lines
+
+
+def _autocompact_lines(autocompact):
+    """The token count each role's new Claude sessions auto-compact at, 'off' for Claude's own window."""
+    return [f"autocompact {role} {autocompact[role] or 'off'}" for role in ('worker', 'pm') if role in (autocompact or {})]
 
 
 def _github_line(channel, entry):

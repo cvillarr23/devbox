@@ -192,6 +192,14 @@ SETTINGS = (
             'The context window in tokens that the badge\'s percent is measured against: auto (1M for Opus 5, Sonnet 5 and '
             'Fable 5, or when the session\'s model id ends in [1m] or its context is already past 200k, else 200k), or a '
             'number such as 1000000. It does not move the warning levels.', check=usage.parse_context_window),
+    Setting('sessions.autocompact', 'str', '250k', 'Sessions', 'live',
+            'Context size in tokens where a new Claude session compacts itself, like 250k (100k to 1M). Every turn resends '
+            'the whole context, so a turn costs more as it grows, though the rate per token stays flat. Without it Claude '
+            'compacts only near the window, which on a 1M model is several hundred K. off sets nothing and leaves '
+            'Claude\'s own window. Sessions started later pick it up.', check=usage.parse_autocompact),
+    Setting('sessions.autocompact_pm', 'str', 'off', 'Sessions', 'live',
+            'The same for a PM session (spawned with the pm workflow). A PM hands off to a new session instead and '
+            'compaction drops what it knows of its children, so it is off by default.', check=usage.parse_autocompact),
     Setting('attention.stall_minutes', 'int', 20, 'Attention', 'live',
             'Minutes a working session may go without a hook event, todo change or commit before it shows as '
             'stalled (Check soon). A done child its PM has not killed shows as unreaped after the same time.',

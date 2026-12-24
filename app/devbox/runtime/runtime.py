@@ -1003,6 +1003,7 @@ class Runtime:
         """Start a child session for `parent` (None for a top-level spawn). A successor skips the
         spawn limit (CHECK_LIMIT false): the session it replaces frees its place."""
         spec = child_session.plan(args)
+        spec['autocompact'] = child_session.autocompact_for(spec['workflow'])
         link = self._parent_link(parent, args.get('pane'))
         if check_limit:
             self._check_spawn_limit(parent)

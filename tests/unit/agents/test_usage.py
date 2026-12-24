@@ -2,6 +2,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.install import release  # noqa: E402
 from devbox.agents import usage  # noqa: E402
@@ -189,3 +191,13 @@ def test_last_context_widens_when_the_tail_has_no_turn_and_handles_small_or_miss
     path.write_text('')
     assert usage.last_context(str(path)) is None
     assert usage.last_context(str(tmp_path / 'none')) is None
+
+
+def test_parse_autocompact():
+    for off in ('off', 'auto', '', ' OFF '):
+        assert usage.parse_autocompact(off) is None
+    assert usage.parse_autocompact('250k') == 250_000 and usage.parse_autocompact(' 250000 ') == 250_000
+    assert usage.parse_autocompact('1m') == 1_000_000 and usage.parse_autocompact('100K') == 100_000
+    for bad in ('99999', '99k', '1001k', '2m', 'k', '1.5m', '-250k', 'big'):
+        with pytest.raises(ValueError):
+            usage.parse_autocompact(bad)

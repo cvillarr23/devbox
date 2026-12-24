@@ -16,6 +16,7 @@ from devbox.store import devbox_store as store
 from devbox.store import work_items
 from devbox.agents import pane_input
 from devbox.agents import prompt_templates
+from devbox.agents import usage
 from devbox.secrets import secrets_config
 from devbox.store import settings_registry
 from devbox.store import user_config
@@ -100,6 +101,12 @@ def effort_args(agent, level):
     if level not in EFFORTS.get(agent, ()):
         return []
     return ["--effort", level] if agent == "claude" else ["-c", "model_reasoning_effort=" + level]
+
+
+def autocompact_args(agent, count):
+    """Codex takes its compaction limit as a flag; Claude takes it from the environment (autocompact_env)."""
+    valid = isinstance(count, int) and not isinstance(count, bool) and usage.AUTOCOMPACT_MIN <= count <= usage.AUTOCOMPACT_MAX
+    return ["-c", "model_auto_compact_token_limit=%d" % count] if agent == "codex" and valid else []
 
 
 def _permission_mode(agent, mode):
@@ -261,14 +268,14 @@ def _git(cwd, *argv):
     return done.stdout
 
 
-def agent_script(agent, model, mode, prompt_file, level=""):
+def agent_script(agent, model, mode, prompt_file, level="", autocompact=None):
     """Shell run in the agent pane. Only validated tokens and a state-dir path are inlined."""
     parts = [agent]
     if model:
         parts += ["--model" if agent == "claude" else "-m", model]
     if mode:
         parts += ["--permission-mode", mode]
-    parts += effort_args(agent, level)
+    parts += effort_args(agent, level) + autocompact_args(agent, autocompact)
     command = " ".join(parts)
     # The prompt is read from a file so no prompt text is ever shell- or KDL-quoted.
     return '%s -- "$(cat %s)"; exec "${SHELL:-sh}"' % (command, _sh_quote(prompt_file))
@@ -328,7 +335,7 @@ def resume_script(resume):
         return None
     model, mode = resume.get("model"), resume.get("permission_mode")
     model = model if isinstance(model, str) and CODEX_MODEL_RE.match(model) else ""
-    level = effort_args(agent, resume.get("effort"))
+    level = effort_args(agent, resume.get("effort")) + autocompact_args(agent, resume.get("autocompact"))
     if agent == "claude":
         command = ["claude", "--resume", sid]
         command += ["--model", model] if model else []
@@ -369,6 +376,22 @@ def color_env(env):
     for key, value in (("TERM", "xterm-256color"), ("COLORTERM", "truecolor")):
         if not env.get(key):
             env[key] = value
+    return env
+
+
+def autocompact_for(workflow):
+    """The token count a session spawned with WORKFLOW auto-compacts at, or None to leave Claude's own window.
+
+    A PM has its own setting: it hands off instead of compacting."""
+    key = "sessions.autocompact_pm" if workflow == "pm" else "sessions.autocompact"
+    return usage.parse_autocompact(settings_registry.get(key))
+
+
+def autocompact_env(env, spawned):
+    """Make a spawned Claude compact at the count its spawn record (spec or spawn.json) names; none, another
+    agent or a value already in env leaves it alone."""
+    if spawned.get("agent", "claude") == "claude" and spawned.get("autocompact"):
+        env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", str(spawned["autocompact"]))
     return env
 
 
@@ -497,6 +520,7 @@ def restore_session(name, cwd):
     open_target_env(env)
     secrets_env(env)
     chrome_device_env(env)
+    autocompact_env(env, store.read_spawn(name))
     _create_detached(name, cwd, _reconnect_layout(name, default_layout()), env)
 
 
@@ -508,13 +532,14 @@ def start_agent(name, cwd, spec, prompt):
     prompt_file.write_text(prompt)
     store.write_spawn(name, spec)
     layout_file = folder / "spawn-layout.kdl"
-    layout_file.write_text(layout(cwd, agent_script(spec["agent"], spec["model"], spec["permission_mode"], str(prompt_file), spec.get("effort", ""))))
+    layout_file.write_text(layout(cwd, agent_script(spec["agent"], spec["model"], spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact"))))
     env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
     open_target_env(env)
     secrets_env(env)
     chrome_device_env(env)
+    autocompact_env(env, spec)
     _create_detached(name, cwd, layout_file, env)
     if spec["agent"] == "claude":
         watch_trust(name, cwd)
