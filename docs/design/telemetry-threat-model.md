@@ -19,7 +19,7 @@ The model goes element by element with STRIDE: spoofing, tampering, repudiation,
 | B2 | The browser → the gateway | The dashboard. Dashboard-only routes refuse the control socket and a non-GET without the dashboard `Origin`. `_user_action` routes also refuse agents. |
 | B3 | The gateway → the internet | DNS, a proxy if there is one, TLS and Cloudflare. |
 | B4 | Cloudflare Access → the collector's push route | Anything that holds a valid Access service token: in practice, only the paired senders. |
-| B5 | The collector's store → readers | The stats page in the collector's dashboard, and Grafana with an export token. |
+| B5 | The collector's store → readers | The stats page in the collector's dashboard, `devbox stats` and sessions over the control socket, and Grafana with an export token. |
 
 ## Elements
 
@@ -96,7 +96,8 @@ The Settings → Telemetry card, `devbox telemetry pair|unpair`, and `<state>/st
 
 | | Threat | Mitigation | Owner |
 |---|---|---|---|
-| S | Someone reads the stats without the dashboard | `GET /api/stats` is dashboard-only. The export needs an export token with scope `stats.read`. | #635, #636 |
+| S | Someone reads the stats without the dashboard | `GET /api/stats` is read-only and reachable from the dashboard and the control socket, on purpose, so `devbox stats` works; the install selector (`?install=`) keeps that guard. Over the network it needs the gateway's normal access auth. The export needs an export token with scope `stats.read`. | #624, #635, #636 |
+| I | A session on the collector reads every paired install's numbers through the control socket | Accepted: the rows are catalog-only, and the session runs as the same user, as for B1, so it could read the store files directly anyway. | accepted |
 | I | Grafana or its datasource leaks the export token | It is kept in the deployment's secret store, not the repo. It can only read catalog rows, and it is revoked from Settings. | #636 |
 | E | The export token pushes or forgets | It is refused on every route but the export. | #636 |
 | T | A reader renders a stored value as HTML | Values are enums and numbers only. The page renders them as text through the shared components. | #635 |
@@ -104,6 +105,7 @@ The Settings → Telemetry card, `devbox telemetry pair|unpair`, and `<state>/st
 ## Accepted risks
 
 - **Same-user access.** Agents run as the same OS user as the gateway (see B1). They can read the push token and edit local rows or the collector's store. The worst they can do through telemetry is push fake catalog rows as their own install, or change numbers about the user's own installs. The collector's revoke handles the first. This is no worse than what an agent can already do on the machine.
+- **Sessions on the collector read every install's numbers.** `GET /api/stats` is open to the control socket so `devbox stats` works, and with `?install=` it serves every paired install's rows. They are catalog-only, and the same user can read the store files anyway.
 - **A compromised sender** can forge only its own rows, and only in catalog shape. Revoke it on the collector, then `devbox stats forget` it.
 - **A corporate proxy** sees the collector's host, the push times and the catalog fields. Pairing a work machine accepts this.
 - **Cloudflare** ends TLS for the collector's hostname, so it sees the same catalog fields. The collector's dashboard already goes through it.
