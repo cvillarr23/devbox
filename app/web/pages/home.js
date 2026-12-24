@@ -3,7 +3,6 @@
 import {html, render, useState, useEffect, useRef, usePoll, registry, TopBar, PageActions, NewSessionModal, Badge, ContextBadge, StuckBadge, Button, Icon, Menu, Modal, Overlay, SessionActions, KillDialog, Field, Input, Select, Seg, Section, List, Row, Dot, Time, WorkItem, Empty, ErrorRetry, Loading} from 'devbox/ui';
 import * as H from '../ui/session/home-model.js';
 import * as S from '../ui/session/cards-model.js';
-import {autoEntries, metaBody} from '../ui/session/auto-settings.js';
 import {joinPm} from '../ui/session/membership.js';
 import {openReport} from '../ui/app/report-dialog.js';
 import {mountUpdateBanner} from '../ui/app/update-banner.js';
@@ -47,8 +46,6 @@ function usePhone() {
 function SessionMenu({s, sessions, refresh, report, kill}) {
   const extra = [
     s.kind !== 'shell' && {id: 'adopt', icon: 'handoff', label: S.parentOf(s) ? 'Move…' : 'Adopt…', run: () => joinPm(s.name, refresh).catch((e) => report(e.message))},
-    ...(s.kind !== 'shell' ? autoEntries(s, (patch) => api('/api/sessions/' + encodeURIComponent(s.name) + '/meta',
-      {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: metaBody(patch)}).then(refresh).catch((e) => report(e.message))) : []),
     {id: 'report', icon: 'flag', label: 'Report a problem', run: () => openReport({session: s.name})}].filter(Boolean);
   return html`<${SessionActions} session=${s} sessions=${sessions} extra=${extra} urls=${{terminal: `/s/${s.port - C.portStart}/`}} onChanged=${refresh} onKill=${kill} onError=${report}/>`;
 }

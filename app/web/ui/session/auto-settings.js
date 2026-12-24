@@ -1,14 +1,22 @@
-// The per-session auto settings the card's ⋯ menu toggles: what each entry says and the meta patch it sends.
+// The session settings panel's pure parts: its switches, workflow choices and the request each change sends.
 
 export const AUTO_SETTINGS = [
-  {key: 'auto_nudge', icon: 'message', label: 'Auto-nudge when stalled'},
-  {key: 'auto_approve_plans', icon: 'check', label: 'Auto-approve plans'}];
+  {key: 'auto_nudge', label: 'Auto-nudge when stalled', hint: 'Message the agent once each time it stalls.'},
+  {key: 'auto_approve_plans', label: 'Auto-approve plans', hint: "Answer the agent's plan prompts without asking you. Other prompts still ask."}];
 
-// The menu entries for SESSION: each says whether it is on, and run(patch) is called with the flipped value.
-export const autoEntries = (session, run) => AUTO_SETTINGS.map(({key, icon, label}) => {
-  const on = !!session[key];
-  return {id: key, icon, label: label + (on ? ': on' : ': off'), run: () => run({[key]: !on})};
-});
+export const WORKFLOWS = [{value: 'auto', label: 'Infer it'}, {value: 'ticket', label: 'Ticket'},
+  {value: 'spike', label: 'Spike'}, {value: 'pm', label: 'PM'}, {value: 'none', label: 'None'}];
 
-// PATCH body for the session's meta route.
-export const metaBody = (patch) => JSON.stringify(patch);
+// The workflow the select shows: the one in force (recorded or inferred).
+export const workflowChoice = (session) => (session.attention && session.attention.workflow) || 'auto';
+
+// A switch change as a request: PATCH the session's meta.
+export const metaRequest = (session, key, value) => ({
+  path: '/api/sessions/' + encodeURIComponent(session.name) + '/meta',
+  options: {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({[key]: value})}});
+
+// A workflow change as a request: the attention action, sent with the rev the panel last saw.
+export const workflowRequest = (session, workflow) => ({
+  path: '/api/sessions/' + encodeURIComponent(session.name) + '/attention',
+  options: {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({action: 'workflow', workflow, ...(session.attention && session.attention.rev != null ? {base_rev: session.attention.rev} : {})})}});
