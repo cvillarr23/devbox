@@ -179,11 +179,11 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | Local rollup | `devbox/store/stats.py` (exists) | #624 |
 | Catalog and `validate` | `devbox/store/telemetry_catalog.py` | #295 |
 | Consent | settings in `devbox/store/settings_registry.py`, and a `telemetry_consent()` read in `devbox/store/stats.py` | #298 |
-| Pusher | `devbox/runtime/stats_push.py`, started in `lifecycle` | new |
-| Collector store and token check | `devbox/store/stats_collector.py`, routes in `devbox/gateway/server.py` | new |
+| Pusher | `devbox/runtime/stats_push.py`, started in `lifecycle` | #634 |
+| Collector store and token check | `devbox/store/stats_collector.py`, routes in `devbox/gateway/server.py` | #633 |
 | Viewer | `devbox telemetry show` and "View next push": the same function as the pusher's body | #300 |
-| Stats page install selector | the #624 stats page | new |
-| Grafana export | `GET /api/stats/export` plus a datasource in the deployment repo | new, follow-up |
+| Stats page install selector | the #624 stats page | #635 |
+| Grafana export | `GET /api/stats/export` plus a datasource in the deployment repo | #636, a follow-up |
 
 None of these modules goes into `BUNDLE_APP_FILES` (`devbox/install/bootstrap.py`). A remote helper never imports them, and a test checks that the helper bundle, the CLI, the MCP server and `devbox-status` import no telemetry module.
 
