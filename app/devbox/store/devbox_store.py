@@ -58,6 +58,14 @@ class Conflict(Exception):
         self.version = version
 
 
+class AttentionConflict(Exception):
+    """The attention record changed since the caller's base_rev."""
+
+    def __init__(self, record):
+        super().__init__("attention changed since base_rev")
+        self.record = record
+
+
 def state_dir():
     return os.environ.get("DEVBOX_STATE_DIR", "/data")
 
@@ -464,6 +472,51 @@ def write_notes(name, content, base_version=None):
             raise Conflict(current, version)
         _atomic_write(notes_path(name), content)
     return _version(content)
+
+
+# --- attention -------------------------------------------------------------------
+# sessions/<name>/attention.json holds the user's actions on a session's attention and the workflow
+# milestones the status hub saw (runtime/attention.py says what each field means). It lives on the
+# gateway only: a remote helper never reads or writes it.
+
+ATTENTION_DEFAULTS = {"rev": 0, "workflow": None, "dismissed": [], "snooze": None, "seen": None, "marks": {}}
+
+
+def attention_path(name):
+    return os.path.join(session_dir(name), "attention.json")
+
+
+def read_attention(name):
+    """NAME's attention record, with defaults for what it lacks (and for a file that is unreadable)."""
+    try:
+        stored = json.loads(_read(attention_path(name)) or "{}")
+    except ValueError:
+        stored = {}
+    stored = stored if isinstance(stored, dict) else {}
+    return {**ATTENTION_DEFAULTS, **{k: v for k, v in stored.items() if k in ATTENTION_DEFAULTS}}
+
+
+def update_attention(name, change, base_rev=None):
+    """Apply CHANGE (record -> new record, or None for no change) under the session lock and bump rev.
+    With BASE_REV, refuse (AttentionConflict) when the record moved on since the caller read it."""
+    with _locked(name):
+        record = read_attention(name)
+        if base_rev is not None and int(base_rev) != record["rev"]:
+            raise AttentionConflict(record)
+        new = change(record)
+        if new is None or new == record:
+            return record
+        new = {**new, "rev": record["rev"] + 1}
+        _atomic_write(attention_path(name), json.dumps(new, sort_keys=True) + "\n")
+        return new
+
+
+def mark_attention(name, marks):
+    """Record workflow MARKS ({milestone: at}) the session reached; unchanged marks write nothing."""
+    def change(record):
+        fresh = {k: v for k, v in marks.items() if record["marks"].get(k) != v}
+        return {**record, "marks": {**record["marks"], **fresh}} if fresh else None
+    return update_attention(name, change)
 
 
 def append_notes(name, text):

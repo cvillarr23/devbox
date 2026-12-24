@@ -158,6 +158,8 @@ Delegated-control tools are not exposed yet.
 | Tell the agent which items you ticked | `hooks.needs_notice` | none | At once |
 | Context warning level (percent of the window, default 60) | `sessions.context_warn` | none | At once |
 | Context high level (default 80) | `sessions.context_high` | none | At once |
+| Stall threshold in minutes (default 20): a working session with no hook event, todo change or commit shows as stalled, and a done child its PM has not killed as unreaped ([attention](../design/attention.md)) | `attention.stall_minutes` | none | At once |
+| Reasons moved to another attention level, like `stalled=needs, done=idle` | `attention.levels` | none | At once |
 | Context window the levels are a percent of (`auto` or tokens) | `sessions.context_window` | none | At once |
 | Tell the agent when its context grows costly | `hooks.context_notice` | none | At once |
 | Journal reminder at Stop (off by default) | `hooks.journal_reminder` | none | At once |

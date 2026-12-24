@@ -6,6 +6,7 @@ Running sessions:
 - `spawn`: starting a session's zellij and agent, worktrees, folder trust and the terminal environment. Runs on the gateway and, in the helper bundle, on targets.
 - `succession`: `devbox succeed`: a session hands over to a fresh successor that takes its children, then ends.
 - `status_hub`: the dashboard's live session status.
+- `attention`: which sessions need the user and why (level, reason, workflow steps, PM roll-ups), judged on the gateway by the status hub. Gateway only.
 - `notify`: push notifications.
 - `browser`: the shared Chrome and its lock.
 - `clipboard`: the `clip`/`xclip`/`xsel`/`wl-copy`/`wl-paste` shims (OSC 52). `bin/` runs it with `python3 -m devbox.runtime.clipboard`.
@@ -14,6 +15,6 @@ Running sessions:
 
 **Remote helper bundle:** `spawn` ships to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep its imports bundled.
 
-**Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_membership.py`, `test_notify.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_wait.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
+**Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_attention.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_membership.py`, `test_notify.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_wait.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
 
-**Docs:** [Configuration: spawning child sessions](../../../docs/guide/pm-workspace.md#spawning-child-sessions), [Runtime profiles](../../../docs/reference/configuration.md#runtime-profiles), [Push notifications](../../../docs/guide/notifications.md#push-notifications), [Host Chrome](../../../docs/install/host-chrome.md), [Design: session runtime](../../../docs/design/session-runtime.md).
+**Docs:** [Configuration: spawning child sessions](../../../docs/guide/pm-workspace.md#spawning-child-sessions), [Runtime profiles](../../../docs/reference/configuration.md#runtime-profiles), [Push notifications](../../../docs/guide/notifications.md#push-notifications), [Host Chrome](../../../docs/install/host-chrome.md), [Design: session runtime](../../../docs/design/session-runtime.md), [Design: attention](../../../docs/design/attention.md).

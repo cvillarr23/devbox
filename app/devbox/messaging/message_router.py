@@ -135,9 +135,11 @@ async def _route(rt, sender, session, pane, kind, body, urgency=None, watch=None
 
 
 def _record_done(pm, child, uid):
-    """The digest's evidence that CHILD reported done to PM, local or remote; best effort, after delivery."""
+    """The digest's evidence that CHILD reported done to PM, local or remote, and the report step of the
+    child's workflow; best effort, after delivery."""
     try:
         events.append(pm, "child_done", child=child, child_uid=uid)
+        store.mark_attention(child, {"report": time.time()})
     except (OSError, ValueError) as exc:
         print("Could not record the done from %s to %s: %s" % (child, pm, exc), flush=True)
 

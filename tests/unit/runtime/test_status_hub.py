@@ -155,7 +155,15 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
                          'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'stuck',
-                         'needs_open', 'blockers', 'widget_revs', 'ci_wait'}
+                         'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'attention', 'rollup'}
+    assert node['attention'] == {'level': 'needs', 'reason': 'plan', 'ref': '0-3', 'since': 1.0, 'rev': 0, 'workflow': 'pm',
+                                 'steps': [{'id': 'children', 'state': 'done', 'n': 1, 'of': 1},
+                                           {'id': 'merged', 'state': 'now', 'n': 0, 'of': 0},
+                                           {'id': 'epic', 'state': 'todo'}]}
+    assert node['rollup'] == {'needs': 0, 'check': 0, 'unreaped': 0}
+    assert tree['nodes']['grandchild']['rollup'] == {'needs': 0, 'check': 0, 'unreaped': 0}
+    assert rt.hub.nodes['deep']['rollup'] is None
+    assert tree['nodes']['pm']['rollup']['needs'] == 1
     assert node['title'] == 'Retry invoices' and node['parent'] == 'pm' and node['depth'] == 1
     assert node['uid'] == store.ensure_uid('child')
     assert node['children'] == ['grandchild'] and node['state'] == 'waiting' and node['unread'] == 1
@@ -1020,3 +1028,83 @@ async def test_remote_signals_survive_an_unreachable_tick_without_repeats(rt):
     rt.remote_states['far'] = {'state': 'working', 'agents': [{**agent, 'signals': signals}]}
     await rt.hub.tick()
     assert logged('far') == [{'type': 'compact', 'pane': '0', 'trigger': 'auto'}]
+
+
+@pytest.mark.asyncio
+async def test_a_remote_child_gets_the_same_attention_as_a_local_one(rt, prompts):
+    remote_child(rt, prompts)
+    add(rt, 'local-child')
+    event(rt, 'local-child', 'PermissionRequest')
+    prompts['local-child', '0'] = PLAN
+    await rt._poll_remote('child', rt.remotes['child'])
+    await rt.hub.tick()
+    remote, local = rt.hub.nodes['child']['attention'], rt.hub.nodes['local-child']['attention']
+    assert (remote['level'], remote['reason'], remote['ref']) == (local['level'], local['reason'], local['ref']) == ('needs', 'plan', '0-3')
+    assert rt.hub.nodes['pm']['rollup'] == {'needs': 1, 'check': 0, 'unreaped': 0}
+
+
+@pytest.mark.asyncio
+async def test_a_working_session_stalls_after_the_threshold_without_progress(rt, monkeypatch):
+    add(rt, 'one')
+    event(rt, 'one', 'UserPromptSubmit')
+    await rt.hub.tick()
+    assert rt.hub.nodes['one']['attention']['reason'] == 'working'
+    later = time.time() + 20 * 60
+    monkeypatch.setattr(status_hub.time, 'time', lambda: later)
+    await rt.hub.tick()
+    assert (rt.hub.nodes['one']['attention']['level'], rt.hub.nodes['one']['attention']['reason']) == ('check', 'stalled')
+    assert server.public_entry(rt, 'one')['attention'] == rt.hub.nodes['one']['attention']
+    (Path(store.state_dir()).parent / 'config.toml').write_text('[attention]\nstall_minutes = 30\n')
+    await rt.hub.tick()
+    assert rt.hub.nodes['one']['attention']['reason'] == 'working'
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_cause_is_pruned_from_the_record_so_it_can_raise_again(rt, prompts):
+    add(rt, 'one')
+    event(rt, 'one', 'PermissionRequest')
+    prompts['one', '0'] = PLAN
+    await rt.hub.tick()
+    store.update_attention('one', lambda r: {**r, 'dismissed': ['prompt:0-3']})
+    await rt.hub.tick()
+    assert rt.hub.nodes['one']['attention']['level'] == 'idle'
+    del prompts['one', '0']
+    event(rt, 'one', 'UserPromptSubmit')
+    await rt.hub.tick()  # judges the prompt gone and queues the prune
+    await rt.hub.tick()  # writes it
+    assert store.read_attention('one')['dismissed'] == []
+    event(rt, 'one', 'PermissionRequest')
+    prompts['one', '0'] = PLAN
+    await rt.hub.tick()
+    assert rt.hub.nodes['one']['attention']['reason'] == 'plan'
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_remote_session_keeps_its_dismissals(rt, prompts):
+    remote_child(rt, prompts)
+    await rt._poll_remote('child', rt.remotes['child'])
+    await rt.hub.tick()
+    store.update_attention('child', lambda r: {**r, 'dismissed': ['prompt:0-3']})
+    rt.remote_states['child'] = {'state': 'unavailable', 'agents': []}
+    await rt.hub.tick()
+    await rt.hub.tick()
+    assert store.read_attention('child')['dismissed'] == ['prompt:0-3']
+
+
+@pytest.mark.asyncio
+async def test_spike_milestones_are_recorded_from_checkpoints_and_the_done_report(rt):
+    from devbox.messaging import message_router
+    add(rt, 'pm')
+    add(rt, 'spike', parent='pm')
+    store.update_attention('spike', lambda r: {**r, 'workflow': 'spike'})
+    event(rt, 'spike', 'SessionStart', session_id='c1')
+    signal('spike', 'PostToolUse', tool_name='Artifact', tool_input={'file_path': 'a.html'},
+           tool_response='https://claude.ai/artifact/abc')
+    await rt.hub.tick()
+    await rt.hub.tick()
+    record = store.read_attention('spike')
+    assert record['marks']['artifact'] > 0
+    found = rt.hub.nodes['spike']['attention']
+    assert (found['level'], found['reason']) == ('needs', 'step')
+    message_router._record_done('pm', 'spike', store.ensure_uid('spike'))
+    assert store.read_attention('spike')['marks']['report'] > 0

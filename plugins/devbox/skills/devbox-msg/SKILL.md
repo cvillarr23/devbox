@@ -87,6 +87,9 @@ run on cheaper models, so structured reports beat chatter.
   so you can start fixing without `gh run view --log`.
   After a merge, `devbox wait-ci OWNER/REPO@SHA` (or `@main`, `@v1.2.0`) waits the same way for
   the build on that commit.
+  If wait-ci refuses because the gateway's gh can't read GitHub (or a wait ends saying so),
+  send the parent a `blocker` with that message, then watch the checks yourself with
+  `gh pr checks --watch`.
 - Finish with `--kind done` to the parent: what shipped, the PR, anything left.
 - Need a second PR before the first merges? Stack it on the first (`gh pr create --draft --base <first branch>`,
   `Stacked on #N` in the body; see the devbox-spawn skill) and send a `done` for each.

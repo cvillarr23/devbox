@@ -8,7 +8,13 @@
     if (s.env_token) out.push(['Token from', `${s.env_token} in the gateway's environment`]);
     else if (s.token_source) out.push(['Token stored in', s.token_source]);
     if (s.target) out.push([`On ${s.target.environment}, where sessions run`, targetText(s.target)]);
+    if (s.watcher) out.push(['PR watcher', watcherText(s.watcher)]);
     return out;
+  }
+
+  // How the gateway's last GitHub read went (`watcher`, absent before the first one).
+  function watcherText(w) {
+    return w.ok ? 'Reading GitHub' : `Can't read GitHub: ${w.reason || w.kind}`;
   }
 
   function targetText(t) {
