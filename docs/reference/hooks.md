@@ -61,6 +61,44 @@ Status: **registered** means devbox installs a hook for the event; offered means
 
 The Claude list comes from the 2.1.289 binary. Payload fields of `PostToolUseFailure`, `StopFailure`, `SubagentStart`, `SubagentStop`, `PreCompact` and the unregistered events come from the same binary; no live payload of them is recorded yet. The Codex list is the set of hook input schemas embedded in the 0.180 binary (`tests/fixtures/hooks/codex-0.180/schemas/`). Codex 0.180's hook configuration also names `PreModelRequest` and `PostModelRequest`, but the binary has no input schema for them, so they are not listed. Codex before 0.180 has no `SubagentStart`, `SubagentStop`, `PreCompact` or `PostCompact`, and ignores a hook registered for an event it doesn't know (checked on 0.160), so devbox registers those events for every Codex.
 
+## Delivery
+
+Every devbox message waits in its recipient's inbox until the agent reads it. Each harness has a delivery adapter (`devbox.messaging.adapters`) that says which channels can put a message in front of its agent, and renders the message for each. `tests/repo/test_hooks_doc.py` checks this table against `adapters.ADAPTERS`.
+
+| Channel | Claude 2.1.289 | Codex 0.180 | CLI only |
+|---|---|---|---|
+| Inject on prompt | yes | yes | — |
+| Inject at session start | yes | yes | — |
+| Block stop | yes | yes | — |
+| MCP tool | yes | yes | — |
+| CLI | yes | yes | yes |
+| Type into an idle pane | yes | yes | yes |
+
+- **Inject on prompt** and **Inject at session start:** the `UserPromptSubmit` and `SessionStart` hooks return unread messages as `additionalContext` and mark them read.
+- **Block stop:** the `Stop` hook blocks once (`decision: block`) while urgent messages are unread. The `reason` carries them, and the agent goes on with its turn.
+- **MCP tool:** the agent calls the devbox MCP server's `msg_inbox` tool. bootstrap registers the server for both harnesses.
+- **CLI:** the agent runs `devbox-msg inbox --unread`. Any agent that can run a shell has it.
+- **Type into an idle pane:** devbox types one line into a pane whose agent sits idle at its prompt. Typing only wakes the agent and never carries the message. The line is the count alone when every agent on the pane has inject-on-prompt (`2 devbox messages`). Otherwise it names the best pickup channel they all have: `2 devbox messages: run devbox-msg inbox --unread`.
+
+Any agent other than Claude or Codex, or a pane with no detected agent, gets the CLI-only adapter. The hooks and the CLI render the same message line, `[#12 09:58 from=pm:2 kind=review] …`, from the message envelope (`devbox.messaging.messages.envelope`). The MCP tool returns the stored records as JSON.
+
+The envelope's fields:
+
+| Envelope field | Meaning | Stored as |
+|---|---|---|
+| `id` | per-inbox sequence; `devbox-msg ack <id>` | `id` |
+| `from`, `to` | `{session, pane}` | `from`, `to` |
+| `kind` | `question`, `blocker`, `review`, `update`, … | `kind` |
+| `urgency` | `wake` (blocks a stop and is typed into an idle pane) or `quiet` | `urgent`, or the kind's default for an old record |
+| `body` | the text | `body` |
+| `refs` | what it is about: `pr` (`owner/repo#N`), `run` (an Actions run id), `children` (session names) | `refs`, only when set |
+| `rollup` | ids of messages in the same inbox that this one folds in, such as the done messages a PM digest rolls up | `rollup`, only when set |
+| `sent_at` | epoch seconds | `at` |
+
+A remote target's helper stores `refs` and `rollup` only when it announces the `envelope` feature. For an older helper the gateway leaves them out. Nothing renders `refs` or `rollup` yet.
+
+The Codex column comes from the `*.command.output` schemas in the 0.180 binary (`tests/fixtures/hooks/codex-0.180/schemas/`). The live run recorded in `codex-0.180/deliver.jsonl` confirms it: Codex passed `additionalContext` to the model as a developer message, and after a blocked stop it passed the `reason` back as a user message and continued the turn.
+
 ## Common payload fields
 
 - **Claude:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `prompt_id` (the user turn, not a dialog), `permission_mode` on most events, and `scratchpad_dir`. Tool events from inside a subagent also carry `agent_id` and `agent_type`.
@@ -104,6 +142,8 @@ What hooks send back:
 - `additionalContext` on `SessionStart` and `UserPromptSubmit`: unread messages (marked read as they are injected) and the session's structured state (see `devbox.messaging.hook_context`).
 - `decision: block` on `Stop`, once per stop, for urgent unread messages or the journal reminder.
 
+Both come from the pane's delivery adapter (see [Delivery](#delivery)). An agent with no adapter of its own gets no hook output.
+
 ## Where signals go
 
 The status hub (`devbox.runtime.status_hub`) reads each agent's signals once a second, with its state: from the pane files for a local session, or from the target helper's status snapshot (the `signals` helper feature). It does two things with them:
@@ -113,4 +153,4 @@ The status hub (`devbox.runtime.status_hub`) reads each agent's signals once a s
 
 ## Fixtures
 
-`tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.289 payloads were recorded from a live session (verified). The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The Codex 0.180 plan and compaction payloads were captured from the real binary driven by a local mock model server, so no Codex login was involved; its subagent payloads are written by hand (unverified). The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.
+`tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.289 payloads were recorded from a live session (verified). The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The Codex 0.180 plan, compaction and delivery payloads were captured from the real binary driven by a local mock model server, so no Codex login was involved; its subagent payloads are written by hand (unverified). `codex-0.180/schemas/` also holds the hook output schemas, which the adapter tests check devbox's Codex output against. `tests/unit/messaging/fake_agent.py` replays a flow through `devbox-status hook` as a harness would. The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.

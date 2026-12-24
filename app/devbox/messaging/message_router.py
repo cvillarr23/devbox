@@ -120,13 +120,14 @@ def _remote_connected(rt, name):
     return name in rt.remotes and rt.sessions[name]["connection"] == "connected"
 
 
-async def _route(rt, sender, session, pane, kind, body, urgency=None, watch=None):
+async def _route(rt, sender, session, pane, kind, body, urgency=None, watch=None, refs=None, rollup=None):
     # The server resolves urgency (session setting, user config, children), since a
     # remote helper has none of them; the helper stores the answer.
     record = {"from": sender, "pane": pane, "kind": kind, "body": body,
               "urgent": messages.resolve_urgent(session, kind, urgency)}
     if watch:
         record["watch"] = watch
+    record.update(_envelope_fields(refs, rollup))
     address = session + (":" + pane if pane else "")
     reporter = store.ensure_uid(sender["session"]) if kind == "done" and sender["session"] != messages.USER else None
     result = await _deliver(rt, session, pane, kind, body, sender, record, address)  # the sender's name may be reused meanwhile
@@ -148,14 +149,29 @@ def _record_done(pm, child, uid, message_id):
         print("Could not record the done from %s to %s: %s" % (child, pm, exc), flush=True)
 
 
+def _envelope_fields(refs, rollup):
+    """The envelope's REFS and ROLLUP for a record, checked here so a remote target never refuses them."""
+    fields = {"refs": messages._refs(refs), "rollup": messages._rollup(rollup)}
+    return {k: v for k, v in fields.items() if v}
+
+
+def _deliver_request(remote, session, record):
+    """The helper's `deliver` request for RECORD. A helper without the `envelope` feature would drop the refs
+    and rollup, so they are left out for it."""
+    if "envelope" not in remote.features:
+        record = {k: v for k, v in record.items() if k not in ("refs", "rollup")}
+    return {"operation": "deliver", "session": session, **record}
+
+
 async def _deliver(rt, session, pane, kind, body, sender, record, address):
     if rt.sessions[session]["target"]["type"] == "local":
         ident = messages.deliver(session, sender, pane, kind, body, urgent=record["urgent"],
-                                  watch=record.get("watch"), as_user=sender["session"] == messages.USER)
+                                  watch=record.get("watch"), as_user=sender["session"] == messages.USER,
+                                  refs=record.get("refs"), rollup=record.get("rollup"))
         return {"to": address, "id": ident, "delivery": "inbox"}
     if _remote_connected(rt, session):
         try:
-            result = await rt.remotes[session].call({"operation": "deliver", "session": session, **record})
+            result = await rt.remotes[session].call(_deliver_request(rt.remotes[session], session, record))
             return {"to": address, "id": result["id"], "delivery": "inbox"}
         except (RuntimeError, OSError, asyncio.TimeoutError):
             pass
@@ -187,7 +203,7 @@ async def flush_outbox(rt, name):
         # ValueError is the target rejecting this record; drop it rather than
         # let one bad message fail every later poll. Offline errors propagate.
         with contextlib.suppress(ValueError):
-            await rt.remotes[name].call({"operation": "deliver", "session": name, **record})
+            await rt.remotes[name].call(_deliver_request(rt.remotes[name], name, record))
         path.unlink()
 
 
@@ -203,8 +219,9 @@ def take_undelivered(name):
 
 
 def _record(message):
+    """MESSAGE as a record to forward. Its rollup is left behind: those ids belong to the old inbox."""
     return {"from": message["from"], "pane": None, "kind": message["kind"], "body": message["body"],
-            "urgent": message.get("urgent", False)}
+            "urgent": message.get("urgent", False), **({"refs": message["refs"]} if message.get("refs") else {})}
 
 
 async def forward(rt, records, old, heir):
@@ -213,7 +230,8 @@ async def forward(rt, records, old, heir):
     count = 0
     for record in records:
         body = "(forwarded from %s) %s" % (old, record["body"])
-        forwarded = {**record, "pane": None, "body": body}
+        forwarded = {k: v for k, v in record.items() if k != "rollup"}  # a queued record's ids are the old inbox's
+        forwarded.update(pane=None, body=body)
         try:
             await _deliver(rt, heir, None, record["kind"], body, record["from"], forwarded, heir)
             count += 1

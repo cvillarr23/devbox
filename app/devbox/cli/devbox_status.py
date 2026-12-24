@@ -9,7 +9,7 @@ title, dashboard badge, notifications).
 Wired into /etc/claude-code/managed-settings.json and /etc/codex/requirements.toml.
 `hook` also delivers devbox messages: on SessionStart and UserPromptSubmit it
 prints unread messages as additionalContext, and on Stop it blocks while
-urgent ones are unread. It also injects the session's hand-off status, open Needs-me
+urgent ones are unread, through the agent's delivery adapter (devbox.messaging.adapters). It also injects the session's hand-off status, open Needs-me
 items and closed-item notices (see devbox.messaging.hook_context). That JSON is the only thing it ever writes to stdout
 (agents parse or inject hook stdout), and it always exits 0, so a bug here
 can never break an agent. Set DEVBOX_STATUS_DEBUG=1 to see errors.
@@ -21,7 +21,7 @@ import sys
 import traceback
 
 from devbox.store import devbox_store as store  # noqa: E402
-from devbox.messaging import hook_context, messages  # noqa: E402
+from devbox.messaging import adapters, hook_context, messages  # noqa: E402
 from devbox.widgets import todo  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
@@ -70,7 +70,7 @@ def cmd_hook(agent):
     store.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
     _record_signals(agent, payload, session, pane)
     _mirror_todos(agent, payload, session, pane)
-    _deliver_messages(payload, session, pane)
+    _deliver_messages(agent, payload, session, pane)
 
 
 def _record_signals(agent, payload, session, pane):
@@ -101,23 +101,6 @@ def _mirror_todos(agent, payload, session, pane=None):
             traceback.print_exc()
 
 
-def _hook_output(payload, unread, state=None, reminder=None):
-    """Hook JSON delivering UNREAD for this event, and the messages it delivers. STATE is the
-    structured-state text for a start or prompt; REMINDER is the journal reminder for a Stop."""
-    event = payload.get("hook_event_name")
-    if event in ("SessionStart", "UserPromptSubmit") and (unread or state):
-        text = "\n".join(([state] if state else []) + ([messages.context_text(unread)] if unread else []))
-        return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}, unread
-    urgent = [m for m in unread if messages.is_urgent(m)]
-    # stop_hook_active means this Stop already follows one of our blocks.
-    if event == "Stop" and (urgent or reminder) and not payload.get("stop_hook_active"):
-        reason = "Unread urgent devbox messages arrived; handle them before stopping.\n"
-        text = (reason + messages.context_text(urgent)) if urgent else ""
-        text += ("\n" if text and reminder else "") + (reminder or "")
-        return {"decision": "block", "reason": text}, urgent
-    return None, []
-
-
 def _state_text(payload, session, pane):
     """The structured-state injection for this event (see hook_context), or None. A failure here
     must not stop messages from being delivered."""
@@ -140,25 +123,27 @@ def _state_text(payload, session, pane):
     return None
 
 
-def _deliver_messages(payload, session, pane):
+def _deliver_messages(agent, payload, session, pane):
+    """Unread messages and the structured state, rendered for this event by AGENT's delivery adapter."""
+    adapter = adapters.for_agent(agent)
     text = _state_text(payload, session, pane)
     is_stop = payload.get("hook_event_name") == "Stop"
     state, reminder = (None, text) if is_stop else (text, None)
-    unread = messages.pending(session, pane)
-    output, delivered = _hook_output(payload, unread, state, reminder)
+    unread = [messages.envelope(m) for m in messages.pending(session, pane)]
+    output, delivered = adapter.hook_output(payload, unread, state, reminder)
     if delivered:
-        output = _claimed_output(payload, unread, delivered, state, reminder, session, pane, output)
+        output = _claimed_output(adapter, payload, unread, delivered, state, reminder, session, pane, output)
     if output:
         sys.stdout.write(json.dumps(output) + "\n")
 
 
-def _claimed_output(payload, unread, delivered, state, reminder, session, pane, output):
+def _claimed_output(adapter, payload, unread, delivered, state, reminder, session, pane, output):
     """OUTPUT, rebuilt for only the DELIVERED messages this hook marks read. Another hook process may have read the
     same unread list and acked first; the one that loses the ack must not inject or block on them again."""
     acked = set(messages.ack(session, pane, [m["id"] for m in delivered]))
     if acked == {m["id"] for m in delivered}:
         return output
-    return _hook_output(payload, [m for m in unread if m["id"] in acked], state, reminder)[0]
+    return adapter.hook_output(payload, [m for m in unread if m["id"] in acked], state, reminder)[0]
 
 
 def main():

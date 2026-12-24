@@ -1113,7 +1113,7 @@ def _msg_inbox(args):
         for message in messages.inbox(session, pane, unread=args.unread):
             if message['id'] not in shown:
                 shown.add(message['id'])
-                print(json.dumps(message) if args.json else ('  ' if message['read_at'] else '* ') + messages.render(message), flush=True)
+                print(json.dumps(message) if args.json else ('  ' if message['read_at'] else '* ') + messages.render(messages.envelope(message)), flush=True)
         if not args.follow:
             return
         time.sleep(1)

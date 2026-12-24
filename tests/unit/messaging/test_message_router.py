@@ -84,6 +84,59 @@ async def test_missing_parent_and_unknown_sessions_are_errors(rt):
         await send(rt, "solo", "c1", kind="chat")
 
 
+def helper(*features):
+    remote = AsyncMock()
+    remote.call.return_value = {"id": 1}
+    remote.features = frozenset(features)
+    return remote
+
+
+ENVELOPE = {"refs": {"pr": "o/r#12"}, "rollup": [3]}
+
+
+@pytest.mark.asyncio
+async def test_a_local_message_keeps_its_refs_and_rollup(rt):
+    await runtime.message_router._route(rt, {"session": "devbox"}, "solo", "4", "update", "hi", **ENVELOPE)
+    [message] = messages.inbox("solo")
+    assert messages.envelope(message)["refs"] == {"pr": "o/r#12"} and message["rollup"] == [3]
+
+
+@pytest.mark.asyncio
+async def test_bad_refs_are_refused_before_anything_is_stored(rt):
+    with pytest.raises(ValueError, match="refs may only have"):
+        await runtime.message_router._route(rt, {"session": "devbox"}, "remote", None, "update", "hi", refs={"x": 1})
+    assert runtime.message_router.queued_count("remote") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("features, sent", [((), {}), (("envelope",), ENVELOPE)])
+async def test_a_helper_gets_refs_and_rollup_only_when_it_announces_envelope(rt, monkeypatch, features, sent):
+    monkeypatch.setattr(runtime.message_router, "_remote_connected", lambda rt_, name: True)
+    rt.remotes["remote"] = helper(*features)
+    await runtime.message_router._route(rt, {"session": "devbox"}, "remote", None, "update", "hi", **ENVELOPE)
+    call = rt.remotes["remote"].call.call_args.args[0]
+    assert {k: call[k] for k in ENVELOPE if k in call} == sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("features, sent", [((), {}), (("envelope",), ENVELOPE)])
+async def test_a_queued_message_keeps_refs_and_rollup_for_a_helper_that_reads_them(rt, features, sent):
+    await runtime.message_router._route(rt, {"session": "devbox"}, "remote", None, "update", "hi", **ENVELOPE)
+    rt.remotes["remote"] = helper(*features)
+    await runtime.message_router.flush_outbox(rt, "remote")
+    call = rt.remotes["remote"].call.call_args.args[0]
+    assert {k: call[k] for k in ENVELOPE if k in call} == sent
+
+
+@pytest.mark.asyncio
+async def test_a_forwarded_message_keeps_its_refs_but_not_the_old_inboxs_rollup(rt):
+    await runtime.message_router._route(rt, {"session": "devbox"}, "solo", "4", "update", "hi", **ENVELOPE)
+    await runtime.message_router._route(rt, {"session": "devbox"}, "remote", None, "update", "queued", **ENVELOPE)
+    records = runtime.message_router.take_undelivered("solo") + runtime.message_router.take_undelivered("remote")
+    assert await runtime.message_router.forward(rt, records, "old", "c1") == 2
+    assert [(m["refs"], "rollup" in m) for m in messages.inbox("c1")] == [({"pr": "o/r#12"}, False)] * 2
+
+
 @pytest.mark.asyncio
 async def test_remote_recipient_is_queued_while_offline_then_flushed(rt):
     [item] = await send(rt, "c1", "remote")
@@ -234,7 +287,7 @@ async def test_send_as_user_to_children_and_thread(rt):
     assert [s["delivery"] for s in sent] == ["inbox", "inbox"]
     [m] = messages.inbox("c1")
     assert m["from"] == {"session": "user", "pane": None} and m["urgent"] is True
-    assert "from the user" in messages.TRUST_NOTE and "reply:" not in messages.render(m)
+    assert "from the user" in messages.TRUST_NOTE and "reply:" not in messages.render(messages.envelope(m))
     await send(rt, "c1", "pm:2", kind="question", body="why?")
     thread = messages.thread("pm", "c1")
     assert [(t["from"]["session"], t["direction"]) for t in thread] == [("c1", "in")]

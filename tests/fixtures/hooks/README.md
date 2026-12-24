@@ -60,10 +60,14 @@ No authenticated Codex session was available, so no payload from a logged-in ses
 |---|---|---|
 | `plan-compact` | The real 0.180.0 binary, run with `codex exec` against a local mock Responses server that answered with an `update_plan` call and reported enough token usage to force an auto-compaction. Hook commands dumped their stdin. No login or network. Only paths were changed. | SessionStart → UserPromptSubmit → PreToolUse → PostToolUse (`update_plan`) → PreCompact → PostCompact → SessionStart (`source: compact`) → Stop → SessionEnd |
 | `subagent` | Written by hand to match the schemas (unverified). The mock could not drive a subagent. | SubagentStart → PostToolUse (`update_plan` from inside the subagent, carrying `agent_id`) → SubagentStop |
+| `deliver` | The real 0.180.0 binary, run with `codex exec` against a local mock Responses server, with the managed hooks running this repo's `devbox-status hook --agent codex` on a scratch state dir. One message was in the inbox before start, one arrived after SessionStart, and an urgent one arrived while the model answered. No login or network. Only paths were changed. | SessionStart → UserPromptSubmit → Stop (blocked) → Stop (`stop_hook_active: true`) → SessionEnd |
+
+`schemas/` also holds the hook output schemas from the same binary (titled `<event>.command.output`, saved as `<event>.output.json`). `tests/unit/messaging/test_adapters.py` checks devbox's Codex hook output against them.
 
 What the real payloads show:
 - `update_plan` reaches `PreToolUse` and `PostToolUse` with `tool_name: "update_plan"`, `tool_input: {explanation?, plan: [{step, status}]}` (`status` is `pending`, `in_progress` or `completed`) and `tool_response: "Plan updated"`.
 - `PreCompact` and `PostCompact` carry `trigger` (`auto` here) and `turn_id`, with no `compact_summary` or `custom_instructions`. A `SessionStart` with `source: "compact"` follows.
+- In the `deliver` run, the model's next request carried each `additionalContext` (SessionStart's and UserPromptSubmit's) as a `developer` message. After the blocked Stop, Codex sent the `reason` back as a `user` message wrapped in `<hook_prompt hook_run_id="stop:…">`, ran another turn, then fired Stop again with `stop_hook_active: true`.
 - A hook in the user's `hooks.json` runs only once it is trusted. A new event shows as a hook to review, in 0.160 as in 0.180. Managed hooks (`requirements.toml`) need no review.
 
 Still unverified:

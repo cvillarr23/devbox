@@ -895,13 +895,13 @@ def _told_record(session, wait, pr, text):
     return {"ref": _canonical(pr), "sha": ci["sha"], "names": [c["name"] for c in ci["failed"]], "reported_at": time.time()}
 
 
-async def deliver(rt, session, text, pane, kind="github"):
+async def deliver(rt, session, text, pane, kind="github", refs=None):
     """Send one wait's message, always urgent: the agent ended its turn on the promise of a wake-up, whatever its
-    session or the user config say about KIND messages. False when it could not be delivered, so the wait
-    stays and is tried again."""
+    session or the user config say about KIND messages. REFS is what it is about (ci_waits.message_refs). False
+    when it could not be delivered, so the wait stays and is tried again."""
     try:
         pane = pane or message_router._primary_pane(rt, session)
-        await message_router._route(rt, SENDER, session, pane, kind, text, "urgent")
+        await message_router._route(rt, SENDER, session, pane, kind, text, "urgent", refs=refs)
         return True
     except (ValueError, OSError) as exc:
         print("pr_watcher: %s: could not deliver a wait's message: %s" % (session, exc), file=sys.stderr)
@@ -935,7 +935,7 @@ async def _settle(rt, session, wait, pr, now, failure=None):
         return  # killed or recreated under the same name during the fetches; drop_stale ends the wait
     if not wait.get("outcome"):
         wait = ci_waits.record_outcome(session, wait, text, _told_record(session, wait, pr, text))
-    if await deliver(rt, session, text, wait.get("pane")):
+    if await deliver(rt, session, text, wait.get("pane"), refs=ci_waits.message_refs(wait)):
         if wait.get("told"):
             ci_waits.mark_told(**wait["told"])
     elif now < wait["deadline"] + DELIVERY_GRACE:
