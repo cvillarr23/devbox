@@ -124,7 +124,7 @@ class StatusHub:
         sessions too: both live on the gateway."""
         _write_attention(writes or {})
         local = [n for n, e in entries.items() if e['local']]
-        levels = (settings_registry.get('sessions.context_warn'), settings_registry.get('sessions.context_high'),
+        levels = (settings_registry.get('sessions.context_warn_tokens'), settings_registry.get('sessions.context_high_tokens'),
                   usage.parse_context_window(settings_registry.get('sessions.context_window')))
         discovered = agent_process.processes() if local else []
         statuses, metas, counts = {}, {}, {}

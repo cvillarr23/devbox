@@ -116,8 +116,8 @@ def _setting_local(key):
 
 
 def _context_levels_local():
-    return {"context_warn": settings_registry.get("sessions.context_warn"),
-            "context_high": settings_registry.get("sessions.context_high"),
+    return {"context_warn_tokens": settings_registry.get("sessions.context_warn_tokens"),
+            "context_high_tokens": settings_registry.get("sessions.context_high_tokens"),
             "context_window": settings_registry.get("sessions.context_window")}
 
 
@@ -125,12 +125,12 @@ def _context_levels(name):
     """(warn, high, window override) for NAME: the mirror's on a remote target, else this machine's settings."""
     mirror = _mirror(name)
     levels = (mirror.get("settings") or {}) if mirror else _context_levels_local()
-    warn, high = levels.get("context_warn"), levels.get("context_high")
+    warn, high = levels.get("context_warn_tokens"), levels.get("context_high_tokens")
     try:
         window = usage.parse_context_window(levels.get("context_window") or "auto")
     except ValueError:
         window = None
-    return (warn if _valid(warn, 60) else 60), (high if _valid(high, 80) else 80), window
+    return (warn if _valid(warn, 0) else usage.CONTEXT_WARN), (high if _valid(high, 0) else usage.CONTEXT_HIGH), window
 
 
 def _is_pm(name):
@@ -299,9 +299,9 @@ def journal_reminder(name, now=None):
 
 
 CONTEXT_TEXT = {
-    "warn": "[devbox state] Your context is %d%% of the window (about $%s per turn at least). "
+    "warn": "[devbox state] Your context is %s tokens (%d%% of the window; about $%s per turn at least). "
             "If a natural stopping point is near, consider handing off to a fresh session.",
-    "high": "[devbox state] Your context is %d%% of the window (about $%s per turn at least) and every turn costs more. "
+    "high": "[devbox state] Your context is %s tokens (%d%% of the window; about $%s per turn at least) and every turn costs more. "
             "Finish the current step, then hand off to a fresh session (devbox succeed).",
 }
 
@@ -330,4 +330,9 @@ def context_notice(name, transcript_path):
     if not _update_state(name, crossed):
         return None
     cost = info["turn_cost"]
-    return CONTEXT_TEXT[level] % (info["pct"], "%.2f" % cost if cost is not None else "?")
+    return CONTEXT_TEXT[level] % (_tokens_label(info["context"]), info["pct"], "%.2f" % cost if cost is not None else "?")
+
+
+def _tokens_label(tokens):
+    """A token count as 287K, or the plain count below a thousand."""
+    return "%dK" % round(tokens / 1000) if tokens >= 1000 else str(tokens)

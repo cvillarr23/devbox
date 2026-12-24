@@ -23,7 +23,7 @@ seconds, set here) and `type`; the remaining fields depend on the type:
                  the parent's copy adds child
     child_done   child, child_uid; in the parent's log when a child reports done
     context_high child, pct; in the parent's log when a child's context crosses
-                 sessions.context_high
+                 sessions.context_high_tokens
     subagent     pane, action (started|stopped), id, agent_type
     compact      pane, trigger (manual|auto)
     checkpoint   pane, kind (commit|pr|issue|artifact), text (short sha and subject, the PR or
