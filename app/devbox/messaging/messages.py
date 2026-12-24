@@ -377,9 +377,10 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
 # in the next wake. With it off, a batch that needs the PM (a merge, failed checks, a refused merge,
 # a new prompt) is sent urgent and any other batch quiet, as before.
 DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "child_done", "membership", "context_high", "stuck",
-                          "stalled", "ci_gave_up"})
-ROLLUP_TYPES = frozenset({"child_done"})  # a child finishing; #598's automatic `finished` report joins it
-FILTER_TYPES = ROLLUP_TYPES | {"stalled", "ci_gave_up"}  # reported only with the wake filter on
+                          "stalled", "ci_gave_up", "child_started", "child_finished"})
+ROLLUP_TYPES = frozenset({"child_done", "child_finished"})  # a child finishing: its done, or its PR ready and green
+FILTER_TYPES = ROLLUP_TYPES | {"stalled", "ci_gave_up", "child_started"}  # reported only with the wake filter on
+REPORT_TYPES = ("child_done", "child_finished")  # a child reported its work: it ending needs no wake
 DIGEST_SENDER = {"session": "devbox", "pane": None}
 PR_PHRASES = {"draft": "is a draft", "ready": "is ready for review", "checks_failed": "checks failed",
               "changes_requested": "has changes requested", "approved": "is approved",
@@ -569,12 +570,13 @@ def _prompt_line(child, opened, answered, waiting, messaged):
 
 
 def _reported_done(pm, ended):
-    """Whether the child of the child_ended event ENDED sent a done message in that incarnation. Both
-    records carry the child's uid, which tells a detached or adopted-away predecessor apart; records
-    without one fall back to the window since the name's previous ending, so a reused name's old report
-    does not count. Routing records each done in the PM's log."""
+    """Whether the child of the child_ended event ENDED reported its work in that incarnation: a done message, or
+    a PR devbox saw ready and green (child_finished). Both records carry the child's uid, which tells a detached or
+    adopted-away predecessor apart; records without one fall back to the window since the name's previous ending,
+    so a reused name's old report does not count. Routing records each done in the PM's log."""
     child, uid = ended.get("child"), ended.get("child_uid")
-    dones = [e for e in events.read(pm, "child_done", 0) if e.get("child") == child and e["at"] <= ended["at"]]
+    dones = [e for e in events.read(pm, limit=0)
+             if e.get("type") in REPORT_TYPES and e.get("child") == child and e["at"] <= ended["at"]]
     if uid:
         if any(e.get("child_uid") == uid for e in dones):
             return True
@@ -608,7 +610,7 @@ def _stuck_line(child, e, batch):
 
 # --- digest items ---------------------------------------------------------------
 #
-# Each line of a digest is an item: {type, at, text, short, group, when, legacy, marks, watch, volatile?}.
+# Each line of a digest is an item: {type, at, text, short, group, when, legacy, marks, watch, child, ref, volatile?}.
 # `group` (GROUPS) places its line, `when` says whether it wakes the PM at once (now), after a rollup timed
 # against the PM's cache (wait) or never. `legacy` is how the digest before the wake filter weighed it: None,
 # "prompt" (urgent while a prompt is pending), "urgent" or "other" (urgent for another reason). `marks` are the
@@ -617,7 +619,8 @@ def _stuck_line(child, e, batch):
 
 def _item(e, text, group="quiet", when="never", legacy=None, short=None):
     return {"type": e["type"], "at": e["at"], "text": text, "short": short or text, "group": group, "when": when,
-            "legacy": legacy, "marks": [{"type": e["type"], "at": e["at"]}], "watch": []}
+            "legacy": legacy, "marks": [{"type": e["type"], "at": e["at"]}], "watch": [],
+            "child": e.get("child"), "ref": e.get("ref")}
 
 
 def _decision(e, text, legacy="other"):
@@ -668,6 +671,10 @@ def _event_item(e, child, batch, pm):
         return _decision(e, text) if _ended_wakes(e, pm) else _item(e, text)
     if kind == "child_done":
         return _done_item(e, child, pm)
+    if kind == "child_finished":
+        return _item(e, " ".join(str(x) for x in (child, e.get("ref"), e.get("url")) if x), "finished", "wait")
+    if kind == "child_started":
+        return _item(e, "%s started" % child)
     if kind == "context_high":
         return _item(e, "%s: context is %s%% of the window and each turn is getting costly; consider a hand-off to a new "
                         "session" % (child, e.get("pct", "?")), short="%s: context is %s%% of the window" % (child, e.get("pct", "?")))
@@ -738,7 +745,18 @@ def _pr_item(ref, e, policy):
     legacy = "other" if to in WAKE_STAGES else None
     if to == "merge_ready" and policy == "off":
         return _item(e, text, "needs", "wait", legacy)
-    return _item(e, text, legacy=legacy)
+    return _item(e, text, legacy=legacy, short=_pr_short(child, ref, e))
+
+
+def _pr_short(child, ref, e):
+    """The quiet line for a PR that was just opened or marked ready, else None. Only the wake filter's quiet line
+    uses it, so the digest before the filter keeps its wording."""
+    to, before = e.get("to"), e.get("from")
+    if before is None and to in ("draft", "ready"):
+        return "%s opened %s" % (child, ref) + (" as a draft" if to == "draft" else "")
+    if before == "draft" and to == "ready":
+        return "%s marked %s ready" % (child, ref)
+    return None
 
 
 def _merge_policy(pm):
@@ -852,6 +870,24 @@ def _wake_due(items, newest, now, cache):
     return min(times) if times else None
 
 
+def _folded(items):
+    """ITEMS with one line per finished child: a PR devbox saw ready and green says what a done from the same child
+    (_spare_done) or the PR's own earlier quiet line (_spare_pr) would repeat."""
+    finished = [i for i in items if i["type"] == "child_finished"]
+    return [i for i in items if not (_spare_done(i, finished) or _spare_pr(i, finished))]
+
+
+def _spare_done(item, finished):
+    """Whether ITEM is a rolled-up done from a child that also has a finished PR in the batch."""
+    return item["type"] == "child_done" and item["group"] == "finished" and any(f["child"] == item["child"] for f in finished)
+
+
+def _spare_pr(item, finished):
+    """Whether ITEM is a quiet PR line that a later finished line for the same PR supersedes."""
+    return (item["type"] == "pr" and item["group"] == "quiet"
+            and any(f["ref"] == item["ref"] and f["at"] >= item["at"] for f in finished))
+
+
 def _wakers(items):
     """The items that wake the PM, decisions first."""
     return sorted((i for i in items if i["when"] != "never"), key=lambda i: GROUPS.index(i["group"]))
@@ -917,7 +953,7 @@ def _filtered_digest(name, waiting, now, since, unknown, cache, owed):
         if held:
             _set_digest_cursor(name, cursor, None)  # only held prompts: read them again each pass
         return None
-    items = _digest_items(batch, waiting, _messaged(name), name, unknown, held) + owed
+    items = _folded(_digest_items(batch, waiting, _messaged(name), name, unknown, held)) + owed
     due_at = _wake_due(items, batch[-1]["at"] if batch else 0, now, cache)
     if due_at is None or now < due_at:
         volatile = held or any(i.get("volatile") for i in items)  # read again each pass until it settles

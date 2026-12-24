@@ -17,7 +17,7 @@ def _stamps(status, key):
     return [a.get(key) for a in status.get('agents') or [] if isinstance(a.get(key), (int, float))]
 
 
-def _last_hook(status):
+def last_hook(status):
     """When the child's agents last sent a hook event; None when unknown."""
     stamps = _stamps(status, 'updated_at') + _stamps(status, 'since')
     return max(stamps) if stamps else None
@@ -38,7 +38,7 @@ def _open(prs):
 def stalled(child, now):
     """(reason, since) when CHILD is stalled, else None. CHILD is {status, prs, reported(), messaged_since(t)}."""
     status = child['status']
-    last = _last_hook(status)
+    last = last_hook(status)
     if status.get('state') == 'working' and not status.get('stuck') and last is not None and now - last >= WORKING_AFTER:
         return 'working', last
     rest = _resting_since(status)

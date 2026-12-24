@@ -810,7 +810,7 @@ async def test_send_digests_delivers_one_update_to_the_parent(rt, tmp_path, prom
     await rt.send_digests()
     [message] = messages.inbox('pm')
     assert message['from'] == {'session': 'devbox', 'pane': None} and message['kind'] == 'update'
-    assert message['body'] == 'needs you: child is waiting on a plan approval · quiet since last wake: child: o/r#1 is ready for review'
+    assert message['body'] == 'needs you: child is waiting on a plan approval · quiet since last wake: child marked o/r#1 ready'
     assert message['urgent']  # a new prompt wakes the PM
     assert messages.inbox('child') == []
 
@@ -1162,3 +1162,36 @@ async def test_red_checks_a_child_gave_up_on_are_logged_for_its_pm(rt, monkeypat
     monkeypatch.setattr(status_hub.time, 'time', lambda: later)
     await rt.hub.tick()
     assert [(r['child'], r['ref']) for r in events.read('pm', 'ci_gave_up', 0)] == [('quiet', 'acme/web#1')]
+
+
+@pytest.mark.asyncio
+async def test_a_childs_first_hook_is_logged_as_started_for_its_pm_once(rt):
+    add(rt, 'pm')
+    add(rt, 'early', parent='pm')
+    event(rt, 'early', 'UserPromptSubmit')
+    add(rt, 'child', parent='pm')
+    store.update_meta('child', {'uid': 'u-1'})
+    add(rt, 'loner')
+    await rt.hub.tick()  # the first tick only seeds: `early` started before it
+    await rt.hub.tick()
+    assert events.read('pm', 'child_started', 0) == []  # `child` has run no hook yet
+    event(rt, 'child', 'UserPromptSubmit')
+    event(rt, 'loner', 'UserPromptSubmit')
+    await rt.hub.tick()
+    await rt.hub.tick()
+    assert [(r['child'], r['child_uid']) for r in events.read('pm', 'child_started', 0)] == [('child', 'u-1')]
+    store.update_meta('child', {'uid': 'u-2'})  # the name reused by a new session
+    await rt.hub.tick()
+    assert [r['child_uid'] for r in events.read('pm', 'child_started', 0)] == ['u-1', 'u-2']
+
+
+@pytest.mark.asyncio
+async def test_a_child_given_its_uid_after_it_started_is_not_reported_again(rt):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    await rt.hub.tick()
+    event(rt, 'child', 'UserPromptSubmit')
+    await rt.hub.tick()
+    store.ensure_uid('child', create=True)  # uids are given lazily, e.g. on the child's first done
+    await rt.hub.tick()
+    assert [r['child'] for r in events.read('pm', 'child_started', 0)] == ['child']

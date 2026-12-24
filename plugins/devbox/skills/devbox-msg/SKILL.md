@@ -10,7 +10,7 @@ devbox-msg send parent --kind question "core#419: A (direct SQL) or B (API key)?
 devbox-msg send siblings --kind contract "GET /v1/trade/offers now takes offer_key"
 devbox-msg send children --kind update "main is red until infra#230 merges; don't rebase yet"
 devbox-msg send core-417:3 --kind review "Round 1 posted on PR #420: fix items 1-3"
-git log -1 --format=%B | devbox-msg send parent --kind done -
+devbox-msg send parent --kind done "Rotated the staging keys; no PR"   # only for work with no PR
 ```
 
 `devbox msg ...` is the same command.
@@ -37,8 +37,8 @@ argument, so the receiver can always reply to the `from=` address.
 | `contract` | You changed an API, schema or CLI another session uses | Urgent |
 | `review` | Review posted, rebase needed, merge order (parent → child) | Urgent |
 | `github` | A PR event or a finished CI wait; a merge means run `post-merge` | Urgent |
-| `update` | A PR opened, a milestone, "waiting on the user" | Inbox only |
-| `done` | The ticket is finished: the final report | Inbox only; urgent for a session that has spawned children (a PM) |
+| `update` | News for the receiver to act on, such as "main is red, don't rebase" (devbox reports your PR itself) | Inbox only |
+| `done` | Work with no PR is finished: one line | Inbox only; a PM's digest rolls dones up |
 
 Every message is shown to the receiving agent on its next prompt. An urgent
 message also stops a busy agent from finishing its turn until it has seen it,
@@ -81,7 +81,9 @@ run on cheaper models, so structured reports beat chatter.
   and anything the user said they'd decide.
 - Send `contract` to siblings the moment you change something they consume.
 - Open PRs as drafts (`gh pr create --draft`) and run `gh pr ready` when the work is
-  done from your side; devbox tells the parent about the PR from then on.
+  done from your side. devbox tells the parent itself when the PR opens, goes ready with
+  green checks, is reviewed and merges, and the PR body is the summary of your work. So
+  send no `update` or `done` about a PR.
 - Waiting on CI? Run `devbox wait-ci` (your PR by default, or `devbox wait-ci OWNER/REPO#N`)
   and end your turn. Don't run `gh pr checks --watch`, sleep loops or monitors. devbox sends
   one `github` message when the checks pass or one fails, with the failed jobs' log tails,
@@ -94,16 +96,17 @@ run on cheaper models, so structured reports beat chatter.
   If wait-ci refuses because the gateway's gh can't read GitHub (or a wait ends saying so),
   send the parent a `blocker` with that message, then watch the checks yourself with
   `gh pr checks --watch`.
-- Finish with `--kind done` to the parent: what shipped, the PR, anything left.
+- With no PR, finish with a one-line `--kind done` to the parent: what you did and anything left.
 - Need a second PR before the first merges? Stack it on the first (`gh pr create --draft --base <first branch>`,
-  `Stacked on #N` in the body; see the devbox-spawn skill) and send a `done` for each.
+  `Stacked on #N` in the body; see the devbox-spawn skill). devbox reports each PR.
 
 ## For the parent
 
 - Answer questions briefly and decisively, with the reason. If it's the user's
   call, say so and ask the user.
 - Send review feedback with `--kind review` after commenting on the PR.
-- Children's PR transitions, merges, endings, dones and prompts arrive as one `update`
+- Children's starts, PR transitions, finished PRs (ready with green checks, linked), merges,
+  endings, dones and prompts arrive as one `update`
   digest from `devbox` per wake: `needs you: …`, then `finished: …` (children rolled
   up over a few minutes), then one `quiet since last wake: …` line. Only decisions wake
   you at once; finished children and PRs to merge by hand can wait a little. It is

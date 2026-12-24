@@ -101,6 +101,15 @@ test('a child_ended record shows its PR string', () => {
   assert.equal(row.text, 'a ended (done) · o/r#9');
 });
 
+test('devbox reports a child starting and its PR finishing, with the PR link', () => {
+  const [finished, started] = A.timelineRows([{at: 1, type: 'child_started', child: 'a'},
+    {at: 2, type: 'child_finished', child: 'a', ref: 'o/r#9', url: 'https://github.com/o/r/pull/9'}], '');
+  assert.equal(started.text, 'a started');
+  assert.equal(finished.text, 'a finished · o/r#9 ready, checks green');
+  assert.equal(finished.url, 'https://github.com/o/r/pull/9');
+  assert.ok(A.TIMELINE_TYPES.includes('child_started') && A.TIMELINE_TYPES.includes('child_finished'));
+});
+
 test('the events that woke the PM carry a badge, and the wake says what it covered', () => {
   const ev = [{at: 10, type: 'child_done', child: 'a'}, {at: 11, type: 'pr', child: 'b', ref: 'o/r#1', to: 'ready'},
     {at: 12, type: 'child_ended', child: 'c'},

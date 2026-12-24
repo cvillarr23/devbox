@@ -97,7 +97,7 @@ def test_quiet_events_ride_along_in_the_next_wake(pm):
     events.append("pm", "child_ended", child="lost", at=T0 + 600)
     body, urgent, _ = due(T0 + 700)
     assert urgent
-    assert body == "needs you: lost ended · quiet since last wake: a: o/r#1 is ready for review; b: context is 84% of the window"
+    assert body == "needs you: lost ended · quiet since last wake: a marked o/r#1 ready; b: context is 84% of the window"
 
 
 def test_three_dones_within_rollup_after_make_one_wake(pm):
@@ -208,3 +208,59 @@ def test_a_stall_that_ends_within_the_batch_says_nothing(pm):
     events.append("pm", "stalled", child="a", action="opened", reason="working", since=T0 - 1500, at=T0)
     events.append("pm", "stalled", child="a", action="cleared", reason="working", since=T0 - 1500, at=T0 + 5)
     assert due(T0 + 600) is None
+
+
+# --- automatic child reports: devbox reports a child's PR, so the child sends no update or done ---
+
+
+def finished(child, ref, at, sha="abc"):
+    events.append("pm", "child_finished", child=child, child_uid="u-" + child, ref=ref,
+                  url="https://github.com/o/r/pull/" + ref.rpartition("#")[2], title="t", sha=sha, at=at)
+
+
+def test_a_finished_pr_rolls_up_with_its_link_like_a_done(pm):
+    finished("a", "o/r#1", T0)
+    done("b", T0 + 60)  # a child with no PR still reports with done
+    assert due(T0 + 60 + messages.rollup_after() - 1) is None
+    body, urgent, _ = due(T0 + 60 + messages.rollup_after())
+    assert urgent and body == "finished: a o/r#1 https://github.com/o/r/pull/1, b (rolled up over 4 min)"
+
+
+def test_started_and_opened_are_quiet_news_in_their_own_words(pm):
+    events.append("pm", "child_started", child="a", child_uid="u-a", at=T0)
+    pr("a", "o/r#1", "draft", T0 + 1, frm=None)
+    pr("b", "o/r#2", "ready", T0 + 2, frm=None)
+    assert due(T0 + 7200) is None and due(T0 + 7200, cache=cold(T0 + 7200)) is None
+    events.append("pm", "child_ended", child="lost", at=T0 + 7200)
+    body, _, _ = due(T0 + 7300)
+    assert body == "needs you: lost ended · quiet since last wake: a started; a opened o/r#1 as a draft; b opened o/r#2"
+
+
+def test_a_finished_pr_takes_the_place_of_its_pr_line_and_its_childs_done(pm):
+    pr("a", "o/r#1", "ready", T0, frm="draft")
+    finished("a", "o/r#1", T0)
+    done("a", T0 + 30)  # an old habit: the finished line says it already
+    body, _, _ = due(T0 + 30 + messages.rollup_after())
+    assert body == "finished: a o/r#1 https://github.com/o/r/pull/1 (rolled up over 3 min)"
+
+
+def test_a_pr_moving_on_after_it_finished_keeps_its_line(pm):
+    finished("a", "o/r#1", T0)
+    pr("a", "o/r#1", "merged", T0 + 10, frm="merge_ready")
+    body, _, _ = due(T0 + 10 + messages.rollup_after())
+    assert body == "finished: a o/r#1 https://github.com/o/r/pull/1 (rolled up over 3 min) · quiet since last wake: a: o/r#1 merged"
+
+
+def test_a_child_that_ends_after_its_pr_finished_does_not_wake_the_pm(pm):
+    finished("a", "o/r#1", T0)
+    events.append("pm", "child_ended", child="a", child_uid="u-a", at=T0 + 10)
+    assert due(T0 + 600)[0].startswith("finished: a o/r#1")  # the rollup, not an `ended` decision
+    events.append("pm", "child_ended", child="b", child_uid="u-b", at=T0 + 700)  # b reported nothing
+    assert due(T0 + 800)[0] == "needs you: b ended"
+
+
+def test_a_finished_report_of_a_reused_name_does_not_cover_the_new_session(pm):
+    finished("a", "o/r#1", T0)
+    due(T0 + 600)
+    events.append("pm", "child_ended", child="a", child_uid="u-other", at=T0 + 700)
+    assert due(T0 + 800)[0] == "needs you: a ended"

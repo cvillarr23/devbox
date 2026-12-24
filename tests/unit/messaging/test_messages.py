@@ -555,4 +555,13 @@ def test_the_old_digest_ignores_the_wake_filters_own_events():
     events.append("pm", "stalled", child="a", action="opened", reason="working", since=1)
     events.append("pm", "ci_gave_up", child="b", ref="o/r#1", since=1)
     events.append("pm", "child_done", child="c")
+    events.append("pm", "child_started", child="d", child_uid="u-d")
+    events.append("pm", "child_finished", child="e", child_uid="u-e", ref="o/r#2", url="u", title="t", sha="abc")
     assert messages.digest_due("pm", now=now) is None
+
+
+def test_the_old_digest_keeps_its_pr_wording_and_lines_beside_a_finished_report():
+    now = started_digest()
+    pr("e", "o/r#2", "ready", frm="draft")
+    events.append("pm", "child_finished", child="e", child_uid="u-e", ref="o/r#2", url="u", title="t", sha="abc")
+    assert messages.digest_due("pm", now=now)[0] == "e: o/r#2 is ready for review"

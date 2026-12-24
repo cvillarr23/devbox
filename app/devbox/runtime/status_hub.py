@@ -79,6 +79,7 @@ class StatusHub:
         self._tracker = stuck.Tracker()
         self._stuck = None  # names flagged stuck at the last tick; None before the first
         self._stalls = stalls.Tracker()
+        self._started = None  # (name, uid) of the sessions whose agent had run a hook at the last tick; None before the first
         self._prompts = None  # name -> {prompt id: record}, as of the last tick; None before the first
         self._signals = None  # name -> {pane: hook signals}, as of the last tick; None before the first
         self._first_seen = {}  # (name, cause key) -> when a cause with no stamp of its own was first seen
@@ -156,6 +157,7 @@ class StatusHub:
         self._flag_stuck(statuses, [n for n in local if n in statuses])
         self._log_prompts(statuses, metas)
         self._log_stuck(statuses, metas)
+        self._log_started(statuses, metas)
         prs = self._read_prs()
         self._log_stalls(statuses, metas, prs)
         self._log_context(statuses, metas)
@@ -218,6 +220,27 @@ class StatusHub:
                               command=record.get('command'), since=record.get('since'))
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a stuck event: %s' % (name, exc), flush=True)
+
+    def _log_started(self, statuses, metas):
+        """A `child_started` event in the parent's log for each child whose agent ran its first hook since the last
+        tick, for the PM digest. Keyed by uid, so a reused name starts again. The first tick only seeds, and a
+        child out of reach keeps what it had."""
+        before = self._started
+        now = {(n, metas.get(n, {}).get('uid')) for n, s in statuses.items() if stalls.last_hook(s) is not None}
+        if before is not None:
+            now |= {key for key in before if (statuses.get(key[0]) or {}).get('state') == 'unavailable'}
+        self._started = now
+        if before is None:
+            return
+        for name, uid in _new_starts(before, now):
+            meta = metas.get(name, {})
+            parent = store.parent_session(meta)
+            if not parent or parent not in statuses or not store.link_valid(meta):
+                continue
+            try:
+                events.append(parent, 'child_started', child=name, child_uid=uid)
+            except (OSError, ValueError) as exc:
+                print('status hub: %s: could not log a started event: %s' % (name, exc), flush=True)
 
     def _log_stalls(self, statuses, metas, prs):
         """A `stalled` event (`opened` or `cleared`) and a `ci_gave_up` event in the parent's log for each child that
@@ -561,6 +584,13 @@ def _labels(prompt):
     options = [o.get('label', '') for q in (prompt.get('question') or {}).get('questions') or []
                for o in q.get('options') or [] if isinstance(o, dict)]
     return {'choices': choices, 'options': options}
+
+
+def _new_starts(before, now):
+    """The (name, uid) keys in NOW that BEFORE lacks. A key whose name BEFORE had with no uid only gained the uid a
+    session is given lazily, so it is the same session, not a new one."""
+    unnamed = {name for name, uid in before if not uid}
+    return {k for k in now - before if k[0] not in unnamed}
 
 
 def _stall_input(name, status, pr, parent):

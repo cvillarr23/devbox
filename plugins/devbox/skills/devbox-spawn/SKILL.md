@@ -37,12 +37,12 @@ Use a stronger coordinator (opus) with cheaper children (mostly sonnet). A cheap
 3. **Acceptance checks**: exact commands that must pass.
 4. **Definition of done**: what to hand back (branch, PR, summary) and what is out of scope.
 
-Spawn appends one line to the prompt naming you and how to reach you. The child sends ambiguity up with `devbox msg send --to parent --kind question ...` instead of guessing, and ends with `devbox msg send --to parent --kind done ...`. Answer its questions rather than letting it stall.
+Spawn appends one line to the prompt naming you and how to reach you. The child sends ambiguity up with `devbox msg send --to parent --kind question ...` instead of guessing. devbox reports the child's PR to you itself, so a child sends `devbox msg send --to parent --kind done "<one line>"` only for work with no PR. Answer its questions rather than letting it stall.
 
 ### Pull requests: draft, then ready
 Children open PRs as drafts (`gh pr create --draft`) and mark them ready (`gh pr ready`) when the work is done from their side; spawn's appended line says so. Ready means "review me". Devbox's PR watcher tracks every child's PR (draft, ready, checks failed, changes requested, approved, merge-ready, merged, closed), so neither you nor the child needs `gh` to see where a PR stands.
 
-You hear about your children as one digest message (`kind: update`, from `devbox`) per wake, never one message per event: PR transitions, merges, children ending and finishing, new prompts and how each prompt ended ("the user approved the plan", "the user answered a permission prompt (Yes)", "cleared in the terminal"). Only decisions wake you at once: a pending prompt, red checks the child gave up on, a stalled or stuck child, a refused merge, a child that ended without `done`. Finished children and PRs to merge by hand are rolled up into one wake, timed by your prompt cache. Other news rides along in one `quiet since last wake` line. A child that is waiting on a prompt and has also messaged you is listed with both.
+You hear about your children as one digest message (`kind: update`, from `devbox`) per wake, never one message per event: children starting, PR transitions, merges, children ending and finishing (a PR ready with green checks, linked, or a `done` for work with no PR), new prompts and how each prompt ended ("the user approved the plan", "the user answered a permission prompt (Yes)", "cleared in the terminal"). Only decisions wake you at once: a pending prompt, red checks the child gave up on, a stalled or stuck child, a refused merge, a child that ended without reporting. Finished children and PRs to merge by hand are rolled up into one wake, timed by your prompt cache. Other news rides along in one `quiet since last wake` line. A child that is waiting on a prompt and has also messaged you is listed with both.
 
 `devbox prompts [--child NAME]` (MCP `session_prompts`) shows the pending prompts of your descendants: the question, plan or command each one waits on. It is read-only. Only the user answers prompts, from the dashboard; you can advise the user or message the child.
 
@@ -60,13 +60,13 @@ Don't write until/while/sleep loops. Don't run `gh pr view`, `gh pr checks` or `
 ### More than one PR: stack them
 When the work needs several PRs, or a follow-up is ready before the first merges, the child shouldn't wait. Tell it to stack:
 1. Branch from the previous PR's branch, and open the next PR against it: `gh pr create --draft --base <previous branch>`. Its diff then shows only the new work. Start the body with `Stacked on #N`.
-2. Report each PR with its own `done`.
+2. devbox reports each PR to you as it goes ready and green; the child sends no `done` for them.
 3. When the PR below is squash-merged, rebase onto the default branch and retarget: `git rebase --onto origin/main <previous branch>`, `git push --force-with-lease`, `gh pr edit <N> --base main`.
 
 Review a stacked PR against its base and merge bottom-up. Don't merge a PR while the one it's stacked on is open, and don't end the child while a PR in its stack is open.
 
 ## Collecting results
-- Questions and `done` reports from your children arrive in your prompt; there is no inbox to check.
+- Questions, and `done` reports from children whose work has no PR, arrive in your prompt; there is no inbox to check.
 - To be told when a child is done, run `devbox watch child NAME --until finished` and end your turn (see Waiting above).
 - `devbox wait <child>... --state done [--timeout 30m]` blocks until every named child is in the state (`done`, `idle`, `waiting`, `working` or `ended`; `ended` = the session is gone), without polling: the server holds each request and answers on change. Exit code 0 reached, 1 timeout (no timeout = wait forever), 2 unknown session, 3 other error such as naming a session that isn't your descendant. Only your own descendants may be waited for, the same limit as `devbox kill`. It holds your turn open, so keep it for short waits in a script. The MCP `session_wait` tool does the same (`names`, `state`, `timeout_seconds`, default 600) and returns `reached`, `timed_out`, `states` and `unknown`.
 - Review the child's branch or PR yourself before reporting it done.
