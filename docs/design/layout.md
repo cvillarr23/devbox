@@ -169,6 +169,8 @@ app/web/
                  settings/      settings.html settings.js settings-api.js settings-sections.js
                                 settings-environments.js settings-updates.js
                  graph/         graph.html graph.js     the session graph
+                 history/       history.html history.js ended sessions
+                 stats/         stats.html stats.js     usage, cost and reliability
                  catalog/       catalog.html catalog.js /dev/components
   pm-workspace/  the PM workspace's ES modules (a feature tree, like widgets/)
   ui/            component framework: index.js and importmap.json at the top, then
