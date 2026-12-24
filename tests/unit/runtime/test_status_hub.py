@@ -124,12 +124,26 @@ async def test_status_route_keeps_its_shape(rt):
 
 
 @pytest.mark.asyncio
-async def test_ack_is_visible_at_once(rt):
+async def test_viewing_a_done_session_only_marks_it_seen(rt):
     add(rt, 'one')
     event(rt, 'one', 'Stop')
     await rt.hub.tick()
     assert rt.status('one')['state'] == 'done'
+    assert (await rt.ack('one'))['state'] == 'done'
+    await rt.hub.tick()
+    found = rt.hub.nodes['one']['attention']
+    assert (found['level'], found['reason']) == ('check', 'done') and found['seen_at']
+
+
+@pytest.mark.asyncio
+async def test_ack_on_view_clears_done_at_once_when_opted_in(rt):
+    (Path(store.state_dir()).parent / 'config.toml').write_text('[attention]\nack_on_view = true\n')
+    add(rt, 'one')
+    event(rt, 'one', 'Stop')
+    await rt.hub.tick()
     assert (await rt.ack('one'))['state'] == 'idle'
+    await rt.hub.tick()
+    assert rt.hub.nodes['one']['attention']['level'] == 'idle'
 
 
 @pytest.mark.asyncio
@@ -254,11 +268,11 @@ async def test_failing_hub_is_logged_once_and_status_falls_back(rt, monkeypatch,
     assert rt.status('one')['state'] == 'waiting'  # stale: computed directly
     seen = []
 
-    async def observe(name, status):
-        seen.append(status['state'])
+    async def observe(name, node):
+        seen.append(name)
     rt.notifier.observe = observe
     await rt.notifier.cycle(rt)
-    assert seen == ['waiting']
+    assert seen == []  # attention is judged by the hub: a stale hub announces nothing
 
 
 # --- HTTP and the event stream ---
@@ -563,8 +577,8 @@ async def test_child_prompt_reaches_the_gateway_stream_as_one_attention_event_wi
         await rt.notifier.cycle(rt)
         clock[0] += 1
     attention = [data for kind, data in subscriber.take()[2] if kind == 'attention']
-    assert attention == [{'session': 'child', 'kind': 'waiting', 'at': 1000.0 + 2 + notify.HOLD,
-                          'prompt_id': PLAN['id'], 'prompt_type': 'plan', 'pm': 'pm'}]
+    assert attention == [{'session': 'child', 'level': 'needs', 'reason': 'plan', 'ref': PLAN['id'],
+                          'at': 1000.0 + 2 + notify.HOLD, 'prompt_id': PLAN['id'], 'prompt_type': 'plan', 'pm': 'pm'}]
     assert sent == []
 
 

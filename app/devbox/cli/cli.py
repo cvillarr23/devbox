@@ -549,7 +549,7 @@ def spawn_request(args):
     prompt = sys.stdin.read() if args.prompt == '-' else args.prompt
     fields = {'name': args.name, 'environment': args.environment, 'cwd': args.cwd, 'worktree': args.worktree,
               'agent': args.agent, 'model': args.model, 'effort': args.effort, 'permission_mode': args.permission_mode, 'prompt': prompt,
-              'issue': args.issue, 'origin_cwd': os.getcwd()}
+              'issue': args.issue, 'workflow': getattr(args, 'workflow', None), 'origin_cwd': os.getcwd()}
     return {k: v for k, v in fields.items() if v}
 
 
@@ -727,6 +727,45 @@ def wait_ci_parser(sub):
     wait_ci.add_argument('--list', action='store_true', help="list this session's CI waits")
     wait_ci.add_argument('--cancel', action='store_true', help='cancel the wait on PR, or all of them without PR')
     wait_ci.add_argument('--session', help='override automatic detection')
+
+
+def attention_parser(sub):
+    attention = sub.add_parser('attention', help="dismiss, snooze or mark seen a session's attention, or set its workflow")
+    actions = attention.add_subparsers(dest='action', required=True)
+    commands = {'dismiss': 'clear it now; a new cause raises it again',
+                'snooze': 'hide it for a while; it comes back at the same level',
+                'seen': 'mark it seen (dimmed); it keeps its level', 'unseen': 'undo seen',
+                'workflow': 'set the workflow whose steps the session shows'}
+    for name, text in commands.items():
+        action = actions.add_parser(name, help=text)
+        action.add_argument('--session', metavar='NAME', help='your own session (the default) or a descendant')
+        action.add_argument('--base-rev', type=int, help="refuse if the attention changed since this rev")
+        if name == 'snooze':
+            until = action.add_mutually_exclusive_group(required=True)
+            until.add_argument('--for', dest='for_', metavar='DUR', help='1h, 30m or 2d')
+            until.add_argument('--until', metavar='WHEN', help='tomorrow (09:00 on the gateway) or a unix time')
+            until.add_argument('--next-event', action='store_true', help="until the session's next hook event")
+        if name == 'workflow':
+            action.add_argument('workflow', choices=('ticket', 'spike', 'pm', 'none', 'auto'),
+                                help='auto infers it again')
+
+
+def run_attention(args):
+    """`devbox attention ACTION`: as the detected session, on itself or (--session) a descendant. Outside a
+    session, --session names the session to act on."""
+    try:
+        caller = current_session()['session']
+    except ValueError:
+        caller = None
+    target = args.session or caller
+    if not target:
+        raise ValueError('No devbox session; run inside one or pass --session')
+    data = {'action': args.action, 'session': target, 'base_rev': args.base_rev,
+            'for': getattr(args, 'for_', None) or getattr(args, 'until', None),
+            'next_event': getattr(args, 'next_event', False), 'workflow': getattr(args, 'workflow', None)}
+    result = invoke(caller or target, 'attention', {k: v for k, v in data.items() if v not in (None, False)})
+    print(json.dumps(result))
+    return result
 
 
 def run_membership(args):
@@ -1141,6 +1180,8 @@ def main():
         spawn.add_argument('--permission-mode', choices=('plan', 'auto'))
         spawn.add_argument('--prompt', metavar='TEXT|-', help='initial prompt; - reads stdin')
         spawn.add_argument('--issue', metavar='N|OWNER/REPO#N|KEY-N', help='GitHub issue, or Jira key such as ACME-123, this session works on')
+        spawn.add_argument('--workflow', choices=('ticket', 'spike', 'pm', 'none'),
+                           help='the workflow whose steps the session shows; default: inferred')
         spawn.add_argument('--json', action='store_true')
         kill = sub.add_parser('kill', help='end sessions: NAME..., --self, or --children (your finished children)')
         kill.add_argument('names', nargs='*', metavar='NAME')
@@ -1179,6 +1220,7 @@ def main():
         succeed_parser(sub)
         board_parser(sub)
         session_parser(sub)
+        attention_parser(sub)
         wait_ci_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
@@ -1211,6 +1253,8 @@ def main():
             return run_board(args)
         if args.command == 'session':
             return run_session(args)
+        if args.command == 'attention':
+            return run_attention(args)
         if args.command == 'wait-ci':
             return run_wait_ci(args)
         if args.command in ('adopt', 'detach'):

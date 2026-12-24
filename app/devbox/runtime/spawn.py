@@ -33,6 +33,8 @@ RESUME_PERMISSION_MODES = PERMISSION_MODES + ("default", "manual", "acceptEdits"
 CODEX_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 MAX_PROMPT = 100_000
+# The built-in attention workflows (runtime/attention.py, which is not in the helper bundle); test_attention keeps them in step.
+WORKFLOWS = ("ticket", "spike", "pm", "none")
 
 
 def plan(args):
@@ -45,12 +47,22 @@ def plan(args):
               "permission_mode": _permission_mode(agent, args.get("permission_mode")),
               "prompt": _prompt(args.get("prompt")), "worktree": _branch(args.get("worktree")),
               "cwd": args.get("cwd") or "", "environment": args.get("environment") or "local",
-              "name": args.get("name") or "", "issue": _issue(args.get("issue"))}
+              "name": args.get("name") or "", "issue": _issue(args.get("issue")),
+              "workflow": _workflow(args.get("workflow"))}
     if result["name"] and not store.valid_new_name(result["name"]):
         raise ValueError("Use 1-64 letters, numbers, underscores or hyphens for the name")
     if result["cwd"] and result["worktree"]:
         raise ValueError("Use --cwd or --worktree, not both")
     return result
+
+
+def _workflow(name):
+    """The attention workflow a spawned session starts with, or None to infer it."""
+    if not name:
+        return None
+    if name not in WORKFLOWS:
+        raise ValueError("--workflow must be one of: " + ", ".join(WORKFLOWS))
+    return name
 
 
 def _issue(issue):

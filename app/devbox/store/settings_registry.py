@@ -197,6 +197,9 @@ SETTINGS = (
     Setting('attention.levels', 'str', '', 'Attention', 'live',
             'Reasons moved to another level, like stalled=needs, done=idle. Levels: needs, check, ontrack, idle. '
             'Empty keeps the defaults.', check=parse_attention_levels),
+    Setting('attention.ack_on_view', 'bool', False, 'Attention', 'live',
+            'Clear done when I view it: viewing a done session clears it, as before. Off, viewing only marks the '
+            'session seen, and it stays in Check soon until you dismiss or snooze it or it gets new work.'),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
             'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',
