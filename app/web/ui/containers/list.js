@@ -21,10 +21,10 @@ function activate(onClick) {
 // One row anatomy everywhere: a fixed lead column (checkbox, icon or dot), the title over a
 // meta line that starts with the kind, and a trail where times and actions always go.
 // A clickable row is a focusable button for the keyboard; controls inside it keep their own focus.
-// detail shows under the meta line.
-export function Row({lead, title, meta, trail, detail, done, onClick}) {
+// detail shows under the meta line; quiet dims the row (a session you have seen).
+export function Row({lead, title, meta, trail, detail, done, quiet, onClick}) {
   const keys = onClick ? {role: 'button', tabIndex: 0, onKeyDown: activate(onClick)} : {};
-  return html`<div class=${cx('dx-row', done && 'done', onClick && 'clickable')} onClick=${onClick} ...${keys}>
+  return html`<div class=${cx('dx-row', done && 'done', quiet && 'quiet', onClick && 'clickable')} onClick=${onClick} ...${keys}>
     <span class="lead">${lead}</span>
     <div class="main"><div class="tt">${title}</div>${meta && html`<div class="ln">${meta}</div>`}${detail && html`<div class="dt">${detail}</div>`}</div>
     <span class="trail">${trail}</span></div>`;

@@ -1,5 +1,7 @@
-// The session actions menu: Open, Terminal, Hand off, Hand off to a new session, Restart and Kill, the
-// same ⋯ on a card, a rail row, the child view and the session's own top bar. Kill always asks first, and
+// The session actions menu: the attention actions (Snooze, Dismiss, Mark unseen, Nudge or Tell PM,
+// Workflow and settings) when the session carries an attention block, then Open, Terminal, Hand off, Hand
+// off to a new session, Restart, Copy name and Kill, the same ⋯ on a card, a rail row, the child view
+// and the session's own top bar. Kill always asks first, and
 // the dialog lists what the kill hands up (open Needs-me items) and what it leaves behind (open PRs).
 // Hand off to a new session asks too, listing the children that move to the successor.
 import {h, render} from 'preact';
@@ -10,6 +12,8 @@ import {Modal, Overlay} from '../containers/overlay.js';
 import {Button} from '../base/button.js';
 import {Empty, Loading} from '../base/states.js';
 import {PR} from '../base/badge.js';
+import * as A from './attention-model.js';
+import {SessionSettings} from './session-settings.js';
 
 const HANDOFF_PROMPT = 'Write a hand-off (devbox-handoff skill).';
 const SUCCEED_PROMPT = 'Hand off to a new session: update your hand-off with devbox handoff write, then run devbox succeed. '
@@ -20,17 +24,26 @@ const enc = encodeURIComponent;
 const succeedItem = (s) => ({id: 'succeed', icon: 'handoff', label: 'Hand off to a new session…',
   ...(s.usage && s.usage.level === 'high' && (s.children || []).length ? {suggested: true, hint: 'Context is large'} : {})});
 
+// The attention entries for session S (none without an attention block), Copy name left for the end.
+function attentionItems(s, pm) {
+  if (!s.attention) return [];
+  const items = A.menuItems(s.attention, {pm, shell: s.kind === 'shell'}).filter((it) => it.id !== 'copy');
+  return items.length ? [...items, '-'] : [];
+}
+
 // The menu's entries for session S. HIDE names ids that don't apply here (the page you are on
-// has no Open); EXTRA are page-specific entries kept above the divider.
-export function actionItems(s, {hide = [], extra = []} = {}) {
+// has no Open); EXTRA are page-specific entries kept above the divider. PM is S's live PM, for Tell PM.
+export function actionItems(s, {hide = [], extra = [], pm} = {}) {
   const items = [
+    ...attentionItems(s, pm),
     {id: 'open', icon: 'ext', label: 'Open'},
     {id: 'terminal', icon: 'terminal', label: 'Terminal'},
     s.kind !== 'shell' && s.handoff !== 'off' && {id: 'handoff', icon: 'handoff', label: 'Hand off'},
     s.kind !== 'shell' && succeedItem(s),
     {id: 'restart', icon: 'refresh', label: 'Restart'}]
-    .filter((it) => it && !hide.includes(it.id));
-  return [...items, ...extra.map(({id, icon, label}) => ({id, icon, label})), '-', {id: 'kill', icon: 'trash', label: 'Kill session…', danger: true}];
+    .filter((it) => it && (it === '-' || !hide.includes(it.id)));
+  const copy = hide.includes('copy') ? [] : [{id: 'copy', icon: 'copy', label: 'Copy name'}];
+  return [...items, ...extra.map(({id, icon, label}) => ({id, icon, label})), ...copy, '-', {id: 'kill', icon: 'trash', label: 'Kill session…', danger: true}];
 }
 
 // Where the open Needs-me items go when SESSION ends: its nearest live ancestor, or '' when it has none.
@@ -56,11 +69,26 @@ const open = (url) => window.open(url, '_blank', 'noopener');
 async function call(path, options) {
   const r = await fetch(path, options);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'Request failed (' + r.status + ')');
+  if (!r.ok) throw Object.assign(new Error(data.error || 'Request failed (' + r.status + ')'), {status: r.status});
   return data;
 }
 
 const post = (name, action, body) => call('/api/sessions/' + enc(name) + action, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+
+// What a failed attention action says: a 409 means someone else acted first, and the refresh shows what they did.
+export const attentionError = (e) => (e && e.status === 409 ? 'This session changed since the page loaded; it now shows the latest.' : (e && e.message) || String(e));
+
+// Runs the attention command ID for SESSION: snooze, dismiss or unseen (with the block's rev), Nudge, or Tell
+// PM (a message to PM). Resolves to true when it ran; throws with the server's error otherwise.
+export async function attentionCommand(id, session, {pm, nowMs} = {}) {
+  const body = session.attention && A.actionBody(id, session.attention, nowMs);
+  if (body) return post(session.name, '/attention', body).then(() => true);
+  if (id === 'nudge') return post(session.name, '/messages', A.nudgeMessage()).then(() => true);
+  if (id === 'tellPm' && pm) return post(pm, '/messages', A.tellPmMessage(session.name)).then(() => true);
+  return false;
+}
+
+const copyName = (name) => (navigator.clipboard ? navigator.clipboard.writeText(name) : Promise.reject(new Error('The clipboard is not available here')));
 
 const LIFECYCLE = {draft: 'draft', merged: 'merged', closed: 'closed'};
 const CHECKS = {SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending'};
@@ -152,6 +180,14 @@ export function SucceedDialog({session, sessions, onClose, onSent, beforeInput})
     ${error && html`<${Empty} err title=${error}/>`}<//><//></div>`;
 }
 
+// Workflow and settings…: the session's own settings panel (auto-nudge, auto-approve plans, workflow),
+// which saves each change itself; ONCHANGED refreshes the page behind it.
+export function SettingsDialog({session, onClose, onChanged}) {
+  return html`<div onClick=${(e) => e.stopPropagation()}><${Overlay} onClose=${onClose}><${Modal} title="Workflow and settings" sub=${session.title || session.name} onClose=${onClose}
+    footer=${html`<${Button} variant="primary" onClick=${onClose}>Done<//>`}>
+    <${SessionSettings} session=${session} onChanged=${onChanged}/><//><//></div>`;
+}
+
 // The ⋯ menu for SESSION plus the dialog it can open.
 // urls: {open, terminal}; extra: [{id, icon, label, run}]; hide: ids left out; sessions: the list, for the hand-up target.
 // onKill(session), when given, takes over the Kill dialog so a page can host it outside a list that regroups.
@@ -160,11 +196,19 @@ export function SucceedDialog({session, sessions, onClose, onSent, beforeInput})
 export function SessionActions({session, sessions = [], urls = {}, extra = [], hide = [], onChanged, onKilled, onKill, onError, beforeInput}) {
   const [killing, setKilling] = useState(false);
   const [succeeding, setSucceeding] = useState(false);
-  const fail = (e) => { if (onError) onError(e.message || String(e)); };
+  const [settings, setSettingsOpen] = useState(false);
+  const pm = handUpTarget(session, sessions) || undefined;
+  const fail = (e) => {
+    if (e && e.status === 409 && onChanged) onChanged();
+    if (onError) onError(attentionError(e));
+  };
   const pick = async (id) => {
     const own = extra.find((x) => x.id === id);
     if (own) return own.run(session);
     try {
+      if (await attentionCommand(id, session, {pm})) { if (onChanged) onChanged(); return; }
+      if (id === 'workflow') setSettingsOpen(true);
+      if (id === 'copy') await copyName(session.name);
       if (id === 'open') open(urls.open || '/view/' + enc(session.name));
       if (id === 'terminal') open(urls.terminal);
       if (id === 'handoff') { if (beforeInput) await beforeInput(session); await post(session.name, '/input', {text: HANDOFF_PROMPT}); }
@@ -176,7 +220,8 @@ export function SessionActions({session, sessions = [], urls = {}, extra = [], h
       if (id === 'kill') { if (onKill) onKill(session); else setKilling(true); }
     } catch (e) { fail(e); }
   };
-  return html`<${Menu} label="Session actions" sheetTitle=${session.title || session.name} items=${actionItems(session, {hide, extra})} onPick=${pick}/>
+  return html`<${Menu} label="Session actions" sheetTitle=${session.title || session.name} items=${actionItems(session, {hide, extra, pm})} onPick=${pick}/>
+    ${settings && html`<${SettingsDialog} session=${session} onClose=${() => setSettingsOpen(false)} onChanged=${onChanged}/>`}
     ${succeeding && html`<${SucceedDialog} session=${session} sessions=${sessions} beforeInput=${beforeInput} onClose=${() => setSucceeding(false)} onSent=${() => setSucceeding(false)}/>`}
     ${killing && html`<${KillDialog} session=${session} sessions=${sessions} onClose=${() => setKilling(false)} onKilled=${() => { setKilling(false); if (onKilled) onKilled(); }}/>`}`;
 }

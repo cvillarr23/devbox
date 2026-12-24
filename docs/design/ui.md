@@ -102,7 +102,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 
 | Family | Components |
 |---|---|
-| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last, a `suggested` item tinted; an action sheet on a phone), `SessionActions` (the session ⋯: Open, Terminal, Hand off, Restart, Kill; Hand off to a new session is suggested past the high context level with its live Kill dialog; classic scripts use `session-actions.js`'s `mount`) |
+| Actions | `Button` (primary, ghost, danger; sm; icon, loading), `IconButton`, `Menu` (overflow ⋯, destructive item last, a `suggested` item tinted; an action sheet on a phone), `SessionActions` (the session ⋯: for a session with an attention block, Snooze 1 hour / until tomorrow 9:00 / until next event, Dismiss, Mark unseen, Nudge or Tell PM, and Workflow and settings… (the `SessionSettings` panel), each only when it applies; then Open, Terminal, Hand off, Restart, Copy name, Kill; Hand off to a new session is suggested past the high context level with its live Kill dialog; classic scripts use `session-actions.js`'s `mount`) |
 | Status | `Badge` (tones), `Dot`, `StatusBadge`, `ContextBadge` (context past the warn or high level), `Kind`, `Time`, `Progress` |
 | Attention | `AttentionReason` (the reason on a card's name line: icon in the level's colour, the PR ref as a link, the age), `StepTrack` (one segment per workflow step, in place of the todo bar), `LifecycleStrip` (the labelled steps with counts, and a line per PR), `LevelHeader` (a level group's header, foldable), `RollupBadge` (a PM's "3 need you · 1 unreaped"); the pure model is `ui/session/attention-model.js`, over the node's `attention` block ([Attention](attention.md)) |
 | Work | `PR` (one line per PR), `PRBadge`, `WorkItem` (GitHub issue or Jira key) |
@@ -139,7 +139,7 @@ Plugins may replace exactly six components. Core always renders them through `re
 
 | Name | Contract | Props |
 |---|---|---|
-| `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?: true or a count, needs?, age?, prs?}` |
+| `session-card` | 1 | `{session, actions?}`; session is `{name, title?, state, wi?, todo?: [done, total], blocked?: true or a count, needs?, age?, prs?}`; the optional `attention` (the node's attention block) and `pm` (its live PM) draw the quiet attention card, and an override that ignores them still fits |
 | `widget-shell` | 1 | `{title, badge?, defaultOpen?, open?, onToggle?(open), heading?: 2–6, children}` |
 | `status-badge` | 1 | `{state: waiting\|working\|idle\|done\|ended, ciWait?: {ref, since}, now?}`; `ciWait` (a pending `devbox wait-ci`) shows "Waiting on CI" in place of idle or working, and an override that ignores it still fits |
 | `attention-reason` | 1 | `{att, todo?: [done, total], prs?: [{repo, n, url}], now?}`; `att` is the node's `attention` block |
@@ -154,7 +154,7 @@ An override declares the contract it implements. It is refused if its major does
 
 ## Home page
 
-`app/web/pages/home.js` renders the sessions page from `/api/sessions`. `app/web/ui/session/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) and into the groups (Needs you, Working, Idle and done). The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
+`app/web/pages/home.js` renders the sessions page from `/api/sessions`. `app/web/ui/session/home-model.js` turns an entry into the `session-card` props (`cardSession`: title, work item, todo, needs below it, PRs from `pr_list`) plus `attention` and the live `pm`. By default the page groups sessions by attention level with `attention-model.js`'s `group`: Needs you, Check soon, On track and Idle, the oldest attention first, under a foldable `LevelHeader` (Idle starts folded, and the folds are kept per browser). An attention card is quiet. The reason sits on the name line, the step track replaces the todo bar, a badge shows only for CI red, stuck or stalled, a seen session is dimmed in place, and the footer holds the parent PM, the one action that fits the reason (Answer, Review PR, Open checks, Nudge, Tell PM, Open) and the ⋯ menu with the attention actions. A click on a link, button, menu or track segment doesn't open the card. The page renders cards through `registry.get('session-card')`, so an override applies there. What the contract has no slot for (unread, parent ended, children, disconnected) rides in `actions`. A phone gets `Section`s of `Row`s with the same data. The page sets only layout (the card grid) in its own CSS.
 
 ## Graph page
 
