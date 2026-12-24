@@ -6,6 +6,7 @@ Running sessions:
 - `spawn`: starting a session's zellij and agent, worktrees, folder trust and the terminal environment. Runs on the gateway and, in the helper bundle, on targets.
 - `succession`: `devbox succeed`: a session hands over to a fresh successor that takes its children, then ends.
 - `status_hub`: the dashboard's live session status.
+- `watches`: the `watch` operation (`devbox watch`): checks and stores a session's watches in `devbox.ci.ci_waits`. Gateway only.
 - `attention`: which sessions need the user and why (level, reason, workflow steps, PM roll-ups), judged on the gateway by the status hub. Gateway only.
 - `notify`: push notifications.
 - `browser`: the shared Chrome and its lock.

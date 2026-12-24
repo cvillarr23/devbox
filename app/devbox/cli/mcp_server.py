@@ -69,6 +69,16 @@ def ci_wait(args):
     return cli.wait_ci_request(action, args.get('pr') or None, timeout)
 
 
+WATCH_FIELDS = ('what', 'target', 'until', 'workflow', 'ref', 'ids')
+
+
+def session_watch(args):
+    from devbox.cli import cli
+    action = args.get('action') or 'add'
+    timeout = cli.parse_duration(args['timeout']) if args.get('timeout') else None
+    return cli.watch_request(action, timeout=timeout, **{k: args.get(k) for k in WATCH_FIELDS})
+
+
 SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue',
                 'workflow', 'auto_nudge', 'auto_approve_plans')
 
@@ -514,6 +524,19 @@ def _tools():
                                 "(the main build after a merge); default: this session's PR"),
                   'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
                   'action': _string('add (default), list or cancel', enum=['add', 'list', 'cancel'])}), ci_wait),
+        ('session_watch', 'Hand a wait to devbox instead of polling gh or looping on sleep: returns at once, then devbox '
+                          'sends you one message when a PR is merged, has green CI or a failed check, or a workflow '
+                          'run (a release) completes, or when it gives up. End your turn after calling it.',
+         _schema({'what': _string('pr or run', enum=['pr', 'run']),
+                  'target': _string("pr: OWNER/REPO#N, a PR URL or N (default: this session's PR); run: OWNER/REPO"),
+                  'until': _string('pr: merged, green or red; run: completed',
+                                   enum=['merged', 'green', 'red', 'completed']),
+                  'workflow': _string("run: the workflow's name, file name or id"),
+                  'ref': _string('run: only runs on this branch or tag'),
+                  'timeout': _string('Give up and say so after this long (5m, 2h); default 2h'),
+                  'action': _string('add (default), list or cancel', enum=['add', 'list', 'cancel']),
+                  'ids': {'type': 'array', 'items': {'type': 'string'},
+                          'description': 'cancel: the watch ids, from list; default: all'}}), session_watch),
     ]
 
 

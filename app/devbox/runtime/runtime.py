@@ -36,6 +36,7 @@ from devbox.ci import pr_watcher
 from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
 from devbox.runtime import succession
+from devbox.runtime import watches
 from devbox.install import updates
 from devbox.store import user_config
 from devbox.widgets import widgets
@@ -278,7 +279,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci', 'board', 'succeed', 'attention')
+                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -1158,6 +1159,8 @@ class Runtime:
             return await self.attention_command(name, args)
         if operation == 'wait-ci':
             return self.wait_ci(name, args)
+        if operation == 'watch':
+            return await watches.command(self, name, args)
         if operation == 'board':
             return await asyncio.to_thread(board.snapshot, name, self.hub.subtree(name, depth=10), list(self.sessions))
         if operation == 'notes':

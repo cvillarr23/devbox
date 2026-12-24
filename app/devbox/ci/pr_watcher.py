@@ -36,6 +36,7 @@ COMMIT_FIELDS = """oid statusCheckRollup { state
       ... on StatusContext { context state targetUrl } } } }"""
 PR_FIELDS = """
   number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
+  mergeCommit { oid }
   autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner }
     blockedBy(first: 10) { nodes { number repository { nameWithOwner } } }
@@ -73,6 +74,12 @@ JOB_URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\d
 LOG_STAMP_RE = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 LOG_JOBS, LOG_LINES, LOG_LINE_CHARS, LOG_JOB_CHARS = 3, 12, 200, 800
+CI_ENDS = {"ci": ("passed", "cancelled", "failed"), "green": ("passed",), "red": ("failed",)}
+WAITED_FOR = {"ci": "CI", "green": "green CI", "red": "a failed check", "merged": "a merge"}
+RUN_FIELDS = "databaseId,status,conclusion,createdAt,startedAt,updatedAt,url,displayTitle,headBranch,workflowName"
+RUN_LOOKBACK = 5 * 60  # a run created this long before its watch began still counts: the push came first
+RUN_CONCLUSIONS = {"success": "succeeded", "failure": "failed", "cancelled": "was cancelled",
+                   "timed_out": "timed out", "startup_failure": "failed to start", "action_required": "needs approval"}
 REVIEW_STATES = {"CHANGES_REQUESTED": "requested changes on", "COMMENTED": "commented on",
                  "APPROVED": "approved"}
 STARTED = time.time()
@@ -637,6 +644,22 @@ def _ended_text(ref, pr):
     return "%s was %s; stopped waiting for its CI (%s)" % (ref, "merged" if pr["merged"] else "closed", pr["url"])
 
 
+def _merge_outcome(ref, wait, pr, now):
+    """(ended, text) for a watch until PR merges: merged, closed without merging, or timed out."""
+    if pr["merged"]:
+        sha = (pr.get("mergeCommit") or {}).get("oid") or ""
+        follow = "; `devbox wait-ci %s@%s` waits for the CI of its merge commit" % (ref.rsplit("#", 1)[0], sha) if sha else ""
+        return True, "%s merged%s (%s)" % (ref, follow, pr["url"])
+    if pr.get("state") == "CLOSED":
+        return True, "%s was closed without merging (%s)" % (ref, pr["url"])
+    return now >= wait["deadline"], _merge_timeout_text(ref, wait, pr["url"])
+
+
+def _merge_timeout_text(ref, wait, url):
+    hours = round((wait["deadline"] - wait["since"]) / 3600, 1)
+    return "Stopped watching %s for a merge after %gh; it is still open (%s)" % (ref, hours, url)
+
+
 async def _finished_text(ref, url, ci):
     """The message for a wait whose commit's CI passed, was cancelled or failed."""
     sha = ci["sha"][:7]
@@ -652,12 +675,21 @@ async def _finished_text(ref, url, ci):
 
 def _timeout_text(ref, wait, ci, url):
     hours = round((wait["deadline"] - wait["since"]) / 3600, 1)
+    waited = WAITED_FOR[ci_waits.until(wait)]
     if _never_read(wait, ci):
-        return "Stopped waiting for CI on %s after %gh: could not read it from GitHub (%s) (%s)" % (
-            ref, hours, wait["unread"], url)
+        return "Stopped waiting for %s on %s after %gh: could not read it from GitHub (%s) (%s)" % (
+            waited, ref, hours, wait["unread"], url)
     names = _names(ci["running"]) if ci and ci["running"] else (ci is None and wait.get("running")) or ""
     running = " with %s still running" % names if names else ""
-    return "Stopped waiting for CI on %s after %gh%s (%s)" % (ref, hours, running, url)
+    verdict = _verdict(ci) if ci else wait.get("verdict", "")
+    return "Stopped waiting for %s on %s after %gh%s%s (%s)" % (waited, ref, hours, running, verdict, url)
+
+
+def _verdict(ci):
+    """What a green or red watch that timed out last read, when it was a verdict it was not waiting for."""
+    if not ci or ci["state"] not in ("passed", "failed", "cancelled"):
+        return ""
+    return "; CI %s at %s" % (ci["state"], ci["sha"][:7]) + (": " + _names(ci["failed"]) if ci["failed"] else "")
 
 
 def _never_read(wait, ci):
@@ -692,20 +724,20 @@ def _follow_head(session, wait, ci, now):
 
 
 def _note_running(session, wait, ci):
-    """Keep the names of the checks still running on WAIT, so a wait that times out before its next fetch can
-    say what it was waiting for."""
-    names = _names(ci["running"])
-    if wait.get("running", "") == names:
+    """Keep the names of the checks still running on WAIT, and for a green or red watch the verdict it is not
+    waiting for, so a wait that times out before its next fetch can say what it was waiting for."""
+    kept = {"running": _names(ci["running"]), **({"verdict": _verdict(ci)} if ci_waits.until(wait) != "ci" else {})}
+    if all(wait.get(k, "") == v for k, v in kept.items()):
         return wait
-    wait = {**wait, "running": names}
+    wait = {**wait, **kept}
     ci_waits.update(session, wait)
     return wait
 
 
 async def _ci_outcome(ref, wait, ci, url, now):
-    """(ended, text) once the wait's commit is known: CI passed, was cancelled or failed, no checks after the
-    grace, or timed out."""
-    if ci["state"] in ("passed", "cancelled", "failed"):
+    """(ended, text) once the wait's commit is known: CI reached a state the wait's `until` ends on (wait-ci: it
+    passed, was cancelled or failed; green: passed; red: failed), no checks after the grace, or timed out."""
+    if ci["state"] in CI_ENDS[ci_waits.until(wait)]:
         return True, await _finished_text(ref, url, ci)
     if ci["state"] == "none" and now - wait.get("sha_since", wait["since"]) >= ci_waits.NO_CHECKS_GRACE:
         return True, "No checks reported on %s at %s; nothing to wait for (%s)" % (ref, ci["sha"][:7], url)
@@ -725,23 +757,94 @@ async def _wait_outcome(session, wait, node, now, failure=None):
     NODE is the PR, or for a commit wait the commit; None when it could not be read (FAILURE says why, when gh
     did), MISSING when it does not exist."""
     ref = wait["ref"]
+    if ci_waits.kind(wait) == "run":
+        return _run_outcome(session, wait, node, now, failure)
     if node is MISSING:
         return True, "GitHub has no PR %s that devbox can read; stopped waiting for its CI (%s)" % (ref, _web_url(ref)), wait
     if node is None and github_health.fatal(failure):
         return True, _unreadable_text(ref, failure, _web_url(ref, wait.get("sha"))), wait
     if node is None:
         wait = _note_unread(session, wait, failure)
+        if ci_waits.until(wait) == "merged" and not _never_read(wait, None):
+            return now >= wait["deadline"], _merge_timeout_text(ref, wait, _web_url(ref)), wait
         return now >= wait["deadline"], _timeout_text(ref, wait, None, _web_url(ref, wait.get("sha"))), wait
     if ci_waits.is_commit(ref):
         ci = ci_state(node)
         wait = _note_running(session, _follow_head(session, wait, ci, now), ci)
         return (*await _ci_outcome(ref, wait, ci, _web_url(ref, ci["sha"]), now), wait)
     pr = node
+    if ci_waits.until(wait) == "merged":
+        return (*_merge_outcome(ref, wait, pr, now), wait)
     if pr["merged"] or pr.get("state") == "CLOSED":
         return True, _ended_text(ref, pr), wait
     ci = ci_state(_head(pr))
     wait = _note_running(session, _follow_head(session, wait, ci, now), ci)
     return (*await _ci_outcome(ref, wait, ci, pr["url"], now), wait)
+
+
+def _run_label(wait):
+    """"the release run on v1.4.0 in o/r", for a run watch's messages."""
+    branch = " on %s" % wait["branch"] if wait.get("branch") else ""
+    return "the %s run%s in %s" % (wait["workflow"], branch, wait["ref"])
+
+
+def _pick_run(wait, runs):
+    """The run WAIT follows among RUNS (newest first, as gh lists them): its pinned run, else the newest that is
+    still going or was created at most RUN_LOOKBACK before the watch began; None while no such run exists."""
+    if wait.get("run_id"):
+        return next((r for r in runs if r.get("databaseId") == wait["run_id"]), None)
+    fresh = [r for r in runs if r.get("status") != "completed" or _epoch(r.get("createdAt")) >= wait["since"] - RUN_LOOKBACK]
+    return max(fresh, key=lambda r: _epoch(r.get("createdAt")), default=None)
+
+
+def _pin_run(session, wait, run):
+    """WAIT pinned to RUN, with its status kept for a timeout that comes before the next read."""
+    pinned = {**wait, "run_id": run["databaseId"], "run_status": run.get("status") or "", "run_url": run.get("url") or ""}
+    if pinned != wait:
+        ci_waits.update(session, pinned)
+    return pinned
+
+
+def _duration(run):
+    seconds = max(0, _epoch(run.get("updatedAt")) - _epoch(run.get("startedAt") or run.get("createdAt")))
+    return "%dm" % round(seconds / 60) if seconds >= 60 else "%ds" % seconds
+
+
+def _run_text(wait, run):
+    """The message for a run that completed."""
+    conclusion = run.get("conclusion") or ""
+    head = "%s run %s on %s" % (run.get("workflowName") or wait["workflow"], run["databaseId"],
+                                run.get("headBranch") or wait.get("branch") or wait["ref"])
+    if conclusion == "success":
+        return "%s succeeded in %s (%s)" % (head, _duration(run), run.get("url"))
+    return "%s %s after %s (%s); `gh run view %s -R %s --log-failed` shows why" % (
+        head, RUN_CONCLUSIONS.get(conclusion, conclusion or "ended"), _duration(run), run.get("url"),
+        run["databaseId"], wait["ref"])
+
+
+def _run_timeout_text(wait):
+    hours = round((wait["deadline"] - wait["since"]) / 3600, 1)
+    if wait.get("run_id"):
+        return "Stopped watching %s after %gh: run %s is still %s (%s)" % (
+            _run_label(wait), hours, wait["run_id"], wait.get("run_status") or "running", wait.get("run_url"))
+    why = "could not read it from GitHub (%s)" % wait["unread"] if wait.get("unread") else "no run started"
+    return "Stopped watching %s after %gh: %s (https://github.com/%s/actions)" % (_run_label(wait), hours, why, wait["ref"])
+
+
+def _run_outcome(session, wait, runs, now, failure=None):
+    """(ended, text, wait) for a run watch: its run completed, gh cannot read GitHub until someone acts, or it
+    timed out. RUNS is gh's list of the workflow's newest runs, or the pinned run alone; None when unread."""
+    if runs is None and github_health.fatal(failure):
+        return True, "Stopped watching %s: %s" % (_run_label(wait), github_health.advice(failure)), wait
+    if runs is None:
+        wait = _note_unread(session, wait, failure)
+        return now >= wait["deadline"], _run_timeout_text(wait), wait
+    run = _pick_run(wait, runs)
+    if run:
+        wait = _pin_run(session, wait, run)
+        if run.get("status") == "completed":
+            return True, _run_text(wait, run), wait
+    return now >= wait["deadline"], _run_timeout_text(wait), wait
 
 
 def _told_record(session, wait, pr, text):
@@ -812,11 +915,44 @@ def _live_uids(rt):
 
 
 def _target(wait):
-    """What to fetch for WAIT: its PR, or its commit by the pinned SHA once known (else the branch or tag)."""
-    if not ci_waits.is_commit(wait["ref"]):
+    """What to fetch for WAIT: its PR, its commit by the pinned SHA once known (else the branch or tag), or its
+    workflow's runs (the pinned run once known)."""
+    kind = ci_waits.kind(wait)
+    if kind == "run":
+        return ("run", wait["ref"].lower(), wait["workflow"], wait.get("branch") or "", wait.get("run_id") or 0)
+    if kind == "pr":
         return ("pr", ci_waits._key(wait["ref"]))
     repo, _, rev = wait["ref"].partition("@")
     return ("commit", repo.lower(), wait.get("sha") or rev)
+
+
+async def fetch_runs(repo, workflow, branch=""):
+    """(runs, failure) for REPO's newest runs of WORKFLOW (its name, file name or id), on BRANCH when given:
+    gh's list, newest first, or None with why it could not be read."""
+    argv = ["gh", "run", "list", "-R", repo, "--workflow", workflow, "--limit", "10", "--json", RUN_FIELDS]
+    try:
+        runs = await _gh_json(argv + (["--branch", branch] if branch else []), FETCH_TIMEOUT)
+    except GH_ERRORS as exc:
+        return None, github_health.classify(exc) or {"kind": "error", "reason": str(exc)[:300]}
+    return (runs, None) if isinstance(runs, list) else (None, {"kind": "error", "reason": "unexpected answer from gh"})
+
+
+async def _fetch_run(repo, run_id):
+    """(runs, failure): the run RUN_ID of REPO alone, or None with why it could not be read."""
+    try:
+        run = await _gh_json(["gh", "run", "view", str(run_id), "-R", repo, "--json", RUN_FIELDS], FETCH_TIMEOUT)
+    except GH_ERRORS as exc:
+        return None, github_health.classify(exc) or {"kind": "error", "reason": str(exc)[:300]}
+    return ([run], None) if isinstance(run, dict) else (None, {"kind": "error", "reason": "unexpected answer from gh"})
+
+
+async def _fetch_target(target):
+    """(node, failure) for one wait target (see _target)."""
+    if target[0] == "pr":
+        return await _fetch_pr(target[1], MISSING)
+    if target[0] == "run":
+        return await (_fetch_run(target[1], target[4]) if target[4] else fetch_runs(*target[1:4]))
+    return await _fetch_commit(target[1], target[2])
 
 
 async def _fetch_commit(repo, rev):
@@ -847,7 +983,7 @@ def push_refs():
     """{PR key: ref} of the PRs agents wait on, for pr_events to listen on; none while gh cannot read GitHub."""
     if github_health.blocked():
         return {}
-    return {_target(w)[1]: w["ref"] for _, w in ci_waits.all_waits() if not ci_waits.is_commit(w["ref"])}
+    return {_target(w)[1]: w["ref"] for _, w in ci_waits.all_waits() if ci_waits.kind(w) == "pr"}
 
 
 def _push_blind(node):
@@ -884,7 +1020,7 @@ async def wait_cycle(rt, now=None, due=frozenset(), polling=True):
     runs it in the background, one at a time, within WAIT_BUDGET."""
     ci_waits.drop_stale(_live_uids(rt))
     now = now or time.time()
-    waits = ci_waits.all_waits()
+    waits = [(s, w) for s, w in ci_waits.all_waits() if ci_waits.kind(w) in ci_waits.GITHUB_KINDS]
     for session, wait in waits:
         if _expired(wait, now):
             await _settle(rt, session, wait, None, now)
@@ -900,8 +1036,7 @@ async def wait_cycle(rt, now=None, due=frozenset(), polling=True):
     async def one(target):
         async with gate:
             _polled[target] = time.time()
-            node, failure = await (_fetch_pr(target[1], MISSING) if target[0] == "pr"
-                                   else _fetch_commit(target[1], target[2]))
+            node, failure = await _fetch_target(target)
             if target[0] == "pr" and node is not None:
                 _needs_poll[target] = _push_blind(node)
             for session, wait in by_target[target]:  # under the gate: failed targets read their job logs too

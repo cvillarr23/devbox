@@ -13,7 +13,7 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 
 - [Session widgets](guide/session-widgets.md): notes, needs, todo, journal and the widget store.
 - [Messaging](guide/messaging.md): messages between sessions and their urgency.
-- [Work items, PRs and CI waits](guide/work-items.md): GitHub and Jira items, a session's PRs, `devbox wait-ci`.
+- [Work items, PRs, CI waits and watches](guide/work-items.md): GitHub and Jira items, a session's PRs, `devbox wait-ci`, `devbox watch`.
 - [PM workspace](guide/pm-workspace.md): the PM digest, spawning child sessions, the workspace.
 - [Secrets and logins](guide/secrets.md): OpenBao or Vault, OIDC logins, elevated access, privileged SSH.
 - [Updates](guide/updates.md): checking for and applying releases.
