@@ -1162,6 +1162,73 @@ def test_the_rollup_state_covers_checks_past_the_first_50(waits):
     assert sent[0][2] == "CI failed on o/r#5 at a1b2c3d: a check past the first 50 (https://github.com/o/r/pull/5)"
 
 
+def set_rollup(pr, state):
+    pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = state
+
+
+def test_a_cancelled_check_with_the_rest_passing_ends_the_wait_as_cancelled_not_failed(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("lint"), run_node("macos", conclusion="CANCELLED", job=7)])
+    set_rollup(node[0], "FAILURE")  # GitHub rolls a cancelled check up as a failure
+    wait_cycle(rt)
+    assert sent == [("c1", "github", "CI cancelled on o/r#5 at a1b2c3d: macos (https://github.com/o/r/pull/5)")]
+    assert not any("actions/jobs" in a for argv in calls for a in argv)  # no log tail for a cancelled job
+
+
+def test_a_cancelled_check_waits_for_the_checks_still_running(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("macos", conclusion="CANCELLED"), run_node("test", status="IN_PROGRESS", conclusion=None)])
+    wait_cycle(rt)
+    assert sent == [] and pr_watcher.ci_waits.waiting("c1", "o/r#5")
+    node[0] = ci_pr([run_node("macos", conclusion="CANCELLED"), run_node("test")])
+    wait_cycle(rt)
+    assert sent[0][2].startswith("CI cancelled on o/r#5 at a1b2c3d: macos (")
+
+
+def test_a_real_failure_beside_a_cancelled_check_reports_only_the_failure(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("macos", conclusion="CANCELLED"), run_node("test", conclusion="FAILURE")])
+    wait_cycle(rt)
+    assert sent[0][2].startswith("CI failed on o/r#5 at a1b2c3d: test (https://github.com/o/r/pull/5)")
+    assert "macos" not in sent[0][2]
+
+
+def test_a_skipped_or_neutral_check_counts_as_done(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = ci_pr([run_node("lint"), run_node("macos", conclusion="SKIPPED"), run_node("docs", conclusion="NEUTRAL")])
+    wait_cycle(rt)
+    assert sent[0][2] == "CI passed on o/r#5 at a1b2c3d: 3 checks (https://github.com/o/r/pull/5)"
+
+
+def test_a_cancelled_check_sends_no_failed_checks_blocker(waits):
+    rt, sent, prs, node, logs, calls = waits
+    body = "https://d.example/view/c1"
+    prs.append({**ci_pr([run_node("macos", status="IN_PROGRESS", conclusion=None)]), "body": body})
+    cycle(rt)
+    prs[:] = [{**ci_pr([run_node("macos", conclusion="CANCELLED")]), "body": body}]
+    cycle(rt)
+    assert sent == []  # without a wait
+    pr_watcher.ci_waits.add("c1", "o/r#5")
+    node[0] = prs[0]
+    wait_cycle(rt)
+    cycle(rt)
+    assert [(n, k) for n, k, _ in sent] == [("c1", "github")]  # the wait's message, and no blocker after it
+    assert sent[0][2].startswith("CI cancelled on ")
+
+
+def test_a_commit_wait_reports_a_cancelled_check_with_the_commit_page(waits):
+    rt, sent, prs, node, logs, calls = waits
+    pr_watcher.ci_waits.add("c1", "o/r@main")
+    node[1] = commit_node([run_node("image"), run_node("macos", conclusion="CANCELLED")])
+    wait_cycle(rt)
+    assert sent == [("c1", "github", "CI cancelled on o/r@main at c0ffee1: macos "
+                                     "(https://github.com/o/r/commit/c0ffee1234)")]
+
+
 def test_a_cancelled_wait_leaves_its_unreported_failures_to_the_blocker(waits):
     rt, sent, prs, node, logs, calls = waits
     body = "https://d.example/view/c1"
