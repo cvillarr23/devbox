@@ -143,11 +143,22 @@ def _state_text(payload, session, pane):
 def _deliver_messages(payload, session, pane):
     text = _state_text(payload, session, pane)
     is_stop = payload.get("hook_event_name") == "Stop"
-    output, delivered = _hook_output(payload, messages.pending(session, pane),
-                                     None if is_stop else text, text if is_stop else None)
+    state, reminder = (None, text) if is_stop else (text, None)
+    unread = messages.pending(session, pane)
+    output, delivered = _hook_output(payload, unread, state, reminder)
+    if delivered:
+        output = _claimed_output(payload, unread, delivered, state, reminder, session, pane, output)
     if output:
-        messages.ack(session, pane, [m["id"] for m in delivered])
         sys.stdout.write(json.dumps(output) + "\n")
+
+
+def _claimed_output(payload, unread, delivered, state, reminder, session, pane, output):
+    """OUTPUT, rebuilt for only the DELIVERED messages this hook marks read. Another hook process may have read the
+    same unread list and acked first; the one that loses the ack must not inject or block on them again."""
+    acked = set(messages.ack(session, pane, [m["id"] for m in delivered]))
+    if acked == {m["id"] for m in delivered}:
+        return output
+    return _hook_output(payload, [m for m in unread if m["id"] in acked], state, reminder)[0]
 
 
 def main():

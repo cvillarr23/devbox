@@ -98,6 +98,31 @@ class DevboxStatusCliTest(unittest.TestCase):
         self.assertIn("mid-turn", out)
         self.assertEqual(self.unread("3"), [])
 
+    def test_two_hooks_racing_on_one_message_deliver_it_once(self):
+        """A second hook process (a duplicate registration, a subagent's Stop) reads the unread list before the
+        first one acks: only the one that wins the ack may inject or block."""
+        import io
+        from devbox.cli import devbox_status
+        from devbox.messaging import messages
+        sys.path.insert(0, os.path.dirname(CLI))
+        for event in ("UserPromptSubmit", "Stop"):
+            self.send("question", "once only: " + event)
+            real_pending, out = messages.pending, []
+
+            def pending_then_rival(*args, **kw):
+                found = real_pending(*args, **kw)
+                with mock.patch.object(messages, "pending", real_pending):
+                    devbox_status._deliver_messages({"hook_event_name": event}, "s1", "3")  # the rival wins
+                return found
+
+            with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}), \
+                    mock.patch.object(messages, "pending", pending_then_rival), \
+                    mock.patch.object(sys, "stdout", io.StringIO()) as stdout:
+                devbox_status._deliver_messages({"hook_event_name": event}, "s1", "3")
+            out = [json.loads(line) for line in stdout.getvalue().splitlines()]
+            self.assertEqual(len(out), 1, event)  # the rival's; the loser stays silent
+            self.assertEqual(self.unread("3"), [])
+
     def test_stop_blocks_only_for_urgent_messages(self):
         self.send("done")
         self.assertEqual(self.hook({"hook_event_name": "Stop"}).stdout, "")
