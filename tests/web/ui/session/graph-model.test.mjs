@@ -217,3 +217,103 @@ test('place keeps the lanes of an earlier layout', async () => {
   const before = G.layout(G.build(twoPms), dagre);
   assert.deepEqual(G.place(G.build(twoPms), before).lanes, before.lanes);
 });
+
+// --- attention, epics, blocked-by, subagents and folded lanes ---------------------------------
+
+const att = (level, reason) => ({attention: {level, reason, steps: []}});
+
+test('a session\'s level is the gateway\'s attention, read from its state until the first tick sends one', () => {
+  assert.equal(G.level(S('a', att('check', 'stalled'))), 'check');
+  assert.equal(G.level(S('a', {state: 'waiting'})), 'needs');
+  assert.equal(G.level(S('a', {state: 'idle'})), 'idle');
+  assert.equal(G.level(S('a')), 'ontrack');
+  const g = G.build([S('pr-ready', {state: 'working', ...att('needs', 'pr_ready')}), S('done', {state: 'waiting', ...att('check', 'done')})]);
+  assert.deepEqual(g.nodes.filter(G.needsMe).map((n) => n.id), ['s:pr-ready'], 'needs me follows the level, not the agent state');
+});
+
+test('the reason says why with how long, and the bar falls back to workflow steps without a todo', () => {
+  const now = 1767614400 * 1000;
+  assert.equal(G.reasonText({attention: {reason: 'pr_ready', since: 1767614400 - 12 * 60}}, now), 'PR ready for review · 12m');
+  assert.equal(G.reasonText({}, now), '');
+  const steps = [{id: 'plan', state: 'done'}, {id: 'pr', state: 'done'}, {id: 'ci', state: 'you'}, {id: 'review', state: 'todo'}];
+  assert.deepEqual(G.progress({attention: {steps}}), [2, 4]);
+  assert.deepEqual(G.progress({todo: [1, 3], attention: {steps}}), [1, 3]);
+  assert.equal(G.progress({}), null);
+  assert.equal(G.rollupText({needs: 3, check: 0, unreaped: 1}), '3 need you · 1 unreaped');
+});
+
+const EPIC = {provider: 'github', key: 'acme/web#120', title: 'Epic'};
+const epicTeam = [
+  S('pm', {key: 'acme/web#120', wi: {kind: 'github', ref: '#120'}}),
+  S('w1', {parent: 'pm', key: 'acme/web#1', wi: {kind: 'github', ref: '#1'}, epic: EPIC, ...att('needs', 'pr_ready'), prs: [{repo: 'acme/web', n: 11, state: 'merged'}]}),
+  S('w2', {parent: 'pm', key: 'acme/web#2', wi: {kind: 'github', ref: '#2'}, epic: EPIC, prs: [{repo: 'acme/web', n: 12, state: 'open'}]}),
+];
+
+test('work items on an epic link to one epic node, and a PM working the epic is linked to that same node', () => {
+  const g = G.build(epicTeam);
+  const epic = g.nodes.find((n) => n.id === 'w:github:acme/web#120');
+  assert.equal(epic.kind, 'epic', 'the PM\'s own work item is the epic');
+  assert.equal(ids(g, 'epic').length, 1);
+  assert.equal(edge(g, 'w:github:acme/web#1', epic.id).kind, 'epic');
+  assert.equal(edge(g, 'w:github:acme/web#2', epic.id).kind, 'epic');
+  assert.equal(edge(g, 's:pm', epic.id).kind, 'link');
+  assert.deepEqual(epic.rollup, {needs: 1, merged: 1, total: 2});
+  const off = G.build(epicTeam, {kinds: {epic: false}});
+  assert.deepEqual(ids(off, 'epic'), []);
+  assert.equal(off.nodes.find((n) => n.id === 'w:github:acme/web#120').kind, 'wi', 'with epics off the PM\'s item is a plain work item');
+});
+
+test('an epic no PM works is still drawn, once, from its items; a GitHub epic key without a repo names none', () => {
+  const g = G.build(epicTeam.slice(1));
+  assert.deepEqual(ids(g, 'epic'), ['w:github:acme/web#120']);
+  assert.deepEqual(ids(G.build([S('x', {key: 'acme/web#1', wi: {kind: 'github', ref: '#1'}, epic: {provider: 'github', key: '#120'}})]), 'epic'), []);
+});
+
+test('board deps are blocked-by edges between the sessions holding those uids, and a reused name does not inherit one', () => {
+  const pms = [S('pm-a', {uid: 'ua'}), S('pm-b', {uid: 'ub'})];
+  const g = G.build(pms, {deps: [{from: 'ua', to: 'ub'}, {from: 'ua', to: 'gone'}]});
+  assert.deepEqual(g.edges.filter((e) => e.kind === 'dep').map((e) => [e.from, e.to, e.label]), [['s:pm-a#ua', 's:pm-b#ub', 'blocks']]);
+  assert.deepEqual(G.build([S('pm-a', {uid: 'ua'}), S('pm-b', {uid: 'new'})], {deps: [{from: 'ua', to: 'ub'}]}).edges.filter((e) => e.kind === 'dep'), []);
+  assert.deepEqual(G.build(pms, {deps: [{from: 'ua', to: 'ub'}], kinds: {links: false}}).edges.filter((e) => e.kind === 'dep'), [], 'the Blocked-by chip hides them');
+});
+
+test('blockersOf names what blocks each session, from blocking issue links and board deps', () => {
+  const a = S('a', {uid: 'ua', key: 'JIRA-1', wi: {kind: 'jira', ref: 'JIRA-1'}, links: [{type: 'blocks', key: 'JIRA-2'}]});
+  const b = S('b', {uid: 'ub', key: 'JIRA-2', wi: {kind: 'jira', ref: 'JIRA-2'}});
+  const c = S('c', {uid: 'uc'});
+  const blockers = G.blockersOf(G.build([a, b, c], {deps: [{from: 'ua', to: 'uc'}]}));
+  assert.deepEqual(blockers.get('s:b#ub'), ['JIRA-1']);
+  assert.deepEqual(blockers.get('s:c#uc'), ['a']);
+  assert.equal(blockers.get('s:a#ua'), undefined);
+});
+
+test('a board dep between two lanes is an arc and does not pull one PM into the other\'s lane', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const L = G.layout(G.build([S('pm-a', {uid: 'ua'}), S('pm-b', {uid: 'ub'})], {deps: [{from: 'ua', to: 'ub'}]}), dagre);
+  assert.deepEqual(L.lanes.map((l) => l.root), ['pm-a', 'pm-b']);
+  assert.ok(L.edges.find((e) => e.kind === 'dep').d.includes('C'));
+});
+
+test('subagents are a layer of their own, off by default', () => {
+  const s = [S('w', {subagents: [{id: 'a1', type: 'Explore'}]})];
+  assert.deepEqual(ids(G.build(s), 'subagent'), []);
+  const g = G.build(s, {kinds: {subagent: true}});
+  assert.deepEqual(ids(g, 'subagent'), ['a:w:a1']);
+  assert.equal(edge(g, 's:w', 'a:w:a1').kind, 'sub');
+});
+
+test('a lane over the limit starts folded: only its PM shows, with the count it folds', () => {
+  const big = [S('pm-big'), ...Array.from({length: 70}, (_, i) => S('w' + i, {parent: 'pm-big'})), S('pm-small'), S('s1', {parent: 'pm-small'})];
+  const lanes = G.bigLanes(big);
+  assert.deepEqual([...lanes], ['pm-big']);
+  const g = G.build(big, {collapsed: lanes});
+  assert.deepEqual(ids(g, 'session'), ['s:pm-big', 's:pm-small', 's:s1']);
+  assert.equal(g.nodes.find((n) => n.id === 's:pm-big').folded, 70);
+  assert.equal(G.build(big).nodes.filter((n) => n.kind === 'session').length, 73, 'unfolded, every session is back');
+});
+
+test('attention changes alone keep the structure, so the layout stays put', () => {
+  const k = G.structureKey(G.build(epicTeam));
+  const moved = epicTeam.map((s) => (s.name === 'w2' ? {...s, ...att('needs', 'ci_red')} : s));
+  assert.equal(G.structureKey(G.build(moved)), k);
+});
