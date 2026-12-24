@@ -363,8 +363,10 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
 # hand) and is rolled up and timed against the PM's prompt cache, or quiet news that only rides along
 # in the next wake. With it off, a batch that needs the PM (a merge, failed checks, a refused merge,
 # a new prompt) is sent urgent and any other batch quiet, as before.
-DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "child_done", "membership", "context_high", "stuck"})
+DIGEST_TYPES = frozenset({"pr", "pr_merge", "prompt", "child_ended", "child_done", "membership", "context_high", "stuck",
+                          "stalled", "ci_gave_up"})
 ROLLUP_TYPES = frozenset({"child_done"})  # a child finishing; #598's automatic `finished` report joins it
+FILTER_TYPES = ROLLUP_TYPES | {"stalled", "ci_gave_up"}  # reported only with the wake filter on
 DIGEST_SENDER = {"session": "devbox", "pane": None}
 PR_PHRASES = {"draft": "is a draft", "ready": "is ready for review", "checks_failed": "checks failed",
               "changes_requested": "has changes requested", "approved": "is approved",
@@ -574,17 +576,21 @@ def _ended_wakes(e, pm):
     return e.get("by") != pm and not _reported_done(pm, e)
 
 
+def _is_news(child, e, batch):
+    """Whether E, an opened or cleared event of CHILD, says anything: not when a later one of the child in BATCH
+    supersedes it, nor when it ends a spell that began within BATCH."""
+    same = [x for x in batch if x["type"] == e["type"] and x.get("child") == child]
+    return same[-1] is e and not (e.get("action") == "cleared" and any(x.get("action") == "opened" for x in same))
+
+
 def _stuck_line(child, e, batch):
-    """The line for CHILD's stuck event E, or None when its other half is in BATCH too (opened and cleared
-    within one batch say nothing) or a later event of the child supersedes it."""
-    later = [x for x in batch if x["type"] == "stuck" and x.get("child") == child]
-    if later[-1] is not e:
+    """The line for CHILD's stuck event E, or None when it is no news (_is_news)."""
+    if not _is_news(child, e, batch):
         return None
     if e.get("action") == "cleared":
-        return None if any(x.get("action") == "opened" for x in later) else "%s is no longer stuck" % child
-    minutes = max(int((e["at"] - (e.get("since") or e["at"])) // 60), 0)
+        return "%s is no longer stuck" % child
     return ("%s looks stuck: %s in an uninterruptible wait (%s) for %d+ min; it cannot be interrupted, "
-            "check the mount or device it is waiting on" % (child, e.get("command") or "a process", e.get("state"), minutes))
+            "check the mount or device it is waiting on" % (child, e.get("command") or "a process", e.get("state"), _minutes(e)))
 
 
 # --- digest items ---------------------------------------------------------------
@@ -659,7 +665,28 @@ def _event_item(e, child, batch, pm):
         return _decision(e, line, "urgent") if e.get("action") == "opened" else _item(e, line)
     if kind == "membership":
         return _item(e, "%s %s" % (child, MEMBERSHIP_PHRASES.get(e.get("action"), e.get("action"))))
+    if kind == "stalled":
+        return _stalled_item(e, child, batch)
+    if kind == "ci_gave_up":
+        return _decision(e, "%s: %s checks failed %d+ min ago and %s has sat idle since without a push or a message"
+                         % (child, e.get("ref"), _minutes(e), child))
     return None
+
+
+def _minutes(e):
+    """Whole minutes from E's `since` to E."""
+    return max(int((e["at"] - (e.get("since") or e["at"])) // 60), 0)
+
+
+def _stalled_item(e, child, batch):
+    """A child that stalled (a decision) or is moving again (quiet), or None when it is no news."""
+    if not _is_news(child, e, batch):
+        return None
+    if e.get("action") == "cleared":
+        return _item(e, "%s is moving again" % child)
+    if e.get("reason") == "draft_idle":
+        return _decision(e, "%s looks stalled: idle for %d+ min with a draft PR and no done" % (child, _minutes(e)))
+    return _decision(e, "%s looks stalled: working with no hook event for %d+ min" % (child, _minutes(e)))
 
 
 def _done_item(e, child, pm):
@@ -691,12 +718,11 @@ def _message(name, ident, sender):
 
 def _pr_item(ref, e, policy):
     """Where PR REF stands at the end of the batch. A merge-ready PR waits for the PM only when devbox will not
-    merge it (merge POLICY off); failed checks need the PM at once."""
+    merge it (merge POLICY off). Failed checks are the child's to fix; a `ci_gave_up` event wakes the PM when the
+    child gives up on them."""
     to, child = e.get("to"), e.get("child") or "?"
     text = "%s: %s %s" % (child, ref, PR_PHRASES.get(to, to))
     legacy = "other" if to in WAKE_STAGES else None
-    if to == "checks_failed":
-        return _decision(e, text)
     if to == "merge_ready" and policy == "off":
         return _item(e, text, "needs", "wait", legacy)
     return _item(e, text, legacy=legacy)
@@ -753,7 +779,7 @@ def _digest_lines(events_, waiting, messaged, pm=None, unknown=(), held=()):
     still pending, a child that ended without a done message, a merge, failed checks and a stuck child wake the PM.
     WATCH lists the {child, type} prompts that made the digest urgent when nothing else did (else empty), for the
     nudge to recheck."""
-    items = [i for i in _digest_items(events_, waiting, messaged, pm, unknown, held) if i["type"] not in ROLLUP_TYPES]
+    items = [i for i in _digest_items(events_, waiting, messaged, pm, unknown, held) if i["type"] not in FILTER_TYPES]
     other = any(i["legacy"] == "other" for i in items)
     watch = [w for i in items if i["legacy"] == "prompt" for w in i["watch"]]
     return [i["text"] for i in items], any(i["legacy"] for i in items), [] if other else watch
@@ -899,9 +925,9 @@ def _batch_digest(name, waiting, now, since, unknown):
     batch, so each event is reported once; a first digest covers events after SINCE (default NOW)."""
     now = now or time.time()
     batch, stamp = _digest_events(name, now if since is None else since, now)
-    batch, rollup = [e for e in batch or () if e["type"] not in ROLLUP_TYPES], [e for e in batch or () if e["type"] in ROLLUP_TYPES]
-    if rollup and not batch:
-        _set_digest_cursor(name, rollup[-1]["at"], stamp)  # the filter's rollup only: nothing to report
+    batch, own = [e for e in batch or () if e["type"] not in FILTER_TYPES], [e for e in batch or () if e["type"] in FILTER_TYPES]
+    if own and not batch:
+        _set_digest_cursor(name, own[-1]["at"], stamp)  # only the filter's own events: nothing to report
     batch, held = _settled(batch, waiting, now, unknown)
     if held and _digest_cursor(name)[0] is None:
         _set_digest_cursor(name, now if since is None else since, None)  # a held first batch survives a restart

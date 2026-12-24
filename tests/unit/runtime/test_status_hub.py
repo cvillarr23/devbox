@@ -25,6 +25,7 @@ from devbox.install import release
 from devbox.remote import remote
 from devbox.runtime import runtime
 from devbox.gateway import server
+from devbox.runtime import stalls
 from devbox.runtime import status_hub
 
 ME = os.getpid()
@@ -1130,3 +1131,34 @@ async def test_spike_milestones_are_recorded_from_checkpoints_and_the_done_repor
     assert (found['level'], found['reason']) == ('needs', 'step')
     message_router._record_done('pm', 'spike', store.ensure_uid('spike'), 1)
     assert store.read_attention('spike')['marks']['report'] > 0
+
+
+@pytest.mark.asyncio
+async def test_a_stalled_child_is_logged_for_its_pm(rt, monkeypatch):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    event(rt, 'child', 'UserPromptSubmit')
+    await rt.hub.tick()
+    later = time.time() + stalls.WORKING_AFTER + 5
+    monkeypatch.setattr(status_hub.time, 'time', lambda: later)
+    await rt.hub.tick()
+    [record] = events.read('pm', 'stalled', 0)
+    assert (record['child'], record['action'], record['reason']) == ('child', 'opened', 'working')
+
+
+@pytest.mark.asyncio
+async def test_red_checks_a_child_gave_up_on_are_logged_for_its_pm(rt, monkeypatch):
+    add(rt, 'pm')
+    for name in ('quiet', 'talker'):
+        add(rt, name, parent='pm')
+        event(rt, name, 'Stop')
+    await rt.hub.tick()
+    red = {'state': 'OPEN', 'draft': False, 'checks': 'FAILURE'}
+    (Path(store.state_dir()) / 'pr-status.json').write_text(json.dumps(
+        {'quiet': {**red, 'ref': 'acme/web#1'}, 'talker': {**red, 'ref': 'acme/web#2'}}))
+    await rt.hub.tick()
+    messages.deliver('pm', {'session': 'talker'}, None, 'question', 'the test fails on main too; skip it?')
+    later = time.time() + stalls.GAVE_UP_AFTER + 5
+    monkeypatch.setattr(status_hub.time, 'time', lambda: later)
+    await rt.hub.tick()
+    assert [(r['child'], r['ref']) for r in events.read('pm', 'ci_gave_up', 0)] == [('quiet', 'acme/web#1')]

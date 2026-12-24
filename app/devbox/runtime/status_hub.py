@@ -24,6 +24,7 @@ from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
 from devbox.runtime import attention
+from devbox.runtime import stalls
 from devbox.runtime import stuck
 from devbox.widgets import widgets
 from devbox.store import work_items
@@ -77,6 +78,7 @@ class StatusHub:
         self._high = None  # names whose context was past context_high at the last tick; None before the first
         self._tracker = stuck.Tracker()
         self._stuck = None  # names flagged stuck at the last tick; None before the first
+        self._stalls = stalls.Tracker()
         self._prompts = None  # name -> {prompt id: record}, as of the last tick; None before the first
         self._signals = None  # name -> {pane: hook signals}, as of the last tick; None before the first
         self._first_seen = {}  # (name, cause key) -> when a cause with no stamp of its own was first seen
@@ -154,10 +156,12 @@ class StatusHub:
         self._flag_stuck(statuses, [n for n in local if n in statuses])
         self._log_prompts(statuses, metas)
         self._log_stuck(statuses, metas)
+        prs = self._read_prs()
+        self._log_stalls(statuses, metas, prs)
         self._log_context(statuses, metas)
         self._log_signals(statuses)
         judging = {'records': {n: store.read_attention(n) for n in statuses}, 'settings': _attention_settings()}
-        return statuses, metas, self._read_prs(), counts, _ci_wait_nodes(), judging
+        return statuses, metas, prs, counts, _ci_wait_nodes(), judging
 
     def _log_prompts(self, statuses, metas):
         """A `prompt` event in the parent's log for each prompt that opened or ended since the last tick,
@@ -214,6 +218,19 @@ class StatusHub:
                               command=record.get('command'), since=record.get('since'))
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a stuck event: %s' % (name, exc), flush=True)
+
+    def _log_stalls(self, statuses, metas, prs):
+        """A `stalled` event (`opened` or `cleared`) and a `ci_gave_up` event in the parent's log for each child that
+        stalled, recovered or gave up on red CI since the last tick (stalls.Tracker), for the PM digest. The first
+        tick only seeds, and a child out of reach is left alone."""
+        parents = {n: store.parent_session(metas.get(n, {})) for n in statuses}
+        children = {n: _stall_input(n, statuses[n], prs.get(n), parent) for n, parent in parents.items()
+                    if parent in statuses and store.link_valid(metas.get(n, {})) and statuses[n].get('state') != 'unavailable'}
+        for kind, name, fields in self._stalls.update(children, time.time()):
+            try:
+                events.append(parents[name], kind, child=name, **fields)
+            except (OSError, ValueError) as exc:
+                print('status hub: %s: could not log a %s event: %s' % (name, kind, exc), flush=True)
 
     def _log_signals(self, statuses):
         """Records in each session's own log for what its hook signals gained since the last tick:
@@ -544,6 +561,15 @@ def _labels(prompt):
     options = [o.get('label', '') for q in (prompt.get('question') or {}).get('questions') or []
                for o in q.get('options') or [] if isinstance(o, dict)]
     return {'choices': choices, 'options': options}
+
+
+def _stall_input(name, status, pr, parent):
+    """What stalls.Tracker needs of child NAME: its status, its PRs, and lookups for whether it reported done and
+    whether it messaged PARENT since a time. PARENT's inbox is read on this gateway, so a PM on a managed target
+    never sees a message there."""
+    return {'status': status, 'prs': _prs(pr),
+            'reported': lambda: bool(store.read_attention(name)['marks'].get('report')),
+            'messaged_since': lambda since: any(m['from']['session'] == name and m['at'] > since for m in messages.inbox(parent))}
 
 
 def _launch_models(name):

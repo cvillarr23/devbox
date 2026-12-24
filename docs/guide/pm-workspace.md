@@ -38,8 +38,12 @@ With `messages.wake_filter` on (the default), only decisions wake a PM at once:
 - a child's `question` or `blocker` message (`contract`, `review` and `github` keep their urgency too);
 - a prompt still pending after `waiting_after` seconds with nobody typing in that child;
 - a child that ended without a `done` message and was not ended by the PM;
-- failed checks on a child's PR, and a merge the merge policy tried and GitHub refused;
+- red checks the child gave up on: a PR's checks failed and the child has sat at its prompt for 10 minutes since, without a push (which would turn them pending) or a message to the PM;
+- a stalled child: working with no hook event for 20 minutes, or at its prompt for 30 minutes with an open draft PR and no `done`;
+- a merge the merge policy tried and GitHub refused;
 - a stuck child.
+
+The status hub logs the stalled and gave-up checks to the PM's event log as `stalled` (`opened` or `cleared`, with `reason` `working` or `draft_idle`) and `ci_gave_up` (`ref`, and `since`: when the checks were first seen failing) events. Like the stuck check, the first tick after a start only records what it sees, so a red PR from before a restart is not reported. Whether the child messaged its PM is read from the PM's inbox on the gateway, so for a PM on a managed target only the push and the idle time count.
 
 Two things can wait: a child's `done`, and a PR that is merge-ready while the PM's merge policy is `off`. They are rolled up. A finished child waits `rollup_after` seconds (180) for others to finish, never more than `rollup_max` (900) after the first. The timing follows the PM's prompt cache, read from the `ttl` and `last_at` of its agent's last turn (the `usage` on its tree node):
 
@@ -49,11 +53,11 @@ Two things can wait: a child's `done`, and a PR that is merge-ready while the PM
 
 A due decision sends everything pending, so it flushes the rollup. A `done` the PM has already read (a hook showed it, or it ran `devbox-msg inbox`) needs no wake, and neither does one whose message woke the PM itself, for example because `[messages] nudge` lists `done`. The PM's inbox is checked on the gateway, so for a PM on a managed target every `done` counts as unread.
 
-Everything else is quiet and never wakes any PM: a PR opening, going ready, approved or merged (by the merge policy or by hand), auto-merge being enabled, answered prompts, membership changes, context notes and a child that is no longer stuck. Quiet news stays on the dashboard and is summed up in one line of the next wake.
+Everything else is quiet and never wakes any PM: a PR opening, going ready, approved or merged (by the merge policy or by hand), failed checks the child is still on, auto-merge being enabled, answered prompts, membership changes, context notes and a child that is no longer stuck or stalled. Quiet news stays on the dashboard and is summed up in one line of the next wake.
 
 A wake lists what needs the PM first, then the finished children, then the quiet news, for example `needs you: billing-ui: acme/billing#42 is merge-ready · finished: billing-api, billing-docs (rolled up over 4 min) · quiet since last wake: billing-api: acme/billing#41 merged; billing-cli: acme/billing#44 is ready for review`. The quiet line lists at most 8 items or about 600 characters, then `+N more`. Each wake is logged as a `digest` event in the PM's log with the events that caused it (`reasons`). The Activity widget's System view marks those events **woke PM**; every other event shows there without the mark. A batch that is not due yet stays after the digest cursor, and `digest.json` also records when it can next be due.
 
-`[messages] wake_filter = false` restores the behaviour from before the filter: every batch is sent, urgent when it has a merge, failed checks, a refused merge, a pending prompt, a stuck child or a child that ended without a `done`, and a `done` message wakes a PM by itself again. The three timers are in seconds; set to 0, a rollup is sent on the next pass.
+`[messages] wake_filter = false` restores the behaviour from before the filter: every batch is sent, urgent when it has a merge, failed checks, a refused merge, a pending prompt, a stuck child or a child that ended without a `done`, a `done` message wakes a PM by itself again, and the stalled and gave-up checks are not reported. The three timers are in seconds; set to 0, a rollup is sent on the next pass.
 
 ### Merge policy
 
