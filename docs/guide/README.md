@@ -10,5 +10,5 @@ How to use devbox's features, one page each. Settings and environment variables 
 - [Secrets and logins](secrets.md): OpenBao or Vault, OIDC logins, elevated access, privileged SSH.
 - [Updates](updates.md): checking for and applying releases.
 - [Push notifications](notifications.md): ntfy.
-- [Session usage](usage.md): token usage and the cost estimate.
+- [Session usage](usage.md): token usage and the cost estimate, and `devbox stats` for usage, cost and reliability over days.
 - [Cheap restarts](cheap-restarts.md): hand-off, then `/clear`.

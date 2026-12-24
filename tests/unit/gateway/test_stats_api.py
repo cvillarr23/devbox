@@ -1,0 +1,92 @@
+"""GET /api/stats: the local usage, cost and reliability report, for the dashboard and, over the control socket, `devbox stats`."""
+import json
+import os
+import sys
+from pathlib import Path
+
+import aiohttp
+import pytest
+import pytest_asyncio
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.cli import cli  # noqa: E402
+from devbox.gateway import server  # noqa: E402
+from devbox.runtime import runtime  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def dashboard(tmp_path, short_dir, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    monkeypatch.setenv('DEVBOX_SOCKET', os.path.join(short_dir, 'control.sock'))
+    rt = runtime.Runtime()
+    app = server.create_app(rt)
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+        yield client, rt
+
+
+@pytest.mark.asyncio
+async def test_stats_reports_the_rollup_and_checks_since(dashboard):
+    client, rt = dashboard
+    rt.hub.meter.observe(0.01)
+    response = await client.get('/api/stats?since=3')
+    assert response.status == 200 and response.headers['Cache-Control'] == 'no-store'
+    body = await response.json()
+    assert body['since'] == 3 and len(body['days']) == 3
+    assert body['summary']['reliability']['tick']['count'] >= 1  # the meter's unflushed ticks count (the poll loop adds its own)
+    assert (await (await client.get('/api/stats')).json())['since'] == 7
+    for bad in ('0', '401', 'x'):
+        assert (await client.get('/api/stats?since=' + bad)).status == 400
+
+
+@pytest.mark.asyncio
+async def test_stats_is_open_to_the_control_socket(dashboard):
+    client, _ = dashboard
+    socket = client.server.app['socket']
+    site = web.UnixSite(client.server.runner, socket)
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=socket)) as unix:
+            async with unix.get('http://devbox/api/stats?since=1') as r:
+                assert r.status == 200 and (await r.json())['since'] == 1
+    finally:
+        await site.stop()
+
+
+SUMMARY = {
+    'sessions': {'total': 4, 'by_role': {'pm': 1, 'worker': 3}, 'by_agent': {'claude': 3, 'codex': 1},
+                 'by_env_type': {'local': 4}, 'lifetime_seconds': {'p50': 5400, 'p90': None}, 'prs_merged': 2},
+    'cost': {'usd': 12.5, 'by_family': {'opus-5-5': 12.0, 'sonnet-5': 0.5}, 'by_role': {'pm': 4.0, 'worker': 8.5},
+             'per_merged_pr': 6.25, 'tokens': {'opus-5-5': {'input': 1200, 'output': 3_400_000, 'read': 0, 'write': 0}}},
+    'reliability': {'sessions': 4, 'counts': {'stuck': 1, 'tool_failures': 6},
+                    'per_100_sessions': {'stuck': 25.0, 'tool_failures': 150.0},
+                    'tick': {'count': 100, 'p50': 0.014, 'p95': 0.041, 'failures': 0}},
+    'per_day': [{'day': '2026-12-24', 'sessions': 4, 'prs_merged': 2, 'cost_usd': 12.5, 'cost_by_role': {}, 'tokens': 3_401_200, 'errors': 1}],
+}
+
+
+def run_stats(monkeypatch, capsys, *argv):
+    asked = []
+    monkeypatch.setattr(cli, 'request', lambda path, data=None: asked.append(path) or {'since': 7, 'days': [], 'summary': SUMMARY})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'stats', *argv])
+    cli.main()
+    return asked, capsys.readouterr().out
+
+
+def test_devbox_stats_prints_the_summary(monkeypatch, capsys):
+    asked, out = run_stats(monkeypatch, capsys, '--since', '30')
+    assert asked == ['/api/stats?since=30']
+    assert 'Sessions      4 (pm 1, worker 3)' in out
+    assert 'Lifetime      p50 1h30m, p90 -' in out
+    assert '$12.50' in out and 'per merged PR $6.25' in out
+    assert 'opus-5-5' in out and '3.4M out' in out
+    assert 'stuck' in out and '25.0' in out
+    assert 'Status tick   p50 14 ms, p95 41 ms, 0 failed of 100' in out
+
+
+def test_devbox_stats_json(monkeypatch, capsys):
+    _, out = run_stats(monkeypatch, capsys, '--json')
+    assert json.loads(out)['summary'] == SUMMARY

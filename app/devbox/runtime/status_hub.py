@@ -20,6 +20,7 @@ from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.store import settings_registry
+from devbox.store import stats
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
@@ -85,6 +86,8 @@ class StatusHub:
         self._first_seen = {}  # (name, cause key) -> when a cause with no stamp of its own was first seen
         self._todo_revs = {}  # name -> (todo widget rev, when it last changed); progress for stall detection
         self._attention_writes = {}  # name -> [change], applied to attention.json on the next tick's worker thread
+        self.meter = stats.TickMeter()  # tick durations and failures, for GET /api/stats
+        self._observed = {}  # name -> the stats observation its sidecar last recorded
 
     @property
     def fresh(self):
@@ -100,20 +103,23 @@ class StatusHub:
         self.statuses.pop(name, None)
 
     async def tick(self):
-        """One tick; a failure is logged (at most once a minute) and leaves the cache to go stale."""
+        """One tick, timed into the meter; a failure is logged (at most once a minute) and leaves the cache to go stale."""
+        started = time.monotonic()
         try:
             await self._tick()
         except Exception as exc:
             now = time.monotonic()
+            self.meter.observe(now - started, failed=True)
             if self._logged_at is None or now - self._logged_at >= LOG_EVERY:
                 self._logged_at = now
                 print('status hub: tick failed: %s: %s' % (type(exc).__name__, exc), flush=True)
             return
         self.ticked_at = time.monotonic()
+        self.meter.observe(self.ticked_at - started)
 
     async def _tick(self):
         rt = self.runtime
-        entries = {n: {'local': e['target']['type'] == 'local', 'cwd': e.get('cwd', ''),
+        entries = {n: {'local': e['target']['type'] == 'local', 'env_type': e['target']['type'], 'cwd': e.get('cwd', ''),
                        'environment': e.get('environment', ''), 'connection': e.get('connection', '')}
                    for n, e in rt.sessions.items()}
         remote_states = dict(rt.remote_states)
@@ -162,6 +168,7 @@ class StatusHub:
         self._log_stalls(statuses, metas, prs)
         self._log_context(statuses, metas)
         self._log_signals(statuses)
+        self._record_stats(entries, statuses)
         judging = {'records': {n: store.read_attention(n) for n in statuses}, 'settings': _attention_settings()}
         return statuses, metas, prs, counts, _ci_wait_nodes(), judging
 
@@ -274,6 +281,20 @@ class StatusHub:
                         events.append(name, kind, pane=pane, **fields)
                     except (OSError, ValueError) as exc:
                         print('status hub: %s: could not log a %s event: %s' % (name, kind, exc), flush=True)
+
+    def _record_stats(self, entries, statuses):
+        """Each session's sidecar for GET /api/stats, written only when what it counts changed. A remote
+        session out of reach is left alone, and a failed write never fails the tick."""
+        self._observed = {n: seen for n, seen in self._observed.items() if n in statuses}
+        for name, status in statuses.items():
+            seen = stats.observation(status) if status.get('state') != 'unavailable' else None
+            if seen is None or seen == self._observed.get(name):
+                continue
+            try:
+                stats.record(name, seen, entries.get(name, {}).get('env_type'))
+                self._observed[name] = seen
+            except (OSError, ValueError) as exc:
+                print('status hub: %s: could not record stats: %s' % (name, exc), flush=True)
 
     def _log_context(self, statuses, metas):
         """A `context_high` event in the parent's log for each child whose context crossed context_high since

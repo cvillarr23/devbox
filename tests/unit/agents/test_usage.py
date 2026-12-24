@@ -27,6 +27,22 @@ def test_totals_match_hand_count(tmp_path):
     assert got['estimate'] is True
 
 
+def test_totals_split_by_model(tmp_path):
+    path = tmp_path / 't.jsonl'
+    path.write_bytes(FIXTURE.read_bytes())
+    models = usage.summarize(str(path))['models']
+    assert models['claude-opus-5-5']['totals'] == {'input': 3, 'output': 50, 'read': 3000, 'write_5m': 0, 'write_1h': 500}
+    assert models['claude-opus-5-5']['cost'] == round((3 * 4.0 + 50 * 20.0 + 3000 * 0.2 + 500 * 8.0) / 1e6, 4)
+    assert models['claude-sonnet-5-5']['totals']['output'] == 500
+
+
+def test_family():
+    models = ('claude-opus-5-5', 'claude-opus-4-7[1m]', 'claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-haiku-4-5',
+              'claude-fable-5-1', 'gpt-5', '', None)
+    assert [usage.family(m) for m in models] == ['opus-5-5', 'opus', 'sonnet-5', 'sonnet-4', 'haiku-4-5', 'fable-5',
+                                                 'other', 'other', 'other']
+
+
 def test_second_call_reads_only_new_bytes(tmp_path, monkeypatch):
     path = tmp_path / 't.jsonl'
     path.write_bytes(FIXTURE.read_bytes())

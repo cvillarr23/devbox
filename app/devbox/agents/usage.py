@@ -29,6 +29,7 @@ PRICES = (
     ('sonnet-4', _price(3.0, 15.0, 0.30)),
     ('haiku-4-5', _price(1.0, 5.0, 0.10)),
 )
+FAMILIES = tuple(key for key, _ in PRICES)  # a model's family is the PRICES entry it is priced by
 TTL_5M, TTL_1H = 300, 3600
 # Context window in tokens. A transcript's model id carries no window, but the launch model does
 # for the extended one ("claude-opus-4-7[1m]"), so any model id naming it counts. The models that run
@@ -85,7 +86,8 @@ def _add(state, entry):
                      'ttl': TTL_1H if w1 else TTL_5M if w5 else None}
 
 
-def _cost(models):
+def cost(models):
+    """USD for {model: tokens}, unrounded; None when any tokens belong to a model without a price."""
     total = 0.0
     for model, tokens in models.items():
         price = next((p for key, p in PRICES if key in model), None)
@@ -93,8 +95,25 @@ def _cost(models):
             if any(tokens.values()):
                 return None
             continue
-        total += sum(tokens[field] * price[field] for field in price) / 1_000_000
-    return round(total, 4)
+        total += sum(tokens.get(field, 0) * price[field] for field in price) / 1_000_000
+    return total
+
+
+def _cost(models):
+    total = cost(models)
+    return None if total is None else round(total, 4)
+
+
+def _model_usage(models):
+    """{model: {totals, cost}} for each model with any tokens; `cost` is None for a model without a price."""
+    return {model: {'totals': dict(tokens), 'cost': _cost({model: tokens})}
+            for model, tokens in models.items() if any(tokens.values())}
+
+
+def family(model):
+    """The model family of a model id, for counting: the PRICES key it matches (opus-5-5, sonnet-4, ...), or other."""
+    model = str(model or '').lower()
+    return next((f for f in FAMILIES if f in model), 'other')
 
 
 def parse_context_window(text):
@@ -151,18 +170,22 @@ def context_level(context, model, warn, high, window=None, hints=()):
     return {'level': level, 'pct': pct, 'context': context, 'turn_cost': _turn_cost(context, model)}
 
 
-def summarize(path):
-    """{context, ttl, last_at, model, totals, cost, estimate} for the transcript at PATH, or None.
+def summarize(path, keep=True):
+    """{context, ttl, last_at, model, totals, cost, models, estimate} for the transcript at PATH, or None.
 
     `ttl` is the cache lifetime the last turn recorded (seconds), None when it recorded none.
-    `last_at` is that turn's ISO timestamp; warmth is the caller's to work out from it."""
+    `last_at` is that turn's ISO timestamp; warmth is the caller's to work out from it.
+    `models` is {model: {totals, cost}}: the same totals split by the model that spent them.
+    With KEEP False the running totals are not cached: for a transcript read once, like an ended session's."""
     try:
         with open(path, 'rb') as f:
             info = os.fstat(f.fileno())
-            state = _cache.get(path)
+            state = _cache.get(path) if keep else None
             if state is None or state['inode'] != info.st_ino or info.st_size < state['offset']:
-                state = _cache[path] = _state()
+                state = _state()
                 state['inode'] = info.st_ino
+                if keep:
+                    _cache[path] = state
             f.seek(state['offset'])
             chunk = f.read()
     except OSError:
@@ -180,7 +203,8 @@ def summarize(path):
     if not last:
         return None
     return {'context': last['context'], 'ttl': last['ttl'], 'last_at': last['at'], 'model': last['model'],
-            'totals': dict(state['totals']), 'cost': _cost(state['models']), 'estimate': True}
+            'totals': dict(state['totals']), 'cost': _cost(state['models']), 'models': _model_usage(state['models']),
+            'estimate': True}
 
 
 def transcript_path(agent, home=None):
