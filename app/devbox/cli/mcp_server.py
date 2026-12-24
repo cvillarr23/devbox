@@ -70,12 +70,15 @@ def ci_wait(args):
 
 
 SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue',
-                'workflow')
+                'workflow', 'auto_nudge', 'auto_approve_plans')
+
+_AUTO_NUDGE = {'type': 'boolean', 'description': 'Message the agent once each time it stalls'}
+_AUTO_APPROVE = {'type': 'boolean', 'description': "Answer the agent's plan prompts without asking the user"}
 
 
 def session_spawn(args):
     from devbox.cli import cli
-    data = {k: args[k] for k in SPAWN_FIELDS if args.get(k)}
+    data = {k: args[k] for k in SPAWN_FIELDS if args.get(k)}  # a false setting is the default, so it is dropped
     return cli.spawn_session({**data, 'origin_cwd': os.getcwd()})
 
 
@@ -138,7 +141,11 @@ def session_set(args):
     for key in ('title', 'issue'):
         if args.get(key) is not None and not isinstance(args[key], str):
             raise ValueError(f'{key} must be a string')
-    data = {k: args[k] for k in ('title', 'issue', 'add_pr', 'remove_pr') if args.get(k) not in (None, [])}
+    for key in ('auto_nudge', 'auto_approve_plans'):
+        if args.get(key) is not None and not isinstance(args[key], bool):
+            raise ValueError(f'{key} must be true or false')
+    data = {k: args[k] for k in ('title', 'issue', 'add_pr', 'remove_pr', 'auto_nudge', 'auto_approve_plans')
+            if args.get(k) not in (None, [])}
     return cli.invoke(cli.current_session()['session'], 'session-set', data)
 
 
@@ -334,7 +341,8 @@ def _tools():
                   'permission_mode': _string('Claude permission mode', enum=['plan', 'auto']),
                   'prompt': _string('Initial prompt for the agent'),
                   'workflow': _string('The workflow whose steps the session shows; default: inferred',
-                                      enum=['ticket', 'spike', 'pm', 'none'])}), session_spawn),
+                                      enum=['ticket', 'spike', 'pm', 'none']),
+                  'auto_nudge': _AUTO_NUDGE, 'auto_approve_plans': _AUTO_APPROVE}), session_spawn),
         ('session_succeed', 'Hand this session over to a new session that takes its children, then end this one: '
                             'the successor starts beside it (same parent, environment and directory) with a hand-off '
                             'document, the children move to it, and this session ends once the successor has started '
@@ -370,7 +378,8 @@ def _tools():
                   'issue': _string('The work item: 12, owner/repo#12 or a Jira key like ACME-123; empty clears it'),
                   'add_pr': {'type': 'array', 'items': {'type': 'string'}, 'description': 'PRs to track, as OWNER/REPO#N'},
                   'remove_pr': {'type': 'array', 'items': {'type': 'string'},
-                                'description': 'PRs to stop tracking, as OWNER/REPO#N'}}), session_set),
+                                'description': 'PRs to stop tracking, as OWNER/REPO#N'},
+                  'auto_nudge': _AUTO_NUDGE, 'auto_approve_plans': _AUTO_APPROVE}), session_set),
         ('session_attention', "Act on a session's attention (needs you / check soon), your own or a descendant's: "
                               'dismiss clears it until a new cause, snooze hides it for a while, seen dims it, '
                               'unseen undoes seen, workflow picks the steps it shows.',

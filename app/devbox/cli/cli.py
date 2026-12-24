@@ -549,7 +549,8 @@ def spawn_request(args):
     prompt = sys.stdin.read() if args.prompt == '-' else args.prompt
     fields = {'name': args.name, 'environment': args.environment, 'cwd': args.cwd, 'worktree': args.worktree,
               'agent': args.agent, 'model': args.model, 'effort': args.effort, 'permission_mode': args.permission_mode, 'prompt': prompt,
-              'issue': args.issue, 'workflow': getattr(args, 'workflow', None), 'origin_cwd': os.getcwd()}
+              'issue': args.issue, 'workflow': getattr(args, 'workflow', None), 'origin_cwd': os.getcwd(),
+              'auto_nudge': getattr(args, 'auto_nudge', False), 'auto_approve_plans': getattr(args, 'auto_approve_plans', False)}
     return {k: v for k, v in fields.items() if v}
 
 
@@ -683,13 +684,16 @@ def session_parser(sub):
     set_.add_argument('--issue', help='12, owner/repo#12 or a Jira key like ACME-123; "" clears it')
     set_.add_argument('--pr', action='append', default=[], metavar='OWNER/REPO#N', help='track this PR (repeatable)')
     set_.add_argument('--remove-pr', action='append', default=[], metavar='OWNER/REPO#N', help='stop tracking this PR')
+    set_.add_argument('--auto-nudge', action=argparse.BooleanOptionalAction, help='message the agent once each time it stalls')
+    set_.add_argument('--auto-approve-plans', action=argparse.BooleanOptionalAction, help="answer the agent's plan prompts without asking")
     set_.add_argument('--session', help='override automatic detection')
 
 
 def run_session(args):
     """`devbox session set`: change only what the flags name."""
     caller = current_session(args.session)['session']
-    data = {'title': args.title, 'issue': args.issue, 'add_pr': args.pr, 'remove_pr': args.remove_pr}
+    data = {'title': args.title, 'issue': args.issue, 'add_pr': args.pr, 'remove_pr': args.remove_pr,
+            'auto_nudge': args.auto_nudge, 'auto_approve_plans': args.auto_approve_plans}
     result = invoke(caller, 'session-set', {k: v for k, v in data.items() if v not in (None, [])})
     print(json.dumps(result))
     return result
@@ -1182,6 +1186,8 @@ def main():
         spawn.add_argument('--issue', metavar='N|OWNER/REPO#N|KEY-N', help='GitHub issue, or Jira key such as ACME-123, this session works on')
         spawn.add_argument('--workflow', choices=('ticket', 'spike', 'pm', 'none'),
                            help='the workflow whose steps the session shows; default: inferred')
+        spawn.add_argument('--auto-nudge', action='store_true', help='message the agent once each time it stalls')
+        spawn.add_argument('--auto-approve-plans', action='store_true', help="answer the agent's plan prompts without asking")
         spawn.add_argument('--json', action='store_true')
         kill = sub.add_parser('kill', help='end sessions: NAME..., --self, or --children (your finished children)')
         kill.add_argument('names', nargs='*', metavar='NAME')

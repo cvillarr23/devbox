@@ -94,3 +94,9 @@ def test_qualified_work_item_keys_of_different_repos_are_not_the_same_issue():
     a, b = work_items.item("github", "acme/web#9"), work_items.item("github", "acme/api#9")
     assert not work_items._same(a, b)
     assert work_items._same(a, work_items.item("github", "#9"))
+
+
+def test_session_patch_takes_the_auto_settings_as_booleans():
+    assert work_items.session_patch({}, {"auto_nudge": False, "auto_approve_plans": True}) == {"auto_nudge": False, "auto_approve_plans": True}
+    with pytest.raises(ValueError):
+        work_items.session_patch({}, {"auto_nudge": "yes"})

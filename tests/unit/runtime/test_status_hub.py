@@ -168,7 +168,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'stuck',
+                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'auto_nudge', 'auto_approve_plans', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'stuck',
                          'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'attention', 'rollup'}
     assert node['attention'] == {'level': 'needs', 'reason': 'plan', 'ref': '0-3', 'since': 1.0, 'rev': 0, 'workflow': 'pm',
                                  'steps': [{'id': 'children', 'state': 'done', 'n': 1, 'of': 1},

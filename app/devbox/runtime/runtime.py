@@ -28,6 +28,7 @@ from devbox.messaging import hook_context
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.runtime import attention
+from devbox.runtime import auto_actions
 from devbox.runtime import notify
 from devbox.install import release
 from devbox.store import settings_registry
@@ -327,6 +328,7 @@ class Runtime:
         self.hub = status_hub.StatusHub(self)
         self.browser.on_link = self.hub.publish_link
         self.notifier = notify.Notifier(on_attention=self.hub.publish_attention)
+        self.auto_actions = auto_actions.AutoActions()
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
 
@@ -1000,7 +1002,10 @@ class Runtime:
                 store.update_attention(name, lambda r: {**r, 'workflow': spec['workflow']})
             if link:
                 store.set_parent(name, link)
-            if link or spec.get('issue'):
+            settings = {k: True for k in store.BOOL_META_KEYS if spec.get(k)}
+            if settings:
+                store.update_meta(name, settings)
+            if link or spec.get('issue') or settings:
                 await self.sync_meta(name)
             await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link))
         except BaseException:
@@ -1176,7 +1181,8 @@ class Runtime:
             store.update_meta(name, patch)
             await self.sync_meta(name)
         meta = store.read_meta(name)
-        return {'title': meta['title'], 'work_item': meta['work_item'], 'prs': meta['prs']}
+        return {'title': meta['title'], 'work_item': meta['work_item'], 'prs': meta['prs'],
+                'auto_nudge': meta['auto_nudge'], 'auto_approve_plans': meta['auto_approve_plans']}
 
     @staticmethod
     def wait_ci(name, args):
@@ -1578,6 +1584,8 @@ class Runtime:
             if ticks % 2 == 0:  # attention events reach the event stream with ntfy unset too
                 with contextlib.suppress(Exception):
                     await self.notifier.cycle(self)
+                with contextlib.suppress(Exception):
+                    await self.auto_actions.cycle(self)
             if ticks % pr_watcher.WAIT_TICKS == 0:
                 with contextlib.suppress(Exception):
                     self.pr_events.sync(pr_watcher.push_refs())

@@ -586,7 +586,8 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
     stamps = [a.get('updated_at', a.get('since')) for a in status.get('agents', [])]
     stamps = [s for s in stamps if isinstance(s, (int, float))]
     return {'name': name, 'uid': meta.get('uid', ''), 'title': meta.get('title', ''), 'parent': parent, 'parent_gone': bool(parent_gone),
-            'kind': meta.get('kind', ''), 'handoff': meta.get('handoff', 'on'), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
+            'kind': meta.get('kind', ''), 'handoff': meta.get('handoff', 'on'),
+            'auto_nudge': bool(meta.get('auto_nudge')), 'auto_approve_plans': bool(meta.get('auto_approve_plans')), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'stuck': status.get('stuck'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),

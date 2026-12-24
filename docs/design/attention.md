@@ -147,6 +147,13 @@ How a request is handled:
 
 `devbox spawn --workflow NAME` (MCP `session_spawn` `workflow`) records the workflow when the session starts.
 
+## Auto actions
+
+Two per-session settings, both off by default, act on attention. They live in the session's meta (`auto_nudge`, `auto_approve_plans`), so a remote session uses the setting recorded on it. Set them with `devbox spawn --auto-nudge --auto-approve-plans`, `devbox session set --auto-nudge/--no-auto-nudge --auto-approve-plans/--no-auto-approve-plans` (MCP `session_spawn` and `session_set`), or the card's ⋯ menu. `runtime/auto_actions.py` runs them on the gateway from the status hub's last tick.
+
+- **Auto-nudge.** When a session reaches the `stalled` reason, devbox sends the agent one urgent message from `devbox` and logs an `auto_nudge` event. A stall is identified by its `since`, so a session nudges once per stall and again only after progress resumed and it stalled anew. A stall already present when the gateway starts is not nudged.
+- **Auto-approve plans.** A pending prompt of type `plan` is answered with `yes_manual` through the dashboard's answer path, and a `user_action` event with `via: auto` records it. Permission, trust, question and input prompts are never answered. A busy answer (the user is typing) is tried again; a failure leaves the prompt open, so attention still shows it.
+
 ## Viewing
 
 Viewing a session marks it seen; it doesn't clear its attention. The session page's `POST /api/sessions/<name>/status/ack` (sent when you look at a done session) records `seen`.

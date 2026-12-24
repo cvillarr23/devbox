@@ -28,7 +28,14 @@ class StoreTest(unittest.TestCase):
 
     def test_meta_defaults(self):
         self.assertEqual(store.read_meta("s1"), {"title": "", "description": "", "cwd": "", "color": "", "parent": "", "kind": "", "messages": {}, "uid": "", "parent_uid": "",
-                                                  "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": [], "layout": {}})
+                                                  "merge_policy": "off", "work_item": {}, "handoff": "on", "prs": [], "layout": {},
+                                                  "auto_nudge": False, "auto_approve_plans": False})
+
+    def test_auto_settings_must_be_booleans(self):
+        store.update_meta("s1", {"auto_nudge": True, "auto_approve_plans": True})
+        self.assertIs(store.read_meta("s1")["auto_approve_plans"], True)
+        with self.assertRaises(store.InvalidMeta):
+            store.update_meta("s1", {"auto_nudge": "yes"})
 
     def test_prs_are_a_list_of_distinct_refs(self):
         store.update_meta("s1", {"prs": ["acme/web#12", "acme/api#7"]})
@@ -140,3 +147,4 @@ class StoreTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
