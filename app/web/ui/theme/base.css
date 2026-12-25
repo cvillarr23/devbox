@@ -357,7 +357,7 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-topbar .tgrp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
 .dx-topbar .div { width: 1px; height: 20px; background: var(--line) }
 
-.dx-field { display: grid; gap: 6px }
+.dx-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px }
 .dx-field > label { font-weight: 500; font-size: var(--fs-sm) }
 .dx-field .hint { color: var(--muted); font-size: var(--fs-xs) }
 .dx-field .err { color: var(--bad); font-size: var(--fs-xs) }
@@ -372,14 +372,15 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-switch:checked::after { transform: translateX(calc(var(--sw-w) - var(--sw-knob) - 4px)) }
 /* High contrast's track is white unchecked and yellow checked; a black thumb shows on both. */
 :root[data-theme="hc"] .dx-switch::after { background: var(--accent-fg) }
-.dx-seg { display: inline-flex; justify-self: start; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; height: var(--ctl-h) }
-.dx-seg button { font: 500 var(--fs-sm) var(--font-sans); border: 0; background: var(--surface); color: var(--muted); padding: 0 var(--s-4); cursor: pointer }
+/* Wraps onto more rows when the options don't fit a phone; a button's shadow is the line above its row. */
+.dx-seg { display: inline-flex; flex-wrap: wrap; justify-self: start; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; min-height: var(--ctl-h) }
+.dx-seg button { font: 500 var(--fs-sm) var(--font-sans); border: 0; background: var(--surface); color: var(--muted); padding: 0 var(--s-4); cursor: pointer; flex: 1 0 auto; min-height: calc(var(--ctl-h) - 2px); box-shadow: 0 -1px var(--line) }
 .dx-seg button + button { border-left: 1px solid var(--line) }
 .dx-seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg) }
 /* A locked control keeps its pressed option readable and dims the rest. */
 .dx-seg button:disabled { cursor: default }
 .dx-seg button:disabled[aria-pressed="false"] { opacity: .45 }
-.dx-seg.sm { height: var(--ctl-sm) } .dx-seg.sm button { font-size: var(--fs-xs); padding: 0 var(--s-3) }
+.dx-seg.sm { min-height: var(--ctl-sm) } .dx-seg.sm button { font-size: var(--fs-xs); padding: 0 var(--s-3); min-height: calc(var(--ctl-sm) - 2px) }
 
 .dx-modal { background: var(--surface); border-radius: calc(var(--r-panel) + 2px); box-shadow: var(--shadow-2); width: min(460px, 100%); display: grid; overflow: visible }
 .dx-modal > .mh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: start; padding: var(--s-5) var(--s-5) var(--s-3) }

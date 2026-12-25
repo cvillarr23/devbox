@@ -1,5 +1,5 @@
 """Provider key references (devbox.store.providers.parse_ref) resolved, checked, and a pasted key
-saved to the user's own OpenBao or Vault path.
+saved to the user's own OpenBao or Vault path, or to the Keychain on macOS.
 
 `bao:` references are read over HTTP from KV v2 with this home's token (~/.vault-token), the one
 the dashboard's login writes. When that login lives on a remote environment, the gateway runs
@@ -13,7 +13,7 @@ import os
 import urllib.error
 import urllib.request
 
-from devbox.secrets import vault_token
+from devbox.secrets import keychain, vault_token
 from devbox.store import providers
 
 TIMEOUT = 10
@@ -117,7 +117,18 @@ def _resolve(ref, bao):
         if not value:
             raise KeyMissing("%s is not set in the gateway's environment; set it and restart devbox" % parsed[1])
         return value
+    if parsed[0] == 'keychain':
+        return _read_keychain(parsed[1])
     return _read(bao, *parsed[1:])
+
+
+def _read_keychain(service):
+    try:
+        return keychain.read(service)
+    except keychain.Missing as exc:
+        raise KeyMissing(str(exc)) from None
+    except keychain.Failed as exc:
+        raise KeyRefError(str(exc)) from None
 
 
 def _read(bao, path, field):
@@ -157,15 +168,30 @@ def _state(ref, bao):
 def write_personal(ident, key, bao=None):
     """Save KEY under the user's own path for provider IDENT and return the reference to it."""
     bao = bao or Bao()
-    if not isinstance(key, str) or not key.strip() or len(key) > MAX_KEY or any(c.isspace() for c in key.strip()):
-        raise ValueError('Paste the key on its own: one line, no spaces')
+    key = _pasted(key)
     ref = providers.personal_ref(ident)
     _, path, field = providers.parse_ref(ref)
     mount, rest = bao.kv_path(path)
-    status, body = bao.call('POST', '%sdata/%s' % (mount, rest), {'data': {field: key.strip()}})
+    status, body = bao.call('POST', '%sdata/%s' % (mount, rest), {'data': {field: key}})
     if status not in (200, 204):
         raise KeyRefError('saving the key to %s%s failed (%s): %s' % (mount, rest, status, _errors(body) or 'check your %s policy' % bao.label))
     return ref
+
+
+def write_keychain(ident, key):
+    """Save KEY in this Mac's Keychain for provider IDENT and return the reference to it."""
+    service = providers.keychain_service(ident)
+    try:
+        keychain.write(service, _pasted(key))
+    except (keychain.Missing, keychain.Failed) as exc:
+        raise KeyRefError(str(exc)) from None
+    return 'keychain:' + service
+
+
+def _pasted(key):
+    if not isinstance(key, str) or not key.strip() or len(key) > MAX_KEY or any(c.isspace() for c in key.strip()):
+        raise ValueError('Paste the key on its own: one line, no spaces')
+    return key.strip()
 
 
 def operation(request):

@@ -27,6 +27,7 @@ from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
 from devbox.secrets import gh_login
 from devbox.secrets import key_ref
+from devbox.secrets import keychain
 from devbox.install import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import environments
@@ -1643,7 +1644,8 @@ def _remote_loopback(rt, environment, config):
 
 async def edit_provider(request):
     """PUT /api/providers/{id}: add or replace a provider in local.toml. A pasted `api_key` is saved
-    to the user's own OpenBao or Vault path first, and only its reference is kept. DELETE removes
+    to the user's own OpenBao or Vault path first, or with `api_key_store: keychain` to the Mac's Keychain,
+    and only its reference is kept. DELETE removes
     one the dashboard added. Both take `base_version`. The body is never logged."""
     _user_action(request)
     rt, ident = request.app['runtime'], request.match_info['id']
@@ -1667,18 +1669,38 @@ async def _save_provider(rt, ident, body):
         raise ValueError('Body must be a JSON object')
     body = dict(body)
     pasted, base_version = body.pop('api_key', None), body.pop('base_version', None)
+    store = _key_store(body.pop('api_key_store', None))
     config = providers.validate(ident, body)
     providers.check_version(base_version)  # before the key goes anywhere
     if pasted:
-        config['key'] = (await _provider_keys(rt, {'action': 'write', 'provider': ident, 'key': pasted}))['ref']
+        config['key'] = await _save_key(rt, store, ident, pasted)
     try:
         await asyncio.to_thread(providers.save, ident, config, base_version)
     except (providers.Conflict, ValueError, OSError) as exc:
         if not pasted:
             raise
-        raise RuntimeError('The key was saved to your %s path, but the provider was not: %s'
-                           % (secrets_config.label(), exc)) from None
+        raise RuntimeError('The key was saved to %s, but the provider was not: %s' % (_store_name(store), exc)) from None
     return config
+
+
+def _key_store(store):
+    """Where a pasted key goes: None for the OpenBao or Vault path, 'keychain' on a native Mac."""
+    if store not in (None, 'keychain'):
+        raise ValueError('api_key_store is keychain or left out')
+    if store == 'keychain' and not keychain.available():
+        raise ValueError('The Keychain is only available on a native macOS install')
+    return store
+
+
+def _store_name(store):
+    return 'the Keychain' if store == 'keychain' else 'your %s path' % secrets_config.label()
+
+
+async def _save_key(rt, store, ident, pasted):
+    """The reference PASTED is now stored under. The Keychain is this machine's, wherever the OpenBao login lives."""
+    if store == 'keychain':
+        return await asyncio.to_thread(key_ref.write_keychain, ident, pasted)
+    return (await _provider_keys(rt, {'action': 'write', 'provider': ident, 'key': pasted}))['ref']
 
 
 def _check_provider_removable(rt, ident):
@@ -1698,13 +1720,14 @@ async def _providers_listing(rt, keys=True):
     for row in listing['providers']:
         row['key_state'] = states.get(row['config'].get('key') or '') if 'error' not in row else None
     return {**listing, 'presets': providers.PRESETS,
-            'secrets': {'available': bool(secrets_config.addr()), 'label': secrets_config.label()}}
+            'secrets': {'available': bool(secrets_config.addr()), 'label': secrets_config.label(),
+                        'keychain': keychain.available()}}
 
 
 async def _key_states(rt, refs):
-    """key_ref.check's answer for REFS: env and none here, bao references where the OpenBao login lives."""
+    """key_ref.check's answer for REFS: bao references where the OpenBao login lives, the rest here."""
     stored = [ref for ref in refs if ref.startswith('bao:')]
-    states = key_ref.check([ref for ref in refs if ref not in stored])
+    states = await _local_key_states([ref for ref in refs if ref not in stored])
     if stored:
         try:
             states.update((await asyncio.wait_for(_provider_keys(rt, {'action': 'check', 'refs': stored}),
@@ -1712,6 +1735,14 @@ async def _key_states(rt, refs):
         except (HelperTooOld, TargetOffline, ValueError, RuntimeError, OSError, asyncio.TimeoutError) as exc:
             states.update({ref: {'state': 'error', 'detail': str(exc) or 'timed out'} for ref in stored})
     return states
+
+
+async def _local_key_states(refs):
+    """Off the event loop: a keychain: reference runs `security`, which can wait on a locked Keychain."""
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(key_ref.check, refs), KEY_CHECK_TIMEOUT)
+    except asyncio.TimeoutError:
+        return {ref: {'state': 'error', 'detail': 'timed out'} for ref in refs}
 
 
 async def _provider_keys(rt, args):

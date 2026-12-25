@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'secrets'))
 from devbox.gateway import server
 from devbox.runtime import runtime
+from devbox.secrets import keychain
 from devbox.store import providers
 from test_key_ref import ENTITY, KEY, TOKEN, FakeKV
 
@@ -75,7 +76,7 @@ async def test_add_edit_and_remove_from_presets(dashboard, home, monkeypatch):
     monkeypatch.setenv('OPENROUTER_API_KEY', KEY)
     data = await listing(client)
     assert data['providers'] == [] and set(data['presets']) == set(providers.PRESETS)
-    assert data['secrets'] == {'available': True, 'label': 'OpenBao'}
+    assert data['secrets'] == {'available': True, 'label': 'OpenBao', 'keychain': keychain.available()}
     body = {**data['presets']['openrouter'], 'key': 'env:OPENROUTER_API_KEY', 'base_version': data['version']}
     response = await put(client, 'openrouter', body, create=True)
     assert response.status == 200
@@ -174,6 +175,73 @@ async def test_default_provider_round_trips_and_guards_removal(dashboard, home, 
     await client.put('/api/environments/box', json={'type': 'ssh', 'host': 'box'}, headers=client.write)
     assert 'local' not in yaml.safe_load(local_file.read_text())['environments']
     assert (await client.delete('/api/providers/opencode-go', headers=client.write)).status == 200
+
+
+@pytest.fixture
+def mac_keychain(monkeypatch):
+    """A Mac's Keychain as a dict of service to key."""
+    items = {}
+
+    def read(service):
+        if service not in items:
+            raise keychain.Missing('no item')
+        return items[service]
+    monkeypatch.setattr(keychain, 'available', lambda: True)
+    monkeypatch.setattr(keychain, 'read', read)
+    monkeypatch.setattr(keychain, 'write', items.__setitem__)
+    return items
+
+
+IN_KEYCHAIN = {**providers.PRESETS['openrouter'], 'api_key': KEY, 'api_key_store': 'keychain'}
+
+
+@pytest.mark.asyncio
+async def test_a_key_saved_to_the_keychain_leaves_only_its_reference(dashboard, home, kv, mac_keychain, capsys):
+    client, _ = dashboard
+    response = await put(client, 'openrouter', IN_KEYCHAIN, create=True)
+    text = await response.text()
+    assert response.status == 200, text
+    assert mac_keychain == {'devbox-openrouter': KEY} and kv.calls == []
+    data = await response.json()
+    assert data['secrets']['keychain'] is True
+    row = by_id(data)['openrouter']
+    assert row['config']['key'] == 'keychain:devbox-openrouter' and row['key_state']['state'] == 'found'
+    stored = (home / '.config/devbox/local.toml').read_text()
+    for where in (text, stored, capsys.readouterr().out):
+        assert KEY not in where
+
+
+@pytest.mark.asyncio
+async def test_the_keychain_is_this_machines_when_the_openbao_login_is_remote(workers, mac_keychain):
+    client, helper = workers
+    response = await put(client, 'openrouter', IN_KEYCHAIN, create=True)
+    assert response.status == 200, await response.text()
+    assert mac_keychain == {'devbox-openrouter': KEY} and helper.requests == []
+
+
+@pytest.mark.asyncio
+async def test_saving_to_the_keychain_is_refused_off_macos(dashboard, monkeypatch):
+    client, _ = dashboard
+    monkeypatch.setattr(keychain, 'available', lambda: False)
+    monkeypatch.setattr(keychain, 'write', lambda *a: pytest.fail('wrote to the Keychain'))
+    assert (await listing(client))['secrets']['keychain'] is False
+    for store, words in (('keychain', 'native macOS'), ('elsewhere', 'api_key_store')):
+        response = await put(client, 'openrouter', {**IN_KEYCHAIN, 'api_key_store': store}, create=True)
+        assert response.status == 400 and words in (await response.json())['error']
+    assert providers.load() == {}
+
+
+@pytest.mark.asyncio
+async def test_a_keychain_that_refuses_saves_nothing(dashboard, mac_keychain, monkeypatch):
+    client, _ = dashboard
+
+    def write(service, key):
+        raise keychain.Failed('the Keychain is locked')
+    monkeypatch.setattr(keychain, 'write', write)
+    response = await put(client, 'openrouter', IN_KEYCHAIN, create=True)
+    error = (await response.json())['error']
+    assert response.status == 503 and 'locked' in error and KEY not in error
+    assert providers.load() == {}
 
 
 @pytest.mark.asyncio

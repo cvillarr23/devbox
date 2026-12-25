@@ -1,8 +1,8 @@
 """Named model providers: the [providers.<id>] tables in config.toml and local.toml.
 
 A provider says where Claude Code (`anthropic_url`) or Codex (`responses_url`) sends its requests,
-and holds a reference to its key, never the key itself: `bao:<path>#<field>`, `env:<VAR>` or
-`none`. This module parses and stores references. devbox.secrets.key_ref resolves them.
+and holds a reference to its key, never the key itself: `bao:<path>#<field>`, `env:<VAR>`,
+`keychain:<service>` or `none`. This module parses and stores references. devbox.secrets.key_ref resolves them.
 
 The API the spawn, model-list and Settings code build on: load(), get(id), parse_ref(ref),
 personal_ref(id), PRESETS and ID. See docs/reference/providers.md.
@@ -38,7 +38,7 @@ PRESETS = {
 ENTITY = '{entity}'
 PERSONAL_PATH = 'secret/users/' + ENTITY + '/devbox/providers/%s'
 PERSONAL_FIELD = 'api_key'
-REF_FORMS = 'bao:<path>#<field>, env:<VAR> or none'
+REF_FORMS = 'bao:<path>#<field>, env:<VAR>, keychain:<service> or none'
 
 _ENV_VAR = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,127}')
 _PATH_PART = re.compile(r'[A-Za-z0-9_.-]{1,128}')
@@ -54,7 +54,7 @@ class Conflict(Exception):
 
 
 def parse_ref(ref):
-    """('bao', path, field), ('env', var) or ('none',); None for no key yet.
+    """('bao', path, field), ('env', var), ('keychain', service) or ('none',); None for no key yet.
 
     Anything else is a ValueError that never echoes the text: a key pasted into the
     reference field must not end up in an error message or a log.
@@ -66,6 +66,8 @@ def parse_ref(ref):
     kind, _, rest = ref.partition(':') if isinstance(ref, str) else ('', '', '')
     if kind == 'env' and _ENV_VAR.fullmatch(rest):
         return ('env', rest)
+    if kind == 'keychain' and _PATH_PART.fullmatch(rest):
+        return ('keychain', rest)
     if kind == 'bao' and _bao_ref(rest):
         path, _, field = rest.partition('#')
         return ('bao', path, field)
@@ -83,6 +85,11 @@ def _bao_ref(rest):
 def personal_ref(ident):
     """The reference a key pasted into Settings is saved under: the user's own path, whoever they are."""
     return 'bao:%s#%s' % (PERSONAL_PATH % ident, PERSONAL_FIELD)
+
+
+def keychain_service(ident):
+    """The macOS Keychain service a key pasted into Settings is saved under."""
+    return 'devbox-%s' % ident
 
 
 def validate(ident, config):

@@ -9,7 +9,7 @@ This page covers the registry and key references: what you can store, where keys
 - It never writes a key to `config.toml`, `local.toml`, the environments files, session metadata or the state directory. Those files hold only a reference.
 - It never logs a key, puts one in an error message, or returns one from an API, a helper operation or the Settings page. The audit line for a save names the provider id and its reference.
 - It never echoes a value that failed to parse as a reference, because that value may be a key someone pasted into the wrong field.
-- A key pasted on the Settings page goes to your own OpenBao or Vault path once. From then on only its reference is used.
+- A key pasted on the Settings page goes once to your own OpenBao or Vault path, or to the Keychain on a native macOS install. From then on only its reference is used.
 
 ## Fields
 
@@ -18,7 +18,7 @@ This page covers the registry and key references: what you can store, where keys
 label = "OpenRouter"                          # shown in pickers; default: the id
 anthropic_url = "https://openrouter.ai/api"   # Anthropic Messages API base URL, for Claude Code
 responses_url = ""                            # OpenAI Responses API base URL, for Codex
-key = "env:OPENROUTER_API_KEY"                # a reference: bao:<path>#<field>, env:<VAR> or none
+key = "env:OPENROUTER_API_KEY"                # a reference: bao:<path>#<field>, env:<VAR>, keychain:<service> or none
 models = "openrouter"                         # where the model list comes from
 model = "z-ai/glm-5"                          # the model sessions start with
 small_model = ""                              # quick background work; default: model
@@ -54,6 +54,7 @@ Blank values and unknown keys are dropped. A `local.toml` entry replaces the `co
 | --- | --- |
 | `bao:<path>#<field>` | The `<field>` of the KV v2 secret at `<path>` in the configured OpenBao or Vault server (`[secrets]`), read with your dashboard login. The path starts with the mount, for example `bao:secret/team/llm#api_key`. A part may be `{entity}`, which is replaced by your token's identity entity id. |
 | `env:<VAR>` | The variable `<VAR>` in the gateway's environment. The Settings page also accepts a bare `VAR`. |
+| `keychain:<service>` | The password of the macOS Keychain's generic-password item for `<service>`. Native macOS only (see [The macOS Keychain](#the-macos-keychain)). |
 | `none` | The provider takes no key, like Ollama on your own machine. Agents are sent a placeholder because Claude Code requires a non-empty token. |
 
 `bao:` paths go into API URLs, so they can't contain `..` or empty parts, and each part uses only letters, digits, `.`, `-` and `_`. The mount is looked up the same way the `bao` and `vault` CLIs do it (`sys/internal/ui/mounts`), and it must be a KV version 2 mount.
@@ -81,6 +82,22 @@ path "secret/metadata/users/{{identity.entity.id}}/*" {
 
 The policy keys on `identity.entity.id`, not `identity.entity.name`. An entity's name is set by whoever creates the entity, can be changed by an operator, and can contain characters that don't fit in a path. The id is fixed and is what `auth/token/lookup-self` returns, so devbox fills `{entity}` from the same value the policy matches on. A token without an entity (a root or orphan token) can't use the personal path. Log in from the dashboard instead.
 
+### The macOS Keychain
+
+On a native macOS install the gateway runs as you, so a key can stay in your Keychain, with no OpenBao or Vault and no environment variable. `keychain:<service>` is read with `security find-generic-password -s <service> -w`. `<service>` uses letters, digits, `.`, `-` and `_`. On Linux and in Docker such a reference gives a **Key error** and a session on it is refused.
+
+On the Settings page, **Save to Keychain** stores a pasted key as the item `devbox-<provider id>` (account `devbox`), replacing an earlier one, and saves the reference `keychain:devbox-<provider id>`. The key is passed to `security` on standard input, never in its arguments. It can be up to 1024 printable ASCII characters. To add an item yourself:
+
+```sh
+security add-generic-password -U -s devbox-openrouter -a devbox -w   # asks for the key
+```
+
+Removing a provider leaves the item in place. Delete it with `security delete-generic-password -s devbox-<provider id>`.
+
+The Keychain must be unlocked for the account devbox runs as. The LaunchAgent of a logged-in user has that. A gateway or session started over SSH may not, until you run `security unlock-keychain`.
+
+The gateway reads a `keychain:` reference itself, including for a session on a remote environment, and sends that environment's helper the key. A helper older than the `keychain-ref` feature is refused.
+
 ### Where `bao:` references are read
 
 - With the gateway's own OpenBao login (a native install, or a container whose sessions run locally), the gateway reads `~/.vault-token` itself.
@@ -95,6 +112,9 @@ Each message names the reference and what to do, and never the key:
 | Situation | Badge | Message (after `<reference>: `) |
 | --- | --- | --- |
 | `env:` variable unset | No key | `VAR is not set in the gateway's environment; set it and restart devbox` |
+| No Keychain item | No key | `there is no Keychain item for the service <service>` |
+| Keychain locked | Key error | `the Keychain is locked: unlock it (`security unlock-keychain`) from the account devbox runs as` |
+| Keychain reference off macOS | Key error | `the Keychain is only available on a native macOS install, not on Linux or in Docker` |
 | No key yet | No key | `this provider has no key yet; add one in Settings, Providers` |
 | Nothing at the path | No key | `nothing is stored at <mount><path> yet` |
 | Field missing | No key | `<mount><path> has no <field> field` |
@@ -177,7 +197,7 @@ These replace any `ANTHROPIC_*` value the gateway runs with. The key is only in 
 
 A session in a remote environment (ssh, or the workers pod) runs on a provider the same way. The provider's entry lives in the gateway's Settings, not the target's.
 
-- The gateway reads the key: an `env:` reference from the gateway's environment, a `bao:` one with the gateway's login. It sends the key to the environment's helper with the `spawn` request, and the helper puts it in the pane's environment only. A `bao:` key whose login lives in that environment (the two-pod Kubernetes layout) is read by the helper instead, with the address, namespace and label the gateway sends; the key never crosses the connection then.
+- The gateway reads the key: an `env:` reference from the gateway's environment, a `keychain:` one from its Keychain, a `bao:` one with the gateway's login. It sends the key to the environment's helper with the `spawn` request, and the helper puts it in the pane's environment only. A `bao:` key whose login lives in that environment (the two-pod Kubernetes layout) is read by the helper instead, with the address, namespace and label the gateway sends; the key never crosses the connection then.
 - The helper needs the `provider-session` feature. An older one is refused with `The helper on <environment> cannot run sessions on a model provider; update the target helper (devbox env bootstrap)`, and the session made for the spawn is ended.
 - The target's `spawn.json` can be written by the session's agent, so it is never used for the provider. On every reconnect and gateway restart, the gateway sends `ensure-session` the provider from its own entry, checked against Settings again, with the key read again. A plan session's `ensure-session` says so, and the helper then ignores any provider the target's record names.
 
@@ -257,8 +277,8 @@ These are the interfaces that model lists, spawning and the session picker build
 
 - `load() -> {id: config}`: every valid provider, with `local.toml` entries replacing `config.toml` ones.
 - `get(id) -> config | None`: one provider with defaults filled in (`label` falls back to the id, `small_model` to `model`).
-- `parse_ref(ref) -> ('bao', path, field) | ('env', var) | ('none',) | None`: `None` means no key yet. Anything else raises a `ValueError` that doesn't contain the value.
-- `personal_ref(id)`: the reference a pasted key is saved under.
+- `parse_ref(ref) -> ('bao', path, field) | ('env', var) | ('keychain', service) | ('none',) | None`: `None` means no key yet. Anything else raises a `ValueError` that doesn't contain the value.
+- `personal_ref(id)`: the reference a pasted key is saved under. `keychain_service(id)`: the Keychain service it is saved as.
 - `PRESETS`, `ID`, `SOURCES`, `FIELDS`.
 - `describe()`, `save(id, config, base_version=None)`, `remove(id, base_version=None)`, `validate(id, config)` and `Conflict`, used by the Settings routes.
 
@@ -267,7 +287,7 @@ These are the interfaces that model lists, spawning and the session picker build
 - `resolve(ref, bao=None) -> str`: the key. This is the only function that returns one. It raises `KeyMissing` when the reference is valid but nothing is stored there, and `KeyRefError` (a `RuntimeError`) for any other failure. Both messages are the ones in the table above. `none` resolves to the placeholder `NO_KEY`.
 - `Bao(addr, namespace, label)`: one server as `~/.vault-token` sees it. Pass `secrets_config.addr()`, `.namespace()` and `.label()` on the gateway.
 - `check(refs, bao=None) -> {ref: {'state': 'found'|'missing'|'none'|'error', 'detail': str}}`.
-- `write_personal(id, key, bao=None) -> ref`.
+- `write_personal(id, key, bao=None) -> ref`, and `write_keychain(id, key) -> ref`.
 - `operation(request)`: the `provider-key` helper operation (`action` `check` with `refs`, or `write` with `provider` and `key`, plus `addr`, `namespace` and `label`).
 
 `devbox.runtime.provider_models` (gateway only):
@@ -282,8 +302,8 @@ Code that runs a session with a provider resolves the key at spawn time and pass
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
-| `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to the personal path and replaced by its reference). `?create=1` returns 409 if the id exists. Returns the listing. |
+| `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label, keychain}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
+| `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to the personal path and replaced by its reference). With `api_key_store: "keychain"` it goes to the Keychain instead; refused off macOS. `?create=1` returns 409 if the id exists. Returns the listing. |
 | `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol}], billing, source, free_text, reason?, error?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, it couldn't be read (`error`), or the provider is on the target (`reason`). 404 for an unknown id. |
 | `DELETE /api/providers/{id}?base_version=` | dashboard user action | Removes a `local.toml` entry. Refused for a `config.toml`-only entry or one an environment names. Returns the listing. |
 
