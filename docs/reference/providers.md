@@ -138,7 +138,7 @@ devbox spawn --provider plan --prompt "..."                      # the Claude pl
 2. The `default_provider` of the environment the session starts in.
 3. The Claude plan.
 
-A child never inherits its parent's provider. A PM on a provider spawns plan children unless it passes `--provider` or the environment has a default. A successor (`devbox succeed`) carries on with the provider its session was spawned on, unless `--provider` names another one or `plan`. A plan session's successor stays on the plan.
+A child never inherits its parent's provider. A PM on a provider spawns plan children unless it passes `--provider` or the environment has a default. A successor (`devbox succeed`) carries on with the provider its session was spawned on, unless `--provider` names another one or `plan`. A plan session's successor stays on the plan. A successor is refused, and starts nothing, when the provider's Settings entry has been removed or no longer has the URL and key reference the session was spawned with (see [Restarts and reconnects](#restarts-and-reconnects)).
 
 The spawn is refused, and no session is made, when:
 - the id is unknown
@@ -180,7 +180,7 @@ Claude Code doesn't know a provider model's context and assumes 1M tokens. The s
 
 ### Restarts and reconnects
 
-When devbox recreates a provider session's terminal (a gateway restart, or opening a session whose Zellij session is gone), it reads the key again. It uses the reference and URL recorded in `spawn.json`, not the provider's current Settings entry. If the key can't be read, or the record is damaged, the main pane starts no agent. It shows `devbox: could not resume <session> on provider <id>: <reason>` and a shell, and the gateway log has the same line. A provider session is never resumed on your Claude login. Fix the key, then kill and respawn the session, or restart devbox. Attaching to a running session reads no key.
+When devbox recreates a provider session's terminal (a gateway restart, or opening a session whose Zellij session is gone), it reads the key again. The session's own agent can write its `spawn.json`, so devbox takes only the provider id and model from it. The URL and key reference come from the provider's Settings entry, and must equal the ones recorded at spawn time. If the entry was removed or changed, or the record names another URL or reference, devbox reads no key. This is so a rewritten record can't have a key sent to a URL you never configured, and a session never moves to a changed entry without you knowing. If the record doesn't match, the key can't be read, or the record is damaged, the main pane starts no agent. It shows `devbox: could not resume <session> on provider <id>: <reason>` and a shell, and the gateway log has the same line. A provider session is never resumed on your Claude login. Fix the key or the entry, then kill and respawn the session, or restart devbox. Attaching to a running session reads no key.
 
 ### Limits
 

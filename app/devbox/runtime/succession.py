@@ -89,8 +89,8 @@ async def _spawn_successor(rt, caller, args):
 
 
 def _recorded_provider(caller):
-    """The provider CALLER was spawned on, as recorded (URL and key reference, not the current Settings entry);
-    None for the plan."""
+    """The provider CALLER was spawned on, once its record matches the Settings entry (see provider_of); None for
+    the plan."""
     return child_session.provider_of(store.read_spawn(caller))
 
 

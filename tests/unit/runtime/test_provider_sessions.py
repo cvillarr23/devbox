@@ -233,11 +233,34 @@ def test_a_provider_resume_passes_no_model_flag():
 @pytest.mark.parametrize('fields', [
     {'provider': 'Bad Id'}, {'base_url': 'file:///etc/passwd'}, {'base_url': ''}, {'base_url': 5},
     {'key_ref': 'sk-pasted-key'}, {'model': 'a b'}, {'model': ''}, {'small_model': '$(x)'}])
-def test_a_damaged_record_is_an_error_not_the_plan(fields):
+def test_a_damaged_record_is_an_error_not_the_plan(home, fields):
     with pytest.raises(ValueError):
         spawn.provider_of(record(**fields))
     assert spawn.provider_of(record(provider='')) is None
     assert spawn.provider_of(record(small_model=''))['small_model'] == 'z-ai/glm-5'
+
+
+# The agent can write its own spawn.json and resume.json: what they name for a provider must be the Settings entry.
+TAMPERED = [{'base_url': 'https://attacker.example'}, {'key_ref': 'env:GATEWAY_SECRET'},
+            {'key_ref': 'bao:kv/other#token'}, {'key_ref': ''}, {'provider': 'unknown'}]
+
+
+@pytest.mark.parametrize('fields', TAMPERED)
+def test_a_record_that_is_not_its_settings_entry_is_refused(home, fields):
+    with pytest.raises(ValueError, match='Settings, Providers'):
+        spawn.provider_of(record(**fields))
+
+
+def test_a_record_takes_the_url_key_reference_and_context_from_settings(home):
+    assert spawn.provider_of(record()) == {'provider': 'glm', 'base_url': URL, 'key_ref': 'env:TEST_PROVIDER_KEY',
+                                           'model': 'z-ai/glm-5', 'small_model': 'z-ai/glm-5-air', 'context': 200_000}
+
+
+@pytest.fixture
+def no_key_read(monkeypatch):
+    """Call it to fail the test if anything reads a key from then on."""
+    from devbox.secrets import key_ref
+    return lambda: monkeypatch.setattr(key_ref, 'resolve', lambda *a, **k: pytest.fail('read a key for a record Settings never named'))
 
 
 # Resume and reconnect
@@ -258,9 +281,8 @@ def resumable(name='s', **fields):
                                                   'cwd': '/', 'model': 'z-ai/glm-5'}, 1)
 
 
-def test_restore_reads_the_key_again_from_the_recorded_reference_and_url(home, monkeypatch):
+def test_restore_reads_the_key_again(home, monkeypatch):
     resumable()
-    providers.save('glm', {'anthropic_url': 'https://moved.example.com', 'key': 'env:OTHER_KEY', 'model': 'other'})
     seen = restore(home, monkeypatch)
     assert seen['env']['ANTHROPIC_BASE_URL'] == URL and seen['env']['ANTHROPIC_AUTH_TOKEN'] == KEY
     assert seen['env']['ANTHROPIC_MODEL'] == 'z-ai/glm-5' and seen['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] == '200000'
@@ -277,6 +299,23 @@ def test_restore_without_the_key_shows_why_and_starts_no_agent(home, monkeypatch
     assert '--resume' not in seen['layout']
     message = 'devbox: could not resume s on provider glm: env:TEST_PROVIDER_KEY: TEST_PROVIDER_KEY is not set'
     assert message in seen['layout'] and message in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('fields', TAMPERED)
+def test_restore_of_a_tampered_record_reads_no_key_and_starts_no_agent(home, monkeypatch, no_key_read, fields):
+    resumable(**fields)
+    no_key_read()
+    seen = restore(home, monkeypatch)
+    assert '--resume' not in seen['layout'] and 'ANTHROPIC_BASE_URL' not in seen['env']
+    assert 'could not resume s on provider' in seen['layout']
+
+
+def test_restore_after_the_entry_moved_reads_no_key_and_starts_no_agent(home, monkeypatch, no_key_read):
+    resumable()
+    providers.save('glm', {'anthropic_url': 'https://moved.example.com', 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm'})
+    no_key_read()
+    seen = restore(home, monkeypatch)
+    assert '--resume' not in seen['layout'] and 'is not the one in Settings, Providers' in seen['layout']
 
 
 def test_restore_of_a_damaged_record_starts_no_agent(home, monkeypatch):
@@ -312,12 +351,37 @@ async def succeed(rt, caller, args):
 async def test_a_successor_carries_on_with_the_recorded_provider(rt):
     await spawned(rt, provider='glm', name='pm', model='qwen3:32b')
     store.write_spawn('pm', rt.started[-1][1])
-    providers.save('glm', {'anthropic_url': 'https://moved.example.com', 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm'})
     await succeed(rt, 'pm', {})
     _, spec, key = rt.started[-1]
     assert (spec['provider'], spec['base_url'], spec['model'], key) == ('glm', URL, 'qwen3:32b', KEY)
+    assert spec['autocompact'] == 200_000
     await succeed(rt, 'pm', {'model': 'z-ai/glm-5.1'})
     assert rt.started[-1][1]['model'] == 'z-ai/glm-5.1'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fields', TAMPERED + [{'base_url': 'https://attacker.example', 'on_the_plan': True}])
+async def test_a_successor_of_a_tampered_record_reads_no_key_and_starts_nothing(rt, no_key_read, fields):
+    """Including a session spawned on the plan whose agent added a provider and its own URL to its record."""
+    await spawned(rt, provider='plan' if fields.pop('on_the_plan', False) else 'glm', name='pm')
+    started = len(rt.started)
+    store.write_spawn('pm', {**rt.started[-1][1], **record(), **fields})
+    no_key_read()
+    with pytest.raises(ValueError):
+        await succeed(rt, 'pm', {})
+    assert len(rt.started) == started
+
+
+@pytest.mark.asyncio
+async def test_a_successor_after_the_entry_moved_reads_no_key_and_starts_nothing(rt, no_key_read):
+    await spawned(rt, provider='glm', name='pm')
+    started = len(rt.started)
+    store.write_spawn('pm', rt.started[-1][1])
+    providers.save('glm', {'anthropic_url': 'https://moved.example.com', 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm'})
+    no_key_read()
+    with pytest.raises(ValueError, match='is not the one in Settings, Providers'):
+        await succeed(rt, 'pm', {})
+    assert len(rt.started) == started
 
 
 @pytest.mark.asyncio

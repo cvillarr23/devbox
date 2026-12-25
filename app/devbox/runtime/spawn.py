@@ -92,26 +92,38 @@ def registry_provider(ident):
 
 
 def provider_of(spawned):
-    """The provider record a spawn.json or resume.json names, checked as the spawn checked it; None for the plan.
+    """The provider a spawn.json or resume.json names, checked against its Settings entry; None for the plan.
 
-    A damaged record is a ValueError, never the plan: a provider session must not quietly start on the
-    user's Claude login."""
+    The session's own agent can write those files, so only the provider id and model are taken from them. The
+    URL and key reference come from the Settings entry, and must equal the ones recorded: a record that names
+    another (rewritten, or the entry changed since) is a ValueError, so no key goes to a URL the user didn't
+    configure. A ValueError is never the plan either: a provider session must not quietly start on the user's
+    Claude login."""
     ident = spawned.get("provider")
     if not ident:
         return None
     model, small = spawned.get("model"), spawned.get("small_model") or spawned.get("model")
-    if not (isinstance(ident, str) and providers.ID.fullmatch(ident)
-            and all(isinstance(m, str) and PROVIDER_MODEL_RE.match(m) for m in (model, small))):
+    if not _recorded_names_ok(ident, model, small):
         raise ValueError("the provider this session was spawned on is recorded wrongly")
-    try:
-        url = settings_registry.parse_url(spawned.get("base_url") if isinstance(spawned.get("base_url"), str) else "-")
-        providers.parse_ref(spawned.get("key_ref") or None)
-    except ValueError:
-        raise ValueError("the URL or key reference recorded for provider %s is not valid" % ident) from None
-    if not url:
-        raise ValueError("no URL is recorded for provider %s" % ident)
-    return {"provider": ident, "base_url": url, "key_ref": spawned.get("key_ref") or "", "model": model,
-            "small_model": small, "context": None}
+    config = providers.load().get(ident)
+    if config is None:
+        raise ValueError("provider %s is no longer in Settings, Providers" % ident)
+    if not _matches_entry(spawned, config):
+        raise ValueError("the URL or key reference recorded for provider %s is not the one in Settings, Providers" % ident)
+    return {"provider": ident, "base_url": config["anthropic_url"], "key_ref": config.get("key") or "", "model": model,
+            "small_model": small, "context": config.get("context")}
+
+
+def _recorded_names_ok(ident, model, small):
+    return (isinstance(ident, str) and bool(providers.ID.fullmatch(ident))
+            and all(isinstance(m, str) and PROVIDER_MODEL_RE.match(m) for m in (model, small)))
+
+
+def _matches_entry(spawned, config):
+    """Whether the URL and key reference SPAWNED records are the provider entry CONFIG's, as registry_provider
+    recorded them."""
+    return (bool(config.get("anthropic_url")) and spawned.get("base_url") == config["anthropic_url"]
+            and (spawned.get("key_ref") or "") == (config.get("key") or ""))
 
 
 def _provider_model(provider, model):
@@ -519,9 +531,9 @@ def provider_env(env, provider, key):
 
 
 def recreate_env(env, name):
-    """Prepare ENV for recreating NAME from its resume layout: its compaction window, no prompt suggestion and, for a provider session,
-    the recorded provider with its key read again from the recorded reference, not from the current Settings
-    entry. Returns why the key can't be read, so the caller starts no agent rather than one on the plan."""
+    """Prepare ENV for recreating NAME from its resume layout: its compaction window, no prompt suggestion and, for a
+    provider session, the provider with its key read again, once provider_of has checked the record against the
+    Settings entry. Returns why it can't, so the caller starts no agent rather than one on the plan."""
     spawned = store.read_spawn(name)
     autocompact_env(env, spawned)
     suggestion_env(env, spawned)
