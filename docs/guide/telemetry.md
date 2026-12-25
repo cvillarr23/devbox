@@ -95,7 +95,7 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 
 ## Retention and deleting
 
-The collector will keep rows for 2 years. `devbox stats forget <install>` on the collector will delete one install's rows. Both arrive with the collector.
+The collector keeps rows for 2 years (730 days). `devbox stats forget <install>` on the collector deletes one install's rows, and its token unless `--keep-token` is given. See [collecting other installs' numbers](usage.md#collecting-other-installs-numbers).
 
 ## Seeing what would be sent
 

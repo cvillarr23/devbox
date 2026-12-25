@@ -540,6 +540,8 @@ def run_report(args):
 
 
 def run_stats(args):
+    if args.stats_action:
+        return run_stats_installs(args)
     found = request('/api/stats?since=%d' % args.since)
     print(json.dumps(found, indent=2) if args.json else '\n'.join(stats_lines(found)))
 
@@ -566,6 +568,60 @@ def run_telemetry(args):
             return fail(str(e))
     state = stats.telemetry_consent()
     print('telemetry: %s (%s)' % ('on' if state['enabled'] else 'off', state['source']))
+
+
+def run_stats_installs(args):
+    """`devbox stats installs|add-install|revoke|forget` on the collector's machine. It changes the store directly,
+    because the gateway refuses these user actions on the control socket; and it refuses inside a session, so an
+    agent can't pair an install or delete one's rows."""
+    try:
+        from devbox.store import stats_collector  # not in the helper bundle: only the gateway's machine has it
+    except ImportError:
+        return fail('devbox stats %s runs on the machine that hosts the gateway' % args.stats_action)
+    if args.stats_action == 'installs':
+        print('\n'.join(install_lines(stats_collector.installs())))
+        return 0
+    if os.environ.get('DEVBOX_SESSION'):
+        return fail('Add, revoke or forget installs from your own terminal or the Settings page, not inside a session')
+    try:
+        print(_change_install(stats_collector, args))
+    except (ValueError, LookupError) as e:
+        return fail(str(e))
+    return 0
+
+
+def _change_install(stats_collector, args):
+    """Apply one of add-install, revoke and forget; the line that says what happened."""
+    if args.stats_action == 'add-install':
+        token = stats_collector.add(args.name)
+        return ('Added %s. Its push token, shown only this once:\n\n  %s\n\n'
+                'Pair the other gateway with it and this gateway\'s URL. Turn on collecting in Settings > Telemetry.'
+                % (args.name, token))
+    if args.stats_action == 'revoke':
+        stats_collector.revoke(args.name)
+        return 'Revoked %s: its next push gets 401. Its rows stay until devbox stats forget %s.' % (args.name, args.name)
+    stats_collector.forget(args.name, args.keep_token)
+    return 'Forgot %s: its rows are deleted%s.' % (args.name, ', its token kept' if args.keep_token else ' and its token revoked')
+
+
+def install_lines(installs):
+    """`devbox stats installs` as text: one line per install the collector knows."""
+    if not installs:
+        return ['No installs. Add one with: devbox stats add-install NAME']
+    lines = ['%-20s %-10s %-11s %-7s %-6s %s' % ('NAME', 'VERSION', 'DEPLOY', 'OS', 'TOKEN', 'LAST PUSH')]
+    for i in installs:
+        seen = i.get('last_install') or {}
+        lines.append('%-20s %-10s %-11s %-7s %-6s %s' % (i['name'], seen.get('devbox_version', '-'), seen.get('deploy', '-'),
+                                                         seen.get('platform', '-'), 'yes' if i['token'] else 'no',
+                                                         _stamp(i.get('last_push'))))
+    return lines
+
+
+def _stamp(seconds):
+    if not seconds:
+        return 'never'
+    import datetime
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
 
 
 def stats_lines(found):
@@ -1327,6 +1383,15 @@ def main():
         stats.add_argument('--json', action='store_true')
         telemetry = sub.add_parser('telemetry', help='turn anonymous usage sending on or off, or show its state')
         telemetry.add_argument('action', choices=('on', 'off', 'status'), nargs='?', default='status')
+        installs = stats.add_subparsers(dest='stats_action', metavar='{installs,add-install,revoke,forget}')
+        installs.add_parser('installs', help='the installs that push their numbers to this gateway')
+        add_install = installs.add_parser('add-install', help='let another install push to this gateway; prints its push token once')
+        add_install.add_argument('name', help='1-32 lowercase letters, digits and dashes; "this" and "all" are reserved')
+        revoke = installs.add_parser('revoke', help="delete an install's push token; its rows stay")
+        revoke.add_argument('name')
+        forget = installs.add_parser('forget', help="delete an install's rows and its push token")
+        forget.add_argument('name')
+        forget.add_argument('--keep-token', action='store_true', help='keep the token, so the install keeps pushing')
         update = sub.add_parser('update', help='check for a new devbox release and install it (native macOS)')
         update.add_argument('--check', action='store_true', help='only say whether a release is available')
         update.add_argument('--yes', action='store_true', help='install without asking')
