@@ -44,7 +44,7 @@ from devbox.agents import session_details
 from devbox.store import settings_registry
 from devbox.store import stats
 from devbox.store import stats_collector
-from devbox.store import telemetry_catalog
+from devbox.store import push_body, telemetry_catalog
 from devbox.runtime import spawn as child_session
 from devbox.runtime import provider_models
 from devbox.runtime import status_hub
@@ -884,6 +884,33 @@ async def stats_view(request):
         return web.json_response({'error': str(exc)}, status=404)
     found['installs'] = [i['name'] for i in await asyncio.to_thread(stats_collector.installs)]
     return web.json_response(found, headers={'Cache-Control': 'no-store'})
+
+
+async def telemetry_preview(request):
+    """GET /api/telemetry/preview: the next push body plus {consent, dev}. Read-only and open to the control
+    socket for `devbox telemetry show`; the body is the one the pusher sends and holds no token."""
+    return await _push_view(request, push_body.next_push)
+
+
+async def telemetry_export(request):
+    """GET /api/telemetry/export: every kept rollup row in the push shape, as a download."""
+    return await _push_view(request, push_body.export_body, {'Content-Disposition': 'attachment; filename="devbox-telemetry-export.json"'})
+
+
+async def _push_view(request, build, headers=None):
+    meter = request.app['runtime'].hub.meter
+    try:
+        body = await asyncio.to_thread(_with_state, build, meter)
+    except telemetry_catalog.CatalogError as exc:
+        return web.json_response({'error': 'The push body failed validation, nothing shown: %s' % exc}, status=422)
+    return web.json_response(body, headers={'Cache-Control': 'no-store', **(headers or {})})
+
+
+def _with_state(build, meter):
+    """The push body plus {consent, dev}; reads files, so it runs off the event loop."""
+    body = build(meter=meter)
+    body.update(consent=stats.telemetry_consent(), dev=bool(os.environ.get('DEVBOX_TELEMETRY_DEV')))
+    return body
 
 
 PUSH_COMPRESSED_MAX = 64 * 1024
@@ -1953,6 +1980,8 @@ def create_app(runtime=None):
     app.router.add_get('/api/events', gateway_events)
     app.router.add_get('/api/history', history_view)
     app.router.add_get('/api/stats', stats_view)
+    app.router.add_get('/api/telemetry/preview', telemetry_preview)
+    app.router.add_get('/api/telemetry/export', telemetry_export)
     app.router.add_get('/api/telemetry/consent', telemetry_consent_get)
     app.router.add_post('/api/telemetry/consent', telemetry_consent_set)
     app.router.add_post('/api/telemetry/ui', telemetry_ui)
