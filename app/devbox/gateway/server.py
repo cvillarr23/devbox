@@ -42,6 +42,7 @@ from devbox.secrets import secrets_config
 from devbox.agents import session_details
 from devbox.store import settings_registry
 from devbox.store import stats
+from devbox.store import stats_collector
 from devbox.runtime import spawn as child_session
 from devbox.runtime import status_hub
 from devbox.store import themes, work_items
@@ -70,6 +71,7 @@ ASSET_TAG = _asset_tag()
 # Older Pythons and some hosts' mime.types don't know woff2; the vendored UI fonts need it.
 mimetypes.add_type('font/woff2', '.woff2')
 COOKIE = 'devbox_session'
+PUSH_PATH = '/api/stats/push'
 
 
 @web.middleware
@@ -78,6 +80,8 @@ async def boundary(request, handler):
     # requires a token unless explicitly placed behind a trusted auth proxy; the
     # policy comes from the listener the connection arrived on (see _policy).
     policy = _policy(request)
+    if _push_token_elsewhere(request):
+        return web.json_response({'error': 'A push token works only on POST /api/stats/push'}, status=401)
     if policy != 'unix' and request.path not in _unauthenticated_paths(policy):
         denied = await _denied(request, policy)
         if denied:
@@ -211,6 +215,20 @@ def _policy(request):
     return request.app['auth']
 
 
+def _push_route(request):
+    """The telemetry push: another gateway calling, with a push token that stats_push checks itself. In token
+    mode it skips the access-token check, since its bearer is the push token. Behind Access it still needs a
+    valid Access JWT, and it is the one route that accepts a service token's, which has no email."""
+    return request.method == 'POST' and request.path == PUSH_PATH
+
+
+def _push_token_elsewhere(request):
+    """A push token on any other route: refused, so it can never stand in for the dashboard's auth. Behind Access
+    or the auth proxy the bearer is otherwise ignored, so the route checks alone wouldn't refuse it there."""
+    bearer = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
+    return bearer.startswith(stats_collector.TOKEN_PREFIX) and not _push_route(request)
+
+
 def _unauthenticated_paths(policy):
     """Access mode has no token form, so `/login` must not be reachable around the JWT check."""
     return ('/healthz',) if policy == 'cloudflare-access' else ('/healthz', '/login')
@@ -219,9 +237,11 @@ def _unauthenticated_paths(policy):
 async def _denied(request, policy):
     """The response that rejects an unauthenticated request, or None if it may proceed."""
     if policy == 'cloudflare-access':
-        if await request.app['access'].verify(request, request.app['client']):
+        if await request.app['access'].verify(request, request.app['client'], service_token_ok=_push_route(request)):
             return None
         return _access_denied(request)
+    if _push_route(request):
+        return None  # its bearer is a push token, which stats_push checks itself
     token = request.app['token'] if policy == 'token' else ''
     cookie = request.cookies.get(COOKIE, '')
     bearer = request.headers.get('Authorization', '').removeprefix('Bearer ')
@@ -771,11 +791,122 @@ def _history(range_, q, epic, names):
 
 
 async def stats_view(request):
-    """Usage, cost and reliability numbers from the local rollup: ?since=DAYS (default 7). Read-only, and open
-    to the control socket for `devbox stats`; it reads only counts and enums, never a session's text."""
+    """Usage, cost and reliability numbers: ?since=DAYS (default 7), ?install=NAME|all (default this, the local
+    rollup; a name reads the rows that install pushed to this collector). Read-only, and open to the control
+    socket for `devbox stats`; it reads only counts and enums, never a session's text."""
     meter = request.app['runtime'].hub.meter
-    found = await asyncio.to_thread(stats.report, request.query.get('since', '7'), None, meter)
+    install = request.query.get('install', stats_collector.THIS)
+    try:
+        found = await asyncio.to_thread(stats_collector.report, install, request.query.get('since', '7'), None, meter)
+    except stats_collector.UnknownInstall as exc:
+        return web.json_response({'error': str(exc)}, status=404)
+    found['installs'] = [i['name'] for i in await asyncio.to_thread(stats_collector.installs)]
     return web.json_response(found, headers={'Cache-Control': 'no-store'})
+
+
+PUSH_COMPRESSED_MAX = 64 * 1024
+PUSH_DECODED_MAX = 512 * 1024
+
+
+async def stats_push(request):
+    """POST /api/stats/push: another gateway's daily rollup rows, for the install its push token names. Not
+    dashboard-only: its guard is the push token (see _push_route). 200 {accepted, rejected, min_schema,
+    pause_until?}; 400 bad envelope, 413 over a cap, 429 over the rate. 401 means only an unknown or revoked
+    token, so the sender stops and asks to be paired again; collecting turned off is 503 with Retry-After, which
+    the sender backs off from with its token still valid."""
+    token = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
+    name = await asyncio.to_thread(stats_collector.install_for, token)
+    if name is None:
+        return web.json_response({'error': 'Unknown or revoked push token'}, status=401)
+    if not (await asyncio.to_thread(stats_collector.config))['collect']:
+        return _push_refused(503, 'This gateway is not collecting', retry_after=3600)
+    wait = stats_collector.allow_push(name)
+    if wait:
+        return _push_refused(429, 'Too many pushes', retry_after=wait)
+    try:
+        envelope = json.loads(await _push_body(request))
+        reply = await asyncio.to_thread(stats_collector.accept_push, token, envelope)
+    except stats_collector.TooLarge as exc:
+        return _push_refused(413, str(exc))
+    except stats_collector.UnknownToken as exc:
+        return _push_refused(401, str(exc))
+    except (stats_collector.BadEnvelope, ValueError) as exc:  # json.JSONDecodeError and a bad UTF-8 body are ValueErrors
+        return _push_refused(400, str(exc))
+    print('Stats push from %s: %d accepted, %d rejected' % (name, len(reply['accepted']), len(reply['rejected'])), flush=True)
+    return web.json_response(reply)
+
+
+def _push_refused(status, error, retry_after=None):
+    headers = {'Retry-After': str(retry_after)} if retry_after else None
+    return web.json_response({'error': error}, status=status, headers=headers)
+
+
+async def _push_body(request):
+    """The push body, decoded. aiohttp undoes Content-Encoding: gzip as it reads, so the compressed cap is checked
+    on Content-Length and the decoded cap while reading, which stops a decompression bomb at PUSH_DECODED_MAX."""
+    if request.content_length is None or request.content_length > PUSH_COMPRESSED_MAX:
+        raise stats_collector.TooLarge('A push needs a Content-Length of at most %d bytes' % PUSH_COMPRESSED_MAX)
+    body = bytearray()
+    async for chunk in request.content.iter_chunked(64 * 1024):
+        body += chunk
+        if len(body) > PUSH_DECODED_MAX:
+            raise stats_collector.TooLarge('A push decodes to at most %d bytes' % PUSH_DECODED_MAX)
+    return body.decode()
+
+
+async def stats_collector_view(request):
+    """GET /api/stats/collector: {collect, pause_until, min_schema, installs}, for Settings. Dashboard only.
+    PATCH {collect?, pause_until?, min_schema?}: the user's collector controls, a user action."""
+    _dashboard_only(request)
+    if request.method == 'PATCH':
+        _user_action(request)
+        changes = await request.json()
+        await asyncio.to_thread(stats_collector.set_config, changes)
+        print('Stats collector changed via %s: %s' % (_policy(request), ', '.join(sorted(changes))), flush=True)
+    return web.json_response(await asyncio.to_thread(_collector_state))
+
+
+def _collector_state():
+    return {**stats_collector.config(), 'installs': stats_collector.installs()}
+
+
+async def stats_add_install(request):
+    """POST /api/stats/installs {name}: a new install and its push token, shown this once. A user action, so an
+    agent can't pair an install."""
+    _user_action(request)
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise ValueError('Body must be {"name": "..."}')
+    token = await asyncio.to_thread(stats_collector.add, data.get('name'))
+    print('Stats install %s added via %s' % (data['name'], _policy(request)), flush=True)
+    return web.json_response({'name': data['name'], 'token': token}, status=201)
+
+
+async def stats_revoke_install(request):
+    """POST /api/stats/installs/{name}/revoke: delete the install's token; its rows stay. A user action."""
+    _user_action(request)
+    name = request.match_info['name']
+    return await _install_change(request, stats_collector.revoke, name, 'revoked')
+
+
+async def stats_forget_install(request):
+    """DELETE /api/stats/installs/{name} {keep_token?}: delete the install's rows and, unless keep_token, its
+    token. A user action."""
+    _user_action(request)
+    data = await request.json() if request.can_read_body else {}
+    if not isinstance(data, dict) or not isinstance(data.get('keep_token', False), bool):
+        raise ValueError('Body must be {"keep_token": true|false}')
+    name = request.match_info['name']
+    return await _install_change(request, lambda n: stats_collector.forget(n, data.get('keep_token', False)), name, 'forgotten')
+
+
+async def _install_change(request, change, name, done):
+    try:
+        await asyncio.to_thread(change, name)
+    except stats_collector.UnknownInstall as exc:
+        return web.json_response({'error': str(exc)}, status=404)
+    print('Stats install %s %s via %s' % (name, done, _policy(request)), flush=True)
+    return web.json_response(await asyncio.to_thread(_collector_state))
 
 
 async def gateway_events(request):
@@ -1573,14 +1704,25 @@ async def lifecycle(app):
     app['client'] = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=10))
     task = asyncio.create_task(app['runtime'].poll())
     restore = asyncio.create_task(app['runtime'].restore())
+    prune = asyncio.create_task(_prune_collector())
     yield
-    for pending in (restore, task):
+    for pending in (prune, restore, task):
         pending.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await pending
     await app['github'].close()
     await app['runtime'].close()
     await app['client'].close()
+
+
+async def _prune_collector():
+    """Once a day, drop the collector's rows older than its retention; a push prunes its own install too."""
+    while True:
+        try:
+            await asyncio.to_thread(stats_collector.prune_all)
+        except OSError as exc:
+            print('Stats collector prune failed: %s' % exc, flush=True)
+        await asyncio.sleep(86400)
 
 
 async def _close_streams(app):
@@ -1641,6 +1783,12 @@ def create_app(runtime=None):
     app.router.add_get('/api/stats', stats_view)
     app.router.add_get('/api/telemetry/consent', telemetry_consent_get)
     app.router.add_post('/api/telemetry/consent', telemetry_consent_set)
+    app.router.add_post(PUSH_PATH, stats_push)
+    app.router.add_route('GET', '/api/stats/collector', stats_collector_view)
+    app.router.add_route('PATCH', '/api/stats/collector', stats_collector_view)
+    app.router.add_post('/api/stats/installs', stats_add_install)
+    app.router.add_post('/api/stats/installs/{name}/revoke', stats_revoke_install)
+    app.router.add_delete('/api/stats/installs/{name}', stats_forget_install)
     app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
     app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_post('/api/sessions/{name}/messages', send_message)
