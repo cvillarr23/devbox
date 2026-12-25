@@ -5,6 +5,7 @@
 
   // {checked, disabled, note}: the switch is locked, with the reason, when anything but the stored choice decides.
   function view(consent) {
+    if (consent.source === 'unpaired') return {checked: false, disabled: true, note: 'Pair this install with a collector below to send.'};
     const own = SWITCH_SOURCES.includes(consent.source);
     return {checked: !!consent.enabled, disabled: !own,
       note: own ? 'Off by default. Local stats never need it.' : `Set by ${consent.source === 'config.toml' ? 'config.toml' : consent.source}`};

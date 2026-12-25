@@ -15,3 +15,7 @@ test('an env value, DO_NOT_TRACK or a config lock disables the switch and names 
     assert.equal(v.note,'Set by '+source);
   }
 });
+
+test('an unpaired install has the switch off and points at pairing',()=>{
+  assert.deepEqual(T.view({enabled:false,source:'unpaired'}),{checked:false,disabled:true,note:'Pair this install with a collector below to send.'});
+});
