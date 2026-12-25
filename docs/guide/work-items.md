@@ -27,7 +27,7 @@ Each session has a title (80 characters), a work item and a list of PRs that may
 
 - `devbox spawn --issue ACME-123` sets the work item at the start; `devbox session set [--title T] [--issue REF] [--pr OWNER/REPO#N]... [--remove-pr OWNER/REPO#N]...` changes them later (`--issue ""` clears the work item). Agents can use the `session_set` MCP tool (`title`, `issue`, `add_pr`, `remove_pr`). The session page's Work widget edits the same fields through `POST /api/sessions/<name>/work`, which takes the `session set` fields and sends only what changed.
 - A work item's epic is its parent issue: GitHub's sub-issue parent of the PR's closing issue, or Jira's parent (else its Epic Link). It comes with the lookups above, at no extra cost, and the graph and the history index group sessions by it.
-- The PR watcher tracks every PR it matches to the session (view URL in the body, or the checked-out branch) plus every PR in the session's `prs` list, whichever repo or author. A listed PR is shown only: the watcher sends no messages for it and never merges it.
+- The PR watcher tracks every PR it matches to the session (view URL in the body, or the checked-out branch) plus every PR in the session's `prs` list, whichever repo or author. A listed PR is handled like a matched one: its lifecycle and finished reports reach the session's log and its parent's, and the session gets the merged, review and failed-check messages, but the watcher never merges it. A PR that two sessions list belongs to the first. A listed PR that opened before the watcher started is recorded silently.
 
 ## CI waits (`devbox wait-ci`)
 

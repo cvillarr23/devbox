@@ -198,9 +198,10 @@ def _listed_refs(name):
 
 async def _listed(rt, matched):
     """Add to MATCHED the PRs each session lists in its meta (any repo, any author) that the search did not return.
-    Fetches run a few at a time within a time budget; returns session -> the listed refs (lowercase), so a PR whose
-    fetch failed keeps its last summary and a PR taken off the list goes."""
-    wanted, todo = {}, []
+    Fetches run a few at a time within a time budget; returns (wanted, found): session -> the listed refs
+    (lowercase), so a PR whose fetch failed keeps its last summary and a PR taken off the list goes, and the
+    (session, node) pairs that were read, for _handle_listed."""
+    wanted, todo, found = {}, [], []
     for name in list(rt.sessions):  # a snapshot: sessions come and go while the fetches are awaited
         refs = _listed_refs(name)
         wanted[name] = {_key(r) for r in refs}
@@ -223,10 +224,24 @@ async def _listed(rt, matched):
         if not task.done():
             task.cancel()  # unfinished PRs keep their last summaries until a later cycle
         elif not task.cancelled() and task.exception() is None and task.result()[1]:
-            name, found = task.result()
-            _fetched[_key("%s#%d" % (found["repository"]["nameWithOwner"], found["number"]))] = time.time()
-            matched.setdefault(name, []).append({**summary(found), "listed": True})
-    return wanted
+            name, node = task.result()
+            _fetched[_key("%s#%d" % (node["repository"]["nameWithOwner"], node["number"]))] = time.time()
+            matched.setdefault(name, []).append({**summary(node), "listed": True})
+            found.append((name, node))
+    return wanted, found
+
+
+async def _handle_listed(rt, found, stored, result, handled, fetched):
+    """Run _handle, so the PR logs its lifecycle and finished head, on each listed PR FOUND by _listed, as on a
+    searched one: the session listed it because it is its PR, whoever opened it. A PR in HANDLED (matched by the
+    search, or listed by an earlier session) is skipped, so it has one owner per pass. The merge policy never
+    runs on a listed PR."""
+    for name, node in found:
+        ref = "%s#%d" % (node["repository"]["nameWithOwner"], node["number"])
+        if _key(ref) in handled or name not in rt.sessions:
+            continue
+        handled.add(_key(ref))
+        result[ref] = await _handle(rt, node, stored.get(ref, {}), name, fetched)
 
 
 MISSING = object()  # a PR or repository GitHub says does not exist (or this auth cannot see)
@@ -1185,7 +1200,7 @@ async def _cycle(rt):
         return  # github_health logged it when the reads started failing
     stored = _load()
     result = dict(stored)
-    matched = {}
+    matched, handled = {}, set()
     checkouts = await _checkouts(rt) if prs else {}
     for pr in prs:
         ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
@@ -1193,12 +1208,14 @@ async def _cycle(rt):
         if not session:
             continue
         matched.setdefault(session, []).append(summary(pr))
+        handled.add(_key(ref))
         seen = stored.get(ref, {})
         result[ref] = await _handle(rt, pr, seen, session, fetched)
         merge = await _apply_policy(rt, pr, result[ref], seen, session)
         if merge:
             result[ref]["merge"] = merge
-    wanted = await _listed(rt, matched)
+    wanted, found = await _listed(rt, matched)
+    await _handle_listed(rt, found, stored, result, handled, fetched)
     _write_status(rt, matched, wanted)
     if result != stored:
         store._atomic_write(str(_state_path()), json.dumps(result))
