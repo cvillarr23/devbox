@@ -86,6 +86,7 @@ The policy keys on `identity.entity.id`, not `identity.entity.name`. An entity's
 - With the gateway's own OpenBao login (a native install, or a container whose sessions run locally), the gateway reads `~/.vault-token` itself.
 - When the dashboard login lives on a remote environment (the two-pod Kubernetes layout), the gateway sends the check or the write to that environment's helper as the `provider-key` operation, together with the address, namespace and label. The key is read there and never sent back. A helper older than the `provider-key` feature gets a **Key error** badge and a save error telling you to run `devbox env bootstrap <environment>`.
 - `env:` references always read the gateway's environment.
+- A session's key is read the same way when it starts or resumes (see [Remote environments](#remote-environments)).
 
 ### Failure messages
 
@@ -145,10 +146,9 @@ The spawn is refused, and no session is made, when:
 - the provider has no `anthropic_url`
 - it has no `model` and the spawn passes no `--model`
 - the model id isn't valid
-- the environment isn't local (remote environments come in a follow-up)
 - the key can't be read
 
-The error is the one from the failure table above, naming the reference. A `bao:` key is refused while the dashboard login lives on a remote environment, because a local session can't read it there.
+The error is the one from the failure table above, naming the reference. A `bao:` key is read with the dashboard's OpenBao or Vault login, so it works for a session in the environment that login lives in, and is refused for a session anywhere else. A remote environment whose helper is too old is refused too (see [Remote environments](#remote-environments)).
 
 ### Models and effort
 
@@ -169,7 +169,15 @@ The model goes to Claude Code through the environment, never as a `--model` flag
 
 These replace any `ANTHROPIC_*` value the gateway runs with. The key is only in the agent's process environment, never in `spawn.json`, `resume.json`, the layout, the prompt file or a log. devbox doesn't set `CLAUDE_CONFIG_DIR`, and nothing touches your stored Claude login. Claude Code 2.1.358 writes no `customApiKeyResponses` entry for these sessions. `tests/fixtures/hooks/claude-2.1.358-provider/` has the recording that shows this.
 
-`spawn.json` and `resume.json` record `provider`, `base_url`, `key_ref` and `small_model`.
+`spawn.json` and `resume.json` record `provider`, `base_url`, `key_ref` and `small_model`. The gateway's own entry for the session keeps the same fields and the model. That entry is what succession and a remote session's resume read.
+
+### Remote environments
+
+A session in a remote environment (ssh, or the workers pod) runs on a provider the same way. The provider's entry lives in the gateway's Settings, not the target's.
+
+- The gateway reads the key: an `env:` reference from the gateway's environment, a `bao:` one with the gateway's login. It sends the key to the environment's helper with the `spawn` request, and the helper puts it in the pane's environment only. A `bao:` key whose login lives in that environment (the two-pod Kubernetes layout) is read by the helper instead, with the address, namespace and label the gateway sends; the key never crosses the connection then.
+- The helper needs the `provider-session` feature. An older one is refused with `The helper on <environment> cannot run sessions on a model provider; update the target helper (devbox env bootstrap)`, and the session made for the spawn is ended.
+- The target's `spawn.json` can be written by the session's agent, so it is never used for the provider. On every reconnect and gateway restart, the gateway sends `ensure-session` the provider from its own entry, checked against Settings again, with the key read again. A plan session's `ensure-session` says so, and the helper then ignores any provider the target's record names.
 
 ### Compaction
 
@@ -180,7 +188,7 @@ Claude Code doesn't know a provider model's context and assumes 1M tokens. The s
 
 ### Restarts and reconnects
 
-When devbox recreates a provider session's terminal (a gateway restart, or opening a session whose Zellij session is gone), it reads the key again. The session's own agent can write its `spawn.json`, so devbox takes only the provider id and model from it. The URL and key reference come from the provider's Settings entry, and must equal the ones recorded at spawn time. If the entry was removed or changed, or the record names another URL or reference, devbox reads no key. This is so a rewritten record can't have a key sent to a URL you never configured, and a session never moves to a changed entry without you knowing. If the record doesn't match, the key can't be read, or the record is damaged, the main pane starts no agent. It shows `devbox: could not resume <session> on provider <id>: <reason>` and a shell, and the gateway log has the same line. A provider session is never resumed on your Claude login. Fix the key or the entry, then kill and respawn the session, or restart devbox. Attaching to a running session reads no key.
+When devbox recreates a provider session's terminal (a gateway restart, or opening a session whose Zellij session is gone), it reads the key again. The session's own agent can write its `spawn.json`, so devbox takes only the provider id and model from it, and for a remote session it uses the gateway's entry instead (see [Remote environments](#remote-environments)). The URL and key reference come from the provider's Settings entry, and must equal the ones recorded at spawn time. If the entry was removed or changed, or the record names another URL or reference, devbox reads no key. This is so a rewritten record can't have a key sent to a URL you never configured, and a session never moves to a changed entry without you knowing. If the record doesn't match, the key can't be read, or the record is damaged, the main pane starts no agent. It shows `devbox: could not resume <session> on provider <id>: <reason>` and a shell, and the gateway log has the same line. A provider session is never resumed on your Claude login. Fix the key or the entry, then kill and respawn the session, or restart devbox. Attaching to a running local session reads no key. If a remote session's `ensure-session` doesn't get through and its Zellij session is gone, the helper's attach checks the target's record against the target's own Settings, which normally have no providers, so the pane shows the same line and starts no agent.
 
 ### Limits
 

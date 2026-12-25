@@ -304,7 +304,7 @@ def test_remote_rpc_spawn_and_worktree(monkeypatch, repo):
     calls = []
     monkeypatch.setattr(spawn, 'start_agent', lambda *a: calls.append(a))
     assert remote.rpc({'operation': 'spawn', 'session': 's', 'cwd': '/', 'spec': {}, 'prompt': 'p'}) == {'ok': True}
-    assert calls == [('s', '/', {}, 'p')]
+    assert calls == [('s', '/', {}, 'p', None)]
     assert Path(remote.rpc({'operation': 'worktree', 'cwd': str(repo), 'branch': 'r'})['path']).is_dir()
 
 
