@@ -225,6 +225,14 @@ The signing key is an Ed25519 minisign key with no password. The private key is 
 
 An auto-update runs the installed release's installer, which trusts only the key it pins. The release in step 2 carries the new key to every install while they still trust the old one. If the old key is lost or leaked, installs have to be upgraded by hand once, with an installer that pins the new key.
 
+## Bumping the agent versions
+
+The image pins the agent CLIs (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`). `.github/workflows/bump-agents.yaml` runs every Monday, and by hand from the Actions tab, and compares both with npm's `latest`. When one is behind, it opens a draft PR on `bump/agents-<agent>-<version>` that changes only the Dockerfile pin. The PR body lists the release dates, the hook events the old and new binaries name, and the steps a person still does: re-record the hook fixtures, update `docs/reference/hooks.md`, check the prompt templates. `tests/repo/test_hooks_doc.py` fails on the PR until then. Nothing merges it automatically.
+
+While a `bump/agents-*` PR is open the workflow opens no second one, so close a PR you don't want. A branch left by a closed PR is replaced the next time. Run it by hand with **dry run** checked to see what it would open, in the job summary. The same logic runs locally: `scripts/bump_agents.py --dry-run --body-file /tmp/body.md`.
+
+One-time setup: the workflow needs a `BUMP_PR_TOKEN` secret, because a PR opened with the default `GITHUB_TOKEN` starts no CI and this repository doesn't let Actions open PRs. Create a fine-grained personal access token with **Only select repositories → this repository** and the repository permissions **Contents: Read and write** and **Pull requests: Read and write** (Metadata: Read is added for you). Nothing else. Add it under Settings → Secrets and variables → Actions → **New repository secret**, named `BUMP_PR_TOKEN`. Without it the workflow fails at its first step with that message. Fine-grained tokens expire, so renew it at the date you chose.
+
 ## Release gate
 
 Every upgrade restarts the pod and kills the live sessions, so a release has to survive a restart on a staging instance first. devbox-dev runs that gate for every release on its own:

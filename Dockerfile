@@ -8,6 +8,7 @@ FROM node:24.21.0-bookworm-slim
 COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /uvx /usr/local/bin/
 ARG OH_MY_ZSH_COMMIT=60c9a7a839b790cd905d0fd4419435124fd1bdc0
 ARG ZELLIJ_VERSION=0.41.2
+# CODEX_VERSION and CLAUDE_VERSION: .github/workflows/bump-agents.yaml opens a draft PR when npm has a newer release.
 ARG CODEX_VERSION=0.180.0
 ARG CLAUDE_VERSION=2.1.358
 ARG KUBECTL_VERSION=v1.35.8

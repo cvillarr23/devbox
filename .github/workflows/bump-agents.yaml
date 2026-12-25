@@ -1,0 +1,61 @@
+name: Bump agent versions
+on:
+  schedule:
+    - cron: '17 6 * * 1'  # Mondays
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Show what would be bumped in the job summary; push nothing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: bump-agents
+  cancel-in-progress: false
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    env:
+      # A fine-grained PAT, not GITHUB_TOKEN: a PR that GITHUB_TOKEN opens doesn't trigger the
+      # workflows that test it, and this repo's setting doesn't let Actions create PRs anyway.
+      # docs/operations/README.md ("Bumping the agent versions") lists its scopes.
+      GH_TOKEN: ${{ secrets.BUMP_PR_TOKEN }}
+    steps:
+      - name: Require BUMP_PR_TOKEN
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The BUMP_PR_TOKEN secret is not set; see docs/operations/README.md"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.BUMP_PR_TOKEN }}
+      - id: open
+        name: Look for an open bump PR
+        run: |
+          count=$(gh pr list --state open --json headRefName \
+            --jq '[.[] | select(.headRefName | startswith("bump/agents-"))] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      - id: bump
+        if: steps.open.outputs.count == '0'
+        run: python3 scripts/bump_agents.py --body-file "$RUNNER_TEMP/body.md" >> "$GITHUB_OUTPUT"
+      - name: Dry run
+        if: steps.bump.outputs.bumped == 'true' && inputs.dry_run
+        env:
+          TITLE: ${{ steps.bump.outputs.title }}
+        run: |
+          { echo "### $TITLE"; echo; cat "$RUNNER_TEMP/body.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the draft PR
+        if: steps.bump.outputs.bumped == 'true' && !inputs.dry_run
+        env:
+          BRANCH: ${{ steps.bump.outputs.branch }}
+          TITLE: ${{ steps.bump.outputs.title }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git commit -a -m "$TITLE"
+          # bump/agents-* is this workflow's own namespace; a branch left by a closed PR is replaced.
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          gh pr create --draft --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
