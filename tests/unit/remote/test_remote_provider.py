@@ -113,7 +113,7 @@ async def test_a_bao_key_whose_login_lives_on_the_target_is_read_there(far, monk
     rt, target = far
     providers.save('vaulted', {'anthropic_url': URL, 'key': 'bao:secret/devbox/llm#api_key', 'model': 'm'})
     monkeypatch.setattr(rt, 'login_remote', lambda: 'far')
-    monkeypatch.setattr(secrets_config, 'addr', lambda: 'https://bao.example.com')
+    monkeypatch.setattr(secrets_config, 'addr', lambda env=None: 'https://bao.example.com')
     reads = []
     monkeypatch.setattr(key_ref, 'resolve', lambda ref, bao=None: reads.append((ref, bao.addr)) or KEY)
     await rt.spawn(None, {'prompt': 'go', 'provider': 'vaulted', 'environment': 'far', 'name': 'w'})
