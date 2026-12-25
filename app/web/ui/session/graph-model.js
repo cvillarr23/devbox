@@ -96,7 +96,7 @@ export function level(s) {
 const REASONS = {prompt: 'prompt waiting', question: 'question asked', plan: 'plan to approve', stuck: 'stuck',
   ci_red: 'CI red', pr_ready: 'PR ready for review', blocked: 'blocked', needs_item: 'needs you', step: 'step needs you',
   stalled: 'no progress', unreaped: 'done · unreaped', done: 'done', changes_requested: 'changes requested',
-  ci_wait: 'waiting on CI', working: 'working', idle: 'idle'};
+  ci_wait: 'waiting on CI', waiting_on: 'waiting on a PR or session', working: 'working', idle: 'idle'};
 
 /** Why a session has its level, with how long the cause has held: "PR ready for review · 12m". Empty
  * without attention. */

@@ -182,13 +182,14 @@ class StatusHub:
         self._log_stuck(statuses, metas)
         self._log_started(statuses, metas)
         prs = self._read_prs()
-        self._log_stalls(statuses, metas, prs)
+        now = time.time()
+        self._log_stalls(statuses, metas, prs, ci_waits.holding(now))
         self._log_context(statuses, metas)
         self._log_signals(statuses)
         self._record_stats(entries, statuses)
         _count_spooled(spooled, statuses, metas)
         judging = {'records': {n: store.read_attention(n) for n in statuses}, 'settings': _attention_settings()}
-        return statuses, metas, prs, counts, _ci_wait_nodes(), judging
+        return statuses, metas, prs, counts, _wait_nodes(now), judging
 
     def _log_prompts(self, statuses, metas):
         """A `prompt` event in the parent's log for each prompt that opened or ended since the last tick,
@@ -267,12 +268,12 @@ class StatusHub:
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a started event: %s' % (name, exc), flush=True)
 
-    def _log_stalls(self, statuses, metas, prs):
+    def _log_stalls(self, statuses, metas, prs, holding=()):
         """A `stalled` event (`opened` or `cleared`) and a `ci_gave_up` event in the parent's log for each child that
         stalled, recovered or gave up on red CI since the last tick (stalls.Tracker), for the PM digest. The first
         tick only seeds, and a child out of reach is left alone."""
         parents = {n: store.parent_session(metas.get(n, {})) for n in statuses}
-        children = {n: _stall_input(n, statuses[n], prs.get(n), parent) for n, parent in parents.items()
+        children = {n: _stall_input(n, statuses[n], prs.get(n), parent, n in holding) for n, parent in parents.items()
                     if parent in statuses and store.link_valid(metas.get(n, {})) and statuses[n].get('state') != 'unavailable'}
         for kind, name, fields in self._stalls.update(children, time.time()):
             try:
@@ -632,11 +633,11 @@ def _new_starts(before, now):
     return {k for k in now - before if k[0] not in unnamed}
 
 
-def _stall_input(name, status, pr, parent):
-    """What stalls.Tracker needs of child NAME: its status, its PRs, and lookups for whether it reported done and
+def _stall_input(name, status, pr, parent, waiting=False):
+    """What stalls.Tracker needs of child NAME: its status, its PRs, whether it WAITS on a wait or watch, and lookups for whether it reported done and
     whether it messaged PARENT since a time. PARENT's inbox is read on this gateway, so a PM on a managed target
     never sees a message there."""
-    return {'status': status, 'prs': _prs(pr),
+    return {'status': status, 'prs': _prs(pr), 'waiting': waiting,
             'reported': lambda: bool(store.read_attention(name)['marks'].get('report')),
             'messaged_since': lambda since: any(m['from']['session'] == name and m['at'] > since for m in messages.inbox(parent))}
 
@@ -689,7 +690,7 @@ def _parents(metas):
     return {store.parent_session(m) for m in metas.values() if store.parent_session(m) and store.link_valid(m)}
 
 
-def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, link_ids=(), counts=None, ci_wait=None):
+def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_open=0, link_ids=(), counts=None, waits=None):
     agents = [{'pane': a.get('pane'), 'agent': a.get('agent'), 'state': a.get('state'), 'since': a.get('since'),
                'version': a.get('version') or '', 'signals': _signals_chip(a.get('signals'))}
               for a in status.get('agents', [])]
@@ -704,21 +705,34 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),
             'last_remote_open': last_open, 'links': len(link_ids), 'link_ids': list(link_ids),
-            'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, 'ci_wait': ci_wait, **_widget_badges(counts)}
+            'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, 'ci_wait': (waits or {}).get('ci_wait'), 'waiting_on': (waits or {}).get('waiting_on'),
+            'holding': bool(waits), **_widget_badges(counts)}
 
 
-def _ci_wait_nodes():
-    """session -> its oldest pending wait on CI as {ref, since, sha}, for the node's `ci_wait`: a `devbox wait-ci`,
-    or a watch of a PR until it is green or red. A watch for a merge or a workflow run is not a CI wait."""
+def _wait_nodes(now):
+    """session -> what its active waits and watches show on its node: `ci_wait` (its oldest pending wait on CI as
+    {ref, since, sha}: a `devbox wait-ci`, or a watch of a PR until it is green or red) and `waiting_on` (its oldest
+    watch of a PR until it merges, or of a child, as {ref, kind, since}). A watch of a workflow run shows neither but
+    still counts as holding. An expired wait is not active."""
     found = {}
     for session, wait in sorted(ci_waits.all_waits(), key=lambda item: item[1].get('since', 0), reverse=True):
+        if not ci_waits.active(wait, now):
+            continue
+        shown = found.setdefault(session, {})
         if _waits_on_ci(wait):
-            found[session] = {'ref': wait['ref'], 'since': wait.get('since'), 'sha': wait.get('sha') or ''}
+            shown['ci_wait'] = {'ref': wait['ref'], 'since': wait.get('since'), 'sha': wait.get('sha') or ''}
+        if _holds_for(wait):
+            shown['waiting_on'] = {'ref': wait['ref'], 'kind': ci_waits.kind(wait), 'since': wait.get('since')}
     return found
 
 
 def _waits_on_ci(wait):
     return ci_waits.kind(wait) in ('pr', 'commit') and ci_waits.until(wait) in ('ci', 'green', 'red')
+
+
+def _holds_for(wait):
+    """A child holding for another PR to merge, or for another session."""
+    return (ci_waits.kind(wait) == 'pr' and ci_waits.until(wait) == 'merged') or ci_waits.kind(wait) == 'child'
 
 
 def _widget_badges(counts):

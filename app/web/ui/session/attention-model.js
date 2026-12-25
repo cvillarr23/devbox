@@ -52,20 +52,30 @@ const REASONS = {
   done: ['check', 'done'],
   changes_requested: ['pr', 'changes requested'],
   ci_wait: ['clock', 'waiting on CI'],
+  waiting_on: ['clock', ''],
   working: ['pulse', 'working'],
   idle: ['clock', 'idle'],
 };
 // Tones that differ from the level's: a red CI and a green done.
 const REASON_TONE = {ci_red: 'bad', unreaped: 'done', done: 'done'};
 
-// What the name line shows: {reason, icon, tone, text, pr?: {repo, n, short, url?}, age}. PRS are the
+// Reasons whose words come before the target: "Waiting on #231", "Waiting on kid-2".
+const LEAD = {waiting_on: 'Waiting on'};
+
+// The accessible name of a lead reason: "Waiting on PR #231" for a PR, "Waiting on session kid-2" for a child.
+function leadLabel(att, pr) {
+  return `${LEAD[att.reason]} ${pr ? 'PR ' + pr.short : 'session ' + att.ref}`;
+}
+
+// What the name line shows: {reason, icon, tone, text, lead?, label?, target?, pr?: {repo, n, short, url?}, age}. PRS are the
 // card's PRs ({repo, n, url}), so the ref links to the PR it names.
 export function reasonView(att, {todo, prs = [], nowMs} = {}) {
   const [icon, words] = REASONS[att.reason] || REASONS.idle;
   const ref = parseRef(att.ref);
   const pr = ref && {...ref, url: (prs.find((p) => p.repo === ref.repo && p.n === ref.n) || {}).url};
   return {reason: att.reason, icon, tone: REASON_TONE[att.reason] || levelTone(att.level),
-    text: typeof words === 'function' ? words(todo) : words, pr: pr || null, age: shortAge(att.since, nowMs)};
+    text: typeof words === 'function' ? words(todo) : words, pr: pr || null, age: shortAge(att.since, nowMs),
+    ...(LEAD[att.reason] && {lead: LEAD[att.reason], label: leadLabel(att, pr), target: pr ? '' : String(att.ref || '')})};
 }
 
 // The level badge, only where it adds to the group header: CI red, stuck and stalled.
@@ -217,6 +227,7 @@ export const REASONS_BY_LEVEL = [
   ['step', 'needs', 'A workflow step that waits on you'], ['stalled', 'check', 'Working, with no progress for the stall time'],
   ['unreaped', 'check', 'A done child its PM has not killed'], ['done', 'check', 'Done'],
   ['changes_requested', 'ontrack', 'Review asked for changes; the agent is on it'], ['ci_wait', 'ontrack', 'Checks running'],
+  ['waiting_on', 'ontrack', 'Waiting for another PR to merge, or another session'],
   ['working', 'ontrack', 'Working'],
 ];
 const DEFAULT_LEVEL = Object.fromEntries(REASONS_BY_LEVEL.map(([r, l]) => [r, l]));

@@ -82,6 +82,10 @@ for work with no PR, and devbox reports its PRs. Beyond that:
 - Ask the user, not the parent, about secrets, production writes, account access, and anything the user said
   they'd decide.
 - Send `contract` to siblings the moment you change something they consume.
+- Holding for another PR or session ("rebase after #N merges"): don't only message and sit at your prompt. Run
+  `devbox watch pr OWNER/REPO#N --until merged` (or `devbox watch child NAME --until finished`) and end your turn.
+  devbox shows "Waiting on #N" on your card instead of stalled, and wakes you with one message when the PR merges,
+  so the parent doesn't relay it.
 - Waiting on CI, stacking PRs: see the devbox-spawn skill.
 
 ## For the parent

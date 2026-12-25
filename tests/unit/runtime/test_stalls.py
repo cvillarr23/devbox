@@ -35,6 +35,14 @@ def test_an_idle_child_with_a_draft_pr_and_no_done_is_stalled_after_30_minutes()
     assert stalls.stalled(child(status('idle', NOW - 1800)), NOW) is None
 
 
+def test_a_child_inside_a_wait_or_watch_is_not_stalled_but_the_same_child_without_one_is():
+    silent, resting = status('working', NOW - 5000), status('idle', NOW - 5000)
+    assert stalls.stalled(child(silent), NOW) == ('working', NOW - 5000)
+    assert stalls.stalled({**child(silent), 'waiting': True}, NOW) is None
+    assert stalls.stalled(child(resting, DRAFT), NOW) == ('draft_idle', NOW - 5000)
+    assert stalls.stalled({**child(resting, DRAFT), 'waiting': True}, NOW) is None
+
+
 def test_the_tracker_seeds_then_reports_a_stall_once_and_its_end():
     tracker = stalls.Tracker()
     assert tracker.update({'a': child(status('working', NOW - 5000))}, NOW) == []  # the first update only seeds
