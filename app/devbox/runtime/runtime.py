@@ -16,10 +16,13 @@ from pathlib import Path
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
+from devbox.store import providers
 from devbox.store import history
 from devbox.store import stats
 from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
+from devbox.secrets import key_ref
+from devbox.secrets import secrets_config
 from devbox.widgets import board
 from devbox.install import bootstrap
 from devbox.ci import ci_waits
@@ -1014,16 +1017,21 @@ class Runtime:
                 for a in self.remote_states[name]['agents']) else self.remote_states[name]['state']
         return self.status(name)
 
-    async def spawn(self, parent, args, check_limit=True):
+    async def spawn(self, parent, args, check_limit=True, provider=None):
         """Start a child session for `parent` (None for a top-level spawn). A successor skips the
-        spawn limit (CHECK_LIMIT false): the session it replaces frees its place."""
+        spawn limit (CHECK_LIMIT false): the session it replaces frees its place, and passes PROVIDER, the record
+        of the provider it carries on with. That record never comes from ARGS, which an agent writes."""
         requested = time.time()
-        spec = child_session.plan(args)
-        spec['autocompact'] = child_session.autocompact_for(spec['workflow'])
+        environment = args.get('environment') or self._default_environment(parent)
+        provider = provider or self._spawn_provider(args, environment)
+        self._check_provider_target(provider, environment)
+        spec = child_session.plan(args, provider)
+        spec['autocompact'] = child_session.provider_window(child_session.autocompact_for(spec['workflow']), provider)
         link = self._parent_link(parent, args.get('pane'))
         if check_limit:
             self._check_spawn_limit(parent)
-        spec['environment'] = spec['environment'] if args.get('environment') else self._default_environment(parent)
+        spec['environment'] = environment
+        key = await self._provider_key(provider) if provider else None
         name = spec['name'] or child_session.child_name(parent, set(self.sessions))
         if name in self.sessions:
             raise ValueError('Session already exists')
@@ -1044,16 +1052,47 @@ class Runtime:
                 store.update_meta(name, settings)
             if link or spec.get('issue') or settings:
                 await self.sync_meta(name)
-            await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link, spec.get('workflow')))
+            await self._start_agent(name, spec, child_session.child_prompt(spec['prompt'], link, spec.get('workflow')), key)
         except BaseException:
             await self._discard_spawn(name, parent, worktree)
             raise
         finally:
             self.spawning -= 1
         result = {'name': name, 'url': self._session_url(name), 'parent': link,
-                  'cwd': self.sessions[name]['cwd'], 'environment': spec['environment']}
-        warning = await self._agent_warning(name, spec)
-        return {**result, 'warning': warning} if warning else result
+                  'cwd': self.sessions[name]['cwd'], 'environment': spec['environment'],
+                  **({'provider': spec['provider'], 'model': spec['model']} if provider else {})}
+        warnings = child_session.provider_warnings(args, provider, spec['autocompact'])
+        warnings += [w for w in [await self._agent_warning(name, spec)] if w]
+        return {**result, 'warning': '; '.join(warnings)} if warnings else result
+
+    def _spawn_provider(self, args, environment):
+        """The provider a new session runs on: the one the spawn names, else ENVIRONMENT's default_provider, else
+        None for the Claude plan. Never the parent's: a child starts on what its parent picks for it."""
+        named = args.get('provider') or ''
+        if named == providers.PLAN:
+            return None
+        if (args.get('agent') or 'claude') != 'claude':
+            if named:
+                raise ValueError('--provider runs Claude Code sessions only; leave it out for codex')
+            return None
+        ident = named or (self.targets.get(environment) or {}).get('default_provider')
+        return child_session.registry_provider(ident) if ident else None
+
+    def _check_provider_target(self, provider, environment):
+        target = self.targets.get(environment) or {}
+        if provider and target and target['type'] != 'local':
+            raise ValueError('Provider sessions run on local environments for now; %s is %s'
+                             % (environment, target['type']))
+
+    async def _provider_key(self, provider):
+        """PROVIDER's key, read here before anything is made. A failure names the reference, never a key."""
+        if provider['key_ref'].startswith('bao:') and self.login_remote():
+            raise ValueError('%s: the %s login lives on %s, where a local session cannot read it'
+                             % (provider['key_ref'], secrets_config.label(), self.login_remote()))
+        try:
+            return await asyncio.to_thread(child_session.provider_key, provider)
+        except key_ref.KeyRefError as exc:
+            raise ValueError(str(exc)) from None
 
     def _mark_spawn(self, name, requested):
         """Let a local session's first SessionStart time the spawn. A remote helper's hooks don't get the mark."""
@@ -1135,10 +1174,10 @@ class Runtime:
                 raise ValueError('The environment was retargeted while the worktree was made; run the spawn again')
         return path, path
 
-    async def _start_agent(self, name, spec, prompt):
+    async def _start_agent(self, name, spec, prompt, key=None):
         entry = self.sessions[name]
         if entry['target']['type'] == 'local':
-            await asyncio.to_thread(child_session.start_agent, name, entry['cwd'], spec, prompt)
+            await asyncio.to_thread(child_session.start_agent, name, entry['cwd'], spec, prompt, key)
         else:
             await self.remotes[name].call({'operation': 'spawn', 'session': name, 'cwd': entry['cwd'],
                                            'spec': spec, 'prompt': prompt}, timeout=30)

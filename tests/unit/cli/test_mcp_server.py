@@ -200,6 +200,14 @@ def test_session_spawn_schema_has_effort_enum(tmp_path):
     assert tool['inputSchema']['properties']['effort']['enum'] == ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 
+def test_spawn_and_succeed_take_a_provider(tmp_path):
+    _, listed = run_server([rpc(1, 'initialize', protocolVersion='2025-03-26'), rpc(2, 'tools/list')], tmp_path)
+    tools = {t['name']: t for t in listed['result']['tools']}
+    assert 'provider' in tools['session_spawn']['inputSchema']['properties']
+    assert 'provider' in tools['session_succeed']['inputSchema']['properties']
+    assert 'provider' in mcp_server.SPAWN_FIELDS
+
+
 def test_session_kill_sends_restricted_request(tmp_path, control):
     (r1, r2, r3) = run_server([call(1, 'session_kill', names=['kid']), call(2, 'session_kill', names=['s1']),
                                call(3, 'session_kill', names=[])], tmp_path, socket=control.server_address)

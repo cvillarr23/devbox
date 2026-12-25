@@ -542,6 +542,8 @@ def append_notes(name, text):
 # pane), read by the dashboard for the favicon/title/notifications.
 
 AGENTS = ("claude", "codex")
+# What spawn.json and resume.json record of a provider session: references and URLs, never a key.
+PROVIDER_KEYS = ("provider", "base_url", "key_ref", "small_model")
 PANE_RE = re.compile(r"^[0-9]{1,6}$")
 # Most urgent first; an acked "done" counts as idle.
 STATE_PRIORITY = {"waiting": 4, "working": 3, "done": 2, "unavailable": 1, "idle": 0}
@@ -1072,6 +1074,7 @@ def _write_resume(name, entry, payload):
         "model": _text(spawned.get("model")) or _text(payload.get("model")),
         "effort": _text(spawned.get("effort")), "autocompact": spawned.get("autocompact"),
         "permission_mode": _resume_permission_mode(name, entry, payload, spawned),
+        **{k: _text(spawned.get(k)) for k in PROVIDER_KEYS},
         "cwd": entry["cwd"], "updated_at": entry["updated_at"]}) + "\n")
 
 
@@ -1095,7 +1098,7 @@ def write_spawn(name, spec):
     """Record what spawn launched so hooks know which agent is the session's primary one."""
     with _locked(name):
         _atomic_write(os.path.join(session_dir(name), "spawn.json"), json.dumps(
-            {k: spec.get(k, "") for k in ("agent", "model", "effort", "permission_mode", "autocompact")}) + "\n")
+            {k: spec.get(k, "") for k in ("agent", "model", "effort", "permission_mode", "autocompact", *PROVIDER_KEYS)}) + "\n")
 
 
 def read_spawn(name):

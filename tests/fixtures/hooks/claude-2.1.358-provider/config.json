@@ -1,0 +1,28 @@
+{
+  "before": [
+    "hasCompletedOnboarding",
+    "oauthAccount",
+    "projects"
+  ],
+  "after": [
+    "changelogLastFetched",
+    "closedIssuesLastChecked",
+    "firstStartTime",
+    "firstStartVersion",
+    "hasCompletedOnboarding",
+    "hasResetAutoModeOptInForDefaultOffer",
+    "lastReleaseNotesSeen",
+    "machineID",
+    "migrationVersion",
+    "numStartups",
+    "oauthAccount",
+    "officialMarketplaceAutoInstallAttempted",
+    "officialMarketplaceAutoInstalled",
+    "pluginUsage",
+    "projects",
+    "seenNotifications",
+    "tipLifetimeShownCounts",
+    "tipsHistory",
+    "userID"
+  ]
+}

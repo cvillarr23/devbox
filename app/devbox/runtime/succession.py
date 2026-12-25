@@ -12,6 +12,7 @@ import re
 import time
 
 from devbox.store import devbox_store as store
+from devbox.store import providers
 from devbox.widgets import journal
 from devbox.messaging import message_router
 from devbox.messaging import messages
@@ -22,7 +23,7 @@ from devbox.runtime import spawn as child_session
 START_TIMEOUT = 180  # seconds the old session waits for its successor's agent before ending anyway
 MAX_START_TIMEOUT = 3600
 SYNC_TIMEOUT = 5  # seconds one remote meta mirror may take; the poll repeats it anyway
-SPAWN_FIELDS = ('name', 'agent', 'model', 'effort', 'permission_mode')
+SPAWN_FIELDS = ('name', 'agent', 'model', 'effort', 'permission_mode', 'provider')
 
 
 async def succeed(rt, caller, args):
@@ -68,7 +69,7 @@ def _claim(rt, caller):
 
 async def _spawn_successor(rt, caller, args):
     """Start the successor beside CALLER: same parent link (or none), environment and directory, and by
-    default the same agent. The spawn limit is skipped, since CALLER's ending frees its place."""
+    default the same agent and provider. The spawn limit is skipped, since CALLER's ending frees its place."""
     if not rt.on_recorded_target(caller):
         raise ValueError('The environment of %s now points elsewhere; its successor would start on another host. '
                          'Hand over by hand, or point the environment back first' % caller)
@@ -81,7 +82,16 @@ async def _spawn_successor(rt, caller, args):
     spec.setdefault('name', successor_name(caller, set(rt.sessions) | set(store.successions())))
     spec.update(environment=entry['environment'], cwd=entry['cwd'], pane=pane,
                 prompt=handoff_document(rt, caller, spec['name'], args.get('notes')))
-    return await rt.spawn(parent or None, spec, check_limit=False)
+    provider = None if spec.get('provider') or spec['agent'] != 'claude' else _recorded_provider(caller)
+    if not provider and spec['agent'] == 'claude':
+        spec.setdefault('provider', providers.PLAN)  # a plan session's successor stays off a default_provider
+    return await rt.spawn(parent or None, spec, check_limit=False, provider=provider)
+
+
+def _recorded_provider(caller):
+    """The provider CALLER was spawned on, once its record matches the Settings entry (see provider_of); None for
+    the plan."""
+    return child_session.provider_of(store.read_spawn(caller))
 
 
 def _agent_of(rt, name):

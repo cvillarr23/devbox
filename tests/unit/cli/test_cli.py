@@ -345,3 +345,14 @@ def test_succeed_writes_the_hand_off_before_asking_for_a_successor(monkeypatch, 
 def test_succeed_uses_an_existing_hand_off(monkeypatch, capsys):
     seen, _ = run_succeed_cli(monkeypatch, capsys, '--json', status={'id': 'status', 'goal': 'g', 'state': '', 'next': ''})
     assert [op for _, op, _ in seen] == ['widget', 'succeed']
+
+
+def test_spawn_and_succeed_send_the_provider(monkeypatch, capsys):
+    sent = []
+    monkeypatch.setattr(cli, 'spawn_session', lambda data: sent.append(data) or {'name': 'boss-1', 'url': 'u'})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'spawn', '--provider', 'glm', '--model', 'z-ai/glm-5', '--prompt', 'go'])
+    cli.main()
+    assert (sent[0]['provider'], sent[0]['model']) == ('glm', 'z-ai/glm-5')
+    seen, _ = run_succeed_cli(monkeypatch, capsys, '--provider', 'plan', status={'id': 'status', 'goal': 'g', 'state': '', 'next': ''})
+    [(_, _, request)] = [s for s in seen if s[1] == 'succeed']
+    assert request['provider'] == 'plan'

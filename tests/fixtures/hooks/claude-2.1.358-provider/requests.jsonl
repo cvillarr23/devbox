@@ -1,0 +1,5 @@
+{"path": "/v1/messages", "model": "mock-small:1b", "auth": ["bearer"], "stream": true, "tools": 0, "mentions": ["MOCK_TOOL"]}
+{"path": "/v1/messages", "model": "mock-org/large-1", "auth": ["bearer"], "stream": true, "tools": 13, "mentions": ["MOCK_TOOL"]}
+{"path": "/v1/messages", "model": "mock-org/large-1", "auth": ["bearer"], "stream": true, "tools": 13, "mentions": ["MOCK_TOOL"]}
+{"path": "/v1/messages", "model": "mock-org/large-1", "auth": ["bearer"], "stream": true, "tools": 13, "mentions": ["MOCK_TOOL", "MOCK_MESSAGE"]}
+{"path": "/v1/messages", "model": "mock-small:1b", "auth": ["bearer"], "stream": true, "tools": 0, "mentions": ["MOCK_TOOL"]}
