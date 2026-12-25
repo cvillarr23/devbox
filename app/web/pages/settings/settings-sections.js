@@ -1,4 +1,5 @@
-// Settings sections that are more than registry fields: Updates, Environments, GitHub, Security, About.
+// Settings sections that are more than registry fields: Updates, Telemetry and its collector, Environments, GitHub,
+// Security, About.
 // Each is a component; text from the server goes through htm, which escapes it.
 import {html, useState, useEffect, useRef, Button, Badge, Field, Input, Textarea, Select, Switch, Cmd, List, Row, Modal, Overlay, Empty, usePoll} from 'devbox/ui';
 import {api} from './settings-api.js';
@@ -9,6 +10,7 @@ import {copyText} from '../../ui/base/cmd.js';
 const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
 const {view: telemetryView} = window.devboxSettingsTelemetry;
+const {rows: collectorRows, nameError, pauseUntil, pauseNote, PAUSES} = window.devboxSettingsCollector;
 const {rows: githubRows, loginNote, envNote, canPush} = window.devboxSettingsGithub;
 
 export function Pairs({pairs}) {
@@ -60,6 +62,85 @@ export function TelemetrySection() {
   if (!consent) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
   const shown = telemetryView(consent);
   return html`${error && html`<${Empty} err title=${error}/>`}<${Field} id="f-telemetry-send" label="Send anonymous usage data" hint=${shown.note}><${Switch} id="f-telemetry-send" label="Send anonymous usage data" checked=${shown.checked} disabled=${shown.disabled || busy} onChange=${send}/><//>`;
+}
+
+// The collector: whether this gateway takes other installs' pushes, the installs that may push, and the controls
+// it sends back. Every write is a user action on /api/stats/collector or /api/stats/installs.
+export function CollectorSection() {
+  const [state, setState] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(null);  // {kind: 'revoke' | 'forget', name}
+  const [added, setAdded] = useState(null);    // {name, token}: shown once, until Done
+  // Loads and writes share one counter, so an answer that a newer one superseded never lands.
+  const ticket = useRef(0);
+  const load = () => {
+    const mine = ++ticket.current;
+    return api('/api/stats/collector').then((s) => { if (mine === ticket.current) { setState(s); setError(''); } },
+      (e) => { if (mine === ticket.current) setError(e.message); });
+  };
+  useEffect(() => { load(); return () => { ++ticket.current; }; }, []);
+  const write = async (label, request) => {
+    const mine = ++ticket.current;
+    setBusy(true); setError('');
+    try {
+      const next = await request();
+      if (mine === ticket.current) setState(next);
+    } catch (e) { if (mine === ticket.current) setError(label + ': ' + e.message); } finally { setBusy(false); }
+  };
+  const patch = (changes) => write('Save', () => api('/api/stats/collector', 'PATCH', changes));
+  const add = (name) => write('Add', async () => {
+    const made = await api('/api/stats/installs', 'POST', {name});
+    setAdded(made);
+    return api('/api/stats/collector');
+  });
+  const path = (name) => '/api/stats/installs/' + encodeURIComponent(name);
+  const revoke = (name) => write('Revoke', () => api(path(name) + '/revoke', 'POST', {}));
+  const forget = (name, keep) => write('Forget', () => api(path(name), 'DELETE', {keep_token: keep}));
+  if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
+  const answer = (fn) => () => { const a = asking; setAsking(null); fn(a); };
+  return html`<h3>Collector</h3>
+    ${error && html`<${Empty} err title=${error}/>`}
+    <${Field} id="f-collect" label="Collect from other installs" hint="Other gateways you run push their daily numbers here, as the installs below.">
+      <${Switch} id="f-collect" label="Collect from other installs" checked=${state.collect} disabled=${busy} onChange=${(collect) => patch({collect})}/><//>
+    <${InstallList} state=${state} busy=${busy} onAsk=${setAsking}/>
+    ${added ? html`<${AddedToken} added=${added} onDone=${() => setAdded(null)}/>` : html`<${AddInstall} installs=${state.installs} busy=${busy} onAdd=${add}/>`}
+    <${Field} id="f-collect-pause" label="Pause senders" hint=${pauseNote(state.pause_until)}>
+      <${Select} id="f-collect-pause" value="" disabled=${busy} options=${PAUSES.map(({value, label}) => ({value, label: value ? label : (state.pause_until ? 'Resume now' : label)}))}
+        onChange=${(choice) => patch({pause_until: pauseUntil(choice, Date.now())})}/><//>
+    <${Field} id="f-collect-schema" label="Lowest schema accepted" hint="A sender on an older catalog schema stops and asks to update devbox.">
+      <${Select} id="f-collect-schema" value=${String(state.min_schema)} disabled=${busy || state.schemas.length < 2} options=${state.schemas.map(String)}
+        onChange=${(value) => patch({min_schema: Number(value)})}/><//>
+    ${asking && asking.kind === 'revoke' && html`<${Confirm} title=${'Revoke ' + asking.name + '?'} confirm="Revoke" danger onYes=${answer((a) => revoke(a.name))} onNo=${() => setAsking(null)}>Its next push is refused. The rows it already sent stay until you forget it.<//>`}
+    ${asking && asking.kind === 'forget' && html`<${ForgetConfirm} asking=${asking} onYes=${(keep) => { setAsking(null); forget(asking.name, keep); }} onNo=${() => setAsking(null)}/>`}`;
+}
+
+function InstallList({state, busy, onAsk}) {
+  if (!state.installs.length) return html`<p class="dx-note">No installs yet. Add one below, then pair that gateway with its token.</p>`;
+  return html`<${List}>${collectorRows(state.installs, Date.now()).map((r) => html`<${Row} key=${r.name} title=${r.name} meta=${r.meta}
+    trail=${html`<div class="dx-actions">${r.token && html`<${Button} size="sm" disabled=${busy} aria-label=${'Revoke ' + r.name} onClick=${() => onAsk({kind: 'revoke', name: r.name})}>Revoke<//>`}
+      <${Button} size="sm" variant="danger" disabled=${busy} aria-label=${'Forget ' + r.name} onClick=${() => onAsk({kind: 'forget', name: r.name})}>Forget<//></div>`}/>`)}<//>`;
+}
+
+function AddInstall({installs, busy, onAdd}) {
+  const [name, setName] = useState('');
+  const problem = nameError(name, installs);
+  const submit = (event) => { event.preventDefault(); if (name && !problem) { onAdd(name); setName(''); } };
+  return html`<form onSubmit=${submit}><${Field} id="f-collect-add" label="Add an install" hint="1-32 lowercase letters, digits and dashes." error=${problem}>
+    <${Input} id="f-collect-add" value=${name} placeholder="laptop" onInput=${setName}/><//>
+    <div class="dx-actions"><${Button} type="submit" disabled=${busy || !name || !!problem}>Add install<//></div></form>`;
+}
+
+function AddedToken({added, onDone}) {
+  return html`<div role="status"><p class="dx-note">Push token for <strong>${added.name}</strong>. It is shown only this once: pair that gateway with it and this gateway's URL.</p>
+    <${Cmd} text=${added.token} label=${'Copy the push token for ' + added.name}/><div class="dx-actions"><${Button} onClick=${onDone}>Done<//></div></div>`;
+}
+
+function ForgetConfirm({asking, onYes, onNo}) {
+  const [keep, setKeep] = useState(false);
+  return html`<${Confirm} title=${'Forget ' + asking.name + '?'} confirm="Forget" danger onYes=${() => onYes(keep)} onNo=${onNo}>
+    <p>Its rows are deleted. This can't be undone.</p>
+    <${Field} id="f-forget-keep" label="Keep its token" hint="It keeps pushing, starting from new rows."><${Switch} id="f-forget-keep" label="Keep its token" checked=${keep} onChange=${setKeep}/><//><//>`;
 }
 
 // The one-time code of a pending GitHub login and where to enter it.

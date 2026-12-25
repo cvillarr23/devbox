@@ -36,7 +36,16 @@ The rollup is `<state>/stats/daily.jsonl`, with one row per UTC day. A closed da
 
 ### Collecting other installs' numbers
 
-A gateway can also be a **collector**: other gateways you run push their daily rows to it, and it keeps them per install. This is the private push described in [Telemetry](telemetry.md). Collecting is off until you turn it on (`collect` in `PATCH /api/stats/collector`; the switch on the Settings page arrives next). On the collector's machine, from your own terminal:
+A gateway can also be a **collector**: other gateways you run push their daily rows to it, and it keeps them per install. This is the private push described in [Telemetry](telemetry.md). Collecting is off until you turn it on.
+
+In the dashboard, **Settings → Telemetry → Collector** has it all in one place:
+- the **Collect from other installs** switch;
+- the installs, each with its version, deploy type, OS and last push, and Revoke and Forget buttons that ask first;
+- **Add an install**, which shows the new push token once;
+- **Pause senders** for 24 hours or 7 days, or resume them;
+- the lowest catalog schema accepted.
+
+The same thing works from the collector's machine, in your own terminal:
 
 - `devbox stats installs` lists the installs it knows: name, version, deploy type, OS, whether it has a token, and the last push.
 - `devbox stats add-install NAME` adds an install and prints its push token, **shown only this once**. Names are 1-32 lowercase letters, digits and dashes. `this` (the collector's own rows) and `all` are reserved.
