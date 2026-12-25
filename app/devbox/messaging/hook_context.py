@@ -276,6 +276,22 @@ def start_clock(name, now=None):
         _update_state(name, lambda state: state.setdefault("clock", now))
 
 
+def mark_spawn(name, started):
+    """Record when NAME's spawn was requested, so the agent's first SessionStart can time it (spawn_seconds)."""
+    _update_state(name, lambda state: state.update(spawn_at=started))
+
+
+def spawn_seconds(name, now=None):
+    """Seconds from the spawn request to now, once: the first call after mark_spawn. None when the session
+    was not spawned here or the time was already taken."""
+    now = time.time() if now is None else now
+
+    def take(state):
+        started = state.pop("spawn_at", None)
+        return now - started if isinstance(started, (int, float)) and now >= started else None
+    return _update_state(name, take)
+
+
 def journal_reminder(name, now=None):
     """A one-line reminder when the journal has been quiet for `journal_after` seconds, once per
     newest entry (silent until a new one is written); None when off (the default) or not due."""

@@ -12,11 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.gateway import server
 
 
-async def _relay_pair(closed):
+async def _relay_pair(closed, env_type=None, terminal_ends=False):
     """A stand-in for ttyd that sets CLOSED when its websocket ends, and a gateway relaying to it."""
     async def terminal(request):
         ws = web.WebSocketResponse()
         await ws.prepare(request)
+        if terminal_ends:
+            await ws.close()
         async for _ in ws:
             pass
         closed.set()
@@ -27,7 +29,7 @@ async def _relay_pair(closed):
     await upstream.start_server()
 
     async def relay(request):
-        return await server._relay_websocket(request, request.app['session'], str(upstream.make_url('/ws')), [])
+        return await server._relay_websocket(request, request.app['session'], str(upstream.make_url('/ws')), [], env_type)
     gateway_app = web.Application()
     gateway_app.router.add_get('/ws', relay)
     gateway_app['session'] = aiohttp.ClientSession()
@@ -69,5 +71,35 @@ async def test_a_browser_that_answers_pings_stays_attached(monkeypatch):
         await browser.close()
         await asyncio.wait_for(closed.wait(), 3)
         reader.cancel()
+    finally:
+        await _close(upstream, gateway)
+
+
+@pytest.mark.asyncio
+async def test_a_relay_the_terminal_ends_counts_a_reconnect(monkeypatch):
+    counted = []
+    monkeypatch.setattr(server.stats, 'count', lambda name, value=1, **fields: counted.append((name, fields)))
+    upstream, gateway = await _relay_pair(asyncio.Event(), 'ssh', terminal_ends=True)
+    try:
+        browser = await gateway.ws_connect('/ws')
+        await asyncio.wait_for(browser.receive(), 3)
+        await asyncio.sleep(0.1)
+        assert counted == [('perf.ws_reconnect', {'env_type': 'ssh', 'side': 'server'})]
+    finally:
+        await _close(upstream, gateway)
+
+
+@pytest.mark.asyncio
+async def test_a_relay_the_browser_closes_counts_nothing(monkeypatch):
+    counted = []
+    monkeypatch.setattr(server.stats, 'count', lambda name, value=1, **fields: counted.append(name))
+    closed = asyncio.Event()
+    upstream, gateway = await _relay_pair(closed, 'local')
+    try:
+        browser = await gateway.ws_connect('/ws')
+        await browser.close()
+        await asyncio.wait_for(closed.wait(), 3)
+        await asyncio.sleep(0.1)
+        assert counted == []
     finally:
         await _close(upstream, gateway)

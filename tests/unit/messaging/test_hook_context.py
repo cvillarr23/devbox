@@ -136,3 +136,10 @@ def test_the_window_setting_only_changes_the_displayed_percent(tmp_path, state):
 def test_the_notice_does_not_parse_the_whole_transcript(tmp_path, monkeypatch):
     monkeypatch.setattr(hook_context.usage, "summarize", lambda path: (_ for _ in ()).throw(AssertionError("full parse")))
     assert hook_context.context_notice("pm", transcript(tmp_path, 160_000))
+
+
+def test_the_spawn_time_is_taken_once():
+    assert hook_context.spawn_seconds("worker-1") is None  # never spawned here
+    hook_context.mark_spawn("worker-1", 100.0)
+    assert hook_context.spawn_seconds("worker-1", now=103.5) == 3.5
+    assert hook_context.spawn_seconds("worker-1", now=200.0) is None  # a later SessionStart (resume, clear)

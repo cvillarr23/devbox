@@ -22,11 +22,11 @@ def no_real_identity(monkeypatch):
 
 
 def test_every_edge_set_buckets_at_each_boundary():
-    for edges in (catalog.LIFETIME_EDGES, catalog.TICK_EDGES, scrub.SPAWN_EDGES, scrub.TERMINAL_SWITCH_EDGES):
+    for edges in (catalog.LIFETIME_EDGES, catalog.TICK_EDGES, catalog.SPAWN_EDGES, catalog.TERMINAL_SWITCH_EDGES):
         assert scrub.bucket_index(edges[0] / 2, edges) == 0
         for i, edge in enumerate(edges):
-            assert scrub.bucket_index(edge, edges) == i + 1
-            assert scrub.bucket_index(edge * 0.999, edges) == i
+            assert scrub.bucket_index(edge, edges) == i  # on an edge: the lower bucket, as in the rollup
+            assert scrub.bucket_index(edge * 1.001, edges) == i + 1
         assert scrub.bucket_index(edges[-1] * 100, edges) == len(edges)
 
 

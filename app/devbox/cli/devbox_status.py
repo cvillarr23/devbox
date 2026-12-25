@@ -20,6 +20,7 @@ import os
 import sys
 import traceback
 
+from devbox.store import counter_spool  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.messaging import adapters, hook_context, messages  # noqa: E402
 from devbox.widgets import todo  # noqa: E402
@@ -69,6 +70,7 @@ def cmd_hook(agent):
         return
     store.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
     _record_signals(agent, payload, session, pane)
+    _record_spawn_time(agent, payload, session)
     _mirror_todos(agent, payload, session, pane)
     _deliver_messages(agent, payload, session, pane)
 
@@ -78,6 +80,20 @@ def _record_signals(agent, payload, session, pane):
     message delivery."""
     try:
         store.record_hook_signal(session, pane, agent, payload)
+    except Exception:
+        if os.environ.get("DEVBOX_STATUS_DEBUG"):
+            traceback.print_exc()
+
+
+def _record_spawn_time(agent, payload, session):
+    """The first SessionStart of a spawned session adds its spawn time to the counter spool. Extra: a
+    failure never costs the pane its state update or the message delivery."""
+    if payload.get("hook_event_name") != "SessionStart":
+        return
+    try:
+        seconds = hook_context.spawn_seconds(session)
+        if seconds is not None:
+            counter_spool.append(session, "perf.spawn_seconds", seconds, env_type="local", agent=agent)
     except Exception:
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()

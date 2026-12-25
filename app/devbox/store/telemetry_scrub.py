@@ -8,16 +8,13 @@ import getpass
 import hashlib
 import re
 import socket
-from bisect import bisect_right
+from bisect import bisect_left
 from collections import namedtuple
 
 from devbox import redact
 from devbox.agents import usage
 from devbox.store import telemetry_catalog as catalog
 
-# Edges for the perf events of #303, which adds the events to the catalog.
-SPAWN_EDGES = (0.5, 1, 2, 5, 10, 30, 60, 120)  # seconds
-TERMINAL_SWITCH_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
 OTHER = 'other'
 EXTERNAL = '<external>'
 MIN_IDENTITY = 3  # a shorter user or host name would match inside ordinary values
@@ -28,8 +25,9 @@ Frame = namedtuple('Frame', 'hash location')
 # Bucketing.
 
 def bucket_index(value, edges):
-    """The index of the bucket VALUE falls in: 0 below the first edge, len(EDGES) at or above the last."""
-    return bisect_right(edges, value)
+    """The index of the bucket VALUE falls in: 0 up to the first edge, len(EDGES) above the last.
+    A value on an edge falls in the lower bucket, as in the rollup."""
+    return bisect_left(edges, value)
 
 
 def histogram(samples, edges):

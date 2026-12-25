@@ -1269,3 +1269,16 @@ async def test_a_failed_sidecar_write_does_not_fail_the_tick(rt, monkeypatch, ca
     monkeypatch.setattr(stats, 'record', broken)
     await rt.hub.tick()
     assert rt.hub.fresh and 'could not record stats: disk full' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_remote_snapshot_age_is_observed_per_tick_by_env_type(rt, monkeypatch):
+    from devbox.store import stats
+    seen = []
+    monkeypatch.setattr(stats, 'observe_value', lambda name, value, **fields: seen.append((name, round(value), fields)))
+    add(rt, 'near')
+    add(rt, 'far', kind='ssh')
+    add(rt, 'unfetched', kind='kubernetes')
+    rt.remote_fetched['far'] = time.monotonic() - 7
+    await rt.hub.tick()
+    assert seen == [('perf.remote_snapshot_age_seconds', 7, {'env_type': 'ssh'})]

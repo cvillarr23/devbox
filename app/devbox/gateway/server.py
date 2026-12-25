@@ -44,6 +44,7 @@ from devbox.agents import session_details
 from devbox.store import settings_registry
 from devbox.store import stats
 from devbox.store import stats_collector
+from devbox.store import telemetry_catalog
 from devbox.runtime import spawn as child_session
 from devbox.runtime import status_hub
 from devbox.store import themes, work_items
@@ -468,7 +469,11 @@ async def static(request):
 TERMINAL_HEARTBEAT = 20
 
 
-async def _relay_websocket(request, client, url, protocols):
+def _env_type(target_type):
+    return target_type if target_type in telemetry_catalog.ENV_TYPES else 'other'
+
+
+async def _relay_websocket(request, client, url, protocols, env_type=None):
     async with client.ws_connect(url, protocols=protocols, max_msg_size=16*1024*1024) as upstream:
         downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=16*1024*1024, heartbeat=TERMINAL_HEARTBEAT)
         await downstream.prepare(request)
@@ -482,6 +487,8 @@ async def _relay_websocket(request, client, url, protocols):
                     break
         tasks = [asyncio.create_task(relay(upstream, downstream)), asyncio.create_task(relay(downstream, upstream))]
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if env_type and tasks[0].done() and not tasks[1].done():  # the terminal ended it: the client may reconnect
+            stats.count('perf.ws_reconnect', env_type=_env_type(env_type), side='server')
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -518,6 +525,7 @@ async def proxy(request):
         if not rt.browser.status()['running']:
             raise web.HTTPServiceUnavailable(text='Start the browser from the Browser panel')
         port, path = 6080, '/' + request.match_info['path']
+        env_type = None
     else:
         slot = int(request.match_info['slot'])
         if not 0 <= slot < 100:
@@ -527,6 +535,7 @@ async def proxy(request):
         if not entry or entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
         path = request.path
+        env_type = (entry.get('target') or {}).get('type', 'unknown')
         if _is_terminal_page(request):
             return await _terminal_page(request, entry, port)
     url = f'http://127.0.0.1:{port}{path}'
@@ -535,7 +544,7 @@ async def proxy(request):
     client = request.app['client']
     if request.headers.get('Upgrade', '').lower() == 'websocket':
         protocols = [p.strip() for p in request.headers.get('Sec-WebSocket-Protocol', '').split(',') if p.strip()]
-        return await _relay_websocket(request, client, url, protocols)
+        return await _relay_websocket(request, client, url, protocols, env_type)
     # Pass the body through as sent: ttyd's page is 734 KB plain and 195 KB gzipped, and the
     # workspace loads it once per child terminal it keeps.
     forward = {'Accept-Encoding': request.headers.get('Accept-Encoding', 'identity')}
