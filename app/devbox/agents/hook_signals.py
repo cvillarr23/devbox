@@ -18,14 +18,19 @@ TEXT_MAX bytes; lists are capped, so the file stays small however long the sessi
     summary      {at, text}: the first line of the agent's last message                 Stop
     stop_failure {at, error}: the turn ended on an API error; cleared by the next Stop  StopFailure
 """
+import calendar
 import json
 import re
+import subprocess
+import time
 
 from devbox import redact
 
 TEXT_MAX = 200
 MAX_SUBAGENTS = 16
 MAX_CHECKPOINTS = 8
+FRESH_SECONDS = 120
+PROBE_TIMEOUT = 3
 VERSION_HEAD = 65536
 _VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,31}")
 _GIT_COMMIT = re.compile(r"(?:^|[\s;&|(])git(?:\s+-[Cc]\s+\S+)*\s+commit\b")
@@ -149,7 +154,7 @@ def _tool_done(signals, payload, now):
     if payload.get("tool_name") == "Artifact":
         checkpoint = _artifact(payload.get("tool_input"), payload.get("tool_response"))
     else:
-        checkpoint = _checkpoint(payload.get("tool_input"), payload.get("tool_response"))
+        checkpoint = _checkpoint(payload.get("tool_input"), payload.get("tool_response"), payload.get("cwd"), now)
     if checkpoint is None:
         return None
     signals["checkpoints"] = ((signals.get("checkpoints") or []) + [{"at": now, **checkpoint}])[-MAX_CHECKPOINTS:]
@@ -178,11 +183,12 @@ def _step_counts(signals, steps):
     return signals
 
 
-def _checkpoint(tool_input, response):
+def _checkpoint(tool_input, response, cwd=None, now=0.0):
     """{kind, text} for a shell call that made a commit or opened a PR, judged by what it printed.
 
     The command only says what was tried; the output says it worked: `[branch abc1234] subject`
-    from git, the new PR's URL from gh."""
+    from git, the new PR's URL from gh. When the output was cut (`| tail`) or silent (`git commit -q`),
+    the repo in CWD says instead."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         return None
@@ -193,10 +199,64 @@ def _checkpoint(tool_input, response):
     url = _PR_URL.search(output) if _GH_PR_CREATE.search(command) else None
     if url:
         return {"kind": "pr", "text": _line(url[0])}
+    quiet = _repo_checkpoint(command, output, cwd, now)
+    if quiet:
+        return quiet
     url = _ISSUE_URL.search(output) if _GH_ISSUE_WRITE.search(command) else None
     if url:
         return {"kind": "issue", "text": _line(url[0])}
     return None
+
+
+def _repo_checkpoint(command, output, cwd, now):
+    """The commit or PR a command made whose output did not show it, read from the repo; None when the
+    repo shows nothing made in the last FRESH_SECONDS."""
+    if _GIT_COMMIT.search(command) and not _nothing_made(output):
+        return _head_commit(cwd, now)
+    if _GH_PR_CREATE.search(command):
+        return _branch_pr(cwd, now)
+    return None
+
+
+def _nothing_made(output):
+    """git's own report that the commit made nothing."""
+    return "nothing to commit" in output or "no changes added" in output
+
+
+def _head_commit(cwd, now):
+    out = _probe(["git", "log", "-1", "--format=%ct %h %s"], cwd)
+    fields = (out or "").strip().split(" ", 2)
+    if len(fields) < 3 or not fields[0].isdigit() or now - int(fields[0]) > FRESH_SECONDS:
+        return None
+    return {"kind": "commit", "text": _line(fields[1] + " " + fields[2])}
+
+
+def _branch_pr(cwd, now):
+    out = _probe(["gh", "pr", "view", "--json", "url,createdAt"], cwd)
+    try:
+        pr = json.loads(out or "")
+        created = _epoch(pr["createdAt"])
+        url = _PR_URL.fullmatch(pr["url"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    if url is None or now - created > FRESH_SECONDS:
+        return None
+    return {"kind": "pr", "text": _line(url[0])}
+
+
+def _epoch(stamp):
+    """Seconds since the epoch of gh's `2026-12-25T10:00:00Z`."""
+    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def _probe(argv, cwd):
+    """Stdout of a quick read-only command, or None when it fails or hangs."""
+    try:
+        done = subprocess.run(argv, cwd=cwd if isinstance(cwd, str) else None, capture_output=True,
+                              text=True, timeout=PROBE_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
 
 
 def _artifact(tool_input, response):
