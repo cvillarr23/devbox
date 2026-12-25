@@ -87,8 +87,8 @@ def advice(failure):
     if failure["kind"] == "missing":
         return "gh is not installed on the gateway"
     if failure["reason"] == "not logged in":
-        return "the gateway's gh is not logged in (Settings → GitHub, gh auth login or GH_TOKEN)"
-    return "GitHub refused the gateway's gh token (%s); log in again under Settings → GitHub or replace GH_TOKEN" % (
+        return "the gateway's gh is not logged in (Settings → Integrations → GitHub, gh auth login or GH_TOKEN)"
+    return "GitHub refused the gateway's gh token (%s); log in again under Settings → Integrations → GitHub or replace GH_TOKEN" % (
         failure["reason"].removeprefix("token refused: "))
 
 

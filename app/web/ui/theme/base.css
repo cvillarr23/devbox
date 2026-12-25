@@ -441,8 +441,79 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-checks { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5) }
 .dx-checks label { display: flex; align-items: center; gap: var(--s-2) }
 .dx-out { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: var(--s-3); font: var(--fs-xs)/1.5 var(--font-mono); margin: 0 }
-.dx-page .dx-section .bd > [data-key], .dx-page .dx-section .bd > form { padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line-soft); display: grid; gap: var(--s-3) }
-.dx-page .dx-section .bd > .dx-field, .dx-page .dx-section .bd > .dx-note, .dx-page .dx-section .bd > .dx-list, .dx-page .dx-section .bd > .dx-actions, .dx-page .dx-section .bd > div { padding: var(--s-3) var(--pad-x) }
+.dx-page .dx-section .bd > [data-key], .dx-page .dx-section .bd > form, .dx-settings .dx-section .bd > [data-key], .dx-settings .dx-section .bd > form { padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line-soft); display: grid; gap: var(--s-3) }
+.dx-page .dx-section .bd > .dx-field, .dx-page .dx-section .bd > .dx-note, .dx-page .dx-section .bd > .dx-list, .dx-page .dx-section .bd > .dx-actions, .dx-page .dx-section .bd > div,
+.dx-settings .dx-section .bd > .dx-field, .dx-settings .dx-section .bd > .dx-note, .dx-settings .dx-section .bd > .dx-list, .dx-settings .dx-section .bd > .dx-actions, .dx-settings .dx-section .bd > div, .dx-service .sb > [data-key], .dx-service .sb > div, .dx-service .sb > .dx-note { padding: var(--s-3) var(--pad-x) }
+
+/* Settings in two panes (ui/containers/settings-shell.js): categories on the left, the picked category's
+   cards on the right; on a phone one pane at a time, list then detail. */
+.dx-settings { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); gap: var(--s-6); max-width: 1280px; margin: 0 auto; padding: var(--s-5) var(--pad-x); align-items: start }
+.dx-settings > .nav { position: sticky; top: var(--s-5); max-height: calc(100vh - 2 * var(--s-5)); overflow: auto }
+.dx-settings > .pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-content: start; min-width: 0 }
+.dx-settings .ph { display: grid; gap: var(--s-2) }
+.dx-settings .ph h1 { margin: 0; font-size: var(--fs-lg); font-weight: 600 }
+.dx-settings .ph .back { display: none }
+.dx-settings .banner { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; padding: var(--s-3) var(--pad-x); background: var(--waiting-soft); border: 1px solid var(--line); border-radius: var(--r-panel); font-size: var(--fs-sm) }
+.dx-settings .banner .dx-btn { margin-left: auto }
+.dx-settings .hit-hd { margin: var(--s-3) 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--muted) }
+.dx-settings .dx-field > .dx-input, .dx-settings .dx-field > .dx-select { max-width: 30rem }
+.dx-settings .lbl { font-weight: 600 }
+.dx-settings .key { color: var(--muted); font: var(--fs-xs) var(--font-mono); overflow-wrap: anywhere }
+.dx-catnav { display: grid; gap: var(--s-3) }
+.dx-catnav .find { position: relative; display: flex; align-items: center }
+.dx-catnav .find > svg { position: absolute; left: var(--s-3); color: var(--muted); pointer-events: none }
+.dx-catnav .find .dx-input { padding-left: calc(var(--s-3) + var(--icon) + var(--s-3)) }
+.dx-catnav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1) }
+.dx-catnav .cat { display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; min-height: var(--hit); padding: 0 var(--s-3); border-radius: var(--r-ctl); color: var(--fg); text-decoration: none; font-size: var(--fs-sm) }
+.dx-catnav .cat:hover { background: var(--surface-2) }
+.dx-catnav .cat[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600 }
+.dx-catnav .cat.none { opacity: .5 }
+.dx-catnav .cat > svg { color: var(--muted) }
+.dx-catnav .cat[aria-current="page"] > svg { color: var(--accent) }
+.dx-catnav .tx { display: grid; min-width: 0 }
+.dx-catnav .sm, .dx-catnav .go { display: none }
+.dx-catnav .n { color: var(--muted); font-size: var(--fs-xs) }
+.dx-catnav .groups { padding: var(--s-1) 0 var(--s-2) calc(var(--s-3) + var(--icon) + var(--s-3)) }
+.dx-catnav .groups a { display: block; padding: var(--s-2) 0; color: var(--muted); text-decoration: none; font-size: var(--fs-xs) }
+.dx-catnav .groups a:hover { color: var(--fg) }
+.dx-services { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel) }
+.dx-services > .hd { margin: 0; padding: var(--s-3) var(--pad-x); font-size: var(--fs-sm); font-weight: 600; color: var(--muted) }
+.dx-services > ul { list-style: none; margin: 0; padding: 0 }
+.dx-service { border-top: 1px solid var(--line-soft); scroll-margin-top: var(--s-7) }
+.dx-service > .sh { display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) auto auto; gap: var(--s-3); align-items: center; width: 100%; min-height: calc(var(--hit) + var(--s-3)); padding: var(--s-3) var(--pad-x); background: none; border: 0; color: var(--fg); font: inherit; text-align: left }
+.dx-service > button.sh { cursor: pointer }
+.dx-service > div.sh { grid-template-columns: var(--icon) minmax(0, 1fr) auto }
+.dx-service > .sh > svg { color: var(--muted) }
+.dx-service .tx { display: grid; min-width: 0 }
+.dx-service .nm { font-weight: 600 }
+.dx-service .sm { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere }
+.dx-service .tw { color: var(--muted); display: grid; place-items: center; transform: rotate(-90deg); transition: transform var(--dur-2) var(--ease) }
+.dx-service.open .tw { transform: none }
+.dx-service > .sb { border-top: 1px solid var(--line-soft); background: var(--bg) }
+.dx-sortable ol { list-style: none; margin: 0; padding: 0 }
+.dx-sortable li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--s-3); align-items: center; padding: var(--s-2) var(--pad-x); border-top: 1px solid var(--line-soft); background: var(--surface) }
+.dx-sortable li.dragging { position: relative; z-index: 1; box-shadow: var(--shadow-2); border-radius: var(--r-ctl) }
+.dx-sortable .grip { display: grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; background: none; border: 0; border-radius: var(--r-ctl); color: var(--muted); cursor: grab; touch-action: none }
+.dx-sortable li.dragging .grip { cursor: grabbing }
+.dx-sortable .arrows { display: flex; gap: var(--s-1) }
+.dx-sortable .body { min-width: 0 }
+.dx-settings .dx-section .bd > .dx-sortable { padding: 0 }
+.dx-sortable .noarrows li { grid-template-columns: auto minmax(0, 1fr) }
+.dx-settings section[id], .dx-settings .dx-section { scroll-margin-top: var(--s-7) }
+@media (max-width: 700px) {
+  .dx-settings { grid-template-columns: minmax(0, 1fr); padding: var(--s-3) var(--s-5) }
+  .dx-settings.list > .pane, .dx-settings.detail > .nav { display: none }
+  .dx-settings > .nav { position: static; max-height: none; overflow: visible }
+  .dx-settings .ph .back { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--hit); color: var(--accent); text-decoration: none; font-size: var(--fs-sm) }
+  .dx-catnav .cat { min-height: calc(var(--hit) + var(--s-4)); border-bottom: 1px solid var(--line-soft); border-radius: 0 }
+  .dx-catnav .sm { display: block; color: var(--muted); font-size: var(--fs-xs); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .dx-catnav .go { display: grid; color: var(--muted) }
+  .dx-catnav .cat[aria-current="page"] { background: none; color: var(--fg); font-weight: 400 }
+  .dx-catnav .cat[aria-current="page"] > svg { color: var(--muted) }
+  .dx-catnav .groups { display: none }
+  .dx-sortable .arrows { display: none }
+  .dx-sortable li { grid-template-columns: auto minmax(0, 1fr) }
+}
 
 /* Report a problem (ui/app/report-dialog.js): the section checkboxes and the report text. */
 .dx-report-boxes { display: grid; gap: var(--s-2) }

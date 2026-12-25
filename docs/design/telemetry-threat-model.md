@@ -38,7 +38,7 @@ Hooks and helpers write sidecars such as `sessions/<name>/stats.json`. The statu
 
 ### E2. Pairing and the sender's telemetry settings (B2)
 
-The Settings → Telemetry card, `devbox telemetry pair|unpair`, and `<state>/stats/push.json` and `push-token`.
+The Settings → Privacy & security → Telemetry card, `devbox telemetry pair|unpair`, and `<state>/stats/push.json` and `push-token`.
 
 | | Threat | Mitigation | Owner |
 |---|---|---|---|

@@ -1,10 +1,10 @@
 # GitHub login
 
-The gateway's `gh` drives the PR watcher, `devbox wait-ci` and the PR links on session cards. **Settings → GitHub** logs it in without a shell in the gateway's container.
+The gateway's `gh` drives the PR watcher, `devbox wait-ci` and the PR links on session cards. **Settings → Integrations → GitHub** logs it in without a shell in the gateway's container.
 
 ## Log in
 
-1. Open **Settings → GitHub**. It shows who `gh` on the gateway is logged in as, the token's scopes and where the token is stored, or "Not logged in".
+1. Open **Settings → Integrations → GitHub**. It shows who `gh` on the gateway is logged in as, the token's scopes and where the token is stored, or "Not logged in".
 2. Press **Log in to GitHub**. The gateway starts `gh auth login --web` and the section shows a one-time code. A new tab opens <https://github.com/login/device>, and the code is copied to the clipboard when the browser allows it.
 3. Enter the code on github.com and approve the **GitHub CLI** app. The section follows the login and shows the account once `gh` has it. The code is valid for 15 minutes.
 

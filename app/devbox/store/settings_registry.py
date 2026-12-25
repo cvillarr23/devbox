@@ -40,6 +40,7 @@ class Setting:
     minimum: int = 0
     check: object = None  # for a str: a function returning the parsed value or raising ValueError
     hidden: bool = False  # edited by its own control, not by the Settings page
+    label: str = ''     # the field's title on the Settings page, in plain words; the key shows beside it
 
 
     @property
@@ -153,150 +154,172 @@ def _layout_level(fields):
 
 SETTINGS = (
     Setting('general.default_environment', 'str', '', 'General', 'restart',
-            'Environment new top-level sessions start in. Empty means local.', env='DEVBOX_DEFAULT_ENVIRONMENT'),
+            'Environment new top-level sessions start in. Empty means local.', env='DEVBOX_DEFAULT_ENVIRONMENT',
+            label='Default environment'),
     Setting('general.workspace', 'str', '/workspace', 'General', 'live',
-            'Directory a new session starts in when none is given.', env='DEVBOX_WORKSPACE'),
+            'Directory a new session starts in when none is given.', env='DEVBOX_WORKSPACE',
+            label='Workspace directory'),
     Setting('general.open_target', 'choice', _native_default('local', 'auto'), 'General', 'live',
             'Where links opened by a session go: auto, the gateway machine (local) or the viewer (remote). '
-            'Sessions started later pick it up.', env='DEVBOX_OPEN_TARGET', choices=('auto', 'local', 'remote')),
+            'Sessions started later pick it up.', env='DEVBOX_OPEN_TARGET', choices=('auto', 'local', 'remote'),
+            label='Open links on'),
     Setting('general.login_days', 'int', _native_default(365, 0), 'General', 'live',
             'Days the dashboard login cookie lasts; 0 until the browser quits. Takes effect at the next login.',
-            env='DEVBOX_LOGIN_DAYS'),
+            env='DEVBOX_LOGIN_DAYS', label='Stay signed in for (days)'),
     Setting('agents.claude_remote_control', 'bool', True, 'Agents', 'restart',
             'Turn on Claude remote control in the local home at each start, only when its key is absent. '
-            'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_REMOTE_CONTROL'),
+            'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_REMOTE_CONTROL',
+            label='Remote control'),
     Setting('agents.claude_in_chrome', 'bool', True, 'Agents', 'restart',
             'Turn on Claude in Chrome in the local home at each start, only when its key is absent. '
-            'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_IN_CHROME'),
+            'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_IN_CHROME',
+            label='Claude in Chrome'),
     Setting('spawn.limit', 'int', 5, 'Agents', 'live',
             'Live child sessions one session may have at once; 0 means no limit. A spawn past it is refused.',
-            env='DEVBOX_SPAWN_LIMIT'),
+            env='DEVBOX_SPAWN_LIMIT', label='Child session limit'),
     Setting('spawn.pr_flow', 'choice', 'ready_when_done', 'Agents', 'live',
             'When a spawned session marks its PR ready: ready_when_done (once the work is done from its side) or '
             'ready_when_green (also waits for passing checks; for repositories where Copilot review waits for ready PRs). '
             'Sessions started later pick it up.', env='DEVBOX_SPAWN_PR_FLOW',
-            choices=('ready_when_done', 'ready_when_green')),
+            choices=('ready_when_done', 'ready_when_green'), label='When children mark PRs ready'),
     Setting('pm.approve_child_plans', 'bool', False, 'Agents', 'live',
             'Let a PM session approve its descendants\' plan prompts on your behalf (devbox prompts answer), '
             'so children can start in plan mode and still run unattended. Permission and question prompts '
-            'stay yours. Each answer is logged with the PM that gave it.', env='DEVBOX_PM_APPROVE_CHILD_PLANS'),
+            'stay yours. Each answer is logged with the PM that gave it.', env='DEVBOX_PM_APPROVE_CHILD_PLANS',
+            label='PM approves child plans'),
     Setting('sessions.context_warn_tokens', 'int', usage.CONTEXT_WARN, 'Sessions', 'live',
             'Context size in tokens where a session shows a cost warning badge and its agent gets one notice. Every turn '
             'resends the whole context, so the cost follows the size, not the share of the window. Sessions only warn; '
-            'they never hand off by themselves.', minimum=1000),
+            'they never hand off by themselves.', minimum=1000, label='Context warning at (tokens)'),
     Setting('sessions.context_high_tokens', 'int', usage.CONTEXT_HIGH, 'Sessions', 'live',
             'Context size in tokens where the badge turns red, the agent is told its cost and to hand off at its next milestone, and the session\'s '
             'actions menu suggests Hand off to a new session. Below the warning level it counts as that level.',
-            minimum=1000),
+            minimum=1000, label='Context high at (tokens)'),
     Setting('sessions.context_window', 'str', 'auto', 'Sessions', 'live',
             'The context window in tokens that the badge\'s percent is measured against: auto (1M for Opus 5, Sonnet 5 and '
             'Fable 5, or when the session\'s model id ends in [1m] or its context is already past 200k, else 200k), or a '
-            'number such as 1000000. It does not move the warning levels.', check=usage.parse_context_window),
+            'number such as 1000000. It does not move the warning levels.', check=usage.parse_context_window,
+            label='Context window'),
     Setting('sessions.autocompact', 'str', '250k', 'Sessions', 'live',
             'Context size in tokens where a new Claude session compacts itself, like 250k (100k to 1M). Every turn resends '
             'the whole context, so a turn costs more as it grows, though the rate per token stays flat. Without it Claude '
             'compacts only near the window, which on a 1M model is several hundred K. off sets nothing and leaves '
-            'Claude\'s own window. Sessions started later pick it up.', check=usage.parse_autocompact),
+            'Claude\'s own window. Sessions started later pick it up.', check=usage.parse_autocompact,
+            label='Auto-compact at'),
     Setting('sessions.autocompact_pm', 'str', 'off', 'Sessions', 'live',
             'The same for a PM session (spawned with the pm workflow). A PM hands off to a new session instead and '
-            'compaction drops what it knows of its children, so it is off by default.', check=usage.parse_autocompact),
+            'compaction drops what it knows of its children, so it is off by default.', check=usage.parse_autocompact,
+            label='Auto-compact PM sessions at'),
     Setting('attention.stall_minutes', 'int', 20, 'Attention', 'live',
             'Minutes a working session may go without a hook event, todo change or commit before it shows as '
             'stalled (Check soon). A done child its PM has not killed shows as unreaped after the same time.',
-            minimum=1),
+            minimum=1, label='Stalled after (minutes)'),
     Setting('attention.levels', 'str', '', 'Attention', 'live',
             'Reasons moved to another level, like stalled=needs, done=idle. Levels: needs, check, ontrack, idle. '
-            'Empty keeps the defaults.', check=parse_attention_levels),
+            'Empty keeps the defaults.', check=parse_attention_levels, label='Level for each reason'),
     Setting('attention.ack_on_view', 'bool', False, 'Attention', 'live',
             'Clear done when I view it: viewing a done session clears it, as before. Off, viewing only marks the '
-            'session seen, and it stays in Check soon until you dismiss or snooze it or it gets new work.'),
+            'session seen, and it stays in Check soon until you dismiss or snooze it or it gets new work.',
+            label='Clear done when I view it'),
     Setting('messages.nudge', 'kinds', None, 'Messages', 'live',
-            'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS),
+            'Message kinds that interrupt the receiver. Unset uses the built-in set.', choices=MESSAGE_KINDS,
+            label='Nudge on these kinds'),
     Setting('messages.nudge_after', 'int', 30, 'Messages', 'live',
-            'Seconds an urgent message waits before the nudge.'),
+            'Seconds an urgent message waits before the nudge.', label='Nudge after (seconds)'),
     Setting('messages.batch_window', 'int', 10, 'Messages', 'live',
-            'Seconds to wait after the newest message so a burst gets one nudge.'),
+            'Seconds to wait after the newest message so a burst gets one nudge.', label='Batch a burst for (seconds)'),
     Setting('messages.waiting_after', 'int', 300, 'Messages', 'live',
-            'Seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken.'),
+            'Seconds a child may wait on a prompt, with nobody typing in it, before the PM is woken.',
+            label='Wake PM when a child waits (seconds)'),
     Setting('messages.wake_filter', 'bool', True, 'Messages', 'live',
             'Wake a PM only for decisions: roll finished children up into one wake, time what can wait by the PM\'s '
-            'prompt cache and keep other news for the next wake. Off: every digest is sent and done messages wake the PM, as before.'),
+            'prompt cache and keep other news for the next wake. Off: every digest is sent and done messages wake the PM, as before.',
+            label='Wake PM only for decisions'),
     Setting('messages.rollup_after', 'int', 180, 'Messages', 'live',
-            'Seconds a finished child waits for others to finish, so they wake the PM once.'),
+            'Seconds a finished child waits for others to finish, so they wake the PM once.',
+            label='Roll up finished children after (seconds)'),
     Setting('messages.rollup_max', 'int', 900, 'Messages', 'live',
-            'Most seconds a finished child waits for others, counted from the first.'),
+            'Most seconds a finished child waits for others, counted from the first.',
+            label='Longest rollup wait (seconds)'),
     Setting('messages.cold_hold', 'int', 1800, 'Messages', 'live',
             'Seconds finished children and merge-ready PRs are held for a PM whose prompt cache has expired. '
-            'Questions, blockers and pending prompts still wake it at once.'),
+            'Questions, blockers and pending prompts still wake it at once.', label='Hold for a cold PM (seconds)'),
     Setting('hooks.session_state', 'bool', True, 'Messages', 'live',
-            'On session start, resume and /clear, show the agent its hand-off status and open Needs-me items (a few lines).'),
+            'On session start, resume and /clear, show the agent its hand-off status and open Needs-me items (a few lines).',
+            label='Hand-off status on start'),
     Setting('hooks.needs_notice', 'bool', True, 'Messages', 'live',
-            'Tell the agent on its next prompt which of its Needs-me items you ticked or dismissed.'),
+            'Tell the agent on its next prompt which of its Needs-me items you ticked or dismissed.',
+            label='Needs-me updates'),
     Setting('hooks.context_notice', 'bool', True, 'Messages', 'live',
             'When a session\'s context crosses the sessions.context_warn_tokens or sessions.context_high_tokens level, tell its agent once, '
-            'with its cost and, at the high level, to hand off at its next milestone. Only a PM (a session with children) is told: a worker\'s agent auto-compacts.'),
+            'with its cost and, at the high level, to hand off at its next milestone. Only a PM (a session with children) is told: a worker\'s agent auto-compacts.',
+            label='Context size notices'),
     Setting('hooks.journal_reminder', 'bool', False, 'Messages', 'live',
-            'When an agent finishes a turn after a long stretch with no journal entry, remind it once. Off: it adds a turn.'),
+            'When an agent finishes a turn after a long stretch with no journal entry, remind it once. Off: it adds a turn.',
+            label='Journal reminder'),
     Setting('hooks.journal_after', 'int', 2700, 'Messages', 'live',
-            'Seconds without a journal entry before the reminder.'),
+            'Seconds without a journal entry before the reminder.', label='Journal reminder after (seconds)'),
     Setting('jira.base_url', 'str', '', 'Work items', 'live',
             'Your Jira site, like https://acme.atlassian.net. Jira keys link to it; without it they show as text.',
-            check=parse_url),
+            check=parse_url, label='Jira site'),
     Setting('appearance.theme', 'choice', 'graphite', 'Appearance', 'live',
             'Colour theme for browsers that have not chosen their own on the Appearance card: a built-in theme '
             '(graphite, grove, hc) or a custom one from the themes folder of the state directory. system, light and '
             'dark, from before theme modes, still read as graphite following the OS, light or dark.',
-            choices=lambda: _theme_choices()),
+            choices=lambda: _theme_choices(), label='Theme'),
     Setting('appearance.mode', 'choice', 'system', 'Appearance', 'live',
             'Light or dark for browsers that have not chosen their own: system follows the OS. A theme with one '
-            'mode always uses it.', choices=('system', 'light', 'dark')),
+            'mode always uses it.', choices=('system', 'light', 'dark'), label='Mode'),
     Setting('appearance.density', 'choice', 'auto', 'Appearance', 'live',
             'Control size for browsers that have not chosen their own: auto is compact with a mouse on a wide '
-            'screen and comfortable on touch.', choices=('auto', 'compact', 'comfortable')),
+            'screen and comfortable on touch.', choices=('auto', 'compact', 'comfortable'), label='Density'),
     Setting('updates.mode', 'choice', 'notify', 'Updates', 'live',
             'Check for new devbox releases and show them (notify), also install them when nothing is running (auto, '
             'native macOS installs only), or never check (off).', env='DEVBOX_UPDATES_MODE',
-            choices=('off', 'notify', 'auto')),
+            choices=('off', 'notify', 'auto'), label='Updates'),
     Setting('updates.channel', 'choice', 'stable', 'Updates', 'live',
             'Releases to offer: stable only, or pre-releases too.', env='DEVBOX_UPDATES_CHANNEL',
-            choices=('stable', 'pre-release')),
+            choices=('stable', 'pre-release'), label='Channel'),
     Setting('updates.check_every', 'str', '6h', 'Updates', 'live',
             'How often to ask GitHub for the latest release, like 30m, 6h or 1d.', env='DEVBOX_UPDATES_CHECK_EVERY',
-            check=parse_duration),
+            check=parse_duration, label='Check every'),
     Setting('updates.window', 'str', '', 'Updates', 'live',
             'Auto mode installs only inside this local time window, like 02:00-05:00. Empty means any idle moment.',
-            env='DEVBOX_UPDATES_WINDOW', check=parse_window),
+            env='DEVBOX_UPDATES_WINDOW', check=parse_window, label='Install window'),
     Setting('updates.notify_pms', 'bool', False, 'Updates', 'live',
-            'After an update, tell top-level PM sessions which version is running.'),
+            'After an update, tell top-level PM sessions which version is running.',
+            label='Tell PM sessions after an update'),
     Setting('telemetry.enabled', 'bool', False, 'Telemetry', 'live',
             'Send anonymous usage numbers. Off by default. It counts only when [telemetry] locked = true in '
             'config.toml; otherwise the Send switch decides. Hidden: the Telemetry block on the Settings page '
-            'sets the Send switch through /api/telemetry/consent.', env='DEVBOX_TELEMETRY', hidden=True),
+            'sets the Send switch through /api/telemetry/consent.', env='DEVBOX_TELEMETRY', hidden=True,
+            label='Send anonymous usage data'),
     Setting('telemetry.push_every', 'choice', '1h', 'Telemetry', 'live',
-            'How often a paired gateway sends its numbers.', choices=('1h', '24h')),
+            'How often a paired gateway sends its numbers.', choices=('1h', '24h'), label='Send every'),
     Setting('secrets.provider', 'choice', 'openbao', 'Secrets', 'restart',
             'The secrets server: OpenBao or HashiCorp Vault. It sets the labels, the CLI the doctor checks '
-            'and whether VAULT_ADDR counts.', env='DEVBOX_SECRETS_PROVIDER', choices=('openbao', 'vault')),
+            'and whether VAULT_ADDR counts.', env='DEVBOX_SECRETS_PROVIDER', choices=('openbao', 'vault'),
+            label='Provider'),
     Setting('secrets.addr', 'str', _ambient_secrets_addr, 'Secrets', 'restart',
             'Address of the secrets server, like https://vault.example.com:8200. Empty turns the dashboard '
             'login off. With the vault provider an unset value falls back to VAULT_ADDR.',
-            env='DEVBOX_SECRETS_ADDR', aliases=('DEVBOX_BAO_ADDR',), check=parse_url),
+            env='DEVBOX_SECRETS_ADDR', aliases=('DEVBOX_BAO_ADDR',), check=parse_url, label='Server address'),
     Setting('secrets.namespace', 'str', _ambient_namespace, 'Secrets', 'restart',
             'Namespace sent as X-Vault-Namespace (Vault Enterprise, HCP Vault, OpenBao namespaces). '
             'Empty means none; an unset value falls back to VAULT_NAMESPACE or BAO_NAMESPACE.',
-            env='DEVBOX_SECRETS_NAMESPACE'),
+            env='DEVBOX_SECRETS_NAMESPACE', label='Namespace'),
     Setting('secrets.oidc_role', 'str', 'admin', 'Secrets', 'restart',
             'OIDC role the dashboard login uses.', env='DEVBOX_SECRETS_OIDC_ROLE', aliases=('DEVBOX_BAO_ROLE',),
-            check=parse_auth_name),
+            check=parse_auth_name, label='OIDC role'),
     Setting('secrets.oidc_mount', 'str', 'oidc', 'Secrets', 'restart',
             'Path the OIDC auth method is mounted at.', env='DEVBOX_SECRETS_OIDC_MOUNT',
-            aliases=('DEVBOX_BAO_MOUNT',), check=parse_auth_name),
+            aliases=('DEVBOX_BAO_MOUNT',), check=parse_auth_name, label='OIDC mount path'),
     Setting('secrets.k8s_role', 'str', '', 'Secrets', 'live',
             'Kubernetes auth role devbox bao-elevate logs in with (the role bound to devbox\'s service account).',
-            env='DEVBOX_SECRETS_K8S_ROLE', aliases=('DEVBOX_BAO_K8S_ROLE',)),
+            env='DEVBOX_SECRETS_K8S_ROLE', aliases=('DEVBOX_BAO_K8S_ROLE',), label='Kubernetes role'),
     Setting('widgets.layout', 'json', {}, 'Widgets', 'live',
             'Your default widget layout for worker and PM sessions, saved from a session\'s layout menu. '
-            'A session\'s own layout overrides it.', check=parse_layout, hidden=True),
+            'A session\'s own layout overrides it.', check=parse_layout, hidden=True, label='Default widget layout'),
 )
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
@@ -407,7 +430,7 @@ def describe(env=None):
     for setting in SETTINGS:
         if setting.hidden:
             continue
-        field = {**resolve(setting.key, env), 'type': setting.type, 'apply': setting.apply,
+        field = {**resolve(setting.key, env), 'type': setting.type, 'apply': setting.apply, 'label': setting.label,
                  'description': setting.description, 'choices': list(choices_of(setting) or ())}
         sections.setdefault(setting.section, []).append(field)
     return [{'name': name, 'settings': fields} for name, fields in sections.items()]
