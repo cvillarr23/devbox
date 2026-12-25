@@ -269,12 +269,12 @@ function cardModel(prompt) {
 const MESSAGE_KINDS = ['update', 'question', 'blocker', 'contract', 'review', 'done', 'github'];
 
 // The PM and its direct and nested children, as thread tabs: unread first, then by name. ENDED lists
-// senders in the PM's inbox that are no longer in the tree ({name, unread}); each keeps a read-only thread after the live ones.
+// senders in the PM's inbox that are not in the tree ({name, live, unread}); each gets a thread after the tree's, read-only once ended.
 function messageThreads(state, ended = []) {
   const rows = [state.nodes[state.root], ...descendants(state.nodes, state.root)].filter(n => n && n.kind !== 'shell');
   const live = rows.map(n => ({name: n.name, title: n.title || n.name, unread: n.unread || 0}))
     .sort((a, b) => (a.name === state.root ? -1 : b.name === state.root ? 1 : (b.unread > 0) - (a.unread > 0) || a.title.localeCompare(b.title)));
-  const gone = ended.filter(e => !state.nodes[e.name]).map(e => ({name: e.name, title: e.name + ' (ended)', unread: e.unread || 0, ended: true}));
+  const gone = ended.filter(e => !state.nodes[e.name]).map(e => ({name: e.name, title: e.live ? e.name : e.name + ' (ended)', unread: e.unread || 0, ended: !e.live}));
   return live.concat(gone);
 }
 

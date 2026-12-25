@@ -163,6 +163,8 @@ test('an ended sender keeps a thread after the live ones, and gateway rows are l
   const s=snap([node('pm','idle',['a']),node('a','idle',[])]);
   const t=M.messageThreads(s,[{name:'gone',unread:1},{name:'a',unread:5}]);
   assert.deepEqual(t.map(x=>[x.name,x.unread,!!x.ended]),[['pm',0,false],['a',0,false],['gone',1,true]]);
+  const sib=M.messageThreads(s,[{name:'sib',live:true,unread:2}]).pop();
+  assert.deepEqual([sib.title,sib.ended],['sib',false]);
   const rows=M.threadRows([{from:{session:'devbox'},kind:'update',at:1,read_at:null,body:'x'}],'pm');
   assert.deepEqual([rows[0].label,rows[0].system],['devbox',true]);
 });

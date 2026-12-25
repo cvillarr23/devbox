@@ -190,7 +190,11 @@ async def test_pm_thread_holds_gateway_notices_and_ended_children_keep_theirs(cl
     assert ended.status == 200 and [m['body'] for m in (await ended.json())['messages']] == ['c1 finished']
     assert (await http.get('/api/sessions/pm/messages?with=nobody')).status == 404
     listed = await (await http.get('/api/sessions/pm/messages?threads=1')).json()
-    assert [(t['name'], t['unread']) for t in listed['threads']] == [('c1', 1)]
+    assert [(t['name'], t['live'], t['unread']) for t in listed['threads']] == [('c1', False, 1)]
+    rt.sessions['sib'] = {**rt.sessions['pm'], 'name': 'sib'}  # a live session outside the PM's tree
+    messages.deliver('pm', {'session': 'sib'}, None, 'update', 'hi from a sibling')
+    listed = await (await http.get('/api/sessions/pm/messages?threads=1')).json()
+    assert {t['name']: t['live'] for t in listed['threads']} == {'c1': False, 'sib': True}
 
 
 @pytest.mark.asyncio

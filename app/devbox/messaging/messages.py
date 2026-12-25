@@ -247,14 +247,15 @@ def system_thread(name):
 
 
 def sender_threads(name, live):
-    """Who else wrote to NAME: [{name, unread, last_at}] for each sender in its inbox that is neither
-    `user`, a gateway sender nor in LIVE (the session names still running), most recent first."""
+    """Who else wrote to NAME: [{name, live, unread, last_at}] for each sender in its inbox that is neither
+    `user` or a gateway sender, most recent first. `live` says the sender is in LIVE (the session names still
+    running): a session outside the PM's tree, such as a sibling PM, is live but has no tab of its own."""
     found = {}
     for m in _all(name):
         sender = m["from"]["session"]
-        if sender == USER or sender in SYSTEM_SENDERS or sender in live:
+        if sender == USER or sender in SYSTEM_SENDERS:
             continue
-        row = found.setdefault(sender, {"name": sender, "unread": 0, "last_at": 0})
+        row = found.setdefault(sender, {"name": sender, "live": sender in live, "unread": 0, "last_at": 0})
         row["unread"] += 0 if m["read_at"] else 1
         row["last_at"] = max(row["last_at"], m["at"])
     return sorted(found.values(), key=lambda r: -r["last_at"])
