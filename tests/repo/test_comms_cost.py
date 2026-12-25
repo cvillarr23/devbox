@@ -163,15 +163,21 @@ def test_comms_text_in_context_is_priced_at_write_then_read():
     assert abs(s['content']['nudge-prompt'] - nudge * (write + 2 * read)) < 1e-12
 
 
-@pytest.mark.parametrize('line', ['1 devbox message', '3 devbox messages', '2 devbox messages: run devbox-msg inbox --unread'])
+@pytest.mark.parametrize('line', [
+    '1 devbox message', '3 devbox messages', '2 devbox messages: run devbox-msg inbox --unread',
+    '1 devbox message from devbox-638 (done)', '3 devbox messages from devbox-646, devbox-638 (question, done)',
+    '5 devbox messages from a, b, c +2 more (blocker, review, done): run devbox-msg inbox --unread',
+])
 def test_a_nudge_with_or_without_the_inbox_command_is_a_wake(line):
     rows = [human('start'), call('m1', USAGE_A), human(line), call('m2', USAGE_B)]
     s = comms_cost.summarise([comms_cost.analyse(rows)])
     assert abs(s['content']['nudge-prompt'] - comms_cost.tokens(line) * usd(create=1)) < 1e-12
 
 
-def test_other_text_is_not_a_nudge():
-    rows = [human('start'), call('m1', USAGE_A), human('2 devbox messages are waiting, please read them'), call('m2', USAGE_B)]
+@pytest.mark.parametrize('line', ['2 devbox messages are waiting, please read them', '1 devbox message from x (done) please read',
+                                  '1 devbox message from x y (done)'])
+def test_other_text_is_not_a_nudge(line):
+    rows = [human('start'), call('m1', USAGE_A), human(line), call('m2', USAGE_B)]
     assert 'nudge-prompt' not in comms_cost.summarise([comms_cost.analyse(rows)])['content']
 
 

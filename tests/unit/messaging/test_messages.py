@@ -119,7 +119,7 @@ def test_nudge_types_once_into_an_idle_agent():
         if typed:
             break
         time.sleep(0.01)
-    assert typed == [("a", "3", "1 devbox message")]
+    assert typed == [("a", "3", "1 devbox message from pm (question)")]
     assert messages.nudge_due("a", lambda: status(("3", "idle")), lambda *a: typed.append(a), now=later) == []
 
 
@@ -133,7 +133,7 @@ def test_nudge_keeps_the_command_for_an_agent_without_prompt_hooks():
         if typed:
             break
         time.sleep(0.01)
-    assert typed == [("a", "3", "1 devbox message: run devbox-msg inbox --unread")]
+    assert typed == [("a", "3", "1 devbox message from pm (question): run devbox-msg inbox --unread")]
 
 
 @pytest.mark.parametrize("agents", [(("3", "working"),), (("3", "waiting"),), (("3", "idle"), ("4", "idle")), ()])
@@ -225,7 +225,7 @@ def test_pending_and_nudge_follow_the_stamp():
         if typed:
             break
         time.sleep(0.01)
-    assert typed == [("a", "3", "1 devbox message")]
+    assert typed == [("a", "3", "1 devbox message from pm (update)")]
 
 
 def test_batch_waits_for_quiet_then_sends_one_line(state):
@@ -244,7 +244,7 @@ def test_batch_waits_for_quiet_then_sends_one_line(state):
         if typed:
             break
         time.sleep(0.01)
-    assert typed == [("a", "3", "3 devbox messages")]
+    assert typed == [("a", "3", "3 devbox messages from pm (question)")]
 
 
 def test_batch_is_capped_so_a_stream_cannot_postpone_the_nudge():

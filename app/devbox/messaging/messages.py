@@ -419,16 +419,17 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
     for message in candidates:
         pane = _idle_pane(status, message["to"].get("pane"))
         if pane:
-            by_pane.setdefault(pane, []).append(message["id"])
+            by_pane.setdefault(pane, []).append(message)
     if not by_pane:
         return []
-    _mark_nudged(name, {i for ids in by_pane.values() for i in ids}, now)
+    _mark_nudged(name, {m["id"] for nudged in by_pane.values() for m in nudged}, now)
     if type_line is None:
         from devbox.agents import pane_input
         type_line = pane_input.type_line
     from devbox.messaging import adapters  # it renders through this module
-    for pane, ids in by_pane.items():
-        line = adapters.wake_line(len(ids), _pane_agents(status, pane))
+    for pane, nudged in by_pane.items():
+        line = adapters.wake_line(nudged, _pane_agents(status, pane))
+        ids = [m["id"] for m in nudged]
         threading.Thread(target=_type_nudge, args=(type_line, name, pane, line, ids, now), daemon=True).start()
     return sorted(by_pane)
 
