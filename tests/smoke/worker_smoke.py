@@ -28,7 +28,8 @@ def main(container):
         payload = json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': agent})
         for script in ('/opt/devbox/app/devbox-status', user_status):
             sh(container, f"echo '{payload}' | ZELLIJ_SESSION_NAME=smoke ZELLIJ_PANE_ID={pane} python3 {script} hook --agent {agent}")
-    records = sorted(sh(container, 'ls "$DEVBOX_STATE_DIR/sessions/smoke/agents"').stdout.split())
+    listed = sh(container, 'ls "$DEVBOX_STATE_DIR/sessions/smoke/agents"').stdout.split()
+    records = sorted(r for r in listed if not r.endswith('.signals.json'))  # a prompt also writes the pane's signals
     assert records == ['1.json', '2.json'], records
     print('One agent record per pane for Claude and Codex: passed')
 

@@ -39,7 +39,17 @@ Skills bundled with devbox or from a public plugin are sent by name. Any other s
   - A bundled skill counts by its plain name, also when Claude names it through the devbox plugin (`devbox:devbox-msg` is `devbox-msg`).
   - A public plugin's skill counts as `plugin.skill`. Every other skill is `other`.
   - The gateway adds `role` (`pm` when another session is its child) and `family` (the model of the session's last turn, else its launch model).
-- **Codex** sessions get `agent.session` with family and effort. They get no `agent.skill`: Codex has no Skill tool for its hooks to see.
+- **Turns.** When a session ends, it adds one count to each of `agent.prompts`, `agent.answers`, `agent.idle_seconds` and `agent.waiting_seconds`, in the bucket of its totals over its whole life.
+  - Prompts are `UserPromptSubmit` events. Answers are `Stop` events; a `Stop` that follows a stop hook's block is the same answer.
+  - Idle time runs from a `Stop` to the next prompt.
+  - Waiting time runs from a `PermissionRequest` to the `PostToolUse`, `PostToolUseFailure`, prompt or `Stop` that ends it.
+  - One stretch counts for at most a day. The counts come from the hooks (`turns` in the pane's signals) and are kept per day in the session's `stats.json`.
+  - A session whose hooks were older than these counts adds nothing, rather than counting as never prompted.
+- **`agent.mcp`** is counted on each `PreToolUse` of an MCP tool. The server is `devbox` for devbox's own server (`mcp__devbox__…`, or `mcp__plugin_devbox_devbox__…` through the plugin) and `other` for any other server. The hook writes only that, never the server's name. It shows how much agents lean on devbox's server against others; `mcp.tool` counts devbox's own calls by tool and result, at the gateway.
+- **Codex** sessions get `agent.session` with family and effort, and the turn counts: Codex 0.180 fires `UserPromptSubmit`, `PermissionRequest`, `PostToolUse` and `Stop`.
+  - They get no `agent.skill`: Codex has no Skill tool for its hooks to see.
+  - Waiting time can end only on a `PostToolUse`, a prompt or a `Stop`, since Codex has no `PostToolUseFailure`.
+  - `agent.mcp` counts a Codex MCP call only if Codex reports it to `PreToolUse` as `mcp__<server>__<tool>`. No recorded Codex payload shows one yet.
 
 ## The catalog
 
@@ -63,16 +73,21 @@ Schema version: 1.
 
 | Event | v | Kind | Value | Fields | Purpose |
 |---|---|---|---|---|---|
+| `agent.answers` | 1 | histogram | counts over edges 0, 1, 2, 5, 10, 20, 50, 100, 200 | `role`: pm, worker | Answers the agent finished, per ended session. |
 | `agent.compact` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Context compactions. |
 | `agent.context_high` | 1 | counter | int from 0 to 1000000000 | none | Times a session's context ran high. |
 | `agent.cost_usd` | 1 | counter | number from 0 to 1000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Estimated cost in US dollars, by model family and role. |
+| `agent.idle_seconds` | 1 | histogram | counts over edges 60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400 | `role`: pm, worker | Seconds finished answers waited for the next prompt, per ended session. |
 | `agent.lifetime_seconds` | 1 | histogram | counts over edges 300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800 | `role`: pm, worker | How long sessions lived, from start to end. |
+| `agent.mcp` | 1 | counter | int from 0 to 1000000000 | `server`: devbox, other<br>`role`: pm, worker | MCP tool calls, by server: devbox's own, any other as other. |
+| `agent.prompts` | 1 | histogram | counts over edges 0, 1, 2, 5, 10, 20, 50, 100, 200 | `role`: pm, worker | Prompts the user sent, per ended session. |
 | `agent.session` | 2 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`effort` (optional): minimal, low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
 | `agent.skill` | 1 | counter | int from 0 to 1000000000 | `skill`: one of 27 values, listed below<br>`family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Skill uses: a bundled or public skill by name, any other skill as other. |
 | `agent.subagent_seconds` | 1 | counter | number from 0 to 100000000 | `role`: pm, worker | Seconds subagents ran. |
 | `agent.subagents` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Subagents that finished. |
 | `agent.tokens` | 1 | counter | number from 0 to 1000000000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
 | `agent.tool_failures` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Tool calls that failed. |
+| `agent.waiting_seconds` | 1 | histogram | counts over edges 60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400 | `role`: pm, worker | Seconds permission requests waited for the user, per ended session. |
 | `cli.command` | 1 | counter | int from 0 to 1000000000 | `command`: one of 63 values, listed below<br>`result`: ok, error, refused | devbox CLI commands that reached the gateway, by command and result. |
 | `error.crash` | 1 | counter | int from 0 to 1000000000 | `source`: server | Gateway starts that followed a crash of the previous run. |
 | `error.event` | 1 | counter | int from 0 to 1000000000 | `kind`: stop_failure, stuck, stalled, ci_gave_up | Reliability events, by kind. |

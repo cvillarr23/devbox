@@ -31,6 +31,7 @@ from devbox.agents.current_session import detect, SessionDetectionError  # noqa:
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
 SKILL_MAX = 64  # longer than any catalog skill name
+DEVBOX_MCP_SERVERS = ("devbox", "plugin_devbox_devbox")
 
 
 def agent_pid():
@@ -105,10 +106,16 @@ def _record_spawn_time(agent, payload, session):
 
 def _count_telemetry(payload, session):
     """Telemetry counters for the gateway, through the session's spool (counter_spool). Only a skill's
-    name as the agent gave it is kept; the gateway counts a private one as other. Extra, like the signals."""
+    name as the agent gave it is kept; the gateway counts a private one as other. An MCP server is kept
+    only as devbox or other. Extra, like the signals."""
+    tool = payload.get("tool_name")
     try:
-        if payload.get("hook_event_name") == "PreToolUse" and payload.get("tool_name") == "Skill":
+        if payload.get("hook_event_name") != "PreToolUse" or not isinstance(tool, str):
+            return
+        if tool == "Skill":
             counter_spool.append(session, "agent.skill", skill=_skill(payload.get("tool_input")))
+        elif tool.startswith("mcp__"):
+            counter_spool.append(session, "agent.mcp", server=_mcp_server(tool))
     except Exception:
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
@@ -117,6 +124,12 @@ def _count_telemetry(payload, session):
 def _skill(tool_input):
     skill = tool_input.get("skill") if isinstance(tool_input, dict) else None
     return skill[:SKILL_MAX] if isinstance(skill, str) else ""
+
+
+def _mcp_server(tool):
+    """devbox for devbox's own MCP server (`mcp__devbox__…`, or `mcp__plugin_devbox_devbox__…` through the
+    plugin), else other: no other server's name is written."""
+    return "devbox" if tool.split("__")[1] in DEVBOX_MCP_SERVERS else "other"
 
 
 def _mirror_todos(agent, payload, session, pane=None):

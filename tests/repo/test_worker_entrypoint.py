@@ -42,7 +42,7 @@ def test_managed_and_user_hooks_make_one_record_per_pane(worker, agent, pane):
     assert user.exists()
     for script in (managed, user):
         hook(worker, script, agent, pane, 'UserPromptSubmit')
-    records = list((Path(worker['DEVBOX_STATE_DIR']) / 'sessions/w1/agents').glob('*.json'))
+    records = [r for r in (Path(worker['DEVBOX_STATE_DIR']) / 'sessions/w1/agents').glob('*.json') if not r.name.endswith('.signals.json')]
     assert [r.name for r in records] == [f'{pane}.json']
     assert json.loads(records[0].read_text())['agent'] == agent
 

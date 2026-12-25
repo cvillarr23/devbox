@@ -213,6 +213,7 @@ def test_the_values_match_the_rollup():
     assert catalog.LIFETIME_EDGES == stats.LIFETIME_EDGES
     assert catalog.TICK_EDGES == stats.TICK_EDGES
     assert catalog.EFFORTS == stats.EFFORTS
+    assert all(catalog.EVENTS[metric].value.edges == edges for _, metric, edges in stats.TURN_COUNTS)
     assert set(stats.EFFORTS) == {e for levels in spawn.EFFORTS.values() for e in levels} | {'default'}
     assert {metric for _, metric in stats.SIGNAL_COUNTS} <= set(catalog.EVENTS)
 

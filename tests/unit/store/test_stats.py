@@ -401,3 +401,39 @@ def test_a_flood_stays_under_the_file_cap_and_drops_the_oldest_days_first(state,
     kept = [json.loads(line)['day'] for line in path.read_text().splitlines()]
     assert path.stat().st_size <= 3000 + 400 and kept == sorted(kept) and kept[-1] == TODAY and '2026-06-01' not in kept
     assert dropped(stats.report(1, now=NOW)['days'], 'cap') >= 1 and report['days'][0]['day'] == TODAY
+
+
+def histogram(row, name, **fields):
+    found = [h['counts'] for h in row['histograms'] if h['name'] == name and fields.items() <= h['fields'].items()]
+    return found[0] if found else None
+
+
+def test_an_ended_session_counts_its_turns_once_over_all_its_days():
+    yesterday = NOW - DAY
+    days = {BEFORE: {'prompts': 4, 'answers': 4, 'idle_seconds': 100, 'waiting_seconds': 30},
+            YESTERDAY: {'prompts': 3, 'answers': 2, 'idle_seconds': 500.5, 'waiting_seconds': 60}}
+    archived('talker', yesterday, 600, resume={'agent': 'claude', 'session_id': 'c1'},
+             sidecar={'agent': 'claude', 'env_type': 'local', 'turns': True, 'days': days})
+    archived('old-hooks', yesterday, 600, resume={'agent': 'claude', 'session_id': 'c2'},
+             sidecar={'agent': 'claude', 'env_type': 'local', 'days': {YESTERDAY: spent(1.0)}})
+    rows = stats.report(3, now=NOW)['days']
+    row = rows[1]
+    assert rows[0]['histograms'] == [] and telemetry_catalog.validate_row(row) == row
+    # 7 prompts, 6 answers, 600.5 s idle and 90 s waiting, each in its bucket; the session without turn counts adds nothing.
+    assert histogram(row, 'agent.prompts', role='worker') == [0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+    assert histogram(row, 'agent.answers', role='worker') == [0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+    assert histogram(row, 'agent.idle_seconds', role='worker') == [0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+    assert histogram(row, 'agent.waiting_seconds', role='worker') == [0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+
+
+def test_the_sidecar_keeps_turn_totals_per_day():
+    live('w')
+    signals = {'session_id': 'c1', 'turns': {'prompts': 2, 'answers': 1, 'idle_seconds': 30, 'waiting_seconds': 5}}
+    agent = {'agent': 'claude', 'updated_at': 1, 'signals': signals}
+    stats.record('w', stats.observation({'agents': [agent]}), 'local', now=NOW - DAY)
+    signals['turns'] = {'prompts': 5, 'answers': 4, 'idle_seconds': 90, 'waiting_seconds': 5}
+    stats.record('w', stats.observation({'agents': [agent]}), 'local', now=NOW)
+    car = json.loads((Path(store.session_dir('w')) / stats.SIDECAR).read_text())
+    assert car['turns'] is True
+    assert car['days'] == {YESTERDAY: {'prompts': 2, 'answers': 1, 'idle_seconds': 30, 'waiting_seconds': 5},
+                           TODAY: {'prompts': 3, 'answers': 3, 'idle_seconds': 60}}
