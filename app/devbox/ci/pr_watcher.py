@@ -1,8 +1,8 @@
 """Tell sessions about their PR's events: merged, reviewed, failed checks, and CI finishing for a wait.
 
-One `gh api graphql` search per cycle with the runtime's own `gh` auth. A PR
-belongs to the session whose view URL is in the PR body, else the one whose
-cwd has the PR's repository and head branch checked out. Remote sessions report
+One `gh api graphql` request per cycle with the runtime's own `gh` auth: two searches, the open PRs and those
+closed within MERGED_WINDOW. A PR belongs to the session whose view URL is in the PR body, else the one whose
+cwd has the PR's repository and head branch checked out, read once per session per cycle. Remote sessions report
 their checkout when the watcher asks the helper; messages reach them through the router.
 While an agent waits on CI (ci_waits), wait_cycle polls the waited PRs every WAIT_TICKS and ends each wait
 with one message.
@@ -46,9 +46,9 @@ PR_FIELDS = """
   reviews(last: 10) { nodes { id state author { login } } }
   commits(last: 1) { nodes { commit { """ + COMMIT_FIELDS + """ } } }
 """
-QUERY = """
-query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {""" + PR_FIELDS + """} } } }
-"""
+# Two plain searches, not one `(is:open OR closed:>=DATE)`: GitHub's issue search returns nothing for an OR group.
+SEARCH = """search(query: $%s, type: ISSUE, first: 50) { nodes { ... on PullRequest {""" + PR_FIELDS + """} } }"""
+QUERY = "query($open: String!, $closed: String!) { open: %s closed: %s }" % (SEARCH % "open", SEARCH % "closed")
 # One PR by ref, for the PRs a session lists in its meta that the author/branch search did not return.
 PR_QUERY = """
 query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
@@ -181,6 +181,7 @@ _fetched = {}  # listed ref (lowercase) -> when it was last fetched
 FETCH_CONCURRENCY = 4
 FETCH_TIMEOUT = 15
 LISTED_BUDGET = 45  # seconds for all listed-PR fetches of one cycle, so the poll loop is never held for long
+CHECKOUT_BUDGET = 20  # seconds for reading every session's checkout in one cycle
 
 
 def _key(ref):
@@ -347,30 +348,52 @@ def _repo_of(url):
     return "/".join(url.split("/")[-2:]).lower()
 
 
-async def owner(rt, pr):
-    """The session that owns PR, or None."""
-    local = {n: e for n, e in rt.sessions.items() if e["target"]["type"] == "local"}
+def _checkout_readable(rt, name, entry):
+    """True for a local session, and for a remote one while its helper is connected."""
+    return entry["target"]["type"] == "local" or (entry["connection"] == "connected" and name in rt.remotes)
+
+
+async def _checkout(rt, name, entry):
+    """(repo, branch) checked out in the cwd of session NAME, or None: git for a local session, its helper for a
+    remote one. A helper without the operation, or briefly unreachable, is no match, not a disconnect."""
+    if entry["target"]["type"] == "local":
+        branch = await _git(entry["cwd"], "rev-parse", "--abbrev-ref", "HEAD")
+        return (_repo_of(await _git(entry["cwd"], "remote", "get-url", "origin")), branch) if branch else None
+    try:
+        seen = await rt.remotes[name].call({"operation": "checkout", "cwd": entry["cwd"]})
+    except (KeyError, ValueError, RuntimeError, OSError, asyncio.TimeoutError):
+        return None
+    return _repo_of(seen.get("repo", "")), seen.get("branch")
+
+
+async def _checkouts(rt):
+    """{session: (repo, branch)} for the sessions whose checkout could be read, local ones first: one read per
+    session per pass, whatever the number of PRs. Reads run a few at a time within CHECKOUT_BUDGET. One still
+    running then is not cancelled, since a cancelled helper call would leave its answer owed on the control
+    connection; its own timeout ends it, and its session matches no PR this pass."""
+    order = sorted(rt.sessions.items(), key=lambda item: item[1]["target"]["type"] != "local")
+    gate = asyncio.Semaphore(FETCH_CONCURRENCY)
+
+    async def one(name, entry):
+        async with gate:
+            return name, await _checkout(rt, name, entry)
+
+    tasks = [asyncio.ensure_future(one(n, e)) for n, e in order if _checkout_readable(rt, n, e)]
+    if tasks:
+        await asyncio.wait(tasks, timeout=CHECKOUT_BUDGET)
+    done = [t.result() for t in tasks if t.done() and not t.cancelled() and t.exception() is None]
+    return {name: seen for name, seen in done if seen}
+
+
+def owner(rt, pr, checkouts):
+    """The session that owns PR, or None: the one whose view URL is in the PR body, else the one with the PR's
+    repository and head branch checked out (CHECKOUTS, from _checkouts)."""
     for name in rt.sessions:
         url = store.public_view_url(name)
         if url and re.search(re.escape(url) + r"(?![\w-])", pr["body"] or ""):
             return name
-    repo = pr["repository"]["nameWithOwner"].lower()
-    for name, entry in local.items():
-        if await _git(entry["cwd"], "rev-parse", "--abbrev-ref", "HEAD") != pr["headRefName"]:
-            continue
-        if _repo_of(await _git(entry["cwd"], "remote", "get-url", "origin")) == repo:
-            return name
-    for name, entry in rt.sessions.items():
-        if entry["target"]["type"] == "local" or entry["connection"] != "connected":
-            continue
-        remote = rt.remotes.get(name)
-        try:
-            seen = await remote.call({"operation": "checkout", "cwd": entry["cwd"]}) if remote else {}
-        except (ValueError, RuntimeError, OSError, asyncio.TimeoutError):
-            continue  # a helper without the operation, or briefly unreachable: no match
-        if seen.get("branch") == pr["headRefName"] and _repo_of(seen.get("repo", "")) == repo:
-            return name
-    return None
+    wanted = (pr["repository"]["nameWithOwner"].lower(), pr["headRefName"])
+    return next((name for name, seen in checkouts.items() if seen == wanted and name in rt.sessions), None)
 
 
 def pr_for(session, uid=""):
@@ -1145,21 +1168,28 @@ async def cycle(rt):
         await work_items.refresh()
 
 
+def _searched_prs(data):
+    """The PR nodes of every search in one answer to QUERY."""
+    return [p for search in data["data"].values() for p in search["nodes"] if p]
+
+
 async def _cycle(rt):
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - MERGED_WINDOW))
-    query = "is:pr author:@me sort:updated-desc (is:open OR closed:>=%s)" % since  # closed: merged or not
     fetched = time.time()
     try:
-        data = await _gh_json(["gh", "api", "graphql", "-f", "query=" + QUERY, "-f", "q=" + query], 30)
-        prs = [p for p in data["data"]["search"]["nodes"] if p]
-    except (*GH_ERRORS, KeyError, TypeError):
+        data = await _gh_json(["gh", "api", "graphql", "-f", "query=" + QUERY,
+                               "-f", "open=is:pr author:@me is:open sort:updated-desc",
+                               "-f", "closed=is:pr author:@me closed:>=%s sort:updated-desc" % since], 30)  # merged or not
+        prs = _searched_prs(data)
+    except (*GH_ERRORS, KeyError, TypeError, AttributeError):
         return  # github_health logged it when the reads started failing
     stored = _load()
     result = dict(stored)
     matched = {}
+    checkouts = await _checkouts(rt) if prs else {}
     for pr in prs:
         ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
-        session = await owner(rt, pr)
+        session = owner(rt, pr, checkouts)
         if not session:
             continue
         matched.setdefault(session, []).append(summary(pr))

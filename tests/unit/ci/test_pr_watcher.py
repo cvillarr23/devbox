@@ -14,6 +14,7 @@ from devbox.store import environments
 from devbox.store import events
 from devbox.store import work_items
 from devbox.ci import pr_watcher
+from devbox.messaging import messages
 from devbox.runtime import runtime
 from devbox.widgets import widgets
 
@@ -396,6 +397,72 @@ def test_helper_without_checkout_operation_is_no_match_not_disconnect(env):
     assert rt.remotes["r1"].calls[0]["operation"] == "checkout"
 
 
+def github_search(monkeypatch, prs):
+    """Answer the watcher's search the way GitHub's legacy issue search does: each `-f NAME=QUERY` search returns
+    the open PRs for `is:open` and the others for `closed:>=`, and nothing at all for a parenthesized OR group."""
+    real = environments.run
+
+    def found(query):
+        if re.search(r"\(.* OR .*\)", query):
+            return []
+        return [p for p in prs if ("is:open" in query) == (p["state"] == "OPEN")]
+
+    async def fake_run(argv, data=None, timeout=20):
+        if argv[:3] != ["gh", "api", "graphql"] or "repository(" in argv[4]:
+            return await real(argv, data, timeout)
+        searches = dict(a.split("=", 1) for a in argv[4::2] if not a.startswith("query="))
+        return json.dumps({"data": {name: {"nodes": found(q)} for name, q in searches.items()}}).encode()
+
+    monkeypatch.setattr(environments, "run", fake_run)
+
+
+def test_the_search_finds_open_prs_and_prs_merged_within_the_window(env, monkeypatch):
+    rt, sent, prs = env
+    github_search(monkeypatch, prs)
+    remote(rt, "r1", repo="https://github.com/o/r", branch="feat/x")
+    remote(rt, "r2", repo="https://github.com/o/r", branch="feat/y")
+    prs.append(make_pr(isDraft=True, created_at=NOW))
+    prs.append({**make_pr(merged=True, merged_at=NOW), "number": 6, "headRefName": "feat/y"})
+    cycle(rt)
+    assert {n: s["lifecycle"] for n, s in json.loads(pr_watcher._status_path().read_text()).items()} == {
+        "r1": "draft", "r2": "merged"}
+    assert [(n, k) for n, k, _ in sent] == [("r2", "github")]
+
+
+def test_each_sessions_checkout_is_read_once_per_pass_whatever_the_number_of_prs(env):
+    rt, sent, prs = env
+    remote(rt, "r1", repo="https://github.com/o/r", branch="feat/x")
+    remote(rt, "r2", repo="https://github.com/o/r", branch="other")
+    prs.extend({**make_pr(created_at=NOW), "number": n, "headRefName": "feat/%d" % n} for n in range(6, 16))
+    prs.append(make_pr(created_at=NOW))
+    cycle(rt)
+    assert [len(rt.remotes[n].calls) for n in ("r1", "r2")] == [1, 1]
+    assert list(json.loads(pr_watcher._status_path().read_text())) == ["r1"]
+
+
+def test_a_workers_pod_childs_pr_without_a_view_url_reaches_its_pm(env, monkeypatch, tmp_path):
+    """A two-pod install: the child runs in the workers pod (a kubernetes target), its PR body has no view URL,
+    and the helper's checkout names the PR's branch. The PM's log gets the PR's lifecycle and the finished report,
+    and its digest rolls the report up into one finished line."""
+    rt, sent, prs = env
+    monkeypatch.setenv("DEVBOX_CONFIG", str(tmp_path / "config.toml"))
+    github_search(monkeypatch, prs)
+    remote(rt, "kid", repo="https://github.com/o/r.git", branch="feat/x")
+    rt.sessions["kid"]["target"] = {"type": "kubernetes", "namespace": "devbox", "selector": "app=devbox-workers"}
+    store.update_meta("kid", {"parent": "pm"})
+    uid = store.ensure_uid("kid", create=True)
+    prs[:] = [make_pr(isDraft=True, created_at=NOW)]
+    cycle(rt)
+    prs[:] = [checked(make_pr(reviewDecision="REVIEW_REQUIRED", mergeable="MERGEABLE", created_at=NOW), "SUCCESS")]
+    cycle(rt)
+    assert [(e["child"], e["from"], e["to"]) for e in events.read("pm", "pr")] == [
+        ("kid", None, "draft"), ("kid", "draft", "ready")]
+    [report] = events.read("pm", "child_finished")
+    assert (report["child"], report["child_uid"], report["ref"]) == ("kid", uid, "o/r#5")
+    body = messages.digest_due("pm", now=time.time() + messages.rollup_after() + 1, since=0)[0]
+    assert body.startswith("finished: kid o/r#5 https://github.com/o/r/pull/5")
+
+
 def test_a_session_with_two_prs_in_two_repos_shows_both(env, monkeypatch):
     rt, sent, prs = env
     prs.append(make_pr("https://d.example/view/c1", isDraft=True, created_at=NOW))
@@ -607,6 +674,19 @@ def test_gh_failure_keeps_status_file(recorded, monkeypatch):
 
     monkeypatch.setattr(environments, "run", boom)
     cycle(rt)
+    assert status() == before
+
+
+def test_an_answer_with_graphql_errors_keeps_status_file(recorded, monkeypatch):
+    rt, _ = recorded
+    cycle(rt)
+    before = status()
+
+    async def errors(argv, data=None, timeout=20):
+        return json.dumps({"data": None, "errors": [{"message": "Something went wrong"}]}).encode()
+
+    monkeypatch.setattr(environments, "run", errors)
+    asyncio.run(pr_watcher._cycle(rt))  # not swallowed by cycle's caller: the pass must skip, not raise
     assert status() == before
 
 
