@@ -551,10 +551,13 @@ def call_tool(tools, name, arguments):
     tool = tools.get(name)
     if tool is None:
         raise KeyError(name)
+    os.environ['DEVBOX_MCP_TOOL'] = name  # the gateway counts the tool's calls, by name only
     try:
         return {'content': [{'type': 'text', 'text': _text(tool['handler'](arguments))}], 'isError': False}
     except TOOL_ERRORS as exc:
         return {'content': [{'type': 'text', 'text': f'devbox: {exc}'}], 'isError': True}
+    finally:
+        os.environ.pop('DEVBOX_MCP_TOOL', None)
 
 
 def handle(tools, message):

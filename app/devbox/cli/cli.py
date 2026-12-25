@@ -54,9 +54,29 @@ class UnixHTTP(http.client.HTTPConnection):
         self.sock.connect(control_socket())
 
 
+_calling = {'command': None}  # the command line's own name, set once argparse has parsed it
+
+
 def client():
     """Who is calling the gateway, for its feature counts: `mcp` inside the MCP server, else `cli`."""
     return 'mcp' if os.environ.get('DEVBOX_CLIENT') == 'mcp' else 'cli'
+
+
+def command():
+    """The command or MCP tool this call is for, for X-Devbox-Command: only its name, never an argument. None
+    when it isn't known."""
+    return os.environ.get('DEVBOX_MCP_TOOL') if client() == 'mcp' else _calling['command']
+
+
+def name_command(name, args):
+    """Remember the command NAME, plus the action of its parsed ARGS where it has one (`msg.send`), for command()."""
+    action = next((getattr(args, field) for field in ('action', 'what') if isinstance(getattr(args, field, None), str)), None)
+    _calling['command'] = f'{name}.{action}' if action else name
+
+
+def _headers():
+    named = command()
+    return {'Content-Type': 'application/json', 'X-Devbox-Client': client(), **({'X-Devbox-Command': named} if named else {})}
 
 
 def request(path, data=None):
@@ -65,7 +85,7 @@ def request(path, data=None):
         try:
             connection.request('POST' if data is not None else 'GET', path,
                                body=json.dumps(data) if data is not None else None,
-                               headers={'Content-Type': 'application/json', 'X-Devbox-Client': client()})
+                               headers=_headers())
         except (FileNotFoundError, ConnectionRefusedError):
             raise RuntimeError(f'Cannot reach devbox: no server on the control socket {control_socket()} '
                                f'and no helper relay at {HELPER}; run this inside a devbox session') from None
@@ -1318,6 +1338,7 @@ def msg_main(argv, prog='devbox-msg'):
         parser.error('unrecognized arguments: ' + ' '.join(extras))
     if extras:
         args.words += extras
+    name_command('msg', args)
     {'send': _msg_send, 'config': _msg_config, 'inbox': _msg_inbox, 'ack': _msg_ack, 'who': _msg_who}[args.action](args)
 
 
@@ -1342,6 +1363,7 @@ def main():
         parser.add_argument('--session')
         parser.add_argument('url')
         args = parser.parse_args(sys.argv[2:])
+        name_command('open', args)
         args.session = current_session(args.session)['session']
         result = open_url(args.session, args.url, args.target)
     elif command == 'devbox-session':
@@ -1358,6 +1380,7 @@ def main():
         parser.add_argument('action', choices=('cat', 'append', 'write', 'path'))
         parser.add_argument('text', nargs='?')
         args = parser.parse_args(sys.argv[2:])
+        name_command('notes', args)
         args.session = current_session(args.session)['session']
         if args.action == 'path':
             if os.environ.get('DEVBOX_REMOTE') == '1':
@@ -1470,6 +1493,7 @@ def main():
         wait.add_argument('--state', required=True, choices=WAIT_STATES)
         wait.add_argument('--timeout', metavar='DUR', help='give up after DUR (90, 90s, 5m, 2h); default: wait forever')
         args = parser.parse_args(sys.argv[2:])
+        name_command(args.command, args)
         if args.command == 'update':
             sys.exit(run_update(args))
         if args.command == 'wait':

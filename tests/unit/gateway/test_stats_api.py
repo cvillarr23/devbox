@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.cli import cli  # noqa: E402
 from devbox.gateway import server  # noqa: E402
 from devbox.runtime import runtime  # noqa: E402
-from devbox.store import stats  # noqa: E402
+from devbox.store import stats, telemetry_scrub  # noqa: E402
 
 
 @pytest_asyncio.fixture
@@ -204,8 +204,84 @@ async def test_the_gateway_classifies_a_request_by_client_header_and_route_templ
 
 def test_the_cli_names_itself_and_the_mcp_server_names_itself(monkeypatch):
     monkeypatch.delenv('DEVBOX_CLIENT', raising=False)
+    monkeypatch.setitem(cli._calling, 'command', None)
     assert cli.client() == 'cli'
     monkeypatch.setenv('DEVBOX_CLIENT', 'mcp')
     assert cli.client() == 'mcp'
     monkeypatch.setenv('DEVBOX_CLIENT', 'anything-else')
     assert cli.client() == 'cli'
+
+
+def _counted(day):
+    return {(c['name'], tuple(c['fields'].items())): c['value'] for c in day['counters']}
+
+
+@pytest.mark.asyncio
+async def test_a_cli_or_mcp_call_is_counted_by_command_or_tool_never_by_path(tmp_path, short_dir, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    monkeypatch.setenv('DEVBOX_SOCKET', os.path.join(short_dir, 'control.sock'))
+    stats.reset_live()
+    app = server.create_app(runtime.Runtime())
+
+    async def probe(request):
+        return web.json_response({'ok': True}, status=int(request.query.get('status', 200)))
+    app.router.add_get('/api/probe/{secret}', probe)
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+        await _call_with_clients(client)
+    counted = _counted(stats.report(1)['days'][0])
+    assert counted[('cli.command', (('command', 'msg.send'), ('result', 'ok')))] == 2
+    assert counted[('cli.command', (('command', 'other'), ('result', 'ok')))] == 1
+    assert counted[('mcp.tool', (('result', 'ok'), ('tool', 'needs_add')))] == 1
+    assert counted[('mcp.tool', (('result', 'error'), ('tool', 'needs_add')))] == 1
+    assert counted[('mcp.tool', (('result', 'refused'), ('tool', 'needs_add')))] == 1
+    assert counted[('mcp.tool', (('result', 'ok'), ('tool', 'other')))] == 1
+    assert sum(v for (n, _), v in counted.items() if n in ('cli.command', 'mcp.tool')) == 7  # none from the rest
+    assert telemetry_scrub.scan(stats.report(1)['days'][0]['counters']) is None  # no name, path or address
+    stats.reset_live()
+
+
+async def _call_with_clients(client):
+    for client_header, command, path in (
+            ('cli', 'msg.send', '/api/probe/alice-fix-login'), ('cli', 'msg.send', '/api/probe/x'),
+            ('cli', 'not-a-command', '/api/probe/x'), ('mcp', 'needs_add', '/api/probe/x'),
+            ('mcp', 'needs_add', '/api/probe/x?status=400'), ('mcp', 'needs_add', '/api/probe/x?status=403'),
+            ('mcp', 'alice@example.com', '/api/probe/x'), ('cli', None, '/api/probe/x'),
+            ('alice', 'spawn', '/api/probe/x'), ('cli', 'spawn', '/healthz')):
+        headers = {'X-Devbox-Client': client_header, **({'X-Devbox-Command': command} if command else {})}
+        await client.get(path, headers=headers)
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_counts_a_feature_and_refuses_an_unknown_one(dashboard):
+    client, rt = dashboard
+    stats.reset_live()
+    events = [{'name': 'ui.feature', 'fields': {'feature': 'pm_maximize'}},
+              {'name': 'ui.feature', 'fields': {'feature': 'alice-fix-login'}}]
+    assert (await client.post('/api/telemetry/ui', json={'events': events}, headers=ORIGIN(client))).status == 200
+    counted = _counted(stats.report(1)['days'][0])
+    assert counted[('ui.feature', (('feature', 'pm_maximize'),))] == 1
+    assert counted[('telemetry.dropped', (('reason', 'bad_field'),))] == 1
+    assert not any('alice' in json.dumps(k) for k in counted)
+    stats.reset_live()
+
+
+def test_the_cli_names_its_command_and_action_but_no_argument(monkeypatch):
+    import argparse
+    monkeypatch.delenv('DEVBOX_CLIENT', raising=False)
+    monkeypatch.setitem(cli._calling, 'command', None)
+    cli.name_command('msg', argparse.Namespace(action='send', words=['alice-fix-login', 'secret text']))
+    assert cli.command() == 'msg.send' and cli.client() == 'cli'
+    cli.name_command('spawn', argparse.Namespace(name='alice-fix-login', prompt='secret text'))
+    assert cli.command() == 'spawn'
+    assert cli._headers() == {'Content-Type': 'application/json', 'X-Devbox-Client': 'cli', 'X-Devbox-Command': 'spawn'}
+
+
+def test_every_cli_command_is_in_the_telemetry_catalog():
+    import re
+    from devbox.store import telemetry_catalog
+    named = set(re.findall(r"sub\.add_parser\('([a-z-]+)'", Path(cli.__file__).read_text()))
+    named -= {'send', 'config', 'inbox', 'ack', 'who'}  # devbox msg's own, listed as msg.<action>
+    top = {c.partition('.')[0] for c in telemetry_catalog.CLI_COMMANDS}
+    assert named <= top, sorted(named - top)

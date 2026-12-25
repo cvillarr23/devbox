@@ -183,6 +183,29 @@ PUBLIC_SKILLS = ("superpowers.brainstorming", "superpowers.diagnosing-superpower
                  "superpowers.test-driven-development", "superpowers.using-git-worktrees", "superpowers.using-superpowers",
                  "superpowers.verification-before-completion", "superpowers.writing-plans", "superpowers.writing-skills",
                  "frontend-design.frontend-design")
+# How a CLI or MCP call ended, from the gateway's response: refused is a 401 or 403.
+RESULTS = ("ok", "error", "refused")
+# The dashboard's features, counted once each by the page (app/web/ui/app/telemetry.js keeps the same list).
+UI_FEATURES = ("pm_maximize", "pm_rail", "prompt_card", "widget_needs", "widget_todo", "widget_activity", "widget_notes",
+               "widget_work", "widget_settings", "widget_agents", "widget_usage", "other")
+# `devbox` commands as the CLI names them in X-Devbox-Command: the command, plus its action where it has one.
+CLI_COMMANDS = ("todo.add", "todo.start", "todo.done", "todo.block", "todo.complete", "todo.list", "needs.add",
+                "needs.list", "needs.done", "needs.dismiss", "needs.merge", "board.show", "board.order", "board.dep",
+                "journal.add", "journal.import", "journal.list", "handoff.write", "handoff.show", "widget.list",
+                "widget.get", "widget.set", "widget.patch", "succeed", "session.set", "wait-ci", "watch.child",
+                "watch.pr", "watch.run", "watch.list", "watch.cancel", "attention.dismiss", "attention.snooze", "attention.seen", "attention.unseen",
+                "attention.workflow", "doctor", "report", "stats",
+                "telemetry.on", "telemetry.off", "telemetry.status", "update", "env.list", "env.bootstrap", "forward", "spawn",
+                "kill", "adopt", "detach",
+                "events", "prompts", "wait", "msg.send", "msg.config", "msg.inbox", "msg.ack", "msg.who",
+                "notes.cat", "notes.append", "notes.write", "open", "other")
+# The MCP server's tools (mcp_server._tools(), a test checks).
+MCP_TOOLS = ("notes_read", "notes_append", "open_url", "msg_send", "msg_inbox", "session_spawn", "session_succeed",
+             "session_kill", "session_wait", "session_set", "session_attention", "widget_get", "widget_patch",
+             "needs_add", "needs_list", "needs_done", "todo_add", "todo_list", "todo_start", "todo_done", "todo_block",
+             "todo_complete", "board_show", "board_order", "board_dep", "journal_add", "journal_list", "journal_import",
+             "handoff_write", "handoff_show", "session_prompts", "session_prompt_answer", "ci_wait", "session_watch",
+             "other")
 # Why a row or event was not counted or sent: the local counters' own reasons, then the scrubber's.
 DROP_REASONS = ("cap", "unknown_event", "bad_field", "late", "bad_request", "secret", "long_run", "email", "url", "ip",
                 "path", "hostname", "identity")
@@ -231,6 +254,11 @@ EVENTS = {e.name: e for e in (
     _counter("error.user_action", "Dashboard actions that failed or were refused.", result=Field(Enum(("failed", "refused")))),
     _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.",
              reason=Field(Enum(DROP_REASONS))),
+    _counter("ui.feature", "Dashboard features used, counted by the page.", feature=Field(Enum(UI_FEATURES))),
+    _counter("cli.command", "devbox CLI commands that reached the gateway, by command and result.",
+             command=Field(Enum(CLI_COMMANDS)), result=Field(Enum(RESULTS))),
+    _counter("mcp.tool", "MCP tool calls that reached the gateway, by tool and result.",
+             tool=Field(Enum(MCP_TOOLS)), result=Field(Enum(RESULTS))),
     _counter("error.status_tick", "Status-hub ticks that failed."),
     _counter("error.exception", "Uncaught exceptions, by source, built-in type and code location.",
              source=Field(Enum(("gateway", "hub", "helper"))), exc_type=Field(Enum(EXCEPTIONS + ("other",))),

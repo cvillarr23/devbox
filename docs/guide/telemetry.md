@@ -61,10 +61,12 @@ Schema version: 1.
 | `agent.subagents` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Subagents that finished. |
 | `agent.tokens` | 1 | counter | number from 0 to 1000000000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
 | `agent.tool_failures` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Tool calls that failed. |
+| `cli.command` | 1 | counter | int from 0 to 1000000000 | `command`: one of 63 values, listed below<br>`result`: ok, error, refused | devbox CLI commands that reached the gateway, by command and result. |
 | `error.event` | 1 | counter | int from 0 to 1000000000 | `kind`: stop_failure, stuck, stalled, ci_gave_up | Reliability events, by kind. |
 | `error.exception` | 1 | counter | int from 0 to 1000000000 | `source`: gateway, hub, helper<br>`exc_type`: one of 56 values, listed below<br>`frame`: hash8 | Uncaught exceptions, by source, built-in type and code location. |
 | `error.status_tick` | 1 | counter | int from 0 to 1000000000 | none | Status-hub ticks that failed. |
 | `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
+| `mcp.tool` | 1 | counter | int from 0 to 1000000000 | `tool`: one of 35 values, listed below<br>`result`: ok, error, refused | MCP tool calls that reached the gateway, by tool and result. |
 | `perf.remote_snapshot_age_seconds` | 1 | histogram | counts over edges 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown | Age of the remote helper snapshot at each status tick. |
 | `perf.spawn_seconds` | 1 | histogram | counts over edges 0.5, 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown<br>`agent`: claude, codex, unknown | From a spawn request to the agent's first SessionStart. |
 | `perf.status_tick_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | none | How long status-hub ticks took. |
@@ -72,18 +74,25 @@ Schema version: 1.
 | `perf.ws_reconnect` | 1 | counter | int from 0 to 1000000000 | `env_type`: local, ssh, kubernetes, other, unknown<br>`side`: server, tree_stream | Terminal relays that ended without a client close, and tree stream reconnects. |
 | `pr.merged` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Pull requests merged, by the role of the session that opened them. |
 | `telemetry.dropped` | 1 | counter | int from 0 to 1000000000 | `reason`: one of 13 values, listed below | Events or rows that were not counted or sent, by reason. |
+| `ui.feature` | 1 | counter | int from 0 to 1000000000 | `feature`: one of 12 values, listed below | Dashboard features used, counted by the page. |
 
 Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubernetes, native; `platform`: linux, darwin; `arch`: x86_64, arm64; `env_types`: list of local, ssh, kubernetes.
 
+`command`: `todo.add`, `todo.start`, `todo.done`, `todo.block`, `todo.complete`, `todo.list`, `needs.add`, `needs.list`, `needs.done`, `needs.dismiss`, `needs.merge`, `board.show`, `board.order`, `board.dep`, `journal.add`, `journal.import`, `journal.list`, `handoff.write`, `handoff.show`, `widget.list`, `widget.get`, `widget.set`, `widget.patch`, `succeed`, `session.set`, `wait-ci`, `watch.child`, `watch.pr`, `watch.run`, `watch.list`, `watch.cancel`, `attention.dismiss`, `attention.snooze`, `attention.seen`, `attention.unseen`, `attention.workflow`, `doctor`, `report`, `stats`, `telemetry.on`, `telemetry.off`, `telemetry.status`, `update`, `env.list`, `env.bootstrap`, `forward`, `spawn`, `kill`, `adopt`, `detach`, `events`, `prompts`, `wait`, `msg.send`, `msg.config`, `msg.inbox`, `msg.ack`, `msg.who`, `notes.cat`, `notes.append`, `notes.write`, `open`, `other`.
+
 `exc_type`: `arithmeticerror`, `assertionerror`, `attributeerror`, `baseexception`, `baseexceptiongroup`, `blockingioerror`, `brokenpipeerror`, `buffererror`, `childprocesserror`, `connectionabortederror`, `connectionerror`, `connectionrefusederror`, `connectionreseterror`, `eoferror`, `exception`, `exceptiongroup`, `fileexistserror`, `filenotfounderror`, `floatingpointerror`, `generatorexit`, `importerror`, `indentationerror`, `indexerror`, `interruptederror`, `isadirectoryerror`, `keyboardinterrupt`, `keyerror`, `lookuperror`, `memoryerror`, `modulenotfounderror`, `nameerror`, `notadirectoryerror`, `notimplementederror`, `oserror`, `overflowerror`, `permissionerror`, `processlookuperror`, `recursionerror`, `referenceerror`, `runtimeerror`, `stopasynciteration`, `stopiteration`, `syntaxerror`, `systemerror`, `systemexit`, `taberror`, `timeouterror`, `typeerror`, `unboundlocalerror`, `unicodedecodeerror`, `unicodeencodeerror`, `unicodeerror`, `unicodetranslateerror`, `valueerror`, `zerodivisionerror`, `other`.
+
+`feature`: `pm_maximize`, `pm_rail`, `prompt_card`, `widget_needs`, `widget_todo`, `widget_activity`, `widget_notes`, `widget_work`, `widget_settings`, `widget_agents`, `widget_usage`, `other`.
 
 `reason`: `cap`, `unknown_event`, `bad_field`, `late`, `bad_request`, `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname`, `identity`.
 
 `skill`: `devbox-bao-elevate`, `devbox-browser`, `devbox-handoff`, `devbox-journal`, `devbox-msg`, `devbox-needs`, `devbox-notes`, `devbox-spawn`, `devbox-todo`, `devbox-work-manager`, `superpowers.brainstorming`, `superpowers.diagnosing-superpowers`, `superpowers.dispatching-parallel-agents`, `superpowers.executing-plans`, `superpowers.finishing-a-development-branch`, `superpowers.receiving-code-review`, `superpowers.requesting-code-review`, `superpowers.subagent-driven-development`, `superpowers.systematic-debugging`, `superpowers.test-driven-development`, `superpowers.using-git-worktrees`, `superpowers.using-superpowers`, `superpowers.verification-before-completion`, `superpowers.writing-plans`, `superpowers.writing-skills`, `frontend-design.frontend-design`, `other`.
 
+`tool`: `notes_read`, `notes_append`, `open_url`, `msg_send`, `msg_inbox`, `session_spawn`, `session_succeed`, `session_kill`, `session_wait`, `session_set`, `session_attention`, `widget_get`, `widget_patch`, `needs_add`, `needs_list`, `needs_done`, `todo_add`, `todo_list`, `todo_start`, `todo_done`, `todo_block`, `todo_complete`, `board_show`, `board_order`, `board_dep`, `journal_add`, `journal_list`, `journal_import`, `handoff_write`, `handoff_show`, `session_prompts`, `session_prompt_answer`, `ci_wait`, `session_watch`, `other`.
+
 <!-- telemetry-catalog:end -->
 
-The dashboard feature, CLI command and MCP tool counts, and the terminal-switch latency, are added by their own changes.
+`ui.feature` counts a dashboard feature the page reports in a batch once a minute: the PM workspace maximize and rail toggle, a prompt card answered, and a widget opened. `cli.command` and `mcp.tool` count a call that reached the gateway, by the command or tool's name (the `X-Devbox-Command` header) and how it ended (`ok`, `error`, or `refused` for a 401 or 403). An argument, a session name, a URL or a path is never sent: a name the catalog doesn't list counts as `other`. The terminal-switch latency is added by its own change.
 
 **Performance.** `perf.status_tick_seconds` times each status-hub tick, and failed ticks count in `error.status_tick`. `perf.spawn_seconds` runs from the spawn request to the agent's first `SessionStart`, for sessions spawned on the gateway host (a remote helper's spawns are not timed yet). `perf.remote_snapshot_age_seconds` is the age of each remote session's helper snapshot at every tick. `perf.ws_reconnect{side=server}` counts terminal relays the terminal ended without a client close. Edges are in seconds: ticks and terminal switches 0.025 to 5, spawns 0.5 to 120, snapshot age 1 to 120.
 

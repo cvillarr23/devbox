@@ -4,6 +4,7 @@ import {render} from './index.js';
 import {releaseShell} from './child.js';
 import {leaseEvent, watchTyping} from './typing.js';
 import {releaseWhenHidden} from '../ui/terminal/hidden-release.js';
+import {devboxTelemetry} from '../ui/app/telemetry.js';
 
 let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
 const frames = new Map();  // child -> {iframe, loaded}: its terminal, loaded once (see syncFrames)
@@ -65,6 +66,7 @@ const maxWanted = () => M.maxActive(maximized, ws.mode, ws.state && ws.state.nod
 const maxShown = () => maxWanted() && !(ws.ctx.panel && !ws.ctx.panel.hidden);
 
 export function setMaximized(on) {
+  if (on && !maximized) devboxTelemetry.feature('pm_maximize');
   maximized = on;
   render();
   syncFrames();

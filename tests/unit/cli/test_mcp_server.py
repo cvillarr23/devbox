@@ -303,3 +303,17 @@ def test_wait_ci_for_another_session_never_sends_the_callers_pane(monkeypatch):
     monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {})
     cli.wait_ci_request('add', 'o/r#5', session='other')
     assert calls == [('other', 'wait-ci', {'action': 'add', 'pr': 'o/r#5'})]
+
+
+def test_every_mcp_tool_is_in_the_telemetry_catalog():
+    from devbox.store import telemetry_catalog
+    assert {name for name, *_ in mcp_server._tools()} <= set(telemetry_catalog.MCP_TOOLS)
+
+
+def test_a_tool_call_names_the_tool_in_the_command_header(monkeypatch):
+    from devbox.cli import cli
+    monkeypatch.setenv('DEVBOX_CLIENT', 'mcp')
+    seen = []
+    tools = {'notes_read': {'handler': lambda arguments: seen.append((cli.client(), cli.command())) or 'x'}}
+    mcp_server.call_tool(tools, 'notes_read', {})
+    assert seen == [('mcp', 'notes_read')] and cli.command() is None

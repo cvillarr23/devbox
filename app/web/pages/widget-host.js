@@ -7,6 +7,7 @@
 // mounted by LegacyWidget. A mount widget may also define refresh(ctx) (the tab is visible again
 // or the session reconnected), onCollapse(ctx), onExpand(ctx) and unmount(el, ctx).
 import {html, render, Component, Badge, Stack, LegacyWidget, Menu, Empty, Button, pollScheduler, browserEnv, registry, useState, useEffect, useMemo, useRef} from 'devbox/ui';
+import {devboxTelemetry} from '../ui/app/telemetry.js';
 import {resolveLayout, overrideOf, saveLayout, failedSave, retryOf, withFold, withHidden, moved} from '../ui/session/layout-model.js';
 
 // A per-widget ctx on top of the page's shared BASE ctx (whose getters stay live).
@@ -126,7 +127,7 @@ export function WidgetSlot({widget, base, closed, onFold, env, onBadge}) {
   // A hidden widget leaves no count behind in what mirrors its badge.
   useEffect(() => () => { if (onBadge) onBadge(widget.id, null); }, []);
   const Shell = registry.get('widget-shell');
-  return html`<${Shell} title=${widget.title || widget.id} heading=${2} badge=${badgeNode(badge)} open=${!closed} onToggle=${(next) => onFold(widget.id, !next)}>
+  return html`<${Shell} title=${widget.title || widget.id} heading=${2} badge=${badgeNode(badge)} open=${!closed} onToggle=${(next) => { if (next) devboxTelemetry.feature('widget_' + widget.id); onFold(widget.id, !next); }}>
     <${WidgetBoundary} key=${widget.id}><${WidgetBody} widget=${widget} base=${base} open=${!closed} setBadge=${setBadge} env=${env}/><//><//>`;
 }
 
