@@ -577,19 +577,16 @@ def run_stats_installs(args):
     try:
         from devbox.store import stats_collector  # not in the helper bundle: only the gateway's machine has it
     except ImportError:
-        print('devbox stats %s runs on the machine that hosts the gateway' % args.stats_action, file=sys.stderr)
-        return 1
+        return fail('devbox stats %s runs on the machine that hosts the gateway' % args.stats_action)
     if args.stats_action == 'installs':
         print('\n'.join(install_lines(stats_collector.installs())))
         return 0
     if os.environ.get('DEVBOX_SESSION'):
-        print('Add, revoke or forget installs from your own terminal or the Settings page, not inside a session', file=sys.stderr)
-        return 1
+        return fail('Add, revoke or forget installs from your own terminal or the Settings page, not inside a session')
     try:
         print(_change_install(stats_collector, args))
     except (ValueError, LookupError) as e:
-        print(str(e).strip('"\''), file=sys.stderr)
-        return 1
+        return fail(str(e))
     return 0
 
 
