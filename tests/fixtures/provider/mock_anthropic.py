@@ -2,7 +2,7 @@
 
 `POST /v1/messages` answers a prompt that contains TOOL_MARKER with a Bash tool_use (TOOL_COMMAND), a tool
 result with text, and anything else (titles, the auto-mode check, prompt suggestions) with a short text.
-It streams when the request asks to. `/v1/messages/count_tokens` gives a fixed count.
+It streams when the request asks to. With `fail_status` every Messages request fails with that status. `/v1/messages/count_tokens` gives a fixed count.
 
 Every request is logged as {path, model, auth, stream, tools, mentions}, where `auth` names the auth headers
 sent (`bearer`, `x-api-key`) and never their values, and `mentions` lists which of MARKERS the request's text
@@ -26,8 +26,8 @@ MARKERS = (TOOL_MARKER, MESSAGE_MARKER)
 class MockProvider:
     """The server on a free local port, run on a daemon thread. `requests` is the log."""
 
-    def __init__(self, port=0, echo=False):
-        self.requests, self.echo = [], echo
+    def __init__(self, port=0, echo=False, fail_status=None):
+        self.requests, self.echo, self.fail_status = [], echo, fail_status
         self.server = ThreadingHTTPServer(('127.0.0.1', port), _handler(self))
         self.url = 'http://127.0.0.1:%d' % self.server.server_address[1]
 
@@ -58,6 +58,8 @@ def _handler(mock):
                 return self._json({'input_tokens': 1000})
             if path != '/v1/messages':
                 return self._json({'type': 'error', 'error': {'type': 'not_found_error', 'message': path}}, 404)
+            if mock.fail_status:
+                return self._json({'type': 'error', 'error': {'type': 'api_error', 'message': 'mock failure'}}, mock.fail_status)
             message = reply(body)
             if body.get('stream'):
                 return self._stream(message)
