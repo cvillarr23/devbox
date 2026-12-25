@@ -26,6 +26,7 @@ export {Card, SessionCard} from './containers/card.js';
 export {Empty, ErrorRetry, Loading} from './base/states.js';
 export {TopBar, PageActions} from './containers/topbar.js';
 export {NewSessionModal} from './session/new-session.js';
+export {ProviderFields, useSpawnChoices} from './session/provider-fields.js';
 export {Field, Input, Textarea, Select, Switch, Seg} from './base/fields.js';
 export {Combobox} from './base/combobox.js';
 export {Menu} from './containers/menu.js';

@@ -12,15 +12,23 @@ function warmth(usage, nowMs) {
   return {age, ttl, state: ttl === null ? 'unknown' : age < ttl / 2 ? 'warm' : age < ttl ? 'cooling' : 'cold'};
 }
 
+// The context against the model's window when it is known ("92k / 1M"), and on a provider that bills
+// per token the cost so far (" · $0.41"). A subscription or an unpriced provider shows tokens only.
+function amount(usage) {
+  if (!usage || typeof usage.context !== 'number') return '';
+  const ctx = tokens(usage.context) + (usage.window > 0 ? ' / ' + tokens(usage.window) : '');
+  return ctx + (usage.billing === 'per_token' && typeof usage.cost === 'number' ? ' · $' + usage.cost.toFixed(2) : '');
+}
+
 function describe(usage, nowMs) {
   if (!usage || typeof usage.context !== 'number') return null;
   const w = warmth(usage, nowMs);
-  const ctx = tokens(usage.context);
-  if (!w) return {text: ctx, tone: 'unknown', title: 'Context ' + usage.context + ' tokens'};
+  const ctx = amount(usage);
+  if (!w) return {text: ctx, tone: 'unknown', title: 'Context ' + usage.context + ' tokens' + (usage.window > 0 ? ' of ' + usage.window : '')};
   const tone = {warm: 'good', cooling: 'warn', cold: 'bad', unknown: 'muted'}[w.state];
-  const title = 'Context ' + usage.context + ' tokens; last turn ' + span(w.age) + ' ago; cache ' + w.state +
+  const title = 'Context ' + usage.context + ' tokens' + (usage.window > 0 ? ' of ' + usage.window : '') + '; last turn ' + span(w.age) + ' ago; cache ' + w.state +
     (w.ttl ? ' (lifetime ' + span(w.ttl) + ')' : ' (lifetime not recorded)');
   return {text: ctx + (w.state === 'unknown' ? ' · ' + span(w.age) : ' · ' + w.state), tone, title};
 }
 
-export {describe, warmth, tokens, span};
+export {describe, amount, warmth, tokens, span};

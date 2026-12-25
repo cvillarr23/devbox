@@ -110,6 +110,10 @@ function spawnBody(parent, f) {
   const agent = f.agent === 'codex' ? 'codex' : 'claude';
   body.agent = agent;
   for (const k of ['model', 'effort']) if (String(f[k] || '').trim()) body[k] = String(f[k]).trim();
+  if (f.provider) {
+    if (agent !== 'claude' && f.provider !== 'plan') throw new Error('A model provider is only for claude');
+    body.provider = f.provider;
+  }
   if (f.permission_mode) {
     if (agent !== 'claude') throw new Error('Permission mode is only for claude');
     body.permission_mode = f.permission_mode;

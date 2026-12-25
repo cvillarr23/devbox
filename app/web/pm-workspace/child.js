@@ -1,6 +1,7 @@
 // The child pane: the child's header, its prompt cards and links, a scratch shell's view, and the
 // New child form, drawn with the components into the pane's boxes.
-import {html, render, useState, useEffect, useRef, Badge, Button, CiWaitBadge, Empty, Field, Input, Select, Textarea, StateDot, LifecycleStrip, registry} from 'devbox/ui';
+import {html, render, useState, useEffect, useRef, Badge, Button, CiWaitBadge, Empty, Field, Input, Select, Textarea, StateDot, LifecycleStrip, ProviderFields, useSpawnChoices, registry} from 'devbox/ui';
+import {defaultProvider} from '../ui/session/provider-model.js';
 import {cardPr} from '../ui/session/home-model.js';
 import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
 import {post} from './dom.js';
@@ -118,14 +119,19 @@ function closeForm(next) {
 const AGENTS = [{value: 'claude', label: 'Claude'}, {value: 'codex', label: 'Codex'}];
 const MODES = [{value: '', label: 'auto (default)'}, {value: 'plan', label: 'plan'}, {value: 'auto', label: 'auto'}];
 
-// Only what was filled in is sent, checked the way `devbox spawn` checks it (M.spawnBody).
+// Only what was filled in is sent, checked the way `devbox spawn` checks it (M.spawnBody). The child
+// starts in its parent's environment, on that environment's default provider unless another is picked.
 function NewChild() {
-  const [f, setF] = useState({name: '', agent: 'claude', model: '', permission_mode: '', worktree: '', cwd: '', prompt: ''});
+  const environment = (ws.state.nodes[ws.ctx.pm] || {}).environment || '';
+  const {envs, providers, error: loadError} = useSpawnChoices();
+  const env = (envs || []).find((e) => e.name === environment);
+  const [f, setF] = useState({name: '', agent: 'claude', provider: 'plan', model: '', permission_mode: '', worktree: '', cwd: '', prompt: ''});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const alertBox = useRef(null);
   useEffect(() => { if (error && alertBox.current) alertBox.current.focus(); }, [error]);  // the submit button keeps focus otherwise
-  const set = (k) => (v) => setF({...f, [k]: v, ...(k === 'agent' && v !== 'claude' ? {permission_mode: ''} : {})});
+  useEffect(() => { if (envs) setF((g) => ({...g, provider: defaultProvider(g.agent, env, providers), model: ''})); }, [envs, providers]);
+  const set = (k) => (v) => setF(childForm(f, k, v, env, providers));
   const submit = async (e) => {
     e.preventDefault();
     setError('');
@@ -143,13 +149,23 @@ function NewChild() {
   return html`<form class="ws-newform" onSubmit=${submit}><strong>New child of ${ws.ctx.pm}</strong>
     <${Field} id="nc-name" label="Name (optional)"><${Input} id="nc-name" value=${f.name} onInput=${set('name')} placeholder="generated from the parent when empty"/><//>
     <${Field} id="nc-agent" label="Agent"><${Select} id="nc-agent" value=${f.agent} options=${AGENTS} onChange=${set('agent')}/><//>
-    <${Field} id="nc-model" label="Model (optional)"><${Input} id="nc-model" value=${f.model} onInput=${set('model')} placeholder="opus, sonnet, haiku or a codex model"/><//>
+    <${ProviderFields} id="nc" agent=${f.agent} environment=${environment} providers=${providers} provider=${f.provider} model=${f.model}
+      onProvider=${set('provider')} onModel=${set('model')} hint="Children never inherit the parent’s provider."/>
     <${Field} id="nc-mode" label="Permission mode"><${Select} id="nc-mode" value=${f.permission_mode} options=${MODES} disabled=${f.agent !== 'claude'} onChange=${set('permission_mode')}/><//>
     <${Field} id="nc-worktree" label="Worktree branch (optional)"><${Input} id="nc-worktree" value=${f.worktree} onInput=${set('worktree')} placeholder="feat/x: a new worktree beside the parent’s repository"/><//>
     <${Field} id="nc-cwd" label="Working directory (optional)"><${Input} id="nc-cwd" value=${f.cwd} onInput=${set('cwd')} placeholder="instead of a worktree"/><//>
     <${Field} id="nc-prompt" label="Prompt"><${Textarea} id="nc-prompt" value=${f.prompt} onInput=${set('prompt')}/><//>
     <div class="ws-actions"><${Button} type="submit" variant="primary" loading=${busy}>Start child<//><${Button} onClick=${() => closeForm(null)}>Cancel<//></div>
-    ${error && html`<div role="alert" tabIndex="-1" ref=${alertBox}><${Empty} err title=${error}/></div>`}</form>`;
+    ${(error || loadError) && html`<div role="alert" tabIndex="-1" ref=${alertBox}><${Empty} err title=${error || loadError}/></div>`}</form>`;
+}
+
+// The form after field K is set to V. A new agent picks the environment's default provider for it again
+// and drops a permission mode Codex has none of; a new agent or provider clears the model.
+function childForm(f, k, v, env, providers) {
+  const next = {...f, [k]: v};
+  if (k === 'agent') Object.assign(next, {provider: defaultProvider(v, env, providers), model: '', ...(v !== 'claude' ? {permission_mode: ''} : {})});
+  if (k === 'provider') next.model = '';
+  return next;
 }
 
 // --- links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session ---

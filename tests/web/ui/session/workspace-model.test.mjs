@@ -308,3 +308,9 @@ test('an answer to a replacement prompt keeps its state under the replacement, n
   assert.equal(none.gone,true);
   assert.equal(M.afterAnswer({kind:'error',message:'x'},'kid/p1','kid/p2',keyFor).statusKey,'kid/p2');
 });
+
+test('a child names its provider, and codex takes only the plan',()=>{
+  assert.deepEqual(M.spawnBody('pm',{agent:'claude',provider:'ogo',model:'glm-5.3'}),{parent:'pm',agent:'claude',model:'glm-5.3',provider:'ogo'});
+  assert.equal(M.spawnBody('pm',{agent:'codex',provider:'plan'}).provider,'plan');
+  assert.throws(()=>M.spawnBody('pm',{agent:'codex',provider:'ogo'}),/only for claude/);
+});
