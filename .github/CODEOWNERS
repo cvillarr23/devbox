@@ -1,0 +1,4 @@
+# What telemetry may send: a change here needs the maintainer's review.
+/app/devbox/store/telemetry_catalog.py @cvillarr23
+/telemetry-ingest/catalog.json @cvillarr23
+/docs/guide/telemetry.md @cvillarr23

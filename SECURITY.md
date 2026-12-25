@@ -26,7 +26,7 @@ Out of scope: an agent that is already running in a session doing what its user 
 
 ## Telemetry
 
-Telemetry is being built (epic #292). Until a release ships it, devbox sends nothing, and the commands below don't exist yet. Once it ships, it is off until the user pairs an install with a collector they run. Sending goes only to that collector. Nothing is sent to the devbox project. The design is in [docs/design/telemetry.md](docs/design/telemetry.md) and the threat model in [docs/design/telemetry-threat-model.md](docs/design/telemetry-threat-model.md).
+Telemetry is being built (epic #292). Until a release ships it, devbox sends nothing, and the commands below don't exist yet. Once it ships, it is off until the user pairs an install with a collector they run. Sending goes only to that collector. Nothing is sent to the devbox project. The design is in [docs/design/telemetry.md](docs/design/telemetry.md) and the threat model in [docs/design/telemetry-threat-model.md](docs/design/telemetry-threat-model.md). Every event and field that may be sent is listed in [docs/guide/telemetry.md](docs/guide/telemetry.md).
 
 Report these as vulnerabilities:
 

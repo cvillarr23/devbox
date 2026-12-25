@@ -12,3 +12,4 @@ How to use devbox's features, one page each. Settings and environment variables 
 - [Push notifications](notifications.md): ntfy.
 - [Session usage](usage.md): token usage and the cost estimate, and `devbox stats` for usage, cost and reliability over days.
 - [Cheap restarts](cheap-restarts.md): hand-off, then `/clear`.
+- [Telemetry](telemetry.md): what a paired install would send, what is never sent, and how to turn it off; the event catalog.

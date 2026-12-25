@@ -13,6 +13,7 @@ from devbox.agents import usage  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import history  # noqa: E402
 from devbox.store import stats  # noqa: E402
+from devbox.store import telemetry_catalog  # noqa: E402
 
 NOW = 1_798_113_600  # 2026-12-24 12:00 UTC
 DAY = 86400
@@ -149,6 +150,13 @@ def test_no_name_path_or_secret_reaches_the_rollup_or_the_report():
     for row in stats.report(30, now=NOW)['days']:
         for item in row['counters'] + row['histograms']:
             assert all(re.fullmatch(r'[a-z0-9_-]+', str(v)) for v in item['fields'].values())
+
+
+def test_every_rollup_row_passes_the_telemetry_catalog():
+    """A name or enum value the rollup writes but the catalog doesn't declare could never be pushed."""
+    fixture()
+    for row in stats.report(30, now=NOW)['days']:
+        assert telemetry_catalog.validate_row(row) == row
 
 
 def test_a_closed_day_is_kept_and_today_is_computed_again(state):
