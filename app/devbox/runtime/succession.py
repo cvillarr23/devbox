@@ -82,16 +82,18 @@ async def _spawn_successor(rt, caller, args):
     spec.setdefault('name', successor_name(caller, set(rt.sessions) | set(store.successions())))
     spec.update(environment=entry['environment'], cwd=entry['cwd'], pane=pane,
                 prompt=handoff_document(rt, caller, spec['name'], args.get('notes')))
-    provider = None if spec.get('provider') or spec['agent'] != 'claude' else _recorded_provider(caller)
+    provider = None if spec.get('provider') or spec['agent'] != 'claude' else _recorded_provider(rt, caller)
     if not provider and spec['agent'] == 'claude':
         spec.setdefault('provider', providers.PLAN)  # a plan session's successor stays off a default_provider
     return await rt.spawn(parent or None, spec, check_limit=False, provider=provider)
 
 
-def _recorded_provider(caller):
+def _recorded_provider(rt, caller):
     """The provider CALLER was spawned on, once its record matches the Settings entry (see provider_of); None for
-    the plan."""
-    return child_session.provider_of(store.read_spawn(caller))
+    the plan. The gateway's entry has it; a local session from before the entry kept it has only its spawn.json."""
+    entry = rt.sessions[caller]
+    recorded = entry.get('provider') or (store.read_spawn(caller) if entry['target']['type'] == 'local' else {})
+    return child_session.provider_of(recorded)
 
 
 def _agent_of(rt, name):

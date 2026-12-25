@@ -23,7 +23,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   envelope: the `deliver` operation stores a message's `refs` and `rollup` (messages.envelope)
 #   provider-key: the `provider-key` operation checks provider key references or saves a pasted key with the target's OpenBao login (key_ref)
 #   telemetry: snapshot states carry the counters the session's code spooled (`telemetry`, counter_spool.take)
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry')
+#   provider-session: `spawn` takes a provider's key (`key`, or `bao` to read it with the target's login) and `ensure-session` takes the session's provider (`provider_session`) from the gateway
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

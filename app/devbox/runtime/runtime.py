@@ -184,6 +184,15 @@ class Remote:
                 await self.proc.wait()
 
 
+# The provider fields a gateway entry keeps for a session on a provider (Runtime._record_provider).
+PROVIDER_ENTRY = ('provider', 'base_url', 'key_ref', 'model', 'small_model')
+
+
+def _bao_settings():
+    """The OpenBao or Vault server a helper reads a provider key with, as spawn.helper_bao takes it."""
+    return {'addr': secrets_config.addr(), 'namespace': secrets_config.namespace(), 'label': secrets_config.label()}
+
+
 # The keys that say which host or cluster a target is; path and auto_bootstrap can change without moving it.
 TARGET_IDENTITY = {'ssh': ('host',), 'kubernetes': ('context', 'namespace', 'selector', 'container')}
 
@@ -400,14 +409,16 @@ class Runtime:
                 with contextlib.suppress(Exception):  # the poll retries it
                     await self.sync_meta(name)
                     await self.sync_hook_state(name, remote)  # before the agent resumes, so its SessionStart has it
-                if restoring:
-                    await self._ensure_remote_session(name, remote, cwd)
+                recorded = (old or {}).get('provider')
+                if restoring or recorded:  # attach alone would resume it from the target's own record
+                    await self._ensure_remote_session(name, remote, cwd, recorded, target)
             used = {v['port'] for n, v in self.sessions.items() if n != name}
             port = old['port'] if old else next((p for p in range(7690, 7790) if p not in used), None)
             if port is None:
                 raise ValueError('Session capacity reached')
             entry = {'name': name, 'environment': target, 'cwd': cwd, 'port': port,
-                     'target': config, 'connection': 'starting', 'started_at': time.time()}
+                     'target': config, 'connection': 'starting', 'started_at': time.time(),
+                     **({'provider': old['provider']} if old and old.get('provider') else {})}
             self.sessions[name] = entry
             self.save()
             command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-i', '127.0.0.1', '-p', str(port),
@@ -434,15 +445,19 @@ class Runtime:
                 self.save()
                 raise
 
-    async def _ensure_remote_session(self, name, remote, cwd):
-        """Recreate NAME's zellij on its target without a viewer, resuming its agent.
+    async def _ensure_remote_session(self, name, remote, cwd, recorded=None, environment=None):
+        """Recreate NAME's zellij on its target without a viewer, resuming its agent, on RECORDED, the provider
+        in the gateway's entry, when the helper can take it (see _provider_session).
 
         A helper from before the ensure-session operation answers 'Unknown remote
         operation'; then the viewer's attach creates the session, as it always did.
         A failed create is logged only, so the terminal still connects.
         """
+        request = {'operation': 'ensure-session', 'session': name, 'cwd': cwd}
         try:
-            await remote.call({'operation': 'ensure-session', 'session': name, 'cwd': cwd}, timeout=45)
+            if 'provider-session' in remote.features:
+                request['provider_session'] = await self._provider_session(recorded, environment)
+            await remote.call(request, timeout=45)
         except Exception as exc:
             if 'Unknown remote operation' not in str(exc):
                 print('Could not recreate remote session %s on its target: %s' % (name, exc), flush=True)
@@ -1024,14 +1039,13 @@ class Runtime:
         requested = time.time()
         environment = args.get('environment') or self._default_environment(parent)
         provider = provider or self._spawn_provider(args, environment)
-        self._check_provider_target(provider, environment)
         spec = child_session.plan(args, provider)
         spec['autocompact'] = child_session.provider_window(child_session.autocompact_for(spec['workflow']), provider)
         link = self._parent_link(parent, args.get('pane'))
         if check_limit:
             self._check_spawn_limit(parent)
         spec['environment'] = environment
-        key = await self._provider_key(provider) if provider else None
+        key = await self._provider_key(provider, environment) if provider else None
         name = spec['name'] or child_session.child_name(parent, set(self.sessions))
         if name in self.sessions:
             raise ValueError('Session already exists')
@@ -1040,6 +1054,7 @@ class Runtime:
         try:
             cwd, worktree = await self._spawn_cwd(parent, spec, args.get('origin_cwd', ''))
             await self.ensure(name, spec['environment'], cwd)
+            self._record_provider(name, spec)
             self._mark_spawn(name, requested)
             if spec.get('issue'):
                 store.update_meta(name, {'work_item': spec['issue']})
@@ -1078,21 +1093,50 @@ class Runtime:
         ident = named or (self.targets.get(environment) or {}).get('default_provider')
         return child_session.registry_provider(ident) if ident else None
 
-    def _check_provider_target(self, provider, environment):
-        target = self.targets.get(environment) or {}
-        if provider and target and target['type'] != 'local':
-            raise ValueError('Provider sessions run on local environments for now; %s is %s'
-                             % (environment, target['type']))
-
-    async def _provider_key(self, provider):
-        """PROVIDER's key, read here before anything is made. A failure names the reference, never a key."""
+    async def _provider_key(self, provider, environment):
+        """PROVIDER's key for a session on ENVIRONMENT, read here before anything is made; None when that
+        environment's helper reads it: a bao: key whose login lives there. A failure names the reference, never a key."""
         if provider['key_ref'].startswith('bao:') and self.login_remote():
-            raise ValueError('%s: the %s login lives on %s, where a local session cannot read it'
-                             % (provider['key_ref'], secrets_config.label(), self.login_remote()))
+            if self.login_remote() == environment:
+                return None
+            raise ValueError('%s: the %s login lives on %s, where a session on %s cannot read it'
+                             % (provider['key_ref'], secrets_config.label(), self.login_remote(), environment))
         try:
             return await asyncio.to_thread(child_session.provider_key, provider)
         except key_ref.KeyRefError as exc:
             raise ValueError(str(exc)) from None
+
+    def _record_provider(self, name, spec):
+        """Keep the provider NAME runs on in the gateway's own entry: a remote session's spawn.json is on its
+        target, where its agent can write it, so succession and ensure-session read this instead."""
+        if spec.get('provider'):
+            self.sessions[name]['provider'] = {k: spec[k] for k in PROVIDER_ENTRY}
+            self.save()
+
+    def _provider_request(self, remote, spec, key):
+        """What a helper needs beside a spawn on SPEC's provider: KEY, or the OpenBao or Vault server to read it
+        with when the login lives there (KEY None). A helper that can't take it is refused, so a provider
+        session never starts on the target's Claude login."""
+        if not spec.get('provider'):
+            return {}
+        if 'provider-session' not in remote.features:
+            raise HelperTooOld('The helper on %s cannot run sessions on a model provider; update the target helper '
+                               '(devbox env bootstrap)' % spec['environment'])
+        return {'key': key} if key is not None else {'bao': _bao_settings()}
+
+    async def _provider_session(self, recorded, environment):
+        """What a helper's ensure-session resumes a session on: RECORDED, the provider in the gateway's entry,
+        checked against Settings again, with its key, or why not, so the helper starts no agent. {'provider':
+        None} for the plan, so the helper never takes a provider from the record its agent can write."""
+        if not recorded:
+            return {'provider': None}
+        try:
+            provider = child_session.provider_of(recorded)
+            key = await self._provider_key(provider, environment)
+        except ValueError as exc:
+            return {'provider': recorded, 'failure': str(exc)}
+        record = {k: provider[k] for k in PROVIDER_ENTRY}
+        return {'provider': record, **({'key': key} if key is not None else {'bao': _bao_settings()})}
 
     def _mark_spawn(self, name, requested):
         """Let a local session's first SessionStart time the spawn. A remote helper's hooks don't get the mark."""
@@ -1179,8 +1223,9 @@ class Runtime:
         if entry['target']['type'] == 'local':
             await asyncio.to_thread(child_session.start_agent, name, entry['cwd'], spec, prompt, key)
         else:
-            await self.remotes[name].call({'operation': 'spawn', 'session': name, 'cwd': entry['cwd'],
-                                           'spec': spec, 'prompt': prompt}, timeout=30)
+            remote = self.remotes[name]
+            await remote.call({'operation': 'spawn', 'session': name, 'cwd': entry['cwd'], 'spec': spec,
+                               'prompt': prompt, **self._provider_request(remote, spec, key)}, timeout=30)
 
     async def _discard_spawn(self, name, parent, worktree):
         """Undo a half-made spawn: the session if it got far enough, and the worktree we created."""

@@ -195,6 +195,21 @@ def _gh_token(request):
     raise ValueError('Unknown gh-token action')
 
 
+def _spawn_key(request):
+    """The key of the provider a spawn request's spec names: the one the gateway sent, else read here with the
+    OpenBao or Vault login the gateway names, which lives in this home. None for a plan session."""
+    spec = request['spec']
+    if not spec.get('provider'):
+        return None
+    if request.get('key') is not None:
+        return request['key']
+    from devbox.secrets import key_ref
+    try:
+        return child_session.provider_key(spec, child_session.helper_bao(request.get('bao')))
+    except key_ref.KeyRefError as exc:
+        raise ValueError(str(exc)) from None
+
+
 def rpc(request):
     op = request['operation']
     if op == 'hello':
@@ -225,7 +240,8 @@ def rpc(request):
     if op == 'worktree':
         return {'path': child_session.create_worktree(request['cwd'], request['branch'])}
     if op == 'spawn':
-        child_session.start_agent(request['session'], request['cwd'], request['spec'], request['prompt'])
+        child_session.start_agent(request['session'], request['cwd'], request['spec'], request['prompt'],
+                                  _spawn_key(request))
         return {'ok': True}
     if op == 'kill':
         name = request['session']
@@ -243,7 +259,7 @@ def rpc(request):
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')
         cwd = str(child_session.existing_dir(request.get('cwd'))[1])
-        child_session.restore_session(request['session'], cwd)
+        child_session.restore_session(request['session'], cwd, request.get('provider_session'))
         return {'ok': True}
     if op == 'deliver':
         return {'id': messages.deliver(request['session'], request['from'], request.get('pane'),

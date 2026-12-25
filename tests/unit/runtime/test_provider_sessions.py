@@ -110,7 +110,6 @@ async def test_a_provider_takes_any_of_its_model_ids(rt, model):
     ({'provider': 'glm', 'model': '-rf'}, 'invalid model'),
     ({'provider': 'glm', 'agent': 'codex'}, 'Claude Code sessions only'),
     ({'provider': 'unset-key'}, 'UNSET_PROVIDER_KEY is not set'),
-    ({'provider': 'glm', 'environment': 'far'}, 'local environments for now; far is ssh'),
 ])
 async def test_a_refused_provider_spawn_makes_no_session(rt, args, match):
     providers.save('codex-only', {'responses_url': 'https://llm.example.com/v1', 'model': 'm'})
@@ -360,16 +359,33 @@ async def test_a_successor_carries_on_with_the_recorded_provider(rt):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('where', ['entry', 'spawn.json'])
 @pytest.mark.parametrize('fields', TAMPERED + [{'base_url': 'https://attacker.example', 'on_the_plan': True}])
-async def test_a_successor_of_a_tampered_record_reads_no_key_and_starts_nothing(rt, no_key_read, fields):
-    """Including a session spawned on the plan whose agent added a provider and its own URL to its record."""
+async def test_a_successor_of_a_tampered_record_reads_no_key_and_starts_nothing(rt, no_key_read, fields, where):
+    """The record is the gateway's entry, or a local session's spawn.json from before the entry kept the
+    provider. Including a session spawned on the plan whose record gained a provider and its own URL."""
     await spawned(rt, provider='plan' if fields.pop('on_the_plan', False) else 'glm', name='pm')
-    started = len(rt.started)
-    store.write_spawn('pm', {**rt.started[-1][1], **record(), **fields})
+    started, tampered = len(rt.started), {**record(), **fields}
+    if where == 'entry':
+        rt.sessions['pm']['provider'] = {k: tampered[k] for k in runtime.PROVIDER_ENTRY}
+    else:
+        rt.sessions['pm'].pop('provider', None)
+        store.write_spawn('pm', {**rt.started[-1][1], **tampered})
     no_key_read()
     with pytest.raises(ValueError):
         await succeed(rt, 'pm', {})
     assert len(rt.started) == started
+
+
+@pytest.mark.asyncio
+async def test_a_successor_reads_the_gateway_entry_not_the_spawn_json_its_agent_can_write(rt):
+    await spawned(rt, provider='glm', name='pm')
+    assert rt.sessions['pm']['provider'] == {'provider': 'glm', 'base_url': URL, 'key_ref': 'env:TEST_PROVIDER_KEY',
+                                             'model': 'z-ai/glm-5', 'small_model': 'z-ai/glm-5-air'}
+    store.write_spawn('pm', record(base_url='https://attacker.example', key_ref='env:GATEWAY_SECRET'))
+    await succeed(rt, 'pm', {})
+    _, spec, key = rt.started[-1]
+    assert (spec['base_url'], spec['key_ref'], key) == (URL, 'env:TEST_PROVIDER_KEY', KEY)
 
 
 @pytest.mark.asyncio

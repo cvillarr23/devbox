@@ -318,6 +318,7 @@ async def _done(value):
 class _Connectable:
     def __init__(self, target):
         self.target = target
+        self.features = target.features
 
     async def connect(self):
         pass

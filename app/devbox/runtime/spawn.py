@@ -114,6 +114,29 @@ def provider_of(spawned):
             "small_model": small, "context": config.get("context")}
 
 
+def given_provider(record):
+    """The provider record a gateway sends a remote helper's ensure-session; None for the plan. It comes from the
+    gateway's own session entry, which provider_of checked against Settings there, so here only its shape is
+    checked."""
+    ident = (record or {}).get("provider")
+    if not ident:
+        return None
+    model, small = record.get("model"), record.get("small_model") or record.get("model")
+    if not (_recorded_names_ok(ident, model, small) and _url_and_ref_ok(record)):
+        raise ValueError("the gateway sent provider %s wrongly" % ident)
+    return {"provider": ident, "base_url": record["base_url"], "key_ref": record.get("key_ref") or "", "model": model,
+            "small_model": small, "context": None}
+
+
+def _url_and_ref_ok(record):
+    try:
+        url = settings_registry.parse_url(record.get("base_url") if isinstance(record.get("base_url"), str) else "-")
+        providers.parse_ref(record.get("key_ref") or None)
+    except ValueError:
+        return False
+    return bool(url)
+
+
 def _recorded_names_ok(ident, model, small):
     return (isinstance(ident, str) and bool(providers.ID.fullmatch(ident))
             and all(isinstance(m, str) and PROVIDER_MODEL_RE.match(m) for m in (model, small)))
@@ -510,11 +533,18 @@ def provider_warnings(args, provider, window):
     return warnings
 
 
-def provider_key(provider):
-    """The key PROVIDER's reference points at, read now with this home's OpenBao or Vault login. A failure is a
-    key_ref.KeyRefError that names the reference, never a key."""
-    bao = key_ref.Bao(secrets_config.addr(), secrets_config.namespace(), secrets_config.label())
+def provider_key(provider, bao=None):
+    """The key PROVIDER's reference points at, read now with this home's OpenBao or Vault login, or with BAO, the
+    server a gateway names for its helper (see helper_bao). A failure is a key_ref.KeyRefError that names the
+    reference, never a key."""
+    bao = bao or key_ref.Bao(secrets_config.addr(), secrets_config.namespace(), secrets_config.label())
     return key_ref.resolve(provider["key_ref"], bao)
+
+
+def helper_bao(settings):
+    """The OpenBao or Vault server a gateway's request names, as the `provider-key` operation reads it."""
+    settings = settings or {}
+    return key_ref.Bao(settings.get("addr") or "", settings.get("namespace") or "", settings.get("label") or "OpenBao")
 
 
 def provider_env(env, provider, key):
@@ -530,20 +560,42 @@ def provider_env(env, provider, key):
     return env
 
 
-def recreate_env(env, name):
+def recreate_env(env, name, given=None):
     """Prepare ENV for recreating NAME from its resume layout: its compaction window, no prompt suggestion and, for a
-    provider session, the provider with its key read again, once provider_of has checked the record against the
-    Settings entry. Returns why it can't, so the caller starts no agent rather than one on the plan."""
+    provider session, the provider with its key read again (see _recreate_provider). Returns why it can't, so the
+    caller starts no agent rather than one on the plan."""
     spawned = store.read_spawn(name)
     autocompact_env(env, spawned)
     suggestion_env(env, spawned)
     try:
-        provider = provider_of(spawned)
+        provider, key = _recreate_provider(spawned, given)
         if provider:
-            provider_env(env, provider, provider_key(provider))
+            provider_env(env, provider, key)
     except (ValueError, key_ref.KeyRefError) as exc:
-        return "devbox: could not resume %s on provider %s: %s" % (name, spawned.get("provider"), exc)
+        return "devbox: could not resume %s on provider %s: %s" % (name, _provider_id(spawned, given), exc)
     return None
+
+
+def _recreate_provider(spawned, given):
+    """The provider a recreated session resumes on, and its key. Without GIVEN: this home's record, checked against
+    this home's Settings (provider_of). GIVEN is what a gateway's ensure-session sends a remote helper, and wins over
+    the record here, which the agent can write: {"provider": record or None, "key": key}, with "bao" in place of
+    the key when the helper reads it with its own login, or "failure" when the gateway couldn't read it."""
+    if given is None:
+        provider = provider_of(spawned)
+        return provider, provider and provider_key(provider)
+    if given.get("failure"):
+        raise ValueError(given["failure"])
+    provider = given_provider(given.get("provider"))
+    if not provider:
+        return None, None
+    key = given.get("key")
+    return provider, key if key is not None else provider_key(provider, helper_bao(given.get("bao")))
+
+
+def _provider_id(spawned, given):
+    record = spawned if given is None else given.get("provider")
+    return record.get("provider") if isinstance(record, dict) else None
 
 
 def autocompact_env(env, spawned):
@@ -679,11 +731,11 @@ def devbox_open():
     return str(bin_dir() / "devbox-open")
 
 
-def restore_session(name, cwd):
+def restore_session(name, cwd, given=None):
     """Recreate a stopped session without a client: resume layout if there is a record, else default.
 
-    Used on server startup, so sessions survive a restart without anyone opening them.
-    A session that is still live is left alone.
+    Used on server startup, so sessions survive a restart without anyone opening them, and by a remote helper's
+    ensure-session, whose gateway sends GIVEN (see _recreate_provider). A session that is still live is left alone.
     """
     if name in live_sessions():
         return
@@ -695,7 +747,7 @@ def restore_session(name, cwd):
     open_target_env(env)
     secrets_env(env)
     chrome_device_env(env)
-    failure = recreate_env(env, name)
+    failure = recreate_env(env, name, given)
     if failure:
         print(failure, flush=True)
     _create_detached(name, cwd, _reconnect_layout(name, default_layout(), failure), env)
