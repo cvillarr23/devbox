@@ -105,13 +105,16 @@ def _subagent_start(signals, payload, now):
 
 
 def _subagent_stop(signals, payload, now):
+    """Claude 2.1.358 fires a SubagentStop for its prompt suggestion with no SubagentStart. A stop for an id
+    that isn't active counts for nothing (so does one whose start MAX_SUBAGENTS already trimmed)."""
     subagents = _subagents(signals)
     agent_id = _line(payload.get("agent_id"))
     ended = [a for a in subagents["active"] if a.get("id") == agent_id]
+    if not ended:
+        return None
     subagents["active"] = [a for a in subagents["active"] if a.get("id") != agent_id]
     subagents["done"] += 1
-    if ended:
-        subagents["seconds"] = round(subagents["seconds"] + max(0, now - ended[0]["started"]), 1)
+    subagents["seconds"] = round(subagents["seconds"] + max(0, now - ended[0]["started"]), 1)
     signals["subagents"] = subagents
     return signals
 

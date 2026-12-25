@@ -39,7 +39,9 @@ SIGNATURES = {
 }
 
 # The idle input box. Claude 2.1.358: "❯" between two rules, empty or with its
-# placeholder ("❯ Try \"fix typecheck errors\""). Codex (unverified): the "›" composer.
+# placeholder ("❯ Try \"fix typecheck errors\""). A prefilled suggestion (2.1.358 ghost text) reads the same
+# as typed text, so it is not an empty box: delivery reports the pane stale and the sender retries. Spawned
+# sessions switch suggestions off (spawn.suggestion_env). Codex (unverified): the "›" composer.
 _RULE_RE = re.compile(r"^\s*─{20,}\s*$")
 _CLAUDE_EMPTY_BOX_RE = re.compile(r'^❯\s*(Try ".*")?\s*$')
 _CODEX_COMPOSER_RE = re.compile(r"^\s*›\s")

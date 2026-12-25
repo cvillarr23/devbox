@@ -325,6 +325,12 @@ def test_codex_idle_input_is_derived_not_stored():
     assert agent["state"] == "done" and "prompt" not in agent
 
 
+def test_a_prefilled_suggestion_is_not_an_empty_input_box():
+    """2.1.358 ghost text reads as typed text on screen, so idle input must wait rather than type into it."""
+    assert templates.idle_box("claude", screen("claude-idle.txt"))
+    assert not templates.idle_box("claude", screen("claude-idle-suggestion.txt"))
+
+
 # --- folder trust -----------------------------------------------------------
 
 def test_trust_record_from_the_screen_appears_within_20_seconds(monkeypatch):

@@ -116,7 +116,7 @@ function closeForm(next) {
 }
 
 const AGENTS = [{value: 'claude', label: 'Claude'}, {value: 'codex', label: 'Codex'}];
-const MODES = [{value: '', label: 'default'}, {value: 'plan', label: 'plan'}, {value: 'auto', label: 'auto'}];
+const MODES = [{value: '', label: 'auto (default)'}, {value: 'plan', label: 'plan'}, {value: 'auto', label: 'auto'}];
 
 // Only what was filled in is sent, checked the way `devbox spawn` checks it (M.spawnBody).
 function NewChild() {

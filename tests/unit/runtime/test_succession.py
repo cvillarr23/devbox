@@ -29,14 +29,14 @@ def _runtime(state, monkeypatch, *names, started=()):
         rt.sessions[name] = _entry(state, name, port)
         store.update_meta(name, {})
     rt.save()
-    prompts = {}
+    prompts, specs = {}, {}
 
     async def ensure(name, target='local', cwd='', **_):
         rt.sessions[name] = _entry(state, name, 7690 + len(rt.sessions))
         store.update_meta(name, {})
 
     async def start_agent(name, spec, prompt):
-        prompts[name] = prompt
+        prompts[name], specs[name] = prompt, spec
 
     async def no_zellij(*a, **k):
         return ''
@@ -47,7 +47,7 @@ def _runtime(state, monkeypatch, *names, started=()):
     monkeypatch.setattr(rt, 'status', lambda name: {'state': 'working' if name in started else 'idle', 'connection': 'connected',
                                                     'agents': [{'pane': '0', 'agent': 'claude', 'state': 'working'}] if name in started else []})
     monkeypatch.setattr(succession, 'POLL_SECONDS', 0.01)
-    rt.prompts = prompts
+    rt.prompts, rt.specs = prompts, specs
     return rt
 
 
@@ -95,6 +95,7 @@ async def test_the_successor_starts_beside_the_old_session_with_a_hand_off_docum
     heir = result['successor']
     assert store.read_meta(heir)['parent'] == 'wm:0' and result['parent'] == 'wm:0'
     assert rt.sessions[heir]['cwd'] == rt.sessions['pm']['cwd']
+    assert rt.specs[heir]['permission_mode'] == 'auto'
     prompt = rt.prompts[heir]
     assert 'taking over from devbox session `pm`' in prompt and 'Ship the epic' in prompt
     assert 'kid3' in prompt and 'Watch the flaky test.' in prompt and 'devbox handoff show' in prompt

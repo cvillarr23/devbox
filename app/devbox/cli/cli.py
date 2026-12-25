@@ -787,7 +787,7 @@ def succeed_parser(sub):
     succeed.add_argument('--agent', choices=('claude', 'codex'), help="default: this session's agent")
     succeed.add_argument('--model')
     succeed.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
-    succeed.add_argument('--permission-mode', choices=('plan', 'auto'))
+    succeed.add_argument('--permission-mode', choices=('plan', 'auto'), help='claude; default: auto')
     succeed.add_argument('--prompt-file', metavar='FILE|-', help='notes for the successor, added to its hand-off document')
     succeed.add_argument('--goal', help='write the hand-off first: what this session is for (- reads stdin)')
     succeed.add_argument('--state', help='write the hand-off first: where the work stands (- reads stdin)')
@@ -1412,7 +1412,7 @@ def main():
         spawn.add_argument('--agent', choices=('claude', 'codex'))
         spawn.add_argument('--model')
         spawn.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
-        spawn.add_argument('--permission-mode', choices=('plan', 'auto'))
+        spawn.add_argument('--permission-mode', choices=('plan', 'auto'), help='claude; default: auto')
         spawn.add_argument('--prompt', metavar='TEXT|-', help='initial prompt; - reads stdin')
         spawn.add_argument('--issue', metavar='N|OWNER/REPO#N|KEY-N', help='GitHub issue, or Jira key such as ACME-123, this session works on')
         spawn.add_argument('--workflow', choices=('ticket', 'spike', 'pm', 'none'),
