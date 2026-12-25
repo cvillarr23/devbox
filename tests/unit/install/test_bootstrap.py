@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from devbox.install.bootstrap import claude_in_chrome_enabled, ensure_remote_control, install_hooks, install_mcp, plugin_base, remote_control_enabled
+from devbox.install.bootstrap import ROOT, SKILLS, claude_in_chrome_enabled, ensure_remote_control, install_hooks, install_mcp, plugin_base, remote_control_enabled
 
 
 @pytest.mark.parametrize('value,expected', [(None, True), ('1', True), ('yes', True), ('0', False), ('false', False), ('OFF', False), (' no ', False)])
@@ -243,6 +243,11 @@ def test_enable_plugin_skips_symlinked_settings(tmp_path):
     assert enable_plugin(link, tmp_path / 'b') is False
     assert real.read_text() == '{"a": 1}'
     assert not list(tmp_path.rglob('*.pre-devbox'))
+
+
+def test_codex_gets_every_plugin_skill():
+    found = sorted(p.parent.name for p in (plugin_base(ROOT) / 'plugins/devbox/skills').glob('*/SKILL.md'))
+    assert sorted(SKILLS) == found, 'a new skill goes in SKILLS in bootstrap.py'
 
 
 def test_install_skills_replaces_only_owned_links(tmp_path):

@@ -18,7 +18,8 @@ from devbox.store import settings_registry
 
 
 ROOT = APP_ROOT
-SKILLS = ('devbox-notes', 'devbox-browser', 'devbox-spawn', 'devbox-msg', 'devbox-needs', 'devbox-journal', 'devbox-todo')
+SKILLS = ('devbox-notes', 'devbox-browser', 'devbox-spawn', 'devbox-msg', 'devbox-needs', 'devbox-journal', 'devbox-todo',
+          'devbox-bao-elevate', 'devbox-handoff', 'devbox-work-manager')
 MARKETPLACE = 'devbox'
 PLUGIN_ID = 'devbox@devbox'
 INSTALLS = '.config/devbox/installs.json'
