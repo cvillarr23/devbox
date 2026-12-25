@@ -90,3 +90,64 @@ def test_devbox_stats_prints_the_summary(monkeypatch, capsys):
 def test_devbox_stats_json(monkeypatch, capsys):
     _, out = run_stats(monkeypatch, capsys, '--json')
     assert json.loads(out)['summary'] == SUMMARY
+
+
+ORIGIN = lambda client: {'Origin': f'http://{client.host}:{client.port}'}  # noqa: E731
+
+
+@pytest.mark.asyncio
+async def test_telemetry_consent_round_trip_and_origin(dashboard, monkeypatch):
+    client, _ = dashboard
+    monkeypatch.delenv('DO_NOT_TRACK', raising=False)
+    monkeypatch.delenv('DEVBOX_TELEMETRY', raising=False)
+    assert (await (await client.get('/api/telemetry/consent')).json())['enabled'] is False
+    assert (await client.post('/api/telemetry/consent', json={'enabled': True})).status == 403  # no Origin
+    r = await client.post('/api/telemetry/consent', json={'enabled': True}, headers=ORIGIN(client))
+    assert r.status == 200 and (await r.json())['source'] == 'consent.json'
+    assert (await client.post('/api/telemetry/consent', json={'enabled': 'yes'}, headers=ORIGIN(client))).status == 400
+    monkeypatch.setenv('DO_NOT_TRACK', '1')
+    assert (await client.post('/api/telemetry/consent', json={'enabled': True}, headers=ORIGIN(client))).status == 400
+    assert (await (await client.get('/api/doctor')).json())['telemetry'] == {'enabled': False, 'source': 'DO_NOT_TRACK'}
+
+
+@pytest.mark.asyncio
+async def test_telemetry_consent_is_refused_on_the_control_socket(dashboard):
+    client, _ = dashboard
+    socket = client.server.app['socket']
+    site = web.UnixSite(client.server.runner, socket)
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=socket)) as unix:
+            async with unix.post('http://devbox/api/telemetry/consent', json={'enabled': True},
+                                 headers={'Origin': 'http://devbox'}) as r:
+                assert r.status == 403
+    finally:
+        await site.stop()
+
+
+def run_telemetry(monkeypatch, capsys, tmp_path, *argv, session=None):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    for key in ('DO_NOT_TRACK', 'DEVBOX_TELEMETRY', 'DEVBOX_SESSION'):
+        monkeypatch.delenv(key, raising=False)
+    if session:
+        monkeypatch.setenv('DEVBOX_SESSION', session)
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'telemetry', *argv])
+    code = None
+    try:
+        cli.main()
+    except SystemExit as e:
+        code = e.code
+    return code, capsys.readouterr()
+
+
+def test_devbox_telemetry_on_off_status(monkeypatch, capsys, tmp_path):
+    assert 'telemetry: off (default)' in run_telemetry(monkeypatch, capsys, tmp_path)[1].out
+    assert 'telemetry: on (consent.json)' in run_telemetry(monkeypatch, capsys, tmp_path, 'on')[1].out
+    assert 'telemetry: off (consent.json)' in run_telemetry(monkeypatch, capsys, tmp_path, 'off')[1].out
+
+
+def test_devbox_telemetry_on_is_refused_inside_a_session(monkeypatch, capsys, tmp_path):
+    code, out = run_telemetry(monkeypatch, capsys, tmp_path, 'on', session='w1')
+    assert code and 'not inside a session' in out.err
+    assert 'telemetry: off (default)' in run_telemetry(monkeypatch, capsys, tmp_path, 'status', session='w1')[1].out

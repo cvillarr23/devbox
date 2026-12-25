@@ -8,6 +8,7 @@ import {copyText} from '../../ui/base/cmd.js';
 
 const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
+const {view: telemetryView} = window.devboxSettingsTelemetry;
 const {rows: githubRows, loginNote, envNote, canPush} = window.devboxSettingsGithub;
 
 export function Pairs({pairs}) {
@@ -32,6 +33,33 @@ export function UpdatesSection() {
   const check = (refresh) => { setError(''); load(refresh); };
   if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${() => check(false)}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
   return html`${error && html`<${Empty} err title=${error}/>`}<${Pairs} pairs=${updateRows(state)}/><div><${Button} onClick=${() => check(true)}>Check now<//></div><${UpdateBanner} d=${describeUpdate(state)}/>`;
+}
+
+// The Send switch. It reads and writes /api/telemetry/consent, not a registry setting; an env value, DO_NOT_TRACK
+// or a config lock decides instead and shows as "Set by ...".
+export function TelemetrySection() {
+  const [consent, setConsent] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  // Loads and writes share one counter, so a load that was in flight never lands after a newer answer.
+  const ticket = useRef(0);
+  const load = () => {
+    const mine = ++ticket.current;
+    return api('/api/telemetry/consent').then((c) => { if (mine === ticket.current) { setConsent(c); setError(''); } },
+      (e) => { if (mine === ticket.current) setError(e.message); });
+  };
+  useEffect(() => { load(); return () => { ++ticket.current; }; }, []);
+  const send = async (enabled) => {
+    const mine = ++ticket.current;
+    setBusy(true); setError('');
+    try {
+      const c = await api('/api/telemetry/consent', 'POST', {enabled});
+      if (mine === ticket.current) setConsent(c);
+    } catch (e) { if (mine === ticket.current) setError(e.message); } finally { setBusy(false); }
+  };
+  if (!consent) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
+  const shown = telemetryView(consent);
+  return html`${error && html`<${Empty} err title=${error}/>`}<${Field} id="f-telemetry-send" label="Send anonymous usage data" hint=${shown.note}><${Switch} id="f-telemetry-send" label="Send anonymous usage data" checked=${shown.checked} disabled=${shown.disabled || busy} onChange=${send}/><//>`;
 }
 
 // The one-time code of a pending GitHub login and where to enter it.

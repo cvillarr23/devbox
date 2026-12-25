@@ -6,10 +6,10 @@ import {THEMES, themeOf, canFollow, themeText, themeHint, modeHint, followHint} 
 import {api} from './settings-api.js';
 import {mountChrome} from '../../ui/app/attention-feed.js';
 import {REASONS_BY_LEVEL, LEVELS, LEVEL_LABEL, parseLevels, withLevel} from '../../ui/session/attention-model.js';
-import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, GitHubSection, SecuritySection, AboutSection} from './settings-sections.js';
+import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, GitHubSection, SecuritySection, AboutSection, TelemetrySection} from './settings-sections.js';
 
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
-const ORDER_AFTER = ['Environments', 'GitHub', 'Appearance', 'Peers', 'Privacy', 'Security', 'About'];
+const ORDER_AFTER = ['Environments', 'GitHub', 'Appearance', 'Peers', 'Security', 'About'];
 const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].includes(kind));
 const THEME_OPTIONS = THEMES.map((t) => ({value: t.id, label: themeText(t)}));
 const MODE_LABELS = {light: 'Light', dark: 'Dark'};
@@ -186,7 +186,7 @@ function App() {
   const middle = (sections || []).filter((s) => !known.includes(s.name)).map((s) => s.name);
   const registry = (name) => named(name) && (name === 'Attention'
     ? html`<${AttentionSection} key=${name} section=${named(name)} onSave=${save}/>`
-    : html`<${RegistrySection} key=${name} section=${named(name)} onSave=${save}>${name === 'Updates' && html`<${UpdatesSection}/>`}<//>`);
+    : html`<${RegistrySection} key=${name} section=${named(name)} onSave=${save}>${name === 'Updates' && html`<${UpdatesSection}/>`}${name === 'Telemetry' && html`<${TelemetrySection}/>`}<//>`);
   return html`<${TopBar} crumb="Settings"><a href="/">Sessions</a><//>
     <main class="dx-page"><p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>
     ${pending.size > 0 && html`<${RestartBar}/>`}
@@ -197,7 +197,6 @@ function App() {
       <${Section} title="GitHub" heading=${2}><${GitHubSection}/><//>
       <${AppearanceSection} settings=${named('Appearance').settings} onSave=${saveAll}/>
       <${Placeholder} name="Peers" text="Pairing with other devbox gateways will be set up here once peer pairing ships."/>
-      <${Placeholder} name="Privacy" text="Telemetry consent will be set here once it ships."/>
       <${Section} title="Security" heading=${2}><${SecuritySection} about=${about}/><//>
       <${Section} title="About" heading=${2}><${AboutSection} about=${about}/><//><//>` : !error && html`<${Loading} rows=${5}/>`}</main>`;
 }

@@ -10,12 +10,12 @@ Sending is off by default, and it isn't built yet. When it is, a gateway sends o
 
 ## Turning it on and off
 
-These arrive with the consent settings. The first match wins:
+The first match wins:
 
 1. `DO_NOT_TRACK=1`: off.
 2. `DEVBOX_TELEMETRY=0|off|false` or `1|on|true`.
 3. `[telemetry] enabled` in `config.toml` when `[telemetry] locked = true`, for managed machines. The dashboard and CLI can't change it.
-4. Pairing: on while the install is paired and its Send switch is on.
+4. The Send switch: **Settings → Telemetry**, or `devbox telemetry on|off` in your own terminal (refused inside a session). Pairing (not built yet) is what makes it send.
 5. Otherwise off.
 
 Unpairing, or any of the above turning telemetry off, stops sending at once.

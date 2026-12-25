@@ -1313,7 +1313,29 @@ async def _doctor_data(rt):
             for a in rt.status(n)['agents']]} for n in rt.sessions],
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
         'update': updates.doctor(rt), 'github': github_health.summary(), 'ci_push': rt.pr_events.stats(),
-        'autocompact': {role: child_session.autocompact_for(role) for role in ('worker', 'pm')}}
+        'autocompact': {role: child_session.autocompact_for(role) for role in ('worker', 'pm')},
+        'telemetry': _consent_view()}
+
+
+def _consent_view():
+    state = stats.telemetry_consent()
+    return {'enabled': state['enabled'], 'source': state['source']}
+
+
+async def telemetry_consent_get(request):
+    """GET /api/telemetry/consent: {enabled, source, locked}. Dashboard only."""
+    _dashboard_only(request)
+    return web.json_response(await asyncio.to_thread(stats.telemetry_consent))
+
+
+async def telemetry_consent_set(request):
+    """POST /api/telemetry/consent {enabled}: the user's Send choice. A user action, so an agent can't opt them in.
+    400 when DO_NOT_TRACK, DEVBOX_TELEMETRY or a config lock decides."""
+    _user_action(request)
+    body = await request.json() if request.can_read_body else {}
+    if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
+        raise ValueError('Body must be {"enabled": true|false}')
+    return web.json_response(await asyncio.to_thread(stats.set_consent, body['enabled']))
 
 
 async def doctor(request):
@@ -1514,6 +1536,8 @@ def create_app(runtime=None):
     app.router.add_get('/api/events', gateway_events)
     app.router.add_get('/api/history', history_view)
     app.router.add_get('/api/stats', stats_view)
+    app.router.add_get('/api/telemetry/consent', telemetry_consent_get)
+    app.router.add_post('/api/telemetry/consent', telemetry_consent_set)
     app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
     app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_post('/api/sessions/{name}/messages', send_message)
