@@ -997,16 +997,24 @@ async def send_message(request):
 
 
 async def message_thread(request):
-    """GET /api/sessions/{name}/messages?with=OTHER: the messages between two sessions, both inboxes."""
+    """GET /api/sessions/{name}/messages?with=OTHER: the messages between two sessions, both inboxes. With `user`
+    it also holds the gateway's own notices (`devbox`, `github`). A OTHER that ended still has its thread while
+    NAME's inbox holds its messages. `?threads=1` lists those ended senders instead."""
     _dashboard_only(request)
     rt, name = request.app['runtime'], request.match_info['name']
-    other = request.query.get('with', messages.USER)
-    if name not in rt.sessions or (other != messages.USER and other not in rt.sessions):
+    if name not in rt.sessions:
         raise web.HTTPNotFound()
+    if request.query.get('threads'):
+        return web.json_response({'threads': messages.sender_threads(name, rt.sessions)})
+    other = request.query.get('with', messages.USER)
     found = messages.thread(name, other)
-    if other != messages.USER:  # what the user sent to OTHER belongs to the same conversation
-        found = sorted(found + messages.thread(other, messages.USER), key=lambda m: (m['at'], m['id']))
-    return web.json_response({'messages': found})
+    if other == messages.USER:
+        found += messages.system_thread(name)
+    elif other not in rt.sessions and not found:
+        raise web.HTTPNotFound()
+    if other != messages.USER and other in rt.sessions:  # what the user sent to OTHER belongs to the same conversation
+        found += messages.thread(other, messages.USER)
+    return web.json_response({'messages': sorted(found, key=lambda m: (m['at'], m['id']))})
 
 
 async def _run_user_action(request, name, pane, data, action, args, fields):

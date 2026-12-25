@@ -268,11 +268,14 @@ function cardModel(prompt) {
 
 const MESSAGE_KINDS = ['update', 'question', 'blocker', 'contract', 'review', 'done', 'github'];
 
-// The PM and its direct and nested children, as thread tabs: unread first, then by name.
-function messageThreads(state) {
+// The PM and its direct and nested children, as thread tabs: unread first, then by name. ENDED lists
+// senders in the PM's inbox that are no longer in the tree ({name, unread}); each keeps a read-only thread after the live ones.
+function messageThreads(state, ended = []) {
   const rows = [state.nodes[state.root], ...descendants(state.nodes, state.root)].filter(n => n && n.kind !== 'shell');
-  return rows.map(n => ({name: n.name, title: n.title || n.name, unread: n.unread || 0}))
+  const live = rows.map(n => ({name: n.name, title: n.title || n.name, unread: n.unread || 0}))
     .sort((a, b) => (a.name === state.root ? -1 : b.name === state.root ? 1 : (b.unread > 0) - (a.unread > 0) || a.title.localeCompare(b.title)));
+  const gone = ended.filter(e => !state.nodes[e.name]).map(e => ({name: e.name, title: e.name + ' (ended)', unread: e.unread || 0, ended: true}));
+  return live.concat(gone);
 }
 
 // POST body for the messages route. TO is a session name, or 'children'; the PM's own thread sends to the PM.
@@ -282,9 +285,11 @@ function messageBody(to, pm, kind, body, urgency) {
   return out;
 }
 
-// Display rows for a thread: who sent it, kind, time and read state. Sender `user` is "You".
+// Display rows for a thread: who sent it, kind, time and read state. Sender `user` is "You"; a gateway sender
+// (`devbox`, `github`) is labelled by name and marked `system`.
+const SYSTEM_SENDERS = ['devbox', 'github'];
 function threadRows(messages, pm) {
-  return messages.map(m => ({from: m.from.session, label: m.from.session === 'user' ? 'You' : m.from.session === pm ? 'PM' : m.from.session,
+  return messages.map(m => ({from: m.from.session, system: SYSTEM_SENDERS.includes(m.from.session), label: m.from.session === 'user' ? 'You' : m.from.session === pm ? 'PM' : m.from.session,
     kind: m.kind, at: m.at, read: m.read_at ? 'read' : 'unread', body: m.body}));
 }
 

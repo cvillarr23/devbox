@@ -159,6 +159,14 @@ test('message threads list the PM first, then unread children',()=>{
   assert.deepEqual(M.messageThreads(s).map(t=>[t.name,t.unread]),[['pm',0],['b',2],['a',0]]);
 });
 
+test('an ended sender keeps a thread after the live ones, and gateway rows are labelled',()=>{
+  const s=snap([node('pm','idle',['a']),node('a','idle',[])]);
+  const t=M.messageThreads(s,[{name:'gone',unread:1},{name:'a',unread:5}]);
+  assert.deepEqual(t.map(x=>[x.name,x.unread,!!x.ended]),[['pm',0,false],['a',0,false],['gone',1,true]]);
+  const rows=M.threadRows([{from:{session:'devbox'},kind:'update',at:1,read_at:null,body:'x'}],'pm');
+  assert.deepEqual([rows[0].label,rows[0].system],['devbox',true]);
+});
+
 test('message bodies target the PM, a child or all children, and thread rows label the user',()=>{
   assert.deepEqual(M.messageBody('pm','pm','update','hi',''),{to:'pm',kind:'update',body:'hi'});
   assert.deepEqual(M.messageBody('children','pm','review','x','urgent'),{to:'children',kind:'review',body:'x',urgency:'urgent'});

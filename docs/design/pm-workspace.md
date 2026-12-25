@@ -68,7 +68,7 @@ The rail is one of the page's three panes (rail, terminal, widgets; see [Dashboa
 
 The rail lists, from the top:
 1. **Needs me** (was Prompts): the subtree's pending prompts plus its open Needs-me items (#369), with one count. Selecting it opens the queue: prompts first, then the items in Decide and Do / check sections.
-2. **Messages** (phase 2): every thread between the PM and its children, unread first. A thread shows each message's kind, direction and time, and has a compose box that sends *as the user*, to that child or to all children. The ✉ counts in the top bar and on child rows open the matching thread.
+2. **Messages** (phase 2): every thread between the PM and its children, unread first. The PM thread also shows the gateway's own notices (`devbox` wake rollups, `github` merge notices), labelled by sender. A child that ended keeps a read-only thread, marked ended, while the PM's inbox holds its messages; it is keyed by name. A thread shows each message's kind, direction and time, and has a compose box that sends *as the user*, to that child or to all children. The ✉ counts in the top bar and on child rows open the matching thread.
 3. **The PM itself**: selecting it shows the PM's terminal, which is the default.
 4. **Each child**: state dot, name, PR badge, unread count and last activity. Grandchildren are collapsed under their parent, with a count and an aggregate state ("2 working, 1 waiting"). They expand in place.
 5. **Ended (n)**: collapsed, children that ended in the last 24 hours.
@@ -331,7 +331,7 @@ Every route below uses the existing HTTP auth. The **user-action** routes are ad
 | `POST /api/sessions/{s}/prompts/{id}/answer` | **User action.** Body: `{"choice": "yes"}`, `{"answers": {"<question>": "<label>"}}`, `{"choice": "no_note", "text": "…"}` or `{"text": "…"}` for idle input. Returns `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current or null>}` or `423 {"error": "busy"}` (another answer holds the claim) |
 | `POST /api/sessions/{s}/input` | **User action.** Types one line into an idle agent, the same as answering an `input` prompt. Refused unless the agent is idle or done |
 | `POST /api/sessions/{s}/messages` | **User action.** `{to_pane?, kind, body, urgency?}` sends a devbox message with sender `{"session": "user"}` |
-| `GET /api/sessions/{s}/messages?with={pm}` | The thread between two sessions, from both inboxes, read only |
+| `GET /api/sessions/{s}/messages?with={pm}` | The thread between two sessions, from both inboxes, read only. `with=user` adds gateway notices; an ended sender with messages still reads; `?threads=1` lists ended senders |
 | `POST /api/sessions/{s}/adopt` | **User action.** `{parent}` links `s` under `parent` |
 | `POST /api/sessions/{s}/detach` | **User action.** Clears the link |
 | `POST /api/sessions/{s}/succeed` | `devbox succeed`: hand `s` over to a new session that takes its children (section 9) |
