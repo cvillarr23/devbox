@@ -336,6 +336,16 @@ def report(install=THIS, since=7, now=None, meter=None):
     return {"install": install, "since": since, "days": rows, "summary": summary}
 
 
+def install_rows(install=ALL, since=7, now=None, meter=None):
+    """[(name, version, rows)] for the last SINCE days of each install that INSTALL names, not summed: `all`
+    is `this` and every install with rows. Raises UnknownInstall."""
+    since = stats._since(since)
+    now = time.time() if now is None else now
+    days = [stats._day(now - i * 86400) for i in reversed(range(since))]
+    names = [THIS, *_names_with_rows()] if install == ALL else [install]
+    return [(name, *_sources(name, days, now, meter)[0]) for name in names]
+
+
 def _sources(install, days, now, meter):
     """[(version, rows)], one per source of INSTALL's rows: this gateway's own rollup, under its own version,
     and/or each stored install's rows, with no version (each stored row carries the one it was pushed with)."""

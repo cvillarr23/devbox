@@ -98,7 +98,7 @@ def test_agent_side_code_imports_no_telemetry_or_network_client():
 def test_the_helper_bundle_has_the_spool_and_none_of_the_gateway_telemetry_code():
     bundled = set(bootstrap.BUNDLE_APP_FILES)
     assert 'devbox/store/counter_spool.py' in bundled
-    assert not {n for n in bundled if 'telemetry' in n or n.endswith(('store/stats.py', 'store/stats_collector.py'))}
+    assert not {n for n in bundled if 'telemetry' in n or n.endswith(('store/stats.py', 'store/stats_collector.py', 'store/stats_export.py'))}
 
 
 def test_a_spooled_histogram_sample_is_bucketed(monkeypatch):

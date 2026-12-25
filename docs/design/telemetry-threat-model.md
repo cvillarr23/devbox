@@ -96,10 +96,13 @@ The Settings → Privacy & security → Telemetry card, `devbox telemetry pair|u
 
 | | Threat | Mitigation | Owner |
 |---|---|---|---|
-| S | Someone reads the stats without the dashboard | `GET /api/stats` is read-only and reachable from the dashboard and the control socket, on purpose, so `devbox stats` works; the install selector (`?install=`) keeps that guard. Over the network it needs the gateway's normal access auth. The export needs an export token with scope `stats.read`. | #624, #635, #636 |
+| S | Someone reads the stats without the dashboard | `GET /api/stats` is read-only and reachable from the dashboard and the control socket, on purpose, so `devbox stats` works; the install selector (`?install=`) keeps that guard. Over the network it needs the gateway's normal access auth. The export needs the export token (scope `stats.read`), in every auth mode. | #624, #635, #636 |
 | I | A session on the collector reads every paired install's numbers through the control socket | Accepted: the rows are catalog-only, and the session runs as the same user, as for B1, so it could read the store files directly anyway. | accepted |
 | I | Grafana or its datasource leaks the export token | It is kept in the deployment's secret store, not the repo. It can only read catalog rows, and it is revoked from Settings. | #636 |
-| E | The export token pushes or forgets | It is refused on every route but the export. | #636 |
+| E | The export token pushes or forgets | It is refused on every route but the export, and the push token is refused on the export. | #636 |
+| E | A service token opens the dashboard through the export route | A JWT without an email passes Access only on the push and export routes, and each route then checks its own token. | #636 |
+| I | The export token leaks from the collector's store | `export-token.json` (0600) holds only its SHA-256. There is one token, revoked from Settings. | #636 |
+| D | A large export ties up the gateway | `since` is at most 400 days and the response 50,000 records; the work runs off the event loop and needs the token. | #636 |
 | T | A reader renders a stored value as HTML | Values are enums and numbers only. The page renders them as text through the shared components. | #635 |
 
 ## Accepted risks

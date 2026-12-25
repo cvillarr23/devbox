@@ -43,7 +43,8 @@ In the dashboard, **Settings → Privacy & security → Telemetry → Collector*
 - the installs, each with its version, deploy type, OS and last push, and Revoke and Forget buttons that ask first;
 - **Add an install**, which shows the new push token once;
 - **Pause senders** for 24 hours or 7 days, or resume them;
-- the lowest catalog schema accepted.
+- the lowest catalog schema accepted;
+- **Export for Grafana**: create the export token, shown once, or revoke it.
 
 The same thing works from the collector's machine, in your own terminal:
 
@@ -56,7 +57,7 @@ The three commands that change installs are refused inside a session, and the da
 
 `GET /api/stats?install=NAME` reads one install's rows, and `install=all` sums every install with this one. The default is `this`. The Stats page's install selector arrives later.
 
-`POST /api/stats/push` takes a push token (`Authorization: Bearer dbxp_…`) and works with no other credential. The install comes from the token, never from the body. Every other route refuses a push token. Behind Cloudflare Access, the senders also need an Access service token. The gateway accepts a service token's JWT (it has no email) only on `POST /api/stats/push` and refuses it on every other route, even with `DEVBOX_ACCESS_EMAILS` unset. Still give that token an Access policy that covers only `/api/stats/push` on your hostname (for example `devbox.example.com/api/stats/push`). The route answers:
+`POST /api/stats/push` takes a push token (`Authorization: Bearer dbxp_…`) and works with no other credential. The install comes from the token, never from the body. Every other route refuses a push token. Behind Cloudflare Access, the senders also need an Access service token. The gateway accepts a service token's JWT (it has no email) only on `POST /api/stats/push` and [`GET /api/stats/export`](#reading-the-numbers-from-grafana) and refuses it on every other route, even with `DEVBOX_ACCESS_EMAILS` unset. Still give that token an Access policy that covers only `/api/stats/push` on your hostname (for example `devbox.example.com/api/stats/push`). The route answers:
 
 | Code | When |
 |---|---|
@@ -68,6 +69,50 @@ The three commands that change installs are refused inside a session, and the da
 | 503 with `Retry-After` | Collecting is off |
 
 `PATCH /api/stats/collector` also sets `pause_until`, a UTC time like `2026-12-31T00:00:00Z` before which senders don't push, and `min_schema`, the lowest catalog schema the collector accepts.
+
+### Reading the numbers from Grafana
+
+`GET /api/stats/export?since=DAYS&install=NAME` returns the rows as a flat JSON array, for Grafana's [Infinity datasource](https://grafana.com/grafana/plugins/yesoreyeram-infinity-datasource/). `since` is 1-400 days, today included (default 30). `install` is a name, `this`, or `all` (the default), which returns each install's records side by side and sums nothing.
+
+```json
+[{"day": "2026-12-24", "install": "laptop", "devbox_version": "0.33.0", "name": "agent.tokens",
+  "family": "opus-5-5", "role": "worker", "kind": "input", "value": 1200},
+ {"day": "2026-12-24", "install": "laptop", "devbox_version": "0.33.0", "name": "perf.spawn_seconds",
+  "env_type": "local", "le": 5, "value": 3}]
+```
+
+A record is one value: `day`, `install`, `devbox_version`, `name`, the event's [fields](telemetry.md#the-catalog) and `value`. A histogram gives one record per non-empty bucket, where `le` is the bucket's upper edge (`null` for the last, unbounded one) and `value` its count.
+
+The route takes only an **export token** (`Authorization: Bearer dbxe_…`), in every auth mode. Create it in **Settings → Privacy & security → Telemetry → Collector → Export for Grafana**. It is shown once, only its SHA-256 is kept, and there is one at a time. It reads these records and nothing else: every other route refuses it, and the export refuses a push token. Creating and revoking it are user actions.
+
+| Code | When |
+|---|---|
+| 200 | The records |
+| 400 | `since` is not from 1 to 400 |
+| 401 | The token is missing, unknown or revoked |
+| 404 | No install by that name |
+| 413 | Over 50,000 records: use a smaller `since` or one install |
+
+Behind Cloudflare Access, Grafana also needs an Access service token, under an Access policy that covers only `/api/stats/export` on your hostname. A provisioned datasource, with every secret taken from the environment your deployment's secret store fills (never write them into the repo):
+
+```yaml
+apiVersion: 1
+datasources:
+  - name: devbox
+    type: yesoreyeram-infinity-datasource
+    jsonData:
+      auth_method: bearerToken
+      allowedHosts:
+        - https://devbox.example.com
+      httpHeaderName1: CF-Access-Client-Id
+      httpHeaderName2: CF-Access-Client-Secret
+    secureJsonData:
+      bearerToken: $DEVBOX_EXPORT_TOKEN
+      httpHeaderValue1: $CF_ACCESS_CLIENT_ID
+      httpHeaderValue2: $CF_ACCESS_CLIENT_SECRET
+```
+
+Leave the two headers out when the collector isn't behind Access. In a panel, query type JSON from the URL `https://devbox.example.com/api/stats/export?since=30` with the backend parser, then make `day` a time column and `value` a number column. Filter on `name` to pick the event to chart.
 
 ### Pairing an install
 

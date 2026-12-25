@@ -34,3 +34,8 @@ test('pause choices set a UTC time or resume',()=>{
   assert.equal(C.pauseNote('2026-12-25T12:00:00Z'),'Senders pause until 2026-12-25 12:00 UTC.');
   assert.equal(C.pauseNote(null),'Senders push hourly.');
 });
+
+test('the export note says whether a token exists and how old it is',()=>{
+  assert.match(C.exportNote(null,NOW),/No export token/);
+  assert.equal(C.exportNote({created:NOW/1000-3*3600},NOW),'An export token exists, created 3 h ago.');
+});

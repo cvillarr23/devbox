@@ -18,6 +18,7 @@ SECRET_PATTERNS = (
     re.compile(r'\bhvs\.[A-Za-z0-9_-]{16,}'),
     re.compile(r'\bAKIA[0-9A-Z]{16}\b'),
     re.compile(r'\bdbxp_[A-Za-z0-9_-]{16,}'),  # a telemetry push token
+    re.compile(r'\bdbxe_[A-Za-z0-9_-]{16,}'),  # a stats export token
 )
 ASSIGNMENT = re.compile(r'(?P<name>\b[A-Za-z0-9_.-]*(?:token|secret|key|password|passwd|auth|cookie|credential)[A-Za-z0-9_.-]*)'
                         r'(?P<sep>\s*[=:]\s*)(?P<value>"[^"\n]*"|\'[^\'\n]*\'|[^\s,;]+)', re.IGNORECASE)

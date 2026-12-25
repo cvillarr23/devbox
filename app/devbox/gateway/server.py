@@ -44,6 +44,7 @@ from devbox.agents import session_details
 from devbox.store import settings_registry
 from devbox.store import stats
 from devbox.store import stats_collector
+from devbox.store import stats_export
 from devbox.store import stats_pairing
 from devbox.store import push_body, telemetry_catalog
 from devbox.runtime import spawn as child_session
@@ -77,6 +78,7 @@ ASSET_TAG = _asset_tag()
 mimetypes.add_type('font/woff2', '.woff2')
 COOKIE = 'devbox_session'
 PUSH_PATH = '/api/stats/push'
+EXPORT_PATH = '/api/stats/export'
 
 
 @web.middleware
@@ -117,8 +119,9 @@ async def boundary(request, handler):
     # policy comes from the listener the connection arrived on (see _policy).
     policy = _policy(request)
     request['client_route'] = (_client_of(request), _route_class(request))
-    if _push_token_elsewhere(request):
-        return web.json_response({'error': 'A push token works only on POST /api/stats/push'}, status=401)
+    misplaced = _token_elsewhere(request)
+    if misplaced:
+        return web.json_response({'error': misplaced}, status=401)
     if policy != 'unix' and request.path not in _unauthenticated_paths(policy):
         denied = await _denied(request, policy)
         if denied:
@@ -292,17 +295,36 @@ def _route_class(request):
 
 
 def _push_route(request):
-    """The telemetry push: another gateway calling, with a push token that stats_push checks itself. In token
-    mode it skips the access-token check, since its bearer is the push token. Behind Access it still needs a
-    valid Access JWT, and it is the one route that accepts a service token's, which has no email."""
+    """The telemetry push: another gateway calling, with a push token that stats_push checks itself."""
     return request.method == 'POST' and request.path == PUSH_PATH
 
 
-def _push_token_elsewhere(request):
-    """A push token on any other route: refused, so it can never stand in for the dashboard's auth. Behind Access
-    or the auth proxy the bearer is otherwise ignored, so the route checks alone wouldn't refuse it there."""
-    bearer = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
-    return bearer.startswith(stats_collector.TOKEN_PREFIX) and not _push_route(request)
+def _export_route(request):
+    """The stats export: Grafana calling, with an export token that stats_export_view checks itself."""
+    return request.method == 'GET' and request.path == EXPORT_PATH
+
+
+def _machine_route(request):
+    """A route a program calls with its own token. In token mode it skips the access-token check, since its bearer
+    is that token. Behind Access it still needs a valid Access JWT, and only these routes accept a service
+    token's, which has no email."""
+    return _push_route(request) or _export_route(request)
+
+
+def _token_elsewhere(request):
+    """Why a push or export token on any route but its own is refused, or None. So neither can stand in for the
+    dashboard's auth or for the other. Behind Access or the auth proxy the bearer is otherwise ignored, so the
+    route checks alone wouldn't refuse it there."""
+    bearer = _bearer(request)
+    if bearer.startswith(stats_collector.TOKEN_PREFIX) and not _push_route(request):
+        return 'A push token works only on POST /api/stats/push'
+    if bearer.startswith(stats_export.TOKEN_PREFIX) and not _export_route(request):
+        return 'An export token works only on GET /api/stats/export'
+    return None
+
+
+def _bearer(request):
+    return request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
 
 
 def _unauthenticated_paths(policy):
@@ -313,11 +335,11 @@ def _unauthenticated_paths(policy):
 async def _denied(request, policy):
     """The response that rejects an unauthenticated request, or None if it may proceed."""
     if policy == 'cloudflare-access':
-        if await request.app['access'].verify(request, request.app['client'], service_token_ok=_push_route(request)):
+        if await request.app['access'].verify(request, request.app['client'], service_token_ok=_machine_route(request)):
             return None
         return _access_denied(request)
-    if _push_route(request):
-        return None  # its bearer is a push token, which stats_push checks itself
+    if _machine_route(request):
+        return None  # its bearer is that route's own token, which the route checks
     token = request.app['token'] if policy == 'token' else ''
     cookie = request.cookies.get(COOKIE, '')
     bearer = request.headers.get('Authorization', '').removeprefix('Bearer ')
@@ -888,6 +910,24 @@ async def stats_view(request):
     return web.json_response(found, headers={'Cache-Control': 'no-store'})
 
 
+async def stats_export_view(request):
+    """GET /api/stats/export?since=DAYS&install=NAME|this|all: the rows as a JSON array of flat records, for
+    Grafana. Its guard is the export token, in every auth mode and on the control socket (see _machine_route).
+    401 without a live token, 404 unknown install, 400 bad since, 413 too many records."""
+    if not await asyncio.to_thread(stats_export.token_ok, _bearer(request)):
+        return web.json_response({'error': 'Unknown or revoked export token'}, status=401)
+    install = request.query.get('install', stats_collector.ALL)
+    since = request.query.get('since', stats_export.DEFAULT_SINCE)
+    meter = request.app['runtime'].hub.meter
+    try:
+        found = await asyncio.to_thread(stats_export.records, install, since, None, meter)
+    except stats_collector.UnknownInstall as exc:
+        return web.json_response({'error': str(exc)}, status=404)
+    except stats_export.TooMany as exc:
+        return web.json_response({'error': str(exc)}, status=413)
+    return web.json_response(found, headers={'Cache-Control': 'no-store'})
+
+
 async def telemetry_preview(request):
     """GET /api/telemetry/preview: the next push body plus {consent, dev}. Read-only and open to the control
     socket for `devbox telemetry show`; the body is the one the pusher sends and holds no token."""
@@ -979,7 +1019,28 @@ async def stats_collector_view(request):
 
 
 def _collector_state():
-    return {**stats_collector.config(), 'schemas': list(stats_collector.MIN_SCHEMAS), 'installs': stats_collector.installs()}
+    return {**stats_collector.config(), 'schemas': list(stats_collector.MIN_SCHEMAS), 'installs': stats_collector.installs(),
+            'export': stats_export.view()}
+
+
+async def stats_create_export_token(request):
+    """POST /api/stats/export-token: the export token, shown this once; 400 while one exists. A user action, so
+    an agent can't mint one."""
+    _user_action(request)
+    token = await asyncio.to_thread(stats_export.create)
+    print('Stats export token created via %s' % _policy(request), flush=True)
+    return web.json_response({'token': token}, status=201)
+
+
+async def stats_revoke_export_token(request):
+    """POST /api/stats/export-token/revoke: the reader's next request gets 401. A user action."""
+    _user_action(request)
+    try:
+        await asyncio.to_thread(stats_export.revoke)
+    except stats_export.NoToken as exc:
+        return web.json_response({'error': str(exc)}, status=404)
+    print('Stats export token revoked via %s' % _policy(request), flush=True)
+    return web.json_response(await asyncio.to_thread(_collector_state))
 
 
 async def stats_add_install(request):
@@ -2035,6 +2096,9 @@ def create_app(runtime=None):
     app.router.add_post('/api/telemetry/pair', telemetry_pair)
     app.router.add_post('/api/telemetry/unpair', telemetry_unpair)
     app.router.add_post(PUSH_PATH, stats_push)
+    app.router.add_get(EXPORT_PATH, stats_export_view, allow_head=False)
+    app.router.add_post('/api/stats/export-token', stats_create_export_token)
+    app.router.add_post('/api/stats/export-token/revoke', stats_revoke_export_token)
     app.router.add_route('GET', '/api/stats/collector', stats_collector_view)
     app.router.add_route('PATCH', '/api/stats/collector', stats_collector_view)
     app.router.add_post('/api/stats/installs', stats_add_install)

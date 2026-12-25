@@ -37,7 +37,7 @@
     {id: 'environments', category: 'integrations', title: 'Environments', kind: 'service', service: 'environments', icon: 'terminal', summary: 'Targets new sessions can run on', words: 'environments targets ssh kubernetes remote'},
     {id: 'providers', category: 'integrations', title: 'Model providers', kind: 'service', service: 'providers', icon: 'bot', summary: 'Named model endpoints and their key references', words: 'providers model openrouter ollama openai anthropic api key endpoint'},
     {id: 'peers', category: 'integrations', title: 'Peers', kind: 'service', service: 'peers', icon: 'globe', summary: 'Pairing with other devbox gateways ships later', words: 'peers pairing gateways'},
-    {id: 'telemetry', category: 'privacy', title: 'Telemetry', kind: 'telemetry', words: 'telemetry send anonymous usage data consent collector pair'},
+    {id: 'telemetry', category: 'privacy', title: 'Telemetry', kind: 'telemetry', words: 'telemetry send anonymous usage data consent collector pair export grafana'},
     {id: 'security', category: 'privacy', title: 'Security', kind: 'security', words: 'security auth token rotate access listener'},
     {id: 'updates', category: 'system', title: 'Updates', kind: 'updates', words: 'version release check now'},
     {id: 'about', category: 'system', title: 'About', kind: 'about', words: 'version install log doctor'},
