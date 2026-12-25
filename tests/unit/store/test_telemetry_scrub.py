@@ -45,6 +45,8 @@ def test_model_family_is_always_a_catalog_family():
 
 def test_skill_name_only_names_bundled_and_public_skills():
     assert scrub.skill_name('devbox-msg') == 'devbox-msg'
+    assert scrub.skill_name('devbox:devbox-msg') == 'devbox-msg'
+    assert scrub.skill_name('devbox:my-private-skill') == 'other'
     assert scrub.skill_name('superpowers:brainstorming') == 'superpowers.brainstorming'
     assert scrub.skill_name('acme:secret-sauce') == 'other'
     assert scrub.skill_name('my-private-skill') == 'other'

@@ -58,6 +58,23 @@ def test_spooled_counters_the_catalog_refuses_are_dropped_and_a_flood_is_cut(mon
                        ('telemetry.dropped', ('cap',)): 2}
 
 
+def test_the_gateway_fills_role_and_family_and_counts_a_private_skill_as_other():
+    for skill in ('devbox:devbox-msg', 'superpowers:brainstorming', 'acme:secret-sauce', 'my-private-skill'):
+        counter_spool.append('w', 'agent.skill', skill=skill)
+    stats.count_spooled(counter_spool.take('w'), {'role': 'pm', 'family': 'opus-5-5', 'agent': 'ignored'})
+    row = stats.report(1)['days'][0]
+    counted = {(c['name'], c['fields']['skill'], c['fields']['role'], c['fields']['family']): c['value'] for c in row['counters']}
+    assert counted == {('agent.skill', 'devbox-msg', 'pm', 'opus-5-5'): 1, ('agent.skill', 'superpowers.brainstorming', 'pm', 'opus-5-5'): 1,
+                       ('agent.skill', 'other', 'pm', 'opus-5-5'): 2}
+    assert 'secret' not in json.dumps(row) and 'private' not in json.dumps(row)
+
+
+def test_a_spooled_field_wins_over_the_context():
+    counter_spool.append('w', 'agent.compact', role='worker')
+    stats.count_spooled(counter_spool.take('w'), {'role': 'pm'})
+    assert [c['fields'] for c in stats.report(1)['days'][0]['counters']] == [{'role': 'worker'}]
+
+
 AGENT_SIDE = ('devbox-status', 'devbox/cli/mcp_server.py', 'devbox/cli/cli.py', 'devbox/cli/devbox_status.py', 'devbox/remote/remote.py',
               'devbox/store/counter_spool.py')
 FORBIDDEN = ('aiohttp', 'requests', 'httpx')

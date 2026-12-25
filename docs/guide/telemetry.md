@@ -29,6 +29,18 @@ Unpairing, or any of the above turning telemetry off, stops sending at once.
 
 Skills bundled with devbox or from a public plugin are sent by name. Any other skill, such as your own or one from a private plugin, counts as `other`.
 
+## Agent fields
+
+- **`agent.session`** is counted once, on the day a session ended.
+  - `family` is the model family the session spent the most tokens with. With no spend, it is the family of the model the session was launched with (`spawn.json`, or the model the hooks recorded). An unknown model is `other`.
+  - `effort` is the effort it was launched with, or `default` when none was named.
+- **`agent.skill`** is counted each time Claude calls its Skill tool (the `PreToolUse` hook).
+  - The hook leaves only the skill's name in the session's spool. The gateway turns it into a catalog name when it counts it, and a private name is never counted or stored.
+  - A bundled skill counts by its plain name, also when Claude names it through the devbox plugin (`devbox:devbox-msg` is `devbox-msg`).
+  - A public plugin's skill counts as `plugin.skill`. Every other skill is `other`.
+  - The gateway adds `role` (`pm` when another session is its child) and `family` (the model of the session's last turn, else its launch model).
+- **Codex** sessions get `agent.session` with family and effort. They get no `agent.skill`: Codex has no Skill tool for its hooks to see.
+
 ## The catalog
 
 `app/devbox/store/telemetry_catalog.py` declares every event and field. Nothing outside it can be sent. Every field is one of these types, and there is no free string type:
@@ -55,7 +67,7 @@ Schema version: 1.
 | `agent.context_high` | 1 | counter | int from 0 to 1000000000 | none | Times a session's context ran high. |
 | `agent.cost_usd` | 1 | counter | number from 0 to 1000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Estimated cost in US dollars, by model family and role. |
 | `agent.lifetime_seconds` | 1 | histogram | counts over edges 300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800 | `role`: pm, worker | How long sessions lived, from start to end. |
-| `agent.session` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`effort` (optional): low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
+| `agent.session` | 2 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`effort` (optional): minimal, low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
 | `agent.skill` | 1 | counter | int from 0 to 1000000000 | `skill`: one of 27 values, listed below<br>`family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Skill uses: a bundled or public skill by name, any other skill as other. |
 | `agent.subagent_seconds` | 1 | counter | number from 0 to 100000000 | `role`: pm, worker | Seconds subagents ran. |
 | `agent.subagents` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Subagents that finished. |

@@ -153,6 +153,20 @@ def test_no_name_path_or_secret_reaches_the_rollup_or_the_report():
             assert all(re.fullmatch(r'[a-z0-9_-]+', str(v)) for v in item['fields'].values())
 
 
+def test_an_ended_session_counts_the_family_it_ran_on_and_its_effort():
+    yesterday = NOW - DAY
+    archived('ran-opus', yesterday, 600, resume={'agent': 'claude', 'session_id': 'c1', 'model': 'haiku', 'effort': 'xhigh'},
+             sidecar={'agent': 'claude', 'env_type': 'ssh', 'days': {YESTERDAY: spent(1.0, family='opus-5-5')}})
+    archived('codex-run', yesterday, 600, resume={'agent': 'codex', 'session_id': 'c2', 'model': 'claude-haiku-4-5', 'effort': 'minimal'})
+    archived('bare', yesterday, 600, resume={'agent': 'codex', 'session_id': 'c3', 'model': 'gpt-x', 'effort': 'turbo'})
+    row = stats.report(2, now=NOW)['days'][0]
+    sessions = sorted((c['fields']['agent'], c['fields']['family'], c['fields']['effort'])
+                      for c in row['counters'] if c['name'] == 'agent.session')
+    # Spend wins over the launch model; an effort or model the catalog doesn't know is default or other.
+    assert sessions == [('claude', 'opus-5-5', 'xhigh'), ('codex', 'haiku-4-5', 'minimal'), ('codex', 'other', 'default')]
+    assert telemetry_catalog.validate_row(row) == row
+
+
 def test_every_rollup_row_passes_the_telemetry_catalog():
     """A name or enum value the rollup writes but the catalog doesn't declare could never be pushed."""
     fixture()
