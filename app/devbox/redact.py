@@ -23,6 +23,18 @@ ASSIGNMENT = re.compile(r'(?P<name>\b[A-Za-z0-9_.-]*(?:token|secret|key|password
 EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)')
 HOME_PATH = re.compile(r'(?:/Users|/home)/(?!Shared\b)[^/\s"\'`:;,)\]]+')
 URL = re.compile(r'\b([a-z][a-z0-9+.-]*)://(?:[^/@\s]*@)?([^/\s:?#"\'<>]+)(?::\d+)?[^\s"\'<>]*', re.IGNORECASE)
+# Shapes the telemetry scanner also drops. `redact` doesn't use them: it keeps what it can read around a secret.
+SLACK_TOKEN = re.compile(r'\bxox[abp]-[A-Za-z0-9-]{8,}')
+HEX_RUN = re.compile(r'(?<![0-9A-Za-z])[0-9A-Fa-f]{20,}(?![0-9A-Za-z])')
+BASE64_RUN = re.compile(r'[A-Za-z0-9+/]{32,}={0,2}')
+IPV4 = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
+IPV6 = re.compile(r'(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])')
+TLDS = ('com', 'net', 'org', 'io', 'dev', 'app', 'edu', 'gov', 'co', 'me', 'ai', 'cloud', 'xyz', 'info', 'biz', 'us',
+        'uk', 'de', 'fr', 'nl', 'eu', 'ch', 'se', 'no', 'jp', 'cn', 'ru', 'in', 'au', 'ca', 'local', 'lan', 'home',
+        'internal', 'corp', 'intranet', 'localdomain')
+HOSTNAME = re.compile(r'(?<![\w.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:%s)(?![\w-])' % '|'.join(TLDS),
+                      re.IGNORECASE)
+ABSOLUTE_PATH = re.compile(r'(?<![\w:/.~-])/[\w.~-]+|(?<!\w)~/|\b[A-Za-z]:\\')
 PUBLIC_HOSTS = ('github.com', 'githubusercontent.com', 'localhost', '127.0.0.1')
 
 

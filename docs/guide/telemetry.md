@@ -93,6 +93,16 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 - A collector accepts its schema version and the one before.
 - A sender below the collector's minimum schema stops sending until it is updated.
 
+## Scrubbing
+
+`app/devbox/store/telemetry_scrub.py` turns raw measurements into catalog values and checks each row once more before it is buffered or sent. It runs after the catalog check, in the pusher and in `devbox telemetry show`.
+
+- **Buckets.** Durations use the catalog's fixed edges, a value on an edge falls in the bucket above it. Tokens and cost are exact daily sums, not buckets. Rows are per UTC day, so no timestamp is cut.
+- **Names.** A model id maps to a catalog family, any other id to `other`. A skill is named only if it is bundled or public (`plugin:skill` is written `plugin.skill`), else `other`. Nothing is hashed with a salt, so a private skill name leaves no trace.
+- **Code location.** An exception is sent as the first 8 hex characters of the SHA-256 of the innermost devbox frame's `module:function`, which is the same on every install. With no devbox frame it is `<external>`. No path, line, message or local is read. `devbox telemetry show` also prints the readable `module:function`.
+- **Rare combinations.** `fold_rare` folds a counter below 3 for the day into `other` where the field allows it. The pusher decides whether to call it.
+- **Scanner.** `scan` looks at every string in a row, keys included. Any match drops the whole row and counts it under `telemetry.dropped{reason}`. The row is never redacted and sent. It matches tokens and keys, long hex and base64 runs, emails, URLs, IP addresses, absolute paths, hostnames and this machine's user and host name. The reasons are `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname` and `identity`.
+
 ## Retention and deleting
 
 The collector will keep rows for 2 years. `devbox stats forget <install>` on the collector will delete one install's rows. Both arrive with the collector.
