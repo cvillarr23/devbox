@@ -15,7 +15,7 @@ OpenBao/Vault access for sessions, and the gateway's GitHub login:
 
 **May import:** `devbox.store` and `devbox.agents`, and nothing above them (see [the package README](../README.md)). `secrets_config` reads `devbox.store.settings_registry`.
 
-**Remote helper bundle:** `vault_token`, `gh_token`, `secrets_config`, `key_ref` and `keychain` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
+**Remote helper bundle:** `vault_token`, `gh_token`, `secrets_config`, `key_ref`, `keychain`, `bao_elevate` and `ssh_elevated` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 
 **Tests:** `tests/unit/secrets/`: `test_auth_relay.py`, `test_bao_elevate.py`, `test_bao_login.py`, `test_gh_login.py`, `test_key_ref.py`, `test_keychain.py`, `test_ssh_elevated.py`, `test_vault_dev.py`.
 
