@@ -243,6 +243,10 @@ In `proxy` authentication mode, protect the whole gateway, including `/s/`, `/br
 
 `cloudflare-access` mode removes the token form and verifies the Access JWT on every HTTP request and WebSocket upgrade, including `/s/`, `/browser/`, and `/api/`. The JWT comes from the `Cf-Access-Jwt-Assertion` header, falling back to the `CF_Authorization` cookie. Devbox checks the RS256 signature against the team's keys at `https://<team domain>/cdn-cgi/access/certs`, plus `aud`, `iss=https://<team domain>`, `exp` and `nbf` with 30 seconds of leeway. Keys are cached by `kid`; an unknown `kid` triggers a refetch, at most once every 30 seconds, and devbox rejects every request while it has no keys. Unlike `proxy` mode, a request that bypasses Access, such as one sent straight to the ClusterIP from another pod, gets `401`. `/healthz` stays open for probes. Startup fails if the team domain or AUD is missing. The pod must be able to reach the team domain over HTTPS.
 
+## Telemetry
+
+Telemetry is off by default, and today devbox sends nothing. What a paired install would send, what is never sent, and the settings that turn it off are in [the telemetry guide](../guide/telemetry.md).
+
 ## Corporate proxy and CA bundle
 
 Behind a corporate proxy, set the usual variables in `.env` (Docker) or the pod's `env` (Kubernetes): `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, in either case. Mount the proxy's CA bundle into the container and point `DEVBOX_CA_CERTS` at it:

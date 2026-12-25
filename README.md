@@ -303,6 +303,8 @@ Docker binds to localhost by default. Kubernetes exposes a ClusterIP. Token auth
 
 No host networking, privileged container, host Docker socket, or preconfigured personal secrets are required.
 
+Telemetry is off by default, and today devbox sends nothing. See [telemetry](docs/guide/telemetry.md) for what a paired install would send, what is never sent, and how to turn it off.
+
 ## Development
 
 How the code is organised (processes, Python packages, what may import what) is in [architecture](docs/design/architecture.md). Every doc is listed in [docs/README.md](docs/README.md).

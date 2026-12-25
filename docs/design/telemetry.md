@@ -154,7 +154,8 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | `error.event` | counter | `kind` (stop_failure, stuck, stalled, ci_gave_up) | reliability per version |
 | `error.user_action` | counter | `result` | reliability |
 | `error.status_tick` | counter | none | reliability |
-| `agent.compact`, `agent.context_high`, `agent.tool_failures`, `agent.subagents`, `agent.subagent_seconds` | counter | `role` | reliability |
+| `agent.compact`, `agent.tool_failures`, `agent.subagents`, `agent.subagent_seconds` | counter | `role` | reliability |
+| `agent.context_high` | counter | none (it is logged for a child in its PM's log, so the rollup doesn't know the role) | reliability |
 | `error.exception` (new, #304) | counter | `source` (gateway, hub, helper), `exc_type` (an enum of built-in exception names, else `other`), `frame` (`Hash8`) | reliability per version |
 | `agent.lifetime_seconds` | histogram | `role` | sessions |
 | `perf.status_tick_seconds` | histogram | none | latency |
@@ -177,7 +178,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | Piece | Module | Ticket |
 |---|---|---|
 | Local rollup | `devbox/store/stats.py` (exists) | #624 |
-| Catalog and `validate` | `devbox/store/telemetry_catalog.py` | #295 |
+| Catalog, `validate` and `validate_row`; the user doc [guide/telemetry.md](../guide/telemetry.md) | `devbox/store/telemetry_catalog.py` | #295 |
 | Consent | settings in `devbox/store/settings_registry.py`, and a `telemetry_consent()` read in `devbox/store/stats.py` | #298 |
 | Pusher | `devbox/runtime/stats_push.py`, started in `lifecycle` | #634 |
 | Collector store and token check | `devbox/store/stats_collector.py`, routes in `devbox/gateway/server.py` | #633 |
@@ -215,7 +216,7 @@ Resume this when devbox has public users who would opt in, with a revision of th
 - **Abuse:** per-IP and per-install rate limits, a daily budget, a cap on new installs per IP, and outlier clipping in the rollups.
 - **Consent:** the first-run prompt (#298, behind `PROMPT_ENABLED = False`), asked once and dismissed as No.
 - **Dashboards (#307):** a query Worker behind Access with fixed, named queries, groups under 3 installs shown as `<3`, and an audit row per query.
-- **Rollout (#308):** the maintainer's installs first, then a release that ships the prompt, with `docs/telemetry.md` and an incident runbook.
+- **Rollout (#308):** the maintainer's installs first, then a release that ships the prompt, with `docs/guide/telemetry.md` and an incident runbook.
 
 The private push is built so that this is an addition, not a rewrite. The catalog, the rollup, the viewer and the consent order are the same. The public uploader would be a second push target with its own identity and envelope fields.
 
