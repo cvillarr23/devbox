@@ -77,6 +77,37 @@ PUSH_PATH = '/api/stats/push'
 
 
 @web.middleware
+async def client_counts(request, handler):
+    """Count a call from the CLI or the MCP server once it has its response: cli.command, or mcp.tool with
+    its result. Outside `boundary`, so it sees the status of a response `boundary` built from an exception."""
+    try:
+        response = await handler(request)
+    except web.HTTPException as exc:
+        _count_client_call(request, exc.status)
+        raise
+    except Exception:
+        _count_client_call(request, 500)
+        raise
+    _count_client_call(request, response.status)
+    return response
+
+
+def _count_client_call(request, status):
+    client, _ = request.get('client_route', ('other', 'other'))
+    item = _client_item(request)
+    if item is None or _uncounted_path(request.path):
+        return
+    if client == 'cli':
+        stats.count('cli.command', command=item, result=_result_of(status))
+    elif client == 'mcp':
+        stats.count('mcp.tool', tool=item, result=_result_of(status))
+
+
+def _result_of(status):
+    """ok, refused (the caller wasn't let: 401, 403) or error, from a response's status."""
+    return 'refused' if status in (401, 403) else 'error' if status >= 400 else 'ok'
+
+@web.middleware
 async def boundary(request, handler):
     # The Unix socket is accessible only to the devbox Unix user. HTTP always
     # requires a token unless explicitly placed behind a trusted auth proxy; the
@@ -228,6 +259,20 @@ def _client_of(request):
     """Who called, from the X-Devbox-Client header the CLI and the MCP server send: cli, mcp, or other."""
     sent = request.headers.get('X-Devbox-Client')
     return sent if sent in CLIENTS else 'other'
+
+
+def _client_item(request):
+    """The command or tool in X-Devbox-Command, as the catalog lists it, or `other` for a name it doesn't.
+    None when the header names none. A separate header, so an older CLI that sends only X-Devbox-Client works."""
+    item = request.headers.get('X-Devbox-Command', '')
+    if not item:
+        return None
+    listed = telemetry_catalog.CLI_COMMANDS if _client_of(request) == 'cli' else telemetry_catalog.MCP_TOOLS
+    return item if item in listed else 'other'
+
+
+def _uncounted_path(path):
+    return path == '/healthz' or path.startswith(('/static/', '/s/', '/browser/'))
 
 
 def _route_class(request):
@@ -1821,7 +1866,7 @@ async def _close_streams(app):
 
 
 def create_app(runtime=None):
-    app = web.Application(middlewares=[boundary], client_max_size=2*1024*1024)
+    app = web.Application(middlewares=[client_counts, boundary], client_max_size=2*1024*1024)
     app['runtime'] = runtime or Runtime()
     app['socket'] = os.environ.get('DEVBOX_SOCKET', '/tmp/devbox-control.sock')
     token_file = Path(os.environ.get('DEVBOX_TOKEN_FILE', str(Path(store.state_dir()) / 'access-token')))

@@ -5,6 +5,7 @@ import {post} from './dom.js';
 import {leaseEvent, holding} from './typing.js';
 import {confirmModal} from './confirm.js';
 import {rerender} from './index.js';
+import {devboxTelemetry} from '../ui/app/telemetry.js';
 
 // Drafts and outcomes outlive a card's re-render and a move between the child and Needs me views.
 // A prompt id is unique only within its session, so they are kept by session and prompt (keyOf).
@@ -59,6 +60,7 @@ async function submitAnswer(key, prompt, node, body) {
   const answerKey = keyOf(node, prompt);
   if ((statuses[answerKey] || {}).sending || !node) return;
   statuses[answerKey] = {sending: true};
+  devboxTelemetry.feature('prompt_card');
   rerender();
   let outcome;
   try {

@@ -319,7 +319,7 @@ def test_a_live_count_lands_in_todays_row_and_passes_the_catalog():
 
 
 def test_what_the_catalog_refuses_is_counted_as_dropped_and_never_raises():
-    stats.count('ui.feature', feature='x', now=NOW)  # not declared yet
+    stats.count('ui.nonsense', feature='x', now=NOW)  # not declared
     stats.count('agent.compact', role='alice@example.com', now=NOW)
     stats.count('agent.compact', now=NOW)  # missing field
     stats.count('perf.status_tick_seconds', now=NOW)  # a histogram is not counted

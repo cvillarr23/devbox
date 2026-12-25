@@ -3,6 +3,7 @@
 // drawer. Sizes and folds are per browser (prefs). The terminal's box changes only with a layout,
 // a fold, a drag or the window; the peek and the drawer lie over it, so zellij is not resized.
 import {mount as mountSplitter} from '../ui/containers/splitter.js';
+import {devboxTelemetry} from '../ui/app/telemetry.js';
 import {layoutOf, readPrefs, paneWidths, dragWidth, keyStep, railDots, RAIL, SIDE, DOTS_W, WIDE_MIN, DOTS_MIN, PHONE_MAX} from '../ui/session/pane-layout-model.js';
 
 // els: {app, rail, sidebar, railSplit, sideSplit, widgetsBtn, closeBtn, openBtn}; onFocusTerminal()
@@ -76,6 +77,7 @@ export function startPanes({prefs, els, onFocusTerminal}) {
 
   // At wide the rail folds and unfolds for good; below it the dots open the full rail over the terminal.
   function toggleRail() {
+    devboxTelemetry.feature('pm_rail');
     if (st.layout === 'wide' && !st.peek) {
       stored.railFolded = !stored.railFolded;
       prefs.set('railFolded', stored.railFolded);
