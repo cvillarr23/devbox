@@ -19,3 +19,12 @@ test('a note says nothing is sent while telemetry is off, and one names the dev 
 test('the view counts the rows',()=>{
   assert.equal(P.view({...body,consent:{enabled:true}}).days,1);
 });
+
+test('the Settings modules that mount the dialog parse as ES modules',()=>{
+  const {spawnSync}=require('node:child_process');
+  const fs=require('node:fs');
+  for(const f of ['settings-sections.js','telemetry-preview.js']){
+    const r=spawnSync(process.execPath,['--check','--input-type=module'],{input:fs.readFileSync('app/web/pages/settings/'+f)});
+    assert.equal(r.status,0,f+': '+r.stderr);
+  }
+});

@@ -63,7 +63,7 @@ export function TelemetrySection() {
   };
   if (!consent) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
   const shown = telemetryView(consent);
-  return html`${error && html`<${Empty} err title=${error}/>`}<${Field} id="f-telemetry-send" label="Send anonymous usage data" hint=${shown.note}><${Switch} id="f-telemetry-send" label="Send anonymous usage data" checked=${shown.checked} disabled=${shown.disabled || busy} onChange=${send}/><//>`<div><${Button} onClick=${() => setViewing(true)}>View next push<//></div>${viewing && html`<${PushPreview} onClose=${() => setViewing(false)}/>`}`;
+  return html`${error && html`<${Empty} err title=${error}/>`}<${Field} id="f-telemetry-send" label="Send anonymous usage data" hint=${shown.note}><${Switch} id="f-telemetry-send" label="Send anonymous usage data" checked=${shown.checked} disabled=${shown.disabled || busy} onChange=${send}/><//><div><${Button} onClick=${() => setViewing(true)}>View next push<//></div>${viewing && html`<${PushPreview} onClose=${() => setViewing(false)}/>`}`;
 }
 
 // The collector: whether this gateway takes other installs' pushes, the installs that may push, and the controls
