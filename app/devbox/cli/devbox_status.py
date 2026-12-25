@@ -80,7 +80,8 @@ def _record_signals(agent, payload, session, pane):
     message delivery."""
     try:
         store.record_hook_signal(session, pane, agent, payload)
-    except Exception:
+    except Exception as exc:
+        counter_spool.append_exception(session, "hook", exc)
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
 
@@ -112,7 +113,8 @@ def _mirror_todos(agent, payload, session, pane=None):
         def call(action, **args):  # as this session, through the gateway (or the relay on a remote target)
             return cli.invoke(session, 'widget', {'action': action, 'session': session, 'pane': pane, **args})
         todo.mirror_claude(call, tool_input.get("todos") if isinstance(tool_input, dict) else None)
-    except Exception:
+    except Exception as exc:
+        counter_spool.append_exception(session, "hook", exc)
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
 
@@ -133,7 +135,8 @@ def _state_text(payload, session, pane):
             return "\n".join(n for n in notices if n) or None
         if event == "Stop" and not payload.get("stop_hook_active"):
             return hook_context.journal_reminder(session)
-    except Exception:
+    except Exception as exc:
+        counter_spool.append_exception(session, "hook", exc)
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
     return None

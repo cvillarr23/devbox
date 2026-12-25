@@ -421,6 +421,25 @@
         "type": "int"
       }
     },
+    "error.crash": {
+      "fields": {
+        "source": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "server"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Gateway starts that followed a crash of the previous run.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
     "error.event": {
       "fields": {
         "kind": {
@@ -518,13 +537,15 @@
           "values": [
             "gateway",
             "hub",
-            "helper"
+            "helper",
+            "hook",
+            "web"
           ]
         }
       },
       "kind": "counter",
       "purpose": "Uncaught exceptions, by source, built-in type and code location.",
-      "v": 1,
+      "v": 2,
       "value": {
         "max": 1000000000,
         "min": 0,

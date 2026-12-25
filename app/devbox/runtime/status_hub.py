@@ -112,6 +112,7 @@ class StatusHub:
         except Exception as exc:
             now = time.monotonic()
             self.meter.observe(now - started, failed=True)
+            stats.count_exception('hub', exc)
             if self._logged_at is None or now - self._logged_at >= LOG_EVERY:
                 self._logged_at = now
                 print('status hub: tick failed: %s: %s' % (type(exc).__name__, exc), flush=True)
@@ -168,6 +169,7 @@ class StatusHub:
                 counts[name] = widgets.counters(name)
             except Exception as exc:  # one broken session must not stop the others
                 print('status hub: %s: %s' % (name, exc), flush=True)
+                stats.count_exception('hub', exc)
                 if name in self.statuses:
                     statuses[name], metas[name] = self.statuses[name], self.metas.get(name, {})
                     counts[name] = self.counts.get(name)

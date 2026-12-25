@@ -2,7 +2,8 @@
 // ids queued are posted in one batch to /api/telemetry/ui every minute and when the page is hidden. The
 // gateway counts them as ui.feature and drops an id the catalog doesn't list, so FEATURES is the same
 // list as UI_FEATURES in app/devbox/store/telemetry_catalog.py (a test compares them). Only a fixed id is
-// ever sent: no session name, text or path. A failed post keeps the ids for the next flush.
+// ever sent: no session name, text or path. A failed post keeps the ids for the next flush. Error reports
+// (error-reports.js) ride the same queue as ready-made error.exception events.
 export const FEATURES = ['pm_maximize', 'pm_rail', 'prompt_card', 'widget_needs', 'widget_todo', 'widget_activity',
   'widget_notes', 'widget_work', 'widget_settings', 'widget_agents', 'widget_usage', 'other'];
 export const FLUSH_MS = 60000;
@@ -16,18 +17,20 @@ export function createTelemetry({post, setTimer = setInterval, clearTimer = clea
   // The id as it counts: a listed id, else `other`, so a widget of a plugin counts as other.
   const named = (id) => (features.includes(id) ? id : 'other');
 
-  function feature(id) {
+  function enqueue(event) {
     if (queue.length >= MAX_QUEUED) return;
-    queue.push(named(id));
+    queue.push(event);
     if (timer === null) timer = setTimer(flush, FLUSH_MS);
   }
+
+  const feature = (id) => enqueue({name: 'ui.feature', fields: {feature: named(id)}});
 
   async function flush() {
     if (sending || !queue.length) return;
     const batch = queue.splice(0, MAX_QUEUED);
     sending = true;
     try {
-      const response = await post({events: batch.map((id) => ({name: 'ui.feature', fields: {feature: id}}))});
+      const response = await post({events: batch});
       if (response && response.status >= 500) throw new Error('gateway unavailable');  // keep the batch, as for a network failure
     } catch (e) {
       queue = batch.concat(queue).slice(0, MAX_QUEUED);  // network failure: try again at the next flush
@@ -43,7 +46,7 @@ export function createTelemetry({post, setTimer = setInterval, clearTimer = clea
     queue = [];
   }
 
-  return {feature, flush, dispose};
+  return {feature, error: enqueue, flush, dispose};
 }
 
 function postJson(body) {
@@ -52,7 +55,7 @@ function postJson(body) {
 }
 
 const shared = createTelemetry({post: postJson});
-export const devboxTelemetry = {feature: shared.feature, flush: shared.flush};
+export const devboxTelemetry = {feature: shared.feature, error: shared.error, flush: shared.flush};
 
 if (typeof addEventListener === 'function' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') shared.flush().catch(() => {}); });

@@ -5,7 +5,6 @@ whole row on any match and never redacts and sends. Gateway only, so it is not i
 Standard library, `redact` and the catalog only.
 """
 import getpass
-import hashlib
 import re
 import socket
 from bisect import bisect_left
@@ -13,6 +12,7 @@ from collections import namedtuple
 
 from devbox import redact
 from devbox.agents import usage
+from devbox.store import counter_spool
 from devbox.store import telemetry_catalog as catalog
 
 OTHER = 'other'
@@ -58,13 +58,16 @@ def frames(tb):
     survives small edits. LOCATION is that readable `module:function`, for `devbox telemetry show`. With no
     devbox frame both stand for `<external>`. No path, message or local is read.
     """
-    location = EXTERNAL
-    while tb is not None:
-        module = tb.tb_frame.f_globals.get('__name__', '')
-        if module == 'devbox' or module.startswith('devbox.'):
-            location = '%s:%s' % (module, tb.tb_frame.f_code.co_name)
-        tb = tb.tb_next
-    return Frame(hashlib.sha256(location.encode()).hexdigest()[:8], location)
+    location = counter_spool.innermost_location(tb)
+    return Frame(counter_spool.location_hash(location), location)
+
+
+def exception_fields(source, exc):
+    """The `error.exception` fields for EXC raised in SOURCE: its built-in type (else `other`) and the hash of
+    its innermost devbox frame. Nothing of the message, the locals or a path."""
+    exc_type = counter_spool.exception_type(exc)
+    return {'source': source, 'exc_type': exc_type if exc_type in catalog.EXCEPTIONS else OTHER,
+            'frame': frames(exc.__traceback__).hash}
 
 
 # k-anonymity.
