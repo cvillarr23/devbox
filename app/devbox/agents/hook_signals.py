@@ -154,7 +154,8 @@ def _tool_done(signals, payload, now):
     if payload.get("tool_name") == "Artifact":
         checkpoint = _artifact(payload.get("tool_input"), payload.get("tool_response"))
     else:
-        checkpoint = _checkpoint(payload.get("tool_input"), payload.get("tool_response"), payload.get("cwd"), now)
+        checkpoint = _checkpoint(payload.get("tool_input"), payload.get("tool_response"), payload.get("cwd"), now,
+                                 signals.get("checkpoints") or [])
     if checkpoint is None:
         return None
     signals["checkpoints"] = ((signals.get("checkpoints") or []) + [{"at": now, **checkpoint}])[-MAX_CHECKPOINTS:]
@@ -183,7 +184,7 @@ def _step_counts(signals, steps):
     return signals
 
 
-def _checkpoint(tool_input, response, cwd=None, now=0.0):
+def _checkpoint(tool_input, response, cwd=None, now=0.0, known=()):
     """{kind, text} for a shell call that made a commit or opened a PR, judged by what it printed.
 
     The command only says what was tried; the output says it worked: `[branch abc1234] subject`
@@ -200,7 +201,7 @@ def _checkpoint(tool_input, response, cwd=None, now=0.0):
     if url:
         return {"kind": "pr", "text": _line(url[0])}
     quiet = _repo_checkpoint(command, output, cwd, now)
-    if quiet:
+    if quiet and not _already_recorded(quiet, known):
         return quiet
     url = _ISSUE_URL.search(output) if _GH_ISSUE_WRITE.search(command) else None
     if url:
@@ -216,6 +217,12 @@ def _repo_checkpoint(command, output, cwd, now):
     if _GH_PR_CREATE.search(command):
         return _branch_pr(cwd, now)
     return None
+
+
+def _already_recorded(checkpoint, known):
+    """A repo read finds the newest commit or PR again after a call that made none (a failed
+    `git commit | tail`), so it only counts when it is not already a checkpoint."""
+    return any(c.get("kind") == checkpoint["kind"] and c.get("text") == checkpoint["text"] for c in known)
 
 
 def _nothing_made(output):

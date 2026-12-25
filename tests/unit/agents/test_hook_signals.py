@@ -125,6 +125,14 @@ def test_a_commit_that_made_nothing_or_left_an_old_head_is_not_a_checkpoint(monk
     assert "checkpoints" not in run(bash("git commit -q -m x", stdout=""))
 
 
+def test_a_repeat_read_of_the_same_commit_or_pr_is_not_a_second_checkpoint(monkeypatch):
+    probe(monkeypatch, git="999 abc1234 Fix it\n",
+          gh='{"url": "https://github.com/o/r/pull/12", "createdAt": "1970-01-01T00:16:40Z"}')
+    commit, pr = bash("git commit -q -m x | tail -1", stdout=""), bash("gh pr create | tail -2", stdout="")
+    assert len(run(commit, commit)["checkpoints"]) == 1
+    assert len(run(pr, pr)["checkpoints"]) == 1
+
+
 def test_failing_probes_never_raise(monkeypatch):
     def boom(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, 3)
