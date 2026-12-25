@@ -99,7 +99,10 @@ class CloudflareAccess:
     def from_env(cls):
         return cls(AccessConfig.from_env())
 
-    async def verify(self, request, session):
+    async def verify(self, request, session, service_token_ok=False):
+        """Whether the request carries a valid Access JWT for a person. A service token's JWT has no email (it
+        carries common_name) and passes only with SERVICE_TOKEN_OK, which the gateway gives the telemetry push
+        alone: a sender's service token must never open the dashboard, whatever DEVBOX_ACCESS_EMAILS says."""
         token = request.headers.get(HEADER) or request.cookies.get(COOKIE)
         if not token:
             return False
@@ -107,10 +110,11 @@ class CloudflareAccess:
             claims = await self._claims(token, session)
         except jwt.PyJWTError:
             return False
+        if not isinstance(claims.get('email'), str):
+            return service_token_ok
         if not self._email_allowed(claims):
             return False
-        if isinstance(claims.get('email'), str):
-            request['access_email'] = claims['email']  # the viewer named in the user-action audit
+        request['access_email'] = claims['email']  # the viewer named in the user-action audit
         return True
 
     async def _claims(self, token, session):

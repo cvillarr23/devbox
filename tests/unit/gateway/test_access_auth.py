@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 
 from devbox.runtime import runtime
 from devbox.gateway import server
+from devbox.store import stats_collector
 
 TEAM = 'team.cloudflareaccess.com'
 AUD = 'aud-one'
@@ -215,6 +216,26 @@ async def test_email_allowlist(access, monkeypatch):
     assert (await client.get('/api/sessions', headers=headers(signer.token(email='ME@example.com')))).status == 200
     assert (await client.get('/api/sessions', headers=headers(signer.token(email='you@example.com')))).status == 401
     assert (await client.get('/api/sessions', headers=headers(signer.token(email=None)))).status == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('emails', [frozenset(), frozenset({'me@example.com'})])
+async def test_a_service_token_reaches_only_the_stats_push(access, emails):
+    """A Cloudflare service token's JWT has common_name and no email. It is a sender's credential for the push,
+    never for the dashboard, even when no email allowlist is set."""
+    client, jwks, app = access
+    app['access'].config = type(app['access'].config)(TEAM, [AUD], emails)
+    service = headers(jwks.signers[0].token(email=None, common_name='abc123.access'))
+    for path in ('/api/sessions', '/api/stats', '/api/settings'):
+        assert (await client.get(path, headers=service)).status == 401, path
+    assert (await client.post('/api/stats/push', json={}, headers=service)).status == 401  # passes Access, then no push token
+    stats_collector.set_config({'collect': True})
+    token = stats_collector.add('laptop')
+    response = await client.post('/api/stats/push', json={'schema': 1, 'install': {}, 'rows': []},
+                                 headers={**service, 'Authorization': 'Bearer ' + token})
+    assert response.status == 400  # reached the push route's own checks: an empty install is a bad envelope
+    response = await client.post('/api/stats/push', json={}, headers={'Authorization': 'Bearer ' + token})
+    assert response.status == 401 and (await response.json())['error'] == 'Authentication required'  # no Access JWT
 
 
 @pytest.mark.asyncio

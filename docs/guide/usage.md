@@ -47,7 +47,7 @@ The three commands that change installs are refused inside a session, and the da
 
 `GET /api/stats?install=NAME` reads one install's rows, and `install=all` sums every install with this one. The default is `this`. The Stats page's install selector arrives later.
 
-`POST /api/stats/push` takes a push token (`Authorization: Bearer dbxp_…`) and works with no other credential. The install comes from the token, never from the body. Every other route refuses a push token. Behind Cloudflare Access, the senders also need an Access service token. Give that token an Access application or policy that covers only `/api/stats/push`: a service token allowed on the whole hostname would reach the dashboard too. The route answers:
+`POST /api/stats/push` takes a push token (`Authorization: Bearer dbxp_…`) and works with no other credential. The install comes from the token, never from the body. Every other route refuses a push token. Behind Cloudflare Access, the senders also need an Access service token. The gateway accepts a service token's JWT (it has no email) only on `POST /api/stats/push` and refuses it on every other route, even with `DEVBOX_ACCESS_EMAILS` unset. Still give that token an Access policy that covers only `/api/stats/push` on your hostname (for example `devbox.example.com/api/stats/push`). The route answers:
 
 | Code | When |
 |---|---|

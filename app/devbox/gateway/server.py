@@ -80,7 +80,7 @@ async def boundary(request, handler):
     policy = _policy(request)
     if _push_token_elsewhere(request):
         return web.json_response({'error': 'A push token works only on POST /api/stats/push'}, status=401)
-    if policy != 'unix' and request.path not in _unauthenticated_paths(policy) and not _push_route(request):
+    if policy != 'unix' and request.path not in _unauthenticated_paths(policy):
         denied = await _denied(request, policy)
         if denied:
             _add_csp(denied, request)
@@ -212,9 +212,9 @@ def _policy(request):
 
 
 def _push_route(request):
-    """The telemetry push: another gateway calling, with a push token that stats_push checks itself. It skips the
-    dashboard's auth, which would refuse it: in token mode the bearer isn't the access token, and behind Access
-    a service token's JWT carries no email for DEVBOX_ACCESS_EMAILS."""
+    """The telemetry push: another gateway calling, with a push token that stats_push checks itself. In token
+    mode it skips the access-token check, since its bearer is the push token. Behind Access it still needs a
+    valid Access JWT, and it is the one route that accepts a service token's, which has no email."""
     return request.method == 'POST' and request.path == PUSH_PATH
 
 
@@ -233,9 +233,11 @@ def _unauthenticated_paths(policy):
 async def _denied(request, policy):
     """The response that rejects an unauthenticated request, or None if it may proceed."""
     if policy == 'cloudflare-access':
-        if await request.app['access'].verify(request, request.app['client']):
+        if await request.app['access'].verify(request, request.app['client'], service_token_ok=_push_route(request)):
             return None
         return _access_denied(request)
+    if _push_route(request):
+        return None  # its bearer is a push token, which stats_push checks itself
     token = request.app['token'] if policy == 'token' else ''
     cookie = request.cookies.get(COOKIE, '')
     bearer = request.headers.get('Authorization', '').removeprefix('Bearer ')
@@ -805,7 +807,9 @@ PUSH_DECODED_MAX = 512 * 1024
 async def stats_push(request):
     """POST /api/stats/push: another gateway's daily rollup rows, for the install its push token names. Not
     dashboard-only: its guard is the push token (see _push_route). 200 {accepted, rejected, min_schema,
-    pause_until?}; 400 bad envelope, 401 bad token, 413 over a cap, 429 over the rate, 503 not collecting."""
+    pause_until?}; 400 bad envelope, 413 over a cap, 429 over the rate. 401 means only an unknown or revoked
+    token, so the sender stops and asks to be paired again; collecting turned off is 503 with Retry-After, which
+    the sender backs off from with its token still valid."""
     token = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
     name = await asyncio.to_thread(stats_collector.install_for, token)
     if name is None:
