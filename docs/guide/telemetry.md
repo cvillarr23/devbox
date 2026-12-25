@@ -175,6 +175,10 @@ A counter is checked against the catalog when it is counted. A name or field the
 
 The collector keeps rows for 2 years (730 days). `devbox stats forget <install>` on the collector deletes one install's rows, and its token unless `--keep-token` is given. See [collecting other installs' numbers](usage.md#collecting-other-installs-numbers).
 
-## Seeing what would be sent
+## See what is sent
 
-`devbox telemetry show` and the Settings page's "View next push" will show the exact next push. They arrive with the viewer.
+`devbox telemetry show` prints the exact next push as indented JSON: the closed days not yet sent, then today's open row, at most 14 rows. `--day YYYY-MM-DD` shows one row. The Settings page's **View next push** shows the same body, with Copy and Download. The body is checked against the catalog first; if any part is not allowed, nothing is shown and you get the error.
+
+`devbox telemetry export [--out FILE]` writes every day the rollup keeps, in the same shape, plus the `install` block. `devbox telemetry status` also says how many days are waiting to send.
+
+Neither shows or includes the push token. Nothing is sent while telemetry is off. To delete data a collector holds, run `devbox stats forget <install>` on the collector.

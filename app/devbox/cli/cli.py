@@ -577,9 +577,11 @@ def fail(message):
 
 
 def run_telemetry(args):
-    """`devbox telemetry on|off|status` on the gateway's machine. It writes the state directly, because the
-    gateway refuses consent changes on the control socket; and it refuses inside a session, so an agent
-    can't opt the user in."""
+    """`devbox telemetry on|off|status|show|export`. on, off and status run on the gateway's machine. on and off
+    write the state directly, because the gateway refuses consent changes on the control socket; and they
+    refuse inside a session, so an agent can't opt the user in. show and export read the gateway."""
+    if args.action in ('show', 'export'):
+        return run_telemetry_body(args)
     try:
         from devbox.store import stats  # not in the helper bundle: only the gateway's machine has it
     except ImportError:
@@ -593,6 +595,37 @@ def run_telemetry(args):
             return fail(str(e))
     state = stats.telemetry_consent()
     print('telemetry: %s (%s)' % ('on' if state['enabled'] else 'off', state['source']))
+    if args.action == 'status':
+        waiting = days_waiting()
+        if waiting is not None:
+            print('%d days waiting to send' % waiting)
+
+
+def days_waiting():
+    """How many closed days the next push would carry, or None when the gateway can't be asked."""
+    try:
+        rows = request('/api/telemetry/preview')['rows']
+    except (RuntimeError, KeyError):
+        return None
+    return sum(1 for row in rows if row['closed'])
+
+
+def run_telemetry_body(args):
+    """`devbox telemetry show [--day D]` prints the next push body as the pusher would send it; `export [--out FILE]`
+    writes every kept day in the same shape. Both come from the gateway, which validates the body first."""
+    try:
+        body = request('/api/telemetry/preview' if args.action == 'show' else '/api/telemetry/export')
+    except RuntimeError as e:
+        return fail(str(e))
+    body = {k: v for k, v in body.items() if k not in ('consent', 'dev')}
+    if args.action == 'show' and args.day:
+        body['rows'] = [row for row in body['rows'] if row['day'] == args.day]
+    text = json.dumps(body, sort_keys=True, indent=2) + '\n'
+    if args.action == 'export' and args.out:
+        with open(args.out, 'w') as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
 
 
 def run_stats_installs(args):
@@ -1409,8 +1442,10 @@ def main():
         stats = sub.add_parser('stats', help='usage, cost and reliability numbers of this install, from local data only')
         stats.add_argument('--since', metavar='DAYS', type=int, default=7, help='the last DAYS UTC days, today included (default 7)')
         stats.add_argument('--json', action='store_true')
-        telemetry = sub.add_parser('telemetry', help='turn anonymous usage sending on or off, or show its state')
-        telemetry.add_argument('action', choices=('on', 'off', 'status'), nargs='?', default='status')
+        telemetry = sub.add_parser('telemetry', help='turn anonymous usage sending on or off, show its state, or show and export what would be sent')
+        telemetry.add_argument('action', choices=('on', 'off', 'status', 'show', 'export'), nargs='?', default='status')
+        telemetry.add_argument('--day', metavar='YYYY-MM-DD', help='show: only this day of the next push')
+        telemetry.add_argument('--out', metavar='FILE', help='export: write to FILE instead of the terminal')
         installs = stats.add_subparsers(dest='stats_action', metavar='{installs,add-install,revoke,forget}')
         installs.add_parser('installs', help='the installs that push their numbers to this gateway')
         add_install = installs.add_parser('add-install', help='let another install push to this gateway; prints its push token once')
