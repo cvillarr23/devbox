@@ -8,6 +8,7 @@ import {THEMES, canFollow, themeText, themeHint, modeHint, followHint} from '../
 import {api} from './settings-api.js';
 import {mountChrome} from '../../ui/app/attention-feed.js';
 import {UpdatesSection, SecuritySection, AboutSection, TelemetrySection, CollectorSection} from './settings-sections.js';
+import {PairingSection} from './settings-pairing-section.js';
 import {Fields, FieldsCard} from './settings-fields.js';
 import {ServicesPane, WidgetsSection, RestartBanner, RestartCard} from './settings-panes.js';
 
@@ -90,13 +91,19 @@ function useScrollTo(route, filtering) {
   }, [route.category, route.card, route.at]);
 }
 
+// The Send switch and the pairing: a pair or unpair turns the switch on or off, so it is mounted again to read it.
+function TelemetryBlocks() {
+  const [paired, setPaired] = useState(0);
+  return html`<${TelemetrySection} key=${paired}/><${PairingSection} onChange=${() => setPaired((n) => n + 1)}/>`;
+}
+
 // The card for each kind settings-categories.js names; 'fields' is a plain card of registry settings.
 const CARD_VIEW = {
   fields: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}/>`,
   attention: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}/>`,
   appearance: (card, ctx) => html`<${AppearanceSection} settings=${card.settings} onSave=${ctx.saveAll}/>`,
   widgets: (card, ctx) => html`<${WidgetsSection} stored=${ctx.hidden['widgets.layout']} onSave=${ctx.saveAll}/>`,
-  telemetry: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}><${TelemetrySection}/><${CollectorSection}/><//>`,
+  telemetry: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}><${TelemetryBlocks}/><${CollectorSection}/><//>`,
   security: (card, ctx) => html`<${Section} title=${card.title} heading=${2}><${SecuritySection} about=${ctx.about}/><//>`,
   updates: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}><${UpdatesSection}/><//>`,
   about: (card, ctx) => html`<${Section} title=${card.title} heading=${2}><${AboutSection} about=${ctx.about}/><//>`,

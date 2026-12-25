@@ -71,7 +71,7 @@ The three commands that change installs are refused inside a session, and the da
 
 ### Pairing an install
 
-To send an install's rows to your collector, pair it with the push token from `devbox stats add-install NAME` on the collector. In the dashboard, **Settings → Privacy & security → Telemetry** has the URL and token fields and **Pair and start sending**. From your own terminal (refused inside a session):
+To send an install's rows to your collector, pair it with the push token from `devbox stats add-install NAME` on the collector. In the dashboard, **Settings → Privacy & security → Telemetry → Pairing** lists what is sent and what is never sent, and has the URL and token fields and **Pair and start sending**. Once paired it shows the collector's host, the last and next push, and **Unpair**. From your own terminal (refused inside a session):
 
 ```sh
 devbox telemetry pair https://devbox.example.com --token-file ~/push-token.txt
