@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from devbox.agents import agent_process
+from devbox.agents import listen_ports
 from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import counter_spool
@@ -46,8 +47,8 @@ UNAVAILABLE = {'state': 'unavailable', 'agents': []}
 
 
 def public_status(status):
-    """The /status shape: the branch is for the tree only."""
-    return {k: v for k, v in status.items() if k not in ('branch', 'typing')}
+    """The /status shape: the branch and ports are for the tree only."""
+    return {k: v for k, v in status.items() if k not in ('branch', 'typing', 'ports')}
 
 
 class Subscriber:
@@ -179,6 +180,7 @@ class StatusHub:
         levels = (settings_registry.get('sessions.context_warn_tokens'), settings_registry.get('sessions.context_high_tokens'),
                   usage.parse_context_window(settings_registry.get('sessions.context_window')))
         discovered = agent_process.processes() if local else []
+        listening = listen_ports.scan() if local else None
         registry = providers.load() if any(e.get('provider') for e in entries.values()) else {}
         cold = set()
         statuses, metas, counts = {}, {}, {}
@@ -188,7 +190,8 @@ class StatusHub:
                 if entry['local']:
                     status = store.session_status(name, discovered)
                     status = {**status, 'unread': messages.unread_count(name),
-                              'branch': store.session_branch(status, entry['cwd'])}
+                              'branch': store.session_branch(status, entry['cwd']),
+                              'ports': _session_ports(listening, name)}
                     spooled[name] = spooled.get(name, []) + counter_spool.take(name)
                     summary = usage.for_status(status, *levels, hints=_launch_models(name))
                     if summary:
@@ -581,6 +584,11 @@ class StatusHub:
         subscriber.wake.set()
 
 
+def _session_ports(listening, name):
+    """NAME's entry in the port scan LISTENING; None when this host can't be scanned."""
+    return None if listening is None else listening.get(name, [])
+
+
 def _attention_settings():
     """(stall seconds, {reason: level} overrides) from Settings → Attention; a bad override keeps the defaults."""
     try:
@@ -792,6 +800,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'prompts': prompts, 'unread': status.get('unread', 0),
             'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'provider': status.get('provider'), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),
+            'ports': listen_ports.clean(status.get('ports')),
             'last_remote_open': last_open, 'links': len(link_ids), 'link_ids': list(link_ids),
             'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, 'ci_wait': (waits or {}).get('ci_wait'), 'waiting_on': (waits or {}).get('waiting_on'),
             'holding': bool((waits or {}).get('holding')), **_widget_badges(counts)}
