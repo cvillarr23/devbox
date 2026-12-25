@@ -2111,3 +2111,63 @@ def test_a_child_that_opens_readies_and_greens_a_pr_reaches_its_pm_as_one_finish
     wake, urgent, _, _ = messages.digest_due("pm", now=start + messages.rollup_after() + 5, since=start - 1)
     assert urgent and wake.startswith("finished: c1 o/r#5 https://github.com/o/r/pull/5 (rolled up over")
     assert " · " not in wake  # the PR's own line (one per PR: where it stands) folds into the finished one
+
+
+# --- listed PRs: a PR set with `devbox session set --pr` logs like one the search found ---
+
+
+def test_a_listed_pr_by_someone_else_reaches_its_pm_as_pr_and_finished_records(env, monkeypatch):
+    rt, sent, prs = env
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    serve_listed(monkeypatch, listed_pr(isDraft=True))
+    cycle(rt)
+    serve_listed(monkeypatch, checked(listed_pr(), "SUCCESS"))
+    cycle(rt)
+    cycle(rt)
+    assert [(e["child"], e["ref"], e["from"], e["to"]) for e in events.read("pm", "pr")] == [
+        ("c1", "acme/api#7", None, "draft"), ("c1", "acme/api#7", "draft", "ready")]
+    assert [(e["ref"], e["to"]) for e in events.read("c1", "pr")] == [("acme/api#7", "draft"), ("acme/api#7", "ready")]
+    assert finished_events() == [("c1", "acme/api#7", "a1")]
+    assert sent == []
+
+
+def test_a_listed_pr_opened_before_the_watcher_started_seeds_silently(env, monkeypatch):
+    rt, sent, prs = env
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    serve_listed(monkeypatch, checked(listed_pr(createdAt=EARLIER), "SUCCESS"))
+    cycle(rt)
+    assert events.read("pm", "pr") == [] and finished_events() == []
+
+
+def test_a_pr_the_search_returned_and_a_session_lists_logs_once(env, monkeypatch):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", isDraft=True, created_at=NOW))
+    store.update_meta("c1", {"prs": ["o/r#5"]})
+    serve_listed(monkeypatch, make_pr("https://d.example/view/c1", isDraft=True, created_at=NOW))
+    cycle(rt)
+    assert pr_events("pm") == [(None, "draft")]
+
+
+def test_a_pr_two_sessions_list_is_handled_once(env, monkeypatch):
+    rt, sent, prs = env
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    store.update_meta("c10", {"prs": ["acme/api#7"], "parent": "pm"})
+    serve_listed(monkeypatch, listed_pr(isDraft=True))
+    cycle(rt)
+    [record] = events.read("pm", "pr")
+    assert record["child"] in ("c1", "c10")
+    state = json.loads(pr_watcher._state_path().read_text())
+    assert state["acme/api#7"]["session"] == record["child"]
+
+
+def test_the_merge_policy_never_runs_on_a_listed_pr(env, monkeypatch):
+    rt, sent, prs = env
+    store.update_meta("c1", {"prs": ["acme/api#7"]})
+    serve_listed(monkeypatch, checked(listed_pr(), "SUCCESS"))
+
+    async def refuse(*args):
+        raise AssertionError("the policy ran on a listed PR")
+
+    monkeypatch.setattr(pr_watcher, "_apply_policy", refuse)
+    cycle(rt)
+    assert "merge" not in json.loads(pr_watcher._state_path().read_text())["acme/api#7"]
