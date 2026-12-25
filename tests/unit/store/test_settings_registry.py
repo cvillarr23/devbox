@@ -395,7 +395,7 @@ def test_doctor_checks_the_providers_cli(home, monkeypatch):
 
 def test_widget_layout_default_is_hidden_validated_and_merged_by_level(home):
     key = "widgets.layout"
-    assert settings_registry.hidden_values() == {key: {}}
+    assert settings_registry.hidden_values() == {key: {}, "telemetry.enabled": False}
     assert all(s["key"] != key for sec in settings_registry.describe() for s in sec["settings"])
     worker = {"order": ["needs", "notes"], "hidden": ["usage"], "closed": {"notes": True}}
     settings_registry.update({key: {"worker": worker}})
@@ -451,3 +451,12 @@ def test_autocompact_defaults_to_250k_for_workers_and_off_for_a_pm():
         for bad in ("50k", "2m", "lots"):
             with pytest.raises(ValueError):
                 settings_registry.coerce(setting, bad)
+
+
+def test_no_visible_setting_writes_the_consent_value(home):
+    """The Settings page renders every visible setting as a control. A visible telemetry.enabled would write a
+    value that the consent read ignores unless locked, so flipping it would do nothing."""
+    visible = {f["key"] for section in settings_registry.describe() for f in section["settings"]}
+    assert "telemetry.enabled" not in visible and "telemetry.push_every" in visible
+    with pytest.raises(ValueError, match="consent"):
+        settings_registry.update({"telemetry.enabled": True})

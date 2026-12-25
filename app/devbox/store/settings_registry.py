@@ -270,7 +270,8 @@ SETTINGS = (
             'After an update, tell top-level PM sessions which version is running.'),
     Setting('telemetry.enabled', 'bool', False, 'Telemetry', 'live',
             'Send anonymous usage numbers. Off by default. It counts only when [telemetry] locked = true in '
-            'config.toml; otherwise the Send switch decides.', env='DEVBOX_TELEMETRY'),
+            'config.toml; otherwise the Send switch decides. Hidden: the Telemetry block on the Settings page '
+            'sets the Send switch through /api/telemetry/consent.', env='DEVBOX_TELEMETRY', hidden=True),
     Setting('telemetry.push_every', 'choice', '1h', 'Telemetry', 'live',
             'How often a paired gateway sends its numbers.', choices=('1h', '24h')),
     Setting('secrets.provider', 'choice', 'openbao', 'Secrets', 'restart',
@@ -432,6 +433,8 @@ def update(changes, env=None):
             if key not in BY_KEY:
                 raise ValueError('Unknown setting: %s' % key)
             setting = BY_KEY[key]
+            if key == 'telemetry.enabled':
+                raise ValueError('telemetry.enabled is set in config.toml or DEVBOX_TELEMETRY; the Send switch is /api/telemetry/consent')
             if setting.table == 'telemetry' and telemetry_locked():
                 raise ValueError('%s is locked by [telemetry] locked in config.toml' % key)
             if resolve(key, env)['read_only']:
