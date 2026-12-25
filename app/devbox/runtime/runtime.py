@@ -1818,6 +1818,7 @@ class Runtime:
             self.remote_states[name] = result['states'][name]
             self.remote_fetched[name] = time.monotonic()
             self._queue_spooled(name, self.remote_states[name].pop('telemetry', None))
+            self._queue_spooled(name, result.get('telemetry'))  # the helper's own failures
             for request in result['requests']:
                 ident = request.get('id')
                 # A request stays queued until its answer is delivered, so it reappears while it runs.

@@ -26,6 +26,9 @@ from devbox.agents import usage
 from devbox.store import counter_spool
 
 
+_helper_spool = []  # counters for failures no session owns, returned by the next snapshot
+
+
 def relay_wait():
     """Seconds a relayed call waits for the gateway: long enough to outlast its restart.
 
@@ -109,7 +112,11 @@ def snapshot(names, responses, typing=False):
             store.set_typing(name, typing)  # before the states, whose nudges consult it
     discovered = agent_process.processes() if names else []
     states = {name: _session_state(name, discovered) for name in names}
-    return {'states': states, 'requests': requests}
+    result = {'states': states, 'requests': requests}
+    if _helper_spool:  # new with the `telemetry` feature; the gateway counts them for the snapshot's session
+        result['telemetry'] = _helper_spool[:]
+        del _helper_spool[:]
+    return result
 
 
 def _checkout(cwd):
@@ -305,6 +312,32 @@ def rpc(request):
     raise ValueError('Unknown remote operation')
 
 
+def _count_exception(request, exc):
+    """Count EXC, caught answering REQUEST, as `error.exception{source: helper}`: in the session's spool when the
+    request names one, else in the helper's own. Never raises, so a counter cannot hide the error reply."""
+    try:
+        session = request.get('session') if isinstance(request, dict) else None
+        if store.valid_name(session):
+            counter_spool.append_exception(session, 'helper', exc)
+        elif len(_helper_spool) < counter_spool.MAX_TAKEN:
+            _helper_spool.append(counter_spool.exception_record('helper', exc))
+    except Exception:
+        pass
+
+
+def _answer(line):
+    """The reply to one request line; a failure is counted and answered as an error."""
+    request = None
+    try:
+        if len(line) > 2_000_000:
+            raise ValueError('Oversized request')
+        request = json.loads(line)
+        return rpc(request)
+    except Exception as exc:
+        _count_exception(request, exc)
+        return {'error': str(exc)}
+
+
 def owner_env():
     """What sessions this helper starts carry, so the shared agent entry and the CLIs reach this
     helper and not a native install on the same account."""
@@ -316,13 +349,7 @@ def main():
     command = sys.argv[1]
     if command == 'rpc':
         for line in sys.stdin:
-            try:
-                if len(line) > 2_000_000:
-                    raise ValueError('Oversized request')
-                result = rpc(json.loads(line))
-            except Exception as exc:
-                result = {'error': str(exc)}
-            print(json.dumps(result), flush=True)
+            print(json.dumps(_answer(line)), flush=True)
     elif command == 'attach':
         attach(sys.argv[2], sys.argv[3])
     elif command == 'forward':
