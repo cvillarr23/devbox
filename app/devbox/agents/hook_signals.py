@@ -17,6 +17,9 @@ TEXT_MAX bytes; lists are capped, so the file stays small however long the sessi
     todos        {done, total}                                    PostToolUse of Claude's TodoWrite, Codex's update_plan
     summary      {at, text}: the first line of the agent's last message                 Stop
     stop_failure {at, error}: the turn ended on an API error; cleared by the next Stop  StopFailure
+    turns        {prompts, answers, idle_seconds, waiting_seconds, stopped_at, asked_at}
+                                                                  UserPromptSubmit, Stop, PermissionRequest and
+                                                                  the PostToolUse(Failure) that answers it
 """
 import calendar
 import json
@@ -30,6 +33,7 @@ TEXT_MAX = 200
 MAX_SUBAGENTS = 16
 MAX_CHECKPOINTS = 8
 FRESH_SECONDS = 120
+MAX_GAP = 86400  # one idle or waiting stretch counts for at most a day: a session left overnight isn't a day's work
 PROBE_TIMEOUT = 3
 VERSION_HEAD = 65536
 _VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,31}")
@@ -44,12 +48,15 @@ _ARTIFACT_URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w-]+")
 
 def update(signals, payload, now):
     """SIGNALS after one hook event, or None when the event says nothing about them."""
-    handler = _HANDLERS.get(payload.get("hook_event_name"))
-    if handler is None:
+    event = payload.get("hook_event_name")
+    handler, timer = _HANDLERS.get(event), _TURN_HANDLERS.get(event)
+    if handler is None and timer is None:
         return None
     session_id = _owner_session(signals, payload)
     current = signals if signals.get("session_id") == session_id else {"session_id": session_id}
-    changed = handler(dict(current), payload, now)
+    changed = handler(dict(current), payload, now) if handler else None
+    if timer:
+        changed = timer(dict(changed or current), payload, now) or changed
     if changed is None:
         return None if current is signals else current
     return changed
@@ -299,6 +306,64 @@ def _stop_failure(signals, payload, now):
     return signals
 
 
+# Turns: how often the user prompted and the agent answered, how long a finished answer waited for the next
+# prompt (idle), and how long a permission request waited for the user (waiting).
+
+def _turns(signals):
+    """A fresh copy of the turns record."""
+    old = signals.get("turns") or {}
+    return {"prompts": old.get("prompts", 0), "answers": old.get("answers", 0), "idle_seconds": old.get("idle_seconds", 0),
+            "waiting_seconds": old.get("waiting_seconds", 0), "stopped_at": old.get("stopped_at"), "asked_at": old.get("asked_at")}
+
+
+def _gap(since, now):
+    return round(min(max(0, now - since), MAX_GAP), 1) if isinstance(since, (int, float)) else 0
+
+
+def _answered(turns, now):
+    """TURNS with a pending permission request, if any, counted as waited on until NOW."""
+    turns["waiting_seconds"] = round(turns["waiting_seconds"] + _gap(turns["asked_at"], now), 1)
+    turns["asked_at"] = None
+    return turns
+
+
+def _turn_prompt(signals, payload, now):
+    turns = _answered(_turns(signals), now)
+    turns["prompts"] += 1
+    turns["idle_seconds"] = round(turns["idle_seconds"] + _gap(turns["stopped_at"], now), 1)
+    turns["stopped_at"] = None
+    signals["turns"] = turns
+    return signals
+
+
+def _turn_stop(signals, payload, now):
+    """A finished answer. A Stop after a stop hook blocked the last one is the same answer going on."""
+    turns = _answered(_turns(signals), now)
+    if not payload.get("stop_hook_active"):
+        turns["answers"] += 1
+    turns["stopped_at"] = now
+    signals["turns"] = turns
+    return signals
+
+
+def _turn_asked(signals, payload, now):
+    turns = _turns(signals)
+    if turns["asked_at"] is not None:
+        return None
+    turns["asked_at"] = now
+    signals["turns"] = turns
+    return signals
+
+
+def _turn_tool_done(signals, payload, now):
+    """The tool a permission request was for ran (or failed): the user answered."""
+    turns = _turns(signals)
+    if turns["asked_at"] is None:
+        return None
+    signals["turns"] = _answered(turns, now)
+    return signals
+
+
 def _line(value):
     """The first non-blank line of VALUE, scrubbed and cut to TEXT_MAX bytes; "" for a non-string."""
     if not isinstance(value, str):
@@ -321,4 +386,11 @@ _HANDLERS = {
     "PostToolUse": _tool_done,
     "Stop": _stop,
     "StopFailure": _stop_failure,
+}
+_TURN_HANDLERS = {
+    "UserPromptSubmit": _turn_prompt,
+    "Stop": _turn_stop,
+    "PermissionRequest": _turn_asked,
+    "PostToolUse": _turn_tool_done,
+    "PostToolUseFailure": _turn_tool_done,
 }

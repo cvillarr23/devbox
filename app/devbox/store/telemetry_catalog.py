@@ -173,6 +173,9 @@ SPAWN_EDGES = (0.5, 1, 2, 5, 10, 30, 60, 120)  # seconds
 TERMINAL_SWITCH_EDGES = TICK_EDGES  # seconds
 SNAPSHOT_AGE_EDGES = (1, 2, 5, 10, 30, 60, 120)  # seconds
 RECONNECT_SIDES = ("server", "tree_stream")
+TURN_EDGES = (0, 1, 2, 5, 10, 20, 50, 100, 200)  # prompts or answers in one session
+TURN_SECONDS_EDGES = (60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400)  # idle or waiting seconds in one session
+MCP_SERVERS = ("devbox", "other")
 BUNDLED_SKILLS = ("devbox-bao-elevate", "devbox-browser", "devbox-handoff", "devbox-journal", "devbox-msg", "devbox-needs",
                   "devbox-notes", "devbox-spawn", "devbox-todo", "devbox-work-manager")  # plugins/devbox/skills/
 # Skills from public plugins, sent by name. A plugin skill's `plugin:skill` is written `plugin.skill`.
@@ -245,6 +248,8 @@ EVENTS = {e.name: e for e in (
     _counter("pr.merged", "Pull requests merged, by the role of the session that opened them.", role=role),
     _counter("agent.skill", "Skill uses: a bundled or public skill by name, any other skill as other.",
              skill=Field(Enum(BUNDLED_SKILLS + PUBLIC_SKILLS + ("other",))), family=family, role=role),
+    _counter("agent.mcp", "MCP tool calls, by server: devbox's own, any other as other.",
+             server=Field(Enum(MCP_SERVERS)), role=role),
     _counter("agent.compact", "Context compactions.", role=role),
     _counter("agent.context_high", "Times a session's context ran high."),
     _counter("agent.tool_failures", "Tool calls that failed.", role=role),
@@ -264,6 +269,12 @@ EVENTS = {e.name: e for e in (
              source=Field(Enum(("gateway", "hub", "helper"))), exc_type=Field(Enum(EXCEPTIONS + ("other",))),
              frame=Field(Hash8)),
     _histogram("agent.lifetime_seconds", "How long sessions lived, from start to end.", LIFETIME_EDGES, role=role),
+    _histogram("agent.prompts", "Prompts the user sent, per ended session.", TURN_EDGES, role=role),
+    _histogram("agent.answers", "Answers the agent finished, per ended session.", TURN_EDGES, role=role),
+    _histogram("agent.idle_seconds", "Seconds finished answers waited for the next prompt, per ended session.",
+               TURN_SECONDS_EDGES, role=role),
+    _histogram("agent.waiting_seconds", "Seconds permission requests waited for the user, per ended session.",
+               TURN_SECONDS_EDGES, role=role),
     _histogram("perf.status_tick_seconds", "How long status-hub ticks took.", TICK_EDGES),
     _histogram("perf.spawn_seconds", "From a spawn request to the agent's first SessionStart.", SPAWN_EDGES,
                env_type=Field(Enum(ENV_TYPES)), agent=Field(Enum(AGENTS))),

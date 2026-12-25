@@ -238,7 +238,8 @@ def test_a_new_conversation_starts_from_nothing():
 
 def test_events_without_signals_change_nothing():
     old = run(event("PreCompact", trigger="auto"))
-    assert hook_signals.update(old, event("UserPromptSubmit", prompt="secret plan"), 2000.0) is None
+    assert hook_signals.update(old, event("UserPromptSubmit", prompt="secret plan"), 2000.0) == {**old, "turns": {
+        "prompts": 1, "answers": 0, "idle_seconds": 0, "waiting_seconds": 0, "stopped_at": None, "asked_at": None}}
     assert hook_signals.update(old, event("PostToolUse", tool_name="Read", tool_input={"file_path": "/x"}), 2000.0) is None
 
 
@@ -316,3 +317,36 @@ def test_the_helper_bundle_alone_records_signals(tmp_path):
                           input=payload, env=env, capture_output=True, text=True, cwd=tmp_path)
     assert done.stderr == ""
     assert json.loads((tmp_path / "state/sessions/s1/agents/3.signals.json").read_text())["compact"]["count"] == 1
+
+
+def timed(*steps):
+    """Signals after feeding (time, payload) STEPS to update."""
+    signals = {}
+    for at, payload in steps:
+        signals = hook_signals.update(signals, payload, float(at)) or signals
+    return signals
+
+
+def test_turns_count_prompts_answers_idle_and_waiting_time():
+    turns = timed((0, event("UserPromptSubmit", prompt="go")),
+                  (10, event("PermissionRequest", tool_name="Bash")),
+                  (12, event("PermissionRequest", tool_name="Bash")),  # the same wait, asked again
+                  (40, event("PostToolUse", tool_name="Bash", tool_input={"command": "ls"})),
+                  (50, event("PostToolUse", tool_name="Read")),  # nothing was asked: no wait
+                  (60, event("Stop")),
+                  (61, event("Stop", stop_hook_active=True)),  # a stop hook held the same answer back
+                  (360, event("UserPromptSubmit", prompt="more")),
+                  (370, event("PermissionRequest", tool_name="Edit")),
+                  (375, event("PostToolUseFailure", tool_name="Edit", error="denied")),
+                  (380, event("Stop")))["turns"]
+    assert turns == {"prompts": 2, "answers": 2, "idle_seconds": 299.0, "waiting_seconds": 35.0, "stopped_at": 380.0,
+                     "asked_at": None}
+
+
+def test_a_gap_counts_for_at_most_a_day_and_a_new_conversation_starts_from_nothing():
+    turns = timed((0, event("Stop")), (3 * 86400, event("UserPromptSubmit")))["turns"]
+    assert (turns["idle_seconds"], turns["answers"], turns["prompts"]) == (86400, 1, 1)
+    asked = timed((0, event("PermissionRequest")), (2 * 86400, event("Stop")))["turns"]
+    assert asked["waiting_seconds"] == 86400 and asked["asked_at"] is None
+    fresh = hook_signals.update(timed((0, event("Stop"))), {**event("UserPromptSubmit"), "session_id": "other"}, 5.0)
+    assert fresh["session_id"] == "other" and fresh["turns"]["idle_seconds"] == 0 and fresh["turns"]["answers"] == 0

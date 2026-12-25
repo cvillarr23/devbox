@@ -2,8 +2,8 @@
 
 Nothing here leaves the machine. The sources:
 - Each session's sidecar, sessions/<name>/stats.json, which the status hub keeps (`record`). It holds the
-  tokens and cost the session's agent spent and the tool failures and subagents its hooks counted, split
-  by UTC day. Hook signals go when an agent ends, so the sidecar is what outlives them; it moves into the
+  tokens and cost the session's agent spent and the tool failures, subagents and turns its hooks counted,
+  split by UTC day. Hook signals go when an agent ends, so the sidecar is what outlives them; it moves into the
   archive with the session folder.
 - history.jsonl for ended sessions (role, lifetime), and each session's event log for reliability events
   and merged PRs. Only an event's type, time, action, result and PR ref are read, never its text.
@@ -49,6 +49,11 @@ ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
 OPENED_ONLY = ("stuck", "stalled")  # logged again when cleared
 SIGNAL_COUNTS = (("failures", "agent.tool_failures"), ("subagents", "agent.subagents"),
                  ("subagent_seconds", "agent.subagent_seconds"))
+# The hooks' turn totals, kept per day in the sidecar like SIGNAL_COUNTS, and counted once per ended session.
+TURN_COUNTS = (("prompts", "agent.prompts", telemetry_catalog.TURN_EDGES),
+               ("answers", "agent.answers", telemetry_catalog.TURN_EDGES),
+               ("idle_seconds", "agent.idle_seconds", telemetry_catalog.TURN_SECONDS_EDGES),
+               ("waiting_seconds", "agent.waiting_seconds", telemetry_catalog.TURN_SECONDS_EDGES))
 
 _lock = threading.Lock()  # report() runs on worker threads, maybe two at once
 _live_lock = threading.Lock()  # held only for dict updates: count() never waits on a file
@@ -79,8 +84,11 @@ def _has_signals(agent):
 
 def _signal_counts(signals):
     subagents = signals.get("subagents") or {}
-    return {"failures": _number((signals.get("failures") or {}).get("count")),
-            "subagents": _number(subagents.get("done")), "subagent_seconds": _number(subagents.get("seconds"))}
+    counts = {"failures": _number((signals.get("failures") or {}).get("count")),
+              "subagents": _number(subagents.get("done")), "subagent_seconds": _number(subagents.get("seconds"))}
+    if isinstance(signals.get("turns"), dict):  # a helper older than turn counts sends none
+        counts.update({key: _number(signals["turns"].get(key)) for key, _, _ in TURN_COUNTS})
+    return counts
 
 
 def _spent_models(summary):
@@ -112,6 +120,7 @@ def record(name, seen, env_type, now=None):
     if car.get("v") != V:
         car = {"v": V, "convs": {}, "days": {}}
     car.update(agent=seen["agent"], env_type=_enum(env_type, ENV_TYPES, "other"))
+    car["turns"] = car.get("turns") or any("prompts" in counts for counts in seen["convs"].values())
     day = car["days"].setdefault(_day(now), {})
     for sid, counts in seen["convs"].items():
         before = car["convs"].get(sid) or {}
@@ -146,7 +155,7 @@ def _delta(old, new):
 
 
 def _add_signal_counts(day, before, after):
-    for key, _ in SIGNAL_COUNTS:
+    for key in [k for k, _ in SIGNAL_COUNTS] + [k for k, _, _ in TURN_COUNTS]:
         gained = after.get(key, 0) - _number(before.get(key))
         if gained < 0:
             gained = after.get(key, 0)
@@ -303,6 +312,16 @@ def _count_session(row, entry, folder, role, car):
     started, ended = entry.get("started_at"), entry.get("ended_at")
     if isinstance(started, (int, float)) and isinstance(ended, (int, float)) and ended >= started:
         row.observe("agent.lifetime_seconds", LIFETIME_EDGES, ended - started, role=role)
+    if car.get("turns"):
+        _observe_turns(row, car, role)
+
+
+def _observe_turns(row, car, role):
+    """The session's turn totals over all its days. Only a session whose hooks counted turns has any: an
+    older one would count as a session nobody prompted."""
+    days = [d for d in (car.get("days") or {}).values() if isinstance(d, dict)]
+    for key, metric, edges in TURN_COUNTS:
+        row.observe(metric, edges, sum(_number(d.get(key)) for d in days), role=role)
 
 
 def _session_family(car, launched):

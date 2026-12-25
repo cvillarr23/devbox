@@ -366,8 +366,19 @@ class TelemetryHookTest(DevboxStatusCliTest):
         os.makedirs(os.path.join(self.tmp.name, "sessions", "s1"))
         took = []
         with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
-            for _ in range(50):
+            for i in range(50):
+                payload = SECRET_SKILL_PAYLOAD if i % 2 else {**SECRET_SKILL_PAYLOAD, "tool_name": "mcp__devbox__msg_send"}
                 start = time.perf_counter()
-                devbox_status._count_telemetry(SECRET_SKILL_PAYLOAD, "s1")
+                devbox_status._count_telemetry(payload, "s1")
                 took.append(time.perf_counter() - start)
         self.assertLess(sorted(took)[len(took) // 2], 0.002)
+
+    def test_an_mcp_call_is_spooled_as_devbox_or_other_and_never_by_name(self):
+        for tool in ("mcp__devbox__msg_send", "mcp__plugin_devbox_devbox__todo_add", "mcp__acme-secret-crm__lookup", "mcp__"):
+            r = self.hook({**SECRET_SKILL_PAYLOAD, "tool_name": tool, "tool_input": {"q": "sk-ant-api03-SECRETSECRET"}})
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+        spooled = self.spooled()
+        self.assertEqual([r["f"] for r in spooled], [{"server": "devbox"}] * 2 + [{"server": "other"}] * 2)
+        row = self.gateway_row()
+        self.assertEqual({c["fields"]["server"]: c["value"] for c in row["counters"]}, {"devbox": 2, "other": 2})
+        self.assertEqual([s for s in SECRETS if s in json.dumps(row) + json.dumps(spooled)], [])
