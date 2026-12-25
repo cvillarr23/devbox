@@ -139,6 +139,8 @@ def _reason(exc):
         return 'timed out'
     if isinstance(exc, aiohttp.ClientResponseError):
         return 'HTTP %d' % exc.status
+    if isinstance(exc, aiohttp.ClientConnectorError):
+        return 'could not connect to %s:%s' % (exc.host, exc.port)
     return str(exc) or type(exc).__name__
 
 

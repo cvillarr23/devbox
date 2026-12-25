@@ -140,3 +140,10 @@ def test_loopback_urls_and_billing():
     assert provider_models.billing({'models': 'opencode', 'anthropic_url': 'https://opencode.ai/inference/anthropic'}) == 'per_token'
     assert provider_models.billing({'models': 'ollama'}) == 'none'
     assert provider_models.billing({}) == 'none'
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_url_says_so_plainly(home):
+    providers.save('dead', {'anthropic_url': 'http://127.0.0.1:1/api', 'key': 'none', 'models': 'openrouter'})
+    result = await provider_models.list_models('dead')
+    assert result['error'] == 'Could not read the model list: could not connect to 127.0.0.1:1'
