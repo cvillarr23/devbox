@@ -6,33 +6,49 @@ the order the agent sent them. Local paths are replaced with `/home/user/...`.
 Nothing else in the payloads was changed. Which events devbox registers, and
 what it does with each, is in [docs/reference/hooks.md](../../../docs/reference/hooks.md).
 
-## Claude Code 2.1.289 (`claude-2.1.289/`): verified
+## Claude Code 2.1.358 (`claude-2.1.358/`): verified
 
-These were recorded from a real interactive session. A hook saved every payload
-for SessionStart, UserPromptSubmit, Pre/PostToolUse, PostToolUseFailure,
-PermissionRequest, Notification, Stop and SessionEnd. `screens/` holds the
-terminal text at each dialog, captured at 140x50. The `*-narrow` screens are
-the same dialogs re-wrapped by hand to 50 columns (not recorded from a live
-session); they cover signatures and labels that wrap across lines.
+These were recorded from a real interactive session on 2.1.358 (`--model haiku --permission-mode default`; a
+session with no mode starts in auto mode on this version). The terminal was 140x50, rendered by a terminal
+emulator, in a throwaway home directory. A hook saved every payload for the events below. `screens/` holds the
+terminal text at each dialog. Local paths became `/home/user/...`. In the screens, runs of three or more blank
+lines were cut to one, and the "always allow" row, which wrapped at the long recording path, was joined back
+into one line. In the payloads nothing else was changed.
+
+The flows keep only the events 2.1.289 recorded: SessionStart, UserPromptSubmit, Pre/PostToolUse,
+PermissionRequest, Notification, Stop and SessionEnd. `extra-events.jsonl` holds the events the same session
+fired that devbox doesn't register: PostToolBatch, MessageDisplay and SubagentStop.
 
 | Flow | Events | Notes |
 |---|---|---|
 | `permission-allow` | PreToolUse → PermissionRequest → Notification `permission_prompt` → PostToolUse → Stop | `1` answers. PermissionRequest has no `tool_use_id`. |
-| `permission-deny` | PreToolUse → PermissionRequest → Notification, then nothing until the next UserPromptSubmit | `3. No` fires **no hook at all**: no Stop, no PostToolUseFailure. |
-| `permission-deny-note` | … → PreToolUse of the agent's next attempt → PermissionRequest → … → PostToolUse | Down, Down, Tab turns row 3 into "No, and tell Claude what to do differently". The typed text replaces the label, and Enter sends it. |
+| `permission-deny` | PreToolUse → PermissionRequest → Notification, then nothing until the next UserPromptSubmit | `4. No` fires **no hook at all**: no Stop, no PostToolUseFailure. |
+| `permission-deny-note` | … → PreToolUse of the agent's next attempt → PermissionRequest → … → PostToolUse | Down ×3, Tab turns row 4 into "No, and tell Claude what to do differently". The typed text replaces the label, and Enter sends it. |
 | `question-single` | PreToolUse → PermissionRequest → Notification → PostToolUse → Stop | The option digit answers at once. `tool_response.answers` maps question to label. |
-| `question-multi` | same | Two questions, the first multi-select: digits toggle `[✔]`, Tab moves on. The second is answered with "Type something": its digit, then text, then Enter. The review tab lists every answer, then `1` submits. A multi-select answer is the labels joined with ", ". |
-| `plan-feedback-approve` | ExitPlanMode PermissionRequest; feedback (`3`, text, Enter) fires no PostToolUse; the revised plan's PreToolUse follows; `2` approves → PostToolUse | |
+| `question-multi` | same | Two questions, the first multi-select: digits toggle `[✔]`, Tab moves on. The second is answered with "Type something": its digit, then text, then Enter. The submit tab lists every answer, then `1` submits. A multi-select answer is the labels joined with ", ". |
+| `plan-feedback-approve` | ExitPlanMode PermissionRequest; feedback (`3`, text, Enter) fires no PostToolUse; the revised plan's PreToolUse follows; `2` approves → PostToolUse | The flow ends at the approving PostToolUse. |
 | `session-start`, `session-end` | one event each | |
 
+What changed from 2.1.289 (the recorded files differ from the old ones in these ways):
+- The permission dialog has a fourth row, "Yes, and switch to auto mode · auto mode handles these prompts for you", so "No" is row 4. A file dialog has three rows, and its second row is "Yes, and switch to accept edits (…)".
+- The folder-trust dialog is headed "Trust this folder?", not "Quick safety check".
+- The multi-question review has no "Review your answers" heading. A tab strip (`Ask  Fruits ✔   Size ✔   Submit`) is followed by one `Header:  answer` line per question, keyed by the question's header, then `1. Submit answers` and `2. Cancel`.
+- The plan dialog reads "Would you like to proceed?" with "Yes, and use auto mode", "Yes, manually approve edits" and "Tell Claude what to change". The text typed for feedback replaces row 3's label.
+- Payloads carry more fields: `scratchpad_dir` on every event, `prompt_id` on every event after SessionStart, and `effort`, `model` and `context_window` on tool events, Stop and SubagentStop.
+- After a turn, Claude prefills the input box with a suggested next prompt (`screens/claude-idle-suggestion.txt`) and fires a `SubagentStop` for it with an empty `agent_type` and no SubagentStart.
+- A tool call that ran shows as "Ran 1 shell command" in the scrollback, not as `● Bash(…)`.
+- The session transcript has entries of types `api-request` and `data-flow-records` between the messages.
+
 Other observations:
-- Notification `permission_prompt` arrives about 6 seconds after PermissionRequest.
+- A Notification `permission_prompt` follows the PermissionRequest a few seconds later. It doesn't come at all when the dialog is answered within about three seconds.
 - The "always allow" row's label depends on the rule: "Yes, and always allow access to DIR from this project" or "Yes, and don't ask again for: python3 *". Templates match it by prefix.
 - File tools ask "Do you want to create NAME?" (`screens/claude-permission-write.txt`), not "Do you want to proceed?".
 - The folder-trust dialog (`screens/claude-trust.txt`) fires no hook. Its cursor starts on "No, exit", and its rows have no digits.
-- An idle agent (`screens/claude-idle.txt`) shows an empty input box between two rules, with a placeholder: `❯ Try "…"`. Idle input is typed only when that box is on screen and no dialog is.
+- A fresh idle agent shows an empty input box between two rules, with a placeholder: `❯ Try "…"`. Idle input is typed only when that box is on screen and no dialog is.
 - Text plus Enter typed while a dialog is open goes to the dialog, and Enter confirms the highlighted row. This is why delivery checks the screen before every step.
 - `transcript-question.jsonl` is an excerpt of the session transcript, from the user's message to the AskUserQuestion call. The agent's text before a prompt is a separate `assistant` entry with a `text` block.
+
+Not re-recorded, carried over unchanged from 2.1.289 (so these screens show the old wording): `claude-permission-auto-mode`, `claude-permission-mode-only`, `claude-plan-auto-mode`, `claude-question-preview`, and the hand-wrapped `claude-permission-narrow`, `claude-permission-narrow-label` and `claude-plan-narrow` (50 columns, not recorded from a live session). They need a session that offers those dialogs; `tests/unit/agents/test_prompts.py` still checks each against its signature.
 
 ## Codex CLI 0.160 (`codex-0.160/`): unverified
 

@@ -1005,13 +1005,13 @@ def logged(name):
 @pytest.mark.asyncio
 async def test_nodes_carry_each_agents_signals_and_version(rt, tmp_path):
     transcript = tmp_path / 't.jsonl'
-    transcript.write_text(json.dumps({'type': 'user', 'version': '2.1.289'}) + '\n')
+    transcript.write_text(json.dumps({'type': 'user', 'version': '2.1.358'}) + '\n')
     add(rt, 'one')
     event(rt, 'one', 'SessionStart', session_id='c1', transcript_path=str(transcript))
     signal('one', 'PreCompact', trigger='auto')
     await rt.hub.tick()
     agent = rt.hub.nodes['one']['agents'][0]
-    assert agent['version'] == '2.1.289'
+    assert agent['version'] == '2.1.358'
     assert agent['signals'] == {'compact': {'at': agent['signals']['compact']['at'], 'trigger': 'auto', 'count': 1}}
 
 

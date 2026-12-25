@@ -26,9 +26,9 @@ def flow(name, *events):
     return [next(p for p in payloads if p['hook_event_name'] == e and not p.get('stop_hook_active')) for e in events]
 
 
-PROMPT = {'claude': flow('claude-2.1.289/question-single.jsonl', 'UserPromptSubmit'),
+PROMPT = {'claude': flow('claude-2.1.358/question-single.jsonl', 'UserPromptSubmit'),
           'codex': flow('codex-0.180/deliver.jsonl', 'UserPromptSubmit')}
-STOP = {'claude': flow('claude-2.1.289/question-single.jsonl', 'Stop'),
+STOP = {'claude': flow('claude-2.1.358/question-single.jsonl', 'Stop'),
         'codex': flow('codex-0.180/deliver.jsonl', 'Stop')}
 
 

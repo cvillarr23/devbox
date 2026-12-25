@@ -216,7 +216,7 @@ One record per agent pane, stored next to the pane's status: `sessions/<s>/agent
   "source": "hook",             // hook | screen | daemon
   "status": "pending",          // pending | answering (claimed by one answer request)
   "lease_until": 1764460010.1,  // answering only; a lapsed lease reads as pending
-  "template": "claude/2.1.289", // the dialog templates the choices come from
+  "template": "claude/2.1.358", // the dialog templates the choices come from
   "question": {                 // type=question: AskUserQuestion tool_input, verbatim structure
     "questions": [{"question": "…", "header": "…", "multiSelect": false,
                    "options": [{"label": "…", "description": "…"}]}]},
@@ -244,7 +244,7 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "depth": 1, "children": ["…"], "environment": "workers", "connection": "connected",
   "state": "waiting",                                 // aggregate, as today
   "agents": [{"pane": "0", "agent": "claude", "state": "waiting", "since": 1764460000,
-              "version": "2.1.289",                 // "" until the transcript names it
+              "version": "2.1.358",                 // "" until the transcript names it
               "signals": {"todos": {"done": 2, "total": 5}, "checkpoints": [/* … */]}}],  // null when none; see docs/reference/hooks.md#signals
   "prompts": [/* Prompt records above, one per waiting pane */],
   "unread": 1, "last_activity_at": 1764460100,
@@ -417,7 +417,7 @@ Notes:
 - The options in the plan-approval and permission dialogs depend on the agent's mode and settings. For example, extra modes are offered when they are enabled, and the "always allow" text names a directory or command prefix. The card's choice list is a template per agent version, and delivery confirms the exact label on screen before pressing its digit (below).
 - `prompt_id` in Claude payloads identifies the *user turn*, not the dialog, so it can't be the prompt id.
 - The Claude Code documentation describes a `PermissionRequest` decision output (`hookSpecificOutput.decision.behavior: allow|deny`, plus `updatedInput`). It does not document whether the terminal dialog waits for the hook, or the hook's maximum timeout (**unverified**).
-- The documentation lists `tool_use_id` for `PermissionRequest`, but 2.1.289 didn't send it, so the capture takes it from the preceding `PreToolUse` in the same pane.
+- The documentation lists `tool_use_id` for `PermissionRequest`, but 2.1.289 and 2.1.358 didn't send it, so the capture takes it from the preceding `PreToolUse` in the same pane.
 
 **Codex** (**unverified** beyond what devbox already reads):
 - The hook input schemas embedded in the Codex 0.160 binary (verified from the binary, not from a live session) give `PermissionRequest` the fields `session_id`, `turn_id`, `transcript_path`, `cwd`, `model`, `permission_mode`, `tool_name` and `tool_input`. It has no `tool_use_id` and no suggestions, so the capture takes the id from the preceding `PreToolUse`, as for Claude. Codex has no `Notification` event. A live payload is still to be recorded.

@@ -2,7 +2,7 @@
 
 devbox learns what an agent is doing from its hooks. Claude Code and Codex run a command on each lifecycle event and pass it a JSON payload on stdin. This page lists every event each harness offers at the pinned versions, which ones devbox registers, what the payload carries and what devbox does with it.
 
-The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.289 and Codex 0.180. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `devbox_store` and against the recorded fixtures.
+The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.358 and Codex 0.180. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `devbox_store` and against the recorded fixtures.
 
 ## How hooks are registered
 
@@ -22,7 +22,7 @@ The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` i
 
 Status: **registered** means devbox installs a hook for the event; offered means the harness fires it but devbox doesn't listen; — means the harness doesn't have it.
 
-| Event | Claude 2.1.289 | Codex 0.180 | Fields devbox reads | What devbox does |
+| Event | Claude 2.1.358 | Codex 0.180 | Fields devbox reads | What devbox does |
 |---|---|---|---|---|
 | `SessionStart` | **registered** | **registered** | `session_id`, `transcript_path`, `cwd`, `model`, `source` | State `idle`. Clears the pending prompt. Writes the pane record and `resume.json`. Injects the hand-off status, open Needs-me items and unread messages as `additionalContext`, and marks those messages read. |
 | `UserPromptSubmit` | **registered** | **registered** | `transcript_path` | State `working`. Clears the pending prompt. Injects unread messages, a Needs-me notice and a context-size notice as `additionalContext`, and marks those messages read. The prompt text is not kept. |
@@ -59,13 +59,15 @@ Status: **registered** means devbox installs a hook for the event; offered means
 | `WorktreeRemove` | offered | — | | |
 | `MessageDisplay` | offered | — | | |
 
-The Claude list comes from the 2.1.289 binary. Payload fields of `PostToolUseFailure`, `StopFailure`, `SubagentStart`, `SubagentStop`, `PreCompact` and the unregistered events come from the same binary; no live payload of them is recorded yet. The Codex list is the set of hook input schemas embedded in the 0.180 binary (`tests/fixtures/hooks/codex-0.180/schemas/`). Codex 0.180's hook configuration also names `PreModelRequest` and `PostModelRequest`, but the binary has no input schema for them, so they are not listed. Codex before 0.180 has no `SubagentStart`, `SubagentStop`, `PreCompact` or `PostCompact`, and ignores a hook registered for an event it doesn't know (checked on 0.160), so devbox registers those events for every Codex.
+The Claude list comes from the 2.1.358 binary; it names the same 33 events as 2.1.289. Live payloads of `PostToolBatch`, `MessageDisplay` and `SubagentStop` are recorded (`tests/fixtures/hooks/claude-2.1.358/extra-events.jsonl`). Payload fields of `PostToolUseFailure`, `StopFailure`, `SubagentStart`, `PreCompact` and the other unregistered events come from the binary; no live payload of them is recorded yet.
+
+Claude 2.1.358 adds fields to most payloads: `scratchpad_dir` on every event, `prompt_id` on every event after `SessionStart`, and `effort`, `model` and `context_window` on the tool events, `Stop` and `SubagentStop`. It also fires `SubagentStop` for the prompt suggestion it generates after a turn: `agent_type` is empty and no `SubagentStart` came before it. devbox counts that as a finished subagent. The Codex list is the set of hook input schemas embedded in the 0.180 binary (`tests/fixtures/hooks/codex-0.180/schemas/`). Codex 0.180's hook configuration also names `PreModelRequest` and `PostModelRequest`, but the binary has no input schema for them, so they are not listed. Codex before 0.180 has no `SubagentStart`, `SubagentStop`, `PreCompact` or `PostCompact`, and ignores a hook registered for an event it doesn't know (checked on 0.160), so devbox registers those events for every Codex.
 
 ## Delivery
 
 Every devbox message waits in its recipient's inbox until the agent reads it. Each harness has a delivery adapter (`devbox.messaging.adapters`) that says which channels can put a message in front of its agent, and renders the message for each. `tests/repo/test_hooks_doc.py` checks this table against `adapters.ADAPTERS`.
 
-| Channel | Claude 2.1.289 | Codex 0.180 | CLI only |
+| Channel | Claude 2.1.358 | Codex 0.180 | CLI only |
 |---|---|---|---|
 | Inject on prompt | yes | yes | — |
 | Inject at session start | yes | yes | — |
@@ -153,4 +155,4 @@ The status hub (`devbox.runtime.status_hub`) reads each agent's signals once a s
 
 ## Fixtures
 
-`tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.289 payloads were recorded from a live session (verified). The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The Codex 0.180 plan, compaction and delivery payloads were captured from the real binary driven by a local mock model server, so no Codex login was involved; its subagent payloads are written by hand (unverified). `codex-0.180/schemas/` also holds the hook output schemas, which the adapter tests check devbox's Codex output against. `tests/unit/messaging/fake_agent.py` replays a flow through `devbox-status hook` as a harness would. The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.
+`tests/fixtures/hooks/` holds recorded payloads that the prompt-capture tests replay. Claude Code 2.1.358 payloads were recorded from a live session (verified); the dialog screens that could not be re-recorded are carried over from 2.1.289 and listed in the fixtures README. The Codex 0.160 payloads are written by hand to match the binary's schemas (unverified). The Codex 0.180 plan, compaction and delivery payloads were captured from the real binary driven by a local mock model server, so no Codex login was involved; its subagent payloads are written by hand (unverified). `codex-0.180/schemas/` also holds the hook output schemas, which the adapter tests check devbox's Codex output against. `tests/unit/messaging/fake_agent.py` replays a flow through `devbox-status hook` as a harness would. The [fixtures README](../../tests/fixtures/hooks/README.md) lists each flow.
