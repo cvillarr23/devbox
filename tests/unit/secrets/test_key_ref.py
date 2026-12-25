@@ -166,9 +166,41 @@ def test_the_operation_never_echoes_the_key(kv):
         key_ref.operation({'action': 'read', 'addr': fake.url})
 
 
+def test_a_keychain_reference_resolves_on_macos(monkeypatch):
+    monkeypatch.setattr(key_ref.keychain, 'read', lambda service: KEY if service == 'devbox-glm' else pytest.fail(service))
+    assert key_ref.resolve('keychain:devbox-glm') == KEY
+    assert key_ref.check(['keychain:devbox-glm']) == {'keychain:devbox-glm': {'state': 'found', 'detail': ''}}
+
+
+@pytest.mark.parametrize('error,raised,state', [('Missing', 'KeyMissing', 'missing'), ('Failed', 'KeyRefError', 'error')])
+def test_a_keychain_failure_names_the_reference(monkeypatch, error, raised, state):
+    def read(service):
+        raise getattr(key_ref.keychain, error)('why')
+    monkeypatch.setattr(key_ref.keychain, 'read', read)
+    with pytest.raises(getattr(key_ref, raised), match='keychain:devbox-glm: why'):
+        key_ref.resolve('keychain:devbox-glm')
+    assert key_ref.check(['keychain:devbox-glm'])['keychain:devbox-glm']['state'] == state
+
+
+def test_a_keychain_reference_is_unavailable_off_macos(monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    with pytest.raises(key_ref.KeyRefError, match='keychain:devbox-glm: .*native macOS'):
+        key_ref.resolve('keychain:devbox-glm')
+
+
+def test_a_key_saved_to_the_keychain_gives_its_reference(monkeypatch):
+    written = []
+    monkeypatch.setattr(key_ref.keychain, 'write', lambda *args: written.append(args))
+    assert key_ref.write_keychain('glm', f' {KEY}\n') == 'keychain:devbox-glm'
+    assert written == [('devbox-glm', KEY)]
+    with pytest.raises(ValueError):
+        key_ref.write_keychain('glm', 'two words')
+
+
 def test_resolver_is_bundled_and_announced():
     from devbox.install import bootstrap, release
-    assert 'provider-key' in release.FEATURES
+    assert {'provider-key', 'keychain-ref'} <= set(release.FEATURES)
+    assert 'devbox/secrets/keychain.py' in bootstrap.BUNDLE_APP_FILES
     assert {'devbox/secrets/key_ref.py', 'devbox/store/providers.py'} <= set(bootstrap.BUNDLE_APP_FILES)
 
 

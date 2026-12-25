@@ -108,6 +108,30 @@ async def test_a_helper_without_provider_sessions_is_refused_before_it_starts_an
     assert requests(target, 'spawn') == [] and rt.zellij == [] and 'w' not in rt.sessions
 
 
+def keychain_provider(monkeypatch):
+    providers.save('mac', {'anthropic_url': URL, 'key': 'keychain:devbox-mac', 'model': 'm'})
+    monkeypatch.setattr(key_ref.keychain, 'read', lambda service: KEY)
+
+
+@pytest.mark.asyncio
+async def test_a_keychain_key_is_read_by_the_gateway_and_sent(far, monkeypatch):
+    rt, target = far
+    keychain_provider(monkeypatch)
+    await rt.spawn(None, {'prompt': 'go', 'provider': 'mac', 'environment': 'far', 'name': 'w'})
+    assert requests(target, 'spawn')[0]['key'] == KEY
+    assert rt.zellij[-1][2]['ANTHROPIC_AUTH_TOKEN'] == KEY
+
+
+@pytest.mark.asyncio
+async def test_a_helper_that_cannot_read_a_keychain_reference_is_refused(far, monkeypatch):
+    rt, target = far
+    keychain_provider(monkeypatch)
+    target.features = frozenset(release.FEATURES) - {'keychain-ref'}
+    with pytest.raises(runtime.HelperTooOld, match='key is in the Keychain'):
+        await rt.spawn(None, {'prompt': 'go', 'provider': 'mac', 'environment': 'far', 'name': 'w'})
+    assert requests(target, 'spawn') == [] and rt.zellij == [] and 'w' not in rt.sessions
+
+
 @pytest.mark.asyncio
 async def test_a_bao_key_whose_login_lives_on_the_target_is_read_there(far, monkeypatch):
     rt, target = far

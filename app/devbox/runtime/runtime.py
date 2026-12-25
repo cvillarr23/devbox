@@ -198,6 +198,13 @@ def _bao_settings():
 TARGET_IDENTITY = {'ssh': ('host',), 'kubernetes': ('context', 'namespace', 'selector', 'container')}
 
 
+def _require_ref_support(remote, spec):
+    """An older helper reads a `keychain:` reference in the provider record as a malformed one."""
+    if spec['key_ref'].startswith('keychain:') and 'keychain-ref' not in remote.features:
+        raise HelperTooOld('The helper on %s cannot run a provider whose key is in the Keychain; update the target '
+                           'helper (devbox env bootstrap)' % spec['environment'])
+
+
 def _same_target(recorded, configured):
     """Whether RECORDED (a session's resolved target) is still the host or cluster CONFIGURED names,
     a missing value counting as a value. Resolving only adds keys such as the Kubernetes pod."""
@@ -1141,6 +1148,7 @@ class Runtime:
         if 'provider-session' not in remote.features:
             raise HelperTooOld('The helper on %s cannot run sessions on a model provider; update the target helper '
                                '(devbox env bootstrap)' % spec['environment'])
+        _require_ref_support(remote, spec)
         return {'key': key} if key is not None else {'bao': _bao_settings()}
 
     async def _provider_session(self, recorded, environment):
