@@ -636,7 +636,7 @@ def public_entry(rt, name):
             'folders': [entry['cwd']], 'repositories': []}
     view_url = store.public_view_url(name)
     counters = widgets.counters(name)
-    return {**{k: entry[k] for k in ('name', 'port', 'environment', 'connection')},
+    return {**{k: entry[k] for k in ('name', 'port', 'environment', 'connection')}, 'env_type': _env_type(entry['target']['type']),
             **meta, **details, 'parent_gone': bool(meta['parent']) and meta['kind'] != 'shell' and not store.link_valid(meta), **({'restore_status': entry['restore_status']} if entry.get('restore_status') else {}), 'status': status['state'], 'unread': status.get('unread', 0),
             'needs_open': counters['needs_open'], 'todo': counters['todo'], 'blockers': counters['blockers'], 'pr_list': rt.hub.pr_list(name), 'ci_wait': rt.hub.ci_wait(name), 'usage': status_hub.usage_chip(status.get('usage')),
             'attention': rt.hub.attention(name), 'rollup': rt.hub.rollup(name),
@@ -1685,7 +1685,12 @@ def _count_ui_event(event):
         fields = event.get('fields')
         return stats.count_exception_fields({**fields, 'source': 'web'} if isinstance(fields, dict) else {})
     named = isinstance(event, dict) and event.get('name') in stats.UI_EVENTS and isinstance(event.get('fields', {}), dict)
-    if named:
+    declared = telemetry_catalog.EVENTS.get(event['name']) if named else None
+    if named and event['name'] == 'perf.ws_reconnect' and event.get('fields', {}).get('side') != 'tree_stream':
+        stats.count('telemetry.dropped', reason='bad_field')  # side=server is the gateway's own count
+    elif declared and declared.kind == 'histogram':
+        stats.observe_value(event['name'], event.get('value'), **{str(k): v for k, v in event.get('fields', {}).items()})
+    elif named:
         stats.count_fields(event['name'], event.get('fields', {}))
     else:
         stats.count('telemetry.dropped', reason='bad_request')
