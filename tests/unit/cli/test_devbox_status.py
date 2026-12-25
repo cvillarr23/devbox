@@ -308,3 +308,66 @@ class StructuredStateHookTest(DevboxStatusCliTest):
         self.hook({"hook_event_name": "SessionStart"})
         self.write("needs", [{"op": "update", "id": "n1", "fields": {"state": "done"}}], self.api().actor(self.api().USER))
         self.assertIn("n1 done: pick", self.context("UserPromptSubmit"))
+
+
+SECRET_SKILL_PAYLOAD = {
+    "hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_use_id": "toolu_secret9",
+    "session_id": "conv-secret-0b9e", "cwd": "/home/alice/acme-secret-repo",
+    "transcript_path": "/home/alice/.claude/projects/acme-secret-repo/conv-secret-0b9e.jsonl",
+    "prompt": "deploy with sk-ant-api03-SECRETSECRET for alice@example.com",
+    "tool_input": {"skill": "acme:secret-sauce", "args": "token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 https://acme.internal"},
+}
+SECRETS = ("conv-secret", "/home/alice", "acme", "secret-sauce", "sk-ant-api03", "alice@example.com", "ghp_", "toolu_secret9",
+           "https://")
+
+
+class TelemetryHookTest(DevboxStatusCliTest):
+    """The hook's telemetry counters: spooled for the gateway, never more than a skill's name."""
+
+    def spooled(self):
+        path = os.path.join(self.tmp.name, "sessions", "s1", "telemetry.jsonl")
+        with open(path) as f:
+            return [json.loads(line) for line in f]
+
+    def gateway_row(self):
+        """What the gateway makes of s1's spool: the rollup row it counts it into."""
+        sys.path.insert(0, os.path.dirname(CLI))
+        from devbox.store import counter_spool, stats, telemetry_catalog, telemetry_scrub
+        with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
+            stats.reset_live()
+            stats.count_spooled(counter_spool.take("s1"), {"role": "worker", "family": "opus-5-5"})
+            row = stats.report(1)["days"][0]
+            stats.reset_live()
+        self.assertEqual(telemetry_catalog.validate_row(row), row)
+        self.assertIsNone(telemetry_scrub.scan(row))
+        return row
+
+    def test_a_skill_use_is_spooled_by_name_only_and_counted_as_other_when_private(self):
+        r = self.hook(SECRET_SKILL_PAYLOAD)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(self.spooled(), [{"n": "agent.skill", "f": {"skill": "acme:secret-sauce"}, "v": 1}])
+        row = self.gateway_row()
+        self.assertEqual([(c["name"], c["fields"]) for c in row["counters"]],
+                         [("agent.skill", {"family": "opus-5-5", "role": "worker", "skill": "other"})])
+        text = json.dumps(row)
+        self.assertEqual([s for s in SECRETS if s in text], [])
+
+    def test_a_bundled_skill_counts_by_name_and_other_tools_spool_nothing(self):
+        self.hook({**SECRET_SKILL_PAYLOAD, "tool_input": {"skill": "devbox:devbox-msg"}})
+        self.hook({**SECRET_SKILL_PAYLOAD, "tool_name": "Bash", "tool_input": {"command": "ls"}})
+        self.hook({**SECRET_SKILL_PAYLOAD, "hook_event_name": "PostToolUse"})
+        self.hook({**SECRET_SKILL_PAYLOAD, "tool_input": "not an object"})
+        self.assertEqual([r["f"]["skill"] for r in self.spooled()], ["devbox:devbox-msg", ""])
+        self.assertEqual({c["fields"]["skill"]: c["value"] for c in self.gateway_row()["counters"]}, {"devbox-msg": 1, "other": 1})
+
+    def test_the_telemetry_step_costs_under_two_milliseconds(self):
+        sys.path.insert(0, os.path.dirname(CLI))
+        from devbox.cli import devbox_status
+        os.makedirs(os.path.join(self.tmp.name, "sessions", "s1"))
+        took = []
+        with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
+            for _ in range(50):
+                start = time.perf_counter()
+                devbox_status._count_telemetry(SECRET_SKILL_PAYLOAD, "s1")
+                took.append(time.perf_counter() - start)
+        self.assertLess(sorted(took)[len(took) // 2], 0.002)

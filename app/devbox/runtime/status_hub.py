@@ -127,7 +127,8 @@ class StatusHub:
         remote_states = dict(rt.remote_states)
         self._observe_snapshot_ages(entries, dict(rt.remote_fetched))
         writes, self._attention_writes = self._attention_writes, {}
-        statuses, metas, prs, counts, waits, judging = await asyncio.to_thread(self._compute, entries, remote_states, writes)
+        spooled, rt.spooled_telemetry = rt.spooled_telemetry, {}
+        statuses, metas, prs, counts, waits, judging = await asyncio.to_thread(self._compute, entries, remote_states, writes, spooled)
         self._update(entries, statuses, metas, prs, counts, waits, judging)
 
     @staticmethod
@@ -139,7 +140,7 @@ class StatusHub:
                 env_type = entry['env_type'] if entry['env_type'] in catalog.ENV_TYPES else 'other'
                 stats.observe_value('perf.remote_snapshot_age_seconds', now - fetched[name], env_type=env_type)
 
-    def _compute(self, entries, remote_states, writes=None):
+    def _compute(self, entries, remote_states, writes=None, spooled=None):
         """Worker thread: one /proc walk for every local session, then file reads only, besides the attention
         record changes the last tick queued. Widget counters and attention records are read for remote
         sessions too: both live on the gateway."""
@@ -149,13 +150,14 @@ class StatusHub:
                   usage.parse_context_window(settings_registry.get('sessions.context_window')))
         discovered = agent_process.processes() if local else []
         statuses, metas, counts = {}, {}, {}
+        spooled = dict(spooled or {})  # name -> telemetry counters its session's code spooled
         for name, entry in entries.items():
             try:
                 if entry['local']:
                     status = store.session_status(name, discovered)
                     status = {**status, 'unread': messages.unread_count(name),
                               'branch': store.session_branch(status, entry['cwd'])}
-                    stats.count_spooled(counter_spool.take(name))
+                    spooled[name] = spooled.get(name, []) + counter_spool.take(name)
                     summary = usage.for_status(status, *levels, hints=_launch_models(name))
                     if summary:
                         status['usage'] = summary
@@ -182,6 +184,7 @@ class StatusHub:
         self._log_context(statuses, metas)
         self._log_signals(statuses)
         self._record_stats(entries, statuses)
+        _count_spooled(spooled, statuses, metas)
         judging = {'records': {n: store.read_attention(n) for n in statuses}, 'settings': _attention_settings()}
         return statuses, metas, prs, counts, _ci_wait_nodes(), judging
 
@@ -634,6 +637,22 @@ def _stall_input(name, status, pr, parent):
     return {'status': status, 'prs': _prs(pr),
             'reported': lambda: bool(store.read_attention(name)['marks'].get('report')),
             'messaged_since': lambda since: any(m['from']['session'] == name and m['at'] > since for m in messages.inbox(parent))}
+
+
+def _count_spooled(spooled, statuses, metas):
+    """Count each session's spooled telemetry counters with what only the gateway knows: its role and the
+    model family it runs on now."""
+    roles = stats.roles(metas)
+    for name, records in spooled.items():
+        if records:
+            stats.count_spooled(records, {'role': roles.get(name, 'worker'), 'family': _current_family(name, statuses.get(name))})
+
+
+def _current_family(name, status):
+    """The family of the model the session's last turn used, else the one it was launched with."""
+    summary = (status or {}).get('usage')
+    model = summary.get('model') if isinstance(summary, dict) else None
+    return usage.family(model or _launch_models(name)[0])
 
 
 def _launch_models(name):

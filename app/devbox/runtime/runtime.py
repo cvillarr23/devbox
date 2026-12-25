@@ -331,6 +331,7 @@ class Runtime:
         self.remotes = {}
         self.remote_states = {}
         self.remote_fetched = {}  # session -> time.monotonic() of its last snapshot
+        self.spooled_telemetry = {}  # session -> counters its helper returned, counted on the next status tick
         self._hook_tasks = {}  # session -> its running mirror task
         self._hook_reads = {}  # session -> its mirror_for thread, kept until it finishes so a timeout never stacks another
         self._hook_uids = {}  # session -> its uid, allocated before the first hook mirror
@@ -1713,7 +1714,7 @@ class Runtime:
             result = await remote.call(request)
             self.remote_states[name] = result['states'][name]
             self.remote_fetched[name] = time.monotonic()
-            stats.count_spooled(self.remote_states[name].pop('telemetry', None))
+            self._queue_spooled(name, self.remote_states[name].pop('telemetry', None))
             for request in result['requests']:
                 ident = request.get('id')
                 # A request stays queued until its answer is delivered, so it reappears while it runs.
@@ -1727,6 +1728,17 @@ class Runtime:
             self.remote_states[name] = {'state': 'unavailable', 'agents': []}
             await self.disconnect(name)  # also reaps the dead terminal, so ensure() can reattach
             self.reattach(name)
+
+    def _queue_spooled(self, name, records):
+        """Keep the counters a helper returned for the status hub, which counts them with the session's role
+        and model off the event loop. At most stats.MAX_SPOOLED wait per session; the rest count as dropped."""
+        if not isinstance(records, list) or not records:
+            return
+        queued = self.spooled_telemetry.setdefault(name, [])
+        room = max(stats.MAX_SPOOLED - len(queued), 0)
+        queued.extend(records[:room])
+        if len(records) > room:
+            stats.count('telemetry.dropped', len(records) - room, reason='cap')
 
     async def _relay(self, name, request):
         """Run one relayed request; its answer goes out with the session's next snapshot."""

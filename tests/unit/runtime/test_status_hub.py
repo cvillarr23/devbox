@@ -1282,3 +1282,41 @@ async def test_remote_snapshot_age_is_observed_per_tick_by_env_type(rt, monkeypa
     rt.remote_fetched['far'] = time.monotonic() - 7
     await rt.hub.tick()
     assert seen == [('perf.remote_snapshot_age_seconds', 7, {'env_type': 'ssh'})]
+
+
+def spooled_skills():
+    from devbox.store import stats
+    return sorted((c['fields']['skill'], c['fields']['role'], c['fields']['family'], c['value'])
+                  for c in stats.report(1)['days'][0]['counters'] if c['name'] == 'agent.skill')
+
+
+@pytest.mark.asyncio
+async def test_spooled_counters_are_counted_with_the_sessions_role_and_model(rt):
+    from devbox.store import counter_spool, stats
+    stats.reset_live()
+    add(rt, 'boss')
+    add(rt, 'kid', parent='boss')
+    add(rt, 'far', parent='boss', kind='ssh')
+    counter_spool.append('boss', 'agent.skill', skill='devbox:devbox-spawn')
+    counter_spool.append('kid', 'agent.skill', skill='my-private-skill')
+    rt.remote_states['far'] = {'state': 'working', 'agents': [], 'usage': {'model': 'claude-sonnet-4-6'}}
+    rt._queue_spooled('far', [{'n': 'agent.skill', 'f': {'skill': 'superpowers:writing-plans'}, 'v': 1}])
+    await rt.hub.tick()
+    await rt.hub.tick()  # each counter is counted once
+    assert rt.spooled_telemetry == {}
+    assert spooled_skills() == [('devbox-spawn', 'pm', 'other', 1), ('other', 'worker', 'other', 1),
+                                ('superpowers.writing-plans', 'worker', 'sonnet-4', 1)]
+    stats.reset_live()
+
+
+def test_a_helper_flood_waits_capped_and_counts_the_rest_as_dropped(rt):
+    from devbox.store import stats
+    stats.reset_live()
+    record = {'n': 'agent.skill', 'f': {'skill': 'x'}, 'v': 1}
+    rt._queue_spooled('far', [record] * (stats.MAX_SPOOLED - 1))
+    rt._queue_spooled('far', [record] * 3)
+    rt._queue_spooled('far', 'not a list')
+    assert len(rt.spooled_telemetry['far']) == stats.MAX_SPOOLED
+    dropped = [c for c in stats.report(1)['days'][0]['counters'] if c['name'] == 'telemetry.dropped']
+    assert dropped == [{'name': 'telemetry.dropped', 'fields': {'reason': 'cap'}, 'value': 2}]
+    stats.reset_live()

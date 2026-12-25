@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'app'))
 from devbox.agents import usage  # noqa: E402
 from devbox.install import bootstrap  # noqa: E402
+from devbox.runtime import spawn  # noqa: E402
 from devbox.store import stats  # noqa: E402
 from devbox.store import telemetry_catalog as catalog  # noqa: E402
 from devbox.store.telemetry_catalog import CatalogError  # noqa: E402
@@ -211,6 +212,8 @@ def test_the_values_match_the_rollup():
     assert catalog.ERROR_EVENTS == stats.ERROR_EVENTS
     assert catalog.LIFETIME_EDGES == stats.LIFETIME_EDGES
     assert catalog.TICK_EDGES == stats.TICK_EDGES
+    assert catalog.EFFORTS == stats.EFFORTS
+    assert set(stats.EFFORTS) == {e for levels in spawn.EFFORTS.values() for e in levels} | {'default'}
     assert {metric for _, metric in stats.SIGNAL_COUNTS} <= set(catalog.EVENTS)
 
 

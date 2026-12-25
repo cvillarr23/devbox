@@ -22,6 +22,7 @@ import traceback
 
 from devbox.store import counter_spool  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
+from devbox.store import counter_spool  # noqa: E402
 from devbox.messaging import adapters, hook_context, messages  # noqa: E402
 from devbox.widgets import todo  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
@@ -29,6 +30,7 @@ from devbox.agents import proc_info  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
+SKILL_MAX = 64  # longer than any catalog skill name
 
 
 def agent_pid():
@@ -71,6 +73,7 @@ def cmd_hook(agent):
     store.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
     _record_signals(agent, payload, session, pane)
     _record_spawn_time(agent, payload, session)
+    _count_telemetry(payload, session)
     _mirror_todos(agent, payload, session, pane)
     _deliver_messages(agent, payload, session, pane)
 
@@ -97,6 +100,22 @@ def _record_spawn_time(agent, payload, session):
     except Exception:
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
+
+
+def _count_telemetry(payload, session):
+    """Telemetry counters for the gateway, through the session's spool (counter_spool). Only a skill's
+    name as the agent gave it is kept; the gateway counts a private one as other. Extra, like the signals."""
+    try:
+        if payload.get("hook_event_name") == "PreToolUse" and payload.get("tool_name") == "Skill":
+            counter_spool.append(session, "agent.skill", skill=_skill(payload.get("tool_input")))
+    except Exception:
+        if os.environ.get("DEVBOX_STATUS_DEBUG"):
+            traceback.print_exc()
+
+
+def _skill(tool_input):
+    skill = tool_input.get("skill") if isinstance(tool_input, dict) else None
+    return skill[:SKILL_MAX] if isinstance(skill, str) else ""
 
 
 def _mirror_todos(agent, payload, session, pane=None):

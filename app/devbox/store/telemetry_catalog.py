@@ -164,7 +164,7 @@ ROLES = ("pm", "worker")
 AGENTS = ("claude", "codex", "unknown")
 ENV_TYPES = ("local", "ssh", "kubernetes", "other", "unknown")
 FAMILIES = ("opus-5-5", "fable-5", "opus", "sonnet-5", "sonnet-4", "haiku-4-5", "other")  # usage.FAMILIES, then other
-EFFORTS = ("low", "medium", "high", "xhigh", "max", "default")
+EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "default")  # spawn.EFFORTS of both agents, then default
 TOKEN_KINDS = ("input", "output", "read", "write")
 ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
 LIFETIME_EDGES = (300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800)  # seconds
@@ -212,7 +212,7 @@ def _histogram(name, purpose, edges, v=1, **fields):
 
 
 EVENTS = {e.name: e for e in (
-    _counter("agent.session", "Sessions that ended, by role, agent, env type, model family and effort.",
+    _counter("agent.session", "Sessions that ended, by role, agent, env type, model family and effort.", v=2,
              role=role, agent=Field(Enum(AGENTS)), env_type=Field(Enum(ENV_TYPES)),
              family=Field(Enum(FAMILIES), optional=True), effort=Field(Enum(EFFORTS), optional=True)),
     _counter("agent.tokens", "Tokens spent, by model family, role and token kind.", Number(0, 10**12),

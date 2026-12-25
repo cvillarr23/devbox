@@ -46,8 +46,11 @@ def model_family(model_id):
 
 
 def skill_name(name):
-    """A skill's catalog name: `plugin:skill` as `plugin.skill`, and `other` unless it is bundled or public."""
+    """A skill's catalog name: `plugin:skill` as `plugin.skill`, and `other` unless it is bundled or public. A
+    bundled skill keeps its plain name when Claude names it through the devbox plugin (`devbox:devbox-msg`)."""
     name = str(name or '').replace(':', '.')
+    if name.startswith('devbox.') and name[len('devbox.'):] in catalog.BUNDLED_SKILLS:
+        return name[len('devbox.'):]
     return name if name in catalog.BUNDLED_SKILLS + catalog.PUBLIC_SKILLS else OTHER
 
 

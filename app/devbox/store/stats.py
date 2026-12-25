@@ -24,7 +24,7 @@ import time
 
 from devbox.agents import usage
 from devbox.store import devbox_store as store
-from devbox.store import history, settings_registry, telemetry_catalog, user_config
+from devbox.store import history, settings_registry, telemetry_catalog, telemetry_scrub, user_config
 
 V = 1                # rollup and sidecar version: a row of another version is computed again
 SIDECAR = "stats.json"
@@ -43,6 +43,7 @@ ROLES = ("pm", "worker")
 AGENTS = ("claude", "codex")
 ENV_TYPES = ("local", "ssh", "kubernetes")
 FAMILIES = usage.FAMILIES + ("other",)
+EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "default")  # spawn.EFFORTS, then default
 TOKEN_KINDS = ("input", "output", "read", "write")
 ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
 OPENED_ONLY = ("stuck", "stalled")  # logged again when cleared
@@ -294,13 +295,25 @@ def _count_archived(rows, entry):
 
 
 def _count_session(row, entry, folder, role, car):
-    """One ended session on the day it ended: its role, agent and env type, and its lifetime."""
+    """One ended session on the day it ended: its role, agent, env type, model family and effort, and its lifetime."""
     launched = _read_json(os.path.join(folder, "resume.json")) or _read_json(os.path.join(folder, "spawn.json"))
     agent = _enum(launched.get("agent") or car.get("agent"), AGENTS, "unknown")
-    row.add("agent.session", 1, role=role, agent=agent, env_type=_enum(car.get("env_type"), ENV_TYPES + ("other",), "unknown"))
+    row.add("agent.session", 1, role=role, agent=agent, env_type=_enum(car.get("env_type"), ENV_TYPES + ("other",), "unknown"),
+            family=_session_family(car, launched), effort=_enum(launched.get("effort"), EFFORTS, "default"))
     started, ended = entry.get("started_at"), entry.get("ended_at")
     if isinstance(started, (int, float)) and isinstance(ended, (int, float)) and ended >= started:
         row.observe("agent.lifetime_seconds", LIFETIME_EDGES, ended - started, role=role)
+
+
+def _session_family(car, launched):
+    """The family a session ran on: the one it spent the most tokens with, else its launch model's."""
+    spent = {}
+    for counts in (car.get("days") or {}).values():
+        for family, tokens in ((counts.get("tokens") if isinstance(counts, dict) else None) or {}).items():
+            spent[family] = spent.get(family, 0) + sum(_number(v) for v in (tokens or {}).values())
+    if any(spent.values()):
+        return _enum(max(spent, key=spent.get), FAMILIES, "other")
+    return usage.family(launched.get("model"))
 
 
 def _backfill(folder, day):
@@ -380,8 +393,13 @@ def _live_roles():
             metas[name] = store.read_meta(name)
         except (OSError, ValueError):
             metas[name] = {}
+    return roles(metas)
+
+
+def roles(metas):
+    """{name: role} of the sessions whose METAS ({name: meta}) are given: a PM is one another session links to."""
     parents = {store.parent_session(m) for m in metas.values() if m.get("parent_uid") != store.GONE_UID}
-    return {n: "pm" if n in parents else "worker" for n in names}
+    return {n: "pm" if n in parents else "worker" for n in metas}
 
 
 def _count_perf(rows, meter):
@@ -530,27 +548,41 @@ def count(name, value=1, now=None, **fields):
     count_fields(name, fields, value, now)
 
 
-def count_spooled(records):
+def count_spooled(records, context=None):
     """Count RECORDS from a session's spool (counter_spool.take), at most MAX_SPOOLED. Anything else counts
-    as dropped, and a count the catalog doesn't accept as the catalog says."""
+    as dropped, and a count the catalog doesn't accept as the catalog says. CONTEXT ({role, family}) is
+    what the gateway knows of the session and the code inside it doesn't."""
     if not isinstance(records, list):
         return
     for record in records[:MAX_SPOOLED]:
         if isinstance(record, dict) and isinstance(record.get("f"), dict):
-            _count_record(record)
+            _count_record(record, context or {})
         else:
             _drop("bad_request")
     if len(records) > MAX_SPOOLED:
         _drop("cap", len(records) - MAX_SPOOLED)
 
 
-def _count_record(record):
+def _count_record(record, context):
     """One spooled record: a histogram's value is a sample, any other event is a count."""
     event = telemetry_catalog.EVENTS.get(record.get("n"))
+    fields = _spooled_fields(record.get("n"), record["f"], context)
     if event is not None and event.kind == "histogram":
-        observe_value(record["n"], record.get("v"), **{str(k): v for k, v in record["f"].items()})
+        observe_value(record["n"], record.get("v"), **{str(k): v for k, v in fields.items()})
     else:
-        count_fields(record.get("n"), record["f"], record.get("v", 1))
+        count_fields(record.get("n"), fields, record.get("v", 1))
+
+
+def _spooled_fields(name, fields, context):
+    """FIELDS of a spooled record NAME, with the fields it declares but lacks taken from CONTEXT. A skill is
+    spooled as the agent named it and counted by its catalog name, so a private one counts as other."""
+    event = telemetry_catalog.EVENTS.get(name) if isinstance(name, str) else None
+    if event is None:
+        return fields
+    found = {**{k: v for k, v in context.items() if k in event.fields}, **fields}
+    if name == "agent.skill":
+        found["skill"] = telemetry_scrub.skill_name(found.get("skill"))
+    return found
 
 
 def count_fields(name, fields, value=1, now=None):
