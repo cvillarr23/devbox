@@ -93,6 +93,53 @@ def test_a_new_pr_is_a_checkpoint_from_claude_or_codex_output():
                                       {"at": 1001.0, "kind": "pr", "text": "https://github.com/o/r/pull/13"}]
 
 
+def probe(monkeypatch, **by_tool):
+    """Answer the hook's git/gh probes with BY_TOOL[argv[0]] (None: the tool fails)."""
+    def fake(argv, **kwargs):
+        out = by_tool.get(argv[0])
+        return subprocess.CompletedProcess(argv, 0 if out is not None else 1, out or "", "")
+    monkeypatch.setattr(hook_signals.subprocess, "run", fake)
+
+
+def test_a_pr_whose_url_was_cut_by_tail_is_read_from_gh(monkeypatch):
+    probe(monkeypatch, gh='{"url": "https://github.com/o/r/pull/12", "createdAt": "1970-01-01T00:16:40Z"}')
+    cut = bash("gh pr create --fill 2>&1 | tail -2", stdout="\nRun `gh event listen` to follow it\n")
+    assert run(cut)["checkpoints"] == [{"at": 1000.0, "kind": "pr", "text": "https://github.com/o/r/pull/12"}]
+
+
+def test_an_old_pr_on_the_branch_is_not_a_new_checkpoint(monkeypatch):
+    probe(monkeypatch, gh='{"url": "https://github.com/o/r/pull/12", "createdAt": "1970-01-01T00:00:00Z"}')
+    assert "checkpoints" not in run(bash("gh pr create --fill | tail -2", stdout="already exists"))
+
+
+def test_a_quiet_commit_is_read_from_git_log(monkeypatch):
+    probe(monkeypatch, git="999 abc1234 Fix it\n")
+    assert run(bash("git commit -q -m x", stdout=""))["checkpoints"] == [
+        {"at": 1000.0, "kind": "commit", "text": "abc1234 Fix it"}]
+
+
+def test_a_commit_that_made_nothing_or_left_an_old_head_is_not_a_checkpoint(monkeypatch):
+    probe(monkeypatch, git="999 abc1234 Fix it\n")
+    assert "checkpoints" not in run(bash("git commit -m x | tail -1", stdout="nothing to commit, working tree clean"))
+    probe(monkeypatch, git="1 abc1234 Old\n")
+    assert "checkpoints" not in run(bash("git commit -q -m x", stdout=""))
+
+
+def test_a_repeat_read_of_the_same_commit_or_pr_is_not_a_second_checkpoint(monkeypatch):
+    probe(monkeypatch, git="999 abc1234 Fix it\n",
+          gh='{"url": "https://github.com/o/r/pull/12", "createdAt": "1970-01-01T00:16:40Z"}')
+    commit, pr = bash("git commit -q -m x | tail -1", stdout=""), bash("gh pr create | tail -2", stdout="")
+    assert len(run(commit, commit)["checkpoints"]) == 1
+    assert len(run(pr, pr)["checkpoints"]) == 1
+
+
+def test_failing_probes_never_raise(monkeypatch):
+    def boom(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, 3)
+    monkeypatch.setattr(hook_signals.subprocess, "run", boom)
+    assert "checkpoints" not in run(bash("git commit -q -m x", stdout=""), bash("gh pr create | tail -1", stdout=""))
+
+
 def test_other_commands_and_lookalike_output_are_not_checkpoints():
     signals = {"session_id": SID}
     assert hook_signals.update(signals, bash("cat notes.txt", stdout="[main abc1234] not a commit"), 1.0) is None
