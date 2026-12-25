@@ -26,6 +26,7 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 ## [Reference](reference/README.md)
 
 - [Configuration](reference/configuration.md): environment variables, settings, mounts, bootstrap, network, agents.
+- [HTTP API](api.md): the gateway's routes, authentication, event streams and terminal websocket, for native clients.
 - [Model providers](reference/providers.md): `[providers.<id>]`, key references (`bao:`, `env:`, `none`), the personal OpenBao or Vault path and the provider API.
 - [Agent hooks](reference/hooks.md): every Claude Code and Codex hook event, which ones devbox registers, their payloads and what devbox keeps.
 

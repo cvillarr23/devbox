@@ -232,7 +232,7 @@ Who can call them:
 - An agent that can read the gateway's token file can call the HTTP API as the user. That is the case for sessions in the gateway's own environment (`local`), which run as the same Unix user. With Cloudflare Access or the auth proxy in front, set `DEVBOX_USER_ACTIONS=access-only` so the token listener can't act. Sessions in a separate runtime (a workers pod or an ssh target) never see the token.
 - On a remote target an agent can write any pane's prompt record, so the record is never trusted to describe the screen: without the matching dialog on screen, nothing is typed.
 
-Every attempt, including stale, busy and failed ones, appends a `user_action` record to the target session's event log (`devbox events --type user_action`), with the viewer (the Access email, or `token`/`proxy`), the listener policy, the choice, and any text the user typed (capped at 2 KiB). An answer sent from a PM's page is copied to the PM's log too.
+Every attempt, including stale, busy and failed ones, appends a `user_action` record to the target session's event log (`devbox events --type user_action`), with the viewer (the Access email, or `token`/`proxy`), the listener policy, the choice, and any text the user typed (capped at 2 KiB). An answer sent from a PM's page is copied to the PM's log too. A desktop client that sends `X-Devbox-Client: desktop/<version>` is recorded as `client` ([HTTP API](../api.md#client-identity)).
 
 ## Network behavior
 
