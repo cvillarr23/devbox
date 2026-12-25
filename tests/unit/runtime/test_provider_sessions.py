@@ -245,6 +245,8 @@ def test_a_damaged_record_is_an_error_not_the_plan(fields):
 def restore(home, monkeypatch, name='s'):
     """restore_session's env and main pane script."""
     seen = {}
+    monkeypatch.setattr(spawn, 'live_sessions', lambda: [])
+    monkeypatch.setattr(spawn.subprocess, 'run', lambda *a, **k: None)
     monkeypatch.setattr(spawn, '_create_detached', lambda name, cwd, layout_file, env: seen.update(env=env, layout=Path(layout_file).read_text()))
     spawn.restore_session(name, str(home))
     return seen
