@@ -18,7 +18,7 @@ registerHooks({
   },
   load(url, context, next) {
     // app/web has no package.json saying "type": "module", so mark its .js files as ES modules.
-    if (url.startsWith(pathToFileURL(WEB).href) && url.endsWith('.js')) return {...next(url, {...context, format: 'module'}), format: 'module'};
+    if (url.startsWith(pathToFileURL(WEB).href) && new URL(url).pathname.endsWith('.js')) return {...next(url, {...context, format: 'module'}), format: 'module'};
     return next(url, context);
   },
 });
