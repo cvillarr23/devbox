@@ -188,12 +188,23 @@ A counter is checked against the catalog when it is counted. A name or field the
 
 The collector keeps rows for 2 years (730 days). `devbox stats forget <install>` on the collector deletes one install's rows, and its token unless `--keep-token` is given. See [collecting other installs' numbers](usage.md#collecting-other-installs-numbers).
 
+## Collector
+
+The collector is a gateway you run, with **Collect from other installs** turned on ([setup](usage.md#collecting-other-installs-numbers)). Each caller has a devbox token that works on one route:
+
+| Caller | Route | devbox token |
+|---|---|---|
+| A paired install | `POST /api/stats/push` | its push token, `Authorization: Bearer dbxp_…` |
+| Grafana | `GET /api/stats/export` | the export token, `Authorization: Bearer dbxe_…` |
+
+Behind Cloudflare Access, both also send an Access service token, in the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers. Give each route its own path-scoped Access application, and keep the dashboard's application on its email policy with no service token: see [Cloudflare Access](../install/cloudflare-access.md).
+
 ## See what is sent
 
 `devbox telemetry show` prints the exact next push as indented JSON: the closed days not yet sent, then today's open row, at most 14 rows. `--day YYYY-MM-DD` shows one row. The Settings page's **View next push** shows the same body, with Copy and Download. The body is checked against the catalog first; if any part is not allowed, nothing is shown and you get the error.
 
 `devbox telemetry export [--out FILE]` writes every day the rollup keeps, in the same shape, plus the `install` block. `devbox telemetry status` also says how many days are waiting to send.
 
-`devbox telemetry status` also shows the collector's host, the last and next push, and whether the collector paused sending or refused the token. `devbox doctor` shows the same under `telemetry`.
+`devbox telemetry status` also shows the collector's host, the last and next push, and whether the collector paused sending or refused the token. `devbox doctor` shows the same under `telemetry`, and on a collector behind Cloudflare Access its `warnings` say when a stats route has no Access application of its own.
 
 None of these shows or includes the push token. Nothing is sent while telemetry is off. To delete data a collector holds, run `devbox stats forget <install>` on the collector.

@@ -80,6 +80,7 @@ The Settings → Privacy & security → Telemetry card, `devbox telemetry pair|u
 | I | The push token works on other routes | Every other `/api/*` route refuses a push token. It can't read anything, not even its own rows. | #633 |
 | D | A broken or hostile sender pushes too often | 12 pushes per install per hour, then 429 with `Retry-After`. Revoke stops it. | #633 |
 | E | The route becomes a way into the collector's dashboard or sessions | The route isn't `_dashboard_only` but has its own guard. It writes only under `<state>/stats/installs/<name>/`, where `<name>` matches `[a-z0-9][a-z0-9-]{0,31}` and is never taken from the request. | #633 |
+| E | A leaked service token is tried on the collector's other paths | The token is only in the policy of an Access application scoped to its route ([setup](../install/cloudflare-access.md)), so Access stops it on every other path. The gateway also refuses a JWT without an email there. `devbox doctor` warns when only one application is listed. | #680 |
 
 ### E5. The collector's store (`<state>/stats/`)
 
