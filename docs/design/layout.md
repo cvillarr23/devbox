@@ -168,6 +168,7 @@ app/web/
                  view.html view.js panes.js widget-host.js   a session's view, its panes and widget host
                  settings/      settings.html settings.js settings-api.js settings-sections.js
                                 settings-environments.js settings-updates.js
+                                settings-providers.js settings-providers-model.js
                  graph/         graph.html graph.js     the session graph
                  history/       history.html history.js ended sessions
                  stats/         stats.html stats.js     usage, cost and reliability

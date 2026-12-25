@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 try:
@@ -16,6 +17,8 @@ except ImportError:  # Python 3.10 on a remote target, which never reads the fil
     tomllib = None
 
 _cache = {}
+# Settings and providers both rewrite local.toml; one read-modify-write at a time keeps either from dropping the other's change.
+_writing = threading.Lock()
 
 
 def path():
@@ -93,6 +96,12 @@ def write_local(changes):
     Refuses to touch a local.toml it can't parse or can't write back whole, so a hand-edited
     file is never clobbered. Replaced atomically, mode 0600.
     """
+    with _writing:
+        _write_local(changes)
+        _cache.clear()  # file timestamps are coarse: a same-size rewrite within one tick would look unchanged
+
+
+def _write_local(changes):
     file = local_path()
     current = _parse_strict(file)
     for table, keys in changes.items():
@@ -129,13 +138,30 @@ def _parse_strict(file):
         raise ValueError("%s is not valid TOML, fix or remove it first: %s" % (file, exc))
 
 
+# Tables whose entries are tables keyed by id, such as [providers."opencode-go"]. Any other nested
+# table is one devbox didn't write, so saving refuses it rather than guess at its shape.
+TABLES_OF_TABLES = ("providers",)
+
+
 def _dumps(data):
-    """Top-level scalars, then one `[table]` per table of scalars and string lists."""
+    """Top-level scalars, then one `[table]` per table of scalars and string lists, and one
+    `[table."id"]` per entry of a table in TABLES_OF_TABLES."""
     lines = ["%s = %s" % (key, _value(value)) for key, value in data.items() if not isinstance(value, dict)]
     for name, table in data.items():
-        if isinstance(table, dict):
-            lines += ["", "[%s]" % _key(name)] + ["%s = %s" % (_key(key), _value(value)) for key, value in table.items()]
+        if not isinstance(table, dict):
+            continue
+        if name in TABLES_OF_TABLES:
+            for entry, fields in table.items():
+                lines += ["", "[%s.%s]" % (_key(name), _key(entry))] + _assignments(fields)
+        else:
+            lines += ["", "[%s]" % _key(name)] + _assignments(table)
     return "\n".join(lines).lstrip("\n") + "\n"
+
+
+def _assignments(table):
+    if not isinstance(table, dict):
+        raise ValueError("local.toml holds a value devbox can't rewrite safely: %r" % (table,))
+    return ["%s = %s" % (_key(key), _value(value)) for key, value in table.items()]
 
 
 def _key(key):

@@ -46,3 +46,24 @@ def test_local_toml_follows_devbox_config(home, tmp_path, monkeypatch):
     (home / "local.toml").write_text('[messages]\nnudge_after = 1\n')
     (other / "local.toml").write_text('[messages]\nnudge_after = 2\n')
     assert user_config.section("messages") == {"nudge_after": 2}
+
+
+def test_provider_tables_write_and_read_back_beside_other_tables(home):
+    (home / "local.toml").write_text('[messages]\nnudge_after = 5\n')
+    user_config.write_local({"providers": {"opencode-go": {"label": "OpenCode Go", "context": 1000000},
+                                           "my.box": {"key": "env:K"}}})
+    assert user_config.section("providers") == {"opencode-go": {"label": "OpenCode Go", "context": 1000000},
+                                                "my.box": {"key": "env:K"}}
+    assert user_config.section("messages") == {"nudge_after": 5}
+    assert '[providers."my.box"]' in (home / "local.toml").read_text()
+    user_config.write_local({"providers": {"my.box": None}})
+    assert list(user_config.section("providers")) == ["opencode-go"]
+
+
+def test_a_nested_table_outside_providers_is_still_refused(home):
+    (home / "local.toml").write_text('[providers.x]\nkey = "none"\n[browser.nested]\nx = 1\n')
+    with pytest.raises(ValueError, match="rewrite safely"):
+        user_config.write_local({"messages": {"nudge_after": 5}})
+    (home / "local.toml").write_text('[providers.x.deeper]\nkey = "none"\n')
+    with pytest.raises(ValueError, match="rewrite safely"):
+        user_config.write_local({"messages": {"nudge_after": 5}})

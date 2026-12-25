@@ -1,0 +1,191 @@
+"""Provider key references resolved against a fake OpenBao or Vault KV v2, and a pasted key saved to the personal path."""
+import json
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.secrets import key_ref
+from devbox.store import providers
+
+TOKEN = 'hvs.USER-token'
+ENTITY = 'c0ffee-entity'
+KEY = 'sk-or-v1-PROVIDERKEY0123456789'
+
+
+class FakeKV(ThreadingHTTPServer):
+    """lookup-self, the mounts probe and KV v2 read and write under `secret/`. The token may touch
+    only its own users/<entity>/ subtree and `team/`, like the templated policy in the docs."""
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(('127.0.0.1', 0), KVHandler)
+        self.kv, self.calls, self.entity = {}, [], ENTITY
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def url(self):
+        return f'http://127.0.0.1:{self.server_address[1]}'
+
+
+class KVHandler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body=None):
+        raw = json.dumps(body or {}).encode()
+        self.send_response(code)
+        self.send_header('Content-Length', str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def allowed(self, path):
+        return path.startswith(f'users/{self.server.entity}/') or path.startswith('team/')
+
+    def handle_any(self):
+        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+        self.server.calls.append((self.command, self.path, self.headers.get('X-Vault-Namespace'), body))
+        if self.headers.get('X-Vault-Token') != TOKEN:
+            return self.reply(403, {'errors': ['permission denied']})
+        if self.path == '/v1/auth/token/lookup-self':
+            return self.reply(200, {'data': {'entity_id': self.server.entity, 'display_name': 'oidc-me'}})
+        if self.path.startswith('/v1/sys/internal/ui/mounts/secret/'):
+            return self.reply(200, {'data': {'path': 'secret/', 'type': 'kv', 'options': {'version': '2'}}})
+        if self.path.startswith('/v1/sys/internal/ui/mounts/'):
+            return self.reply(200, {'data': {'path': 'kv1/', 'type': 'kv', 'options': {'version': '1'}}})
+        path = self.path[len('/v1/secret/data/'):]
+        if not self.path.startswith('/v1/secret/data/') or not self.allowed(path):
+            return self.reply(403, {'errors': ['permission denied']})
+        if self.command == 'POST':
+            self.server.kv[path] = body['data']
+            return self.reply(200, {'data': {'version': 1}})
+        data = self.server.kv.get(path)
+        return self.reply(200, {'data': {'data': data}}) if data is not None else self.reply(404, {'errors': []})
+
+    do_GET = do_POST = handle_any
+
+
+@pytest.fixture
+def kv(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    (tmp_path / '.vault-token').write_text(TOKEN)
+    fake = FakeKV()
+    yield fake, key_ref.Bao(fake.url, 'team-ns', 'OpenBao')
+    fake.shutdown()
+
+
+def test_env_and_none_resolve(monkeypatch):
+    monkeypatch.setenv('OPENROUTER_API_KEY', KEY)
+    assert key_ref.resolve('env:OPENROUTER_API_KEY') == KEY
+    assert key_ref.resolve('none') == key_ref.NO_KEY
+
+
+def test_a_missing_variable_names_the_reference_and_the_fix(monkeypatch):
+    monkeypatch.delenv('NOPE_KEY', raising=False)
+    with pytest.raises(key_ref.KeyMissing) as exc:
+        key_ref.resolve('env:NOPE_KEY')
+    assert str(exc.value).startswith('env:NOPE_KEY: ') and 'set it' in str(exc.value)
+    with pytest.raises(key_ref.KeyMissing, match='no key yet'):
+        key_ref.resolve('')
+
+
+def test_a_team_path_resolves_with_the_namespace(kv):
+    fake, bao = kv
+    fake.kv['team/llm'] = {'api_key': KEY}
+    assert key_ref.resolve('bao:secret/team/llm#api_key', bao) == KEY
+    assert {call[2] for call in fake.calls} == {'team-ns'}
+
+
+def test_a_pasted_key_lands_at_the_personal_path_and_its_reference_resolves(kv, capsys):
+    fake, bao = kv
+    ref = key_ref.write_personal('openrouter', f'  {KEY}\n', bao)
+    assert ref == 'bao:secret/users/{entity}/devbox/providers/openrouter#api_key'
+    assert fake.kv == {f'users/{ENTITY}/devbox/providers/openrouter': {'api_key': KEY}}
+    assert key_ref.resolve(ref, key_ref.Bao(fake.url)) == KEY
+    assert key_ref.check([ref], key_ref.Bao(fake.url)) == {ref: {'state': 'found', 'detail': ''}}
+    assert KEY not in capsys.readouterr().out
+
+
+def test_another_users_entity_cannot_read_it(kv):
+    fake, bao = kv
+    key_ref.write_personal('openrouter', KEY, bao)
+    fake.entity = 'someone-else'
+    with pytest.raises(key_ref.KeyMissing, match='users/someone-else/'):
+        key_ref.resolve(providers.personal_ref('openrouter'), key_ref.Bao(fake.url))
+
+
+@pytest.mark.parametrize("setup,ref,state,detail", [
+    (None, 'bao:secret/team/none#api_key', 'missing', 'nothing is stored at secret/team/none'),
+    ({'team/llm': {'other': 'x'}}, 'bao:secret/team/llm#api_key', 'missing', 'has no api_key field'),
+    (None, 'bao:secret/admin/llm#api_key', 'error', 'permission denied'),
+    (None, 'bao:kv1/llm#api_key', 'error', 'not in a KV v2 mount'),
+    (None, 'none', 'none', 'No key needed'),
+    (None, 'not-a-ref', 'error', 'bao:<path>#<field>'),
+])
+def test_check_states(kv, setup, ref, state, detail):
+    fake, bao = kv
+    fake.kv.update(setup or {})
+    result = key_ref.check([ref], bao)[ref]
+    assert result['state'] == state and detail in result['detail']
+
+
+def test_no_login_and_no_server_are_errors_that_say_what_to_do(kv, tmp_path):
+    fake, bao = kv
+    (tmp_path / '.vault-token').unlink()
+    ref = 'bao:secret/team/llm#api_key'
+    with pytest.raises(key_ref.KeyRefError, match='bao:secret/team/llm#api_key: not logged in to OpenBao'):
+        key_ref.resolve(ref, bao)
+    assert 'not configured' in key_ref.check([ref], key_ref.Bao(''))[ref]['detail']
+    (tmp_path / '.vault-token').write_text('hvs.stale')
+    assert 'login has expired' in key_ref.check([providers.personal_ref('x')], bao)[providers.personal_ref('x')]['detail']
+    fake.shutdown()
+    fake.server_close()
+    assert 'unreachable' in key_ref.check([ref], bao)[ref]['detail']
+
+
+def test_write_refuses_a_paste_that_is_not_one_key(kv):
+    fake, bao = kv
+    for bad in ('', '   ', 'two words', 'x' * (key_ref.MAX_KEY + 1)):
+        with pytest.raises(ValueError, match='on its own'):
+            key_ref.write_personal('openrouter', bad, bao)
+    assert fake.kv == {}
+
+
+def test_the_operation_never_echoes_the_key(kv):
+    fake, _ = kv
+    result = key_ref.operation({'action': 'write', 'provider': 'p', 'key': KEY, 'addr': fake.url, 'label': 'Vault'})
+    assert result == {'ref': providers.personal_ref('p')}
+    checked = key_ref.operation({'action': 'check', 'refs': [result['ref']], 'addr': fake.url})
+    assert checked == {'keys': {result['ref']: {'state': 'found', 'detail': ''}}}
+    assert KEY not in json.dumps(checked)
+    with pytest.raises(ValueError):
+        key_ref.operation({'action': 'read', 'addr': fake.url})
+
+
+def test_resolver_is_bundled_and_announced():
+    from devbox.install import bootstrap, release
+    assert 'provider-key' in release.FEATURES
+    assert {'devbox/secrets/key_ref.py', 'devbox/store/providers.py'} <= set(bootstrap.BUNDLE_APP_FILES)
+
+
+def test_the_helper_bundle_alone_runs_the_operation(kv, tmp_path):
+    """The helper runs `provider-key` from the bundle, so key_ref and what it imports must all be in it."""
+    import shutil
+    import subprocess
+    from devbox.install import bootstrap
+    fake, _ = kv
+    fake.kv['team/llm'] = {'api_key': KEY}
+    app = tmp_path / 'bundle'
+    for name in bootstrap.BUNDLE_APP_FILES:
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(bootstrap.ROOT / name, app / name)
+    request = {'operation': 'provider-key', 'action': 'check', 'refs': ['bao:secret/team/llm#api_key'], 'addr': fake.url}
+    done = subprocess.run([sys.executable, '-I', str(app / 'remote.py'), 'rpc'], input=json.dumps(request) + '\n',
+                          env={'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path), 'DEVBOX_STATE_DIR': str(tmp_path / 'state')},
+                          capture_output=True, text=True, cwd=tmp_path, timeout=60)
+    assert json.loads(done.stdout) == {'keys': {'bao:secret/team/llm#api_key': {'state': 'found', 'detail': ''}}}, done.stderr
+    assert KEY not in done.stdout + done.stderr

@@ -63,6 +63,8 @@ def test_the_dashboards_file_adds_and_replaces_entries_of_the_environments_file(
     ("x", {"type": "ssh", "host": "h", "path": ["relative"]}, "path"),
     ("x", {"type": "ssh", "host": "h", "auto_bootstrap": "yes"}, "auto_bootstrap"),
     ("x", {"type": "kubernetes", "namespace": "n"}, "selector"),
+    ("x", {"type": "ssh", "host": "h", "default_provider": "Not An Id"}, "default_provider"),
+    ("local", {"type": "local", "default_provider": "../x"}, "default_provider"),
 ])
 def test_save_refuses_what_load_would_refuse(files, name, config, match):
     with pytest.raises(ValueError, match=match):
@@ -73,6 +75,17 @@ def test_save_refuses_what_load_would_refuse(files, name, config, match):
 def test_save_keeps_only_the_keys_devbox_reads(files):
     environments.save("x", {"type": "ssh", "host": "h", "command": "rm -rf /", "path": ["/opt/bin"]})
     assert yaml.safe_load(files[1].read_text())["environments"]["x"] == {"type": "ssh", "host": "h", "path": ["/opt/bin"]}
+
+
+def test_default_provider_round_trips_and_the_local_environment_takes_only_that(files):
+    environments.save("x", {"type": "ssh", "host": "h", "default_provider": "opencode-go"})
+    environments.save("local", {"type": "local", "default_provider": "ollama", "path": ["/opt/bin"]})
+    targets = environments.load()
+    assert targets["x"]["default_provider"] == "opencode-go"
+    assert targets["local"] == {"type": "local", "default_provider": "ollama"}
+    environments.save("local", {"type": "local", "default_provider": ""})
+    assert "local" not in yaml.safe_load(files[1].read_text())["environments"]
+    assert environments.load()["local"] == {"type": "local"}
 
 
 def test_only_dashboard_entries_can_be_removed(files):

@@ -1,0 +1,185 @@
+"""Named model providers: the [providers.<id>] tables in config.toml and local.toml.
+
+A provider says where Claude Code (`anthropic_url`) or Codex (`responses_url`) sends its requests,
+and holds a reference to its key, never the key itself: `bao:<path>#<field>`, `env:<VAR>` or
+`none`. This module parses and stores references. devbox.secrets.key_ref resolves them.
+
+The API the spawn, model-list and Settings code build on: load(), get(id), parse_ref(ref),
+personal_ref(id), PRESETS and ID. See docs/reference/providers.md.
+"""
+import hashlib
+import json
+import re
+import threading
+
+from devbox.store import settings_registry, user_config
+
+ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
+FIELDS = ('label', 'anthropic_url', 'responses_url', 'key', 'models', 'model', 'small_model', 'context')
+URL_FIELDS = ('anthropic_url', 'responses_url')
+TEXT_FIELDS = ('label', 'model', 'small_model')
+# Where a provider's model list comes from; empty means the Model field is free text.
+SOURCES = ('openrouter', 'opencode', 'ollama', 'generic')
+# What Add provider fills in. `env` is the variable name a reference to the gateway's environment usually uses.
+PRESETS = {
+    'opencode-go': {'label': 'OpenCode Go', 'anthropic_url': 'https://opencode.ai/inference/go/anthropic',
+                    'models': 'opencode', 'env': 'OPENCODE_API_KEY'},
+    'opencode': {'label': 'OpenCode', 'anthropic_url': 'https://opencode.ai/inference/anthropic',
+                 'responses_url': 'https://opencode.ai/inference/openai/v1', 'models': 'opencode',
+                 'env': 'OPENCODE_API_KEY'},
+    'openrouter': {'label': 'OpenRouter', 'anthropic_url': 'https://openrouter.ai/api', 'models': 'openrouter',
+                   'env': 'OPENROUTER_API_KEY'},
+    'ollama': {'label': 'Ollama', 'anthropic_url': 'http://localhost:11434', 'key': 'none', 'models': 'ollama'},
+    'generic': {'label': 'Other compatible URL', 'models': 'generic'},
+}
+# The user's own subtree in OpenBao or Vault, filled in from token lookup-self when the reference is used.
+ENTITY = '{entity}'
+PERSONAL_PATH = 'secret/users/' + ENTITY + '/devbox/providers/%s'
+PERSONAL_FIELD = 'api_key'
+REF_FORMS = 'bao:<path>#<field>, env:<VAR> or none'
+
+_ENV_VAR = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,127}')
+_PATH_PART = re.compile(r'[A-Za-z0-9_.-]{1,128}')
+_FIELD = re.compile(r'[A-Za-z0-9_.-]{1,128}')
+_writing = threading.Lock()  # a version check and its write, one at a time
+
+
+class Conflict(Exception):
+    """A write built on a listing that changed since it was read."""
+
+    def __init__(self):
+        super().__init__('Providers changed since this page loaded; reload and try again')
+
+
+def parse_ref(ref):
+    """('bao', path, field), ('env', var) or ('none',); None for no key yet.
+
+    Anything else is a ValueError that never echoes the text: a key pasted into the
+    reference field must not end up in an error message or a log.
+    """
+    if ref in (None, ''):
+        return None
+    if ref == 'none':
+        return ('none',)
+    kind, _, rest = ref.partition(':') if isinstance(ref, str) else ('', '', '')
+    if kind == 'env' and _ENV_VAR.fullmatch(rest):
+        return ('env', rest)
+    if kind == 'bao' and _bao_ref(rest):
+        path, _, field = rest.partition('#')
+        return ('bao', path, field)
+    raise ValueError('a key reference is %s (the value is not shown in case it is a key)' % REF_FORMS)
+
+
+def _bao_ref(rest):
+    """A KV path of at least a mount and a name, then #field. Parts go into an API path, so no "..", no empty ones."""
+    path, hashed, field = rest.partition('#')
+    parts = path.split('/')
+    return (hashed and _FIELD.fullmatch(field) and len(parts) >= 2
+            and all(part == ENTITY or (_PATH_PART.fullmatch(part) and part not in ('.', '..')) for part in parts))
+
+
+def personal_ref(ident):
+    """The reference a key pasted into Settings is saved under: the user's own path, whoever they are."""
+    return 'bao:%s#%s' % (PERSONAL_PATH % ident, PERSONAL_FIELD)
+
+
+def validate(ident, config):
+    """The fields devbox reads, checked; blank ones are dropped, so the file holds only what was set."""
+    if not isinstance(ident, str) or not ID.fullmatch(ident) or not isinstance(config, dict):
+        raise ValueError('A provider id is 1 to 64 lowercase letters, digits, "-" and "_", and its configuration an object')
+    kept = {name: config[name] for name in FIELDS if config.get(name) not in (None, '')}
+    for name in TEXT_FIELDS:
+        _check_text(ident, name, kept.get(name, ''))
+    for name in URL_FIELDS:
+        kept.update(_checked_url(ident, name, kept.get(name, '')))
+    if not any(name in kept for name in URL_FIELDS):
+        raise ValueError('%s: needs anthropic_url (for Claude Code) or responses_url (for Codex)' % ident)
+    parse_ref(kept.get('key'))
+    if kept.get('models', SOURCES[0]) not in SOURCES:
+        raise ValueError('%s: models is one of %s, or empty' % (ident, ', '.join(SOURCES)))
+    context = kept.get('context', 1)
+    if isinstance(context, bool) or not isinstance(context, int) or context < 1:
+        raise ValueError('%s: context is a positive number of tokens' % ident)
+    return kept
+
+
+def _check_text(ident, name, value):
+    if not isinstance(value, str) or len(value) > 200 or any(c in value for c in '\n\r\0'):
+        raise ValueError('%s: %s is one line of up to 200 characters' % (ident, name))
+
+
+def _checked_url(ident, name, value):
+    if not value:
+        return {}
+    try:
+        return {name: settings_registry.parse_url(value if isinstance(value, str) else '-')}
+    except ValueError:
+        raise ValueError('%s: %s is an http(s) URL' % (ident, name)) from None
+
+
+def load():
+    """Every valid provider by id. A local.toml entry replaces config.toml's entry of the same id whole.
+    An invalid entry is left out here and shown with its error by describe()."""
+    found = {}
+    for ident, config in user_config.section('providers').items():
+        try:
+            found[ident] = validate(ident, config)
+        except ValueError:
+            continue
+    return found
+
+
+def get(ident):
+    """One provider with its fallbacks filled in (label: the id, small_model: model), or None."""
+    config = load().get(ident)
+    if config is None:
+        return None
+    return {**config, 'label': config.get('label') or ident, 'small_model': config.get('small_model') or config.get('model')}
+
+
+def describe():
+    """The Settings page's listing: each provider's stored fields, the file it comes from, any
+    error, and the version a write sends back as base_version."""
+    section = user_config.section('providers')
+    rows = [_row(ident, config) for ident, config in section.items()]
+    return {'providers': rows, 'version': _version(section)}
+
+
+def _row(ident, config):
+    files = [name for _, name in user_config.lookup('providers', ident)]
+    row = {'id': ident, 'config': config if isinstance(config, dict) else {},
+           'source': 'dashboard' if files[:1] == ['local.toml'] else 'config file', 'shadows': len(files) > 1}
+    try:
+        validate(ident, config)
+    except ValueError as exc:
+        row['error'] = str(exc)
+    return row
+
+
+def _version(section):
+    return hashlib.sha256(json.dumps(section, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def save(ident, config, base_version=None):
+    """Add or replace IDENT in local.toml. With base_version, refuses (Conflict) when the listing has changed."""
+    config = validate(ident, config)
+    with _writing:
+        check_version(base_version)
+        user_config.write_local({'providers': {ident: config}})
+
+
+def remove(ident, base_version=None):
+    """Drop IDENT from local.toml; one of the same id in config.toml shows through again."""
+    with _writing:
+        check_version(base_version)
+        files = [name for _, name in user_config.lookup('providers', ident)]
+        if 'local.toml' not in files:
+            where = ' (it is set in config.toml)' if files else ''
+            raise ValueError('%s is not a provider added in the dashboard%s' % (ident, where))
+        user_config.write_local({'providers': {ident: None}})
+
+
+def check_version(base_version):
+    """Conflict when BASE_VERSION is given and the listing has changed since."""
+    if base_version is not None and base_version != _version(user_config.section('providers')):
+        raise Conflict()

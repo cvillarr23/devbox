@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from devbox.store import devbox_store as store
+from devbox.store import providers
 from devbox.store import settings_registry
 
 NAME = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
@@ -87,6 +88,9 @@ def validate(name, config):
     for key in FLAGS:
         if not isinstance(config.get(key, False), bool):
             raise ValueError(f'{name}: {key} must be true or false')
+    provider = config.get('default_provider')
+    if provider is not None and not (isinstance(provider, str) and providers.ID.fullmatch(provider)):
+        raise ValueError(f'{name}: default_provider must be a provider id')
     dirs = config.get('path', [])
     if (kind == 'local' and dirs) or not isinstance(dirs, list) or not all(
             isinstance(d, str) and d.startswith('/') and not any(c in d for c in ':\n\0') for d in dirs):
@@ -96,15 +100,29 @@ def validate(name, config):
 
 def save(name, config):
     """Add or replace NAME in the dashboard's file. Only the keys devbox reads are kept,
-    so the page can't store anything a hand-written file couldn't."""
+    so the page can't store anything a hand-written file couldn't. The built-in local
+    environment takes only a default_provider."""
     if name == 'local':
-        raise ValueError('The local environment is built in')
+        return _save_local(config)
     if not isinstance(config, dict) or config.get('type') not in ('ssh', 'kubernetes'):
         raise ValueError('Only ssh and kubernetes environments can be added')
-    allowed = REQUIRED[config['type']] + ('context', 'path') + FLAGS + ('type',)
+    allowed = REQUIRED[config['type']] + ('context', 'path', 'default_provider') + FLAGS + ('type',)
     config = validate(name, {k: v for k, v in config.items() if k in allowed and v not in (None, '', [])})
     with _writing:
         _write_local({**_read(local_path()), name: config})
+
+
+def _save_local(config):
+    """The local environment's one setting; without a default_provider it goes back to built in."""
+    if not isinstance(config, dict) or config.get('type', 'local') != 'local':
+        raise ValueError('The local environment is built in')
+    provider = config.get('default_provider') or None
+    with _writing:
+        targets = _read(local_path())
+        targets.pop('local', None)
+        if provider:
+            targets['local'] = validate('local', {'type': 'local', 'default_provider': provider})
+        _write_local(targets)
 
 
 def remove(name):

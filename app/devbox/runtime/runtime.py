@@ -1490,6 +1490,14 @@ class Runtime:
                                    '(devbox env bootstrap)' % environment)
             return await remote.call({'operation': 'bao-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
 
+    async def provider_key(self, environment, args):
+        """Run the `provider-key` operation on ENVIRONMENT's helper (check key references or save a pasted key)."""
+        async with self._target_helper(environment) as remote:
+            if 'provider-key' not in remote.features:
+                raise HelperTooOld('The helper on %s cannot check or save provider keys; update the target helper '
+                                   '(devbox env bootstrap)' % environment)
+            return await remote.call({'operation': 'provider-key', **args}, timeout=self.USER_ACTION_TIMEOUT)
+
     async def gh_token(self, environment, args):
         """Run the `gh-token` operation on ENVIRONMENT's helper (store the GitHub token, look it up or log out)."""
         async with self._target_helper(environment) as remote:
