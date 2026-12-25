@@ -515,9 +515,28 @@ def report_doctor():
     """Doctor data for the report, from the server when it answers, else this machine's own checks."""
     from devbox.install import diagnostics
     try:
-        return {'reachable': True, 'data': run_doctor(argparse.Namespace(session=None))}
+        data = run_doctor(argparse.Namespace(session=None))
     except (RuntimeError, OSError):
         return {'reachable': False, 'data': diagnostics.report()}
+    return {'reachable': _server_answered(data), 'data': _with_sessions(data)}
+
+
+def _server_answered(doctor):
+    """False for a target's own checks: with no session to relay for, run_doctor never asks the server."""
+    return 'session' not in doctor or doctor['session'] is not None
+
+
+def _with_sessions(doctor):
+    """DOCTOR with the `sessions` list the report reads. A relayed answer describes only the calling session, at
+    its top level."""
+    if 'sessions' in doctor or not doctor.get('session'):
+        return doctor
+    return {**doctor, 'sessions': [_session_info(doctor)]}
+
+
+def _session_info(doctor):
+    return {'name': doctor['session'], 'connection': doctor.get('connection', 'unknown'),
+            'agents': [{'agent': a.get('agent'), 'state': a.get('state')} for a in doctor.get('agents', [])]}
 
 
 def copy_to_clipboard(text):
@@ -542,7 +561,7 @@ def _confirmed(args):
 
 def file_issue(args, sections):
     """Show the exact issue body, ask, then open the prefilled issue in the user's own browser."""
-    from devbox.gateway import report
+    from devbox.install import report
     selected = [s['id'] for s in sections if s['id'] not in args.skip]
     url, body, full = report.issue(sections, args.title or 'devbox report', selected)
     print(body)
@@ -561,7 +580,7 @@ def file_issue(args, sections):
 
 
 def run_report(args):
-    from devbox.gateway import report
+    from devbox.install import report
     sections = report.build(report_doctor(), parse_duration(args.since) if args.since else None, args.names)
     if args.issue:
         return file_issue(args, sections)

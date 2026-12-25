@@ -15,7 +15,7 @@ Running sessions:
 
 **May import:** `devbox.install`, `devbox.ci`, `devbox.messaging`, `devbox.widgets`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)). `runtime` starts ttyd with the `app/terminal.py` launcher (`devbox.cli.terminal`).
 
-**Remote helper bundle:** `spawn` ships to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep its imports bundled.
+**Remote helper bundle:** `spawn` and `clipboard` ship to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep their imports bundled.
 
 **Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_attention.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_membership.py`, `test_notify.py`, `test_provider_models.py`, `test_provider_sessions.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_wait.py`, `test_child_watches.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
 

@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from devbox.store import events
-from devbox.gateway import report
+from devbox.install import report
 from devbox.redact import redact
 
 TOOLS = {'claude': {'available': True, 'ok': True, 'version': '2.0.1'},

@@ -28,7 +28,7 @@ test('the full report goes on the clipboard only when the link carries a summary
 });
 
 test('the section ids match the server report layout',()=>{
-  const src=fs.readFileSync(WEB+'../devbox/gateway/report.py','utf8');
+  const src=fs.readFileSync(WEB+'../devbox/install/report.py','utf8');
   const listed=/SECTIONS = \(([^)]*)\)/.exec(src)[1].split(',').map((s)=>s.trim().replace(/'/g,''));
   assert.deepEqual(R.ALL,listed);
 });

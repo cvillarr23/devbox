@@ -38,10 +38,10 @@ Module names stay the same during the moves. Any renames (for example `devbox_st
 | `ci` | The PR watcher and CI waits (round 2, from `messaging`) | `pr_watcher` `ci_waits` |
 | `messaging` | Messages between sessions, routing, hook context | `messages` `message_router` `hook_context` |
 | `widgets` | Widget state and the widgets' operations: needs, todo, journal, board (round 2, from `messaging`) | `widgets` `needs` `todo` `journal` `journal_import` `board` |
-| `install` | Agent hooks and MCP registration, the native macOS install, home setup, diagnostics, releases and updates | `bootstrap` `native_install` `home_setup` `diagnostics` `release` `release_gate` `updates` |
+| `install` | Agent hooks and MCP registration, the native macOS install, home setup, diagnostics, bug reports, releases and updates | `bootstrap` `native_install` `home_setup` `diagnostics` `report` `release` `release_gate` `updates` |
 | `runtime` | Running sessions: start, spawn, kill, the status hub, attention, notifications, the browser and the clipboard | `runtime` `spawn` `status_hub` `attention` `notify` `browser` `clipboard` |
 | `remote` | The helper that runs sessions on an SSH target, and its installer | `remote` (`remote_install` stays at `app/`, see Launchers) |
-| `gateway` | The HTTP and WebSocket server, access auth and bug reports | `server` `access_auth` `report` (`redact` moved to `devbox/redact.py`, beside `paths.py`, so the hook side can use it) |
+| `gateway` | The HTTP and WebSocket server and access auth | `server` `access_auth` (`report` moved to `install`, so the helper bundle can carry it; `redact` moved to `devbox/redact.py`, beside `paths.py`, so the hook side can use it) |
 | `cli` | Process entry points: the `devbox` CLI, the MCP server, the ttyd terminal entry, the agent status hook and notes | `cli` `mcp_server` `terminal` `devbox_status` `devbox_notes` (from the hyphenated `app/devbox-status` and `app/devbox-notes`, which stay as launchers) |
 
 Three modules moved to a different package than the first sketch suggested, because each one removes a package cycle:
