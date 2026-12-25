@@ -133,6 +133,7 @@ Uninstall removes the LaunchAgent, the CLI links and devbox's entries in your ag
 - **Homebrew's zellij and ttyd** replace the image's pinned builds. Agent CLIs update themselves as usual; devbox does not pin them.
 - **No helper relay.** The CLIs set `DEVBOX_NATIVE=1`. If the gateway is stopped they say so, even when the Mac also has an SSH helper in `~/.local/share/devbox` for a Docker gateway.
 - **No shell setup.** devbox does not touch `~/.zshrc` or `~/.zshenv`; sessions use your shell.
+- **No listening ports.** The tree node's `ports` is `null`; the scan reads Linux `/proc`.
 
 ## Beside the Docker gateway
 
