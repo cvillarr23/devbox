@@ -51,6 +51,7 @@ When several reasons apply, the most urgent level wins. Within a level, the reas
 | check | `done` | done | `done:<since>` |
 | ontrack | `changes_requested` | review asked for changes; the agent is on it | `changes_requested:<ref>` |
 | ontrack | `ci_wait` | a pending `devbox wait-ci`, or checks running on an open PR | `ci_wait:<ref>` |
+| ontrack | `waiting_on` | an active `devbox watch pr REPO#N --until merged`, or `devbox watch child`: the child holds for another PR or session; badge "Waiting on #N", clears when the watch ends, is cancelled or times out | `waiting_on:<ref>` |
 | ontrack | `working` | working | `working` |
 | idle | `idle` | nothing pending | |
 
@@ -74,6 +75,8 @@ A session is **stalled** when its state is `working` and `now - progress_at >= s
 The status hub works this out inside its tick from data it already holds, so `Runtime.poll` gains no remote awaits. A stalled session moves to Check soon.
 
 The same threshold makes a done child **unreaped**: its PM has neither killed it nor given it new work. An unreaped child stays at check, and its PM's `rollup.unreaped` counts it.
+
+A session with an active `devbox wait-ci` or `devbox watch` (`holding` on the node) is neither stalled nor unreaped, and the PM digest's `stalled` events skip it: it sits in a blocking call or at its prompt on purpose. A wait past its deadline no longer counts, even before the watcher drops it.
 
 ## Workflows and steps
 

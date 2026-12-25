@@ -137,3 +137,15 @@ test('attention.levels round-trips, dropping defaults and pairs that do not pars
   assert.equal(A.withLevel('stalled=needs, done=idle', 'stalled', 'check'), 'done=idle', 'back to the default drops it');
   assert.equal(A.withLevel('', 'working', 'ontrack'), '');
 });
+
+test('a waiting_on reason reads "Waiting on #N" and names itself for a PR or a session', () => {
+  const att = {level: 'ontrack', reason: 'waiting_on', ref: 'acme/web#671', since: NOW - 60};
+  const prView = A.reasonView(att, {nowMs: NOW * 1000});
+  assert.equal(prView.lead, 'Waiting on');
+  assert.equal(prView.label, 'Waiting on PR #671');
+  const html = render(h(AttentionReason, {att, now: NOW * 1000}));
+  assert.match(html, /<span class="dx-sr">Waiting on PR #671<\/span><span class="why" aria-hidden="true">Waiting on<\/span><span class="ref">#671<\/span>/);
+  const child = A.reasonView({...att, ref: 'kid-2'});
+  assert.equal(child.label, 'Waiting on session kid-2');
+  assert.equal(child.target, 'kid-2');
+});

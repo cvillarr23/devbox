@@ -16,7 +16,7 @@ STALL = 20 * 60
 
 def node(**fields):
     base = {'name': 's', 'state': 'idle', 'agents': [], 'prompts': [], 'prs': [], 'children': [], 'parent': '',
-            'parent_gone': False, 'kind': '', 'stuck': None, 'ci_wait': None, 'blockers': 0, 'needs_open': 0,
+            'parent_gone': False, 'kind': '', 'stuck': None, 'ci_wait': None, 'waiting_on': None, 'holding': False, 'blockers': 0, 'needs_open': 0,
             'work_item': None, 'todo': None, 'last_activity_at': NOW}
     return {**base, **fields}
 
@@ -62,6 +62,7 @@ def test_registry_lists_the_same_reasons_and_levels():
     (node(state='working'), 'ontrack', 'working'),
     (node(state='working', ci_wait={'ref': 'acme/x#1', 'since': NOW - 30}), 'ontrack', 'ci_wait'),
     (node(prs=[pr(checks='PENDING')]), 'ontrack', 'ci_wait'),
+    (node(waiting_on={'ref': 'acme/x#9', 'kind': 'pr', 'since': NOW - 30}, holding=True), 'ontrack', 'waiting_on'),
     (node(prs=[pr(lifecycle='changes_requested', review='CHANGES_REQUESTED')]), 'ontrack', 'changes_requested'),
     (node(prs=[pr(draft=True, lifecycle='draft')]), 'idle', 'idle'),
     (node(), 'idle', 'idle'),
@@ -274,3 +275,12 @@ def test_bad_actions_are_refused():
         attention.apply({}, 'snooze', [], NOW)
     with pytest.raises(ValueError):
         attention.apply({}, 'workflow', [], NOW, flow='waterfall')
+
+
+def test_a_holding_child_is_neither_stalled_nor_unreaped():
+    silent = node(state='working', last_activity_at=NOW - 2 * STALL)
+    assert judge(silent)['reason'] == 'stalled'
+    assert judge({**silent, 'holding': True})['reason'] == 'working'
+    done = node(state='done', parent='pm', agents=[{'state': 'done', 'since': NOW - 2 * STALL}])
+    assert judge(done)['reason'] == 'unreaped'
+    assert judge({**done, 'holding': True})['reason'] == 'done'

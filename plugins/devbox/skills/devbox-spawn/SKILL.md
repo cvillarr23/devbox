@@ -56,7 +56,7 @@ The digest wakes you when something needs a decision, so between decisions end y
 - `devbox wait-ci OWNER/REPO@SHA`: the build on a commit, such as the merge commit on main.
 - `devbox watch list` and `devbox watch cancel [ID...]`.
 
-A child waits on its own PR with `devbox wait-ci` (or `devbox wait-ci OWNER/REPO#N`) and ends its turn, never `gh pr checks --watch`. devbox sends it one `github` message when the checks pass or one fails, with the failed jobs' log tails. `CI cancelled on …` means a check was cancelled (superseded, or GitHub had no runner) and none failed, so it reruns that check instead of changing code. If wait-ci refuses because the gateway's `gh` can't read GitHub, the child sends you a `blocker` with that message.
+A child told to hold for another PR ("rebase after #N merges") registers `devbox watch pr OWNER/REPO#N --until merged` and ends its turn; devbox shows "Waiting on #N", exempts it from stall and unreaped checks, and wakes it on the merge, so you send no "#N is merged, go". Say so in its launch prompt. A child waits on its own PR with `devbox wait-ci` (or `devbox wait-ci OWNER/REPO#N`) and ends its turn, never `gh pr checks --watch`. devbox sends it one `github` message when the checks pass or one fails, with the failed jobs' log tails. `CI cancelled on …` means a check was cancelled (superseded, or GitHub had no runner) and none failed, so it reruns that check instead of changing code. If wait-ci refuses because the gateway's `gh` can't read GitHub, the child sends you a `blocker` with that message.
 
 Don't write until/while/sleep loops. Don't run `gh pr view`, `gh pr checks` or `gh run` to check on state: the digest and the watches report it. Use `gh pr view` only to read a PR you are reviewing.
 

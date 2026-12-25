@@ -1916,13 +1916,16 @@ def test_a_watch_and_a_wait_ci_on_one_pr_are_separate_and_wait_ci_cancels_only_i
     assert not pr_watcher.ci_waits.pending()
 
 
-def test_a_merge_or_run_watch_is_not_shown_as_a_ci_wait(waits):
+def test_a_merge_watch_shows_waiting_on_not_a_ci_wait_and_a_run_watch_neither(waits):
     from devbox.runtime import status_hub
     pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="merged")
     watch_run("c10")
-    assert status_hub._ci_wait_nodes() == {}
+    now = time.time()
+    shown = status_hub._wait_nodes(now)
+    assert shown["c1"] == {"holding": True, "waiting_on": {"ref": "o/r#5", "kind": "pr", "since": shown["c1"]["waiting_on"]["since"]}}
+    assert shown["c10"] == {"holding": True}  # a run watch shows nothing but still holds
     pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="green")
-    assert list(status_hub._ci_wait_nodes()) == ["c1"]
+    assert status_hub._wait_nodes(now)["c1"]["ci_wait"]["ref"] == "o/r#5"
 
 
 def test_a_run_watch_pins_the_running_run_and_ends_when_it_completes(waits):

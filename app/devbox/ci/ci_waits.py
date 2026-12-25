@@ -192,6 +192,16 @@ def all_waits():
     return [(session, wait) for session, waits in _load()["waits"].items() for wait in waits.values()]
 
 
+def active(wait, now):
+    """True while WAIT can still end: one past its deadline is only waiting for the watcher to drop it."""
+    return wait.get("deadline", now) > now
+
+
+def holding(now):
+    """The sessions with an active wait or watch: an agent inside one is waiting, not stalled."""
+    return {session for session, wait in all_waits() if active(wait, now)}
+
+
 def _stored(data, session, wait):
     key = _wait_key(wait)
     found = data["waits"].get(session, {}).get(key)

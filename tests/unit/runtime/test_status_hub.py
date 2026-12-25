@@ -170,7 +170,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
                          'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'auto_nudge', 'auto_approve_plans', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'stuck',
-                         'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'attention', 'rollup'}
+                         'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'waiting_on', 'holding', 'attention', 'rollup'}
     assert node['attention'] == {'level': 'needs', 'reason': 'plan', 'ref': '0-3', 'since': 1.0, 'rev': 0, 'workflow': 'pm',
                                  'steps': [{'id': 'children', 'state': 'done', 'n': 1, 'of': 1},
                                            {'id': 'merged', 'state': 'now', 'n': 0, 'of': 0},
@@ -1320,3 +1320,30 @@ def test_a_helper_flood_waits_capped_and_counts_the_rest_as_dropped(rt):
     dropped = [c for c in stats.report(1)['days'][0]['counters'] if c['name'] == 'telemetry.dropped']
     assert dropped == [{'name': 'telemetry.dropped', 'fields': {'reason': 'cap'}, 'value': 2}]
     stats.reset_live()
+
+
+@pytest.mark.asyncio
+async def test_a_watch_for_a_merge_shows_waiting_on_and_an_expired_one_does_not(rt):
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    now = time.time()
+    ci_waits.add('kid', 'acme/x#7', 3600, '0', now=now, watch='pr', until='merged')
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['kid']
+    assert node['waiting_on']['ref'] == 'acme/x#7' and node['ci_wait'] is None and node['holding']
+    assert (node['attention']['level'], node['attention']['reason']) == ('ontrack', 'waiting_on')
+    ci_waits.drop_session('kid')
+    ci_waits.add('kid', 'acme/x#7', 1, '0', now=now - 100, watch='pr', until='merged')  # timed out, not yet dropped
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['kid']
+    assert node['waiting_on'] is None and not node['holding']
+
+
+@pytest.mark.asyncio
+async def test_a_child_with_only_a_run_watch_holds_and_is_not_stalled(rt):
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    ci_waits.add('kid', 'acme/x', 3600, '0', now=time.time(), watch='run', until='completed', workflow='release', branch='')
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['kid']
+    assert node['holding'] and node['waiting_on'] is None and node['ci_wait'] is None

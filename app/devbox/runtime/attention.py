@@ -21,7 +21,7 @@ REASONS = {
     'prompt': 'needs', 'question': 'needs', 'plan': 'needs', 'stuck': 'needs', 'ci_red': 'needs',
     'pr_ready': 'needs', 'blocked': 'needs', 'needs_item': 'needs', 'step': 'needs',
     'stalled': 'check', 'unreaped': 'check', 'done': 'check',
-    'changes_requested': 'ontrack', 'ci_wait': 'ontrack', 'working': 'ontrack',
+    'changes_requested': 'ontrack', 'ci_wait': 'ontrack', 'waiting_on': 'ontrack', 'working': 'ontrack',
     'idle': 'idle',
 }
 HIDEABLE = ('needs', 'check')  # an on-track or idle reason has nothing to dismiss
@@ -137,6 +137,9 @@ def causes(node, ctx):
     if node.get('ci_wait'):
         wait = node['ci_wait']
         found.append(_cause('ci_wait', 'ci_wait:%s' % wait.get('ref'), wait.get('since'), wait.get('ref')))
+    if node.get('waiting_on'):
+        wait = node['waiting_on']
+        found.append(_cause('waiting_on', 'waiting_on:%s' % wait.get('ref'), wait.get('since'), wait.get('ref')))
     found += _step_causes(node, ctx.record)
     for cause in found:
         if cause['since'] is None:
@@ -183,11 +186,11 @@ def _work_causes(node, ctx):
     state = node.get('state')
     if state == 'done':
         since = max((a.get('since') or 0 for a in node.get('agents') or [] if a.get('state') == 'done'), default=0) or None
-        reason = 'unreaped' if _unreaped(node, since, ctx) else 'done'
+        reason = 'unreaped' if _unreaped(node, since, ctx) and not node.get('holding') else 'done'
         return [_cause(reason, 'done:%s' % since, since)]
     if state != 'working':
         return []
-    if stalled(ctx.progress_at, ctx.now, ctx.stall_seconds):
+    if not node.get('holding') and stalled(ctx.progress_at, ctx.now, ctx.stall_seconds):
         return [_cause('stalled', 'stalled:%s' % ctx.progress_at, ctx.progress_at)]
     return [_cause('working', 'working', None)]
 

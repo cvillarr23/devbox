@@ -19,7 +19,7 @@ MESSAGE_KINDS = ('question', 'blocker', 'contract', 'review', 'github', 'update'
 # Same reasons and levels as runtime/attention.py; test_attention keeps them in step.
 ATTENTION_LEVELS = ('needs', 'check', 'ontrack', 'idle')
 ATTENTION_REASONS = ('prompt', 'question', 'plan', 'stuck', 'ci_red', 'pr_ready', 'blocked', 'needs_item', 'step',
-                     'stalled', 'unreaped', 'done', 'changes_requested', 'ci_wait', 'working', 'idle')
+                     'stalled', 'unreaped', 'done', 'changes_requested', 'ci_wait', 'waiting_on', 'working', 'idle')
 
 
 # What a bool may be written as in an env var; the Claude toggles have always taken 0/false/no/off.

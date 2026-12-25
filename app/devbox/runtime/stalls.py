@@ -4,7 +4,8 @@ A child is stalled when it is working with no hook event for WORKING_AFTER secon
 for DRAFT_IDLE_AFTER seconds with an open draft PR and no `done`. It gave up on red CI when a PR's checks
 failed and it has been at its prompt for GAVE_UP_AFTER seconds since, without a push (which would turn the
 checks pending) or a message to its PM. The status hub logs both for the PM digest, which wakes the PM for
-them. Pure: the hub passes each child's status, PRs and two lookups.
+them. A child with an active wait or watch (`waiting`) is never stalled: it sits in a blocking call or at its
+prompt on purpose. Pure: the hub passes each child's status, PRs, `waiting` and two lookups.
 """
 
 WORKING_AFTER = 1200
@@ -36,7 +37,9 @@ def _open(prs):
 
 
 def stalled(child, now):
-    """(reason, since) when CHILD is stalled, else None. CHILD is {status, prs, reported(), messaged_since(t)}."""
+    """(reason, since) when CHILD is stalled, else None. CHILD is {status, prs, waiting, reported(), messaged_since(t)}."""
+    if child.get('waiting'):
+        return None
     status = child['status']
     last = last_hook(status)
     if status.get('state') == 'working' and not status.get('stuck') and last is not None and now - last >= WORKING_AFTER:

@@ -17,7 +17,9 @@ export function AttentionReason({att, todo, prs, now}) {
   const ref = v.pr && (href
     ? html`<a class="ref" href=${href} target="_blank" rel="noopener noreferrer">${v.pr.short}</a>`
     : html`<span class="ref">${v.pr.short}</span>`);
-  return html`<span class=${cx('dx-reason', v.tone)}><span class="dx-sr">${A.LEVEL_LABEL[att.level]}: </span><${Icon} n=${v.icon}/>${ref}<span class="why">${v.text}</span>${v.age && html`<span class="age">${v.age}</span>`}</span>`;
+  const lead = v.lead && html`<span class="why" aria-hidden="true">${v.lead}</span>`;
+  const named = v.label && html`<span class="dx-sr">${v.label}</span>`;
+  return html`<span class=${cx('dx-reason', v.tone)}><span class="dx-sr">${A.LEVEL_LABEL[att.level]}: </span><${Icon} n=${v.icon}/>${named}${lead}${ref}${v.target && html`<span class="ref">${v.target}</span>`}<span class="why">${v.text}</span>${v.age && html`<span class="age">${v.age}</span>`}</span>`;
 }
 
 const segStyle = (fill) => (fill == null ? undefined : {'--p': Math.round(fill * 100) + '%'});
