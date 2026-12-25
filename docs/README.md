@@ -8,6 +8,7 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 - [Mac target](install/mac-target.md): a Mac as an SSH environment for native sessions.
 - [Work machine](install/work-machine.md): a work laptop with a corporate proxy, CA bundle and dotfiles.
 - [Host Chrome](install/host-chrome.md): agents driving the host's Chrome, and devbox's own remote Chrome.
+- [Cloudflare Access](install/cloudflare-access.md): the gateway behind Cloudflare Access, with service tokens limited to the telemetry routes.
 
 ## [Guide](guide/README.md)
 

@@ -75,6 +75,7 @@ def doctor_section(doctor):
               for agent, entry in (data.get('logins') or {}).items()]
     lines += [_github_line(channel, entry) for channel, entry in (data.get('github') or {}).items()]
     lines += _autocompact_lines(data.get('autocompact'))
+    lines += [f'telemetry WARN {warning}' for warning in (data.get('telemetry') or {}).get('warnings', [])]
     return lines
 
 

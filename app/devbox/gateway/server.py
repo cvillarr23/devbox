@@ -1742,7 +1742,8 @@ async def target_doctor(request):
         return web.json_response({'error': str(exc)}, status=502)
 
 
-async def _doctor_data(rt):
+async def _doctor_data(app):
+    rt = app['runtime']
     data = await asyncio.to_thread(diagnostics.report)
     return {**data, 'environments': list(rt.targets), 'sessions': [
         {'name': n, 'connection': rt.status(n)['connection'], 'agents': [
@@ -1751,16 +1752,36 @@ async def _doctor_data(rt):
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
         'update': updates.doctor(rt), 'github': github_health.summary(), 'ci_push': rt.pr_events.stats(),
         'autocompact': {role: child_session.autocompact_for(role) for role in ('worker', 'pm')},
-        'telemetry': await asyncio.to_thread(_telemetry_doctor)}
+        'telemetry': await asyncio.to_thread(_telemetry_doctor, app)}
 
 
-def _telemetry_doctor():
-    """Consent and pairing for `devbox doctor`: the collector's host and whether a token is set, never the token."""
+def _telemetry_doctor(app):
+    """Consent, pairing and collector warnings for `devbox doctor`: the collector's host and whether a token is
+    set, never the token."""
     state, paired = stats.telemetry_consent(), stats_pairing.view()
     return {'enabled': state['enabled'], 'source': state['source'], 'paired': paired['paired'],
             'collector_host': paired['collector_host'], 'token_set': paired['token_set'],
             'unpaired_by_collector': paired['unpaired_by_collector'], 'last_push': paired['last_push'],
-            'paused': paired['paused_until'], 'outdated': paired['outdated'], 'dev': paired['dev']}
+            'paused': paired['paused_until'], 'outdated': paired['outdated'], 'dev': paired['dev'],
+            'warnings': _access_scope_warnings(app)}
+
+
+def _access_scope_warnings(app):
+    """A warning when Access can't be scoping service tokens to the stats routes in use. The gateway refuses a JWT
+    whose audience isn't listed, so with one audience those routes share the dashboard's application, or their
+    callers can't get in. Several audiences don't prove the scoping is right, so they give no warning."""
+    routes = _machine_routes_in_use()
+    if app['auth'] != 'cloudflare-access' or len(set(app['access'].config.audiences)) > 1 or not routes:
+        return []
+    return ['DEVBOX_ACCESS_AUD lists one Access application, so %s has none of its own: a service token let in '
+            'there can reach the dashboard\'s paths too, or can\'t get in at all. See '
+            'docs/install/cloudflare-access.md' % ' and '.join(routes)]
+
+
+def _machine_routes_in_use():
+    """The routes that programs call with a service token: the push while collecting, the export once it has a token."""
+    push = ['POST ' + PUSH_PATH] if stats_collector.config()['collect'] else []
+    return push + (['GET ' + EXPORT_PATH] if stats_export.view() else [])
 
 
 async def telemetry_consent_get(request):
@@ -1852,7 +1873,7 @@ def _count_ui_event(event):
 
 
 async def doctor(request):
-    return web.json_response(await _doctor_data(request.app['runtime']))
+    return web.json_response(await _doctor_data(request.app))
 
 
 REPORT_DEFAULT_SECTIONS = ('version', 'doctor', 'environment')
@@ -1873,7 +1894,7 @@ async def report_preview(request):
     if session is not None and session not in request.app['runtime'].sessions:
         raise ValueError('Unknown session')
     selected = [i for i in data.get('sections', REPORT_DEFAULT_SECTIONS) if i in report.SECTIONS]
-    doctor_info = {'reachable': True, 'data': await _doctor_data(request.app['runtime'])}
+    doctor_info = {'reachable': True, 'data': await _doctor_data(request.app)}
     sections = await asyncio.to_thread(report.build, doctor_info, None, bool(data.get('names')), session)
     url, body, full = report.issue(sections, str(data.get('title') or 'devbox report')[:200], selected)
     return web.json_response({'sections': [{'id': s['id'], 'title': s['title'], 'lines': len(s['lines'])} for s in sections],

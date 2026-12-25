@@ -57,7 +57,7 @@ The three commands that change installs are refused inside a session, and the da
 
 `GET /api/stats?install=NAME` reads one install's rows, and `install=all` sums every install with this one. The default is `this`. The Stats page's install selector arrives later.
 
-`POST /api/stats/push` takes a push token (`Authorization: Bearer dbxp_…`) and works with no other credential. The install comes from the token, never from the body. Every other route refuses a push token. Behind Cloudflare Access, the senders also need an Access service token. The gateway accepts a service token's JWT (it has no email) only on `POST /api/stats/push` and [`GET /api/stats/export`](#reading-the-numbers-from-grafana) and refuses it on every other route, even with `DEVBOX_ACCESS_EMAILS` unset. Still give that token an Access policy that covers only `/api/stats/push` on your hostname (for example `devbox.example.com/api/stats/push`). The route answers:
+`POST /api/stats/push` takes a push token (`Authorization: Bearer dbxp_…`) and works with no other credential. The install comes from the token, never from the body. Every other route refuses a push token. Behind Cloudflare Access, the senders also need an Access service token. The gateway accepts a service token's JWT (it has no email) only on `POST /api/stats/push` and [`GET /api/stats/export`](#reading-the-numbers-from-grafana) and refuses it on every other route, even with `DEVBOX_ACCESS_EMAILS` unset. Limit that token to this path in Access too: see [Cloudflare Access](../install/cloudflare-access.md). The route answers:
 
 | Code | When |
 |---|---|
@@ -93,7 +93,7 @@ The route takes only an **export token** (`Authorization: Bearer dbxe_…`), in 
 | 404 | No install by that name |
 | 413 | Over 50,000 records: use a smaller `since` or one install |
 
-Behind Cloudflare Access, Grafana also needs an Access service token, under an Access policy that covers only `/api/stats/export` on your hostname. A provisioned datasource, with every secret taken from the environment your deployment's secret store fills (never write them into the repo):
+Behind Cloudflare Access, Grafana also needs an Access service token of its own, limited to this path: see [Cloudflare Access](../install/cloudflare-access.md). A provisioned datasource, with every secret taken from the environment your deployment's secret store fills (never write them into the repo):
 
 ```yaml
 apiVersion: 1

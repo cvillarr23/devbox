@@ -330,3 +330,44 @@ async def test_a_service_token_reads_the_export_with_an_export_token(access, ema
     person = headers(jwks.signers[0].token(email='me@example.com'))
     for path in ('/api/stats', '/api/sessions'):
         assert (await client.get(path, headers={**person, **export_token})).status == 401, path
+
+
+async def doctor_warnings(client, **kwargs):
+    return (await (await client.get('/api/doctor', **kwargs)).json())['telemetry']['warnings']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('audiences', [[AUD], [AUD, AUD]])
+@pytest.mark.parametrize('collect,export,route', [
+    (True, False, 'POST /api/stats/push'),
+    (False, True, 'GET /api/stats/export'),
+])
+async def test_doctor_warns_when_a_machine_route_has_no_access_application_of_its_own(
+        access, audiences, collect, export, route):
+    client, jwks, app = access
+    app['access'].config = type(app['access'].config)(TEAM, audiences, frozenset())
+    stats_collector.set_config({'collect': collect})
+    if export:
+        stats_export.create()
+    [warning] = await doctor_warnings(client, headers=headers(jwks.signers[0].token()))
+    assert route in warning and 'DEVBOX_ACCESS_AUD' in warning and AUD not in warning
+    assert ('push' in warning, 'export' in warning) == (collect, export)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('audiences,collect', [([AUD, 'aud-two'], True), ([AUD], False)])
+async def test_doctor_is_silent_with_two_applications_or_no_machine_route_in_use(access, audiences, collect):
+    client, jwks, app = access
+    app['access'].config = type(app['access'].config)(TEAM, audiences, frozenset())
+    stats_collector.set_config({'collect': collect})
+    assert await doctor_warnings(client, headers=headers(jwks.signers[0].token())) == []
+
+
+@pytest.mark.asyncio
+async def test_doctor_has_no_access_warning_in_another_auth_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_AUTH_MODE', 'proxy')
+    stats_collector.set_config({'collect': True})
+    async with TestClient(TestServer(server.create_app(runtime.Runtime()))) as client:
+        assert await doctor_warnings(client) == []
