@@ -19,6 +19,7 @@ ROOT = APP_ROOT
 os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
 sys.path.insert(0, str(ROOT))
 from devbox.agents import agent_process
+from devbox.agents import listen_ports
 from devbox.store import devbox_store as store
 from devbox.runtime import spawn as child_session
 from devbox.messaging import messages
@@ -111,7 +112,8 @@ def snapshot(names, responses, typing=False):
         for name in names:
             store.set_typing(name, typing)  # before the states, whose nudges consult it
     discovered = agent_process.processes() if names else []
-    states = {name: _session_state(name, discovered) for name in names}
+    listening = listen_ports.scan() if names else None
+    states = {name: _session_state(name, discovered, listening) for name in names}
     result = {'states': states, 'requests': requests}
     if _helper_spool:  # new with the `telemetry` feature; the gateway counts them for the snapshot's session
         result['telemetry'] = _helper_spool[:]
@@ -132,16 +134,19 @@ def _checkout(cwd):
     return out
 
 
-def _session_state(name, discovered):
-    """Agent status, unread count and branch; nudges idle agents about urgent mail.
+def _session_state(name, discovered, listening):
+    """Agent status, unread count, branch and listening ports; nudges idle agents about urgent mail.
 
     Runs every second, so it only reads what hooks already wrote, never runs git or any
-    other process. `branch` is new with the `branch` feature; an older gateway ignores it."""
+    other process. `branch` is new with the `branch` feature and `ports` with `ports`; an older
+    gateway ignores them."""
     status = store.session_status(name, discovered)
     state = {**status, 'unread': messages.unread_count(name), 'branch': store.session_branch(status)}
     summary = usage.for_status(status)
     if summary:  # new with the `usage` feature; absent until a Claude agent has replied
         state['usage'] = summary
+    if listening is not None:  # absent where the host can't be scanned: the gateway shows null
+        state['ports'] = listening.get(name, [])
     spooled = counter_spool.take(name)
     if spooled:  # new with the `telemetry` feature; the gateway counts them
         state['telemetry'] = spooled

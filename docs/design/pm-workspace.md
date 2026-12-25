@@ -249,6 +249,7 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "prompts": [/* Prompt records above, one per waiting pane */],
   "unread": 1, "last_activity_at": 1764460100,
   "branch": "feat/invoice-retry",
+  "ports": [{"port": 3000, "address": "127.0.0.1", "pid": 4123, "command": "node server.js"}],  // null when unknown, see below
   "usage": {"context": 123456, "ttl": 300, "last_at": "2026-01-01T00:00:00Z"},  // null until a Claude agent has replied; see docs/guide/usage.md
   "pr": {"ref": "acme/billing#41", "url": "…", "state": "OPEN", "draft": false,
          "review": "REVIEW_REQUIRED", "checks": "PENDING", "failed": [], "mergeable": "MERGEABLE",
@@ -267,6 +268,8 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "ended_at": null                                    // set for entries in the "Ended" list
 }
 ```
+
+`ports` lists the TCP sockets that the session's processes listen on, on loopback or on every address (`devbox/agents/listen_ports.py`): at most 20, lowest port first. It is not the session entry's `port`, which is the session's ttyd. A process belongs to the session named in its inherited `ZELLIJ_SESSION_NAME`, so a server that daemonized stays listed. Left out: sockets that `ttyd`, Zellij or the scanning gateway or helper also hold, and commands run by a shared Codex daemon, whose environment names another session. A server left running by an ended session shows on a later session with the same name. `command` has recognised secrets removed, best effort, and is cut at 200 characters. `[]` means the session listens on nothing. `null` means unknown: a macOS host or target, a helper without the `ports` feature, or an unreachable session.
 
 ### PR status cache (new, written by the PR watcher)
 
@@ -371,11 +374,11 @@ event: link
 data: {"session": "billing-api", "id": "3f2c…", "created_at": 1767614400.2}
 
 event: attention
-data: {"session": "billing-api", "kind": "waiting", "prompt_id": "0-17", "prompt_type": "plan", "pm": "pm-billing", "at": 1767614405.0}
+data: {"session": "billing-api", "level": "needs", "reason": "plan", "at": 1767614405.0, "prompt_id": "0-17", "prompt_type": "plan", "pm": "pm-billing"}
 ```
 
 - `link`: an agent queued a link for the viewer (`devbox-open --target local`). The URL is left out. The client claims it with `POST /api/sessions/{s}/links/claim`, as the session viewer does.
-- `attention`: the notifier decided that a session needs the user. It follows the same hold, gap and done-after rules as the ntfy push (`kind` is `waiting` or `done`; `prompt_id`, `prompt_type` and `pm` appear only for a PM child's prompt). It is sent whether or not ntfy is configured, and it ignores server quiet hours, because the client applies its own. It carries no prompt text and no message body.
+- `attention`: a session entered the `needs` [attention](attention.md) level and stayed there for 5 s. `ref` is present when the cause names something; `prompt_id`, `prompt_type` and `pm` appear only when `reason` is `prompt`, `question` or `plan` and there is a prompt record. A finished session is not announced. It is sent whether or not ntfy is configured, and it ignores server quiet hours, because the client applies its own. It carries no prompt text and no message body.
 - Gateway-wide streams and PM pages share the 64-stream cap. The 65th stream gets `503 {"error": "Too many open streams"}`.
 
 **Why SSE and not a WebSocket:** traffic is one-way, from server to page. Writes are ordinary POSTs that already pass the CSRF and Origin checks. The browser's `EventSource` reconnects on its own. SSE goes through reverse proxies and Cloudflare as a plain streaming response: `Cache-Control: no-store` and `X-Accel-Buffering: no`, with a heartbeat shorter than the usual 100-second idle timeout.
@@ -386,6 +389,7 @@ The helper protocol stays at 2. The helper's `hello` reply gains a `features` li
 
 - `prompts`: in `snapshot`, each agent carries its pane's pending prompt record as `agents[i].prompt`.
 - `branch`: in `snapshot`, each session's state gains `branch`.
+- `ports`: in `snapshot`, each session's state gains `ports`, the tree node's list. Linux targets only.
 - `answer {session, prompt_id, answer}` runs the guarded delivery (section 6) on the target, next to Zellij, and returns `delivered`, `stale` or `busy`.
 - `input {session, pane, text}` delivers idle input with the same guards.
 - The target resolves the keys from the answer itself, against its own screen, so the gateway never sends raw keystrokes.

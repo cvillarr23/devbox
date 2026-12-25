@@ -4,7 +4,7 @@
 import {html, useState, useEffect, useRef, Button, Badge, Field, Input, Select, Seg, List, Row, Empty} from 'devbox/ui';
 import {api} from './settings-api.js';
 import {Confirm, Pairs, Status} from './settings-sections.js';
-import {BUILT_IN, MODEL_SOURCES, keyBadge, rows, presetOptions, keyModes, editorValues, fromPreset, configFrom, problem} from './settings-providers-model.js';
+import {BUILT_IN, MODEL_SOURCES, keyBadge, rows, presetOptions, keyModes, PASTE_MODES, editorValues, fromPreset, configFrom, problem} from './settings-providers-model.js';
 
 const RELOADED = 'Providers changed in another tab or file since this page loaded. The list is reloaded; check it and try again.';
 
@@ -18,17 +18,23 @@ function ProviderItem({row, onEdit, onRemove}) {
     <${Pairs} pairs=${rows(row)}/>
     <div class="dx-actions"><${Button} size="sm" onClick=${() => onEdit(row)}>${dashboard ? 'Edit' : 'Copy to edit'}<//>
       ${dashboard && html`<${Button} size="sm" variant="danger" onClick=${() => setAsking(true)}>Remove<//>`}</div>
-    ${asking && html`<${Confirm} title=${'Remove ' + row.id + '?'} confirm="Remove" danger onYes=${() => { setAsking(false); onRemove(row); }} onNo=${() => setAsking(false)}>${row.shadows ? "The entry in config.toml takes its place again." : 'Sessions can no longer pick it. A key saved to your OpenBao or Vault path stays there.'}<//>`}</div>`;
+    ${asking && html`<${Confirm} title=${'Remove ' + row.id + '?'} confirm="Remove" danger onYes=${() => { setAsking(false); onRemove(row); }} onNo=${() => setAsking(false)}>${row.shadows ? "The entry in config.toml takes its place again." : 'Sessions can no longer pick it. A saved key stays where it was saved.'}<//>`}</div>`;
+}
+
+// Where a pasted key is stored, for the field's hint.
+function pasteHint(mode, id, secrets) {
+  if (mode === 'Save to Keychain') return `Saved to this Mac's Keychain as devbox-${id}; devbox keeps only the reference.`;
+  return `Saved to your ${secrets.label} path secret/users/<you>/devbox/providers/${id}; devbox keeps only the reference.`;
 }
 
 // The key part of the editor: keep the saved reference, paste a key, type a reference, or none.
 function KeyFields({values, set, modes, current, secrets}) {
-  const where = `secret/users/<you>/devbox/providers/${values.id.trim() || '<id>'}`;
+  const forms = secrets.keychain ? ', keychain:service' : '';
   return html`<${Field} id="prov-mode" label="Key"><${Seg} id="prov-mode" label="Key" options=${modes} value=${values.mode} onChange=${set('mode')}/><//>
     ${values.mode === 'Keep current' && html`<p class="dx-note">Keeps <code>${current}</code>.</p>`}
-    ${values.mode === 'Paste key' && html`<${Field} id="prov-key" label="API key" hint=${`Saved to your ${secrets.label} path ${where}; devbox keeps only the reference.`}>
+    ${PASTE_MODES.includes(values.mode) && html`<${Field} id="prov-key" label="API key" hint=${pasteHint(values.mode, values.id.trim() || '<id>', secrets)}>
       <${Input} id="prov-key" type="password" autocomplete="off" spellcheck="false" value=${values.api_key} onInput=${set('api_key')}/><//>`}
-    ${values.mode === 'Reference' && html`<${Field} id="prov-ref" label="Key reference" hint="env:VAR from the gateway's environment (a bare VAR works too), or bao:path#field">
+    ${values.mode === 'Reference' && html`<${Field} id="prov-ref" label="Key reference" hint=${`env:VAR from the gateway's environment (a bare VAR works too), bao:path#field${forms}`}>
       <${Input} id="prov-ref" autocomplete="off" spellcheck="false" value=${values.ref} placeholder="env:OPENROUTER_API_KEY" onInput=${set('ref')}/><//>`}
     ${values.mode === 'No key' && html`<p class="dx-note">For a server that takes no key, such as Ollama on your own machine.</p>`}`;
 }
@@ -38,8 +44,8 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
   const adding = !row;
   const taken = listing.providers.map((r) => r.id);
   const current = row ? (row.config || {}).key || '' : '';
-  const [values, setValues] = useState(() => (row ? editorValues(row.id, row.config, listing.secrets.available)
-    : fromPreset(preset, listing.presets, listing.secrets.available, taken)));
+  const [values, setValues] = useState(() => (row ? editorValues(row.id, row.config, listing.secrets.available, listing.secrets.keychain)
+    : fromPreset(preset, listing.presets, listing.secrets.available, taken, listing.secrets.keychain)));
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (key) => (value) => setValues((v) => ({...v, [key]: value}));
@@ -58,12 +64,18 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
     ${text('label', 'Label', 'The name shown when picking a provider')}
     ${text('anthropic_url', 'Claude Code URL', 'Anthropic Messages API base URL; empty if Claude Code cannot use this provider')}
     ${text('responses_url', 'Codex URL', 'OpenAI Responses API base URL; empty if Codex cannot use this provider')}
-    <${KeyFields} values=${values} set=${set} modes=${keyModes(listing.secrets.available, current)} current=${current} secrets=${listing.secrets}/>
+    <${KeyFields} values=${values} set=${set} modes=${keyModes(listing.secrets.available, current, listing.secrets.keychain)} current=${current} secrets=${listing.secrets}/>
     <${Field} id="prov-models" label="Model list"><${Select} id="prov-models" value=${values.models} options=${MODEL_SOURCES} onChange=${set('models')}/><//>
     ${text('model', 'Model', 'The model sessions start with')}
     ${text('small_model', 'Small model', 'For quick background work; empty uses Model')}
     ${text('context', 'Context window', 'Tokens; empty leaves it to the agent')}
     <div class="dx-actions"><${Button} variant="primary" type="submit" loading=${busy}>Save<//><${Button} onClick=${onCancel}>Cancel<//></div><${Status} status=${status}/></form>`;
+}
+
+// Where the page's intro says a pasted key can go on this install.
+function pastedKeyNote({available, label, keychain}) {
+  const places = [available && `your own ${label} path`, keychain && "this Mac's Keychain"].filter(Boolean);
+  return places.length ? ` A pasted key goes to ${places.join(' or ')}.` : '';
 }
 
 export function ProvidersSection() {
@@ -96,7 +108,7 @@ export function ProvidersSection() {
     .then(() => setStatus({text: `Removed ${row.id}.`}), (e) => setStatus({text: `Remove ${row.id}: ${e.message}`, err: true}));
   if (!listing) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${() => { setError(''); load(); }}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
   const options = presetOptions(listing.presets);
-  return html`<p class="dx-note">Model services a session can use instead of your Claude plan or Codex login. devbox stores a reference to each key${listing.secrets.available ? `, and a pasted key goes to your own ${listing.secrets.label} path` : ''}; the key itself is never saved here.</p>
+  return html`<p class="dx-note">Model services a session can use instead of your Claude plan or Codex login. devbox stores a reference to each key, never the key itself.${pastedKeyNote(listing.secrets)}</p>
     ${error && html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>`}
     <${List}><${Row} title=${BUILT_IN} meta=${html`<${Badge} tone="done">Default<//> <${Badge}>built in<//>`}/>
       ${listing.providers.map((row) => html`<${ProviderItem} key=${row.id} row=${row} onEdit=${(r) => { setStatus(null); setEditing({row: r}); }} onRemove=${remove}/>`)}<//>

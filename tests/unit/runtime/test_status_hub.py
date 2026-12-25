@@ -16,6 +16,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.agents import agent_process
+from devbox.agents import listen_ports
 from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import events
@@ -170,7 +171,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
                          'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'auto_nudge', 'auto_approve_plans', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'provider', 'stuck',
-                         'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'waiting_on', 'holding', 'attention', 'rollup'}
+                         'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'waiting_on', 'holding', 'attention', 'rollup', 'ports'}
     assert node['attention'] == {'level': 'needs', 'reason': 'plan', 'ref': '0-3', 'since': 1.0, 'rev': 0, 'workflow': 'pm',
                                  'steps': [{'id': 'children', 'state': 'done', 'n': 1, 'of': 1},
                                            {'id': 'merged', 'state': 'now', 'n': 0, 'of': 0},
@@ -603,6 +604,7 @@ class Target:
         if not self.features and request['operation'] == 'snapshot':  # a helper before these features
             for state in result['states'].values():
                 state.pop('branch')
+                state.pop('ports', None)
                 for agent in state['agents']:
                     agent.pop('prompt', None)
         return result
@@ -654,6 +656,53 @@ async def test_helper_without_the_features_still_works_without_prompts(rt, promp
     assert rt.status('child')['state'] == 'waiting'
 
 
+SERVER = {'port': 8123, 'address': '127.0.0.1', 'pid': 40, 'command': 'python -m http.server 8123'}
+
+
+@pytest.fixture
+def listening(monkeypatch):
+    """What the port scan finds, by session; set it to None for a host that can't be scanned."""
+    found = {'by_session': {'child': [SERVER]}}
+    monkeypatch.setattr(listen_ports, 'scan', lambda: found['by_session'])
+    return found
+
+
+@pytest.mark.asyncio
+async def test_a_local_node_lists_its_sessions_ports_and_status_does_not(rt, listening):
+    add(rt, 'pm')
+    add(rt, 'child', parent='pm')
+    await rt.hub.tick()
+    nodes = rt.hub.tree('pm')['nodes']
+    assert nodes['child']['ports'] == [SERVER] and nodes['pm']['ports'] == []
+    assert 'ports' not in rt.status('child')
+
+
+@pytest.mark.asyncio
+async def test_ports_are_null_where_the_host_cannot_be_scanned(rt, listening):
+    add(rt, 'child')
+    listening['by_session'] = None
+    await rt.hub.tick()
+    assert rt.hub.nodes['child']['ports'] is None
+
+
+@pytest.mark.asyncio
+async def test_a_remote_node_lists_the_ports_its_helper_found(rt, prompts, listening):
+    remote_child(rt, prompts)
+    await poll_remote(rt, 'child')
+    await rt.hub.tick()
+    assert rt.hub.tree('pm')['nodes']['child']['ports'] == [SERVER]
+    assert 'ports' not in rt.status('child')
+
+
+@pytest.mark.asyncio
+async def test_a_helper_without_ports_and_an_unreachable_session_report_null(rt, prompts, listening):
+    remote_child(rt, prompts, features=())
+    add(rt, 'gone', kind='remote')
+    await poll_remote(rt, 'child')
+    await rt.hub.tick()
+    assert rt.hub.nodes['child']['ports'] is None and rt.hub.nodes['gone']['ports'] is None
+
+
 def connect(monkeypatch, hello):
     """Remote.connect against a helper whose hello is HELLO."""
     link = runtime.Remote({'type': 'ssh'})
@@ -670,9 +719,9 @@ def test_previous_gateway_accepts_the_new_helper(monkeypatch):
     protocols 2 and 1 and knows no features) connects to this helper."""
     monkeypatch.setattr(remote.shutil, 'which', lambda tool: '/usr/bin/' + tool)
     hello = remote.rpc({'operation': 'hello'})
-    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session']
+    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports']
     monkeypatch.setattr(release, 'SUPPORTED_PROTOCOLS', frozenset({2, 1}))  # the previous release's
-    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session'}
+    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports'}
 
 
 def test_new_gateway_accepts_a_helper_without_features(monkeypatch):
@@ -681,7 +730,7 @@ def test_new_gateway_accepts_a_helper_without_features(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_previous_gateway_reads_the_new_snapshot(rt, prompts):
+async def test_previous_gateway_reads_the_new_snapshot(rt, prompts, listening):
     """A gateway one release older stored the snapshot state as is and served it from /status:
     the new keys are extra keys it never reads, and everything it did read is unchanged."""
     target = remote_child(rt, prompts)
@@ -689,7 +738,7 @@ async def test_previous_gateway_reads_the_new_snapshot(rt, prompts):
     state = json.loads(json.dumps(result))['states']['child']  # crosses the pipe as JSON
     old_status = {**state, 'unread': state.get('unread', 0), 'connection': 'connected'}  # N-1 Runtime.status
     assert old_status['state'] == 'waiting' and old_status['agents'][0]['state'] == 'waiting'
-    assert set(state) - {'state', 'agents', 'unread', 'resume'} == {'branch'}
+    assert set(state) - {'state', 'agents', 'unread', 'resume'} == {'branch', 'ports'}
     assert state['agents'][0]['prompt'] == PLAN
     n = notify.Notifier(notify.Config({}))
     await n.observe('child', old_status)  # the N-1 notifier reads state and agents only

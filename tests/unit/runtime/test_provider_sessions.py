@@ -139,6 +139,18 @@ async def test_a_none_key_sends_a_placeholder_token(rt):
 
 
 @pytest.mark.asyncio
+async def test_a_keychain_key_is_read_at_spawn_and_again_at_resume(rt, home, monkeypatch):
+    from devbox.secrets import keychain
+    monkeypatch.setattr(keychain, 'read', lambda service: KEY)
+    providers.save('mac', {'anthropic_url': URL, 'key': 'keychain:devbox-mac', 'model': 'm'})
+    _, spec, key = await spawned(rt, provider='mac')
+    assert key == KEY and spec['key_ref'] == 'keychain:devbox-mac' and KEY not in json.dumps(spec)
+    env = {}
+    store.write_spawn('s', spec)
+    assert spawn.recreate_env(env, 's') is None and env['ANTHROPIC_AUTH_TOKEN'] == KEY
+
+
+@pytest.mark.asyncio
 async def test_effort_and_a_small_context_are_warned_about(rt):
     providers.save('tiny', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'context': 32_000})
     result, spec, _ = await spawned(rt, provider='tiny', effort='high')

@@ -576,3 +576,49 @@ def test_a_temporary_client_detaches_without_holding_up_the_answer(monkeypatch):
     with pane_input.attached("kid"):
         pass
     assert client.terminated and time.monotonic() - started < .2
+
+
+DESKTOP = {"X-Devbox-Client": "desktop/1.2.3"}
+
+
+@pytest.mark.asyncio
+async def test_a_desktop_answer_records_the_client_in_both_logs(dashboard):
+    client, _, _ = dashboard
+    record = permission()
+    r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes", "via_pm": "pm"},
+                   **DESKTOP)
+    assert r.status == 200
+    for name in ("s1", "pm"):
+        [entry] = audit(name)
+        assert (entry["client"], entry["viewer"], entry["via"]) == ("desktop/1.2.3", "token", "pm:pm")
+
+
+@pytest.mark.asyncio
+async def test_a_desktop_message_records_the_client(dashboard):
+    client, _, _ = dashboard
+    r = await post(client, "/api/sessions/pm/messages", {"kind": "update", "body": "hi"}, **DESKTOP)
+    assert r.status == 200
+    assert audit("pm")[0]["client"] == "desktop/1.2.3"
+
+
+@pytest.mark.parametrize("sent", [None, "cli", "mcp", "desktop", "desktop/", "desktop/abc", "desktop/1.2",
+                                  "desktop/1.2.3 extra", "Desktop/1.2.3", "desktop/1.2.3-" + "a" * 60,
+                                  "desktop/\u0661.2.3"])
+@pytest.mark.asyncio
+async def test_any_other_client_value_leaves_the_record_as_it_was(dashboard, sent):
+    client, _, _ = dashboard
+    record = permission()
+    headers = {} if sent is None else {"X-Devbox-Client": sent}
+    r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes"}, **headers)
+    assert r.status == 200
+    r = await post(client, "/api/sessions/pm/messages", {"kind": "update", "body": "hi"}, **headers)
+    assert r.status == 200
+    assert "client" not in audit("s1")[0] and "client" not in audit("pm")[0]
+
+
+@pytest.mark.parametrize("sent", ["desktop/0.1.0", "desktop/1.2.3-rc.1+build.5"])
+@pytest.mark.asyncio
+async def test_a_semver_desktop_version_is_recorded(dashboard, sent):
+    client, _, _ = dashboard
+    r = await post(client, "/api/sessions/pm/messages", {"kind": "update", "body": "hi"}, **{"X-Devbox-Client": sent})
+    assert r.status == 200 and audit("pm")[0]["client"] == sent

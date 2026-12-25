@@ -97,14 +97,19 @@ def test_parse_ref(ref, parsed):
     assert providers.parse_ref(ref) == parsed
 
 
+def test_parse_a_keychain_ref():
+    assert providers.parse_ref('keychain:devbox-glm') == ('keychain', 'devbox-glm')
+    assert providers.keychain_service('glm') == 'devbox-glm'
+
+
 @pytest.mark.parametrize("ref", [
     'sk-or-v1-0123456789abcdef', 'env:', 'env:1BAD', 'env:A B', 'bao:secret#f', 'bao:secret/x', 'bao:secret/x#',
-    'bao:/secret/x#f', 'bao:secret/../x#f', 'bao:secret//x#f', 'bao:secret/x y#f', 'keychain:devbox', 42,
+    'bao:/secret/x#f', 'bao:secret/../x#f', 'bao:secret//x#f', 'bao:secret/x y#f', 'keychain:', 'keychain:a b', 'keychain:a/b', 42,
 ])
 def test_a_bad_reference_never_echoes_its_text(ref):
     with pytest.raises(ValueError) as exc:
         providers.parse_ref(ref)
-    assert str(ref) not in str(exc.value) or ref == 'env:'  # the bare prefix is in the help text itself
+    assert str(ref) not in str(exc.value) or ref in ('env:', 'keychain:')  # a bare prefix is in the help text itself
     assert 'bao:<path>#<field>' in str(exc.value)
 
 

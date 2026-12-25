@@ -40,6 +40,25 @@ test('the body carries the key as its mode says, and a pasted key only as api_ke
   assert.equal('api_key' in kept, false);
 });
 
+test('the Keychain is offered only where the server says there is one', () => {
+  assert.deepEqual(M.keyModes(false, '', true), ['Save to Keychain', 'Reference', 'No key']);
+  assert.deepEqual(M.keyModes(true, 'env:X', true), ['Keep current', 'Paste key', 'Save to Keychain', 'Reference', 'No key']);
+  assert.equal(M.keyModes(true, '', false).includes('Save to Keychain'), false);
+  assert.equal(M.fromPreset('openrouter', PRESETS, false, [], true).mode, 'Save to Keychain');
+  assert.equal(M.fromPreset('openrouter', PRESETS, true, [], true).mode, 'Paste key');
+  assert.equal(M.fromPreset('ollama', PRESETS, false, [], true).mode, 'No key');
+});
+
+test('saving to the Keychain sends the key with where to put it', () => {
+  const v = {...M.fromPreset('openrouter', PRESETS, false, [], true), api_key: ' sk-x '};
+  const body = M.configFrom(v, '', 'v1');
+  assert.equal(body.api_key, 'sk-x');
+  assert.equal(body.api_key_store, 'keychain');
+  assert.equal('key' in body, false);
+  assert.equal('api_key_store' in M.configFrom({...v, mode: 'Paste key'}, '', 'v1'), false);
+  assert.match(M.problem({...v, api_key: ''}, true, []), /Paste the key/);
+});
+
 test('the editor says what is missing before it saves', () => {
   const v = M.fromPreset('openrouter', PRESETS, true);
   assert.match(M.problem({...v, id: 'Bad Id'}, true, []), /lowercase/);
