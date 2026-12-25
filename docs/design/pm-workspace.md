@@ -75,7 +75,7 @@ The rail lists, from the top:
 6. **Shells**: plain shell sessions opened from this page (below).
 7. **+ New child…** and **+ Shell** actions.
 
-**Adding a child.** **+ New child…** opens the existing spawn form (name, agent, model, permission mode, worktree branch, prompt) with this PM preset as the parent. It calls `POST /api/spawn` with `parent: <pm>`. That route is dashboard-only when `parent` is set, and it is a user action, audited. The result is the same as the PM running `devbox spawn`, including the parent link and the spawn limit.
+**Adding a child.** **+ New child…** opens the existing spawn form (name, agent, provider, model, permission mode, worktree branch, prompt) with this PM preset as the parent. It calls `POST /api/spawn` with `parent: <pm>`. That route is dashboard-only when `parent` is set, and it is a user action, audited. The result is the same as the PM running `devbox spawn`, including the parent link and the spawn limit.
 
 **Prompt cards show each choice once.** A card's choices *are* its controls: a plan card has three buttons, "1 Approve, auto-accept edits…", "2 Approve, review edits…" and "3 Request changes…" (which opens the feedback box). Each carries the digit the terminal dialog uses, so the card lines up with the live terminal below it. There is no separate list of options above the buttons.
 

@@ -133,6 +133,8 @@ devbox spawn --provider plan --prompt "..."                      # the Claude pl
 
 `--provider` is also a field of `session_spawn` and `POST /api/spawn`, and `devbox succeed` and `session_succeed` take it too.
 
+On the dashboard, **New session** has an Agent choice (None for a shell, Claude or Codex) and, for an agent, Provider and Model fields. The provider starts at the environment's default. A shell is `POST /api/sessions` and an agent a top-level `POST /api/spawn`. A PM's **New child…** form has the same Provider and Model fields, starting at the parent's environment's default, never the parent's provider. Effort shows on the plan and for Codex only. A card for a session on a provider shows the provider and model, and its context against the model's window.
+
 ### Which provider a session gets
 
 1. The provider the spawn names. `plan` means the Claude plan. It is a reserved word, so no provider can have the id `plan`.
