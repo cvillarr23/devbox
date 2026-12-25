@@ -1,15 +1,20 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
+import subprocess
+import sys
 
 import pytest
 
 from devbox.cli import cli
+from devbox.install import bootstrap
 from devbox.install import diagnostics
 import io
 from devbox.cli import mcp_server
 from devbox.remote import remote
+from devbox.store import events
 
 DETECTION_VARS = ('DEVBOX_SESSION', 'ZELLIJ_SESSION_NAME', 'CLAUDE_CODE_SESSION_ID',
                   'CODEX_THREAD_ID', 'CODEX_SESSION_ID')
@@ -233,6 +238,51 @@ def test_report_issue_prints_the_link_when_the_browser_cannot_be_reached(state, 
     monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'dev'})
     code, out = run_report(monkeypatch, capsys, '--issue', '--yes')
     assert code == 0 and 'Open this link in your browser:\nhttps://github.com/' in out.err
+
+
+def run_bundled(tmp_path, *argv, **env):
+    """Run Python on ARGV beside a copy of the helper bundle's files alone, as a remote target has them."""
+    app = tmp_path / 'bundle'
+    for name in bootstrap.BUNDLE_APP_FILES:
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(bootstrap.ROOT / name, app / name)
+    return subprocess.run([sys.executable, '-I', *argv], cwd=app, capture_output=True, text=True, timeout=60,
+                          env={'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path), 'DEVBOX_REMOTE': '1',
+                               'DEVBOX_STATE_DIR': str(tmp_path / 'state'),
+                               'DEVBOX_SOCKET': str(tmp_path / 'absent.sock'), **env})
+
+
+@pytest.mark.parametrize('env', [{}, {'DEVBOX_SESSION': 'work', 'DEVBOX_RELAY_WAIT': '1'}],
+                         ids=['no session', 'gateway offline'])
+def test_the_helper_bundle_alone_prints_a_report(tmp_path, env):
+    done = run_bundled(tmp_path, 'cli.py', 'devbox', 'report', **env)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith('```\n## devbox') and '## recent errors' in done.stdout
+    assert 'install type ssh target' in done.stdout and 'server unreachable' in done.stdout
+
+
+def test_the_helper_bundle_alone_copies_a_long_report(tmp_path):
+    code = "import sys; sys.path.insert(0, '.'); from devbox.cli import cli; print(cli.copy_to_clipboard('full report'))"
+    done = run_bundled(tmp_path, '-c', code, DEVBOX_CLIP_TTY='/dev/null')
+    assert done.stdout == 'True\n', done.stderr
+
+
+def test_remote_report_shows_its_own_session_and_errors(state, monkeypatch, capsys):
+    for var in DETECTION_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv('DEVBOX_REMOTE', '1')
+    monkeypatch.setenv('DEVBOX_SESSION', 'work')
+    events.append('work', 'user_action', action='merge', result='failed:boom')
+    monkeypatch.setattr(remote, 'queue_request', lambda op, args: {
+        'platform': {'system': 'Linux', 'machine': 'x86_64'}, 'confinement': {}, 'sandbox': {'supported': False},
+        'tools': {}, 'agent_settings': {}, 'session': 'work', 'environment': 'box', 'connection': 'connected',
+        'agents': [{'agent': 'claude', 'state': 'working', 'pane': '0'}]})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'report'])
+    with pytest.raises(SystemExit) as stop:
+        cli.main()
+    out = capsys.readouterr().out
+    assert stop.value.code == 0 and 'server reachable' in out
+    assert 'session-1 agent claude state working connection connected' in out and 'merge failed:boom' in out
 
 
 def test_spawn_prints_the_server_warning_to_stderr(monkeypatch, capsys):

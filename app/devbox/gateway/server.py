@@ -38,7 +38,7 @@ from devbox.messaging import messages
 from devbox.install import diagnostics
 from devbox.agents import prompt_answer
 from devbox.install import release
-from devbox.gateway import report
+from devbox.install import report
 from devbox.secrets import secrets_config
 from devbox.agents import session_details
 from devbox.store import settings_registry

@@ -6,6 +6,7 @@ Putting devbox into a home directory and keeping it current:
 - `native_install`: the native macOS install that `scripts/install-macos.sh` drives (launchd, CLI wrappers).
 - `home_setup`: `devbox-setup-home`, first-run setup of a fresh home (dotfiles, MCP, plugin).
 - `diagnostics`: `devbox doctor` and the helper's `doctor` report.
+- `report`: `devbox report` and the dashboard's bug reports, scrubbed with `devbox.redact`.
 - `release`: the release version and the helper protocol and features.
 - `release_gate`: the Kubernetes release gate's snapshot and check Jobs.
 - `updates`: checking for and applying new releases.
@@ -14,8 +15,8 @@ Putting devbox into a home directory and keeping it current:
 
 **Launchers:** `app/bootstrap.py` (`bootstrap.py --remove` on a target), `app/native_install.py` (`install-macos.sh`) and `app/release_gate.py` (`python -m release_gate` in the release-gate Jobs) stay at `app/` and run these modules. See [the layout doc](../../../docs/design/layout.md#launchers-paths-that-must-not-move).
 
-**Remote helper bundle:** `bootstrap`, `diagnostics` and `release` ship to SSH targets. Add any module the helper side imports to `BUNDLE_APP_FILES`.
+**Remote helper bundle:** `bootstrap`, `diagnostics`, `report` and `release` ship to SSH targets. Add any module the helper side imports to `BUNDLE_APP_FILES`.
 
-**Tests:** `tests/unit/install/`: `test_agent_pins.py`, `test_bootstrap.py`, `test_diagnostics.py`, `test_home_setup.py`, `test_native_install.py`, `test_release_gate.py`, `test_updates.py`. Also `tests/repo/` `test_install_macos.py`, `test_release.py`, `test_worker_entrypoint.py`, `test_launchers.py`.
+**Tests:** `tests/unit/install/`: `test_agent_pins.py`, `test_bootstrap.py`, `test_diagnostics.py`, `test_home_setup.py`, `test_native_install.py`, `test_release_gate.py`, `test_report.py`, `test_updates.py`. JS: `tests/web/ui/app/report-model.test.mjs`. Also `tests/repo/` `test_install_macos.py`, `test_release.py`, `test_worker_entrypoint.py`, `test_launchers.py`.
 
 **Docs:** [Configuration: hooks and bootstrap](../../../docs/reference/configuration.md#hooks-and-bootstrap), [Updates](../../../docs/guide/updates.md#updates), [macOS native](../../../docs/install/macos-native.md), [Operations: releasing and the release gate](../../../docs/operations/README.md#releasing).

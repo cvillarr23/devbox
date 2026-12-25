@@ -30,10 +30,10 @@ All package code is in `app/devbox/`, one subpackage per area. The only Python f
 | Package | What it does |
 |---|---|
 | [`cli`](../../app/devbox/cli/README.md) | Process entry points: the CLI, the MCP server, the agent status hook, notes, and the ttyd terminal entry |
-| [`gateway`](../../app/devbox/gateway/README.md) | The HTTP and WebSocket server, access auth, bug reports |
+| [`gateway`](../../app/devbox/gateway/README.md) | The HTTP and WebSocket server and access auth |
 | [`remote`](../../app/devbox/remote/README.md) | The helper that runs sessions on a target |
 | [`runtime`](../../app/devbox/runtime/README.md) | Starting, spawning, killing and polling sessions, the status hub, notifications, the browser, the clipboard |
-| [`install`](../../app/devbox/install/README.md) | Hooks and MCP registration, the helper bundle, the native macOS install, diagnostics, releases and updates |
+| [`install`](../../app/devbox/install/README.md) | Hooks and MCP registration, the helper bundle, the native macOS install, diagnostics, bug reports, releases and updates |
 | [`ci`](../../app/devbox/ci/README.md) | The PR watcher (PR events into messages and the journal) and CI waits |
 | [`messaging`](../../app/devbox/messaging/README.md) | Messages between sessions, routing, the agent hook's context |
 | [`widgets`](../../app/devbox/widgets/README.md) | The sidebar widget store and the widgets' operations: needs, todo, journal, board |
