@@ -188,6 +188,29 @@ When devbox recreates a provider session's terminal (a gateway restart, or openi
 - How well a model uses tools is up to the model.
 - Claude Code's banner shows `API Usage Billing` for a session on a provider.
 
+## Checking a provider
+
+Before a provider carries a PM or a worker, run `scripts/provider_check.py` by hand. It spawns a throwaway agent on the provider and drives a fixed scenario. CI never runs it: it calls a real model and costs money.
+
+```sh
+python scripts/provider_check.py --provider glm --agent claude                    # comms, the PM role
+python scripts/provider_check.py --provider glm --model z-ai/glm-5 --agent claude --scenario worker
+python scripts/provider_check.py --provider glm --agent codex --price-in 0.6 --price-out 2.2
+```
+
+`--provider` is an id from Settings, Providers (the key is read the usual way). `--model` overrides the provider's model. `--price-in` and `--price-out` are USD per million tokens; without them the cost shows only for a model devbox has prices for, and `n/a` otherwise. `--timeout` limits the agent run (default 600 seconds) and `--json` prints the report as JSON.
+
+Everything runs on temporary state: a throwaway `HOME`, config dir, `DEVBOX_STATE_DIR` and `DEVBOX_CONFIG`, and a stub `DEVBOX_SOCKET` that records the session's `msg send` and spawn calls and starts no child. Your own `~/.config/devbox` is read only for the provider entry. The key reaches the agent through its environment and is written to no file.
+
+Scenarios:
+
+- `comms` (the PM role): two devbox messages wait for the session. It must read both through its hooks, answer the question in one with `devbox msg send`, and spawn a child with the MCP spawn tool on the provider and model the prompt names.
+- `worker` (the PR-worker role): in a scratch git repo it must fix a file, run the test until it passes, and commit.
+
+The report lists each step as `pass` or `FAIL`, then turns, input and output tokens, cost and wall time. The first step, `provider answers`, sends one small request, so a wrong URL, key or model fails there before any agent starts. The exit status is 1 when any step fails. A step that fails in `comms` names what the model got wrong: `reads both messages` (hooks or the inbox tool went unused), `replies with the code word` (it did not read, or did not answer), `spawns a child on the named provider and model` (it ignored or changed the names). The token count of a Claude session includes cache reads and writes.
+
+With `--agent codex` the script builds the `-c model_provider` and `-c model_providers.<id>.*` flags itself (`wire_api="responses"`), so a provider can be tried on Codex before devbox spawns Codex on one. Codex needs a provider that serves the Responses API.
+
 ## API
 
 These are the interfaces that model lists, spawning and the session picker build on.
