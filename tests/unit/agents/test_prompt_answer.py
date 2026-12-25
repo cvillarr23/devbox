@@ -31,7 +31,7 @@ from devbox.remote import remote  # noqa: E402
 from devbox.runtime import runtime  # noqa: E402
 from devbox.gateway import server  # noqa: E402
 
-SCREENS = Path(__file__).resolve().parents[2] / "fixtures" / "hooks" / "claude-2.1.289" / "screens"
+SCREENS = Path(__file__).resolve().parents[2] / "fixtures" / "hooks" / "claude-2.1.358" / "screens"
 ME = os.getpid()
 
 
@@ -100,7 +100,7 @@ def test_plain_no_clears_the_record_itself():
     record = permission()
     term = FakeTerm("permission-bash")
     assert answer(term, record["id"], {"choice": "no"})["result"] == "delivered"
-    assert term.keys == ["3"] and store.read_prompt("s1", "0") is None
+    assert term.keys == ["4"] and store.read_prompt("s1", "0") is None
 
 
 def test_stale_id_is_refused_without_typing():

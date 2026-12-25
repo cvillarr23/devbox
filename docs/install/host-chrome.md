@@ -35,10 +35,10 @@ The extension and Claude Code have two transports:
   the extension instances signed in to the same account and pairs with one;
   the extension may show a pairing prompt the first time.
 
-In Claude Code 2.1.289 (the version this image pins) and 2.1.302, the MCP server
+In Claude Code 2.1.289 (the version this image pinned before 2.1.358) and 2.1.302, the MCP server
 context always carries the bridge configuration, so tool calls go over the
 bridge. A CLI in a container therefore reaches the Mac's extension with nothing
-more than outbound HTTPS/WSS.
+more than outbound HTTPS/WSS. This was not re-checked on 2.1.358.
 
 A socket relay (socat on the Mac exposing the socket over TCP, socat in the
 container recreating it) would have to fake the per-user path and the UID and

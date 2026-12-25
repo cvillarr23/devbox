@@ -190,8 +190,8 @@ def test_malformed_payloads_never_raise(payload):
 
 
 def test_claude_version_comes_from_the_transcript():
-    transcript = FIXTURES / "claude-2.1.289/transcript-question.jsonl"
-    assert hook_signals.harness_version("claude", str(transcript)) == "2.1.289"
+    transcript = FIXTURES / "claude-2.1.358/transcript-question.jsonl"
+    assert hook_signals.harness_version("claude", str(transcript)) == "2.1.358"
 
 
 def test_codex_version_comes_from_the_rollouts_session_meta(tmp_path):
@@ -233,11 +233,11 @@ def test_a_dead_agents_signals_go_with_its_pane_record(state, monkeypatch):
 
 
 def test_pane_record_carries_the_version_read_once_per_conversation(state, monkeypatch):
-    transcript = str(FIXTURES / "claude-2.1.289/transcript-question.jsonl")
+    transcript = str(FIXTURES / "claude-2.1.358/transcript-question.jsonl")
     store.record_agent_event("s1", "0", "claude", event("SessionStart", transcript_path=transcript), ME)
     monkeypatch.setattr(hook_signals, "harness_version", lambda *a: pytest.fail("read again"))
     store.record_agent_event("s1", "0", "claude", event("UserPromptSubmit", transcript_path=transcript), ME)
-    assert store.session_status("s1", [])["agents"][0]["version"] == "2.1.289"
+    assert store.session_status("s1", [])["agents"][0]["version"] == "2.1.358"
 
 
 def test_the_helper_bundle_alone_records_signals(tmp_path):

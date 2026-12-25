@@ -17,7 +17,7 @@ Codex 0.160 binary and are unverified on screen.
 """
 import re
 
-TEMPLATES = {"claude": "claude/2.1.289", "codex": "codex/0.160"}
+TEMPLATES = {"claude": "claude/2.1.358", "codex": "codex/0.160"}
 
 # Named keys a delivery step may press, as the bytes the terminal expects.
 KEYS = {"ENTER": "\r", "TAB": "\t", "DOWN": "\x1b[B", "UP": "\x1b[A", "ESC": "\x1b"}
@@ -27,8 +27,10 @@ SIGNATURES = {
         # "Do you want to create x?" / "make this edit to x?" for file tools.
         "permission": [r"Do you want to (proceed|create|make this edit|overwrite)"],
         "plan": [r"Would you like to proceed\?"],
-        "trust": [r"Quick safety check", r"Yes, I trust this folder"],
-        "review": [r"Review your answers", r"Submit answers"],
+        # 2.1.289 headed the dialog "Quick safety check"; 2.1.358 says "Trust this folder?".
+        "trust": [r"(Quick safety check|Trust this folder\?)", r"Yes, I trust this folder"],
+        # 2.1.289 headed the review "Review your answers"; 2.1.358 has only the tab strip ("Ask  Q1 ✔  Submit").
+        "review": [r"(Review your answers|Ask\b.*\bSubmit\b)", r"Submit answers"],
     },
     "codex": {
         "permission": [r"Would you like to (run the following command|make the following edits"
@@ -36,7 +38,7 @@ SIGNATURES = {
     },
 }
 
-# The idle input box. Claude 2.1.289: "❯" between two rules, empty or with its
+# The idle input box. Claude 2.1.358: "❯" between two rules, empty or with its
 # placeholder ("❯ Try \"fix typecheck errors\""). Codex (unverified): the "›" composer.
 _RULE_RE = re.compile(r"^\s*─{20,}\s*$")
 _CLAUDE_EMPTY_BOX_RE = re.compile(r'^❯\s*(Try ".*")?\s*$')
@@ -61,8 +63,9 @@ _CLAUDE_PERMISSION = [
     # The rest of the row names the rule ("always allow access to DIR", "don't ask
     # again for: CMD *"); the card states it from permission_suggestions.
     # The dialog may also offer "Yes, and switch to auto mode"; that row is a mode change, not the rule.
-    {"id": "always", "label": "Yes, and", "match": "prefix", "exclude": ["switch to"]},
-    # A plain No fires no hook (2.1.289): delivery clears the record itself.
+    # A file dialog's "Yes, and switch to accept edits" is the session-wide allow, so it counts.
+    {"id": "always", "label": "Yes, and", "match": "prefix", "exclude": ["switch to auto mode"]},
+    # A plain No fires no hook (2.1.358): delivery clears the record itself.
     {"id": "no", "label": "No", "resolves_without_hook": True},
     # Tab on the No row turns it into a text field; the text replaces the label.
     {"id": "no_note", "label": "No", "text": True, "amend": True},
@@ -200,7 +203,8 @@ def steps(record, answer):
       {"move_to": label}           press Down until the cursor is on LABEL's row
       {"key": name}                press a key from KEYS
       {"text": str}                type the text
-      {"review": {question: str}}  the review screen must list exactly these answers
+      {"review": {question: str}, "headers": {question: header}}
+                                   the review screen must list exactly these answers
     """
     agent, kind = record.get("agent"), record.get("type")
     if kind == "question":
@@ -238,6 +242,7 @@ def _question_steps(record, answer):
         raise ValueError("answers must name every question exactly once")
     tabs = len(questions) > 1 or any(q.get("multiSelect") for q in questions)
     out, review = [], {}
+    headers = {q["question"]: q.get("header") or q["question"] for q in questions}
     for q in questions:
         given = answers[q["question"]]
         labels = [o.get("label") for o in q.get("options") or []]
@@ -265,7 +270,7 @@ def _question_steps(record, answer):
         else:
             raise ValueError("%r takes one answer" % q["question"])
     if tabs:
-        out += [{"expect": "review"}, {"review": review}, {"digit": "Submit answers"}]
+        out += [{"expect": "review"}, {"review": review, "headers": headers}, {"digit": "Submit answers"}]
     return out
 
 
@@ -301,15 +306,28 @@ def resolve(record, step, screen):
     if "text" in step:
         return [step["text"]]
     if "review" in step:
-        listed = _review_answers(screen)
-        if listed != {_one_line(q): _one_line(a) for q, a in step["review"].items()}:
+        if _review_answers(screen) not in _expected_reviews(step):
             raise Mismatch("review screen lists different answers")
         return []
     raise ValueError("unknown step %r" % (step,))
 
 
+def _expected_reviews(step):
+    """The listings a review screen may show for STEP: keyed by question, or by header."""
+    headers = step.get("headers", {})
+    given = [(_one_line(q), _one_line(a)) for q, a in step["review"].items()]
+    return [dict(given), {_one_line(headers.get(q) or q): a for q, (_, a) in zip(step["review"], given)}]
+
+
+_REVIEW_TABS_RE = re.compile(r"^\s*Ask\s.*\bSubmit\s*$")
+_REVIEW_LINE_RE = re.compile(r"^\s*(\S.*?):\s{2,}(\S.*?)\s*$")
+
+
 def _review_answers(screen):
-    """{question: answer} from the "Review your answers" screen (" ● Q" then "   → A")."""
+    """{key: answer} from the review screen.
+
+    2.1.289 lists " ● Question" then "   → Answer". 2.1.358 lists "  Header:  Answer"
+    between its tab strip ("Ask  Q1 ✔  Submit") and the "Submit answers" row, so the key is the question's header."""
     out, question = {}, None
     for line in screen.splitlines():
         text = line.strip()
@@ -318,4 +336,19 @@ def _review_answers(screen):
         elif text.startswith("→ ") and question is not None:
             out[question] = _one_line(text[2:])
             question = None
+    return out or _tabbed_review_answers(screen)
+
+
+def _tabbed_review_answers(screen):
+    lines = screen.splitlines()
+    tabs = [i for i, line in enumerate(lines) if _REVIEW_TABS_RE.match(line)]
+    if not tabs:
+        return {}
+    out = {}
+    for line in lines[tabs[-1] + 1:]:
+        if re.match(r"^\s*(❯\s*)?\d+\.", line):
+            break
+        m = _REVIEW_LINE_RE.match(line)
+        if m:
+            out[_one_line(m.group(1))] = _one_line(m.group(2))
     return out

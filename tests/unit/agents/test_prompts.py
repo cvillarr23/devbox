@@ -15,7 +15,7 @@ from devbox.agents import prompt_templates as templates  # noqa: E402
 from devbox.runtime import spawn  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "hooks"
-CLAUDE = FIXTURES / "claude-2.1.289"
+CLAUDE = FIXTURES / "claude-2.1.358"
 CODEX = FIXTURES / "codex-0.160"
 TRANSCRIPT = CLAUDE / "transcript-question.jsonl"
 ME = os.getpid()
@@ -57,7 +57,7 @@ def test_permission_allow_records_the_tool_and_clears_on_its_post_tool_use():
     assert record["agent_session_id"] == pre["session_id"]
     assert (record["source"], record["status"]) == ("hook", "pending")
     assert record["permission"]["tool"] == "Bash"
-    assert record["permission"]["summary"] == "Create probe-file.txt"
+    assert record["permission"]["summary"] == "Create empty probe-file.txt in current directory"
     assert record["permission"]["input"]["command"] == "touch probe-file.txt"
     assert [s["type"] for s in record["permission"]["suggestions"]] == ["addDirectories", "setMode"]
     assert [c["id"] for c in record["choices"]] == ["yes", "always", "no", "no_note"]
@@ -92,7 +92,7 @@ def test_question_keeps_the_structure_and_the_agents_last_words():
     asked = next(e for e in events if e["hook_event_name"] == "PermissionRequest")["tool_input"]["questions"]
     assert record["type"] == "question" and record["choices"] == []
     assert record["question"]["questions"] == asked
-    assert record["context"] == "I need to understand the probe configuration before proceeding."
+    assert record["context"] == "I'm asking again because the earlier answer may not have been recorded for this round, so I need your current pick."
     assert seen[-2] == ("PostToolUse", None)
 
 
@@ -106,14 +106,14 @@ def test_plan_feedback_then_approval():
     seen = replay(flow(CLAUDE / "plan-feedback-approve.jsonl"))
     plans = [p for n, p in seen if n == "PermissionRequest"]
     assert [p["type"] for p in plans] == ["plan", "plan"]
-    assert plans[0]["plan"]["text"].startswith("# Plan: add hello.txt")
+    assert plans[0]["plan"]["text"].startswith("## Context")
     assert plans[0]["plan"]["path"].endswith(".md")
     assert [c["id"] for c in plans[0]["choices"]] == ["yes_auto", "yes_manual", "feedback"]
     assert plans[0]["id"] != plans[1]["id"] and plans[0]["tool_use_id"] != plans[1]["tool_use_id"]
     # Feedback fires no PostToolUse: the next PreToolUse (the plan edit) clears the first plan.
     first = [n for n, _ in seen].index("PermissionRequest")
     assert seen[first + 2] == ("PreToolUse", None)
-    assert seen[-2] == ("PostToolUse", None)
+    assert seen[-1] == ("PostToolUse", None)
 
 
 @pytest.mark.parametrize("event", ["Stop", "StopFailure", "UserPromptSubmit", "SessionEnd", "Interrupt", "SessionStart"])
@@ -374,15 +374,21 @@ PERMISSION = {"agent": "claude", "type": "permission"}
 PLAN = {"agent": "claude", "type": "plan"}
 
 
-@pytest.mark.parametrize("choice,want", [("yes", ["1"]), ("always", ["2"]), ("no", ["3"])])
-def test_permission_digits_come_from_the_screen(choice, want):
-    for name in ("claude-permission-bash.txt", "claude-permission-prefix.txt", "claude-permission-write.txt"):
-        assert keys(PERMISSION, {"choice": choice}, {0: screen(name)}) == want
+# The digit shown next to each choice: the dialog offers "switch to auto mode" above No, a file dialog doesn't.
+DIGITS = {"claude-permission-bash.txt": {"yes": "1", "always": "2", "no": "4"},
+          "claude-permission-prefix.txt": {"yes": "1", "always": "2", "no": "4"},
+          "claude-permission-write.txt": {"yes": "1", "always": "2", "no": "3"}}
+
+
+@pytest.mark.parametrize("choice", ["yes", "always", "no"])
+def test_permission_digits_come_from_the_screen(choice):
+    for name, digits in DIGITS.items():
+        assert keys(PERMISSION, {"choice": choice}, {0: screen(name)}) == [digits[choice]]
 
 
 def test_permission_deny_with_note():
     assert keys(PERMISSION, {"choice": "no_note", "text": "use a python\none-liner"},
-                {0: screen("claude-permission-bash.txt")}) == ["DOWN", "DOWN", "TAB", "use a python one-liner", "ENTER"]
+                {0: screen("claude-permission-bash.txt")}) == ["DOWN", "DOWN", "DOWN", "TAB", "use a python one-liner", "ENTER"]
 
 
 def test_plan_choices():
