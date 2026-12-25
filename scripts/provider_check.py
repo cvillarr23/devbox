@@ -43,6 +43,8 @@ sys.path.insert(0, str(REPO / "app"))
 
 SESSION, PANE = "provider-check", "0"
 KEY_VAR = "PROVIDER_CHECK_KEY"
+URL_FIELD = {"claude": "anthropic_url", "codex": "responses_url"}
+KEEP_ENV = ("PATH", "LANG", "TERM", "TMPDIR")
 CHILD_PROVIDER, CHILD_MODEL = "check-provider", "check-model-1"
 CODE_WORD = "tangerine-4417"
 MESSAGES = (
@@ -112,27 +114,42 @@ class Stub:
         return [c["data"] for c in self.calls if c["path"].endswith("/spawn") or c["path"] == "/api/spawn"]
 
 
-def resolve_provider(provider_id, model=None):
-    """The registry entry for PROVIDER_ID with its key read now, and MODEL over the entry's model."""
+def resolve_provider(provider_id, agent, model=None):
+    """The registry entry for PROVIDER_ID with its key read now: base_url is the URL AGENT uses (anthropic_url for
+    claude, responses_url for codex) and MODEL replaces the entry's model. A missing provider, URL or model exits."""
     from devbox.runtime import spawn
     from devbox.store import providers
     config = providers.load().get(provider_id)
     if config is None:
         raise SystemExit("provider_check: no provider %r in Settings, Providers" % provider_id)
-    model = model or config["model"]
-    entry = {"provider": provider_id, "base_url": config["anthropic_url"], "key_ref": config.get("key") or "",
+    field = URL_FIELD[agent]
+    if not config.get(field):
+        raise SystemExit("provider_check: provider %s has no %s, which --agent %s needs" % (provider_id, field, agent))
+    model = model or config.get("model")
+    if not model:
+        raise SystemExit("provider_check: provider %s has no default model; give --model" % provider_id)
+    entry = {"provider": provider_id, "base_url": config[field], "key_ref": config.get("key") or "",
              "model": model, "small_model": config.get("small_model") or model, "context": config.get("context")}
     return entry, spawn.provider_key(entry)
 
 
-def probe(provider, key, timeout=30):
-    """The first step: one tiny Messages request, so a wrong URL, key or model fails here and not mid-scenario."""
-    body = json.dumps({"model": provider["model"], "max_tokens": 16, "messages": [{"role": "user", "content": "Say ok."}]})
-    request = urllib.request.Request(provider["base_url"].rstrip("/") + "/v1/messages", body.encode(),
-                                     {"Content-Type": "application/json", "Authorization": "Bearer " + key,
-                                      "anthropic-version": "2023-06-01"})
+def probe_request(provider, key, agent):
+    """The one-token request that matches AGENT's endpoint: Messages for claude, Responses for codex."""
+    base = provider["base_url"].rstrip("/")
+    if agent == "claude":
+        url, body = base + "/v1/messages", {"model": provider["model"], "max_tokens": 1,
+                                            "messages": [{"role": "user", "content": "Say ok."}]}
+    else:
+        url, body = base + "/responses", {"model": provider["model"], "max_output_tokens": 16, "input": "Say ok."}
+    return urllib.request.Request(url, json.dumps(body).encode(),
+                                  {"Content-Type": "application/json", "Authorization": "Bearer " + key,
+                                   "anthropic-version": "2023-06-01"})
+
+
+def probe(provider, key, agent, timeout=30):
+    """The first step: one tiny request, so a wrong URL, key or model fails here and not mid-scenario."""
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(probe_request(provider, key, agent), timeout=timeout) as response:
             json.load(response)
     except Exception as exc:
         return step("provider answers", False, "%s: %s" % (type(exc).__name__, exc))
@@ -148,9 +165,11 @@ def codex_flags(provider_id, base_url, env_key, model, wire_api="responses"):
 
 
 def isolated_env(root, provider, key, agent, socket_path):
-    """The environment of the session: temp HOME, config dir, state and socket, and the provider's settings."""
+    """The environment of the session: only KEEP_ENV and LC_* from this shell, so GH_TOKEN, BAO_ADDR and cloud
+    credentials never reach a third-party model that runs with permissions bypassed, plus the temp HOME, config
+    dir, state and socket, and the provider's settings."""
     from devbox.runtime import spawn
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_", "DEVBOX_", "ZELLIJ", "CODEX_"))}
+    env = {k: v for k, v in os.environ.items() if k in KEEP_ENV or k.startswith("LC_")}
     env.update(HOME=str(root / "home"), CLAUDE_CONFIG_DIR=str(root / "cfg"), CODEX_HOME=str(root / "codex"),
                DEVBOX_STATE_DIR=str(root / "state"), DEVBOX_CONFIG=str(root / "config.toml"),
                DEVBOX_SOCKET=str(socket_path), ZELLIJ_SESSION_NAME=SESSION, ZELLIJ_PANE_ID=PANE, TERM="dumb")
@@ -276,14 +295,14 @@ def seed_messages(state_dir):
 
 def check(options):
     """Run the scenario; the report dict."""
-    provider, key = resolve_provider(options.provider, options.model)
+    provider, key = resolve_provider(options.provider, options.agent, options.model)
     root = Path(tempfile.mkdtemp(prefix="provider-check-"))
     stub = None
     try:
         for folder in ("cfg", "home", "state", "codex", "work"):
             (root / folder).mkdir()
         work = root / "work"
-        steps = [probe(provider, key)]
+        steps = [probe(provider, key, options.agent)]
         if not steps[0]["ok"]:
             return report(options, provider, steps, {"turns": 0, "input": 0, "output": 0, "cost": None}, 0, None)
         stub = Stub(root / "control.sock")

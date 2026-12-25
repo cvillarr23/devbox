@@ -200,7 +200,7 @@ python scripts/provider_check.py --provider glm --agent codex --price-in 0.6 --p
 
 `--provider` is an id from Settings, Providers (the key is read the usual way). `--model` overrides the provider's model. `--price-in` and `--price-out` are USD per million tokens; without them the cost shows only for a model devbox has prices for, and `n/a` otherwise. `--timeout` limits the agent run (default 600 seconds) and `--json` prints the report as JSON.
 
-Everything runs on temporary state: a throwaway `HOME`, config dir, `DEVBOX_STATE_DIR` and `DEVBOX_CONFIG`, and a stub `DEVBOX_SOCKET` that records the session's `msg send` and spawn calls and starts no child. Your own `~/.config/devbox` is read only for the provider entry. The key reaches the agent through its environment and is written to no file.
+Everything runs on temporary state: a throwaway `HOME`, config dir, `DEVBOX_STATE_DIR` and `DEVBOX_CONFIG`, and a stub `DEVBOX_SOCKET` that records the session's `msg send` and spawn calls and starts no child. Your own `~/.config/devbox` is read only for the provider entry. The agent gets only `PATH`, `LANG`, `LC_*`, `TERM` and `TMPDIR` from your shell, plus the temporary paths and the provider's settings, so `GH_TOKEN`, `BAO_ADDR` and cloud credentials never reach the model. The key reaches the agent through its environment and is written to no file.
 
 Scenarios:
 
@@ -209,7 +209,7 @@ Scenarios:
 
 The report lists each step as `pass` or `FAIL`, then turns, input and output tokens, cost and wall time. The first step, `provider answers`, sends one small request, so a wrong URL, key or model fails there before any agent starts. The exit status is 1 when any step fails. A step that fails in `comms` names what the model got wrong: `reads both messages` (hooks or the inbox tool went unused), `replies with the code word` (it did not read, or did not answer), `spawns a child on the named provider and model` (it ignored or changed the names). The token count of a Claude session includes cache reads and writes.
 
-With `--agent codex` the script builds the `-c model_provider` and `-c model_providers.<id>.*` flags itself (`wire_api="responses"`), so a provider can be tried on Codex before devbox spawns Codex on one. Codex needs a provider that serves the Responses API.
+With `--agent codex` the script builds the `-c model_provider` and `-c model_providers.<id>.*` flags itself (`wire_api="responses"`), so a provider can be tried on Codex before devbox spawns Codex on one. Codex uses the provider's `responses_url` (Claude uses `anthropic_url`), and the first step probes `<responses_url>/responses`. A provider without the URL the agent needs, or without a model when `--model` is not given, exits with a message.
 
 ## API
 

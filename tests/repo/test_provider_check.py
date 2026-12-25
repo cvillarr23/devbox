@@ -35,8 +35,9 @@ def home(state, monkeypatch):
     return state
 
 
-def save_provider(url):
-    providers.save('mock', {'anthropic_url': url, 'key': 'env:CHECK_TEST_KEY', 'model': 'mock-org/large-1', 'context': 131072})
+def save_provider(url, **extra):
+    providers.save('mock', {'anthropic_url': url, 'key': 'env:CHECK_TEST_KEY', 'model': 'mock-org/large-1', 'context': 131072,
+                            **extra})
 
 
 def options(scenario='comms', agent='claude'):
@@ -153,3 +154,37 @@ def test_report_exit_status(monkeypatch, capsys):
     assert 'FAIL  b  (why)' in out and 'RESULT: FAIL' in out
     assert provider_check.main(['--provider', 'p', '--agent', 'claude', '--json']) == 1
     assert json.loads(capsys.readouterr().out)['ok'] is False
+
+
+def test_codex_uses_responses_url_and_probes_responses(home):
+    save_provider('http://claude.invalid', responses_url='http://codex.invalid/v1')
+    provider, key = provider_check.resolve_provider('mock', 'codex')
+    assert provider['base_url'] == 'http://codex.invalid/v1'
+    assert provider_check.resolve_provider('mock', 'claude')[0]['base_url'] == 'http://claude.invalid'
+    assert provider_check.probe_request(provider, key, 'codex').full_url == 'http://codex.invalid/v1/responses'
+    claude, _ = provider_check.resolve_provider('mock', 'claude')
+    assert provider_check.probe_request(claude, key, 'claude').full_url == 'http://claude.invalid/v1/messages'
+
+
+def test_missing_url_or_model_exits_cleanly(home):
+    save_provider('http://claude.invalid')
+    with pytest.raises(SystemExit, match='no responses_url'):
+        provider_check.resolve_provider('mock', 'codex')
+    providers.save('nomodel', {'responses_url': 'http://codex.invalid/v1', 'key': 'env:CHECK_TEST_KEY'})
+    with pytest.raises(SystemExit, match='no default model'):
+        provider_check.resolve_provider('nomodel', 'codex')
+    assert provider_check.resolve_provider('nomodel', 'codex', 'm')[0]['model'] == 'm'
+    with pytest.raises(SystemExit, match='no provider'):
+        provider_check.resolve_provider('absent', 'claude')
+
+
+def test_the_agent_env_is_an_allowlist(home, monkeypatch, tmp_path):
+    for name, value in (('GH_TOKEN', 'x'), ('BAO_ADDR', 'y'), ('AWS_SECRET_ACCESS_KEY', 'z'), ('ANTHROPIC_API_KEY', 'w'),
+                        ('LC_ALL', 'C.UTF-8'), ('LANG', 'C.UTF-8')):
+        monkeypatch.setenv(name, value)
+    provider = {'provider': 'mock', 'base_url': 'http://x', 'key_ref': '', 'model': 'm', 'small_model': 'm', 'context': None}
+    for agent in ('claude', 'codex'):
+        env = provider_check.isolated_env(tmp_path, provider, KEY, agent, tmp_path / 's')
+        assert not {'GH_TOKEN', 'BAO_ADDR', 'AWS_SECRET_ACCESS_KEY'} & set(env)
+        assert env['LC_ALL'] == 'C.UTF-8' and env['LANG'] == 'C.UTF-8' and env['PATH']
+    assert env[provider_check.KEY_VAR] == KEY
