@@ -150,7 +150,7 @@ def _identity(text):
 
 
 def _local_names():
-    """The user and host name of this machine, less any that is itself a catalog value (a user called `claude`)."""
+    """The user and host name of this machine, less any that is a word of the catalog (a host called `devbox`)."""
     names = set()
     for read in (getpass.getuser, socket.gethostname):
         try:
@@ -162,10 +162,18 @@ def _local_names():
 
 
 def _catalog_words():
+    """Every `[._-]` separated word of a catalog name or enum value.
+
+    The identity rule matches on word boundaries, so a host called `devbox` would otherwise match inside
+    `devbox-msg` and drop every row that holds that value. The catalog has already vetted these words.
+    """
     words = set()
     for event in catalog.EVENTS.values():
+        values = [event.name, *event.fields]
         for field in event.fields.values():
-            words.update(getattr(field.type, 'values', ()))
+            values.extend(getattr(field.type, 'values', ()))
+        for value in values:
+            words.update(re.split(r'[._-]', value.lower()))
     return words
 
 

@@ -127,3 +127,23 @@ def test_scan_passes_every_catalog_value():
 
 def test_scan_ignores_numbers_and_bools():
     assert scrub.scan({'a': 1, 'b': 2.5, 'c': True, 'd': None, 'e': [1, 2]}) is None
+
+
+def test_a_host_named_like_a_catalog_word_does_not_drop_catalog_rows():
+    names = {'devbox', 'claude', 'opus', 'superpowers', 'frontend', 'design'}
+    clashing = scrub._identity_regex({n for n in names if n not in scrub._catalog_words()} | {'someone'})
+    assert not any(n in clashing.pattern for n in ('devbox', 'opus', 'superpowers', 'frontend', 'design'))
+    row = copy.deepcopy(ROW)
+    row['counters'] = [{'name': 'agent.skill', 'fields': {'skill': 'devbox-msg', 'family': 'opus-5-5', 'role': 'worker'}, 'value': 4},
+                       {'name': 'agent.skill', 'fields': {'skill': 'superpowers.brainstorming', 'family': 'opus', 'role': 'pm'},
+                        'value': 4}]
+    catalog.validate_row(row)
+    assert scrub.scan(row) is None
+
+
+def test_identity_names_are_filtered_through_the_catalog(monkeypatch):
+    monkeypatch.setattr(scrub.getpass, 'getuser', lambda: 'claude')
+    monkeypatch.setattr(scrub.socket, 'gethostname', lambda: 'devbox')
+    assert scrub._local_names() == set()
+    monkeypatch.setattr(scrub.socket, 'gethostname', lambda: 'buildbox.example.net')
+    assert scrub._local_names() == {'buildbox', 'buildbox.example.net'}
