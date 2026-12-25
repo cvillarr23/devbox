@@ -129,6 +129,7 @@ async def test_telemetry_consent_is_refused_on_the_control_socket(dashboard):
 def run_telemetry(monkeypatch, capsys, tmp_path, *argv, session=None):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 's'))  # nothing listens: status must not reach a real gateway
     for key in ('DO_NOT_TRACK', 'DEVBOX_TELEMETRY', 'DEVBOX_SESSION'):
         monkeypatch.delenv(key, raising=False)
     if session:

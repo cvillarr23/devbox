@@ -90,7 +90,11 @@ def request(path, data=None):
             raise RuntimeError(f'Cannot reach devbox: no server on the control socket {control_socket()} '
                                f'and no helper relay at {HELPER}; run this inside a devbox session') from None
         response = connection.getresponse()
-        result = json.loads(response.read())
+        raw = response.read()
+        try:
+            result = json.loads(raw)
+        except ValueError:  # an older gateway answers a route it lacks with plain text
+            raise RuntimeError(f'Unexpected answer from the gateway (HTTP {response.status}); it may be older than this CLI') from None
         if response.status >= 400:
             raise RuntimeError(result.get('error', 'Request failed'))
         return result

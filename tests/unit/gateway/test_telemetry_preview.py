@@ -1,4 +1,5 @@
 """GET /api/telemetry/preview and /export, and `devbox telemetry show|export|status` over them."""
+import asyncio
 import json
 import os
 import sys
@@ -80,3 +81,19 @@ def test_export_writes_the_file_and_status_counts_waiting_days(monkeypatch, tmp_
     assert cli.days_waiting() == 1
     monkeypatch.setattr(cli, 'request', lambda path: (_ for _ in ()).throw(RuntimeError('down')))
     assert cli.days_waiting() is None
+
+
+@pytest.mark.asyncio
+async def test_status_and_show_survive_a_gateway_without_the_route(tmp_path, short_dir, monkeypatch, capsys):
+    """A CLI newer than its gateway: the route answers 404 text, status leaves the line out and show says why."""
+    from aiohttp import web
+    monkeypatch.setenv('DEVBOX_SOCKET', os.path.join(short_dir, 'old.sock'))
+    runner = web.AppRunner(web.Application())  # no routes: every path is a plain-text 404
+    await runner.setup()
+    await web.UnixSite(runner, os.path.join(short_dir, 'old.sock')).start()
+    try:
+        assert await asyncio.to_thread(cli.days_waiting) is None
+        code = await asyncio.to_thread(cli.run_telemetry, type('A', (), {'action': 'show', 'day': None, 'out': None})())
+    finally:
+        await runner.cleanup()
+    assert code == 1 and 'older than this CLI' in capsys.readouterr().err
