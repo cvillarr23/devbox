@@ -268,6 +268,11 @@ SETTINGS = (
             env='DEVBOX_UPDATES_WINDOW', check=parse_window),
     Setting('updates.notify_pms', 'bool', False, 'Updates', 'live',
             'After an update, tell top-level PM sessions which version is running.'),
+    Setting('telemetry.enabled', 'bool', False, 'Telemetry', 'live',
+            'Send anonymous usage numbers. Off by default. It counts only when [telemetry] locked = true in '
+            'config.toml; otherwise the Send switch decides.', env='DEVBOX_TELEMETRY'),
+    Setting('telemetry.push_every', 'choice', '1h', 'Telemetry', 'live',
+            'How often a paired gateway sends its numbers.', choices=('1h', '24h')),
     Setting('secrets.provider', 'choice', 'openbao', 'Secrets', 'restart',
             'The secrets server: OpenBao or HashiCorp Vault. It sets the labels, the CLI the doctor checks '
             'and whether VAULT_ADDR counts.', env='DEVBOX_SECRETS_PROVIDER', choices=('openbao', 'vault')),
@@ -427,6 +432,8 @@ def update(changes, env=None):
             if key not in BY_KEY:
                 raise ValueError('Unknown setting: %s' % key)
             setting = BY_KEY[key]
+            if setting.table == 'telemetry' and telemetry_locked():
+                raise ValueError('%s is locked by [telemetry] locked in config.toml' % key)
             if resolve(key, env)['read_only']:
                 raise ValueError('%s is set by %s; change it where that is set' % (key, resolve(key, env)['env']))
             if key == 'widgets.layout' and isinstance(raw, dict):
@@ -434,6 +441,11 @@ def update(changes, env=None):
             tables.setdefault(setting.table, {})[setting.name] = None if raw is None else _stored(setting, coerce(setting, raw))
         user_config.write_local(tables)
         return [key for key in changes if BY_KEY[key].apply == 'restart']
+
+
+def telemetry_locked():
+    """True when config.toml, never local.toml, sets [telemetry] locked = true: a managed machine's choice is final."""
+    return any(file == 'config.toml' and raw is True for raw, file in user_config.lookup('telemetry', 'locked'))
 
 
 def _stored(setting, value):

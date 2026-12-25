@@ -210,7 +210,7 @@ async def test_patch_needs_origin_and_access_when_access_only(dashboard, home):
 
 
 def test_another_section_is_just_more_entries(home):
-    assert [s["name"] for s in settings_registry.describe()][-2:] == ["Updates", "Secrets"]
+    assert [s["name"] for s in settings_registry.describe()][-3:] == ["Updates", "Telemetry", "Secrets"]
     settings_registry.update({"updates.mode": "auto", "updates.notify_pms": False})
     assert user_config.section("updates") == {"mode": "auto", "notify_pms": False}
     with pytest.raises(ValueError):

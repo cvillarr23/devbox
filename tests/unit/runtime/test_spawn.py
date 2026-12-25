@@ -620,3 +620,17 @@ async def test_doctor_shows_the_compaction_size_new_sessions_get(gateway, home):
     assert (await (await client.get('/api/doctor')).json())['autocompact'] == {'worker': 250_000, 'pm': None}
     settings_registry.update({'sessions.autocompact': 'off', 'sessions.autocompact_pm': '1m'})
     assert (await (await client.get('/api/doctor')).json())['autocompact'] == {'worker': None, 'pm': 1_000_000}
+
+
+def test_no_session_env_helper_adds_telemetry_settings(monkeypatch):
+    """A session never gets a telemetry key from devbox. (A DEVBOX_TELEMETRY the gateway itself inherited
+    still passes through with the rest of os.environ; the helpers are what devbox adds.)"""
+    for key in ('DEVBOX_TELEMETRY', 'DO_NOT_TRACK'):
+        monkeypatch.delenv(key, raising=False)
+    env = {}
+    spawn.color_env(env)
+    spawn.open_target_env(env)
+    spawn.secrets_env(env)
+    spawn.chrome_device_env(env)
+    spawn.autocompact_env(env, {})
+    assert not [k for k in env if k.startswith('DEVBOX_TELEMETRY') or k == 'DO_NOT_TRACK']

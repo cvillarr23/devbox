@@ -544,6 +544,30 @@ def run_stats(args):
     print(json.dumps(found, indent=2) if args.json else '\n'.join(stats_lines(found)))
 
 
+def fail(message):
+    print(message, file=sys.stderr)
+    return 1
+
+
+def run_telemetry(args):
+    """`devbox telemetry on|off|status` on the gateway's machine. It writes the state directly, because the
+    gateway refuses consent changes on the control socket; and it refuses inside a session, so an agent
+    can't opt the user in."""
+    try:
+        from devbox.store import stats  # not in the helper bundle: only the gateway's machine has it
+    except ImportError:
+        return fail('devbox telemetry runs on the machine that hosts the gateway')
+    if args.action != 'status':
+        if os.environ.get('DEVBOX_SESSION'):
+            return fail('Turn telemetry on or off from your own terminal or the Settings page, not inside a session')
+        try:
+            stats.set_consent(args.action == 'on')
+        except ValueError as e:
+            return fail(str(e))
+    state = stats.telemetry_consent()
+    print('telemetry: %s (%s)' % ('on' if state['enabled'] else 'off', state['source']))
+
+
 def stats_lines(found):
     """`devbox stats` as text: sessions, cost and reliability from the gateway's summary."""
     summary = found['summary']
@@ -1301,6 +1325,8 @@ def main():
         stats = sub.add_parser('stats', help='usage, cost and reliability numbers of this install, from local data only')
         stats.add_argument('--since', metavar='DAYS', type=int, default=7, help='the last DAYS UTC days, today included (default 7)')
         stats.add_argument('--json', action='store_true')
+        telemetry = sub.add_parser('telemetry', help='turn anonymous usage sending on or off, or show its state')
+        telemetry.add_argument('action', choices=('on', 'off', 'status'), nargs='?', default='status')
         update = sub.add_parser('update', help='check for a new devbox release and install it (native macOS)')
         update.add_argument('--check', action='store_true', help='only say whether a release is available')
         update.add_argument('--yes', action='store_true', help='install without asking')
@@ -1380,6 +1406,8 @@ def main():
             sys.exit(run_wait(args))
         if args.command == 'report':
             sys.exit(run_report(args))
+        if args.command == 'telemetry':
+            sys.exit(run_telemetry(args))
         if args.command == 'stats':
             return run_stats(args)
         if args.command == 'spawn':

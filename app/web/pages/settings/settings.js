@@ -197,7 +197,6 @@ function App() {
       <${Section} title="GitHub" heading=${2}><${GitHubSection}/><//>
       <${AppearanceSection} settings=${named('Appearance').settings} onSave=${saveAll}/>
       <${Placeholder} name="Peers" text="Pairing with other devbox gateways will be set up here once peer pairing ships."/>
-      <${Placeholder} name="Privacy" text="Telemetry consent will be set here once it ships."/>
       <${Section} title="Security" heading=${2}><${SecuritySection} about=${about}/><//>
       <${Section} title="About" heading=${2}><${AboutSection} about=${about}/><//><//>` : !error && html`<${Loading} rows=${5}/>`}</main>`;
 }
