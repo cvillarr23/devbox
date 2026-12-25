@@ -176,6 +176,28 @@ async def test_message_route_sends_as_user_and_audits(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_pm_thread_holds_gateway_notices_and_ended_children_keep_theirs(client):
+    http, rt = client
+    from devbox.messaging import messages
+    rt.sessions['c1'] = {**rt.sessions['pm'], 'name': 'c1'}
+    messages.deliver('pm', {'session': 'c1'}, None, 'done', 'c1 finished')
+    messages.deliver('pm', {'session': 'devbox'}, None, 'update', 'finished: c1 (rolled up)')
+    messages.deliver('pm', {'session': 'github'}, None, 'github', 'PR merged')
+    del rt.sessions['c1']  # the PM ended the child
+    pm_thread = await (await http.get('/api/sessions/pm/messages?with=user')).json()
+    assert [m['from']['session'] for m in pm_thread['messages']] == ['devbox', 'github']
+    ended = await http.get('/api/sessions/pm/messages?with=c1')
+    assert ended.status == 200 and [m['body'] for m in (await ended.json())['messages']] == ['c1 finished']
+    assert (await http.get('/api/sessions/pm/messages?with=nobody')).status == 404
+    listed = await (await http.get('/api/sessions/pm/messages?threads=1')).json()
+    assert [(t['name'], t['live'], t['unread']) for t in listed['threads']] == [('c1', False, 1)]
+    rt.sessions['sib'] = {**rt.sessions['pm'], 'name': 'sib'}  # a live session outside the PM's tree
+    messages.deliver('pm', {'session': 'sib'}, None, 'update', 'hi from a sibling')
+    listed = await (await http.get('/api/sessions/pm/messages?threads=1')).json()
+    assert {t['name']: t['live'] for t in listed['threads']} == {'c1': False, 'sib': True}
+
+
+@pytest.mark.asyncio
 async def test_merge_policy_is_set_only_from_the_dashboard_and_audited(client):
     import aiohttp
     from aiohttp import web
