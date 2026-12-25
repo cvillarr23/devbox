@@ -17,6 +17,7 @@ the pinned versions; tests/repo/test_hooks_doc.py checks that table against ADAP
 Runs in the agent hook and the nudge, on a remote target's helper too, so it must run on Python 3.10.
 """
 from devbox.messaging import messages
+from devbox.store import devbox_store as store
 
 CHANNELS = ("prompt", "start", "stop", "mcp", "cli", "type")
 CHANNEL_LABELS = {"prompt": "Inject on prompt", "start": "Inject at session start", "stop": "Block stop",
@@ -24,6 +25,7 @@ CHANNEL_LABELS = {"prompt": "Inject on prompt", "start": "Inject at session star
 HOOK_CHANNELS = {"SessionStart": "start", "UserPromptSubmit": "prompt", "Stop": "stop"}
 PICKUP = ("prompt", "mcp", "cli")  # where an agent woken by typing finds its messages, best first
 WAKE_HINTS = {"prompt": "", "mcp": ": call the devbox msg_inbox tool", "cli": ": run devbox-msg inbox --unread"}
+MAX_SENDERS = 3  # a wake line names this many senders, then `+N more`
 STOP_REASON = "Unread urgent devbox messages arrived; handle them before stopping.\n"
 CLI_ONLY = "cli-only"
 
@@ -90,7 +92,24 @@ def pickup(agents):
     return next((c for c in PICKUP if all(c in a.channels for a in adapters)), "cli")
 
 
-def wake_line(count, agents):
-    """The line typed to wake an idle pane running AGENTS about COUNT messages. When every agent on the pane
-    has messages injected on the prompt it receives, the count alone; else it says where to read them."""
-    return "%d devbox message%s" % (count, "" if count == 1 else "s") + WAKE_HINTS[pickup(agents)]
+def wake_line(envelopes, agents):
+    """The line typed to wake an idle pane running AGENTS about ENVELOPES: how many, from whom and of what
+    kind. When every agent on the pane has messages injected on the prompt it receives, that is all; else it
+    says where to read them. Typed text arrives as the user's own prompt, so the line carries no body, only
+    session names and kind words that passed validation."""
+    count = len(envelopes)
+    return "%d devbox message%s" % (count, "" if count == 1 else "s") + _from_part(envelopes) + WAKE_HINTS[pickup(agents)]
+
+
+def _from_part(envelopes):
+    """` from a, b +2 more (question, done)` for ENVELOPES, or nothing when no sender is a valid session name."""
+    senders = _first_seen(e["from"]["session"] for e in envelopes if store.valid_name(e["from"]["session"]))
+    if not senders:
+        return ""
+    shown = ", ".join(senders[:MAX_SENDERS]) + (" +%d more" % (len(senders) - MAX_SENDERS) if len(senders) > MAX_SENDERS else "")
+    kinds = _first_seen(e["kind"] for e in envelopes if e["kind"] in messages.KINDS)
+    return " from " + shown + (" (%s)" % ", ".join(kinds) if kinds else "")
+
+
+def _first_seen(values):
+    return list(dict.fromkeys(values))

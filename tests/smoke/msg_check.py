@@ -22,6 +22,7 @@ pod restart). Each phase starts from scratch; `verify` leaves the sessions unles
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -39,7 +40,7 @@ from devbox.agents import pane_input  # noqa: E402
 
 A, B, C = 'msgchk-a', 'msgchk-b', 'msgchk-c'
 HOME_DIR = Path.home() / 'msgchk'
-POINTER = '1 devbox message'
+POINTER = re.compile(r'^1 devbox message from msgchk-\w \(\w+\)$')
 
 AGENT = r'''
 import json, os, subprocess, sys, time
@@ -299,7 +300,7 @@ def check_nudge(p):
     time.sleep(12)
     for key, expected in {(B, pb): 1, (A, pa[0]): 1, (A, pa[1]): 0, (A, pa[2]): 0, (C, pc): 0}.items():
         got = inputs(*key)[before[key]:]
-        check(len(got) == expected and all(line == POINTER for line in got),
+        check(len(got) == expected and all(POINTER.match(line) for line in got),
               'nudge to %s:%s typed %d pointer line(s)' % (*key, expected), str(got))
     check(not bodies(B, unread=True) and not bodies(A, pa[0], unread=True),
           'the nudged agents read and acked their messages')

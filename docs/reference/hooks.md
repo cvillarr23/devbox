@@ -80,7 +80,7 @@ Every devbox message waits in its recipient's inbox until the agent reads it. Ea
 - **Block stop:** the `Stop` hook blocks once (`decision: block`) while urgent messages are unread. The `reason` carries them, and the agent goes on with its turn.
 - **MCP tool:** the agent calls the devbox MCP server's `msg_inbox` tool. bootstrap registers the server for both harnesses.
 - **CLI:** the agent runs `devbox-msg inbox --unread`. Any agent that can run a shell has it.
-- **Type into an idle pane:** devbox types one line into a pane whose agent sits idle at its prompt. Typing only wakes the agent and never carries the message. The line is the count alone when every agent on the pane has inject-on-prompt (`2 devbox messages`). Otherwise it names the best pickup channel they all have: `2 devbox messages: run devbox-msg inbox --unread`.
+- **Type into an idle pane:** devbox types one line into a pane whose agent sits idle at its prompt. Typing only wakes the agent and never carries the message. The line is the count, the senders (up to 3, then `+N more`) and the kinds, never a body: `1 devbox message from devbox-638 (done)`. When every agent on the pane has inject-on-prompt, nothing follows. Otherwise the line ends with the best pickup channel they all have: `2 devbox messages from devbox-638 (done): run devbox-msg inbox --unread`.
 
 Any agent other than Claude or Codex, or a pane with no detected agent, gets the CLI-only adapter. The hooks and the CLI render the same message line, `[#12 09:58 from=pm:2 kind=review] …`, from the message envelope (`devbox.messaging.messages.envelope`). The MCP tool returns the stored records as JSON.
 
