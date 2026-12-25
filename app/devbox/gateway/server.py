@@ -44,9 +44,11 @@ from devbox.agents import session_details
 from devbox.store import settings_registry
 from devbox.store import stats
 from devbox.store import stats_collector
+from devbox.store import stats_pairing
 from devbox.store import push_body, telemetry_catalog
 from devbox.runtime import spawn as child_session
 from devbox.runtime import provider_models
+from devbox.runtime import stats_push as pusher  # server.stats_push is the collector's route
 from devbox.runtime import status_hub
 from devbox.store import themes, work_items
 from devbox.install import updates
@@ -1688,12 +1690,16 @@ async def _doctor_data(rt):
         'hooks': {agent: path.exists() for agent, path in diagnostics.MANAGED_SETTINGS.items()},
         'update': updates.doctor(rt), 'github': github_health.summary(), 'ci_push': rt.pr_events.stats(),
         'autocompact': {role: child_session.autocompact_for(role) for role in ('worker', 'pm')},
-        'telemetry': _consent_view()}
+        'telemetry': await asyncio.to_thread(_telemetry_doctor)}
 
 
-def _consent_view():
-    state = stats.telemetry_consent()
-    return {'enabled': state['enabled'], 'source': state['source']}
+def _telemetry_doctor():
+    """Consent and pairing for `devbox doctor`: the collector's host and whether a token is set, never the token."""
+    state, paired = stats.telemetry_consent(), stats_pairing.view()
+    return {'enabled': state['enabled'], 'source': state['source'], 'paired': paired['paired'],
+            'collector_host': paired['collector_host'], 'token_set': paired['token_set'],
+            'unpaired_by_collector': paired['unpaired_by_collector'], 'last_push': paired['last_push'],
+            'paused': paired['paused_until'], 'outdated': paired['outdated'], 'dev': paired['dev']}
 
 
 async def telemetry_consent_get(request):
@@ -1710,6 +1716,44 @@ async def telemetry_consent_set(request):
     if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
         raise ValueError('Body must be {"enabled": true|false}')
     return web.json_response(await asyncio.to_thread(stats.set_consent, body['enabled']))
+
+
+async def telemetry_pairing(request):
+    """GET /api/telemetry/pairing: the pairing card's state and what a push sends, from the catalog. Dashboard only."""
+    _dashboard_only(request)
+    return web.json_response(await asyncio.to_thread(_pairing_view))
+
+
+def _pairing_view():
+    sent = [{'name': name, 'purpose': event.purpose} for name, event in sorted(telemetry_catalog.EVENTS.items())]
+    return {**stats_pairing.view(), 'consent': stats.telemetry_consent(), 'sent': sent}
+
+
+async def telemetry_pair(request):
+    """POST /api/telemetry/pair {url, token, access_id?, access_secret?}: pair with a collector and start sending.
+    A user action, so an agent can't pair the install with a collector it controls. The tokens are never logged."""
+    _user_action(request)
+    body = await request.json() if request.can_read_body else {}
+    if not isinstance(body, dict) or not all(isinstance(body.get(k) or '', str) for k in _PAIR_KEYS):
+        raise ValueError('Body must be {"url", "token", "access_id"?, "access_secret"?} strings')
+    async with request.app['runtime'].lock:  # the consent check and the pairing write, with no other pair between
+        found = await asyncio.to_thread(stats_pairing.pair, *(body.get(k) for k in _PAIR_KEYS))
+    print('Telemetry paired with %s via %s' % (found['collector_host'], _policy(request)), flush=True)
+    request.app['pusher'].wake()
+    return web.json_response(await asyncio.to_thread(_pairing_view))
+
+
+_PAIR_KEYS = ('url', 'token', 'access_id', 'access_secret')
+
+
+async def telemetry_unpair(request):
+    """POST /api/telemetry/unpair: forget the collector and its tokens; the pusher stops at once. A user action."""
+    _user_action(request)
+    async with request.app['runtime'].lock:
+        was = (await asyncio.to_thread(stats_pairing.view))['collector_host']
+        await asyncio.to_thread(stats_pairing.unpair)
+    print('Telemetry unpaired from %s via %s' % (was, _policy(request)), flush=True)
+    return web.json_response(await asyncio.to_thread(_pairing_view))
 
 
 async def telemetry_ui(request):
@@ -1886,8 +1930,9 @@ async def lifecycle(app):
     restore = asyncio.create_task(app['runtime'].restore())
     prune = asyncio.create_task(_prune_collector())
     live = asyncio.create_task(_flush_live_counters())
+    push = asyncio.create_task(app['pusher'].run())
     yield
-    for pending in (live, prune, restore, task):
+    for pending in (push, live, prune, restore, task):
         pending.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await pending
@@ -1944,6 +1989,7 @@ def create_app(runtime=None):
     app['token_file'] = token_file
     app['bao'] = bao_login.from_env()
     app['github'] = _github_login(app['runtime'])
+    app['pusher'] = pusher.Pusher(app['runtime'].hub.meter)
     if auth == 'cloudflare-access':
         app['access'] = access_auth.CloudflareAccess.from_env()
     if auth == 'token' or app['token_port'] is not None:
@@ -1985,6 +2031,9 @@ def create_app(runtime=None):
     app.router.add_get('/api/telemetry/consent', telemetry_consent_get)
     app.router.add_post('/api/telemetry/consent', telemetry_consent_set)
     app.router.add_post('/api/telemetry/ui', telemetry_ui)
+    app.router.add_get('/api/telemetry/pairing', telemetry_pairing)
+    app.router.add_post('/api/telemetry/pair', telemetry_pair)
+    app.router.add_post('/api/telemetry/unpair', telemetry_unpair)
     app.router.add_post(PUSH_PATH, stats_push)
     app.router.add_route('GET', '/api/stats/collector', stats_collector_view)
     app.router.add_route('PATCH', '/api/stats/collector', stats_collector_view)

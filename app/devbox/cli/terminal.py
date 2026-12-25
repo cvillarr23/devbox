@@ -12,6 +12,8 @@ if entry['target']['type'] == 'local':
     # Match remote helper's fixed config path without modifying mounted home.
     name = entry['name']
     spawn.enter_cwd(entry['cwd'])
+    for key in [k for k in os.environ if k.startswith(spawn.TELEMETRY_ENV_PREFIX)]:
+        del os.environ[key]
     os.environ.update(DEVBOX_SESSION=name, BROWSER=spawn.devbox_open(), SHELL=os.environ.get('SHELL') or '/bin/zsh')
     spawn.color_env(os.environ)
     spawn.chrome_device_env(os.environ)

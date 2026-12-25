@@ -80,10 +80,25 @@ def test_encode_is_deterministic_compact_and_equal_to_the_pretty_form():
     assert json.loads(raw) == json.loads(push_body.pretty(body)) == body
 
 
-def test_a_planted_path_or_token_fails_validation_instead_of_being_shown():
-    bad = row(day_ago(1))
+def test_a_planted_path_or_token_is_withheld_without_holding_back_the_other_days():
+    bad = row(day_ago(2))
     bad['counters'][0]['fields']['reason'] = '/home/alice/' + TOKEN
-    seed([bad])
+    seed([bad, row(day_ago(1))])
+    body = push_body.next_push(now=NOW)
+    assert [r['day'] for r in body['rows'] if r['closed']] == [day_ago(1)]
+    assert body['withheld'] == [{'day': day_ago(2), 'reason': 'catalog'}]
+    assert TOKEN not in push_body.pretty(body) and b'withheld' not in push_body.encode(body)
+
+
+def test_a_row_the_scrubber_refuses_is_withheld(monkeypatch):
+    seed([row(day_ago(1))])
+    monkeypatch.setattr(push_body.telemetry_scrub, 'scan', lambda obj: 'secret')
+    body = push_body.next_push(now=NOW)
+    assert body['rows'] == [] and {w['reason'] for w in body['withheld']} == {'secret'}
+
+
+def test_a_bad_install_still_fails(monkeypatch):
+    monkeypatch.setattr(push_body.release, 'version', lambda: 'unknown')
     with pytest.raises(telemetry_catalog.CatalogError):
         push_body.next_push(now=NOW)
 

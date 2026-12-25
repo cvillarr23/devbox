@@ -639,8 +639,8 @@ async def test_doctor_shows_the_compaction_size_new_sessions_get(gateway, home):
 
 
 def test_no_session_env_helper_adds_telemetry_settings(monkeypatch):
-    """A session never gets a telemetry key from devbox. (A DEVBOX_TELEMETRY the gateway itself inherited
-    still passes through with the rest of os.environ; the helpers are what devbox adds.)"""
+    """A session never gets a telemetry key from devbox. (A DEVBOX_TELEMETRY the gateway itself inherited is
+    stripped by gateway_env; test_telemetry_pusher covers that.)"""
     for key in ('DEVBOX_TELEMETRY', 'DO_NOT_TRACK'):
         monkeypatch.delenv(key, raising=False)
     env = {}

@@ -740,7 +740,7 @@ def restore_session(name, cwd, given=None):
     if name in live_sessions():
         return
     subprocess.run(["zellij", "delete-session", name], capture_output=True, text=True)
-    env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh",
+    env = {**gateway_env(), "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh",
            "BROWSER": devbox_open()}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
@@ -751,6 +751,15 @@ def restore_session(name, cwd, given=None):
     if failure:
         print(failure, flush=True)
     _create_detached(name, cwd, _reconnect_layout(name, default_layout(), failure), env)
+
+
+TELEMETRY_ENV_PREFIX = "DEVBOX_TELEMETRY"
+
+
+def gateway_env():
+    """The gateway's environment, which a session inherits, minus the telemetry settings: nothing inside a
+    session sends telemetry, so it has no use for them."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(TELEMETRY_ENV_PREFIX)}
 
 
 def start_agent(name, cwd, spec, prompt, key=None):
@@ -766,7 +775,7 @@ def start_agent(name, cwd, spec, prompt, key=None):
     layout_file = folder / "spawn-layout.kdl"
     model = "" if spec.get("provider") else spec["model"]  # a provider's model goes in the environment
     layout_file.write_text(layout(cwd, agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact"))))
-    env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
+    env = {**gateway_env(), "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
     open_target_env(env)
