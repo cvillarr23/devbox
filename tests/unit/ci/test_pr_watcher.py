@@ -1922,8 +1922,8 @@ def test_a_merge_watch_shows_waiting_on_not_a_ci_wait_and_a_run_watch_neither(wa
     watch_run("c10")
     now = time.time()
     shown = status_hub._wait_nodes(now)
-    assert shown["c1"] == {"waiting_on": {"ref": "o/r#5", "kind": "pr", "since": shown["c1"]["waiting_on"]["since"]}}
-    assert shown["c10"] == {}  # a run watch shows nothing but still holds
+    assert shown["c1"] == {"holding": True, "waiting_on": {"ref": "o/r#5", "kind": "pr", "since": shown["c1"]["waiting_on"]["since"]}}
+    assert shown["c10"] == {"holding": True}  # a run watch shows nothing but still holds
     pr_watcher.ci_waits.add("c1", "o/r#5", watch="pr", until="green")
     assert status_hub._wait_nodes(now)["c1"]["ci_wait"]["ref"] == "o/r#5"
 

@@ -1337,3 +1337,13 @@ async def test_a_watch_for_a_merge_shows_waiting_on_and_an_expired_one_does_not(
     await rt.hub.tick()
     node = rt.hub.tree('pm')['nodes']['kid']
     assert node['waiting_on'] is None and not node['holding']
+
+
+@pytest.mark.asyncio
+async def test_a_child_with_only_a_run_watch_holds_and_is_not_stalled(rt):
+    add(rt, 'pm')
+    add(rt, 'kid', parent='pm')
+    ci_waits.add('kid', 'acme/x', 3600, '0', now=time.time(), watch='run', until='completed', workflow='release', branch='')
+    await rt.hub.tick()
+    node = rt.hub.tree('pm')['nodes']['kid']
+    assert node['holding'] and node['waiting_on'] is None and node['ci_wait'] is None

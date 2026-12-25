@@ -706,7 +706,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'typing_by': list(status.get('typing') or []),
             'last_remote_open': last_open, 'links': len(link_ids), 'link_ids': list(link_ids),
             'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, 'ci_wait': (waits or {}).get('ci_wait'), 'waiting_on': (waits or {}).get('waiting_on'),
-            'holding': bool(waits), **_widget_badges(counts)}
+            'holding': bool((waits or {}).get('holding')), **_widget_badges(counts)}
 
 
 def _wait_nodes(now):
@@ -718,7 +718,7 @@ def _wait_nodes(now):
     for session, wait in sorted(ci_waits.all_waits(), key=lambda item: item[1].get('since', 0), reverse=True):
         if not ci_waits.active(wait, now):
             continue
-        shown = found.setdefault(session, {})
+        shown = found.setdefault(session, {'holding': True})
         if _waits_on_ci(wait):
             shown['ci_wait'] = {'ref': wait['ref'], 'since': wait.get('since'), 'sha': wait.get('sha') or ''}
         if _holds_for(wait):
