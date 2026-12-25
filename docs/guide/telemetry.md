@@ -45,7 +45,7 @@ Skills bundled with devbox or from a public plugin are sent by name. Any other s
   - Waiting time runs from a `PermissionRequest` to the `PostToolUse`, `PostToolUseFailure`, prompt or `Stop` that ends it.
   - One stretch counts for at most a day. The counts come from the hooks (`turns` in the pane's signals) and are kept per day in the session's `stats.json`.
   - A session whose hooks were older than these counts adds nothing, rather than counting as never prompted.
-- **`agent.mcp`** is counted on each `PreToolUse` of an MCP tool. The server is `devbox` for devbox's own server (`mcp__devbox__…`, or `mcp__plugin_devbox_devbox__…` through the plugin) and `other` for any other server. The hook writes only that, never the server's name.
+- **`agent.mcp`** is counted on each `PreToolUse` of an MCP tool. The server is `devbox` for devbox's own server (`mcp__devbox__…`, or `mcp__plugin_devbox_devbox__…` through the plugin) and `other` for any other server. The hook writes only that, never the server's name. It shows how much agents lean on devbox's server against others; `mcp.tool` counts devbox's own calls by tool and result, at the gateway.
 - **Codex** sessions get `agent.session` with family and effort, and the turn counts: Codex 0.180 fires `UserPromptSubmit`, `PermissionRequest`, `PostToolUse` and `Stop`.
   - They get no `agent.skill`: Codex has no Skill tool for its hooks to see.
   - Waiting time can end only on a `PostToolUse`, a prompt or a `Stop`, since Codex has no `PostToolUseFailure`.
