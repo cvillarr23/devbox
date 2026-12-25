@@ -23,7 +23,7 @@ import time
 
 from devbox.agents import usage
 from devbox.store import devbox_store as store
-from devbox.store import history
+from devbox.store import history, settings_registry, user_config
 
 V = 1                # rollup and sidecar version: a row of another version is computed again
 SIDECAR = "stats.json"
@@ -549,3 +549,57 @@ def _number(value):
 
 def _enum(value, allowed, fallback):
     return value if value in allowed else fallback
+
+
+# Consent: one decision, off by default, that every part of telemetry reads.
+
+CONSENT_FILE = "consent.json"
+
+
+def telemetry_consent(env=None):
+    """{enabled, source, locked}. First match wins: DO_NOT_TRACK=1, DEVBOX_TELEMETRY, [telemetry] enabled
+    when locked, the stored Send choice, off. SOURCE names the winner so the UI can say who set it."""
+    env = os.environ if env is None else env
+    locked = settings_registry.telemetry_locked()
+    if (env.get("DO_NOT_TRACK") or "").strip() == "1":
+        return {"enabled": False, "source": "DO_NOT_TRACK", "locked": locked}
+    found = settings_registry.resolve("telemetry.enabled", env)
+    if found["source"] == "env":
+        return {"enabled": found["value"], "source": found["env"], "locked": locked}
+    if locked:  # the lock makes config.toml's value final, whatever local.toml says
+        return {"enabled": _config_enabled(), "source": "config.toml", "locked": True}
+    stored = _read_json(_consent_path())
+    if isinstance(stored, dict) and isinstance(stored.get("enabled"), bool):
+        return {"enabled": stored["enabled"], "source": "consent.json", "locked": locked}
+    return {"enabled": False, "source": "default", "locked": locked}
+
+
+def _config_enabled():
+    return any(raw is True for raw, file in user_config.lookup("telemetry", "enabled") if file == "config.toml")
+
+
+def set_consent(enabled, env=None):
+    """Store the Send choice. Raises ValueError when DO_NOT_TRACK, DEVBOX_TELEMETRY or a lock decides.
+    Turning it off deletes the buffer, whoever turned it off."""
+    current = telemetry_consent(env)
+    if current["source"] not in ("consent.json", "default"):
+        raise ValueError("telemetry is set by %s; change it where that is set" % current["source"])
+    _write(_consent_path(), json.dumps({"enabled": bool(enabled), "decided_at": int(time.time())}))
+    if not enabled:
+        drop_buffer()
+    return telemetry_consent(env)
+
+
+def drop_buffer():
+    """Delete <state>/stats/buffer*: what is queued to send. Nothing queues yet, so this may find nothing."""
+    base = _dir()
+    for name in os.listdir(base):
+        if name.startswith("buffer"):
+            try:
+                os.unlink(os.path.join(base, name))
+            except OSError:
+                pass
+
+
+def _consent_path():
+    return os.path.join(_dir(), CONSENT_FILE)

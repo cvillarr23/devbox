@@ -180,6 +180,7 @@ Delegated-control tools are not exposed yet.
 | Update check interval | `updates.check_every` | `DEVBOX_UPDATES_CHECK_EVERY` | At once |
 | Update window | `updates.window` | `DEVBOX_UPDATES_WINDOW` | At once |
 | Tell PMs about updates | `updates.notify_pms` | none | At once |
+| How often a paired gateway sends | `telemetry.push_every` | none | At once |
 | Secrets provider | `secrets.provider` | `DEVBOX_SECRETS_PROVIDER` | After a gateway restart |
 | Secrets address | `secrets.addr` | `DEVBOX_SECRETS_ADDR` or `DEVBOX_BAO_ADDR` | After a gateway restart |
 | Secrets namespace | `secrets.namespace` | `DEVBOX_SECRETS_NAMESPACE` | After a gateway restart |
@@ -196,7 +197,7 @@ The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate a
 
 **Providers** lists the model providers under `[providers.<id>]` in `config.toml` and `local.toml`, with a badge for whether each key reference resolves. **Add provider** starts from a preset (OpenCode Go, OpenCode, OpenRouter, Ollama or another compatible URL). The key is a reference (`env:VAR` or `bao:path#field`) or `none`. With `[secrets]` set, a pasted key is saved to your own OpenBao or Vault path and only its reference is stored. Saves go to `local.toml` and send the listing's version, so a write based on an outdated listing is refused and the list reloads. Saving and removing are dashboard-only user actions, and listing is dashboard-only because the key checks use your OpenBao login. Fields, references, the policy the personal path needs, and the API are in [Model providers](providers.md).
 
-**Peers** and **Privacy** are placeholders until gateway pairing and telemetry consent ship.
+**Peers** is a placeholder until gateway pairing ships.
 
 The native macOS install no longer exports `DEVBOX_OPEN_TARGET` or `DEVBOX_LOGIN_DAYS`; their defaults there are `local` and `365`, so the page can change them. A Mac installed earlier keeps the exported values, which show as set by the environment until the install is upgraded and the launchd job reloaded.
 
@@ -247,7 +248,7 @@ In `proxy` authentication mode, protect the whole gateway, including `/s/`, `/br
 
 ## Telemetry
 
-Telemetry is off by default, and today devbox sends nothing. What a paired install would send, what is never sent, and the settings that turn it off are in [the telemetry guide](../guide/telemetry.md).
+Telemetry is off by default, and today devbox sends nothing. What a paired install would send, what is never sent, and the settings that turn it off are in [the telemetry guide](../guide/telemetry.md#turning-it-on-and-off). `DEVBOX_TELEMETRY` and `DO_NOT_TRACK` are listed there; `telemetry.push_every` (`1h` or `24h`) is on the Settings page. `telemetry.enabled` (`[telemetry] enabled`) has no control there: it counts only on a locked machine (`[telemetry] locked = true`). devbox never adds a telemetry variable to a session's environment.
 
 ## Corporate proxy and CA bundle
 
