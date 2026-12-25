@@ -32,10 +32,11 @@ DIR = "stats"
 MAX_SINCE = 400      # days the rollup keeps and a report may cover
 MAX_ROWS_BYTES = 5 * 1024 * 1024  # daily.jsonl: the oldest closed days go first past this
 MAX_ROW_ITEMS = 2000  # counters and histograms in one row, the cap the collector's push has too
+MAX_EXCEPTIONS = 50  # distinct error.exception counters one day holds; more are counted as dropped{cap}
 MAX_LIVE_KEYS = 2000  # distinct counters and histograms the gateway holds for one day
 LIVE_FILE = "live.json"
 MAX_SPOOLED = 500  # counters taken from one session at once
-UI_EVENTS = ("ui.feature",)  # the events the dashboard may report, one count each
+UI_EVENTS = ("ui.feature", "error.exception")  # the events the dashboard may report, one count each
 MAX_CONVS = 20       # conversations a sidecar remembers the totals of
 LIFETIME_EDGES = (300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800)  # seconds
 TICK_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
@@ -596,6 +597,50 @@ def count_fields(name, fields, value=1, now=None):
         _add_live(day, (name, tuple(sorted(clean.items()))), "c", event.value.clean(value))
     except Exception:
         _drop("bad_field", day=day)
+
+
+def count_exception(source, exc, now=None):
+    """Count EXC, caught in SOURCE, as `error.exception`: type and code location only. Never raises."""
+    try:
+        count_exception_fields(telemetry_scrub.exception_fields(source, exc), now)
+    except Exception:
+        _drop("bad_field")
+
+
+def count_exception_fields(fields, now=None):
+    """Count one `error.exception` with FIELDS unless the day already holds MAX_EXCEPTIONS distinct ones."""
+    day = _day(now)
+    try:
+        key = ("error.exception", tuple(sorted(telemetry_catalog.validate("error.exception", fields).items())))
+    except Exception:
+        return _drop("bad_field", day=day)
+    with _live_lock:
+        held = _live.get(day, {"c": {}})["c"]
+        full = key not in held and sum(name == "error.exception" for name, _ in held) >= MAX_EXCEPTIONS
+    if full:
+        return _drop("cap", day=day)
+    _add_live(day, key, "c", 1)
+
+
+CRASH_FILE = "crash"
+
+
+def mark_crash():
+    """Leave the crash marker: the gateway is exiting non-zero and can't flush. Holds no text. Never raises."""
+    try:
+        _write(os.path.join(_dir(), CRASH_FILE), "")
+    except OSError:
+        pass
+
+
+def count_previous_crash():
+    """On start: count `error.crash{source: server}` once if the last run left the marker, and remove it."""
+    path = os.path.join(_dir(), CRASH_FILE)
+    try:
+        os.unlink(path)
+    except OSError:
+        return
+    count("error.crash", source="server")
 
 
 def observe_value(name, value, now=None, **fields):

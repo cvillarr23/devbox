@@ -7,6 +7,8 @@ import {titleWith} from '../ui/app/attention-feed-model.js';
 import {h, render} from 'preact';
 import {LifecycleStrip} from '../ui/base/attention.js';
 import {cardPr} from '../ui/session/home-model.js';
+import {startErrorReports} from '../ui/app/error-reports.js';
+startErrorReports();
 
 // The release-tagged /static/ prefix this script was served under, so its imports share the page's modules.
 const ASSET = new URL('../', import.meta.url).pathname;

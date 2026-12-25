@@ -151,6 +151,11 @@ async def boundary(request, handler):
         return web.json_response({'error': str(exc)}, status=400)
     except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
         return web.json_response({'error': str(exc) or 'Operation timed out'}, status=503)
+    except web.HTTPException:
+        raise
+    except Exception as exc:  # unhandled: counted by type and place only, then aiohttp answers 500
+        stats.count_exception('gateway', exc)
+        raise
 
 
 # Scripts come from this origin only. The few inline ones (the import map, the login form, a
@@ -1676,6 +1681,9 @@ async def telemetry_ui(request):
 
 
 def _count_ui_event(event):
+    if isinstance(event, dict) and event.get('name') == 'error.exception':
+        fields = event.get('fields')
+        return stats.count_exception_fields({**fields, 'source': 'web'} if isinstance(fields, dict) else {})
     named = isinstance(event, dict) and event.get('name') in stats.UI_EVENTS and isinstance(event.get('fields', {}), dict)
     if named:
         stats.count_fields(event['name'], event.get('fields', {}))
@@ -1982,6 +1990,7 @@ def bind_host():
 
 
 async def main():
+    stats.count_previous_crash()
     app = create_app()
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
@@ -2008,5 +2017,19 @@ async def main():
         socket_path.unlink(missing_ok=True)
 
 
+def run():
+    """Run the gateway. A non-zero exit leaves the crash marker that the next start counts."""
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
+    except BaseException as exc:
+        if not (isinstance(exc, SystemExit) and not exc.code):
+            stats.count_exception('gateway', exc)
+            stats.flush_live()  # main()'s flush already ran, so this count would die with the process
+            stats.mark_crash()
+        raise
+
+
 if __name__ == '__main__':
-    asyncio.run(main())
+    run()

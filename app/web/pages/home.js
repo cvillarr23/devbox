@@ -10,6 +10,8 @@ import {joinPm} from '../ui/session/membership.js';
 import {openReport} from '../ui/app/report-dialog.js';
 import {mountUpdateBanner} from '../ui/app/update-banner.js';
 import {mountChrome} from '../ui/app/attention-feed.js';
+import {startErrorReports} from '../ui/app/error-reports.js';
+startErrorReports();
 
 const C = window.DEVBOX_CONFIG;
 const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;

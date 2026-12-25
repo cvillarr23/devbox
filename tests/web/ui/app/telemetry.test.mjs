@@ -57,3 +57,13 @@ test('a 5xx response keeps the batch like a network failure, and a 4xx drops it'
   await t.flush();
   assert.equal(posts.length, 2);
 });
+
+test('an error report rides the same batch as the feature ids', async () => {
+  const posts = [];
+  const {t} = setup(async (body) => posts.push(body));
+  const report = {name: 'error.exception', fields: {exc_type: 'typeerror', frame: 'deadbeef'}};
+  t.feature('pm_rail');
+  t.error(report);
+  await t.flush();
+  assert.deepEqual(posts, [{events: [{name: 'ui.feature', fields: {feature: 'pm_rail'}}, report]}]);
+});

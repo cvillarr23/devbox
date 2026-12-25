@@ -74,8 +74,9 @@ Schema version: 1.
 | `agent.tokens` | 1 | counter | number from 0 to 1000000000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
 | `agent.tool_failures` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Tool calls that failed. |
 | `cli.command` | 1 | counter | int from 0 to 1000000000 | `command`: one of 63 values, listed below<br>`result`: ok, error, refused | devbox CLI commands that reached the gateway, by command and result. |
+| `error.crash` | 1 | counter | int from 0 to 1000000000 | `source`: server | Gateway starts that followed a crash of the previous run. |
 | `error.event` | 1 | counter | int from 0 to 1000000000 | `kind`: stop_failure, stuck, stalled, ci_gave_up | Reliability events, by kind. |
-| `error.exception` | 1 | counter | int from 0 to 1000000000 | `source`: gateway, hub, helper<br>`exc_type`: one of 56 values, listed below<br>`frame`: hash8 | Uncaught exceptions, by source, built-in type and code location. |
+| `error.exception` | 2 | counter | int from 0 to 1000000000 | `source`: gateway, hub, helper, hook, web<br>`exc_type`: one of 56 values, listed below<br>`frame`: hash8 | Uncaught exceptions, by source, built-in type and code location. |
 | `error.status_tick` | 1 | counter | int from 0 to 1000000000 | none | Status-hub ticks that failed. |
 | `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
 | `mcp.tool` | 1 | counter | int from 0 to 1000000000 | `tool`: one of 35 values, listed below<br>`result`: ok, error, refused | MCP tool calls that reached the gateway, by tool and result. |
@@ -132,6 +133,18 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 - **Code location.** An exception is sent as the first 8 hex characters of the SHA-256 of the innermost devbox frame's `module:function`, which is the same on every install. With no devbox frame it is `<external>`. No path, line, message or local is read. `devbox telemetry show` also prints the readable `module:function`.
 - **Rare combinations.** `fold_rare` folds a counter below 3 for the day into `other` where the field allows it. The pusher decides whether to call it.
 - **Scanner.** `scan` looks at every string in a row, keys included. Any match drops the whole row and counts it under `telemetry.dropped{reason}`. The row is never redacted and sent. It matches tokens and keys, long hex and base64 runs, emails, URLs, IP addresses, absolute paths, hostnames and this machine's user and host name. The reasons are `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname` and `identity`.
+
+## Error and crash reports
+
+An uncaught exception is counted as `error.exception` with three fields: where it happened (`source`: a gateway request or loop, the status hub, a remote helper, a hook, or the dashboard), its built-in exception type (a third-party class reports as its built-in base, else `other`), and the hash of the innermost devbox `module:function`. The message, the stack text, the locals and every path stay in the local log and in the bug report. A day holds at most 50 distinct type and location pairs; a further one counts as `telemetry.dropped{cap}`. A dashboard script error from a `data:` or `blob:` URL, or from a vendor script, is dropped or counted as `<external>`.
+
+A gateway that exits with an error leaves an empty marker file in the `stats` folder of its state directory. The next start counts it as `error.crash{source: server}` and deletes it.
+
+A row in the daily rollup looks like this:
+
+```json
+{"name": "error.exception", "fields": {"source": "hub", "exc_type": "keyerror", "frame": "9f2c41ab"}, "value": 3}
+```
 
 ## Where data is kept
 

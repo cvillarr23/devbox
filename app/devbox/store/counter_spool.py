@@ -8,6 +8,7 @@ consented to, because they never leave the machine.
 Standard library and `devbox_store` only, so a hook and a remote helper can import it. It knows nothing of
 the catalog: the gateway checks each counter against it when it counts it.
 """
+import hashlib
 import json
 import os
 
@@ -37,6 +38,40 @@ def append(name, event, value=1, **fields):
             if created:
                 store._hand_to_owner(_path(name))
     except (OSError, ValueError, TypeError):
+        pass
+
+
+def exception_type(exc):
+    """The lowercased name of the first built-in exception class in EXC's MRO, else `other`. A third-party
+    class (aiohttp's ClientConnectorError) reports as its built-in base, never by its own name."""
+    for cls in type(exc).__mro__:
+        if cls.__module__ == "builtins" and issubclass(cls, BaseException):
+            return cls.__name__.lower()
+    return "other"
+
+
+def innermost_location(tb):
+    """`module:function` of the innermost devbox frame of traceback TB, else `<external>`. No path, line,
+    message or local is read."""
+    location = "<external>"
+    while tb is not None:
+        module = tb.tb_frame.f_globals.get("__name__", "")
+        if module == "devbox" or module.startswith("devbox."):
+            location = "%s:%s" % (module, tb.tb_frame.f_code.co_name)
+        tb = tb.tb_next
+    return location
+
+
+def location_hash(location):
+    return hashlib.sha256(location.encode()).hexdigest()[:8]
+
+
+def append_exception(name, source, exc):
+    """Spool one `error.exception` for EXC, caught in code that runs inside session NAME. Never raises."""
+    try:
+        append(name, "error.exception", source=source, exc_type=exception_type(exc),
+               frame=location_hash(innermost_location(exc.__traceback__)))
+    except Exception:
         pass
 
 
