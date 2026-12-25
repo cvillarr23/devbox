@@ -179,6 +179,9 @@ PUBLIC_SKILLS = ("superpowers.brainstorming", "superpowers.diagnosing-superpower
                  "superpowers.test-driven-development", "superpowers.using-git-worktrees", "superpowers.using-superpowers",
                  "superpowers.verification-before-completion", "superpowers.writing-plans", "superpowers.writing-skills",
                  "frontend-design.frontend-design")
+# Why a row or event was not counted or sent: the local counters' own reasons, then the scrubber's.
+DROP_REASONS = ("cap", "unknown_event", "bad_field", "late", "bad_request", "secret", "long_run", "email", "url", "ip",
+                "path", "hostname", "identity")
 EXCEPTIONS = ("arithmeticerror", "assertionerror", "attributeerror", "baseexception", "baseexceptiongroup",
               "blockingioerror", "brokenpipeerror", "buffererror", "childprocesserror", "connectionabortederror",
               "connectionerror", "connectionrefusederror", "connectionreseterror", "eoferror", "exception",
@@ -222,6 +225,8 @@ EVENTS = {e.name: e for e in (
     _counter("agent.subagent_seconds", "Seconds subagents ran.", Number(0, 10**8), role=role),
     _counter("error.event", "Reliability events, by kind.", kind=Field(Enum(ERROR_EVENTS))),
     _counter("error.user_action", "Dashboard actions that failed or were refused.", result=Field(Enum(("failed", "refused")))),
+    _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.",
+             reason=Field(Enum(DROP_REASONS))),
     _counter("error.status_tick", "Status-hub ticks that failed."),
     _counter("error.exception", "Uncaught exceptions, by source, built-in type and code location.",
              source=Field(Enum(("gateway", "hub", "helper"))), exc_type=Field(Enum(EXCEPTIONS + ("other",))),

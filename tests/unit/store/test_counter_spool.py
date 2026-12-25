@@ -1,0 +1,84 @@
+"""The spool: counters that in-session code leaves for the gateway, and the rule that only the gateway counts."""
+import ast
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+APP = Path(__file__).resolve().parents[3] / 'app'
+sys.path.insert(0, str(APP))
+from devbox.install import bootstrap  # noqa: E402
+from devbox.store import counter_spool, stats  # noqa: E402
+from devbox.store import devbox_store as store  # noqa: E402
+
+NOW = 1_798_113_600  # 2026-12-24 12:00 UTC
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    Path(store.session_dir('w')).mkdir(parents=True)
+    stats.reset_live()
+    return tmp_path
+
+
+def test_a_spooled_counter_is_private_taken_once_and_counted_after_a_tick():
+    counter_spool.append('w', 'agent.compact', role='pm')
+    counter_spool.append('w', 'agent.compact', role='pm')
+    path = Path(store.session_dir('w')) / 'telemetry.jsonl'
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    stats.count_spooled(counter_spool.take('w'))
+    assert counter_spool.take('w') == [] and path.read_text() == ''
+    row = stats.report(1)['days'][0]
+    assert [(c['name'], c['fields'], c['value']) for c in row['counters']] == [('agent.compact', {'role': 'pm'}, 2)]
+
+
+def test_the_spool_stops_at_its_cap_and_survives_junk(monkeypatch):
+    monkeypatch.setattr(counter_spool, 'MAX_BYTES', 200)
+    for _ in range(50):
+        counter_spool.append('w', 'agent.compact', role='pm')
+    path = Path(store.session_dir('w')) / 'telemetry.jsonl'
+    assert path.stat().st_size < 200 + 100
+    path.write_text('not json\n[1]\n' + json.dumps({'n': 3, 'f': {}}) + '\n' + path.read_text())
+    taken = counter_spool.take('w')
+    assert taken and all(set(r) == {'n', 'f', 'v'} for r in taken)
+    counter_spool.append('missing-session', 'agent.compact')  # never raises
+
+
+def test_spooled_counters_the_catalog_refuses_are_dropped_and_a_flood_is_cut(monkeypatch):
+    monkeypatch.setattr(stats, 'MAX_SPOOLED', 2)
+    stats.count_spooled([{'n': 'nope', 'f': {}, 'v': 1}, 'x', {'n': 'agent.compact', 'f': {'role': 'pm'}}, {'n': 'agent.compact', 'f': {'role': 'pm'}}])
+    stats.count_spooled('not a list')
+    counted = {(c['name'], tuple(c['fields'].values())): c['value'] for c in stats.report(1)['days'][0]['counters']}
+    assert counted == {('telemetry.dropped', ('unknown_event',)): 1, ('telemetry.dropped', ('bad_request',)): 1,
+                       ('telemetry.dropped', ('cap',)): 2}
+
+
+AGENT_SIDE = ('devbox-status', 'devbox/cli/mcp_server.py', 'devbox/cli/cli.py', 'devbox/cli/devbox_status.py', 'devbox/remote/remote.py',
+              'devbox/store/counter_spool.py')
+FORBIDDEN = ('aiohttp', 'requests', 'httpx')
+
+
+def imported(path):
+    tree = ast.parse(path.read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            yield from ((node.module or '') + '.' + a.name for a in node.names)
+
+
+def test_agent_side_code_imports_no_telemetry_or_network_client():
+    for name in AGENT_SIDE:
+        for module in imported(APP / name):
+            assert not any(part in FORBIDDEN or part.startswith('telemetry') for part in module.split('.')), (name, module)
+
+
+def test_the_helper_bundle_has_the_spool_and_none_of_the_gateway_telemetry_code():
+    bundled = set(bootstrap.BUNDLE_APP_FILES)
+    assert 'devbox/store/counter_spool.py' in bundled
+    assert not {n for n in bundled if 'telemetry' in n or n.endswith(('store/stats.py', 'store/stats_collector.py'))}

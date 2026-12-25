@@ -610,4 +610,5 @@ def serve(stdin=sys.stdin, stdout=sys.stdout):
 
 
 if __name__ == '__main__':
+    os.environ['DEVBOX_CLIENT'] = 'mcp'  # the gateway counts these calls apart from the CLI's
     serve()

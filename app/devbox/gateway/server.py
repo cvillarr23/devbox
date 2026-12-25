@@ -80,6 +80,7 @@ async def boundary(request, handler):
     # requires a token unless explicitly placed behind a trusted auth proxy; the
     # policy comes from the listener the connection arrived on (see _policy).
     policy = _policy(request)
+    request['client_route'] = (_client_of(request), _route_class(request))
     if _push_token_elsewhere(request):
         return web.json_response({'error': 'A push token works only on POST /api/stats/push'}, status=401)
     if policy != 'unix' and request.path not in _unauthenticated_paths(policy):
@@ -213,6 +214,26 @@ def _policy(request):
     if request.app['token_port'] is not None and isinstance(sockname, tuple) and sockname[1] == request.app['token_port']:
         return 'token'
     return request.app['auth']
+
+
+CLIENTS = ('cli', 'mcp')
+UI_MAX_EVENTS = 50
+UI_MAX_BYTES = 8 * 1024
+LIVE_FLUSH_SECONDS = 300
+
+
+def _client_of(request):
+    """Who called, from the X-Devbox-Client header the CLI and the MCP server send: cli, mcp, or other."""
+    sent = request.headers.get('X-Devbox-Client')
+    return sent if sent in CLIENTS else 'other'
+
+
+def _route_class(request):
+    """The API area of the matched route, such as `sessions` for /api/sessions/{name}/open, or `other`. It comes
+    from the route's template, never from the path the caller sent."""
+    resource = request.match_info.route.resource
+    parts = (resource.canonical if resource is not None else '').split('/')
+    return parts[2] if len(parts) > 2 and parts[1] == 'api' and parts[2].isalnum() else 'other'
 
 
 def _push_route(request):
@@ -1580,6 +1601,32 @@ async def telemetry_consent_set(request):
     return web.json_response(await asyncio.to_thread(stats.set_consent, body['enabled']))
 
 
+async def telemetry_ui(request):
+    """POST /api/telemetry/ui {events: [{name, fields}]}: the dashboard's feature counts. Dashboard only, at
+    most 50 events and 8 KiB. Each counts once, and only a name in stats.UI_EVENTS: the catalog decides the
+    rest, so a free string or a made-up value is counted as dropped, never stored."""
+    _dashboard_only(request)
+    if (request.content_length or 0) > UI_MAX_BYTES:
+        raise web.HTTPRequestEntityTooLarge(max_size=UI_MAX_BYTES, actual_size=request.content_length)
+    body = await request.json()
+    events = body.get('events') if isinstance(body, dict) else None
+    if not isinstance(events, list):
+        raise ValueError('Body must be {"events": [{"name", "fields"}]}')
+    for event in events[:UI_MAX_EVENTS]:
+        _count_ui_event(event)
+    if len(events) > UI_MAX_EVENTS:
+        stats.count('telemetry.dropped', reason='cap')
+    return web.json_response({'accepted': min(len(events), UI_MAX_EVENTS)})
+
+
+def _count_ui_event(event):
+    named = isinstance(event, dict) and event.get('name') in stats.UI_EVENTS and isinstance(event.get('fields', {}), dict)
+    if named:
+        stats.count_fields(event['name'], event.get('fields', {}))
+    else:
+        stats.count('telemetry.dropped', reason='bad_request')
+
+
 async def doctor(request):
     return web.json_response(await _doctor_data(request.app['runtime']))
 
@@ -1713,14 +1760,33 @@ async def lifecycle(app):
     task = asyncio.create_task(app['runtime'].poll())
     restore = asyncio.create_task(app['runtime'].restore())
     prune = asyncio.create_task(_prune_collector())
+    live = asyncio.create_task(_flush_live_counters())
     yield
-    for pending in (prune, restore, task):
+    for pending in (live, prune, restore, task):
         pending.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await pending
     await app['github'].close()
     await app['runtime'].close()
     await app['client'].close()
+
+
+async def _flush_live_counters():
+    """Read the live counters at start, write them every 5 minutes and when the gateway stops."""
+    try:
+        await asyncio.to_thread(stats.load_live)
+        while True:
+            await asyncio.sleep(LIVE_FLUSH_SECONDS)
+            await _flush_live()
+    finally:
+        await _flush_live()
+
+
+async def _flush_live():
+    try:
+        await asyncio.to_thread(stats.flush_live)
+    except OSError as exc:
+        print('Live counters not saved: %s' % exc, flush=True)
 
 
 async def _prune_collector():
@@ -1791,6 +1857,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/stats', stats_view)
     app.router.add_get('/api/telemetry/consent', telemetry_consent_get)
     app.router.add_post('/api/telemetry/consent', telemetry_consent_set)
+    app.router.add_post('/api/telemetry/ui', telemetry_ui)
     app.router.add_post(PUSH_PATH, stats_push)
     app.router.add_route('GET', '/api/stats/collector', stats_collector_view)
     app.router.add_route('PATCH', '/api/stats/collector', stats_collector_view)

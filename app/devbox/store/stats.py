@@ -17,18 +17,25 @@ import bisect
 import copy
 import datetime
 import json
+import math
 import os
 import threading
 import time
 
 from devbox.agents import usage
 from devbox.store import devbox_store as store
-from devbox.store import history, settings_registry, user_config
+from devbox.store import history, settings_registry, telemetry_catalog, user_config
 
 V = 1                # rollup and sidecar version: a row of another version is computed again
 SIDECAR = "stats.json"
 DIR = "stats"
 MAX_SINCE = 400      # days the rollup keeps and a report may cover
+MAX_ROWS_BYTES = 5 * 1024 * 1024  # daily.jsonl: the oldest closed days go first past this
+MAX_ROW_ITEMS = 2000  # counters and histograms in one row, the cap the collector's push has too
+MAX_LIVE_KEYS = 2000  # distinct counters and histograms the gateway holds for one day
+LIVE_FILE = "live.json"
+MAX_SPOOLED = 500  # counters taken from one session at once
+UI_EVENTS = ("ui.feature",)  # the events the dashboard may report, one count each
 MAX_CONVS = 20       # conversations a sidecar remembers the totals of
 LIFETIME_EDGES = (300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800)  # seconds
 TICK_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
@@ -43,6 +50,9 @@ SIGNAL_COUNTS = (("failures", "agent.tool_failures"), ("subagents", "agent.subag
                  ("subagent_seconds", "agent.subagent_seconds"))
 
 _lock = threading.Lock()  # report() runs on worker threads, maybe two at once
+_live_lock = threading.Lock()  # held only for dict updates: count() never waits on a file
+_live = {}  # day -> {"c": {key: value}, "h": {key: (edges, counts)}}, key = (name, sorted fields)
+_live_dirty = False
 
 
 # The sidecar: kept by the status hub on its worker thread, the only writer.
@@ -232,11 +242,27 @@ def _rows(days, meter):
     today = days[-1]
     with _lock:
         kept = {r["day"]: r for r in _read_rows() if r.get("v") == V and r.get("closed")}
+        pending = _live_days_before(today)
+        _drop_late([d for d in pending if d in kept], today)
         missing = [d for d in days if d not in kept]
-        built = _build(missing, today, meter)
+        built = _build(missing + [d for d in pending if d not in kept and d not in missing], today, meter)
+        _fold_live([d for d in built if d < today])
         kept.update(built)
-        _write(_rows_path(), "".join(_line(kept[d]) for d in sorted(kept)[-MAX_SINCE:]))
+        _write(_rows_path(), _rows_text(kept, today))
     return [kept[d] for d in days]
+
+
+def _rows_text(kept, today):
+    """The lines daily.jsonl keeps: the last MAX_SINCE days, fewer when they pass MAX_ROWS_BYTES. The
+    oldest closed days go first, and each is counted as dropped."""
+    lines = {d: _line(kept[d]) for d in sorted(kept)[-MAX_SINCE:]}
+    cut = 0
+    while sum(map(len, lines.values())) > MAX_ROWS_BYTES and min(lines) < today:
+        del lines[min(lines)]
+        cut += 1
+    if cut:
+        _drop("cap", cut, today)
+    return "".join(lines[d] for d in sorted(lines))
 
 
 def _build(days, today, meter):
@@ -251,6 +277,7 @@ def _build(days, today, meter):
         folder = os.path.join(store.sessions_root(), name)
         _count_folder(rows, folder, name, role, _read_json(os.path.join(folder, SIDECAR)))
     _count_perf(rows, meter)
+    _merge_live(rows)
     return {d: row.json(closed=d < today) for d, row in rows.items()}
 
 
@@ -388,7 +415,19 @@ class _Row:
         counters = [{"name": n, "fields": dict(f), "value": round(v, 6)} for (n, f), v in sorted(self.counters.items()) if v]
         histograms = [{"name": n, "fields": dict(f), "edges": list(e), "counts": c}
                       for (n, f), (e, c) in sorted(self.histograms.items()) if any(c)]
+        counters, histograms = self._within_cap(counters, histograms)
         return {"day": self.day, "v": V, "closed": closed, "counters": counters, "histograms": histograms}
+
+    @staticmethod
+    def _within_cap(counters, histograms):
+        """The items, cut to MAX_ROW_ITEMS with the cut counted as telemetry.dropped{cap} in the row itself."""
+        cut = len(counters) + len(histograms) - MAX_ROW_ITEMS
+        if cut <= 0:
+            return counters, histograms
+        histograms = histograms[:MAX_ROW_ITEMS - 1]
+        kept = [c for c in counters[:MAX_ROW_ITEMS - 1 - len(histograms)] if c["name"] != "telemetry.dropped"
+                or c["fields"] != {"reason": "cap"}]
+        return kept + [{"name": "telemetry.dropped", "fields": {"reason": "cap"}, "value": cut + 1}], histograms
 
 
 # The summary.
@@ -478,6 +517,165 @@ def percentile(edges, counts, q):
             return round(low + (edges[i] - low) * (rank - seen) / n, 3)
         seen += n
     return edges[-1]
+
+
+# Live counters: what code inside the gateway counts as it happens (count, observe_value), and what the
+# dashboard, the CLI and the MCP server report. They are merged into the rollup when it is built. When a UTC
+# day closes, its counters are folded into its row once and removed here, so a closed row never changes. A
+# count that arrives for a day already closed counts as telemetry.dropped{late}.
+
+def count(name, value=1, now=None, **fields):
+    """Add VALUE to the counter NAME with FIELDS for today. Checked against the telemetry catalog. It
+    touches memory only and never raises: what the catalog refuses is counted as telemetry.dropped."""
+    count_fields(name, fields, value, now)
+
+
+def count_spooled(records):
+    """Count RECORDS from a session's spool (counter_spool.take), at most MAX_SPOOLED. Anything else counts
+    as dropped, and a count the catalog doesn't accept as the catalog says."""
+    if not isinstance(records, list):
+        return
+    for record in records[:MAX_SPOOLED]:
+        if isinstance(record, dict) and isinstance(record.get("f"), dict):
+            count_fields(record.get("n"), record["f"], record.get("v", 1))
+        else:
+            _drop("bad_request")
+    if len(records) > MAX_SPOOLED:
+        _drop("cap", len(records) - MAX_SPOOLED)
+
+
+def count_fields(name, fields, value=1, now=None):
+    """count() with the fields as a dict, for fields that come from outside and may be named anything."""
+    day = _day(now)
+    try:
+        event = telemetry_catalog.EVENTS.get(name) if isinstance(name, str) else None
+        if event is None or event.kind != "counter":
+            return _drop("unknown_event", day=day)
+        clean = telemetry_catalog.validate(name, fields)
+        _add_live(day, (name, tuple(sorted(clean.items()))), "c", event.value.clean(value))
+    except Exception:
+        _drop("bad_field", day=day)
+
+
+def observe_value(name, value, now=None, **fields):
+    """Count VALUE in the bucket of the histogram NAME with FIELDS for today. Like count()."""
+    day = _day(now)
+    try:
+        event = telemetry_catalog.EVENTS.get(name) if isinstance(name, str) else None
+        if event is None or event.kind != "histogram":
+            return _drop("unknown_event", day=day)
+        clean = telemetry_catalog.validate(name, fields)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            return _drop("bad_field", day=day)
+        _add_live(day, (name, tuple(sorted(clean.items()))), "h", (event.value.edges, value))
+    except Exception:
+        _drop("bad_field", day=day)
+
+
+def _drop(reason, n=1, day=None):
+    _add_live(day or _day(), ("telemetry.dropped", (("reason", reason),)), "c", n, capped=False)
+
+
+def _add_live(day, key, kind, value, capped=True):
+    global _live_dirty
+    with _live_lock:
+        entry = _live.setdefault(day, {"c": {}, "h": {}})
+        if capped and key not in entry[kind] and len(entry["c"]) + len(entry["h"]) >= MAX_LIVE_KEYS:
+            capped = None
+        elif kind == "c":
+            entry["c"][key] = entry["c"].get(key, 0) + value
+        else:
+            edges, sample = value
+            found = entry["h"].setdefault(key, (edges, [0] * (len(edges) + 1)))[1]
+            found[bisect.bisect_left(edges, sample)] += 1
+        _live_dirty = True
+    if capped is None:
+        _drop("cap", day=day)
+
+
+def _live_days_before(today):
+    with _live_lock:
+        return sorted(d for d in _live if d < today)
+
+
+def _merge_live(rows):
+    with _live_lock:
+        for day, row in rows.items():
+            entry = _live.get(day)
+            for (name, fields), value in (entry["c"].items() if entry else ()):
+                row.add(name, value, **dict(fields))
+            for (name, fields), (edges, counts) in (entry["h"].items() if entry else ()):
+                row.observe(name, edges, counts=counts, **dict(fields))
+
+
+def _fold_live(days):
+    """Forget the live counters of DAYS, now in their rows."""
+    global _live_dirty
+    with _live_lock:
+        for day in days:
+            _live_dirty |= _live.pop(day, None) is not None
+
+
+def _drop_late(days, today):
+    """Forget the live counters of DAYS, whose rows are closed already, and count each as late."""
+    global _live_dirty
+    with _live_lock:
+        late = sum(len(e["c"]) + len(e["h"]) for e in (_live.pop(d, None) or {"c": {}, "h": {}} for d in days))
+        _live_dirty = _live_dirty or bool(late)
+    if late:
+        _drop("late", late, today)
+
+
+def load_live():
+    """Read live.json into memory, adding to what is there. The gateway calls it once at start."""
+    global _live_dirty
+    found = _read_json(_live_path()).get("days")
+    if not isinstance(found, dict):
+        return
+    for day, entry in found.items():
+        try:
+            for name, fields, value in entry.get("c", []):
+                _add_live(day, (name, tuple(sorted(fields.items()))), "c", value)
+            for name, fields, edges, counts in entry.get("h", []):
+                with _live_lock:
+                    key = (name, tuple(sorted(fields.items())))
+                    mine = _live.setdefault(day, {"c": {}, "h": {}})["h"].setdefault(key, (tuple(edges), [0] * len(counts)))[1]
+                    mine[:] = [a + b for a, b in zip(mine, counts)]
+        except (AttributeError, TypeError, ValueError):
+            continue
+    with _live_lock:
+        _live_dirty = False
+
+
+def flush_live():
+    """Write the live counters to live.json, when they changed. The gateway calls it every 5 minutes and at
+    shutdown, on a worker thread."""
+    global _live_dirty
+    with _live_lock:
+        if not _live_dirty:
+            return
+        days = {d: {"c": [[n, dict(f), v] for (n, f), v in e["c"].items()],
+                    "h": [[n, dict(f), list(ed), list(c)] for (n, f), (ed, c) in e["h"].items()]}
+                for d, e in _live.items()}
+        _live_dirty = False
+    try:
+        _write(_live_path(), json.dumps({"v": V, "days": days}, sort_keys=True, separators=(",", ":")))
+    except OSError:
+        with _live_lock:
+            _live_dirty = True
+        raise
+
+
+def reset_live():
+    """Forget every live counter, for tests."""
+    global _live_dirty
+    with _live_lock:
+        _live.clear()
+        _live_dirty = False
+
+
+def _live_path():
+    return os.path.join(_dir(), LIVE_FILE)
 
 
 # Files and small helpers.

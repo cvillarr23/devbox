@@ -1,0 +1,62 @@
+"""Counters from code that runs inside a session, handed to the gateway: sessions/<name>/telemetry.jsonl.
+
+Hooks and other in-session code `append` a compact counter and send nothing: the gateway reads the file
+(`take`) on a status tick for a local session, and a remote helper returns it in its snapshot under the
+`telemetry` feature, so only the gateway ever counts or sends. The files are written whatever the user
+consented to, because they never leave the machine.
+
+Standard library and `devbox_store` only, so a hook and a remote helper can import it. It knows nothing of
+the catalog: the gateway checks each counter against it when it counts it.
+"""
+import json
+import os
+
+from devbox.store import devbox_store as store
+
+FILE = "telemetry.jsonl"
+MAX_BYTES = 256 * 1024  # as the event log: more is dropped until the gateway has read it
+MAX_TAKEN = 500  # counters one `take` returns
+
+
+def _path(name):
+    return os.path.join(store.session_dir(name), FILE)
+
+
+def append(name, event, value=1, **fields):
+    """Add one counter, EVENT with FIELDS, to session NAME's spool. Does nothing once the file is full.
+    Never raises: a counter must not break the hook that counts it."""
+    line = json.dumps({"n": event, "f": fields, "v": value}, separators=(",", ":"), default=str) + "\n"
+    try:
+        with store._locked(name):
+            if os.path.exists(_path(name)) and os.path.getsize(_path(name)) >= MAX_BYTES:
+                return
+            created = not os.path.exists(_path(name))
+            fd = os.open(_path(name), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "a") as f:
+                f.write(line)
+            if created:
+                store._hand_to_owner(_path(name))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def take(name):
+    """The counters in session NAME's spool, oldest first, as [{"n", "f", "v"}]. The file is emptied, so
+    each counter is handed over once. At most MAX_TAKEN; a torn line is skipped."""
+    path = _path(name)
+    try:
+        with store._locked(name):
+            with open(path) as f:
+                lines = f.readlines()
+            os.truncate(path, 0)
+    except OSError:
+        return []
+    found = []
+    for line in lines[:MAX_TAKEN]:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and isinstance(record.get("n"), str) and isinstance(record.get("f"), dict):
+            found.append({"n": record["n"], "f": record["f"], "v": record.get("v", 1)})
+    return found

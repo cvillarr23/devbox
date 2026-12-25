@@ -54,13 +54,18 @@ class UnixHTTP(http.client.HTTPConnection):
         self.sock.connect(control_socket())
 
 
+def client():
+    """Who is calling the gateway, for its feature counts: `mcp` inside the MCP server, else `cli`."""
+    return 'mcp' if os.environ.get('DEVBOX_CLIENT') == 'mcp' else 'cli'
+
+
 def request(path, data=None):
     connection = UnixHTTP('localhost', timeout=75)
     try:
         try:
             connection.request('POST' if data is not None else 'GET', path,
                                body=json.dumps(data) if data is not None else None,
-                               headers={'Content-Type': 'application/json'})
+                               headers={'Content-Type': 'application/json', 'X-Devbox-Client': client()})
         except (FileNotFoundError, ConnectionRefusedError):
             raise RuntimeError(f'Cannot reach devbox: no server on the control socket {control_socket()} '
                                f'and no helper relay at {HELPER}; run this inside a devbox session') from None
