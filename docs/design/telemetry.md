@@ -160,7 +160,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | `error.status_tick` | counter | none | reliability |
 | `agent.compact`, `agent.tool_failures`, `agent.subagents`, `agent.subagent_seconds` | counter | `role` | reliability |
 | `agent.context_high` | counter | none (it is logged for a child in its PM's log, so the rollup doesn't know the role) | reliability |
-| `error.exception` (new, #304) | counter | `source` (gateway, hub, helper), `exc_type` (an enum of built-in exception names, else `other`), `frame` (`Hash8`) | reliability per version |
+| `error.exception` (new, #304) | counter | `source` (gateway, hub, helper, hook, web), `exc_type` (an enum of built-in exception names, else `other`), `frame` (`Hash8`) | reliability per version |
 | `agent.lifetime_seconds` | histogram | `role` | sessions |
 | `perf.status_tick_seconds` | histogram | none | latency |
 | `perf.spawn_seconds`, `perf.terminal_switch_seconds` (new, #303) | histogram | `env_type` | latency |

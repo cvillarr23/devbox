@@ -66,11 +66,20 @@ def location_hash(location):
     return hashlib.sha256(location.encode()).hexdigest()[:8]
 
 
+def exception_fields(source, exc):
+    """The `error.exception` fields for EXC caught in SOURCE: type and code location, nothing of the message."""
+    return {"source": source, "exc_type": exception_type(exc), "frame": location_hash(innermost_location(exc.__traceback__))}
+
+
+def exception_record(source, exc):
+    """The counter `take` returns for EXC caught in SOURCE, for a caller that has no session spool."""
+    return {"n": "error.exception", "f": exception_fields(source, exc), "v": 1}
+
+
 def append_exception(name, source, exc):
     """Spool one `error.exception` for EXC, caught in code that runs inside session NAME. Never raises."""
     try:
-        append(name, "error.exception", source=source, exc_type=exception_type(exc),
-               frame=location_hash(innermost_location(exc.__traceback__)))
+        append(name, "error.exception", **exception_fields(source, exc))
     except Exception:
         pass
 
