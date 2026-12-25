@@ -14,6 +14,7 @@ import secrets
 import shutil
 import signal
 import tempfile
+import time
 import zlib
 from collections import OrderedDict
 from pathlib import Path
@@ -271,6 +272,17 @@ def _client_of(request):
     """Who called, from the X-Devbox-Client header the CLI and the MCP server send: cli, mcp, or other."""
     sent = request.headers.get('X-Devbox-Client')
     return sent if sent in CLIENTS else 'other'
+
+
+DESKTOP_CLIENT = re.compile(r'desktop/\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]*)?', re.ASCII)
+MAX_CLIENT = 64
+
+
+def _desktop_client(request):
+    """{'client': 'desktop/<version>'} for the audit, or {}. The header is the caller's own word, so only this
+    exact shape, capped, is ever written."""
+    sent = request.headers.get('X-Devbox-Client', '')
+    return {'client': sent} if len(sent) <= MAX_CLIENT and DESKTOP_CLIENT.fullmatch(sent) else {}
 
 
 def _client_item(request):
@@ -840,6 +852,7 @@ def _refuse_agent_widget_write(request):
         raise widgets.AccessDenied("agents write widgets with 'devbox widget' (the widget operation), not this route")
 
 
+FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links')  # what /api/info lists for every gateway
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
 
 
@@ -1334,7 +1347,7 @@ async def _run_user_action(request, name, pane, data, action, args, fields):
     via = 'pm:' + pm if pm else 'dashboard'
     audit = {'actor': 'user', 'via': via, 'viewer': request.get('access_email') or _policy(request),
              'policy': request.app['user_actions'], 'target': '%s:%s' % (name, pane), 'action': action,
-             'prompt_type': None, **fields}
+             'prompt_type': None, **_desktop_client(request), **fields}
 
     def log(result, prompt_type=None):
         record = {**audit, 'prompt_type': prompt_type or ('input' if action == 'input' else None), 'result': result}
@@ -1520,7 +1533,8 @@ def _audit_user_action(request, sessions, **fields):
     """A user_action event in each of SESSIONS' logs: who (the listener's auth policy), what, and the result."""
     for name in dict.fromkeys(sessions):
         try:
-            events.append(name, 'user_action', actor='user', via='dashboard', viewer=_policy(request), **fields)
+            events.append(name, 'user_action', actor='user', via='dashboard', viewer=_policy(request),
+                          **_desktop_client(request), **fields)
         except (OSError, ValueError) as exc:
             print('Could not audit %s on %s: %s' % (fields.get('action'), name, exc), flush=True)
 
@@ -1977,10 +1991,27 @@ async def settings(request):
     return web.json_response({'sections': settings_registry.describe(), 'hidden': settings_registry.hidden_values(), 'restart_required': restart})
 
 
+def _gateway_info(app):
+    """What both /api/info and /api/settings/about say about this gateway."""
+    return {'version': release.version(), 'auth_mode': app['auth'], 'user_actions': app['user_actions'],
+            'token_port': app['token_port'] is not None}
+
+
+async def info(request):
+    """GET /api/info: what a native client needs before it shows anything an older gateway would lack."""
+    rt = request.app['runtime']
+    return web.json_response({**_gateway_info(request.app), 'features': _features(rt),
+                              'public_url': store.public_base_url(), 'server_time': time.time()})
+
+
+def _features(rt):
+    """What this gateway has, whoever asks: whether the caller may act is `user_actions`."""
+    return [*FEATURES, *(['browser'] if rt.browser.status()['available'] else [])]
+
+
 async def settings_about(request):
     """GET /api/settings/about: what the Security, About and Agents sections show, none of it secret."""
-    return web.json_response({'version': release.version(), 'install': _install_type(), 'auth_mode': request.app['auth'],
-                              'user_actions': request.app['user_actions'], 'token_port': request.app['token_port'] is not None,
+    return web.json_response({**_gateway_info(request.app), 'install': _install_type(),
                               'logs': _log_hint(), 'token_login': bool(request.app['token']),
                               'environments_file': str(environments.path()), 'environments_local_file': str(environments.local_path()),
                               'agents': _agent_clis()})
@@ -2130,6 +2161,7 @@ def create_app(runtime=None):
     app.router.add_get(auth_relay.CALLBACK_PATH, auth_callback)
     app.router.add_route('*', '/s/{slot:\\d+}/{path:.*}', proxy)
     app.router.add_route('*', '/browser/{path:.*}', proxy)
+    app.router.add_get('/api/info', info)
     app.router.add_get('/api/widgets', lambda _: web.json_response(sorted(p.name for p in (WEB / 'widgets').glob('*.js'))))
     app.router.add_post('/api/spawn', spawn_top_level)
     app.router.add_route('*', '/api/sessions', sessions)

@@ -371,11 +371,11 @@ event: link
 data: {"session": "billing-api", "id": "3f2c…", "created_at": 1767614400.2}
 
 event: attention
-data: {"session": "billing-api", "kind": "waiting", "prompt_id": "0-17", "prompt_type": "plan", "pm": "pm-billing", "at": 1767614405.0}
+data: {"session": "billing-api", "level": "needs", "reason": "plan", "at": 1767614405.0, "prompt_id": "0-17", "prompt_type": "plan", "pm": "pm-billing"}
 ```
 
 - `link`: an agent queued a link for the viewer (`devbox-open --target local`). The URL is left out. The client claims it with `POST /api/sessions/{s}/links/claim`, as the session viewer does.
-- `attention`: the notifier decided that a session needs the user. It follows the same hold, gap and done-after rules as the ntfy push (`kind` is `waiting` or `done`; `prompt_id`, `prompt_type` and `pm` appear only for a PM child's prompt). It is sent whether or not ntfy is configured, and it ignores server quiet hours, because the client applies its own. It carries no prompt text and no message body.
+- `attention`: a session entered the `needs` [attention](attention.md) level and stayed there for 5 s. `ref` is present when the cause names something; `prompt_id`, `prompt_type` and `pm` appear only when `reason` is `prompt`, `question` or `plan` and there is a prompt record. A finished session is not announced. It is sent whether or not ntfy is configured, and it ignores server quiet hours, because the client applies its own. It carries no prompt text and no message body.
 - Gateway-wide streams and PM pages share the 64-stream cap. The 65th stream gets `503 {"error": "Too many open streams"}`.
 
 **Why SSE and not a WebSocket:** traffic is one-way, from server to page. Writes are ordinary POSTs that already pass the CSRF and Origin checks. The browser's `EventSource` reconnects on its own. SSE goes through reverse proxies and Cloudflare as a plain streaming response: `Cache-Control: no-store` and `X-Accel-Buffering: no`, with a heartbeat shorter than the usual 100-second idle timeout.
