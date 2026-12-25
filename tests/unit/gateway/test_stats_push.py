@@ -194,6 +194,7 @@ async def test_collector_routes_are_user_actions(gateway):
     response = await gateway.patch('/api/stats/collector', json={'collect': True, 'min_schema': 1}, headers=headers)
     found = await response.json()
     assert response.status == 200 and found['collect'] is True and found['installs'][0]['name'] == 'laptop'
+    assert found['schemas'] == list(collector.MIN_SCHEMAS)
     assert 'token_sha256' not in json.dumps(found)
     assert (await send(gateway, added['token'], envelope())).status == 200
     response = await gateway.get('/api/stats/collector', headers=headers)

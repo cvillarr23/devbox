@@ -6,7 +6,7 @@ import {THEMES, themeOf, canFollow, themeText, themeHint, modeHint, followHint} 
 import {api} from './settings-api.js';
 import {mountChrome} from '../../ui/app/attention-feed.js';
 import {REASONS_BY_LEVEL, LEVELS, LEVEL_LABEL, parseLevels, withLevel} from '../../ui/session/attention-model.js';
-import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, GitHubSection, SecuritySection, AboutSection, TelemetrySection} from './settings-sections.js';
+import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, GitHubSection, SecuritySection, AboutSection, TelemetrySection, CollectorSection} from './settings-sections.js';
 import {ProvidersSection} from './settings-providers.js';
 
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
@@ -187,7 +187,7 @@ function App() {
   const middle = (sections || []).filter((s) => !known.includes(s.name)).map((s) => s.name);
   const registry = (name) => named(name) && (name === 'Attention'
     ? html`<${AttentionSection} key=${name} section=${named(name)} onSave=${save}/>`
-    : html`<${RegistrySection} key=${name} section=${named(name)} onSave=${save}>${name === 'Updates' && html`<${UpdatesSection}/>`}${name === 'Telemetry' && html`<${TelemetrySection}/>`}<//>`);
+    : html`<${RegistrySection} key=${name} section=${named(name)} onSave=${save}>${name === 'Updates' && html`<${UpdatesSection}/>`}${name === 'Telemetry' && html`<${TelemetrySection}/><${CollectorSection}/>`}<//>`);
   return html`<${TopBar} crumb="Settings"><a href="/">Sessions</a><//>
     <main class="dx-page"><p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>
     ${pending.size > 0 && html`<${RestartBar}/>`}

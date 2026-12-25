@@ -855,7 +855,8 @@ async def _push_body(request):
 
 
 async def stats_collector_view(request):
-    """GET /api/stats/collector: {collect, pause_until, min_schema, installs}, for Settings. Dashboard only.
+    """GET /api/stats/collector: {collect, pause_until, min_schema, schemas, installs}, for Settings; SCHEMAS are the
+    min_schema choices. Dashboard only.
     PATCH {collect?, pause_until?, min_schema?}: the user's collector controls, a user action."""
     _dashboard_only(request)
     if request.method == 'PATCH':
@@ -867,7 +868,7 @@ async def stats_collector_view(request):
 
 
 def _collector_state():
-    return {**stats_collector.config(), 'installs': stats_collector.installs()}
+    return {**stats_collector.config(), 'schemas': list(stats_collector.MIN_SCHEMAS), 'installs': stats_collector.installs()}
 
 
 async def stats_add_install(request):
