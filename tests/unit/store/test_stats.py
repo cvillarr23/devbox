@@ -30,6 +30,7 @@ def state(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('HOME', str(tmp_path / 'home'))
     (tmp_path / 'state' / 'sessions').mkdir(parents=True)
+    stats.reset_live()
     return tmp_path
 
 
@@ -299,3 +300,90 @@ def test_percentile():
     assert stats.percentile((1, 2), [0, 0, 0], 0.5) is None
     assert stats.percentile((1, 2), [0, 2, 0], 0.5) == 1.5
     assert stats.percentile((1, 2), [0, 0, 5], 0.9) == 2  # the open top bucket gives its lower edge
+
+
+# Live counters and the caps.
+
+def dropped(rows, reason):
+    return sum(c['value'] for r in rows for c in r['counters'] if c['name'] == 'telemetry.dropped' and c['fields'] == {'reason': reason})
+
+
+def test_a_live_count_lands_in_todays_row_and_passes_the_catalog():
+    stats.count('error.status_tick', now=NOW)
+    stats.count('agent.compact', 2, role='pm', now=NOW)
+    stats.observe_value('perf.status_tick_seconds', 0.3, now=NOW)
+    row = stats.report(1, now=NOW)['days'][0]
+    assert {c['name']: c['value'] for c in row['counters']} == {'error.status_tick': 1, 'agent.compact': 2}
+    assert [h['name'] for h in row['histograms']] == ['perf.status_tick_seconds']
+    assert telemetry_catalog.validate_row(row) == row
+
+
+def test_what_the_catalog_refuses_is_counted_as_dropped_and_never_raises():
+    stats.count('ui.feature', feature='x', now=NOW)  # not declared yet
+    stats.count('agent.compact', role='alice@example.com', now=NOW)
+    stats.count('agent.compact', now=NOW)  # missing field
+    stats.count('perf.status_tick_seconds', now=NOW)  # a histogram is not counted
+    stats.observe_value('perf.status_tick_seconds', float('nan'), now=NOW)
+    stats.count(['not', 'a', 'name'], now=NOW)
+    rows = stats.report(1, now=NOW)['days']
+    assert dropped(rows, 'unknown_event') == 3 and dropped(rows, 'bad_field') == 3
+    assert telemetry_catalog.validate_row(rows[0]) == rows[0]
+
+
+def test_count_does_no_file_io(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError('count() opened a file')
+    monkeypatch.setattr('builtins.open', refuse)
+    monkeypatch.setattr(os, 'makedirs', refuse)
+    stats.count('error.status_tick', now=NOW)
+    stats.observe_value('perf.status_tick_seconds', 0.3, now=NOW)
+    stats.count('nonsense', now=NOW)
+
+
+def test_live_counters_are_written_with_private_modes_and_read_back_after_a_restart(state):
+    stats.count('error.status_tick', 3, now=NOW)
+    stats.observe_value('perf.status_tick_seconds', 0.3, now=NOW)
+    stats.flush_live()
+    path = state / 'state' / 'stats' / 'live.json'
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    before = stats.report(1, now=NOW)['days'][0]
+    stats.reset_live()
+    stats.load_live()
+    assert stats.report(1, now=NOW)['days'][0] == before
+
+
+def test_a_closed_day_takes_its_live_counters_once_and_a_later_count_is_late(state):
+    stats.count('error.status_tick', 2, now=NOW - DAY)
+    stats.flush_live()
+    today_row = stats.report(1, now=NOW)['days'][0]  # closes yesterday: folded, and gone from live
+    assert today_row['counters'] == []
+    stats.flush_live()
+    assert json.loads((state / 'state' / 'stats' / 'live.json').read_text())['days'] == {}
+    yesterday = stats.report(2, now=NOW)['days'][0]
+    assert yesterday['closed'] and [(c['name'], c['value']) for c in yesterday['counters']] == [('error.status_tick', 2)]
+    stats.count('error.status_tick', 5, now=NOW - DAY)  # arrives after the day closed
+    rows = stats.report(2, now=NOW)['days']
+    assert rows[0] == yesterday
+    assert dropped(rows, 'late') == 1 and 'error.status_tick' not in [c['name'] for c in rows[1]['counters']]
+    assert stats.report(2, now=NOW)['days'][1]['counters'] == rows[1]['counters']  # counted once, not again
+
+
+def test_a_row_past_the_item_cap_is_cut_and_the_cut_counted(monkeypatch):
+    monkeypatch.setattr(stats, 'MAX_ROW_ITEMS', 3)
+    for family in ('opus', 'sonnet-4', 'haiku-4-5', 'other'):
+        stats.count('agent.cost_usd', 1, family=family, role='pm', now=NOW)
+    row = stats.report(1, now=NOW)['days'][0]
+    assert len(row['counters']) == 3 and dropped([row], 'cap') == 2
+
+
+def test_a_flood_stays_under_the_file_cap_and_drops_the_oldest_days_first(state, monkeypatch):
+    monkeypatch.setattr(stats, 'MAX_ROWS_BYTES', 3000)
+    rows = [{'day': '2026-06-%02d' % d, 'v': stats.V, 'closed': True, 'histograms': [],
+             'counters': [{'name': 'agent.compact', 'fields': {'role': 'pm'}, 'value': d}] * 12} for d in range(1, 25)]
+    path = state / 'state' / 'stats' / 'daily.jsonl'
+    path.parent.mkdir(parents=True)
+    path.write_text(''.join(stats._line(r) for r in rows))
+    report = stats.report(1, now=NOW)
+    kept = [json.loads(line)['day'] for line in path.read_text().splitlines()]
+    assert path.stat().st_size <= 3000 + 400 and kept == sorted(kept) and kept[-1] == TODAY and '2026-06-01' not in kept
+    assert dropped(stats.report(1, now=NOW)['days'], 'cap') >= 1 and report['days'][0]['day'] == TODAY

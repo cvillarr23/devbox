@@ -17,6 +17,7 @@ from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
 from devbox.store import history
+from devbox.store import stats
 from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
 from devbox.widgets import board
@@ -1702,6 +1703,7 @@ class Runtime:
                 request['typing'] = _typing_mirror(name)
             result = await remote.call(request)
             self.remote_states[name] = result['states'][name]
+            stats.count_spooled(self.remote_states[name].pop('telemetry', None))
             for request in result['requests']:
                 ident = request.get('id')
                 # A request stays queued until its answer is delivered, so it reappears while it runs.

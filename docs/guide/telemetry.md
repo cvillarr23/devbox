@@ -67,10 +67,13 @@ Schema version: 1.
 | `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
 | `perf.status_tick_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | none | How long status-hub ticks took. |
 | `pr.merged` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Pull requests merged, by the role of the session that opened them. |
+| `telemetry.dropped` | 1 | counter | int from 0 to 1000000000 | `reason`: one of 13 values, listed below | Events or rows that were not counted or sent, by reason. |
 
 Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubernetes, native; `platform`: linux, darwin; `arch`: x86_64, arm64; `env_types`: list of local, ssh, kubernetes.
 
 `exc_type`: `arithmeticerror`, `assertionerror`, `attributeerror`, `baseexception`, `baseexceptiongroup`, `blockingioerror`, `brokenpipeerror`, `buffererror`, `childprocesserror`, `connectionabortederror`, `connectionerror`, `connectionrefusederror`, `connectionreseterror`, `eoferror`, `exception`, `exceptiongroup`, `fileexistserror`, `filenotfounderror`, `floatingpointerror`, `generatorexit`, `importerror`, `indentationerror`, `indexerror`, `interruptederror`, `isadirectoryerror`, `keyboardinterrupt`, `keyerror`, `lookuperror`, `memoryerror`, `modulenotfounderror`, `nameerror`, `notadirectoryerror`, `notimplementederror`, `oserror`, `overflowerror`, `permissionerror`, `processlookuperror`, `recursionerror`, `referenceerror`, `runtimeerror`, `stopasynciteration`, `stopiteration`, `syntaxerror`, `systemerror`, `systemexit`, `taberror`, `timeouterror`, `typeerror`, `unboundlocalerror`, `unicodedecodeerror`, `unicodeencodeerror`, `unicodeerror`, `unicodetranslateerror`, `valueerror`, `zerodivisionerror`, `other`.
+
+`reason`: `cap`, `unknown_event`, `bad_field`, `late`, `bad_request`, `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname`, `identity`.
 
 `skill`: `devbox-bao-elevate`, `devbox-browser`, `devbox-handoff`, `devbox-journal`, `devbox-msg`, `devbox-needs`, `devbox-notes`, `devbox-spawn`, `devbox-todo`, `devbox-work-manager`, `superpowers.brainstorming`, `superpowers.diagnosing-superpowers`, `superpowers.dispatching-parallel-agents`, `superpowers.executing-plans`, `superpowers.finishing-a-development-branch`, `superpowers.receiving-code-review`, `superpowers.requesting-code-review`, `superpowers.subagent-driven-development`, `superpowers.systematic-debugging`, `superpowers.test-driven-development`, `superpowers.using-git-worktrees`, `superpowers.using-superpowers`, `superpowers.verification-before-completion`, `superpowers.writing-plans`, `superpowers.writing-skills`, `frontend-design.frontend-design`, `other`.
 
@@ -102,6 +105,16 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 - **Code location.** An exception is sent as the first 8 hex characters of the SHA-256 of the innermost devbox frame's `module:function`, which is the same on every install. With no devbox frame it is `<external>`. No path, line, message or local is read. `devbox telemetry show` also prints the readable `module:function`.
 - **Rare combinations.** `fold_rare` folds a counter below 3 for the day into `other` where the field allows it. The pusher decides whether to call it.
 - **Scanner.** `scan` looks at every string in a row, keys included. Any match drops the whole row and counts it under `telemetry.dropped{reason}`. The row is never redacted and sent. It matches tokens and keys, long hex and base64 runs, emails, URLs, IP addresses, absolute paths, hostnames and this machine's user and host name. The reasons are `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname` and `identity`.
+
+## Where data is kept
+
+All of it is under `<state>/stats/` (files 0600, directory 0700), and none of it leaves the machine until pairing sends it.
+
+- **`daily.jsonl`** is the rollup and the only buffer: one row per UTC day, kept for 400 days and at most 5 MiB. Past that the oldest closed days go first, and a row holds at most 2,000 counters and histograms. Each cut is counted as `telemetry.dropped{reason=cap}`.
+- **`live.json`** holds the counters the gateway counts as they happen, and the dashboard, CLI and MCP counts. They are in memory, written every 5 minutes and when the gateway stops, and read again at start. They are merged into the rollup when it is built. When a UTC day closes, its counters are folded into its row once and removed from `live.json`. A count that arrives for a day already closed is counted as `telemetry.dropped{reason=late}` and never changes the closed row.
+- **`sessions/<name>/telemetry.jsonl`** is where hooks and other code inside a session leave counters, up to 256 KiB. The gateway reads and empties it on a status tick. On a remote target the helper returns it in its snapshot (the `telemetry` feature), and an older helper returns none. These files are written whatever the consent, because they never leave the machine, and nothing in a session opens a network connection.
+
+A counter is checked against the catalog when it is counted. A name or field the catalog doesn't declare, or a value it refuses, is counted under `telemetry.dropped{reason}` and nothing else is stored. The dashboard reports through `POST /api/telemetry/ui`: at most 50 events and 8 KiB per request, dashboard only, and only the event names the gateway allows.
 
 ## Retention and deleting
 

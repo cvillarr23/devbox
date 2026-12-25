@@ -18,6 +18,7 @@ from pathlib import Path
 from devbox.agents import agent_process
 from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
+from devbox.store import counter_spool
 from devbox.store import events
 from devbox.store import settings_registry
 from devbox.store import stats
@@ -143,6 +144,7 @@ class StatusHub:
                     status = store.session_status(name, discovered)
                     status = {**status, 'unread': messages.unread_count(name),
                               'branch': store.session_branch(status, entry['cwd'])}
+                    stats.count_spooled(counter_spool.take(name))
                     summary = usage.for_status(status, *levels, hints=_launch_models(name))
                     if summary:
                         status['usage'] = summary

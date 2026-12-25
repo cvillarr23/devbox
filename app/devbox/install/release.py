@@ -22,7 +22,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   secrets-namespace: the `bao-token` status sends the request's `namespace` as X-Vault-Namespace and words errors with its `label`
 #   envelope: the `deliver` operation stores a message's `refs` and `rollup` (messages.envelope)
 #   provider-key: the `provider-key` operation checks provider key references or saves a pasted key with the target's OpenBao login (key_ref)
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key')
+#   telemetry: snapshot states carry the counters the session's code spooled (`telemetry`, counter_spool.take)
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

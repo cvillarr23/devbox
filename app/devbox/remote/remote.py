@@ -23,6 +23,7 @@ from devbox.store import devbox_store as store
 from devbox.runtime import spawn as child_session
 from devbox.messaging import messages
 from devbox.agents import usage
+from devbox.store import counter_spool
 
 
 def relay_wait():
@@ -134,6 +135,9 @@ def _session_state(name, discovered):
     summary = usage.for_status(status)
     if summary:  # new with the `usage` feature; absent until a Claude agent has replied
         state['usage'] = summary
+    spooled = counter_spool.take(name)
+    if spooled:  # new with the `telemetry` feature; the gateway counts them
+        state['telemetry'] = spooled
     messages.nudge_due(name, lambda: state)
     return state
 
