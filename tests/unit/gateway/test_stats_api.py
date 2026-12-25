@@ -1,5 +1,6 @@
 """GET /api/stats: the local usage, cost and reliability report, for the dashboard and, over the control socket, `devbox stats`."""
 import json
+import urllib.parse
 import os
 import sys
 from pathlib import Path
@@ -71,7 +72,9 @@ SUMMARY = {
 
 def run_stats(monkeypatch, capsys, *argv):
     asked = []
-    monkeypatch.setattr(cli, 'request', lambda path, data=None: asked.append(path) or {'since': 7, 'days': [], 'summary': SUMMARY})
+    monkeypatch.setattr(cli, 'request', lambda path, data=None: asked.append(path) or {
+        'install': urllib.parse.parse_qs(urllib.parse.urlparse(path).query).get('install', ['this'])[0],
+        'since': 7, 'days': [], 'summary': SUMMARY})
     monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'stats', *argv])
     cli.main()
     return asked, capsys.readouterr().out
@@ -86,6 +89,23 @@ def test_devbox_stats_prints_the_summary(monkeypatch, capsys):
     assert 'opus-5-5' in out and '3.4M out' in out
     assert 'stuck' in out and '25.0' in out
     assert 'Status tick   p50 14 ms, p95 41 ms, 0 failed of 100' in out
+
+
+def test_devbox_stats_install_asks_for_it_and_says_where_the_numbers_come_from(monkeypatch, capsys):
+    asked, out = run_stats(monkeypatch, capsys, '--install', 'my laptop')
+    assert asked == ['/api/stats?since=7&install=my%20laptop']
+    assert 'nothing leaves this machine' not in out and 'my laptop pushed here' in out
+    asked, out = run_stats(monkeypatch, capsys, '--install', 'all')
+    assert asked == ['/api/stats?since=7&install=all'] and 'every install that pushes' in out
+
+
+def test_devbox_stats_unknown_install_fails_with_the_servers_message(monkeypatch, capsys):
+    def refuse(path, data=None):
+        raise RuntimeError('no install named nobody')
+    monkeypatch.setattr(cli, 'request', refuse)
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'stats', '--install', 'nobody'])
+    assert cli.main() == 1
+    assert 'no install named nobody' in capsys.readouterr().err
 
 
 def test_devbox_stats_json(monkeypatch, capsys):

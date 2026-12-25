@@ -58,3 +58,36 @@ test('days are columns oldest first, and a range with nothing in it is empty', (
   assert.equal(M.isEmpty({...SUMMARY, sessions: {...SUMMARY.sessions, total: 0}, cost: {...SUMMARY.cost, usd: 0}}), true);
   assert.equal(M.isEmpty(null), true);
 });
+
+test('the open day is the last row that is not closed, and day columns mark it', () => {
+  assert.equal(M.openDay([{day: '2026-12-23', closed: true}, {day: '2026-12-24', closed: false}]), '2026-12-24');
+  assert.equal(M.openDay([{day: '2026-12-23', closed: true}]), null);
+  assert.deepEqual(M.days(SUMMARY.per_day, 'sessions', undefined, '2026-12-24').map((d) => d.open), [false, true]);
+  assert.equal(M.openNote('2026-12-24'), 'Dec 24 is still open; its numbers can grow.');
+  assert.equal(M.openNote(null), '');
+});
+
+test('the install selector lists this, all, then each install, and the copy follows the choice', () => {
+  assert.deepEqual(M.installOptions(['laptop', 'server']).map((o) => o.value), ['this', 'all', 'laptop', 'server']);
+  assert.match(M.summaryLine('7d', 'this'), /nothing leaves this machine/);
+  assert.doesNotMatch(M.summaryLine('30d', 'all'), /nothing leaves/);
+  assert.match(M.summaryLine('30d', 'laptop'), /^Last 30 days .* laptop pushed here/);
+});
+
+test('cost per merged PR by day is a dash on a day with no merged PR', () => {
+  assert.deepEqual(M.costPerPrDays(SUMMARY.per_day).map((d) => d.display), ['–', '$6.25']);
+});
+
+test('splits become bar rows: pairs, top rows with other last, latency and versions', () => {
+  assert.deepEqual(M.pairs({opus: {high: 5, max: 4}, 'sonnet-5': {low: 1}}).map((r) => [r.label, r.value]),
+    [['opus · high', 5], ['opus · max', 4], ['sonnet-5 · low', 1]]);
+  const many = Object.fromEntries(Array.from({length: 12}, (_, i) => ['s' + i, 100 - i]));
+  const rows = M.topRows({...many, other: 500});
+  assert.equal(rows.length, 11);
+  assert.equal(rows[10].label, 'other');
+  assert.deepEqual(M.latency({local: {count: 4, p50: 1.5, p95: 3}, ssh: {count: 1, p50: 4, p95: 9}}).map((r) => [r.label, r.display]),
+    [['ssh', 'p50 4000 ms · p95 9000 ms'], ['local', 'p50 1500 ms · p95 3000 ms']]);
+  const v = M.versions({'0.9.0': {sessions: 3, counts: {stuck: 2}}, '0.10.0': {sessions: 7, counts: {stuck: 0}}});
+  assert.deepEqual(v.map((r) => r.label), ['0.10.0', '0.9.0']);
+  assert.equal(v[1].display, '66.7 (2)');
+});

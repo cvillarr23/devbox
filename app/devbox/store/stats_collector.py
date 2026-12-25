@@ -329,19 +329,41 @@ def report(install=THIS, since=7, now=None, meter=None):
     since = stats._since(since)
     now = time.time() if now is None else now
     days = [stats._day(now - i * 86400) for i in reversed(range(since))]
-    rows = _report_rows(install, days, now, meter)
-    return {"install": install, "since": since, "days": rows, "summary": stats.summarize(rows)}
+    sources = _sources(install, days, now, meter)
+    rows = sources[0][1] if len(sources) == 1 else [_merged(day_rows) for day_rows in zip(*[r for _, r in sources])]
+    summary = stats.summarize(rows)
+    summary["reliability"]["by_version"] = stats.reliability_by_version(_by_version(sources))
+    return {"install": install, "since": since, "days": rows, "summary": summary}
 
 
-def _report_rows(install, days, now, meter):
+def _sources(install, days, now, meter):
+    """[(version, rows)], one per source of INSTALL's rows: this gateway's own rollup, under its own version,
+    and/or each stored install's rows, with no version (each stored row carries the one it was pushed with)."""
     if install == THIS:
-        return stats.report(len(days), now, meter)["days"]
+        return [(_own_version(), stats.report(len(days), now, meter)["days"])]
     if install == ALL:
-        sources = [stats.report(len(days), now, meter)["days"]] + [_stored_rows(n, days) for n in _names_with_rows()]
-        return [_merged(rows) for rows in zip(*sources)]
+        own = [(_own_version(), stats.report(len(days), now, meter)["days"])]
+        return own + [(None, _stored_rows(n, days)) for n in _names_with_rows()]
     if not isinstance(install, str) or install not in {i["name"] for i in installs()}:
         raise UnknownInstall("no install named %r" % (install,))
-    return _stored_rows(install, days)
+    return [(None, _stored_rows(install, days))]
+
+
+def _by_version(sources):
+    """{version: rows}, without empty days: a stored row counts under the version it carries, as an install may update mid-range."""
+    found = {}
+    for version, rows in sources:
+        for row in rows:
+            if not (row["counters"] or row["histograms"]):
+                continue
+            key = version or (row.get("install") or {}).get("devbox_version") or "unknown"
+            found.setdefault(key, []).append(row)
+    return found
+
+
+def _own_version():
+    from devbox.install import release
+    return release.version() or "unknown"
 
 
 def _stored_rows(name, days):

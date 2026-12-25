@@ -40,6 +40,8 @@ UI_EVENTS = ("ui.feature", "error.exception", "perf.terminal_switch_seconds", "p
 MAX_CONVS = 20       # conversations a sidecar remembers the totals of
 LIFETIME_EDGES = (300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800)  # seconds
 TICK_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
+SPAWN_EDGES = telemetry_catalog.SPAWN_EDGES
+TERMINAL_SWITCH_EDGES = telemetry_catalog.TERMINAL_SWITCH_EDGES
 ROLES = ("pm", "worker")
 AGENTS = ("claude", "codex")
 ENV_TYPES = ("local", "ssh", "kubernetes")
@@ -484,10 +486,12 @@ def summarize(rows):
     return {
         "sessions": {"total": sessions, "by_role": total.by("agent.session", "role"), "by_agent": total.by("agent.session", "agent"),
                      "by_env_type": total.by("agent.session", "env_type"),
+                     "by_family_effort": total.nested("agent.session", "family", "effort"),
                      "lifetime_seconds": {"p50": percentile(LIFETIME_EDGES, lifetime, 0.5), "p90": percentile(LIFETIME_EDGES, lifetime, 0.9)},
                      "prs_merged": merged},
         "cost": {"usd": round(cost, 4), "by_family": _rounded(total.by("agent.cost_usd", "family")),
                  "by_role": _rounded(total.by("agent.cost_usd", "role")),
+                 "by_family_role": {f: _rounded(r) for f, r in total.nested("agent.cost_usd", "family", "role").items()},
                  "per_merged_pr": round(cost / merged, 4) if merged else None,
                  "tokens": {f: {k: total.sum("agent.tokens", family=f, kind=k) for k in TOKEN_KINDS}
                             for f in total.by("agent.tokens", "family")}},
@@ -495,8 +499,35 @@ def summarize(rows):
                         "per_100_sessions": {k: round(v * 100 / sessions, 1) if sessions else None for k, v in counts.items()},
                         "tick": {"count": sum(tick), "p50": percentile(TICK_EDGES, tick, 0.5), "p95": percentile(TICK_EDGES, tick, 0.95),
                                  "failures": total.sum("error.status_tick")}},
+        "skills": total.by("agent.skill", "skill"),
+        "perf": {"spawn": _latency(total, "perf.spawn_seconds", SPAWN_EDGES),
+                 "terminal_switch": _latency(total, "perf.terminal_switch_seconds", TERMINAL_SWITCH_EDGES)},
+        "usage": {"ui": total.by("ui.feature", "feature"), "cli": total.by("cli.command", "command"),
+                  "mcp": total.by("mcp.tool", "tool")},
         "per_day": [_day_summary(row) for row in rows],
     }
+
+
+def _latency(total, name, edges):
+    """{env_type: {count, p50, p95}} for histogram NAME."""
+    return {env: {"count": sum(counts), "p50": percentile(edges, counts, 0.5), "p95": percentile(edges, counts, 0.95)}
+            for env, counts in total.histograms_by(name, "env_type").items()}
+
+
+def reliability_by_version(groups):
+    """{version: {sessions, counts, per_100_sessions}} from GROUPS, a {version: [rows]} of the rows each devbox
+    version produced; rows with no known version are under "unknown"."""
+    found = {}
+    for version, rows in groups.items():
+        total = _Totals(rows)
+        sessions = total.sum("agent.session")
+        counts = {**{k: total.sum("error.event", kind=k) for k in ERROR_EVENTS},
+                  "user_action_failed": total.sum("error.user_action"), "exceptions": total.sum("error.exception")}
+        if not sessions and not any(counts.values()):
+            continue
+        found[version] = {"sessions": sessions, "counts": counts,
+                          "per_100_sessions": {k: round(v * 100 / sessions, 1) if sessions else None for k, v in counts.items()}}
+    return found
 
 
 def _day_summary(row):
@@ -522,6 +553,25 @@ class _Totals:
         for c in self.counters:
             if c["name"] == name and field in c["fields"]:
                 found[c["fields"][field]] = found.get(c["fields"][field], 0) + c["value"]
+        return found
+
+    def nested(self, name, outer, inner):
+        """{outer value: {inner value: sum}} over the counters of NAME that have both fields."""
+        found = {}
+        for c in self.counters:
+            f = c["fields"]
+            if c["name"] == name and outer in f and inner in f:
+                row = found.setdefault(f[outer], {})
+                row[f[inner]] = row.get(f[inner], 0) + c["value"]
+        return found
+
+    def histograms_by(self, name, field):
+        """{field value: summed counts} over the histograms of NAME."""
+        found = {}
+        for h in self.histograms:
+            if h["name"] == name and field in h["fields"]:
+                key = h["fields"][field]
+                found[key] = [a + b for a, b in zip(found[key], h["counts"])] if key in found else list(h["counts"])
         return found
 
     def histogram(self, name):

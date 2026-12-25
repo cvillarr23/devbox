@@ -110,7 +110,81 @@ export function dayLabel(day) {
   return m && d ? `${MONTHS[m - 1]} ${d}` : String(day);
 }
 
-/** PER_DAY as day columns of KEY, oldest first, each value shown with FORMAT. */
-export function days(perDay, key, format = (v) => v.toLocaleString('en-US')) {
-  return (perDay || []).map((d) => ({day: d.day, label: dayLabel(d.day), value: d[key] || 0, display: format(d[key] || 0)}));
+/** PER_DAY as day columns of KEY, oldest first, each value shown with FORMAT. The day OPEN is marked (see openDay). */
+export function days(perDay, key, format = (v) => v.toLocaleString('en-US'), open = null) {
+  return (perDay || []).map((d) => ({day: d.day, label: dayLabel(d.day), value: d[key] || 0, display: format(d[key] || 0), open: d.day === open}));
+}
+
+/** The day of the report's rows (data.days) that isn't closed yet, or null: its numbers can still grow. */
+export function openDay(rows) {
+  const open = (rows || []).filter((r) => r.closed === false);
+  return open.length ? open[open.length - 1].day : null;
+}
+
+/** Cost per merged PR for each day of PER_DAY; a day with no merged PR is a dash. */
+export function costPerPrDays(perDay, open = null) {
+  const rows = (perDay || []).map((d) => ({...d, per_pr: d.prs_merged ? d.cost_usd / d.prs_merged : 0}));
+  return days(rows, 'per_pr', usd, open).map((d, i) => (rows[i].prs_merged ? d : {...d, display: DASH}));
+}
+
+export const THIS = 'this';
+export const ALL = 'all';
+
+/** The install selector's options: this install, all of them, then each stored install by name. */
+export function installOptions(installs) {
+  return [{value: THIS, label: 'This install'}, {value: ALL, label: 'All installs'}, ...(installs || []).map((n) => ({value: n, label: n}))];
+}
+
+/** The summary line under the toolbar, worded for where the numbers come from. */
+export function summaryLine(range, install) {
+  const lead = `Last ${sinceOf(range)} days (UTC). Costs are estimates at list prices; `;
+  if (install === THIS) return lead + 'nothing leaves this machine.';
+  if (install === ALL) return lead + 'this install and every install that pushes its daily totals here.';
+  return lead + `the daily totals ${install} pushed here.`;
+}
+
+/** "Dec 24 is still open; its numbers can grow." or ''. */
+export function openNote(day) {
+  return day ? `${dayLabel(day)} is still open; its numbers can grow.` : '';
+}
+
+const TOP = 10;
+
+/** BY as bar rows, largest first, cut to the top TOP; the "other" row, if any, always comes last. */
+export function topRows(by, format) {
+  const rows = breakdown(by, format);
+  return [...rows.filter((r) => r.label !== 'other').slice(0, TOP), ...rows.filter((r) => r.label === 'other')];
+}
+
+/** A {outer: {inner: n}} split as one bar row per pair, "outer · inner", largest first. */
+export function pairs(nested, format = (v) => v.toLocaleString('en-US')) {
+  const flat = {};
+  for (const [outer, inner] of Object.entries(nested || {})) for (const [k, v] of Object.entries(inner)) flat[`${outer} · ${k}`] = v;
+  return breakdown(flat, format);
+}
+
+/** Latency by environment type as bar rows of the p95, with the p50 and the sample count beside it. */
+export function latency(byEnv) {
+  return Object.entries(byEnv || {}).sort((a, b) => (b[1].p95 || 0) - (a[1].p95 || 0) || a[0].localeCompare(b[0]))
+    .map(([env, l]) => ({label: env, value: l.p95 || 0, display: `p50 ${ms(l.p50)} · p95 ${ms(l.p95)}`,
+      hint: `${l.count.toLocaleString('en-US')} measured`}));
+}
+
+/** Reliability events per 100 ended sessions for each devbox version, newest version first. */
+export function versions(byVersion) {
+  const rows = Object.entries(byVersion || {}).map(([version, v]) => {
+    const events = Object.values(v.counts).reduce((a, b) => a + b, 0);
+    const per = v.sessions ? (events * 100) / v.sessions : 0;
+    const detail = Object.entries(v.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ');
+    return {label: version, value: per, display: v.sessions ? `${per.toFixed(1)} (${events})` : DASH,
+      hint: `${v.sessions.toLocaleString('en-US')} sessions${detail ? ' · ' + detail : ''}`};
+  });
+  return rows.sort((a, b) => compareVersions(b.label, a.label));
+}
+
+function compareVersions(a, b) {
+  const x = String(a).split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+  const y = String(b).split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
 }
