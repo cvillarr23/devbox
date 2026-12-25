@@ -40,3 +40,4 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 - [PM workspace](design/pm-workspace.md): the PM workspace's design.
 - [Attention](design/attention.md): which sessions need you and why: levels, reasons, workflows and their steps.
 - [Dashboard UI](design/ui.md): the design system, components and tokens.
+- [Telemetry](design/telemetry.md): the private push of daily usage rollups between gateways, and the parked public pipeline.
