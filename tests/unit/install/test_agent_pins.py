@@ -22,6 +22,7 @@ class AgentPinsTest(unittest.TestCase):
                 bootstrap.install_hooks(real(ROOT), tmp, managed=True)
             claude = json.loads(real(tmp, 'etc/claude-code/managed-settings.json').read_text())
             self.assertEqual(claude['env']['DISABLE_AUTOUPDATER'], '1')
+            self.assertEqual(claude['env']['CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION'], 'false')
             self.assertIn('check_for_update_on_startup = false', real(tmp, 'etc/codex/config.toml').read_text())
 
     def test_managed_codex_hooks_include_the_subagent_and_compaction_events(self):

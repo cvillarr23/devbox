@@ -35,7 +35,7 @@ What changed from 2.1.289 (the recorded files differ from the old ones in these 
 - The multi-question review has no "Review your answers" heading. A tab strip (`Ask  Fruits ✔   Size ✔   Submit`) is followed by one `Header:  answer` line per question, keyed by the question's header, then `1. Submit answers` and `2. Cancel`.
 - The plan dialog reads "Would you like to proceed?" with "Yes, and use auto mode", "Yes, manually approve edits" and "Tell Claude what to change". The text typed for feedback replaces row 3's label.
 - Payloads carry more fields: `scratchpad_dir` on every event, `prompt_id` on every event after SessionStart, and `effort`, `model` and `context_window` on tool events, Stop and SubagentStop.
-- After a turn, Claude prefills the input box with a suggested next prompt (`screens/claude-idle-suggestion.txt`) and fires a `SubagentStop` for it with an empty `agent_type` and no SubagentStart.
+- After a turn, Claude prefills the input box with a suggested next prompt (`screens/claude-idle-suggestion.txt`) and fires a `SubagentStop` for it with an empty `agent_type` and no SubagentStart. devbox ignores that stop, and sets `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` for sessions it spawns. The suggestion looks like typed text on screen, so `idle_box` reads that screen as not empty.
 - A tool call that ran shows as "Ran 1 shell command" in the scrollback, not as `● Bash(…)`.
 - The session transcript has entries of types `api-request` and `data-flow-records` between the messages.
 

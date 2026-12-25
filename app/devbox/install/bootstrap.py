@@ -400,7 +400,11 @@ def install_hooks(root, home, managed=False, remote_control=None, chrome=None, p
         content = json.loads(path.read_text()) if path.exists() else {}
         before = json.dumps(content, sort_keys=True)
         if managed:
-            content.setdefault('env', {})['DISABLE_AUTOUPDATER'] = '1'
+            env = content.setdefault('env', {})
+            env['DISABLE_AUTOUPDATER'] = '1'
+            if agent == 'claude':
+                # Claude 2.1.358 prefills the idle input box with a suggestion that the idle-box check can't tell from typed text.
+                env['CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION'] = 'false'
         if managed and agent == 'claude':
             # Marketplace only: enabling lives in user settings (home_setup) so users can disable it.
             content.setdefault('extraKnownMarketplaces', {}).update(managed_plugin['extraKnownMarketplaces'])

@@ -27,6 +27,22 @@ def test_plan_defaults_and_validation():
     assert spawn.plan({'agent': 'codex', 'model': 'gpt-5.1'})['model'] == 'gpt-5.1'
 
 
+def test_a_claude_spawn_names_its_permission_mode_and_codex_takes_none():
+    assert spawn.plan({})['permission_mode'] == 'auto'
+    assert spawn.plan({'permission_mode': 'plan'})['permission_mode'] == 'plan'
+    assert spawn.plan({'agent': 'codex'})['permission_mode'] == ''
+    assert '--permission-mode auto' in spawn.agent_script('claude', '', spawn.plan({})['permission_mode'], '/p')
+
+
+def test_suggestion_env_switches_claude_suggestions_off_and_never_overrides():
+    off = {'CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION': 'false'}
+    assert spawn.suggestion_env({}, {'agent': 'claude'}) == off
+    assert spawn.suggestion_env({}, {'agent': 'codex'}) == {}
+    assert spawn.suggestion_env({}, {}) == {}
+    hand = {'CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION': 'true'}
+    assert spawn.suggestion_env(dict(hand), {'agent': 'claude'}) == hand
+
+
 def test_child_prompt_pr_flow_is_configurable(monkeypatch, tmp_path):
     monkeypatch.setenv('DEVBOX_CONFIG', str(tmp_path / 'config.toml'))
     assert 'only when it is done from your side' in spawn.child_prompt('x', 'boss:3')

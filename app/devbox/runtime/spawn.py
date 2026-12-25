@@ -29,6 +29,9 @@ CLAUDE_MODELS = ("opus", "sonnet", "haiku")
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),
            "codex": ("minimal", "low", "medium", "high", "xhigh")}
 PERMISSION_MODES = ("plan", "auto")
+# What a Claude spawn gets with no mode named. Claude 2.1.358 itself starts in auto mode; naming it keeps the
+# default from changing with the next Claude release.
+DEFAULT_PERMISSION_MODE = "auto"
 # Modes a resumed Claude is put back into: wider than what spawn offers, since the user
 # may have switched. bypassPermissions is left out so a restart never turns it back on.
 RESUME_PERMISSION_MODES = PERMISSION_MODES + ("default", "manual", "acceptEdits", "dontAsk")
@@ -112,7 +115,7 @@ def autocompact_args(agent, count):
 
 def _permission_mode(agent, mode):
     if not mode:
-        return ""
+        return DEFAULT_PERMISSION_MODE if agent == "claude" else ""
     if agent != "claude":
         raise ValueError("--permission-mode is only supported for the claude agent")
     if mode not in PERMISSION_MODES:
@@ -412,6 +415,15 @@ def autocompact_env(env, spawned):
     return env
 
 
+def suggestion_env(env, spawned):
+    """Switch off Claude's prompt suggestion: 2.1.358 prefills the idle input box with ghost text that screen
+    reads can't tell from typed text, so the idle-box check would never see an empty box. A value already in
+    env, another agent or no spawn record naming claude leaves it alone."""
+    if spawned.get("agent") == "claude":
+        env.setdefault("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false")
+    return env
+
+
 def open_target_env(env):
     """Hand the session the effective DEVBOX_OPEN_TARGET, which may come from local.toml; one already in env wins."""
     env.setdefault("DEVBOX_OPEN_TARGET", settings_registry.get("general.open_target", env))
@@ -537,7 +549,9 @@ def restore_session(name, cwd):
     open_target_env(env)
     secrets_env(env)
     chrome_device_env(env)
-    autocompact_env(env, store.read_spawn(name))
+    spawned = store.read_spawn(name)
+    autocompact_env(env, spawned)
+    suggestion_env(env, spawned)
     _create_detached(name, cwd, _reconnect_layout(name, default_layout()), env)
 
 
@@ -557,6 +571,7 @@ def start_agent(name, cwd, spec, prompt):
     secrets_env(env)
     chrome_device_env(env)
     autocompact_env(env, spec)
+    suggestion_env(env, spec)
     _create_detached(name, cwd, layout_file, env)
     if spec["agent"] == "claude":
         watch_trust(name, cwd)

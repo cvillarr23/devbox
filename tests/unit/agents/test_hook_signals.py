@@ -46,6 +46,20 @@ def test_subagents_are_tracked_from_start_to_stop():
     assert signals["subagents"] == {"active": [{"id": "a2", "type": "Plan", "started": 1001.0}], "done": 1, "seconds": 2.0}
 
 
+def test_a_subagent_stop_without_a_start_counts_for_nothing():
+    """Claude 2.1.358 fires one for its prompt suggestion, with an empty agent_type."""
+    stop = event("SubagentStop", agent_id="ghost", agent_type="")
+    assert "subagents" not in run(stop)
+    signals = run(event("SubagentStart", agent_id="a1", agent_type="Explore"), stop)
+    assert signals["subagents"] == {"active": [{"id": "a1", "type": "Explore", "started": 1000.0}], "done": 0, "seconds": 0}
+
+
+def test_the_recorded_suggestion_stop_leaves_the_subagent_counts_alone():
+    recorded = [json.loads(line) for line in (FIXTURES / "claude-2.1.358/extra-events.jsonl").read_text().splitlines() if line]
+    stop = next(p for p in recorded if p["hook_event_name"] == "SubagentStop")
+    assert stop["agent_type"] == "" and "subagents" not in run(stop)
+
+
 def test_active_subagents_are_capped():
     signals = run(*(event("SubagentStart", agent_id="a%d" % i) for i in range(40)))
     assert len(signals["subagents"]["active"]) == hook_signals.MAX_SUBAGENTS

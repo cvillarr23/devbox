@@ -301,6 +301,13 @@ def test_input_goes_only_to_an_idle_agent_showing_its_empty_box():
     assert term.keys == ["carry on please", "ENTER"]
 
 
+def test_input_waits_while_a_suggestion_is_prefilled_in_the_box():
+    idle_agent()
+    term = FakeTerm("idle-suggestion")
+    result = prompt_answer.input_line("s1", "0", "carry on", attach=term.attach, sleep=lambda s: None)
+    assert result["result"] == "stale" and term.keys == []
+
+
 def test_input_is_refused_when_a_dialog_shows_or_the_agent_is_busy():
     idle_agent()
     term = FakeTerm("permission-bash")  # idle by the hooks, but a dialog is up
