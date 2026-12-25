@@ -3,6 +3,7 @@ import {html, render as renderUi, Button} from 'devbox/ui';
 import {render} from './index.js';
 import {releaseShell} from './child.js';
 import {leaseEvent, watchTyping} from './typing.js';
+import {switchTimer, rememberEnv} from '../ui/app/perf-telemetry.js';
 import {releaseWhenHidden} from '../ui/terminal/hidden-release.js';
 import {devboxTelemetry} from '../ui/app/telemetry.js';
 
@@ -134,7 +135,7 @@ async function ensureFrame(child) {
   f.iframe.allow = 'clipboard-read; clipboard-write';
   f.iframe.inert = true;
   f.iframe.style.visibility = 'hidden';
-  f.iframe.addEventListener('load', () => { f.loaded = true; watchTyping(child, f); });
+  f.iframe.addEventListener('load', () => { f.loaded = true; watchTyping(child, f); switchTimer.finish(child, f.envType); });
   ws.frameHost.append(f.iframe);
   const res = await fetch('/api/sessions/' + encodeURIComponent(child)).catch(() => null);
   const info = res && res.ok ? await res.json().catch(() => ({})) : {};
@@ -144,6 +145,8 @@ async function ensureFrame(child) {
     syncFrames();
     return null;
   }
+  f.envType = info.env_type;
+  rememberEnv(child, info.env_type);
   f.iframe.src = '/s/' + (info.port - 7690) + '/';
   return f;
 }
@@ -183,6 +186,8 @@ export function syncFrames() {
     f.iframe.inert = view === 'hidden';
     if (view === 'hidden') leaseEvent(name, 'blur');  // switched away or covered: typing there stopped
   }
+  const selected = frames.get(ws.selected);
+  if (selected && selected.loaded && shown) switchTimer.finish(ws.selected, selected.envType);  // a kept terminal shows at once
   placeHost();
   if (!phone && (shown || ws.frameHost.style.width)) warm();
 }

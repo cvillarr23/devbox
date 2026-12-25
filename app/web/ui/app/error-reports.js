@@ -58,4 +58,4 @@ export function installErrorReporter(win, queue, subtle) {
   };
 }
 
-export const startErrorReports = () => installErrorReporter(window, devboxTelemetry.error);
+export const startErrorReports = () => installErrorReporter(window, devboxTelemetry.event);

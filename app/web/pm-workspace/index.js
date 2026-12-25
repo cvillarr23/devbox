@@ -13,6 +13,7 @@ import {renderQueue} from './needs.js';
 import {renderBoard, syncBoardCover} from './board.js';
 import {renderMessages, stopMessagePoll} from './messages.js';
 import {initFrames, syncFrames} from './frames.js';
+import {switchTimer, watchTree} from '../ui/app/perf-telemetry.js';
 
 let stream = null;
 
@@ -72,6 +73,7 @@ function connect() {
       rerender();
     });
   }
+  watchTree(stream, ws.ctx.pm);
   // EventSource reconnects by itself; the server answers each connection with a fresh snapshot.
 }
 
@@ -92,6 +94,7 @@ export function setUrl(child) {
 
 export function select(child, remember = true) {
   if (ws.ctx.panel && !ws.ctx.panel.hidden) ws.ctx.hideBrowser();
+  if (child && child !== ws.selected) switchTimer.start(child); else if (!child) switchTimer.cancel();
   ws.selected = child;
   ws.mode = child ? 'child' : 'pm';
   if (remember) setUrl(child);

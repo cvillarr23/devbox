@@ -63,7 +63,7 @@ test('an error report rides the same batch as the feature ids', async () => {
   const {t} = setup(async (body) => posts.push(body));
   const report = {name: 'error.exception', fields: {exc_type: 'typeerror', frame: 'deadbeef'}};
   t.feature('pm_rail');
-  t.error(report);
+  t.event(report);
   await t.flush();
   assert.deepEqual(posts, [{events: [{name: 'ui.feature', fields: {feature: 'pm_rail'}}, report]}]);
 });

@@ -285,3 +285,30 @@ def test_every_cli_command_is_in_the_telemetry_catalog():
     named -= {'send', 'config', 'inbox', 'ack', 'who'}  # devbox msg's own, listed as msg.<action>
     top = {c.partition('.')[0] for c in telemetry_catalog.CLI_COMMANDS}
     assert named <= top, sorted(named - top)
+
+
+@pytest.mark.asyncio
+async def test_the_ui_route_buckets_a_switch_time_and_refuses_anything_else(dashboard):
+    client, _ = dashboard
+    stats.reset_live()
+    sent = [{'name': 'perf.terminal_switch_seconds', 'value': 0.1, 'fields': {'env_type': 'ssh'}},  # on an edge: the lower bucket
+            {'name': 'perf.terminal_switch_seconds', 'value': 'fast', 'fields': {'env_type': 'ssh'}},
+            {'name': 'perf.terminal_switch_seconds', 'value': True, 'fields': {'env_type': 'ssh'}},
+            {'name': 'perf.terminal_switch_seconds', 'value': float('nan'), 'fields': {'env_type': 'ssh'}},
+            {'name': 'perf.terminal_switch_seconds', 'value': 1, 'fields': {'env_type': 'my-host'}},
+            {'name': 'perf.terminal_switch_seconds', 'value': 1, 'fields': {'env_type': 'ssh', 'session': 'x'}},
+            {'name': 'perf.spawn_seconds', 'value': 1, 'fields': {'env_type': 'ssh', 'agent': 'claude'}},  # not a UI event
+            {'name': 'perf.ws_reconnect', 'fields': {'env_type': 'ssh', 'side': 'tree_stream'}},
+            {'name': 'perf.ws_reconnect', 'fields': {'env_type': 'ssh', 'side': 'server'}}]  # the gateway's own count
+    r = await client.post('/api/telemetry/ui', data=json.dumps({'events': sent}).replace('NaN', 'null'),
+                          headers={**ORIGIN(client), 'Content-Type': 'application/json'})
+    assert r.status == 200
+    day = stats.report(1)['days'][0]
+    (hist,) = day['histograms']
+    assert hist['name'] == 'perf.terminal_switch_seconds' and hist['fields'] == {'env_type': 'ssh'}
+    assert hist['counts'][2] == 1 and sum(hist['counts']) == 1  # 0.1 lands in the bucket 0.05 to 0.1
+    counted = {(c['name'], tuple(c['fields'].items())): c['value'] for c in day['counters']}
+    assert counted[('perf.ws_reconnect', (('env_type', 'ssh'), ('side', 'tree_stream')))] == 1
+    assert counted[('telemetry.dropped', (('reason', 'bad_field'),))] == 6
+    assert counted[('telemetry.dropped', (('reason', 'bad_request'),))] == 1
+    stats.reset_live()

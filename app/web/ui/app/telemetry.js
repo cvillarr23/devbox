@@ -1,9 +1,8 @@
-// Feature counts: `devboxTelemetry.feature(id)` notes that the user used a dashboard feature, and the
-// ids queued are posted in one batch to /api/telemetry/ui every minute and when the page is hidden. The
+// Dashboard counts: `devboxTelemetry.feature(id)` notes that the user used a dashboard feature, and
+// `event({name, fields, value?})` queues any other ready-made event: a perf event (perf-telemetry.js) or an error report (error-reports.js). What is queued is posted in one batch to /api/telemetry/ui every minute and when the page is hidden. The
 // gateway counts them as ui.feature and drops an id the catalog doesn't list, so FEATURES is the same
 // list as UI_FEATURES in app/devbox/store/telemetry_catalog.py (a test compares them). Only a fixed id is
-// ever sent: no session name, text or path. A failed post keeps the ids for the next flush. Error reports
-// (error-reports.js) ride the same queue as ready-made error.exception events.
+// ever sent: no session name, text or path. A failed post keeps the ids for the next flush.
 export const FEATURES = ['pm_maximize', 'pm_rail', 'prompt_card', 'widget_needs', 'widget_todo', 'widget_activity',
   'widget_notes', 'widget_work', 'widget_settings', 'widget_agents', 'widget_usage', 'other'];
 export const FLUSH_MS = 60000;
@@ -46,7 +45,7 @@ export function createTelemetry({post, setTimer = setInterval, clearTimer = clea
     queue = [];
   }
 
-  return {feature, error: enqueue, flush, dispose};
+  return {feature, event: enqueue, flush, dispose};
 }
 
 function postJson(body) {
@@ -55,7 +54,7 @@ function postJson(body) {
 }
 
 const shared = createTelemetry({post: postJson});
-export const devboxTelemetry = {feature: shared.feature, error: shared.error, flush: shared.flush};
+export const devboxTelemetry = {feature: shared.feature, event: shared.event, flush: shared.flush};
 
 if (typeof addEventListener === 'function' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') shared.flush().catch(() => {}); });
