@@ -334,6 +334,8 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-card .prs { display: grid; gap: 6px; padding-top: var(--s-3); border-top: 1px solid var(--line-soft) }
 .dx-card .foot { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; color: var(--muted); font-size: var(--fs-xs) }
 .dx-card .foot .sp { flex: 1 }
+.dx-card .foot.prov .dx-badge { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dx-card .foot.prov span { font-variant-numeric: tabular-nums }
 
 .dx-empty { display: flex; align-items: center; gap: var(--s-3); padding: var(--row-y) var(--pad-x); color: var(--muted); font-size: var(--fs-sm); min-height: var(--hit) }
 .dx-empty .grow { flex: 1 }
@@ -431,6 +433,11 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-listbox .hi, .dx-listbox .hi:hover { background: var(--accent-soft); color: var(--accent) }
 .dx-listbox mark { background: none; color: inherit; font-weight: 700 }
 .dx-listbox .none { padding: 7px 10px; color: var(--muted); font-size: var(--fs-xs) }
+.dx-listbox .dt { display: flex; gap: 10px; align-items: baseline; min-width: 0 }
+.dx-listbox .dt .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dx-listbox .dt small { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums }
+.dx-listbox .hi small { color: inherit }
+.dx-listbox .ft { padding: 6px 10px 3px; margin-top: 3px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-xs) }
 
 /* Page body and form helpers shared by pages built from fields (Settings). */
 .dx-page { max-width: 760px; margin: 0 auto; padding: var(--s-5) var(--pad-x); display: grid; gap: var(--s-4) }

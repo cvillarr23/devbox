@@ -1,0 +1,60 @@
+import {html} from '../base/html.js';
+import {useEffect, useMemo, useState} from 'preact/hooks';
+import {Button} from '../base/button.js';
+import {Field, Select} from '../base/fields.js';
+import {Combobox} from '../base/combobox.js';
+import * as P from './provider-model.js';
+
+// Prices show only for a provider that bills per token, so only its foot says what they are.
+const foot = (result) => 'Tool-capable models only' + (result && result.billing === 'per_token' ? ' · per 1M tokens in/out' : '');
+
+const getJson = (url, options) => fetch(url, options).then(async (r) => {
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
+  return data;
+});
+
+// The environments and providers a spawn form offers, read once when it opens (the providers without
+// their key checks, which can take seconds). A failed read is shown; the form still works with what it
+// has: the plan, when the providers can't be read.
+export function useSpawnChoices(fetchJson = getJson) {
+  const [envs, setEnvs] = useState(null);
+  const [providers, setProviders] = useState([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    fetchJson('/api/environments').then((items) => { if (live) setEnvs(items); },
+      (e) => { if (live) { setEnvs([]); setError('Could not read the environments: ' + e.message); } });
+    fetchJson('/api/providers?keys=0').then((data) => { if (live) setProviders(data.providers || []); },
+      (e) => { if (live) setError('Could not read the model providers: ' + e.message); });
+    return () => { live = false; };
+  }, []);
+  return {envs, providers, error};
+}
+
+// The Provider and Model fields of a spawn form. PROVIDERS is the GET /api/providers listing's rows,
+// ENVIRONMENT the environment the session starts in. On a provider the model list loads whenever the
+// provider, agent or environment changes; leaving the form cancels a load still running. A list that
+// can't be read says so under the field, which takes any text, with Retry.
+export function ProviderFields({id, agent, environment, providers, provider, model, onProvider, onModel, hint, fetchJson = getJson}) {
+  const loader = useMemo(() => P.modelLoader(fetchJson), [fetchJson]);
+  const [result, setResult] = useState(null);
+  const [again, setAgain] = useState(0);
+  const onPlan = !provider || provider === P.PLAN;
+  useEffect(() => {
+    setResult(null);
+    if (onPlan) return undefined;
+    loader.load(provider, agent, environment).then((r) => { if (r !== undefined) setResult(r); });
+    return () => loader.cancel();
+  }, [provider, agent, environment, again]);
+  const options = onPlan ? P.planModels(agent) : P.modelOptions(result);
+  const note = P.modelNote(result);
+  const loading = !onPlan && !result;
+  return html`<${Field} id=${id + '-provider'} label="Provider" hint=${hint}>
+      <${Select} id=${id + '-provider'} value=${provider || P.PLAN} options=${P.providerOptions(agent, providers)} onChange=${onProvider}/><//>
+    <${Field} id=${id + '-model'} label=${onPlan ? 'Model (optional)' : 'Model'} error=${result && result.error ? note : ''}
+      hint=${loading ? 'Reading the model list…' : result && result.error ? '' : note}>
+      <${Combobox} id=${id + '-model'} value=${model} options=${options} onChange=${onModel} foot=${onPlan ? undefined : foot(result)}
+        placeholder=${onPlan ? (agent === 'codex' ? 'a codex model, or the default' : 'opus, sonnet or haiku, or the default') : 'the provider’s default model'}/><//>
+    ${result && result.error && html`<div><${Button} size="sm" aria-label="Retry reading the model list" onClick=${() => setAgain(again + 1)}>Retry<//></div>`}`;
+}

@@ -2,6 +2,7 @@
 // (contract 1), and the filter. The groups are attention-model.js's. Pure, so node tests cover it.
 import {safeUrl} from '../base/safe-url.js';
 import {summary, parentOf} from './cards-model.js';
+import {amount} from './usage-model.js';
 
 const STATE = {draft: 'draft', merged: 'merged', closed: 'closed'};
 // The PR's check rollup (GitHub's statusCheckRollup state), independent of its review state.
@@ -55,10 +56,17 @@ function cardSession(s, sessions, nowMs) {
   if (s.blockers) out.blocked = s.blockers;
   if (s.stuck) out.stuck = {state: s.stuck.state, command: s.stuck.command};
   if (s.usage && s.usage.level) out.context = {level: s.usage.level, pct: s.usage.pct, turnCost: s.usage.turn_cost};
+  if (s.provider) out.provider = cardProvider(s);
   if (s.attention) out.attention = s.attention;
   const pm = livePm(s, sessions);
   if (pm) out.pm = pm;
   return out;
+}
+
+// A provider session's badge and usage: "OpenCode Go · glm-5.3" and "92k / 1M", with " · $0.41" on a
+// provider that bills per token.
+function cardProvider(s) {
+  return {label: s.provider.label || s.provider.id, model: s.provider.model || '', usage: amount(s.usage) || undefined};
 }
 
 // Filter text matches the title, name, work item and repositories.

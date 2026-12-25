@@ -3,7 +3,7 @@ import {html} from '../base/html.js';
 import {Field, Input, Textarea, Select, Switch, Seg} from '../base/fields.js';
 import {Combobox} from '../base/combobox.js';
 import {Markdown} from '../base/markdown.js';
-import {MODELS, HOSTILE} from './data.js';
+import {MODELS, MODEL_ROWS, HOSTILE} from './data.js';
 
 function SwitchDemo() {
   const [on, setOn] = useState(true);
@@ -29,6 +29,7 @@ export const select = {name: 'Select and combobox', note: 'Segmented for up to f
   'select, disabled': () => html`<${Field} id="fx-prov2" label="Provider"><${Select} id="fx-prov2" value="OpenRouter" options=${['OpenRouter']} disabled/><//>`,
   'combobox, closed': () => html`<${Field} id="fx-cb0" label="Model"><${Combobox} id="fx-cb0" value="qwen/qwen3-coder" options=${MODELS}/><//>`,
   'combobox, typing': () => html`<div class="cat-tall"><${Field} id="fx-cb1" label="Model" hint="Type to search, or enter any model id."><${Combobox} id="fx-cb1" value="co" options=${MODELS} defaultOpen/><//></div>`,
+  'combobox, details': () => html`<div class="cat-tall"><${Field} id="fx-cb3" label="Model"><${Combobox} id="fx-cb3" value="" options=${MODEL_ROWS} defaultOpen foot="Tool-capable models only · per 1M tokens in/out"/><//></div>`,
   'combobox, no match': () => html`<div class="cat-tall short"><${Field} id="fx-cb2" label="Model"><${Combobox} id="fx-cb2" value="my-finetune-v2" options=${MODELS} defaultOpen/><//></div>`,
 }};
 

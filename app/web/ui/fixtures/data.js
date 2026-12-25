@@ -25,6 +25,8 @@ export const PRS = [
 export const MENU = [{id: 'open', icon: 'right', label: 'Open'}, {id: 'term', icon: 'terminal', label: 'Open terminal'}, {id: 'handoff', icon: 'handoff', label: 'Hand off'},
   {id: 'restart', icon: 'refresh', label: 'Restart', hint: 'keeps records'}, '-', {id: 'kill', icon: 'trash', label: 'Kill session…', danger: true}];
 
+export const MODEL_ROWS = [{value: 'qwen/qwen3-coder', detail: '262k · $0.22/$0.95'}, {value: 'deepseek/deepseek-chat', detail: '164k · $0.30/$0.85'},
+  {value: 'moonshotai/kimi-k2-with-a-very-long-model-id-that-must-ellipsize', detail: '131k · $0.55/$2.20'}, {value: 'mistralai/codestral', detail: '256k'}];
 export const MODELS = ['qwen/qwen3-coder', 'deepseek/deepseek-chat', 'mistralai/codestral', 'meta-llama/llama-3.3-70b-instruct', 'google/gemini-2.5-pro', 'openai/gpt-4.1', 'moonshotai/kimi-k2'];
 
 // Untrusted text as an agent might write it: none of it may become markup or a live link.

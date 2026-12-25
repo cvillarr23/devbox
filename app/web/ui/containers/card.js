@@ -24,6 +24,12 @@ function notes(session) {
   return html`<div class="foot"><${StuckBadge} stuck=${session.stuck}/><${ContextBadge} context=${session.context}/>${session.needs ? html`<${Badge} tone="waiting" icon="flag">${session.needs} need you<//>` : null}${session.blocked ? html`<${Badge} tone="bad" icon="alert">${blockers(session)} ${blockers(session) === 1 ? 'blocker' : 'blockers'}<//>` : null}</div>`;
 }
 
+// A provider session's line: the provider and model as a badge, then its usage ("92k / 1M · $0.41").
+function ProviderLine({provider: p}) {
+  if (!p) return null;
+  return html`<div class="foot prov"><${Badge} title=${'Runs on ' + p.label + (p.model ? ', model ' + p.model : '')}>${p.label}${p.model && ' · ' + p.model}<//>${p.usage && html`<span>${p.usage}</span>`}</div>`;
+}
+
 const viewUrl = (name) => safeUrl('/view/' + encodeURIComponent(name));
 
 // The parent PM in the footer, as a link to it; it opens the PM, not the card.
@@ -46,6 +52,7 @@ function AttentionCard({session: s, actions}) {
       <div class="ids"><span class="nm">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}<span class="rs"><${Reason} att=${att} todo=${s.todo} prs=${s.prs} now=${s.now}/></span></div></div>
     ${hasSteps ? html`<${Track} att=${att} todo=${s.todo}/>` : s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${blockers(s)}/>`}
     ${s.context && html`<div class="foot"><${ContextBadge} context=${s.context}/></div>`}
+    <${ProviderLine} provider=${s.provider}/>
     ${(s.pm || actions) && html`<div class="foot">${s.pm && html`<${PmRef} pm=${s.pm}/>`}<span class="sp"></span>${actions}</div>`}</div>`;
 }
 
@@ -54,7 +61,7 @@ function AttentionCard({session: s, actions}) {
 // A title, then name, work item and age, then progress, attention badges and a PR block.
 // Its status badge resolves through the registry, so a status-badge override shows here too.
 // Optional (additive): attention (the node's attention block) and pm (its live PM's name) draw the
-// attention card instead.
+// attention card instead. provider: {label, model, usage?} marks a session on a model provider.
 export function SessionCard({session, actions}) {
   const s = session;
   if (s.attention) return html`<${AttentionCard} session=${s} actions=${actions}/>`;
@@ -63,6 +70,7 @@ export function SessionCard({session, actions}) {
     <div class="hd"><div><div class="title">${s.title || s.name}</div><${SessionIds} session=${s}/></div><${StatusBadge} state=${s.state} ciWait=${s.ciWait} now=${s.now}/></div>
     ${s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${blockers(s)}/>`}
     ${notes(s)}
+    <${ProviderLine} provider=${s.provider}/>
     ${s.prs && s.prs.length > 0 && html`<div class="prs">${s.prs.map((pr) => html`<${PR} key=${pr.repo + pr.n} pr=${pr}/>`)}</div>`}
     ${actions && html`<div class="foot"><span class="sp"></span>${actions}</div>`}</div>`;
 }

@@ -26,3 +26,11 @@ test('no recorded lifetime shows only the age', () => {
 test('no usage gives no chip', () => {
   assert.equal(U.describe(null, 0), null);
 });
+
+test('a provider chip shows the model window, and a cost only when billed per token', () => {
+  const u = {context: 92000, window: 1000000, cost: 0.414, billing: 'per_token', ttl: 300, last_at: at};
+  assert.equal(U.describe(u, t0 + 60000).text, '92k / 1.0M · $0.41 · warm');
+  assert.equal(U.amount({...u, billing: 'subscription'}), '92k / 1.0M');
+  assert.equal(U.amount({context: 92000, billing: 'none'}), '92k');
+  assert.match(U.describe(u, t0 + 60000).title, /^Context 92000 tokens of 1000000;/);
+});

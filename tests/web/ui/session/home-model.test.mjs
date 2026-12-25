@@ -109,3 +109,13 @@ test('cardSession carries the attention block and the live PM', () => {
   assert.equal(M.cardSession(child, [child], NOW).pm, undefined, 'a parent that is not running is no PM to tell');
   assert.equal(M.cardSession(entry(), [], NOW).attention, undefined);
 });
+
+test('a provider session gets a badge with its usage; a plan session none',()=>{
+  const provider={id:'ogo',label:'OpenCode Go',model:'glm-5.3',billing:'subscription'};
+  const c=M.cardSession(entry({provider,usage:{context:92000,window:1000000,billing:'subscription',cost:null}}),[],NOW);
+  assert.deepEqual(c.provider,{label:'OpenCode Go',model:'glm-5.3',usage:'92k / 1.0M'});
+  const paid=M.cardSession(entry({provider:{...provider,billing:'per_token'},usage:{context:92000,window:1000000,billing:'per_token',cost:0.41}}),[],NOW);
+  assert.equal(paid.provider.usage,'92k / 1.0M · $0.41');
+  assert.equal(M.cardSession(entry({provider:{id:'gone',model:'m'}}),[],NOW).provider.label,'gone');
+  assert.equal(M.cardSession(entry({usage:{context:5}}),[],NOW).provider,undefined);
+});
