@@ -106,9 +106,10 @@ The collector rejects a row, not the whole push, for an unknown event, an unknow
 ### The collector
 
 - **The route.** `POST /api/stats/push` is not `_dashboard_only`, because it is called by another gateway, not by a browser or an agent. Its own guard requires a valid push token. The token's scope is `stats.push` only, so it can call no other route. Every other `/api/*` route refuses it.
-- **Tokens.** `<state>/stats/installs.json` (0600) holds `{name, token_sha256, scope, created, last_push, last_install}` for each install. A token is shown once, when the install is added. Revoking it deletes the entry, and the install's next push gets 401. Names match `[a-z0-9][a-z0-9-]{0,31}`, and `this` is reserved.
+- **Tokens.** `<state>/stats/installs.json` (0600) holds `{name, token_sha256, scope, created, last_push, last_install}` for each install. A token is shown once, when the install is added. Revoking it deletes the entry, and the install's next push gets 401. Names match `[a-z0-9][a-z0-9-]{0,31}`. `this` is reserved, and so is `all`, which the stats reader uses for every install.
 - **Rows.** `<state>/stats/installs/<name>/daily.jsonl` (0600) holds one row per day. A push replaces rows under a per-install file lock, written atomically, so two pushes from the same install can't interleave. The collector's own rollup isn't copied: the stats page reads it in place as install `this`.
 - **Rate limit.** 12 pushes per install per hour, then 429. The pusher pushes once an hour, so only a broken or hostile sender hits it.
+- **Collecting off.** Until the user turns collecting on, a push with a valid token gets 503 with `Retry-After`, so a sender backs off as it does for any 5xx. A token stays valid while collecting is off.
 - **Retention.** Rows older than 730 days are pruned on the next write for that install, and once a day for all installs. `devbox stats forget <install>` (also in Settings) deletes that install's folder and, unless `--keep-token` is given, its token.
 - **Reading.** `GET /api/stats?install=<name|all>` gains the install selector. `GET /api/stats/export` is the same data, read-only, with its own export token (scope `stats.read`), for Grafana. It can't push or forget.
 

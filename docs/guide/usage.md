@@ -33,3 +33,29 @@ Where the numbers come from:
 - Status-tick timings are kept in memory and written to `<state>/stats/perf.json` every 5 minutes and at shutdown.
 
 The rollup is `<state>/stats/daily.jsonl`, with one row per UTC day. A closed day is computed once and kept; today is computed again on every read. Rows hold only counts, durations, tokens, costs and enum fields (role, agent, model family, environment type, event kind). They have no session names, titles, URLs, paths or text. The files are `0600` in a `0700` folder. Each row is a list of `counters` and `histograms` keyed by a name and its fields (for example `agent.cost_usd {family, role}` or `perf.status_tick_seconds`), so the planned telemetry collector can reuse them. Percentiles are read from fixed histogram buckets, interpolated inside the bucket.
+
+### Collecting other installs' numbers
+
+A gateway can also be a **collector**: other gateways you run push their daily rows to it, and it keeps them per install. This is the private push described in [Telemetry](telemetry.md). Collecting is off until you turn it on (`collect` in `PATCH /api/stats/collector`; the switch on the Settings page arrives next). On the collector's machine, from your own terminal:
+
+- `devbox stats installs` lists the installs it knows: name, version, deploy type, OS, whether it has a token, and the last push.
+- `devbox stats add-install NAME` adds an install and prints its push token, **shown only this once**. Names are 1-32 lowercase letters, digits and dashes. `this` (the collector's own rows) and `all` are reserved.
+- `devbox stats revoke NAME` deletes the token, so the install's next push gets 401. Its rows stay.
+- `devbox stats forget NAME [--keep-token]` deletes the install's rows and, unless `--keep-token`, its token too.
+
+The three commands that change installs are refused inside a session, and the dashboard routes behind them are user actions, so an agent can't pair an install. `<state>/stats/installs.json` (`0600`) keeps only each token's SHA-256. Rows are in `<state>/stats/installs/NAME/daily.jsonl` (`0600`), one per day. A later push for the same day replaces the earlier row. Rows older than 730 days are pruned when the install pushes, and once a day.
+
+`GET /api/stats?install=NAME` reads one install's rows, and `install=all` sums every install with this one. The default is `this`. The Stats page's install selector arrives later.
+
+`POST /api/stats/push` takes a push token (`Authorization: Bearer dbxp_…`) and works with no other credential. The install comes from the token, never from the body. Every other route refuses a push token. Behind Cloudflare Access, the senders also need an Access service token. Give that token an Access application or policy that covers only `/api/stats/push`: a service token allowed on the whole hostname would reach the dashboard too. The route answers:
+
+| Code | When |
+|---|---|
+| 200 `{accepted, rejected, min_schema, pause_until?}` | Rows were checked one by one against [the catalog](telemetry.md#the-catalog). A row is rejected with a reason when it doesn't match, or when its day is in the future or more than 14 days old |
+| 400 | The body isn't a push: exactly `schema`, `install` and `rows` |
+| 401 | The token is missing, unknown or revoked |
+| 413 | Over 64 KiB on the wire, over 512 KiB decoded, over 14 rows, or over 2000 counters and histograms |
+| 429 with `Retry-After` | More than 12 pushes from the install in an hour |
+| 503 with `Retry-After` | Collecting is off |
+
+`PATCH /api/stats/collector` also sets `pause_until`, a UTC time like `2026-12-31T00:00:00Z` before which senders don't push, and `min_schema`, the lowest catalog schema the collector accepts.
