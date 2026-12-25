@@ -18,19 +18,20 @@ MAX_ROWS = 14
 PUSH_FILE = "push.json"
 
 
-def next_push(now=None, max_rows=MAX_ROWS):
+def next_push(now=None, max_rows=MAX_ROWS, meter=None):
     """{schema, install, rows}: the closed days not yet sent, oldest first, then today's open row, at most
     MAX_ROWS of them (the newest are kept). Days with nothing counted are left out, so a new install doesn't
-    send empty days. Raises telemetry_catalog.CatalogError if any part is not allowed in a push."""
+    send empty days. METER is the gateway's TickMeter, for the status ticks it has not flushed yet, so
+    today's row is what a push would carry at this moment. Raises telemetry_catalog.CatalogError if any part is not allowed in a push."""
     now = time.time() if now is None else now
-    rows = stats.report(since=max_rows, now=now)["days"]
+    rows = stats.report(since=max_rows, now=now, meter=meter)["days"]
     return _body(_pending(rows, sent_days())[-max_rows:])
 
 
-def export_body(now=None):
+def export_body(now=None, meter=None):
     """The same shape as next_push, with every row the rollup keeps, sent or not."""
     now = time.time() if now is None else now
-    rows = stats.report(since=stats.MAX_SINCE, now=now)["days"]
+    rows = stats.report(since=stats.MAX_SINCE, now=now, meter=meter)["days"]
     return _body([r for r in rows if not r["closed"] or _has_data(r)])
 
 

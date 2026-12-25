@@ -107,3 +107,11 @@ def test_todays_row_holds_a_counter_that_is_not_flushed_yet():
     today = push_body.next_push(now=NOW)['rows'][-1]
     assert today['day'] == day_ago(0) and today['closed'] is False
     assert {'name': 'telemetry.dropped', 'fields': {'reason': 'cap'}, 'value': 1} in today['counters']
+
+
+def test_todays_row_holds_a_status_tick_the_meter_has_not_flushed():
+    meter = stats.TickMeter()
+    meter.observe(0.01, now=NOW)
+    assert not any(h['name'] == 'perf.status_tick_seconds' for h in push_body.next_push(now=NOW)['rows'][-1]['histograms'])
+    today = push_body.next_push(now=NOW, meter=meter)['rows'][-1]
+    assert [sum(h['counts']) for h in today['histograms'] if h['name'] == 'perf.status_tick_seconds'] == [1]

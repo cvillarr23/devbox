@@ -56,7 +56,7 @@ async def test_export_is_a_download(dashboard):
 async def test_a_body_that_fails_validation_is_a_422_with_no_body(dashboard, monkeypatch):
     def bad():
         raise server.telemetry_catalog.CatalogError('bad field')
-    monkeypatch.setattr(server.push_body, 'next_push', bad)
+    monkeypatch.setattr(server.push_body, 'next_push', lambda meter=None: bad())
     response = await dashboard.get('/api/telemetry/preview')
     assert response.status == 422 and 'bad field' in (await response.json())['error']
 

@@ -888,21 +888,28 @@ async def stats_view(request):
 async def telemetry_preview(request):
     """GET /api/telemetry/preview: the next push body plus {consent, dev}. Read-only and open to the control
     socket for `devbox telemetry show`; the body is the one the pusher sends and holds no token."""
-    return await _push_view(push_body.next_push)
+    return await _push_view(request, push_body.next_push)
 
 
 async def telemetry_export(request):
     """GET /api/telemetry/export: every kept rollup row in the push shape, as a download."""
-    return await _push_view(push_body.export_body, {'Content-Disposition': 'attachment; filename="devbox-telemetry-export.json"'})
+    return await _push_view(request, push_body.export_body, {'Content-Disposition': 'attachment; filename="devbox-telemetry-export.json"'})
 
 
-async def _push_view(build, headers=None):
+async def _push_view(request, build, headers=None):
+    meter = request.app['runtime'].hub.meter
     try:
-        body = await asyncio.to_thread(build)
+        body = await asyncio.to_thread(_with_state, build, meter)
     except telemetry_catalog.CatalogError as exc:
         return web.json_response({'error': 'The push body failed validation, nothing shown: %s' % exc}, status=422)
-    body.update(consent=stats.telemetry_consent(), dev=bool(os.environ.get('DEVBOX_TELEMETRY_DEV')))
     return web.json_response(body, headers={'Cache-Control': 'no-store', **(headers or {})})
+
+
+def _with_state(build, meter):
+    """The push body plus {consent, dev}; reads files, so it runs off the event loop."""
+    body = build(meter=meter)
+    body.update(consent=stats.telemetry_consent(), dev=bool(os.environ.get('DEVBOX_TELEMETRY_DEV')))
+    return body
 
 
 PUSH_COMPRESSED_MAX = 64 * 1024
