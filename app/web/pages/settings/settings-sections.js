@@ -6,6 +6,7 @@ import {api} from './settings-api.js';
 import {UpdateBanner} from '../../ui/app/update-banner.js';
 import {describe as describeUpdate} from '../../ui/app/update-model.js';
 import {copyText} from '../../ui/base/cmd.js';
+import {PushPreview} from './telemetry-preview.js';
 
 const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
@@ -43,6 +44,7 @@ export function TelemetrySection() {
   const [consent, setConsent] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState(false);
   // Loads and writes share one counter, so a load that was in flight never lands after a newer answer.
   const ticket = useRef(0);
   const load = () => {
@@ -61,7 +63,7 @@ export function TelemetrySection() {
   };
   if (!consent) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
   const shown = telemetryView(consent);
-  return html`${error && html`<${Empty} err title=${error}/>`}<${Field} id="f-telemetry-send" label="Send anonymous usage data" hint=${shown.note}><${Switch} id="f-telemetry-send" label="Send anonymous usage data" checked=${shown.checked} disabled=${shown.disabled || busy} onChange=${send}/><//>`;
+  return html`${error && html`<${Empty} err title=${error}/>`}<${Field} id="f-telemetry-send" label="Send anonymous usage data" hint=${shown.note}><${Switch} id="f-telemetry-send" label="Send anonymous usage data" checked=${shown.checked} disabled=${shown.disabled || busy} onChange=${send}/><//>`<div><${Button} onClick=${() => setViewing(true)}>View next push<//></div>${viewing && html`<${PushPreview} onClose=${() => setViewing(false)}/>`}`;
 }
 
 // The collector: whether this gateway takes other installs' pushes, the installs that may push, and the controls
