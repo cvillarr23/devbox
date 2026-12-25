@@ -79,6 +79,7 @@ a.dx-btn { text-decoration: none }
 .dx-daybars .plot { height: 6rem; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--line) }
 .dx-daybars .col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end }
 .dx-daybars .bar { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0 }
+.dx-daybars .col.open .bar { background: repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px); outline: 1px solid var(--accent); outline-offset: -1px }
 .dx-daybars .col:hover .bar { background: var(--fg) }
 .dx-daybars .axis { display: flex; justify-content: space-between; color: var(--muted); font: var(--fs-xs)/1.2 var(--font-mono) }
 @media (max-width: 420px) { .dx-bars li { grid-template-columns: minmax(0, 1fr) auto } .dx-bars .track { grid-column: 1 / -1; grid-row: 2 } }

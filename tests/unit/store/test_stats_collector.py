@@ -242,3 +242,72 @@ def test_report_reads_one_install_or_all_summed():
 def test_the_collector_stays_out_of_the_helper_bundle():
     from devbox.install import bootstrap
     assert 'devbox/store/stats_collector.py' not in bootstrap.BUNDLE_APP_FILES
+
+
+def _counter(name, value, **fields):
+    return {'name': name, 'fields': fields, 'value': value}
+
+
+def _hist(name, counts, edges, **fields):
+    return {'name': name, 'fields': fields, 'edges': list(edges), 'counts': counts}
+
+
+def _fixture_row(day, counters, histograms=()):
+    return {'day': day, 'v': 1, 'closed': day != TODAY, 'counters': counters, 'histograms': list(histograms)}
+
+
+def _three_installs():
+    """Rows for three installs on two versions, small enough to total by hand."""
+    session = lambda n, family, effort, role='worker': _counter(  # noqa: E731
+        'agent.session', n, role=role, agent='claude', env_type='local', family=family, effort=effort)
+    spawn = lambda counts: _hist('perf.spawn_seconds', counts, (0.5, 1, 2, 5, 10, 30, 60, 120), env_type='local', agent='claude')  # noqa: E731
+    rows = {
+        'laptop': (INSTALL, [_fixture_row(YESTERDAY, [
+            session(2, 'opus', 'high'), session(1, 'sonnet-5', 'low', 'pm'),
+            _counter('agent.cost_usd', 3.0, family='opus', role='worker'), _counter('agent.cost_usd', 1.0, family='sonnet-5', role='pm'),
+            _counter('pr.merged', 2, role='worker'), _counter('agent.skill', 4, skill='other', family='opus', role='worker'),
+            _counter('error.event', 1, kind='stuck'), _counter('ui.feature', 5, feature='pm_rail')],
+            [spawn([0, 2, 0, 0, 0, 0, 0, 0, 0])])]),
+        'server': (dict(INSTALL, devbox_version='0.32.0'), [_fixture_row(YESTERDAY, [
+            session(3, 'opus', 'high'),
+            _counter('agent.cost_usd', 6.0, family='opus', role='worker'), _counter('pr.merged', 1, role='worker'),
+            _counter('error.event', 2, kind='stuck'), _counter('cli.command', 7, command='todo.add', result='ok')],
+            [spawn([0, 0, 2, 0, 0, 0, 0, 0, 0])])]),
+        'ci': (INSTALL, [_fixture_row(TODAY, [
+            session(4, 'opus', 'max'), _counter('agent.cost_usd', 2.0, family='opus', role='worker'),
+            _counter('error.event', 1, kind='stalled')])]),
+    }
+    for name, (install, installed) in rows.items():
+        collector.accept_push(collector.add(name), {'schema': 1, 'install': install, 'rows': installed}, now=NOW)
+
+
+def test_all_sums_three_installs_with_hand_computed_totals_and_splits():
+    _three_installs()
+    found = collector.report('all', 2, now=NOW)
+    s = found['summary']
+    assert s['sessions']['total'] == 2 + 1 + 3 + 4 == 10
+    assert s['sessions']['by_family_effort'] == {'opus': {'high': 5, 'max': 4}, 'sonnet-5': {'low': 1}}
+    assert s['cost']['usd'] == 3 + 1 + 6 + 2 == 12
+    assert s['cost']['by_family_role'] == {'opus': {'worker': 11}, 'sonnet-5': {'pm': 1}}
+    assert s['cost']['per_merged_pr'] == 4  # $12 over 3 merged PRs
+    assert s['skills'] == {'other': 4}
+    assert s['usage'] == {'ui': {'pm_rail': 5}, 'cli': {'todo.add': 7}, 'mcp': {}}
+    assert s['perf']['spawn']['local']['count'] == 4 and s['perf']['terminal_switch'] == {}
+    by_version = s['reliability']['by_version']
+    assert by_version['0.33.0']['sessions'] == 2 + 1 + 4 and by_version['0.33.0']['counts']['stuck'] == 1
+    assert by_version['0.33.0']['counts']['stalled'] == 1 and by_version['0.33.0']['per_100_sessions']['stuck'] == 14.3
+    assert by_version['0.32.0']['sessions'] == 3 and by_version['0.32.0']['per_100_sessions']['stuck'] == 66.7
+    assert s['reliability']['counts']['stuck'] == 3 and s['reliability']['counts']['stalled'] == 1
+
+
+def test_one_install_reads_only_its_own_rows():
+    _three_installs()
+    s = collector.report('server', 2, now=NOW)['summary']
+    assert s['sessions']['total'] == 3 and s['cost']['usd'] == 6
+    assert list(s['reliability']['by_version']) == ['0.32.0']
+
+
+def test_a_version_with_no_sessions_and_no_events_is_left_out():
+    _three_installs()
+    versions = collector.report('all', 2, now=NOW)['summary']['reliability']['by_version']
+    assert set(versions) == {'0.33.0', '0.32.0'}  # this gateway's own version has nothing in these rows

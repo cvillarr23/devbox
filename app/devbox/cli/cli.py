@@ -8,6 +8,7 @@ import re
 import socket
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 from devbox.paths import APP_ROOT
@@ -571,7 +572,13 @@ def run_report(args):
 def run_stats(args):
     if args.stats_action:
         return run_stats_installs(args)
-    found = request('/api/stats?since=%d' % args.since)
+    path = '/api/stats?since=%d' % args.since
+    if args.install:
+        path += '&install=' + urllib.parse.quote(args.install, safe='')
+    try:
+        found = request(path)
+    except RuntimeError as e:
+        return fail(str(e))
     print(json.dumps(found, indent=2) if args.json else '\n'.join(stats_lines(found)))
 
 
@@ -742,7 +749,8 @@ def stats_lines(found):
     """`devbox stats` as text: sessions, cost and reliability from the gateway's summary."""
     summary = found['summary']
     sessions, cost, reliability = summary['sessions'], summary['cost'], summary['reliability']
-    lines = ['Last %d days (UTC). Costs are estimates at list prices; nothing leaves this machine.' % found['since'], '',
+    lines = ['Last %d days (UTC). Costs are estimates at list prices; %s' % (found['since'], _origin(found.get('install'))),
+             'Install: %s' % (found.get('install') or 'this'), '',
              '%-13s %d%s' % ('Sessions', sessions['total'], _breakdown(sessions['by_role'])),
              '%-13s %s' % ('Agents', _pairs(sessions['by_agent']) or '-'),
              '%-13s p50 %s, p90 %s' % ('Lifetime', _duration(sessions['lifetime_seconds']['p50']),
@@ -759,6 +767,14 @@ def stats_lines(found):
     lines += ['', '%-13s p50 %s, p95 %s, %d failed of %d' % ('Status tick', _ms(tick['p50']), _ms(tick['p95']),
                                                             tick['failures'], tick['count'])]
     return lines
+
+
+def _origin(install):
+    if install in (None, 'this'):
+        return 'nothing leaves this machine.'
+    if install == 'all':
+        return 'this install and every install that pushes its daily totals here.'
+    return 'the daily totals %s pushed here.' % install
 
 
 def _breakdown(values, show=str):
@@ -1499,6 +1515,7 @@ def main():
         report.set_defaults(skip=[])
         stats = sub.add_parser('stats', help='usage, cost and reliability numbers of this install, from local data only')
         stats.add_argument('--since', metavar='DAYS', type=int, default=7, help='the last DAYS UTC days, today included (default 7)')
+        stats.add_argument('--install', metavar='NAME', help='numbers of an install that pushes to this gateway, or all for every install (default: this one)')
         stats.add_argument('--json', action='store_true')
         telemetry = sub.add_parser('telemetry', help='pair with a collector, turn sending on or off, show its state, or show and export what would be sent')
         telemetry.add_argument('action', choices=('on', 'off', 'pair', 'unpair', 'status', 'show', 'export'), nargs='?', default='status')
