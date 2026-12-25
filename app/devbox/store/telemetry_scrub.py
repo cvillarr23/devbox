@@ -1,0 +1,183 @@
+"""Turn raw measurements into catalog-safe values, and check a rollup row once more before it is sent.
+
+The catalog says what a row may hold; this module is the last check on what it does hold. `scan` drops a
+whole row on any match and never redacts and sends. Gateway only, so it is not in the remote helper bundle.
+Standard library, `redact` and the catalog only.
+"""
+import getpass
+import hashlib
+import re
+import socket
+from bisect import bisect_right
+from collections import namedtuple
+
+from devbox import redact
+from devbox.agents import usage
+from devbox.store import telemetry_catalog as catalog
+
+# Edges for the perf events of #303, which adds the events to the catalog.
+SPAWN_EDGES = (0.5, 1, 2, 5, 10, 30, 60, 120)  # seconds
+TERMINAL_SWITCH_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
+OTHER = 'other'
+EXTERNAL = '<external>'
+MIN_IDENTITY = 3  # a shorter user or host name would match inside ordinary values
+
+Frame = namedtuple('Frame', 'hash location')
+
+
+# Bucketing.
+
+def bucket_index(value, edges):
+    """The index of the bucket VALUE falls in: 0 below the first edge, len(EDGES) at or above the last."""
+    return bisect_right(edges, value)
+
+
+def histogram(samples, edges):
+    """Counts of SAMPLES per bucket, one more than there are EDGES."""
+    counts = [0] * (len(edges) + 1)
+    for sample in samples:
+        counts[bucket_index(sample, edges)] += 1
+    return counts
+
+
+# Names.
+
+def model_family(model_id):
+    """The catalog family of a model id, reusing the table that prices it."""
+    return usage.family(model_id)
+
+
+def skill_name(name):
+    """A skill's catalog name: `plugin:skill` as `plugin.skill`, and `other` unless it is bundled or public."""
+    name = str(name or '').replace(':', '.')
+    return name if name in catalog.BUNDLED_SKILLS + catalog.PUBLIC_SKILLS else OTHER
+
+
+def frames(tb):
+    """The innermost devbox frame of traceback TB as a `Frame(hash, location)`.
+
+    HASH is the first 8 hex characters of the unsalted SHA-256 of `module:function`, with no line number so it
+    survives small edits. LOCATION is that readable `module:function`, for `devbox telemetry show`. With no
+    devbox frame both stand for `<external>`. No path, message or local is read.
+    """
+    location = EXTERNAL
+    while tb is not None:
+        module = tb.tb_frame.f_globals.get('__name__', '')
+        if module == 'devbox' or module.startswith('devbox.'):
+            location = '%s:%s' % (module, tb.tb_frame.f_code.co_name)
+        tb = tb.tb_next
+    return Frame(hashlib.sha256(location.encode()).hexdigest()[:8], location)
+
+
+# k-anonymity.
+
+def fold_rare(counters, k=3):
+    """COUNTERS (a row's counter items) with each count below K folded into `other`.
+
+    A rare item's enum fields that allow `other` become `other`, and items whose fields then match are summed.
+    Fields that have no `other` stay, as do Number sums such as tokens and cost, which are not counts.
+    """
+    folded = {}
+    for item in counters:
+        event = catalog.EVENTS[item['name']]
+        fields = _folded_fields(event, item['fields']) if _rare(event, item, k) else dict(item['fields'])
+        key = (item['name'], tuple(sorted(fields.items())))
+        folded[key] = folded.get(key, 0) + item['value']
+    return [{'name': name, 'fields': dict(fields), 'value': value} for (name, fields), value in folded.items()]
+
+
+def _rare(event, item, k):
+    return isinstance(event.value, catalog.Int) and item['value'] < k
+
+
+def _folded_fields(event, fields):
+    return {name: OTHER if _allows_other(event.fields[name].type) else value for name, value in fields.items()}
+
+
+def _allows_other(type_):
+    return isinstance(type_, catalog.Enum) and not type_.many and OTHER in type_.values
+
+
+# Scanner.
+
+def scan(obj):
+    """The reason OBJ must not be sent, or None. Walks every string in it, keys included."""
+    return next(filter(None, map(_string_reason, _strings(obj))), None)
+
+
+def _strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for key, value in obj.items():
+            yield from _strings(key)
+            yield from _strings(value)
+    elif isinstance(obj, (list, tuple)):
+        for value in obj:
+            yield from _strings(value)
+
+
+def _string_reason(text):
+    return next((reason for reason, found in _rules() if found(text)), None)
+
+
+def _rules():
+    """(reason, test) pairs. The identity pattern is built on the first use, from the user and host name."""
+    return (
+        ('secret', _secret),
+        ('long_run', lambda t: bool(redact.HEX_RUN.search(t) or redact.BASE64_RUN.search(t))),
+        ('email', lambda t: bool(redact.EMAIL.search(t))),
+        ('url', lambda t: '://' in t),
+        ('ip', lambda t: bool(redact.IPV4.search(t) or redact.IPV6.search(t))),
+        ('path', lambda t: bool(redact.ABSOLUTE_PATH.search(t))),
+        ('hostname', lambda t: bool(redact.HOSTNAME.search(t))),
+        ('identity', _identity),
+    )
+
+
+def _secret(text):
+    return bool(redact.PRIVATE_KEY.search(text) or redact.SLACK_TOKEN.search(text)
+                or any(p.search(text) for p in redact.SECRET_PATTERNS) or '-----BEGIN' in text)
+
+
+_identity_pattern = []
+
+
+def _identity(text):
+    if not _identity_pattern:
+        _identity_pattern.append(_identity_regex(_local_names()))
+    return bool(_identity_pattern[0] and _identity_pattern[0].search(text))
+
+
+def _local_names():
+    """The user and host name of this machine, less any that is a word of the catalog (a host called `devbox`)."""
+    names = set()
+    for read in (getpass.getuser, socket.gethostname):
+        try:
+            names.add(read().lower())
+        except (OSError, KeyError):
+            pass
+    names |= {n.split('.')[0] for n in names}
+    return {n for n in names if len(n) >= MIN_IDENTITY and n not in _catalog_words()}
+
+
+def _catalog_words():
+    """Every `[._-]` separated word of a catalog name or enum value.
+
+    The identity rule matches on word boundaries, so a host called `devbox` would otherwise match inside
+    `devbox-msg` and drop every row that holds that value. The catalog has already vetted these words.
+    """
+    words = set()
+    for event in catalog.EVENTS.values():
+        values = [event.name, *event.fields]
+        for field in event.fields.values():
+            values.extend(getattr(field.type, 'values', ()))
+        for value in values:
+            words.update(re.split(r'[._-]', value.lower()))
+    return words
+
+
+def _identity_regex(names):
+    if not names:
+        return None
+    return re.compile(r'(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])' % '|'.join(map(re.escape, sorted(names))), re.IGNORECASE)
