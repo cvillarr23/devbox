@@ -1,0 +1,90 @@
+"""Stand-in model lists: OpenRouter, OpenCode (pay-as-you-go and Go), Ollama and a generic /v1/models.
+
+The replies keep the fields devbox reads from each source, trimmed from the live lists checked on
+2026-12-25, plus entries each filter must drop (no tools, an embedding, a model OpenRouter serves only
+through its batch API). `requests` logs every path asked for; `fail` makes every reply a 500.
+"""
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+OPENROUTER = {'data': [
+    {'id': 'z-ai/glm-5.3', 'context_length': 1000000, 'supported_parameters': ['tools', 'temperature'],
+     'pricing': {'prompt': '0.0000014', 'completion': '0.0000044', 'input_cache_read': '0.00000014'},
+     'endpoints': ['/api/v1/chat/completions', '/api/v1/messages', '/api/v1/responses']},
+    {'id': 'acme/no-tools', 'context_length': 32000, 'supported_parameters': ['temperature'],
+     'pricing': {'prompt': '0.000001', 'completion': '0.000001'}, 'endpoints': ['/api/v1/messages']},
+    {'id': 'acme/batch-only', 'context_length': 32000, 'supported_parameters': ['tools'],
+     'pricing': {'prompt': '0.000001', 'completion': '0.000001'}, 'endpoints': ['/api/v1/batches']},
+]}
+
+
+def _opencode(ident, api, kind='chat', tools=True, context=1000000, price=(1.4, 4.4)):
+    return {'id': ident, 'type': kind, 'capabilities': {'tools': {'supported': tools}}, 'limit': {'context': context},
+            'cost': {'text': {'input': {'price': price[0], 'cache': {'read': 0.14}}, 'output': {'price': price[1]}}},
+            'api': {api: {'base_url': 'https://example.invalid'}}, 'recommended_api': api}
+
+
+OPENCODE = {'object': 'list', 'data': [
+    _opencode('glm-5.3', 'messages'),
+    _opencode('kimi-k3.1-pro', 'chat-completions', price=(2.0, 10.0)),
+    _opencode('gpt-6-sol', 'responses', price=(2.0, 10.0)),
+    _opencode('text-embedding-3-small', 'embeddings', kind='embedding', tools=False),
+    _opencode('jev-1.14', 'systemone', kind='decision', tools=False),
+]}
+OPENCODE_GO = {'object': 'list', 'data': [_opencode('glm-5.3', 'messages'), _opencode('glm-5.3-flash', 'messages', price=(0.15, 0.5))]}
+OLLAMA_TAGS = {'models': [{'name': 'qwen3-coder:30b'}, {'name': 'llava:7b'}]}
+OLLAMA_SHOW = {
+    'qwen3-coder:30b': {'capabilities': ['completion', 'tools'], 'model_info': {'general.architecture': 'qwen3moe', 'qwen3moe.context_length': 262144}},
+    'llava:7b': {'capabilities': ['completion', 'vision'], 'model_info': {'llama.context_length': 4096}},
+}
+GENERIC = {'object': 'list', 'data': [{'id': 'local-model'}, {'id': 'other-model'}]}
+
+ROUTES = {'/api/v1/models': OPENROUTER, '/inference/v1/models': OPENCODE, '/inference/go/v1/models': OPENCODE_GO,
+          '/api/tags': OLLAMA_TAGS, '/v1/models': GENERIC}
+
+
+class MockModels:
+    """The server on a free local port, run on a daemon thread."""
+
+    def __init__(self):
+        self.requests, self.fail = [], False
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(self))
+        self.url = 'http://127.0.0.1:%d' % self.server.server_address[1]
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _handler(mock):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            mock.requests.append(self.path)
+            reply = ROUTES.get(self.path.partition('?')[0])
+            self._json(reply, 200 if reply else 404)
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            mock.requests.append(self.path + ' ' + str(body.get('model')))
+            reply = OLLAMA_SHOW.get(body.get('model')) if self.path == '/api/show' else None
+            self._json(reply, 200 if reply else 404)
+
+        def _json(self, reply, status):
+            if mock.fail:
+                reply, status = {'error': 'down'}, 500
+            data = json.dumps(reply if reply is not None else {'error': 'not found'}).encode()
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    return Handler

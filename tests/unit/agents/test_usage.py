@@ -222,3 +222,31 @@ def test_parse_autocompact():
     for bad in ('99999', '99k', '1001k', '2m', 'k', '1.5m', '-250k', 'big'):
         with pytest.raises(ValueError):
             usage.parse_autocompact(bad)
+
+
+def _provider_summary():
+    totals = {'input': 1000, 'output': 2000, 'read': 90_000, 'write_5m': 5000, 'write_1h': 0}
+    return {'context': 96_000, 'model': 'anthropic/claude-sonnet-4', 'totals': totals, 'cost': 0.5,
+            'models': {'anthropic/claude-sonnet-4': {'totals': totals, 'cost': 0.5}}, 'level': None, 'pct': 48,
+            'turn_cost': 0.03, 'cold_cost': 0.6}
+
+
+def test_a_per_token_provider_is_priced_by_its_own_list_not_claude_prices():
+    pricing = {'context': 1_000_000, 'price_in': 1.0, 'price_out': 4.0, 'price_read': 0.1, 'billing': 'per_token'}
+    got = usage.priced(_provider_summary(), pricing)
+    cost = round((1000 * 1.0 + 2000 * 4.0 + 90_000 * 0.1 + 5000 * 1.0) / 1e6, 4)
+    assert (got['window'], got['pct'], got['billing'], got['cost']) == (1_000_000, 9, 'per_token', cost)
+    assert got['models']['anthropic/claude-sonnet-4']['cost'] == cost
+    assert got['turn_cost'] == round(96_000 * 0.1 / 1e6, 4) and got['cold_cost'] == round(96_000 * 1.0 / 1e6, 4)
+    no_read = usage.priced(_provider_summary(), {**pricing, 'price_read': None})
+    assert no_read['turn_cost'] == round(96_000 * 1.0 / 1e6, 4)
+
+
+def test_a_subscription_or_unpriced_provider_shows_tokens_only():
+    for pricing in ({'context': 1_000_000, 'price_in': 1.0, 'price_out': 4.0, 'billing': 'subscription'},
+                    {'context': 64_000, 'billing': 'none'}):
+        got = usage.priced(_provider_summary(), pricing)
+        assert (got['cost'], got['turn_cost'], got['cold_cost'], got['billing']) == (None, None, None, pricing['billing'])
+        assert got['models']['anthropic/claude-sonnet-4']['cost'] is None and got['window'] == pricing['context']
+    unknown = usage.priced(_provider_summary(), None)
+    assert (unknown['window'], unknown['pct'], unknown['cost'], unknown['billing']) == (None, None, None, 'none')

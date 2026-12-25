@@ -177,6 +177,40 @@ def context_level(context, model, warn, high, window=None, hints=()):
             'cold_cost': _cold_cost(context, model)}
 
 
+def priced(summary, pricing):
+    """SUMMARY (summarize, context_level) of a session on a model provider, priced by PRICING: the provider's entry
+    for the model ({context, price_in, price_out, price_read, billing}, prices in USD per million tokens) or None.
+
+    The window is the model's context instead of the Claude guess, and None when the list gives none. Costs are
+    only for a per-token provider with prices; a subscription, Ollama or a generic URL shows tokens. PRICES never
+    applies here: a provider's model id can name a Claude model ("anthropic/claude-sonnet-4") at another price."""
+    pricing = pricing or {}
+    window = pricing.get('context')
+    billing = pricing.get('billing') or 'none'
+    price = _provider_price(pricing) if billing == 'per_token' else None
+    context = summary['context']
+    out = {**summary, 'window': window, 'billing': billing, 'pct': int(context * 100 / window) if window else None,
+           'cost': None, 'turn_cost': None, 'cold_cost': None}
+    out['models'] = {m: {**entry, 'cost': None} for m, entry in summary.get('models', {}).items()}
+    if price:
+        out['cost'] = round(sum(summary['totals'].get(f, 0) * price[f] for f in price) / 1_000_000, 4)
+        out['turn_cost'] = round(context * price['read'] / 1_000_000, 4)
+        out['cold_cost'] = round(context * price['write_1h'] / 1_000_000, 4)
+        out['models'] = {m: {**entry, 'cost': round(sum(entry['totals'].get(f, 0) * price[f] for f in price) / 1_000_000, 4)}
+                         for m, entry in summary.get('models', {}).items()}
+    return out
+
+
+def _provider_price(pricing):
+    """PRICES' shape from a provider's prices: cache writes at the input price, reads at the cache price when
+    the provider gives one. None without both input and output prices."""
+    inp, out = pricing.get('price_in'), pricing.get('price_out')
+    if inp is None or out is None:
+        return None
+    read = pricing.get('price_read')
+    return {'input': inp, 'output': out, 'read': inp if read is None else read, 'write_5m': inp, 'write_1h': inp}
+
+
 def summarize(path, keep=True):
     """{context, ttl, last_at, model, totals, cost, models, estimate} for the transcript at PATH, or None.
 

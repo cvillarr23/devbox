@@ -169,7 +169,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'auto_nudge', 'auto_approve_plans', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'stuck',
+                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'auto_nudge', 'auto_approve_plans', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'provider', 'stuck',
                          'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'waiting_on', 'holding', 'attention', 'rollup'}
     assert node['attention'] == {'level': 'needs', 'reason': 'plan', 'ref': '0-3', 'since': 1.0, 'rev': 0, 'workflow': 'pm',
                                  'steps': [{'id': 'children', 'state': 'done', 'n': 1, 'of': 1},
@@ -1347,3 +1347,82 @@ async def test_a_child_with_only_a_run_watch_holds_and_is_not_stalled(rt):
     await rt.hub.tick()
     node = rt.hub.tree('pm')['nodes']['kid']
     assert node['holding'] and node['waiting_on'] is None and node['ci_wait'] is None
+
+
+@pytest.mark.asyncio
+async def test_a_provider_session_shows_its_provider_and_a_chip_priced_by_its_model_list(rt, monkeypatch):
+    from devbox.agents import usage
+    from devbox.runtime import provider_models
+    totals = {'input': 1000, 'output': 1000, 'read': 0, 'write_5m': 0, 'write_1h': 0}
+    add(rt, 'cheap')
+    add(rt, 'plan')
+    add(rt, 'far', kind='ssh')
+    rt.sessions['cheap']['provider'] = _provider_record('ogo', 'glm-5.3')
+    rt.sessions['far']['provider'] = _provider_record('ogo', 'glm-5.3')
+    store.write_spawn('plan', {'agent': 'claude', 'model': 'sonnet', 'provider': 'ogo'})  # the agent can write this
+    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+    monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {
+        'context': 92_000, 'model': 'glm-5.3', 'totals': totals, 'cost': None, 'pct': 46, 'level': None,
+        'models': {'glm-5.3': {'totals': totals, 'cost': None}}})
+    config = {'label': 'OpenCode Go', 'anthropic_url': 'https://opencode.ai/inference/go/anthropic', 'models': 'opencode'}
+    monkeypatch.setattr(status_hub.providers, 'load', lambda: {'ogo': config})
+    entry = {'id': 'glm-5.3', 'context': 1_000_000, 'price_in': 1.4, 'price_out': 4.4, 'price_read': None, 'billing': 'subscription'}
+    monkeypatch.setattr(provider_models, 'cached', lambda ident, conf, model: entry if (ident, model) == ('ogo', 'glm-5.3') else None)
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf: True)
+    await rt.hub.tick()
+    node = rt.hub.nodes['cheap']
+    assert node['provider'] == {'id': 'ogo', 'label': 'OpenCode Go', 'model': 'glm-5.3', 'billing': 'subscription'}
+    assert {k: node['usage'][k] for k in ('context', 'pct', 'window', 'cost', 'billing')} == {
+        'context': 92_000, 'pct': 9, 'window': 1_000_000, 'cost': None, 'billing': 'subscription'}
+    assert rt.hub.nodes['plan']['provider'] is None and 'billing' not in rt.hub.nodes['plan']['usage']
+    assert rt.hub.nodes['far']['provider'] == node['provider']
+
+
+def _provider_record(ident, model):
+    """The provider record Runtime._record_provider keeps on a gateway entry."""
+    return {'provider': ident, 'base_url': 'https://x.example.com', 'key_ref': 'env:KEY', 'model': model, 'small_model': model}
+
+
+@pytest.mark.asyncio
+async def test_cold_model_lists_are_fetched_a_few_at_a_time_and_a_failing_one_backs_off(rt, monkeypatch):
+    from devbox.runtime import provider_models
+    for ident in ('a', 'b', 'c'):
+        add(rt, 's' + ident)
+        rt.sessions['s' + ident]['provider'] = _provider_record(ident, 'm')
+    monkeypatch.setattr(status_hub.providers, 'load', lambda: {i: {'anthropic_url': 'https://x.example.com', 'models': 'opencode'} for i in 'abc'})
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf: False)
+    now, asked, gate = [1000.0], [], asyncio.Event()
+    monkeypatch.setattr(status_hub.time, 'monotonic', lambda: now[0])
+
+    async def list_models(ident, timeout):
+        asked.append(ident)
+        await gate.wait()
+        return {'models': [], 'error': 'HTTP 500'}
+    monkeypatch.setattr(provider_models, 'list_models', list_models)
+
+    async def tick():
+        await rt.hub.tick()
+        for _ in range(10):
+            await asyncio.sleep(0)
+    await tick()
+    await tick()
+    assert asked == ['a', 'b']  # two at a time; a running ask isn't started again
+    gate.set()
+    await tick()
+    assert asked == ['a', 'b', 'c']
+    await tick()
+    now[0] += status_hub.WARM_EVERY
+    await tick()
+    assert asked.count('a') == 2  # asked again after a minute
+    now[0] += status_hub.WARM_EVERY
+    await tick()
+    assert asked.count('a') == 2  # then waits twice as long
+    now[0] += status_hub.WARM_EVERY
+    await tick()
+    assert asked.count('a') == 3 and rt.hub.nodes['sa']['provider']['billing'] == 'per_token'
+
+
+def test_the_backoff_doubles_up_to_its_ceiling():
+    assert status_hub._backed_off(None, 10) == (10 + status_hub.WARM_EVERY, status_hub.WARM_EVERY)
+    assert status_hub._backed_off((0, 120), 10) == (250, 240)
+    assert status_hub._backed_off((0, status_hub.WARM_MAX), 10) == (10 + status_hub.WARM_MAX, status_hub.WARM_MAX)

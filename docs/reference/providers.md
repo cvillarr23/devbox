@@ -181,10 +181,36 @@ A session in a remote environment (ssh, or the workers pod) runs on a provider t
 
 ### Compaction
 
-Claude Code doesn't know a provider model's context and assumes 1M tokens. The session's window is therefore the smaller of the role's setting (`sessions.autocompact`, `sessions.autocompact_pm`) and the provider's `context`. Claude Code keeps its own autocompact buffer inside that window, so devbox adds no headroom. Claude Code also raises a window under 100k tokens to 100k.
+Claude Code doesn't know a provider model's context and assumes 1M tokens. The model's context is therefore the smaller of the one its [model list](#model-lists) gives and the provider's `context`, or whichever of the two is set. The spawn waits up to 5 seconds for the list, which is usually cached. The session's window is the smaller of the role's setting (`sessions.autocompact`, `sessions.autocompact_pm`) and that context. Claude Code keeps its own autocompact buffer inside that window, so devbox adds no headroom. Claude Code also raises a window under 100k tokens to 100k. A resumed session keeps the window it was spawned with.
 
-- With a `context` under 100k, the spawn warns that the session will run past it before compacting.
-- With no `context` and no window for the role (a PM with `sessions.autocompact_pm` off), the spawn warns that the session won't compact before the provider refuses a long conversation.
+- With a context under 100k, the spawn warns that the session will run past it before compacting.
+- With no context from either source and no window for the role (a PM with `sessions.autocompact_pm` off), the spawn warns that the session won't compact before the provider refuses a long conversation.
+
+### Usage and billing
+
+A session's tree node and session entry carry `provider: {id, label, model, billing}` (`null` on the plan), local and remote alike. It comes from the provider the gateway's own entry keeps, never from `spawn.json`, which the agent can write. Its usage chip gets the model's window from the model list, and the share of it in use. How the provider bills decides whether the chip shows a cost:
+
+| `billing` | Providers | Cost |
+| --- | --- | --- |
+| `per_token` | `openrouter`, `opencode` pay-as-you-go | from the model list's prices. Cache writes are priced as input and cache reads at the read price, or the input price when the list has none. |
+| `subscription` | `opencode` with `/go/` in the URL (OpenCode Go) | none: tokens only |
+| `none` | `ollama`, `generic`, no `models` | none: tokens only |
+
+A provider session is never priced as a Claude model, even when its model id names one. Until its provider's list is cached, the chip shows no window and no cost. The status hub then reads the list in the background, two providers at a time and 15 seconds each at most. A provider whose list can't be read is asked again after a minute, then after twice the previous wait, up to 15 minutes.
+
+### Model lists
+
+The New session and New child forms fill their Model field from the provider's model list. `models` names where it comes from. devbox sends no key, because these lists don't need one:
+
+| `models` | Read from | Listed |
+| --- | --- | --- |
+| `openrouter` | `https://<host>/api/v1/models` | models with `tools` in `supported_parameters` that OpenRouter serves on its Messages endpoint. Context and per-token prices. |
+| `opencode` | `anthropic_url` without its trailing `/anthropic`, plus `/v1/models` | `chat` models whose `capabilities.tools` is supported. Context and prices per 1M. A model served on the Responses API is for Codex, the others for Claude Code. Free models are listed at $0. |
+| `ollama` | `<anthropic_url>/api/tags`, then `/api/show` for each model, four at a time | models whose capabilities include `tools`. The model's maximum context (`<family>.context_length`), which can be more than the `num_ctx` it runs with: set `context` for that. No prices. |
+| `generic` | `<anthropic_url>/v1/models` | every id. The reply says nothing about tools, context or price. A URL that needs a key to list its models gives the error below. |
+| empty | — | nothing: the Model field takes any text |
+
+A list is cached on the gateway for ten minutes per provider, and a Settings edit to the provider's URLs or `models` reads it again. A list that can't be read in 10 seconds isn't cached: the form shows the error, lets you type the model and offers Retry. On a remote environment, a provider whose URL is on `localhost` or a loopback address is on the target, not the gateway. The gateway doesn't read its list, and the form takes any text.
 
 ### Restarts and reconnects
 
@@ -242,14 +268,21 @@ These are the interfaces that model lists, spawning and the session picker build
 - `write_personal(id, key, bao=None) -> ref`.
 - `operation(request)`: the `provider-key` helper operation (`action` `check` with `refs`, or `write` with `provider` and `key`, plus `addr`, `namespace` and `label`).
 
+`devbox.runtime.provider_models` (gateway only):
+
+- `async list_models(id, timeout=10)`: the [model list](#model-lists), cached. Raises `KeyError` for an unknown id.
+- `cached(id, config, model)`: the cached entry for one model, plus `billing`, or `None`. It never fetches.
+- `for_agent(result, agent)`, `billing(config)`, `loopback(config)`.
+
 Code that runs a session with a provider resolves the key at spawn time and passes it only in the agent's process environment. It must not write the key into session metadata or an env dump.
 
 ### HTTP
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. |
+| `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
 | `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to the personal path and replaced by its reference). `?create=1` returns 409 if the id exists. Returns the listing. |
+| `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol}], billing, source, free_text, reason?, error?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, it couldn't be read (`error`), or the provider is on the target (`reason`). 404 for an unknown id. |
 | `DELETE /api/providers/{id}?base_version=` | dashboard user action | Removes a `local.toml` entry. Refused for a `config.toml`-only entry or one an environment names. Returns the listing. |
 
 `version` is a hash of the merged `[providers]` tables. A write whose `base_version` is stale gets 409 with the current listing. The order of a save with a pasted key is: validate, check the version, write the key, save the reference. If the last step fails, the 503 error says the key was saved to your path and the provider was not.
