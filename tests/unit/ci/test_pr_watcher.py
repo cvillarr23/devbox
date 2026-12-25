@@ -1150,7 +1150,7 @@ def test_a_wait_ends_at_once_when_the_gateways_gh_is_not_logged_in(waits, monkey
     gh_fails(monkeypatch, RuntimeError(LOGGED_OUT))
     wait_cycle(rt, now=1015)
     assert sent == [("c1", "github", "Stopped waiting for CI on o/r#5: the gateway's gh is not logged in "
-                                     "(Settings → GitHub, gh auth login or GH_TOKEN) (https://github.com/o/r/pull/5)")]
+                                     "(Settings → Integrations → GitHub, gh auth login or GH_TOKEN) (https://github.com/o/r/pull/5)")]
     assert not pr_watcher.ci_waits.pending()
 
 

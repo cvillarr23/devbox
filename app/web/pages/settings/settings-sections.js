@@ -150,7 +150,8 @@ function DeviceCode({login}) {
 
 // The gateway's gh login. The gateway runs gh's device flow; the browser only sees the one-time code,
 // the URL to enter it at and a status, never the token.
-export function GitHubSection() {
+// onState(status) hears each status this section shows, so a row around it can follow a login or logout.
+export function GitHubSection({onState} = {}) {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -162,6 +163,7 @@ export function GitHubSection() {
     return api('/api/github').then((s) => { if (mine === ticket.current) { setState(s); setError(''); } },
       (e) => { if (mine === ticket.current) setError(e.message); });
   };
+  useEffect(() => { if (state && onState) onState(state); }, [state]);
   const login = (state && state.login) || {state: 'idle'};
   const pending = login.state === 'pending';
   usePoll(load, pending ? 3000 : 60000);

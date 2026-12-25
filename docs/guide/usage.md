@@ -38,7 +38,7 @@ The rollup is `<state>/stats/daily.jsonl`, with one row per UTC day. A closed da
 
 A gateway can also be a **collector**: other gateways you run push their daily rows to it, and it keeps them per install. This is the private push described in [Telemetry](telemetry.md). Collecting is off until you turn it on.
 
-In the dashboard, **Settings → Telemetry → Collector** has it all in one place:
+In the dashboard, **Settings → Privacy & security → Telemetry → Collector** has it all in one place:
 - the **Collect from other installs** switch;
 - the installs, each with its version, deploy type, OS and last push, and Revoke and Forget buttons that ask first;
 - **Add an install**, which shows the new push token once;

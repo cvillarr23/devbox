@@ -141,6 +141,10 @@ Delegated-control tools are not exposed yet.
 
 `/settings` in the dashboard (`GET`/`PATCH /api/settings`) shows the gateway-wide settings below with each value's source, and saves changes to `local.toml` next to the user config, never to `config.toml`. A value is resolved as environment variable, then `local.toml`, then `config.toml`, then the default. One set by an environment variable is read-only on the page, which names the variable. Where a setting also takes an older variable name, the new name wins and the page names whichever one set it. A wrong-typed value in a file is ignored and the next layer shows through. The page writes with a small TOML writer: other keys stay, hand-written comments in `local.toml` do not, and a `local.toml` that doesn't parse is left untouched and the save is refused. Saving is a dashboard-only user action like the others in [Acting as the user](#acting-as-the-user): an agent on the control socket can read settings but not change them.
 
+The page has a category list on the left: General, Agents, Attention, Messages, Appearance, Widgets, Integrations, Privacy & security and System. The selected category's cards fill the rest of the width, and its cards are listed under it as jump links. **Filter settings** at the top of the list matches a setting's title, key and description across every category. Each category and card has a link, like `/settings#integrations/github`. On a phone the list comes first and a category opens full screen with a Back link. A saved change that needs a restart shows a strip over the pane, naming the settings, with **Restart gateway**.
+
+**Agents** lists the agent CLIs, whether the gateway finds each on its `PATH`, and Claude's settings. **Integrations** lists the outside services: GitHub, Jira, Vault / OpenBao, Environments, Model providers ([Providers](providers.md)) and Peers. **Widgets** sets the default sidebar for worker and PM sessions: the order (drag a row's handle, or focus it and use the arrow keys), which widgets show and which start folded. A session's own layout menu still changes its own sidebar.
+
 | Setting | Key in `local.toml` | Environment variable | Takes effect |
 | --- | --- | --- | --- |
 | Default environment | `general.default_environment` | `DEVBOX_DEFAULT_ENVIRONMENT` | After a gateway restart |
@@ -187,9 +191,9 @@ Delegated-control tools are not exposed yet.
 | OIDC role | `secrets.oidc_role` | `DEVBOX_SECRETS_OIDC_ROLE` or `DEVBOX_BAO_ROLE` | After a gateway restart |
 | OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
 | Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` |
-| Default widget layout (saved from a session's layout menu, not shown on the Settings page) | `widgets.layout` | none | At once |
+| Default sidebar layout per level (Settings → Widgets, or a session's layout menu) | `widgets.layout` | none | At once |
 
-The page also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out), **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
+Privacy & security also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out). System has **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
 
 **Environments** lists every target with the file it comes from and has **Test**, **Bootstrap** and **Doctor** for each one. Test reaches the target (for Kubernetes, finds its one ready pod), prints its `python3` version and greets the helper without installing anything; when the helper is missing or another release it says so, and Bootstrap installs or updates it (the same as `devbox env bootstrap <name>`). Doctor shows `devbox doctor` as the target's helper sees it.
 
@@ -296,7 +300,7 @@ Limits:
 
 ## GitHub login
 
-**Settings → GitHub** logs the gateway's `gh` in through `gh auth login --web` ([GitHub login](../guide/github.md)). It has no settings of its own. `GH_TOKEN` or `GITHUB_TOKEN` in the gateway's environment wins over the stored login, and the page then turns off **Log in** and **Log out**. `GH_CONFIG_DIR`, if set, moves the stored login as it does for any `gh`.
+**Settings → Integrations → GitHub** logs the gateway's `gh` in through `gh auth login --web` ([GitHub login](../guide/github.md)). It has no settings of its own. `GH_TOKEN` or `GITHUB_TOKEN` in the gateway's environment wins over the stored login, and the page then turns off **Log in** and **Log out**. `GH_CONFIG_DIR`, if set, moves the stored login as it does for any `gh`.
 
 ## Token port
 

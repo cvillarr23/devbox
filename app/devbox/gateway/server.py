@@ -11,6 +11,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import signal
 import tempfile
 import zlib
@@ -1703,11 +1704,17 @@ async def settings(request):
 
 
 async def settings_about(request):
-    """GET /api/settings/about: what the Security and About sections show, none of it secret."""
+    """GET /api/settings/about: what the Security, About and Agents sections show, none of it secret."""
     return web.json_response({'version': release.version(), 'install': _install_type(), 'auth_mode': request.app['auth'],
                               'user_actions': request.app['user_actions'], 'token_port': request.app['token_port'] is not None,
                               'logs': _log_hint(), 'token_login': bool(request.app['token']),
-                              'environments_file': str(environments.path()), 'environments_local_file': str(environments.local_path())})
+                              'environments_file': str(environments.path()), 'environments_local_file': str(environments.local_path()),
+                              'agents': _agent_clis()})
+
+
+def _agent_clis():
+    """{agent: {installed}} for the agent CLIs on the gateway's PATH; a PATH lookup only, so the page stays fast."""
+    return {agent: {'installed': bool(shutil.which(agent))} for agent in child_session.AGENTS}
 
 
 def _install_type():

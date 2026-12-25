@@ -133,6 +133,13 @@ def test_every_registry_env_var_is_documented():
         assert "`%s`" % setting.key in docs, setting.key
 
 
+def test_every_shown_setting_has_a_label_and_the_api_sends_it(home):
+    shown = [s for s in settings_registry.SETTINGS if not s.hidden]
+    assert [s.key for s in shown if not s.label.strip()] == []
+    described = {f["key"]: f["label"] for section in settings_registry.describe() for f in section["settings"]}
+    assert described == {s.key: s.label for s in shown}
+
+
 def test_sessions_get_the_effective_open_target_unless_env_has_one(home, monkeypatch):
     (home / "local.toml").write_text('[general]\nopen_target = "remote"\n')
     assert spawn.open_target_env({})["DEVBOX_OPEN_TARGET"] == "remote"
@@ -255,6 +262,9 @@ async def test_settings_page_and_about(dashboard, monkeypatch):
     about = await r.json()
     assert about["install"] == "native" and about["auth_mode"] == "token" and about["token_login"] is True
     assert about["user_actions"] == "all" and "gateway.log" in about["logs"]
+    monkeypatch.setattr(server.shutil, "which", lambda name: "/usr/bin/claude" if name == "claude" else None)
+    about = await (await client.get("/api/settings/about")).json()
+    assert about["agents"] == {"claude": {"installed": True}, "codex": {"installed": False}}
     assert app["token"] not in await r.text() and app["token"] not in await (await client.get("/api/settings")).text()
 
 

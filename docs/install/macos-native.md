@@ -84,7 +84,7 @@ An upgrade needs no sudo when the hostname is unchanged: the hosts file is only 
 
 ### Updating from devbox
 
-devbox checks for new releases itself ([Updates](../guide/updates.md#updates)) and shows a banner on the dashboard when one is out. **Update now** in the banner, under Settings → Updates or `devbox update` installs it the same way:
+devbox checks for new releases itself ([Updates](../guide/updates.md#updates)) and shows a banner on the dashboard when one is out. **Update now** in the banner, under Settings → System → Updates or `devbox update` installs it the same way:
 
 1. It waits until nothing would be interrupted: no agent is working or waiting on a prompt, nobody is typing into a session and no session is starting. Update now tells you what it is waiting for and offers to update anyway; `devbox update --force` does the same.
 2. It runs this release's `scripts/install-macos.sh --version X.Y.Z`. From the dashboard that runs detached with `--unattended --require-verified`, in its own process session so it outlives the gateway it restarts. `devbox update` runs it in your terminal, where it can ask for sudo.

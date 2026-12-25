@@ -93,7 +93,7 @@ Content-Encoding: gzip
 
 The collector rejects a row, not the whole push, for an unknown event, an unknown field, a value outside its type, a `day` in the future or more than 14 days old, or a `schema` it doesn't accept. One bad row then doesn't block the days after it.
 
-`pause_until` and `min_schema` are the collector's controls (Settings → Telemetry on the collector). `pause_until` stops all pushes until that time. A sender whose schema is below `min_schema` stops and shows "update devbox to keep sending". Neither can make a sender send more, or send anything it wouldn't otherwise send.
+`pause_until` and `min_schema` are the collector's controls (Settings → Privacy & security → Telemetry on the collector). `pause_until` stops all pushes until that time. A sender whose schema is below `min_schema` stops and shows "update devbox to keep sending". Neither can make a sender send more, or send anything it wouldn't otherwise send.
 
 ### Transport
 
@@ -126,7 +126,7 @@ There is one decision, read in this order, and the first match wins:
 
 The settings are entries in `devbox/store/settings_registry.py` (`Setting(..., env='DEVBOX_TELEMETRY')`). An env value shows as locked on the Settings page, the way every env-set setting already does.
 
-Pairing is the consent. The Settings → Telemetry card lists what is sent and what is never sent, has a "View next push" button that shows the exact bytes, and saves the collector URL and tokens only when the user presses "Pair and start sending". Pairing and the Send switch are `_user_action` routes, so an agent can't pair an install or turn sending on. Unpairing, or any source turning telemetry off, stops the pusher at once. Local stats are kept whatever the consent, because they never leave the machine.
+Pairing is the consent. The Settings → Privacy & security → Telemetry card lists what is sent and what is never sent, has a "View next push" button that shows the exact bytes, and saves the collector URL and tokens only when the user presses "Pair and start sending". Pairing and the Send switch are `_user_action` routes, so an agent can't pair an install or turn sending on. Unpairing, or any source turning telemetry off, stops the pusher at once. Local stats are kept whatever the consent, because they never leave the machine.
 
 The push token and the Access service token are kept in `<state>/stats/push-token` (0600), not in config.toml. They are never exported into session env.
 

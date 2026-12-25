@@ -17,6 +17,8 @@ export {List, ListGroup, Row, Check} from './containers/list.js';
 export {Section, Stack} from './containers/section.js';
 export {RailRow, RailGroup, RailActions, RailFold, StateDot, LevelDot} from './containers/rail.js';
 export {Splitter} from './containers/splitter.js';
+export {SettingsShell, CategoryNav, ServiceList, ServiceRow} from './containers/settings-shell.js';
+export {SortableList} from './containers/sortable.js';
 export {TabBar} from './containers/tabbar.js';
 export {PromptCard} from './containers/prompt-card.js';
 export {Thread, Compose} from './containers/thread.js';
