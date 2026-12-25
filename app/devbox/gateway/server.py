@@ -852,7 +852,7 @@ def _refuse_agent_widget_write(request):
         raise widgets.AccessDenied("agents write widgets with 'devbox widget' (the widget operation), not this route")
 
 
-FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links')  # what /api/info lists for every gateway
+FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports')  # what /api/info lists for every gateway
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
 
 

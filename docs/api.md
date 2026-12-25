@@ -13,6 +13,7 @@ Call [`GET /api/info`](#gateway-info) first and hide what the gateway's `feature
 - [Links, browser and environments](#links-browser-and-environments)
 - [Relayed operations](#relayed-operations)
 - [Event streams](#event-streams)
+- [Listening ports](#listening-ports)
 - [Terminal websocket](#terminal-websocket)
 - [Other routes](#other-routes)
 
@@ -83,7 +84,7 @@ action** checks and most 404s have a plain-text body.
 `GET /api/info`
 
 ```json
-{"version": "0.32.44", "features": ["events-stream", "answer", "input", "messages", "links", "browser"],
+{"version": "0.32.44", "features": ["events-stream", "answer", "input", "messages", "links", "ports", "browser"],
  "auth_mode": "token", "user_actions": "all", "token_port": false,
  "public_url": "https://devbox.example.com", "server_time": 1767614405.2}
 ```
@@ -318,7 +319,7 @@ comment comes every 25 seconds. A gateway serves at most 64 streams; past that i
 
 A node holds `name`, `uid`, `title`, `parent`, `parent_gone`, `kind`, `handoff`, `auto_nudge`, `auto_approve_plans`,
 `children`, `environment`, `connection`, `state`, `stuck`, `agents`, `prompts`, `unread`, `last_activity_at`,
-`branch`, `usage`, `provider`, `typing`, `typing_by`, `last_remote_open`, `links`, `link_ids`, `pr`, `prs`,
+`branch`, `ports` (see [Listening ports](#listening-ports)), `usage`, `provider`, `typing`, `typing_by`, `last_remote_open`, `links`, `link_ids`, `pr`, `prs`,
 `work_item`, `ended_at`, `ci_wait`, `waiting_on`, `holding`, `needs_open`, `todo`, `blockers`, `widget_revs`,
 `attention`, `rollup` (on a PM) and, on a tree stream, `depth`.
 
@@ -332,6 +333,34 @@ A node holds `name`, `uid`, `title`, `parent`, `parent_gone`, `kind`, `handoff`,
 `ref` is present when the cause names something, such as a PR. `prompt_id`, `prompt_type` and `pm` (`""` without a
 parent) come only when `reason` is `prompt`, `question` or `plan` and there is a prompt record. See
 [attention](design/attention.md).
+
+## Listening ports
+
+With the `ports` feature, every node of the streams and the tree snapshot carries `ports`: the TCP ports that the
+session's processes listen on, on loopback or on every address. Session entries and `/status` do not carry it, and
+it is not a session entry's `port`, which is the session's terminal.
+
+```json
+"ports": [{"port": 3000, "address": "127.0.0.1", "pid": 4123, "command": "node server.js"}]
+```
+
+At most 20 entries, lowest port first; one port can appear once per `address`. `command` has recognised secrets
+removed, best effort, and is cut at 200 characters. `[]` means the session listens on nothing. `null` means unknown:
+a macOS host or target, a helper that predates the field, or an unreachable session.
+
+To show a port to the user, turn it into a URL. `environment` on the node says where the session runs:
+
+1. **Session on the gateway** (`environment` is `local`): the URL is `http://127.0.0.1:<port>` on the gateway's
+   loopback, or `http://[::1]:<port>` when `address` is `::1`.
+2. **Session on a remote target:** `POST /api/sessions/{name}/forward` with `{"port"}` answers the URL, again on the
+   gateway's loopback. The forward reaches `127.0.0.1` on the target, so a server bound only to `::1` or to another
+   loopback address cannot be forwarded. One connection through it lasts at most 5 minutes.
+
+Then either open the URL in the gateway's own Chrome, with `POST /api/sessions/{name}/open` and
+`{"url", "target": "remote"}` (what `devbox-open --target remote` does; needs the `browser` feature, and the screen
+is under `/browser/`), or in the user's browser. The user's browser reaches the gateway's loopback only when it runs
+on the gateway host. From another machine, use `http://<gateway host>:<port>` for a gateway session listening on
+`0.0.0.0` or `::` whose port the network lets through; devbox does not publish or proxy it.
 
 ## Terminal websocket
 
