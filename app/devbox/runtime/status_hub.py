@@ -20,6 +20,7 @@ from devbox.ci import ci_waits
 from devbox.store import devbox_store as store
 from devbox.store import counter_spool
 from devbox.store import events
+from devbox.store import providers
 from devbox.store import settings_registry
 from devbox.store import stats
 from devbox.store import telemetry_catalog as catalog
@@ -27,6 +28,7 @@ from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
 from devbox.runtime import attention
+from devbox.runtime import provider_models
 from devbox.runtime import stalls
 from devbox.runtime import stuck
 from devbox.widgets import widgets
@@ -35,6 +37,10 @@ from devbox.store import work_items
 DEPTH = 2           # default subtree depth below the root
 STALE = 5           # seconds after the last good tick when readers stop trusting the cache
 LOG_EVERY = 60      # seconds between two logged tick failures
+WARM_EVERY = 60     # seconds before the hub asks again for a model list it could not read; doubles per failure
+WARM_MAX = 900      # the longest wait between two such asks
+WARM_AT_ONCE = 2    # background model-list asks running at a time
+WARM_TIMEOUT = 15   # seconds one background ask may take in all
 MAX_STREAMS = 64    # open event streams, all PM pages and gateway-wide streams together
 UNAVAILABLE = {'state': 'unavailable', 'agents': []}
 
@@ -88,6 +94,9 @@ class StatusHub:
         self._first_seen = {}  # (name, cause key) -> when a cause with no stamp of its own was first seen
         self._todo_revs = {}  # name -> (todo widget rev, when it last changed); progress for stall detection
         self._attention_writes = {}  # name -> [change], applied to attention.json on the next tick's worker thread
+        self._cold_providers = set()  # provider ids of sessions whose model list was not cached at the last tick
+        self._warm_after = {}  # provider id -> (monotonic time before which it isn't asked again, its wait)
+        self._warming = {}  # provider id -> its background ask still running
         self.meter = stats.TickMeter()  # tick durations and failures, for GET /api/stats
         self._observed = {}  # name -> the stats observation its sidecar last recorded
 
@@ -123,7 +132,8 @@ class StatusHub:
     async def _tick(self):
         rt = self.runtime
         entries = {n: {'local': e['target']['type'] == 'local', 'env_type': e['target']['type'], 'cwd': e.get('cwd', ''),
-                       'environment': e.get('environment', ''), 'connection': e.get('connection', '')}
+                       'environment': e.get('environment', ''), 'connection': e.get('connection', ''),
+                       'provider': e.get('provider')}
                    for n, e in rt.sessions.items()}
         remote_states = dict(rt.remote_states)
         self._observe_snapshot_ages(entries, dict(rt.remote_fetched))
@@ -131,6 +141,25 @@ class StatusHub:
         spooled, rt.spooled_telemetry = rt.spooled_telemetry, {}
         statuses, metas, prs, counts, waits, judging = await asyncio.to_thread(self._compute, entries, remote_states, writes, spooled)
         self._update(entries, statuses, metas, prs, counts, waits, judging)
+        self._warm_models()
+
+    def _warm_models(self):
+        """Fetch the model list of each provider a session runs on and the cache lacks, in the background, so the
+        usage chip has the model's window and prices without anyone opening a form. A few asks run at a time, each
+        within WARM_TIMEOUT, and a provider whose list can't be read waits longer after each failure."""
+        now = time.monotonic()
+        for ident in sorted(self._cold_providers):
+            if len(self._warming) >= WARM_AT_ONCE:
+                return
+            if ident not in self._warming and now >= self._warm_after.get(ident, (0, 0))[0]:
+                self._warming[ident] = asyncio.ensure_future(self._warm(ident))
+
+    async def _warm(self, ident):
+        try:
+            ok = await _warmed(ident)
+        finally:
+            self._warming.pop(ident, None)
+        self._warm_after[ident] = (0, 0) if ok else _backed_off(self._warm_after.get(ident), time.monotonic())
 
     @staticmethod
     def _observe_snapshot_ages(entries, fetched):
@@ -150,6 +179,8 @@ class StatusHub:
         levels = (settings_registry.get('sessions.context_warn_tokens'), settings_registry.get('sessions.context_high_tokens'),
                   usage.parse_context_window(settings_registry.get('sessions.context_window')))
         discovered = agent_process.processes() if local else []
+        registry = providers.load() if any(e.get('provider') for e in entries.values()) else {}
+        cold = set()
         statuses, metas, counts = {}, {}, {}
         spooled = dict(spooled or {})  # name -> telemetry counters its session's code spooled
         for name, entry in entries.items():
@@ -166,6 +197,11 @@ class StatusHub:
                     # A helper without the prompts and branch features sends neither: show none.
                     status = {'branch': '', **remote_states.get(name, UNAVAILABLE)}
                     status['unread'] = status.get('unread', 0) + message_router.queued_count(name)
+                provider = _session_provider(entry.get('provider'), registry)
+                if provider:
+                    status = _with_provider(status, provider, registry.get(provider['id']))
+                    if _list_cold(provider, registry):
+                        cold.add(provider['id'])
                 status['typing'] = store.typing_holders(name)  # the lease lives in the gateway's store
                 metas[name] = store.read_meta(name)
                 counts[name] = widgets.counters(name)
@@ -188,6 +224,7 @@ class StatusHub:
         self._log_signals(statuses)
         self._record_stats(entries, statuses)
         _count_spooled(spooled, statuses, metas)
+        self._cold_providers = cold
         judging = {'records': {n: store.read_attention(n) for n in statuses}, 'settings': _attention_settings()}
         return statuses, metas, prs, counts, _wait_nodes(now), judging
 
@@ -663,11 +700,62 @@ def _launch_models(name):
     return ((store.read_resume(name) or {}).get('model') or '',)
 
 
+async def _warmed(ident):
+    """Whether provider IDENT's model list was read within WARM_TIMEOUT. A failure is logged: the chip goes without
+    the model's window and prices until a later ask reads it."""
+    try:
+        result = await asyncio.wait_for(provider_models.list_models(ident, WARM_TIMEOUT), WARM_TIMEOUT)
+    except Exception as exc:
+        result = {'error': str(exc) or type(exc).__name__}
+    if 'error' in result:
+        print('status hub: model list of %s: %s' % (ident, result['error']), flush=True)
+    return 'error' not in result
+
+
+def _backed_off(previous, now):
+    """(time before which a provider isn't asked again, the wait) after a failed ask: WARM_EVERY, then twice the
+    previous wait, up to WARM_MAX."""
+    wait = min(WARM_MAX, previous[1] * 2) if previous and previous[1] else WARM_EVERY
+    return now + wait, wait
+
+
+def _session_provider(record, registry):
+    """{id, label, model, billing} of the provider a session runs on, or None for the plan. RECORD is the
+    provider the gateway's entry keeps for the session (Runtime._record_provider), never its spawn.json, which
+    its agent can write; REGISTRY is providers.load(). A provider since removed from Settings still shows by its id."""
+    ident = (record or {}).get('provider')
+    if not isinstance(ident, str) or not ident:
+        return None
+    config = registry.get(ident) or {}
+    return {'id': ident, 'label': config.get('label') or ident, 'model': record.get('model') or '',
+            'billing': provider_models.billing(config) if config else 'none'}
+
+
+def _with_provider(status, provider, config):
+    """STATUS with the session's PROVIDER, and its usage priced by the cached model list of the provider's
+    Settings entry CONFIG: the model's window, and a cost only where the provider bills per token."""
+    summary = status.get('usage')
+    if isinstance(summary, dict) and isinstance(summary.get('context'), (int, float)):
+        pricing = provider_models.cached(provider['id'], config, provider['model']) if config else None
+        status = {**status, 'usage': usage.priced(summary, pricing)}
+    return {**status, 'provider': provider}
+
+
+def _list_cold(provider, registry):
+    """Whether the provider is in Settings and its model list isn't cached, so the hub reads it in the background."""
+    config = registry.get(provider['id'])
+    return bool(config) and not provider_models.fresh(provider['id'], config)
+
+
 def usage_chip(usage):
-    """What the rail needs of a session's usage: context size, cache lifetime, the time of the last turn and the cost level."""
+    """What the rail needs of a session's usage: context size, cache lifetime, the time of the last turn and the cost
+    level, and on a provider the model's window, the cost so far and how the provider bills."""
     if not isinstance(usage, dict):
         return None
-    return {k: usage.get(k) for k in ('context', 'ttl', 'last_at', 'level', 'pct', 'turn_cost')}
+    chip = {k: usage.get(k) for k in ('context', 'ttl', 'last_at', 'level', 'pct', 'turn_cost')}
+    if usage.get('billing'):
+        chip.update({k: usage.get(k) for k in ('window', 'cost', 'billing')})
+    return chip
 
 
 def _signals_chip(signals):
@@ -702,7 +790,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'auto_nudge': bool(meta.get('auto_nudge')), 'auto_approve_plans': bool(meta.get('auto_approve_plans')), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'stuck': status.get('stuck'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
-            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'typing': bool(status.get('typing')),
+            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'provider': status.get('provider'), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),
             'last_remote_open': last_open, 'links': len(link_ids), 'link_ids': list(link_ids),
             'pr': pr if isinstance(pr, dict) else None, 'prs': _prs(pr), 'work_item': work_items.resolve(meta.get('work_item'), pr, status.get('branch')), 'ended_at': None, 'ci_wait': (waits or {}).get('ci_wait'), 'waiting_on': (waits or {}).get('waiting_on'),

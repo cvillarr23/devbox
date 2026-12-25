@@ -35,6 +35,7 @@ from devbox.messaging import messages
 from devbox.runtime import attention
 from devbox.runtime import auto_actions
 from devbox.runtime import notify
+from devbox.runtime import provider_models
 from devbox.install import release
 from devbox.store import settings_registry
 from devbox.ci import pr_watcher
@@ -1040,6 +1041,8 @@ class Runtime:
         environment = args.get('environment') or self._default_environment(parent)
         provider = provider or self._spawn_provider(args, environment)
         spec = child_session.plan(args, provider)
+        if provider:
+            provider = await self._with_model_context(provider, spec['model'])
         spec['autocompact'] = child_session.provider_window(child_session.autocompact_for(spec['workflow']), provider)
         link = self._parent_link(parent, args.get('pane'))
         if check_limit:
@@ -1092,6 +1095,22 @@ class Runtime:
             return None
         ident = named or (self.targets.get(environment) or {}).get('default_provider')
         return child_session.registry_provider(ident) if ident else None
+
+    # Seconds a spawn waits for the provider's model list; past that it compacts by the Settings context alone.
+    MODEL_CONTEXT_TIMEOUT = 5
+
+    async def _with_model_context(self, provider, model):
+        """PROVIDER with MODEL's context from the provider's model list, when it lists one: the smaller of that and
+        the Settings context, since a conversation past either one fails. Best effort: an unreadable list keeps
+        PROVIDER as it is."""
+        try:
+            listed = await provider_models.context_of(provider['provider'], model, self.MODEL_CONTEXT_TIMEOUT)
+        except Exception as exc:  # the spawn goes ahead on the Settings context
+            print('spawn: model list of %s: %s' % (provider['provider'], exc), flush=True)
+            return provider
+        if not listed:
+            return provider
+        return {**provider, 'context': min(listed, provider.get('context') or listed)}
 
     async def _provider_key(self, provider, environment):
         """PROVIDER's key for a session on ENVIRONMENT, read here before anything is made; None when that

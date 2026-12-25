@@ -46,6 +46,7 @@ from devbox.store import stats
 from devbox.store import stats_collector
 from devbox.store import telemetry_catalog
 from devbox.runtime import spawn as child_session
+from devbox.runtime import provider_models
 from devbox.runtime import status_hub
 from devbox.store import themes, work_items
 from devbox.install import updates
@@ -638,7 +639,7 @@ def public_entry(rt, name):
     counters = widgets.counters(name)
     return {**{k: entry[k] for k in ('name', 'port', 'environment', 'connection')}, 'env_type': _env_type(entry['target']['type']),
             **meta, **details, 'parent_gone': bool(meta['parent']) and meta['kind'] != 'shell' and not store.link_valid(meta), **({'restore_status': entry['restore_status']} if entry.get('restore_status') else {}), 'status': status['state'], 'unread': status.get('unread', 0),
-            'needs_open': counters['needs_open'], 'todo': counters['todo'], 'blockers': counters['blockers'], 'pr_list': rt.hub.pr_list(name), 'ci_wait': rt.hub.ci_wait(name), 'usage': status_hub.usage_chip(status.get('usage')),
+            'needs_open': counters['needs_open'], 'todo': counters['todo'], 'blockers': counters['blockers'], 'pr_list': rt.hub.pr_list(name), 'ci_wait': rt.hub.ci_wait(name), 'usage': status_hub.usage_chip(status.get('usage')), 'provider': status.get('provider'),
             'attention': rt.hub.attention(name), 'rollup': rt.hub.rollup(name),
             'work_item_shown': work_items.resolve(meta.get('work_item'), (rt.hub.pr_list(name) or [None])[0], rt.hub.branch(name)),
             **({'stuck': status['stuck']} if status.get('stuck') else {}),
@@ -1523,9 +1524,31 @@ def _check_removable(rt, name):
 
 async def providers_view(request):
     """GET /api/providers: the model providers, the presets Add offers, and whether each key
-    reference resolves. Never a key. Dashboard only: the checks use the user's OpenBao login."""
+    reference resolves. Never a key. Dashboard only: the checks use the user's OpenBao login.
+    With keys=0 the key checks are skipped (key_state is None), for a form that only needs the list."""
     _dashboard_only(request)
-    return web.json_response(await _providers_listing(request.app['runtime']))
+    return web.json_response(await _providers_listing(request.app['runtime'], request.query.get('keys') != '0'))
+
+
+async def provider_models_view(request):
+    """GET /api/providers/{id}/models?agent=claude|codex&environment=NAME: the provider's tool-capable models
+    that AGENT can run, cached for ten minutes. A list that can't be read is an answer with `error` and
+    `free_text`, so the form keeps a free-text Model field and offers Retry. A provider on a loopback URL is
+    free text for a remote ENVIRONMENT: its sessions don't share the gateway's localhost."""
+    _dashboard_only(request)
+    rt, ident = request.app['runtime'], request.match_info['id']
+    config = providers.load().get(ident)
+    if config is None:
+        raise web.HTTPNotFound(text='Unknown provider %s' % ident)
+    if _remote_loopback(rt, request.query.get('environment'), config):
+        return web.json_response(provider_models.free_text(config, 'Type the model: this provider is on the target, which the gateway can\'t list'))
+    result = await provider_models.list_models(ident)
+    return web.json_response(provider_models.for_agent(result, request.query.get('agent') or 'claude'))
+
+
+def _remote_loopback(rt, environment, config):
+    target = rt.targets.get(environment) if environment else None
+    return bool(target) and target.get('type') != 'local' and provider_models.loopback(config)
 
 
 async def edit_provider(request):
@@ -1578,10 +1601,10 @@ def _check_provider_removable(rt, ident):
 KEY_CHECK_TIMEOUT = 15
 
 
-async def _providers_listing(rt):
+async def _providers_listing(rt, keys=True):
     listing = await asyncio.to_thread(providers.describe)
     refs = [row['config'].get('key') or '' for row in listing['providers'] if 'error' not in row]
-    states = await _key_states(rt, refs)
+    states = await _key_states(rt, refs) if keys else {}
     for row in listing['providers']:
         row['key_state'] = states.get(row['config'].get('key') or '') if 'error' not in row else None
     return {**listing, 'presets': providers.PRESETS,
@@ -1952,6 +1975,7 @@ def create_app(runtime=None):
     app.router.add_route('PUT', '/api/environments/{name}', edit_target)
     app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
     app.router.add_get('/api/providers', providers_view)
+    app.router.add_get('/api/providers/{id}/models', provider_models_view)
     app.router.add_route('PUT', '/api/providers/{id}', edit_provider)
     app.router.add_route('DELETE', '/api/providers/{id}', edit_provider)
     app.router.add_get('/api/doctor', doctor)

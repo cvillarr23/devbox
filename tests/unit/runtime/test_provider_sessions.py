@@ -411,3 +411,39 @@ async def test_a_successor_can_switch_to_the_plan_and_a_plan_session_stays_on_it
     store.write_spawn('lead', rt.started[-1][1])
     await succeed(rt, 'lead', {})
     assert rt.started[-1][1]['provider'] == ''
+
+
+# The compaction window from the provider's model list
+
+@pytest.mark.asyncio
+async def test_the_model_lists_context_narrows_the_compaction_window(rt, monkeypatch):
+    from devbox.runtime import provider_models
+    asked = []
+
+    async def context_of(ident, model, timeout):
+        asked.append((ident, model))
+        return 128_000
+    monkeypatch.setattr(provider_models, 'context_of', context_of)
+    result, spec, _ = await spawned(rt, provider='glm')
+    assert asked == [('glm', 'z-ai/glm-5')] and spec['autocompact'] == 128_000 and 'warning' not in result
+    providers.save('wide', {'anthropic_url': URL, 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm', 'context': 100_000})
+    _, spec, _ = await spawned(rt, provider='wide')
+    assert spec['autocompact'] == 100_000  # the Settings context, smaller than the listed one, wins
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_model_list_keeps_the_settings_context(rt, monkeypatch):
+    from devbox.runtime import provider_models
+
+    async def context_of(ident, model, timeout):
+        raise RuntimeError('down')
+    monkeypatch.setattr(provider_models, 'context_of', context_of)
+    _, spec, _ = await spawned(rt, provider='glm')
+    assert spec['autocompact'] == 200_000
+    providers.save('bare', {'anthropic_url': URL, 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm'})
+
+    async def listed(ident, model, timeout):
+        return 120_000
+    monkeypatch.setattr(provider_models, 'context_of', listed)
+    result, spec, _ = await spawned(rt, provider='bare')
+    assert spec['autocompact'] == 120_000 and 'sets no context' not in result.get('warning', '')

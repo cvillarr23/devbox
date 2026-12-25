@@ -267,3 +267,56 @@ async def test_agents_cannot_queue_a_provider_key_write(tmp_path, monkeypatch):
     (queue / (ident + '.json')).write_text('{"operation": "provider-key", "action": "check", "refs": []}')
     remote.snapshot([], {})
     assert 'Only the user' in (queue / (ident + '.response')).read_text()
+
+
+# The model list behind the New session and New child forms
+
+@pytest.fixture
+def models(home, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'fixtures/provider'))
+    import mock_models
+    from devbox.runtime import provider_models
+    monkeypatch.setattr(provider_models, '_cache', {})
+    monkeypatch.setattr(provider_models, '_inflight', {})
+    with mock_models.MockModels() as mock:
+        providers.save('opencode', {'anthropic_url': mock.url + '/inference/anthropic', 'key': 'none', 'models': 'opencode'})
+        yield mock
+
+
+@pytest.mark.asyncio
+async def test_the_model_list_is_filtered_by_agent(dashboard, models):
+    client, _ = dashboard
+    response = await client.get('/api/providers/opencode/models?agent=claude&environment=local')
+    data = await response.json()
+    assert response.status == 200 and [m['id'] for m in data['models']] == ['glm-5.3', 'kimi-k3.1-pro']
+    assert data['billing'] == 'per_token' and data['free_text'] is False
+    data = await (await client.get('/api/providers/opencode/models?agent=codex')).json()
+    assert [m['id'] for m in data['models']] == ['gpt-6-sol']
+    assert models.requests.count('/inference/v1/models') == 1
+    assert (await client.get('/api/providers/nope/models')).status == 404
+
+
+@pytest.mark.asyncio
+async def test_a_loopback_provider_is_free_text_on_a_remote_environment(dashboard, models):
+    client, _ = dashboard
+    data = await (await client.get('/api/providers/opencode/models?environment=box')).json()
+    assert data['models'] == [] and data['free_text'] is True and 'target' in data['reason']
+    assert models.requests == []
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_list_answers_with_the_error_and_free_text(dashboard, models):
+    client, _ = dashboard
+    models.fail = True
+    response = await client.get('/api/providers/opencode/models')
+    data = await response.json()
+    assert response.status == 200 and data['free_text'] is True and 'HTTP 500' in data['error']
+
+
+@pytest.mark.asyncio
+async def test_the_light_listing_skips_key_checks(dashboard, monkeypatch):
+    client, _ = dashboard
+    assert (await put(client, 'p', {'anthropic_url': 'https://a.example.com', 'key': 'env:NOT_SET'}, create=True)).status == 200
+    data = await (await client.get('/api/providers?keys=0')).json()
+    assert by_id(data)['p']['key_state'] is None
+    assert by_id(await listing(client))['p']['key_state']['state'] == 'missing'
