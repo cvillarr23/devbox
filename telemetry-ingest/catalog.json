@@ -1,0 +1,558 @@
+{
+  "events": {
+    "agent.compact": {
+      "fields": {
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Context compactions.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "agent.context_high": {
+      "fields": {},
+      "kind": "counter",
+      "purpose": "Times a session's context ran high.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "agent.cost_usd": {
+      "fields": {
+        "family": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "opus-5-5",
+            "fable-5",
+            "opus",
+            "sonnet-5",
+            "sonnet-4",
+            "haiku-4-5",
+            "other"
+          ]
+        },
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Estimated cost in US dollars, by model family and role.",
+      "v": 1,
+      "value": {
+        "decimals": 6,
+        "max": 1000000,
+        "min": 0,
+        "type": "number"
+      }
+    },
+    "agent.lifetime_seconds": {
+      "fields": {
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "histogram",
+      "purpose": "How long sessions lived, from start to end.",
+      "v": 1,
+      "value": {
+        "edges": [
+          300,
+          900,
+          1800,
+          3600,
+          7200,
+          14400,
+          28800,
+          86400,
+          172800,
+          604800
+        ],
+        "type": "bucket"
+      }
+    },
+    "agent.session": {
+      "fields": {
+        "agent": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "claude",
+            "codex",
+            "unknown"
+          ]
+        },
+        "effort": {
+          "optional": true,
+          "type": "enum",
+          "values": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "default"
+          ]
+        },
+        "env_type": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "local",
+            "ssh",
+            "kubernetes",
+            "other",
+            "unknown"
+          ]
+        },
+        "family": {
+          "optional": true,
+          "type": "enum",
+          "values": [
+            "opus-5-5",
+            "fable-5",
+            "opus",
+            "sonnet-5",
+            "sonnet-4",
+            "haiku-4-5",
+            "other"
+          ]
+        },
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Sessions that ended, by role, agent, env type, model family and effort.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "agent.skill": {
+      "fields": {
+        "family": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "opus-5-5",
+            "fable-5",
+            "opus",
+            "sonnet-5",
+            "sonnet-4",
+            "haiku-4-5",
+            "other"
+          ]
+        },
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        },
+        "skill": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "devbox-bao-elevate",
+            "devbox-browser",
+            "devbox-handoff",
+            "devbox-journal",
+            "devbox-msg",
+            "devbox-needs",
+            "devbox-notes",
+            "devbox-spawn",
+            "devbox-todo",
+            "devbox-work-manager",
+            "superpowers.brainstorming",
+            "superpowers.diagnosing-superpowers",
+            "superpowers.dispatching-parallel-agents",
+            "superpowers.executing-plans",
+            "superpowers.finishing-a-development-branch",
+            "superpowers.receiving-code-review",
+            "superpowers.requesting-code-review",
+            "superpowers.subagent-driven-development",
+            "superpowers.systematic-debugging",
+            "superpowers.test-driven-development",
+            "superpowers.using-git-worktrees",
+            "superpowers.using-superpowers",
+            "superpowers.verification-before-completion",
+            "superpowers.writing-plans",
+            "superpowers.writing-skills",
+            "frontend-design.frontend-design",
+            "other"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Skill uses: a bundled or public skill by name, any other skill as other.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "agent.subagent_seconds": {
+      "fields": {
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Seconds subagents ran.",
+      "v": 1,
+      "value": {
+        "decimals": 6,
+        "max": 100000000,
+        "min": 0,
+        "type": "number"
+      }
+    },
+    "agent.subagents": {
+      "fields": {
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Subagents that finished.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "agent.tokens": {
+      "fields": {
+        "family": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "opus-5-5",
+            "fable-5",
+            "opus",
+            "sonnet-5",
+            "sonnet-4",
+            "haiku-4-5",
+            "other"
+          ]
+        },
+        "kind": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "input",
+            "output",
+            "read",
+            "write"
+          ]
+        },
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Tokens spent, by model family, role and token kind.",
+      "v": 1,
+      "value": {
+        "decimals": 6,
+        "max": 1000000000000,
+        "min": 0,
+        "type": "number"
+      }
+    },
+    "agent.tool_failures": {
+      "fields": {
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Tool calls that failed.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "error.event": {
+      "fields": {
+        "kind": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "stop_failure",
+            "stuck",
+            "stalled",
+            "ci_gave_up"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Reliability events, by kind.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "error.exception": {
+      "fields": {
+        "exc_type": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "arithmeticerror",
+            "assertionerror",
+            "attributeerror",
+            "baseexception",
+            "baseexceptiongroup",
+            "blockingioerror",
+            "brokenpipeerror",
+            "buffererror",
+            "childprocesserror",
+            "connectionabortederror",
+            "connectionerror",
+            "connectionrefusederror",
+            "connectionreseterror",
+            "eoferror",
+            "exception",
+            "exceptiongroup",
+            "fileexistserror",
+            "filenotfounderror",
+            "floatingpointerror",
+            "generatorexit",
+            "importerror",
+            "indentationerror",
+            "indexerror",
+            "interruptederror",
+            "isadirectoryerror",
+            "keyboardinterrupt",
+            "keyerror",
+            "lookuperror",
+            "memoryerror",
+            "modulenotfounderror",
+            "nameerror",
+            "notadirectoryerror",
+            "notimplementederror",
+            "oserror",
+            "overflowerror",
+            "permissionerror",
+            "processlookuperror",
+            "recursionerror",
+            "referenceerror",
+            "runtimeerror",
+            "stopasynciteration",
+            "stopiteration",
+            "syntaxerror",
+            "systemerror",
+            "systemexit",
+            "taberror",
+            "timeouterror",
+            "typeerror",
+            "unboundlocalerror",
+            "unicodedecodeerror",
+            "unicodeencodeerror",
+            "unicodeerror",
+            "unicodetranslateerror",
+            "valueerror",
+            "zerodivisionerror",
+            "other"
+          ]
+        },
+        "frame": {
+          "optional": false,
+          "pattern": "[0-9a-f]{8}",
+          "type": "hash8"
+        },
+        "source": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "gateway",
+            "hub",
+            "helper"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Uncaught exceptions, by source, built-in type and code location.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "error.status_tick": {
+      "fields": {},
+      "kind": "counter",
+      "purpose": "Status-hub ticks that failed.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "error.user_action": {
+      "fields": {
+        "result": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "failed",
+            "refused"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Dashboard actions that failed or were refused.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "perf.status_tick_seconds": {
+      "fields": {},
+      "kind": "histogram",
+      "purpose": "How long status-hub ticks took.",
+      "v": 1,
+      "value": {
+        "edges": [
+          0.025,
+          0.05,
+          0.1,
+          0.25,
+          0.5,
+          1,
+          2,
+          5
+        ],
+        "type": "bucket"
+      }
+    },
+    "pr.merged": {
+      "fields": {
+        "role": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "pm",
+            "worker"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Pull requests merged, by the role of the session that opened them.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    }
+  },
+  "install": {
+    "arch": {
+      "optional": false,
+      "type": "enum",
+      "values": [
+        "x86_64",
+        "arm64"
+      ]
+    },
+    "deploy": {
+      "optional": false,
+      "type": "enum",
+      "values": [
+        "docker",
+        "kubernetes",
+        "native"
+      ]
+    },
+    "devbox_version": {
+      "optional": false,
+      "pattern": "\\d+\\.\\d+\\.\\d+(-\\w+)?",
+      "type": "version"
+    },
+    "env_types": {
+      "many": true,
+      "optional": false,
+      "type": "enum",
+      "values": [
+        "local",
+        "ssh",
+        "kubernetes"
+      ]
+    },
+    "platform": {
+      "optional": false,
+      "type": "enum",
+      "values": [
+        "linux",
+        "darwin"
+      ]
+    }
+  },
+  "schema": 1
+}

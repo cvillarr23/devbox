@@ -20,6 +20,7 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 - [Push notifications](guide/notifications.md): ntfy.
 - [Session usage](guide/usage.md): token usage and the cost estimate, and `devbox stats` for usage, cost and reliability over days.
 - [Cheap restarts](guide/cheap-restarts.md): hand-off, then `/clear`.
+- [Telemetry](guide/telemetry.md): what a paired install would send, what is never sent, and how to turn it off; the event catalog.
 
 ## [Reference](reference/README.md)
 
@@ -41,3 +42,5 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 - [PM workspace](design/pm-workspace.md): the PM workspace's design.
 - [Attention](design/attention.md): which sessions need you and why: levels, reasons, workflows and their steps.
 - [Dashboard UI](design/ui.md): the design system, components and tokens.
+- [Telemetry](design/telemetry.md): the private push of daily usage rollups between gateways, and the parked public pipeline.
+- [Telemetry threat model](design/telemetry-threat-model.md): STRIDE for the private push, its accepted risks, and the parked public pipeline's threats.

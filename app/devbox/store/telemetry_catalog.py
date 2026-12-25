@@ -1,0 +1,378 @@
+"""The telemetry catalog: every event and field a gateway may push to a telemetry collector, with its type.
+
+A field that is not declared here can't be sent. The collector validates each pushed rollup row with
+`validate_row`, and the pusher validates again before it sends. Every field is an enum, a bounded number,
+a hash or a version: there is no free string type, so no name, path or text can ride along.
+
+The values are written out here rather than imported from `stats` or `usage`, so a change to what may be
+sent is a diff to this file. Tests tie each list to the code that writes it.
+
+Versioning:
+- Adding an event, an optional field or an enum value bumps that event's `v`.
+- Removing or retyping a field bumps `SCHEMA`.
+- The collector accepts `SCHEMA` and `SCHEMA - 1`.
+- A sender below the collector's `min_schema` stops sending.
+
+`python app/devbox/store/telemetry_catalog.py --json` writes telemetry-ingest/catalog.json, and `--markdown`
+rewrites the event tables in docs/guide/telemetry.md. Standard library only, so both run without devbox on
+the path. Not part of the remote helper bundle: only the gateway pushes.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import sys
+
+SCHEMA = 1
+ENUM_VALUE = re.compile(r"[a-z0-9_.-]{1,48}")
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+JSON_PATH = os.path.join(ROOT, "telemetry-ingest", "catalog.json")
+DOC_PATH = os.path.join(ROOT, "docs", "guide", "telemetry.md")
+DOC_START, DOC_END = "<!-- telemetry-catalog:start -->", "<!-- telemetry-catalog:end -->"
+INLINE_VALUES = 8  # an enum with more values is listed below the table
+
+
+class CatalogError(ValueError):
+    """An event, field or value the catalog doesn't allow."""
+
+
+# Types.
+
+class Enum:
+    def __init__(self, values, many=False):
+        self.values = tuple(values)
+        self.many = many
+        bad = [v for v in self.values if not (isinstance(v, str) and ENUM_VALUE.fullmatch(v))]
+        if bad or len(set(self.values)) != len(self.values):
+            raise CatalogError("bad or repeated enum values: %r" % (bad or self.values,))
+
+    def clean(self, value):
+        if not self.many:
+            return self._one(value)
+        if not isinstance(value, list) or len(set(map(repr, value))) != len(value):
+            raise CatalogError("expected a list of unique values")
+        return [self._one(v) for v in value]
+
+    def _one(self, value):
+        if isinstance(value, str) and value in self.values:
+            return value
+        raise CatalogError("%r is not one of the allowed values" % (value,))
+
+    def describe(self):
+        return {"type": "enum", "values": list(self.values), **({"many": True} if self.many else {})}
+
+
+class Int:
+    def __init__(self, low, high):
+        self.low, self.high = low, high
+
+    def clean(self, value):
+        if isinstance(value, bool) or not isinstance(value, int) or not self.low <= value <= self.high:
+            raise CatalogError("%r is not an integer from %d to %d" % (value, self.low, self.high))
+        return value
+
+    def describe(self):
+        return {"type": "int", "min": self.low, "max": self.high}
+
+
+class Number:
+    def __init__(self, low, high):
+        self.low, self.high = low, high
+
+    def clean(self, value):
+        if not _finite(value) or not self.low <= value <= self.high:
+            raise CatalogError("%r is not a number from %s to %s" % (value, self.low, self.high))
+        return round(value, 6)
+
+    def describe(self):
+        return {"type": "number", "min": self.low, "max": self.high, "decimals": 6}
+
+
+class Bucket:
+    """A histogram's value: counts over fixed edges, never raw samples."""
+
+    def __init__(self, edges):
+        self.edges = tuple(edges)
+
+    def clean(self, value):
+        edges, counts = value
+        if not isinstance(edges, list) or not all(_finite(e) for e in edges) or tuple(edges) != self.edges:
+            raise CatalogError("edges %r are not the catalog's" % (edges,))
+        if not (isinstance(counts, list) and len(counts) == len(self.edges) + 1 and all(_count(c) for c in counts)):
+            raise CatalogError("counts must be %d non-negative integers" % (len(self.edges) + 1))
+        return list(self.edges), list(counts)
+
+    def describe(self):
+        return {"type": "bucket", "edges": list(self.edges)}
+
+
+class _Pattern:
+    def __init__(self, name, pattern):
+        self.name, self.pattern = name, re.compile(pattern)
+
+    def clean(self, value):
+        if isinstance(value, str) and self.pattern.fullmatch(value):
+            return value
+        raise CatalogError("%r is not a %s" % (value, self.name))
+
+    def describe(self):
+        return {"type": self.name, "pattern": self.pattern.pattern}
+
+
+class _Bool:
+    def clean(self, value):
+        if isinstance(value, bool):
+            return value
+        raise CatalogError("%r is not true or false" % (value,))
+
+    def describe(self):
+        return {"type": "bool"}
+
+
+Hash8 = _Pattern("hash8", r"[0-9a-f]{8}")
+Version = _Pattern("version", r"\d+\.\d+\.\d+(-\w+)?")
+Bool = _Bool()
+TYPES = (Enum, Int, Number, Bucket, _Pattern, _Bool)  # the only types a field or value may have
+
+
+def _finite(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _count(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+class Field:
+    def __init__(self, type_, optional=False):
+        self.type, self.optional = type_, optional
+
+
+class Event:
+    def __init__(self, name, v, kind, purpose, fields, value):
+        self.name, self.v, self.kind, self.purpose, self.fields, self.value = name, v, kind, purpose, fields, value
+
+    def describe(self):
+        return {"v": self.v, "kind": self.kind, "purpose": self.purpose, "value": self.value.describe(),
+                "fields": {n: {**f.type.describe(), "optional": f.optional} for n, f in self.fields.items()}}
+
+
+# Values.
+
+ROLES = ("pm", "worker")
+AGENTS = ("claude", "codex", "unknown")
+ENV_TYPES = ("local", "ssh", "kubernetes", "other", "unknown")
+FAMILIES = ("opus-5-5", "fable-5", "opus", "sonnet-5", "sonnet-4", "haiku-4-5", "other")  # usage.FAMILIES, then other
+EFFORTS = ("low", "medium", "high", "xhigh", "max", "default")
+TOKEN_KINDS = ("input", "output", "read", "write")
+ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
+LIFETIME_EDGES = (300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800)  # seconds
+TICK_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
+BUNDLED_SKILLS = ("devbox-bao-elevate", "devbox-browser", "devbox-handoff", "devbox-journal", "devbox-msg", "devbox-needs",
+                  "devbox-notes", "devbox-spawn", "devbox-todo", "devbox-work-manager")  # plugins/devbox/skills/
+# Skills from public plugins, sent by name. A plugin skill's `plugin:skill` is written `plugin.skill`.
+PUBLIC_SKILLS = ("superpowers.brainstorming", "superpowers.diagnosing-superpowers", "superpowers.dispatching-parallel-agents",
+                 "superpowers.executing-plans", "superpowers.finishing-a-development-branch",
+                 "superpowers.receiving-code-review", "superpowers.requesting-code-review",
+                 "superpowers.subagent-driven-development", "superpowers.systematic-debugging",
+                 "superpowers.test-driven-development", "superpowers.using-git-worktrees", "superpowers.using-superpowers",
+                 "superpowers.verification-before-completion", "superpowers.writing-plans", "superpowers.writing-skills",
+                 "frontend-design.frontend-design")
+EXCEPTIONS = ("arithmeticerror", "assertionerror", "attributeerror", "baseexception", "baseexceptiongroup",
+              "blockingioerror", "brokenpipeerror", "buffererror", "childprocesserror", "connectionabortederror",
+              "connectionerror", "connectionrefusederror", "connectionreseterror", "eoferror", "exception",
+              "exceptiongroup", "fileexistserror", "filenotfounderror", "floatingpointerror", "generatorexit",
+              "importerror", "indentationerror", "indexerror", "interruptederror", "isadirectoryerror",
+              "keyboardinterrupt", "keyerror", "lookuperror", "memoryerror", "modulenotfounderror", "nameerror",
+              "notadirectoryerror", "notimplementederror", "oserror", "overflowerror", "permissionerror",
+              "processlookuperror", "recursionerror", "referenceerror", "runtimeerror", "stopasynciteration",
+              "stopiteration", "syntaxerror", "systemerror", "systemexit", "taberror", "timeouterror", "typeerror",
+              "unboundlocalerror", "unicodedecodeerror", "unicodeencodeerror", "unicodeerror",
+              "unicodetranslateerror", "valueerror", "zerodivisionerror")  # built-in exception class names, lowercased
+
+COUNT = Int(0, 10**9)
+role = Field(Enum(ROLES))
+family = Field(Enum(FAMILIES))
+
+
+def _counter(name, purpose, value=COUNT, v=1, **fields):
+    return Event(name, v, "counter", purpose, fields, value)
+
+
+def _histogram(name, purpose, edges, v=1, **fields):
+    return Event(name, v, "histogram", purpose, fields, Bucket(edges))
+
+
+EVENTS = {e.name: e for e in (
+    _counter("agent.session", "Sessions that ended, by role, agent, env type, model family and effort.",
+             role=role, agent=Field(Enum(AGENTS)), env_type=Field(Enum(ENV_TYPES)),
+             family=Field(Enum(FAMILIES), optional=True), effort=Field(Enum(EFFORTS), optional=True)),
+    _counter("agent.tokens", "Tokens spent, by model family, role and token kind.", Number(0, 10**12),
+             family=family, role=role, kind=Field(Enum(TOKEN_KINDS))),
+    _counter("agent.cost_usd", "Estimated cost in US dollars, by model family and role.", Number(0, 10**6),
+             family=family, role=role),
+    _counter("pr.merged", "Pull requests merged, by the role of the session that opened them.", role=role),
+    _counter("agent.skill", "Skill uses: a bundled or public skill by name, any other skill as other.",
+             skill=Field(Enum(BUNDLED_SKILLS + PUBLIC_SKILLS + ("other",))), family=family, role=role),
+    _counter("agent.compact", "Context compactions.", role=role),
+    _counter("agent.context_high", "Times a session's context ran high."),
+    _counter("agent.tool_failures", "Tool calls that failed.", role=role),
+    _counter("agent.subagents", "Subagents that finished.", role=role),
+    _counter("agent.subagent_seconds", "Seconds subagents ran.", Number(0, 10**8), role=role),
+    _counter("error.event", "Reliability events, by kind.", kind=Field(Enum(ERROR_EVENTS))),
+    _counter("error.user_action", "Dashboard actions that failed or were refused.", result=Field(Enum(("failed", "refused")))),
+    _counter("error.status_tick", "Status-hub ticks that failed."),
+    _counter("error.exception", "Uncaught exceptions, by source, built-in type and code location.",
+             source=Field(Enum(("gateway", "hub", "helper"))), exc_type=Field(Enum(EXCEPTIONS + ("other",))),
+             frame=Field(Hash8)),
+    _histogram("agent.lifetime_seconds", "How long sessions lived, from start to end.", LIFETIME_EDGES, role=role),
+    _histogram("perf.status_tick_seconds", "How long status-hub ticks took.", TICK_EDGES),
+)}
+
+# The envelope's `install`, sent once per push.
+INSTALL = {"devbox_version": Field(Version), "deploy": Field(Enum(("docker", "kubernetes", "native"))),
+           "platform": Field(Enum(("linux", "darwin"))), "arch": Field(Enum(("x86_64", "arm64"))),
+           "env_types": Field(Enum(("local", "ssh", "kubernetes"), many=True))}
+
+
+# Validation.
+
+def validate(name, fields):
+    """FIELDS of event NAME, cleaned; raises CatalogError for an unknown event or field, a missing required
+    field, or a value of the wrong type or out of range."""
+    event = EVENTS.get(name) if isinstance(name, str) else None
+    if event is None:
+        raise CatalogError("unknown event %r" % (name,))
+    return _cleaned(event.fields, fields, name)
+
+
+def _cleaned(declared, fields, what):
+    if not isinstance(fields, dict):
+        raise CatalogError("%s: fields must be an object" % what)
+    unknown = sorted(set(fields) - set(declared), key=str)
+    missing = sorted(n for n, f in declared.items() if not f.optional and n not in fields)
+    if unknown or missing:
+        raise CatalogError("%s: unknown fields %r, missing fields %r" % (what, unknown, missing))
+    try:
+        return {n: declared[n].type.clean(v) for n, v in fields.items()}
+    except CatalogError as e:
+        raise CatalogError("%s: %s" % (what, e)) from None
+
+
+def validate_row(row):
+    """A rollup row as devbox/store/stats.py writes it, cleaned; raises CatalogError if any part of it is not
+    allowed. The day's range, the caps and rate limits are the collector's to check."""
+    if not isinstance(row, dict) or set(row) != {"day", "v", "closed", "counters", "histograms"}:
+        raise CatalogError("a row has exactly day, v, closed, counters and histograms")
+    if not (isinstance(row["day"], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["day"])):
+        raise CatalogError("day must be YYYY-MM-DD")
+    if not (isinstance(row["counters"], list) and isinstance(row["histograms"], list)):
+        raise CatalogError("counters and histograms must be lists")
+    return {"day": row["day"], "v": Int(1, 10**6).clean(row["v"]), "closed": Bool.clean(row["closed"]),
+            "counters": [_counter_item(c) for c in row["counters"]],
+            "histograms": [_histogram_item(h) for h in row["histograms"]]}
+
+
+def _counter_item(item):
+    event = _event_of(item, ("name", "fields", "value"), "counter")
+    return {"name": event.name, "fields": validate(event.name, item["fields"]), "value": event.value.clean(item["value"])}
+
+
+def _histogram_item(item):
+    event = _event_of(item, ("name", "fields", "edges", "counts"), "histogram")
+    edges, counts = event.value.clean((item["edges"], item["counts"]))
+    return {"name": event.name, "fields": validate(event.name, item["fields"]), "edges": edges, "counts": counts}
+
+
+def _event_of(item, keys, kind):
+    if not isinstance(item, dict) or set(item) != set(keys):
+        raise CatalogError("a %s has exactly %s" % (kind, ", ".join(keys)))
+    event = EVENTS.get(item["name"]) if isinstance(item["name"], str) else None
+    if event is None or event.kind != kind:
+        raise CatalogError("%r is not a %s event" % (item["name"], kind))
+    return event
+
+
+def validate_install(install):
+    """The push envelope's `install`, cleaned; raises CatalogError like validate."""
+    return _cleaned(INSTALL, install, "install")
+
+
+def accepts(schema):
+    """Whether a collector at this SCHEMA accepts a push of SCHEMA."""
+    return isinstance(schema, int) and not isinstance(schema, bool) and schema in (SCHEMA, SCHEMA - 1)
+
+
+# Rendering.
+
+def catalog_json():
+    """The catalog as JSON, for a validator outside devbox."""
+    found = {"schema": SCHEMA, "events": {n: e.describe() for n, e in sorted(EVENTS.items())},
+             "install": {n: {**f.type.describe(), "optional": f.optional} for n, f in INSTALL.items()}}
+    return json.dumps(found, indent=2, sort_keys=True) + "\n"
+
+
+def markdown_tables():
+    """The event table and the long value lists for docs/guide/telemetry.md, between the markers."""
+    lines = ["Schema version: %d." % SCHEMA, "", "| Event | v | Kind | Value | Fields | Purpose |", "|---|---|---|---|---|---|"]
+    long_lists = {}
+    for name, event in sorted(EVENTS.items()):
+        fields = [_field_markdown(n, f, long_lists) for n, f in event.fields.items()]
+        lines.append("| `%s` | %d | %s | %s | %s | %s |" % (name, event.v, event.kind, _type_markdown(event.value, long_lists, name),
+                                                          "<br>".join(fields) or "none", event.purpose))
+    lines += ["", "Install, sent once per push: " + "; ".join(_field_markdown(n, f, long_lists) for n, f in INSTALL.items()) + "."]
+    for label, values in sorted(long_lists.items()):
+        lines += ["", "`%s`: %s." % (label, ", ".join("`%s`" % v for v in values))]
+    return "\n".join([DOC_START, ""] + lines + ["", DOC_END])
+
+
+def _field_markdown(name, field, long_lists):
+    return "`%s`%s: %s" % (name, " (optional)" if field.optional else "", _type_markdown(field.type, long_lists, name))
+
+
+def _type_markdown(type_, long_lists, label):
+    info = type_.describe()
+    if info["type"] == "enum":
+        if len(type_.values) > INLINE_VALUES:
+            long_lists[label] = type_.values
+            return "one of %d values, listed below" % len(type_.values)
+        return ("list of " if type_.many else "") + ", ".join(type_.values)
+    if info["type"] in ("int", "number"):
+        return "%s from %s to %s" % (info["type"], info["min"], info["max"])
+    if info["type"] == "bucket":
+        return "counts over edges " + ", ".join(str(e) for e in info["edges"])
+    return info["type"]
+
+
+def replace_doc_section(text):
+    """TEXT with the part between the markers replaced by markdown_tables()."""
+    start, end = text.index(DOC_START), text.index(DOC_END) + len(DOC_END)
+    return text[:start] + markdown_tables() + text[end:]
+
+
+def main(argv=None):
+    args = _parser().parse_args(argv)
+    if args.json:
+        _write(JSON_PATH, catalog_json())
+    if args.markdown:
+        with open(DOC_PATH) as f:
+            _write(DOC_PATH, replace_doc_section(f.read()))
+    return 0
+
+
+def _parser():
+    parser = argparse.ArgumentParser(description="Write the telemetry catalog's generated files.")
+    parser.add_argument("--json", action="store_true", help="write telemetry-ingest/catalog.json")
+    parser.add_argument("--markdown", action="store_true", help="rewrite the event tables in docs/guide/telemetry.md")
+    return parser
+
+
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

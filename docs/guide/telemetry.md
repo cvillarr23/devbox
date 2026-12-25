@@ -1,0 +1,102 @@
+# Telemetry
+
+Telemetry lets the maintainer see how their own devbox installs are used, side by side: which skills, models and effort sessions use, what a PM costs compared with its workers, the cost per merged PR, the error rate per devbox version, latency, and which features get used. The design is in [the telemetry ADR](../design/telemetry.md) and [its threat model](../design/telemetry-threat-model.md).
+
+## What is sent, and when
+
+**Today nothing leaves the machine.** Each gateway keeps its own daily rollup for [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliability-over-days), and that needs no consent because it stays local.
+
+Sending is off by default, and it isn't built yet. When it is, a gateway sends only after you pair it with a collector gateway you run. Pairing is the consent. Then it pushes its daily rollup rows to that collector, and only fields declared in the catalog below can be in them.
+
+## Turning it on and off
+
+These arrive with the consent settings. The first match wins:
+
+1. `DO_NOT_TRACK=1`: off.
+2. `DEVBOX_TELEMETRY=0|off|false` or `1|on|true`.
+3. `[telemetry] enabled` in `config.toml` when `[telemetry] locked = true`, for managed machines. The dashboard and CLI can't change it.
+4. Pairing: on while the install is paired and its Send switch is on.
+5. Otherwise off.
+
+Unpairing, or any of the above turning telemetry off, stops sending at once.
+
+## Never sent
+
+- No content: no prompt text, answers, code, file paths, repo or branch names, session names, hostnames, usernames, emails, tokens or URLs.
+- No content sampling, ever.
+- No third-party analytics SDKs or services.
+- Nothing from inside sessions: hooks, the MCP server, the CLI and remote helpers never open a network connection for telemetry. Only the gateway sends.
+
+Skills bundled with devbox or from a public plugin are sent by name. Any other skill, such as your own or one from a private plugin, counts as `other`.
+
+## The catalog
+
+`app/devbox/store/telemetry_catalog.py` declares every event and field. Nothing outside it can be sent. Every field is one of these types, and there is no free string type:
+
+| Type | Sent as |
+|---|---|
+| enum | one of the listed values; each matches `[a-z0-9_.-]{1,48}` |
+| int | an integer in range |
+| number | a number in range, rounded to 6 decimals; for exact daily token and cost sums |
+| bucket | histogram counts over fixed edges, never raw samples |
+| hash8 | 8 hex characters, such as an error's code location |
+| version | `\d+\.\d+\.\d+(-\w+)?` |
+| bool | `true` or `false` |
+
+A counter's value is the day's total. Its fields say what it is split by.
+
+<!-- telemetry-catalog:start -->
+
+Schema version: 1.
+
+| Event | v | Kind | Value | Fields | Purpose |
+|---|---|---|---|---|---|
+| `agent.compact` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Context compactions. |
+| `agent.context_high` | 1 | counter | int from 0 to 1000000000 | none | Times a session's context ran high. |
+| `agent.cost_usd` | 1 | counter | number from 0 to 1000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Estimated cost in US dollars, by model family and role. |
+| `agent.lifetime_seconds` | 1 | histogram | counts over edges 300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800 | `role`: pm, worker | How long sessions lived, from start to end. |
+| `agent.session` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`effort` (optional): low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
+| `agent.skill` | 1 | counter | int from 0 to 1000000000 | `skill`: one of 27 values, listed below<br>`family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Skill uses: a bundled or public skill by name, any other skill as other. |
+| `agent.subagent_seconds` | 1 | counter | number from 0 to 100000000 | `role`: pm, worker | Seconds subagents ran. |
+| `agent.subagents` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Subagents that finished. |
+| `agent.tokens` | 1 | counter | number from 0 to 1000000000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
+| `agent.tool_failures` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Tool calls that failed. |
+| `error.event` | 1 | counter | int from 0 to 1000000000 | `kind`: stop_failure, stuck, stalled, ci_gave_up | Reliability events, by kind. |
+| `error.exception` | 1 | counter | int from 0 to 1000000000 | `source`: gateway, hub, helper<br>`exc_type`: one of 56 values, listed below<br>`frame`: hash8 | Uncaught exceptions, by source, built-in type and code location. |
+| `error.status_tick` | 1 | counter | int from 0 to 1000000000 | none | Status-hub ticks that failed. |
+| `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
+| `perf.status_tick_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | none | How long status-hub ticks took. |
+| `pr.merged` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Pull requests merged, by the role of the session that opened them. |
+
+Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubernetes, native; `platform`: linux, darwin; `arch`: x86_64, arm64; `env_types`: list of local, ssh, kubernetes.
+
+`exc_type`: `arithmeticerror`, `assertionerror`, `attributeerror`, `baseexception`, `baseexceptiongroup`, `blockingioerror`, `brokenpipeerror`, `buffererror`, `childprocesserror`, `connectionabortederror`, `connectionerror`, `connectionrefusederror`, `connectionreseterror`, `eoferror`, `exception`, `exceptiongroup`, `fileexistserror`, `filenotfounderror`, `floatingpointerror`, `generatorexit`, `importerror`, `indentationerror`, `indexerror`, `interruptederror`, `isadirectoryerror`, `keyboardinterrupt`, `keyerror`, `lookuperror`, `memoryerror`, `modulenotfounderror`, `nameerror`, `notadirectoryerror`, `notimplementederror`, `oserror`, `overflowerror`, `permissionerror`, `processlookuperror`, `recursionerror`, `referenceerror`, `runtimeerror`, `stopasynciteration`, `stopiteration`, `syntaxerror`, `systemerror`, `systemexit`, `taberror`, `timeouterror`, `typeerror`, `unboundlocalerror`, `unicodedecodeerror`, `unicodeencodeerror`, `unicodeerror`, `unicodetranslateerror`, `valueerror`, `zerodivisionerror`, `other`.
+
+`skill`: `devbox-bao-elevate`, `devbox-browser`, `devbox-handoff`, `devbox-journal`, `devbox-msg`, `devbox-needs`, `devbox-notes`, `devbox-spawn`, `devbox-todo`, `devbox-work-manager`, `superpowers.brainstorming`, `superpowers.diagnosing-superpowers`, `superpowers.dispatching-parallel-agents`, `superpowers.executing-plans`, `superpowers.finishing-a-development-branch`, `superpowers.receiving-code-review`, `superpowers.requesting-code-review`, `superpowers.subagent-driven-development`, `superpowers.systematic-debugging`, `superpowers.test-driven-development`, `superpowers.using-git-worktrees`, `superpowers.using-superpowers`, `superpowers.verification-before-completion`, `superpowers.writing-plans`, `superpowers.writing-skills`, `frontend-design.frontend-design`, `other`.
+
+<!-- telemetry-catalog:end -->
+
+The dashboard feature, CLI command and MCP tool counts, and the spawn and terminal-switch latencies, are added by their own changes.
+
+The tables above are generated. After changing the catalog, run:
+
+```sh
+python app/devbox/store/telemetry_catalog.py --json --markdown
+```
+
+That also writes `telemetry-ingest/catalog.json`. A test fails when either is out of date.
+
+### Versioning
+
+- Adding an event, an optional field or an enum value bumps that event's `v`.
+- Removing or retyping a field bumps the schema version.
+- A collector accepts its schema version and the one before.
+- A sender below the collector's minimum schema stops sending until it is updated.
+
+## Retention and deleting
+
+The collector will keep rows for 2 years. `devbox stats forget <install>` on the collector will delete one install's rows. Both arrive with the collector.
+
+## Seeing what would be sent
+
+`devbox telemetry show` and the Settings page's "View next push" will show the exact next push. They arrive with the viewer.
