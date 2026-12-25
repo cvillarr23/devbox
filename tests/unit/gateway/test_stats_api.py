@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.cli import cli  # noqa: E402
 from devbox.gateway import server  # noqa: E402
 from devbox.runtime import runtime  # noqa: E402
-from devbox.store import stats, telemetry_scrub  # noqa: E402
+from devbox.store import stats, stats_pairing, telemetry_scrub  # noqa: E402
 
 
 @pytest_asyncio.fixture
@@ -102,13 +102,16 @@ async def test_telemetry_consent_round_trip_and_origin(dashboard, monkeypatch):
     monkeypatch.delenv('DO_NOT_TRACK', raising=False)
     monkeypatch.delenv('DEVBOX_TELEMETRY', raising=False)
     assert (await (await client.get('/api/telemetry/consent')).json())['enabled'] is False
+    stats_pairing.pair('https://collector.example.com', 'dbxp_' + 'a' * 43)
     assert (await client.post('/api/telemetry/consent', json={'enabled': True})).status == 403  # no Origin
     r = await client.post('/api/telemetry/consent', json={'enabled': True}, headers=ORIGIN(client))
     assert r.status == 200 and (await r.json())['source'] == 'consent.json'
     assert (await client.post('/api/telemetry/consent', json={'enabled': 'yes'}, headers=ORIGIN(client))).status == 400
     monkeypatch.setenv('DO_NOT_TRACK', '1')
     assert (await client.post('/api/telemetry/consent', json={'enabled': True}, headers=ORIGIN(client))).status == 400
-    assert (await (await client.get('/api/doctor')).json())['telemetry'] == {'enabled': False, 'source': 'DO_NOT_TRACK'}
+    shown = (await (await client.get('/api/doctor')).json())['telemetry']
+    assert {k: shown[k] for k in ('enabled', 'source', 'paired', 'collector_host', 'token_set')} == {
+        'enabled': False, 'source': 'DO_NOT_TRACK', 'paired': True, 'collector_host': 'collector.example.com', 'token_set': True}
 
 
 @pytest.mark.asyncio
@@ -144,7 +147,10 @@ def run_telemetry(monkeypatch, capsys, tmp_path, *argv, session=None):
 
 
 def test_devbox_telemetry_on_off_status(monkeypatch, capsys, tmp_path):
-    assert 'telemetry: off (default)' in run_telemetry(monkeypatch, capsys, tmp_path)[1].out
+    assert 'telemetry: off (unpaired)' in run_telemetry(monkeypatch, capsys, tmp_path)[1].out
+    code, out = run_telemetry(monkeypatch, capsys, tmp_path, 'on')
+    assert code and 'pair this install' in out.err
+    stats_pairing.pair('https://collector.example.com', 'dbxp_' + 'a' * 43)
     assert 'telemetry: on (consent.json)' in run_telemetry(monkeypatch, capsys, tmp_path, 'on')[1].out
     assert 'telemetry: off (consent.json)' in run_telemetry(monkeypatch, capsys, tmp_path, 'off')[1].out
 
@@ -152,7 +158,7 @@ def test_devbox_telemetry_on_off_status(monkeypatch, capsys, tmp_path):
 def test_devbox_telemetry_on_is_refused_inside_a_session(monkeypatch, capsys, tmp_path):
     code, out = run_telemetry(monkeypatch, capsys, tmp_path, 'on', session='w1')
     assert code and 'not inside a session' in out.err
-    assert 'telemetry: off (default)' in run_telemetry(monkeypatch, capsys, tmp_path, 'status', session='w1')[1].out
+    assert 'telemetry: off (unpaired)' in run_telemetry(monkeypatch, capsys, tmp_path, 'status', session='w1')[1].out
 
 
 # The dashboard's counts and the client header.

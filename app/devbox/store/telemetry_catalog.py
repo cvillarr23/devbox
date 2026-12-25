@@ -209,9 +209,9 @@ MCP_TOOLS = ("notes_read", "notes_append", "open_url", "msg_send", "msg_inbox", 
              "todo_complete", "board_show", "board_order", "board_dep", "journal_add", "journal_list", "journal_import",
              "handoff_write", "handoff_show", "session_prompts", "session_prompt_answer", "ci_wait", "session_watch",
              "other")
-# Why a row or event was not counted or sent: the local counters' own reasons, then the scrubber's.
+# Why a row or event was not counted or sent: the local counters' own reasons, the scrubber's, then the pusher's.
 DROP_REASONS = ("cap", "unknown_event", "bad_field", "late", "bad_request", "secret", "long_run", "email", "url", "ip",
-                "path", "hostname", "identity")
+                "path", "hostname", "identity", "push_rejected", "push_invalid", "too_old")
 EXCEPTIONS = ("arithmeticerror", "assertionerror", "attributeerror", "baseexception", "baseexceptiongroup",
               "blockingioerror", "brokenpipeerror", "buffererror", "childprocesserror", "connectionabortederror",
               "connectionerror", "connectionrefusederror", "connectionreseterror", "eoferror", "exception",
@@ -257,7 +257,7 @@ EVENTS = {e.name: e for e in (
     _counter("agent.subagent_seconds", "Seconds subagents ran.", Number(0, 10**8), role=role),
     _counter("error.event", "Reliability events, by kind.", kind=Field(Enum(ERROR_EVENTS))),
     _counter("error.user_action", "Dashboard actions that failed or were refused.", result=Field(Enum(("failed", "refused")))),
-    _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.",
+    _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.", v=2,
              reason=Field(Enum(DROP_REASONS))),
     _counter("ui.feature", "Dashboard features used, counted by the page.", feature=Field(Enum(UI_FEATURES))),
     _counter("cli.command", "devbox CLI commands that reached the gateway, by command and result.",

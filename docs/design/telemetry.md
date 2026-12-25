@@ -99,7 +99,8 @@ The collector rejects a row, not the whole push, for an unknown event, an unknow
 
 - **HTTPS only.** The collector URL must be `https://`. The one exception is a loopback `http://127.0.0.1` URL in tests, which needs `DEVBOX_TELEMETRY_DEV=1`. `devbox doctor` and the viewer show when that flag is set.
 - **One host.** The pusher sends only to the host set at pairing. It follows no redirects.
-- **Proxy and CA.** The pusher's client uses `trust_env=True` and the CA bundle that `bin/devbox-net-env` builds (`SSL_CERT_FILE`). A corporate proxy is therefore used, never bypassed. If the proxy refuses, the push waits; there is no fallback to a direct connection. The gateway's shared `aiohttp` client doesn't set `trust_env`, so the pusher builds its own client, the way `devbox/install/updates.py` does.
+- **Proxy and CA.** The pusher's client uses `trust_env=True` and an SSL context loaded explicitly from the CA bundle that `bin/devbox-net-env` builds (`SSL_CERT_FILE`). A corporate proxy is therefore used, never bypassed. If the proxy refuses, the push waits; there is no fallback to a direct connection. The gateway's shared `aiohttp` client doesn't set `trust_env`, so the pusher builds its own client, the way `devbox/install/updates.py` does.
+- **State.** `<state>/stats/push.json` (0600) holds the pairing (`url`, `paired_at`), the days the collector accepted (`sent_days`, `sent_to`) and the pusher's schedule (`next_push`, `last_push`, `last_result`, `failures`, `retry_at`, `max_rows`, `bad_body_sha`, `withheld_days`, `counted_through`) and the collector's controls (`pause_until`, `min_schema`, `unpaired_by_collector`). Every write is under a file lock, and the pusher writes only while the pairing it read (`url` and `paired_at`) is still the current one, so a push that ends after an unpair or a new pair changes nothing. `devbox/runtime/stats_push.py` is the pusher; `devbox/store/stats_pairing.py` holds the files.
 - **Off the event loop's critical path.** The pusher is its own task, started in `lifecycle` (`devbox/gateway/server.py`). It reads the rollup with `asyncio.to_thread`, has a 10 s timeout, and nothing waits on it.
 - **Through Access.** The Access service token gets the request past Cloudflare Access. The push token then authorises it inside devbox. A collector that isn't behind Access needs only the push token.
 
@@ -121,8 +122,9 @@ There is one decision, read in this order, and the first match wins:
 1. `DO_NOT_TRACK=1`: off.
 2. `DEVBOX_TELEMETRY=0|off|false` or `1|on|true`.
 3. `[telemetry] enabled` in config.toml when `[telemetry] locked = true`: final, and the dashboard and CLI can't change it. This is for managed machines.
-4. The pairing: on while the install is paired and its "Send" switch is on.
-5. Off.
+4. The pairing: an install that isn't paired is off (`source: unpaired`).
+5. The "Send" switch (`consent.json`), which pairing turns on.
+6. Off.
 
 The settings are entries in `devbox/store/settings_registry.py` (`Setting(..., env='DEVBOX_TELEMETRY')`). An env value shows as locked on the Settings page, the way every env-set setting already does.
 

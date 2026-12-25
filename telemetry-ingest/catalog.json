@@ -979,13 +979,16 @@
             "ip",
             "path",
             "hostname",
-            "identity"
+            "identity",
+            "push_rejected",
+            "push_invalid",
+            "too_old"
           ]
         }
       },
       "kind": "counter",
       "purpose": "Events or rows that were not counted or sent, by reason.",
-      "v": 1,
+      "v": 2,
       "value": {
         "max": 1000000000,
         "min": 0,

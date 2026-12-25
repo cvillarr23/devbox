@@ -12,20 +12,25 @@ import time
 
 from devbox.install import release
 from devbox.store import devbox_store as store
-from devbox.store import environments, stats, telemetry_catalog
+from devbox.store import environments, stats, telemetry_catalog, telemetry_scrub
 
 MAX_ROWS = 14
 PUSH_FILE = "push.json"
 
 
 def next_push(now=None, max_rows=MAX_ROWS, meter=None):
-    """{schema, install, rows}: the closed days not yet sent, oldest first, then today's open row, at most
-    MAX_ROWS of them (the newest are kept). Days with nothing counted are left out, so a new install doesn't
+    """{schema, install, rows, withheld}: the closed days not yet sent, oldest first, then today's open row, at
+    most MAX_ROWS of them (the newest are kept). Days with nothing counted are left out, so a new install doesn't
     send empty days. METER is the gateway's TickMeter, for the status ticks it has not flushed yet, so
-    today's row is what a push would carry at this moment. Raises telemetry_catalog.CatalogError if any part is not allowed in a push."""
+    today's row is what a push would carry at this moment. A row the catalog or the scrubber refuses is left
+    out and listed under `withheld` as {day, reason}, so one bad day doesn't hold back the others; encode()
+    never sends `withheld`. Raises telemetry_catalog.CatalogError if `install` is not allowed in a push."""
     now = time.time() if now is None else now
     rows = stats.report(since=max_rows, now=now, meter=meter)["days"]
-    return _body(_pending(rows, sent_days())[-max_rows:])
+    body = _body([])
+    for row in _pending(rows, sent_days())[-max_rows:]:
+        _sort_row(body, row)
+    return body
 
 
 def export_body(now=None, meter=None):
@@ -36,8 +41,9 @@ def export_body(now=None, meter=None):
 
 
 def encode(body):
-    """The exact JSON bytes of BODY before the pusher gzips them."""
-    return json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    """The exact JSON bytes of BODY before the pusher gzips them: everything but `withheld`."""
+    sent = {k: v for k, v in body.items() if k != "withheld"}
+    return json.dumps(sent, sort_keys=True, separators=(",", ":")).encode()
 
 
 def pretty(body):
@@ -66,6 +72,20 @@ def _has_data(row):
 def _body(rows):
     return {"schema": telemetry_catalog.SCHEMA, "install": _install(),
             "rows": [telemetry_catalog.validate_row(r) for r in rows]}
+
+
+def _sort_row(body, row):
+    """Add ROW to BODY's rows, or to `withheld` with the reason the catalog or the scrubber refuses it."""
+    try:
+        checked = telemetry_catalog.validate_row(row)
+    except telemetry_catalog.CatalogError:  # its message may quote the refused value: never shown
+        body.setdefault("withheld", []).append({"day": row.get("day"), "reason": "catalog"})
+        return
+    found = telemetry_scrub.scan(checked)
+    if found:
+        body.setdefault("withheld", []).append({"day": row.get("day"), "reason": found})
+    else:
+        body["rows"].append(checked)
 
 
 def _install():

@@ -68,3 +68,18 @@ The three commands that change installs are refused inside a session, and the da
 | 503 with `Retry-After` | Collecting is off |
 
 `PATCH /api/stats/collector` also sets `pause_until`, a UTC time like `2026-12-31T00:00:00Z` before which senders don't push, and `min_schema`, the lowest catalog schema the collector accepts.
+
+### Pairing an install
+
+To send an install's rows to your collector, pair it with the push token from `devbox stats add-install NAME` on the collector. In the dashboard, **Settings → Privacy & security → Telemetry** has the URL and token fields and **Pair and start sending**. From your own terminal (refused inside a session):
+
+```sh
+devbox telemetry pair https://devbox.example.com --token-file ~/push-token.txt
+# behind Cloudflare Access, add the service token too:
+devbox telemetry pair https://devbox.example.com --token-file ~/push-token.txt \
+  --access-id ID.access --access-secret-file ~/access-secret.txt
+devbox telemetry status
+devbox telemetry unpair
+```
+
+The URL is the collector gateway's address only, and must be `https://` (plain `http://` only to `127.0.0.1` with `DEVBOX_TELEMETRY_DEV=1`, for testing). The tokens are kept in `<state>/stats/push-token` (`0600`), never in `config.toml`, session env or logs. Pairing turns the Send switch on. Unpairing deletes the tokens and stops sending; the days the collector already accepted stay recorded, so pairing again with it doesn't resend them. Pairing and unpairing are user actions, so an agent can't pair an install. The gateway logs each pair and unpair with the collector's host.

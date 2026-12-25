@@ -4,9 +4,22 @@ Telemetry lets the maintainer see how their own devbox installs are used, side b
 
 ## What is sent, and when
 
-**Today nothing leaves the machine.** Each gateway keeps its own daily rollup for [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliability-over-days), and that needs no consent because it stays local.
+Each gateway keeps its own daily rollup for [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliability-over-days), and that needs no consent because it stays local.
 
-Sending is off by default, and it isn't built yet. When it is, a gateway sends only after you pair it with a collector gateway you run. Pairing is the consent. Then it pushes its daily rollup rows to that collector, and only fields declared in the catalog below can be in them.
+Sending is off by default. A gateway sends only after you pair it with a collector gateway you run (see [pairing an install](usage.md#pairing-an-install)). Pairing is the consent. Then it pushes its daily rollup rows to that collector, and only fields declared in the catalog below can be in them.
+
+The gateway pushes every `telemetry.push_every` (1 hour, or 24 hours), at a minute picked at random once per start, and right after you pair from the dashboard. Each push is the body `devbox telemetry show` prints: the closed days the collector hasn't accepted yet, then today's open row, at most 14 rows. A row the catalog or the scrubber refuses is left out and counted once as `telemetry.dropped{reason=push_invalid}`; the other rows still go. The push goes over HTTPS to the paired host only, through `HTTPS_PROXY` when it is set, verified against `SSL_CERT_FILE` (the CA bundle `bin/devbox-net-env` builds), and follows no redirect. What the gateway does with each answer:
+
+| Answer | What the sender does |
+|---|---|
+| 200 | Marks the accepted days sent and counts the rejected ones as `push_rejected`. Keeps `pause_until` and `min_schema`. |
+| 400 | Counts `push_invalid` and never sends the same bytes again. |
+| 401 | Stops: the collector revoked the token. Status shows "unpaired by the collector"; pair again to keep sending. |
+| 413 | Halves the rows per push until one is accepted. |
+| 429, 503, any other code, a redirect, or no answer | Waits 1 h, 2 h, 4 h … up to 24 h (±10%), or as long as `Retry-After` says. |
+| `min_schema` above this devbox's catalog | Stops until devbox is updated. |
+
+Closed days the collector would no longer take (over 14 days old) and that were never sent are counted once as `telemetry.dropped{reason=too_old}`.
 
 ## Turning it on and off
 
@@ -15,7 +28,7 @@ The first match wins:
 1. `DO_NOT_TRACK=1`: off.
 2. `DEVBOX_TELEMETRY=0|off|false` or `1|on|true`.
 3. `[telemetry] enabled` in `config.toml` when `[telemetry] locked = true`, for managed machines. The dashboard and CLI can't change it.
-4. The Send switch: **Settings → Privacy & security → Telemetry**, or `devbox telemetry on|off` in your own terminal (refused inside a session). Pairing (not built yet) is what makes it send.
+4. The Send switch: **Settings → Privacy & security → Telemetry**, or `devbox telemetry on|off` in your own terminal (refused inside a session). An install that isn't paired is off (`source: unpaired`), whatever the switch says, and pairing turns the switch on.
 5. Otherwise off.
 
 Unpairing, or any of the above turning telemetry off, stops sending at once.
@@ -101,7 +114,7 @@ Schema version: 1.
 | `perf.terminal_switch_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | `env_type`: local, ssh, kubernetes, other, unknown | From a click on a session to its terminal loading. |
 | `perf.ws_reconnect` | 1 | counter | int from 0 to 1000000000 | `env_type`: local, ssh, kubernetes, other, unknown<br>`side`: server, tree_stream | Terminal relays that ended without a client close, and tree stream reconnects. |
 | `pr.merged` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Pull requests merged, by the role of the session that opened them. |
-| `telemetry.dropped` | 1 | counter | int from 0 to 1000000000 | `reason`: one of 13 values, listed below | Events or rows that were not counted or sent, by reason. |
+| `telemetry.dropped` | 2 | counter | int from 0 to 1000000000 | `reason`: one of 16 values, listed below | Events or rows that were not counted or sent, by reason. |
 | `ui.feature` | 1 | counter | int from 0 to 1000000000 | `feature`: one of 12 values, listed below | Dashboard features used, counted by the page. |
 
 Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubernetes, native; `platform`: linux, darwin; `arch`: x86_64, arm64; `env_types`: list of local, ssh, kubernetes.
@@ -112,7 +125,7 @@ Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubern
 
 `feature`: `pm_maximize`, `pm_rail`, `prompt_card`, `widget_needs`, `widget_todo`, `widget_activity`, `widget_notes`, `widget_work`, `widget_settings`, `widget_agents`, `widget_usage`, `other`.
 
-`reason`: `cap`, `unknown_event`, `bad_field`, `late`, `bad_request`, `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname`, `identity`.
+`reason`: `cap`, `unknown_event`, `bad_field`, `late`, `bad_request`, `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname`, `identity`, `push_rejected`, `push_invalid`, `too_old`.
 
 `skill`: `devbox-bao-elevate`, `devbox-browser`, `devbox-handoff`, `devbox-journal`, `devbox-msg`, `devbox-needs`, `devbox-notes`, `devbox-spawn`, `devbox-todo`, `devbox-work-manager`, `superpowers.brainstorming`, `superpowers.diagnosing-superpowers`, `superpowers.dispatching-parallel-agents`, `superpowers.executing-plans`, `superpowers.finishing-a-development-branch`, `superpowers.receiving-code-review`, `superpowers.requesting-code-review`, `superpowers.subagent-driven-development`, `superpowers.systematic-debugging`, `superpowers.test-driven-development`, `superpowers.using-git-worktrees`, `superpowers.using-superpowers`, `superpowers.verification-before-completion`, `superpowers.writing-plans`, `superpowers.writing-skills`, `frontend-design.frontend-design`, `other`.
 
@@ -181,4 +194,6 @@ The collector keeps rows for 2 years (730 days). `devbox stats forget <install>`
 
 `devbox telemetry export [--out FILE]` writes every day the rollup keeps, in the same shape, plus the `install` block. `devbox telemetry status` also says how many days are waiting to send.
 
-Neither shows or includes the push token. Nothing is sent while telemetry is off. To delete data a collector holds, run `devbox stats forget <install>` on the collector.
+`devbox telemetry status` also shows the collector's host, the last and next push, and whether the collector paused sending or refused the token. `devbox doctor` shows the same under `telemetry`.
+
+None of these shows or includes the push token. Nothing is sent while telemetry is off. To delete data a collector holds, run `devbox stats forget <install>` on the collector.

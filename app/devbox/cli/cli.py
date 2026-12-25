@@ -581,35 +581,87 @@ def fail(message):
 
 
 def run_telemetry(args):
-    """`devbox telemetry on|off|status|show|export`. on, off and status run on the gateway's machine. on and off
-    write the state directly, because the gateway refuses consent changes on the control socket; and they
-    refuse inside a session, so an agent can't opt the user in. show and export read the gateway."""
+    """`devbox telemetry on|off|pair|unpair|status|show|export`. All but show and export run on the gateway's
+    machine. on, off, pair and unpair write the state directly, because the gateway refuses consent changes on
+    the control socket; and they refuse inside a session, so an agent can't opt the user in or pair the
+    install with a collector it controls. show and export read the gateway."""
     if args.action in ('show', 'export'):
         return run_telemetry_body(args)
     try:
-        from devbox.store import stats  # not in the helper bundle: only the gateway's machine has it
+        from devbox.store import stats, stats_pairing  # not in the helper bundle: only the gateway's machine has it
     except ImportError:
         return fail('devbox telemetry runs on the machine that hosts the gateway')
     if args.action != 'status':
         if os.environ.get('DEVBOX_SESSION'):
-            return fail('Turn telemetry on or off from your own terminal or the Settings page, not inside a session')
+            return fail('Pair, unpair or turn telemetry on or off from your own terminal or the Settings page, '
+                        'not inside a session')
         try:
-            stats.set_consent(args.action == 'on')
-        except ValueError as e:
+            _change_telemetry(stats, stats_pairing, args)
+        except (ValueError, OSError) as e:
             return fail(str(e))
-    state = stats.telemetry_consent()
+    preview = next_push_preview() if args.action == 'status' else None
+    state = (preview or {}).get('consent') or stats.telemetry_consent()  # the gateway's: a session lacks its env
     print('telemetry: %s (%s)' % ('on' if state['enabled'] else 'off', state['source']))
     if args.action == 'status':
-        waiting = days_waiting()
+        print('\n'.join(pairing_lines(stats_pairing.view())))
+        waiting = days_waiting(preview or {})
         if waiting is not None:
             print('%d days waiting to send' % waiting)
 
 
-def days_waiting():
-    """How many closed days the next push would carry, or None when the gateway can't be asked."""
+def _change_telemetry(stats, stats_pairing, args):
+    """Apply on, off, pair or unpair. The push token and the Access secret come from files, never the command line."""
+    if args.action == 'pair':
+        if not args.url or not args.token_file:
+            raise ValueError('usage: devbox telemetry pair URL --token-file FILE [--access-id ID --access-secret-file FILE]')
+        stats_pairing.pair(args.url, _read_secret(args.token_file), args.access_id,
+                           _read_secret(args.access_secret_file) if args.access_secret_file else None)
+    elif args.action == 'unpair':
+        stats_pairing.unpair()
+    else:
+        stats.set_consent(args.action == 'on')
+
+
+def _read_secret(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+def pairing_lines(view):
+    """`devbox telemetry status`'s pairing lines: the collector, the last and next push and what holds them."""
+    if view['unpaired_by_collector']:
+        lines = ['unpaired by the collector %s: pair again to keep sending' % view['collector_host']]
+    elif not view['paired']:
+        return ['not paired: devbox telemetry pair URL --token-file FILE'] + _dev_line(view)
+    else:
+        lines = ['paired with %s since %s%s' % (view['collector_host'], _stamp(view['paired_at']),
+                                                ', with an Access service token' if view['access_set'] else '')]
+    lines.append('last push: %s%s' % (_stamp(view['last_push']), ' (%s)' % view['last_result'] if view['last_result'] else ''))
+    lines.append('next push: %s' % _stamp(view['next_push']))
+    if view['paused_until']:
+        lines.append('paused by the collector until %s' % _stamp(view['paused_until']))
+    if view['outdated']:
+        lines.append('the collector needs a newer devbox: update devbox to keep sending')
+    return lines + _dev_line(view)
+
+
+def _dev_line(view):
+    return ['DEVBOX_TELEMETRY_DEV=1: an http:// loopback collector is allowed'] if view['dev'] else []
+
+
+def next_push_preview():
+    """The gateway's next push body plus its consent, or None when the gateway can't be asked."""
     try:
-        rows = request('/api/telemetry/preview')['rows']
-    except (RuntimeError, KeyError):
+        return request('/api/telemetry/preview')
+    except RuntimeError:
+        return None
+
+
+def days_waiting(preview=None):
+    """How many closed days the next push (PREVIEW, else asked for) would carry, or None when it isn't known."""
+    try:
+        rows = (next_push_preview() if preview is None else preview)['rows']
+    except (TypeError, KeyError):
         return None
     return sum(1 for row in rows if row['closed'])
 
@@ -1448,8 +1500,12 @@ def main():
         stats = sub.add_parser('stats', help='usage, cost and reliability numbers of this install, from local data only')
         stats.add_argument('--since', metavar='DAYS', type=int, default=7, help='the last DAYS UTC days, today included (default 7)')
         stats.add_argument('--json', action='store_true')
-        telemetry = sub.add_parser('telemetry', help='turn anonymous usage sending on or off, show its state, or show and export what would be sent')
-        telemetry.add_argument('action', choices=('on', 'off', 'status', 'show', 'export'), nargs='?', default='status')
+        telemetry = sub.add_parser('telemetry', help='pair with a collector, turn sending on or off, show its state, or show and export what would be sent')
+        telemetry.add_argument('action', choices=('on', 'off', 'pair', 'unpair', 'status', 'show', 'export'), nargs='?', default='status')
+        telemetry.add_argument('url', nargs='?', help="pair: the collector gateway's https:// URL")
+        telemetry.add_argument('--token-file', metavar='FILE', help='pair: a file holding the push token from devbox stats add-install')
+        telemetry.add_argument('--access-id', metavar='ID', help="pair: the Cloudflare Access service token's client ID")
+        telemetry.add_argument('--access-secret-file', metavar='FILE', help="pair: a file holding the Access service token's secret")
         telemetry.add_argument('--day', metavar='YYYY-MM-DD', help='show: only this day of the next push')
         telemetry.add_argument('--out', metavar='FILE', help='export: write to FILE instead of the terminal')
         installs = stats.add_subparsers(dest='stats_action', metavar='{installs,add-install,revoke,forget}')

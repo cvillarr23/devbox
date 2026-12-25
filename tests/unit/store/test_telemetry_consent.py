@@ -1,4 +1,4 @@
-"""Telemetry consent: the precedence, the lock, and that turning it off drops the buffer."""
+"""Telemetry consent: the precedence, the lock, the pairing, and that turning it off drops the buffer."""
 import os
 import stat
 import sys
@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.store import settings_registry, stats  # noqa: E402
+from devbox.store import settings_registry, stats, stats_pairing  # noqa: E402
+
+TOKEN = 'dbxp_' + 'a' * 43
 
 
 @pytest.fixture(autouse=True)
@@ -24,8 +26,36 @@ def config(home, text, local=''):
     (home / 'local.toml').write_text(local)
 
 
+def paired():
+    """Pair the way the CLI does, then clear the Send switch it turns on."""
+    stats_pairing.pair('https://collector.example.com', TOKEN)
+    os.unlink(stats._consent_path())
+
+
 def test_off_by_default():
+    assert stats.telemetry_consent() == {'enabled': False, 'source': 'unpaired', 'locked': False}
+    paired()
     assert stats.telemetry_consent() == {'enabled': False, 'source': 'default', 'locked': False}
+
+
+def test_an_unpaired_install_is_off_whatever_the_stored_choice():
+    paired()
+    stats.set_consent(True)
+    stats_pairing.unpair()
+    assert stats.telemetry_consent() == {'enabled': False, 'source': 'unpaired', 'locked': False}
+    with pytest.raises(ValueError, match='pair this install'):
+        stats.set_consent(True)
+    stats.set_consent(False)  # turning it off is always allowed
+
+
+def test_env_and_the_lock_come_before_the_pairing(home, monkeypatch):
+    paired()
+    stats.set_consent(True)
+    monkeypatch.setenv('DEVBOX_TELEMETRY', '0')
+    assert stats.telemetry_consent()['source'] == 'DEVBOX_TELEMETRY'
+    monkeypatch.delenv('DEVBOX_TELEMETRY')
+    config(home, '[telemetry]\nlocked = true\nenabled = false\n')
+    assert stats.telemetry_consent() == {'enabled': False, 'source': 'config.toml', 'locked': True}
 
 
 def test_do_not_track_beats_everything(monkeypatch):
@@ -57,6 +87,7 @@ def test_local_toml_cannot_lock_or_unlock(home):
 
 
 def test_stored_choice_is_used_and_private():
+    paired()
     stats.set_consent(True)
     assert stats.telemetry_consent() == {'enabled': True, 'source': 'consent.json', 'locked': False}
     assert stat.S_IMODE(os.stat(stats._consent_path()).st_mode) == 0o600
@@ -84,10 +115,12 @@ def test_registry_refuses_telemetry_writes_when_locked(home):
 
 
 def test_off_deletes_the_buffer():
+    paired()
     stats.set_consent(True)
     base = Path(stats._dir())
     (base / 'buffer.jsonl').write_text('x')
     (base / 'buffer-2.gz').write_text('x')
     (base / 'daily.jsonl').write_text('keep')
     stats.set_consent(False)
-    assert sorted(p.name for p in base.iterdir() if p.name != 'consent.json') == ['daily.jsonl']
+    kept = {'consent.json', 'push.json', 'push.json.lock', 'push-token'}
+    assert sorted(p.name for p in base.iterdir() if p.name not in kept) == ['daily.jsonl']
