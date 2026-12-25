@@ -116,6 +116,8 @@ Add `--hostname devbox.mac` to also serve it on `https://devbox.mac/` through Ca
 
 `devbox report` prints a redacted diagnostics block (versions, `doctor`, environment shape, session states and recent errors) to paste into a chat or an issue. It removes secrets, emails and home paths; prompts and transcripts are never included. In the container run `docker compose exec devbox devbox report`. `devbox report --issue` shows the exact text, asks to confirm, then opens a prefilled issue on this public repository in your own browser, with no `gh` and no token. If the report is too long for a link, the issue carries a summary and the full report goes to your clipboard. Read the text before you confirm: the issue is public.
 
+`devbox stats` shows this install's sessions, estimated cost and reliability numbers per day, from local data only. See [Session usage](docs/guide/usage.md#devbox-stats-usage-cost-and-reliability-over-days).
+
 ## Kubernetes quickstart
 
 ```sh
@@ -279,7 +281,7 @@ The Activity widget shows the session's journal newest first, grouped by day: de
 
 ## Messages between sessions
 
-Agents in different sessions message each other with `devbox-msg` (also `devbox msg`). The `devbox-msg` skill tells agents when to use each kind.
+Agents in different sessions message each other with `devbox-msg` (also `devbox msg`). A spawned worker learns the protocol (ask, blocker, done) from its prompt; the `devbox-msg` skill tells PMs when to use each kind.
 
 ```sh
 devbox-msg who                                       # me, parent, children, siblings

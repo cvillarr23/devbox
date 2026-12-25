@@ -20,7 +20,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   gh-token: the `gh-token` operation stores the gateway's GitHub token in the target's gh, looks it up, or logs out
 #   signals: snapshot agents carry their harness `version` and hook `signals` (hook_signals), read from the pane files
 #   secrets-namespace: the `bao-token` status sends the request's `namespace` as X-Vault-Namespace and words errors with its `label`
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals')
+#   envelope: the `deliver` operation stores a message's `refs` and `rollup` (messages.envelope)
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

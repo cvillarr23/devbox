@@ -138,7 +138,7 @@ async def _settle(rt, session, wait, now, busy):
         return
     if not wait.get('outcome'):
         wait = ci_waits.record_outcome(session, wait, text)
-    if await pr_watcher.deliver(rt, session, text, wait.get('pane'), kind='update') or \
+    if await pr_watcher.deliver(rt, session, text, wait.get('pane'), kind='update', refs=ci_waits.message_refs(wait)) or \
             now >= wait['deadline'] + pr_watcher.DELIVERY_GRACE:
         ci_waits.finish(session, wait)
 

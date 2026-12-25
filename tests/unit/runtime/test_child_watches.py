@@ -32,7 +32,7 @@ def rt(tmp_path, monkeypatch):
     rt.hub.nodes = {name: {'state': 'working', 'prompts': [], 'pr': None} for name in rt.sessions}
     rt.sent = []
 
-    async def route(rt_, sender, name, pane, kind, body, urgency=None, watch=None):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None, watch=None, **_):
         if getattr(rt, 'undeliverable', False):
             raise ValueError('pm has agents in two panes')
         rt.sent.append((name, pane, kind, body, urgency))

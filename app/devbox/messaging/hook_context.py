@@ -299,10 +299,10 @@ def journal_reminder(name, now=None):
 
 
 CONTEXT_TEXT = {
-    "warn": "[devbox state] Your context is %s tokens (%d%% of the window; about $%s per turn at least). "
-            "If a natural stopping point is near, consider handing off to a fresh session.",
-    "high": "[devbox state] Your context is %s tokens (%d%% of the window; about $%s per turn at least) and every turn costs more. "
-            "Finish the current step, then hand off to a fresh session (devbox succeed).",
+    "warn": "[devbox state] Your context is %s tokens (%d%% of the window; about %s).",
+    "high": "[devbox state] Your context is %s tokens (%d%% of the window; about %s). "
+            "Hand off with devbox succeed at the next milestone: when the current wave's PRs have merged and their "
+            "children have ended. Don't ask the user about it.",
 }
 
 
@@ -329,8 +329,13 @@ def context_notice(name, transcript_path):
 
     if not _update_state(name, crossed):
         return None
-    cost = info["turn_cost"]
-    return CONTEXT_TEXT[level] % (_tokens_label(info["context"]), info["pct"], "%.2f" % cost if cost is not None else "?")
+    return CONTEXT_TEXT[level] % (_tokens_label(info["context"]), info["pct"], _cost_label(info))
+
+
+def _cost_label(info):
+    """The cost of a warm turn and of a cold wake, as '$0.13 per warm turn, $2.50 per cold wake' ('?' without a price)."""
+    return "%s per warm turn, %s per cold wake" % tuple(
+        "$%.2f" % info[key] if info[key] is not None else "$?" for key in ("turn_cost", "cold_cost"))
 
 
 def _tokens_label(tokens):

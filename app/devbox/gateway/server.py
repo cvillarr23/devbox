@@ -39,6 +39,7 @@ from devbox.gateway import report
 from devbox.secrets import secrets_config
 from devbox.agents import session_details
 from devbox.store import settings_registry
+from devbox.store import stats
 from devbox.runtime import spawn as child_session
 from devbox.runtime import status_hub
 from devbox.store import themes, work_items
@@ -763,6 +764,14 @@ def _history(range_, q, epic, names):
     """history.query with the uids of the running sessions NAMES, so a group can name a PM that is still live.
     Runs off the event loop: it reads every live meta.json."""
     return history.query(range_, q, epic, {uid: n for n in names for uid in [store.ensure_uid(n)] if uid})
+
+
+async def stats_view(request):
+    """Usage, cost and reliability numbers from the local rollup: ?since=DAYS (default 7). Read-only, and open
+    to the control socket for `devbox stats`; it reads only counts and enums, never a session's text."""
+    meter = request.app['runtime'].hub.meter
+    found = await asyncio.to_thread(stats.report, request.query.get('since', '7'), None, meter)
+    return web.json_response(found, headers={'Cache-Control': 'no-store'})
 
 
 async def gateway_events(request):
@@ -1504,6 +1513,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
     app.router.add_get('/api/events', gateway_events)
     app.router.add_get('/api/history', history_view)
+    app.router.add_get('/api/stats', stats_view)
     app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
     app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_post('/api/sessions/{name}/messages', send_message)
@@ -1520,6 +1530,7 @@ def create_app(runtime=None):
     app.router.add_get('/settings', lambda _: page('settings/settings.html'))
     app.router.add_get('/graph', lambda _: page('graph/graph.html'))
     app.router.add_get('/history', lambda _: page('history/history.html'))
+    app.router.add_get('/stats', lambda _: page('stats/stats.html'))
     app.router.add_get('/dev/components', lambda _: page('catalog/catalog.html'))
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)

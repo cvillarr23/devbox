@@ -9,12 +9,13 @@ Persistent state and configuration:
 - `work_items`: GitHub and Jira work items attached to sessions.
 - `events`: the append-only event log.
 - `history`: the index of ended sessions (`history.jsonl`), written on kill and rebuilt from the archive, behind `GET /api/history`.
+- `stats`: the local usage, cost and reliability rollup (`stats/daily.jsonl`) and the per-session `stats.json` sidecars the status hub keeps, behind `GET /api/stats` and `devbox stats`.
 - `migrate_sessions`: moving sessions between environments.
 
 **May import:** `devbox.agents` only, and nothing above (see [the package README](../README.md)). `devbox_store` uses `agents` to describe a session's agent, and several `agents` modules read the store. That cycle is known, and breaking it is a follow-up. Keep both packages' `__init__.py` empty so neither side runs code at import time.
 
 **Remote helper bundle:** `devbox_store`, `events`, `work_items`, `user_config` and `settings_registry` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 
-**Tests:** `tests/unit/store/`: `test_devbox_store.py`, `test_events.py`, `test_history.py`, `test_jira_work_items.py`, `test_migrate_sessions.py`, `test_settings_environments.py`, `test_settings_registry.py`, `test_user_config.py`, `test_work_items.py`.
+**Tests:** `tests/unit/store/`: `test_devbox_store.py`, `test_events.py`, `test_history.py`, `test_jira_work_items.py`, `test_migrate_sessions.py`, `test_settings_environments.py`, `test_settings_registry.py`, `test_stats.py`, `test_user_config.py`, `test_work_items.py`.
 
-**Docs:** [Configuration: persistent directories](../../../docs/reference/configuration.md#persistent-directories), [Jira work items](../../../docs/guide/work-items.md#jira-work-items), [History index](../../../docs/design/pm-workspace.md#history-index-written-on-kill), [Settings page](../../../docs/reference/configuration.md#settings-page), [Operations: moving sessions between environments](../../../docs/operations/README.md#moving-sessions-between-environments).
+**Docs:** [Configuration: persistent directories](../../../docs/reference/configuration.md#persistent-directories), [Jira work items](../../../docs/guide/work-items.md#jira-work-items), [History index](../../../docs/design/pm-workspace.md#history-index-written-on-kill), [`devbox stats`](../../../docs/guide/usage.md#devbox-stats-usage-cost-and-reliability-over-days), [Settings page](../../../docs/reference/configuration.md#settings-page), [Operations: moving sessions between environments](../../../docs/operations/README.md#moving-sessions-between-environments).

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from devbox.install.bootstrap import install_hooks
+from devbox.messaging import adapters
 from devbox.store import devbox_store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +28,18 @@ def _event_table():
             assert match[1] not in rows, f'{match[1]} listed twice'
             rows[match[1]] = dict(zip(HARNESSES, cells[1:3]))
     return rows
+
+
+def _delivery_table():
+    """(header cells, {channel label: [cell per adapter]}) from the doc's Delivery table, the first table in it."""
+    section = DOC.read_text().split('\n## Delivery\n', 1)[1].split('\n## ', 1)[0]
+    table = section.split('\n|', 1)[1].split('\n\n', 1)[0]
+    rows = [[c.strip() for c in line.strip().strip('|').split('|')] for line in ('|' + table).splitlines()]
+    return rows[0], {row[0]: row[1:] for row in rows[2:]}
+
+
+def _dockerfile_pin(name):
+    return re.search(r'^ARG %s=(\S+)$' % name, (ROOT / 'Dockerfile').read_text(), re.M)[1]
 
 
 def _registered(home, agent):
@@ -84,3 +97,20 @@ def test_codex_fixtures_fit_the_binarys_schemas(flow):
         payload = json.loads(line)
         schema = schemas[payload['hook_event_name']]
         assert set(schema['required']) <= set(payload) <= set(schema['properties']), payload['hook_event_name']
+
+
+def test_delivery_table_matches_the_adapters():
+    header, rows = _delivery_table()
+    columns = [adapters.ADAPTERS[name] for name in ('claude', 'codex', adapters.CLI_ONLY)]
+    assert header[1:] == ['Claude ' + _dockerfile_pin('CLAUDE_VERSION'),
+                          'Codex ' + _dockerfile_pin('CODEX_VERSION').rsplit('.', 1)[0], 'CLI only']
+    assert list(rows) == [adapters.CHANNEL_LABELS[c] for c in adapters.CHANNELS]
+    for channel in adapters.CHANNELS:
+        cells = rows[adapters.CHANNEL_LABELS[channel]]
+        assert cells == ['yes' if channel in a.channels else '—' for a in columns], channel
+
+
+def test_the_intro_names_the_pinned_versions():
+    intro = DOC.read_text().split('\n## ', 1)[0]
+    assert 'Claude Code %s and Codex %s.' % (_dockerfile_pin('CLAUDE_VERSION'),
+                                            _dockerfile_pin('CODEX_VERSION').rsplit('.', 1)[0]) in intro

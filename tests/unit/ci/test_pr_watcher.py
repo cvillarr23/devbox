@@ -52,7 +52,7 @@ def env(tmp_path, monkeypatch):
     rt.releases = []
     monkeypatch.setattr(pr_watcher, "_released", {})
 
-    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None, **_):
         sent.append((name, kind, body))
 
     async def fake_run(argv, data=None, timeout=20):
@@ -825,6 +825,31 @@ def test_a_wait_ends_with_one_message_when_ci_passes(waits):
     assert not pr_watcher.ci_waits.pending()
 
 
+def test_a_wait_message_names_what_it_waited_on(waits, monkeypatch):
+    rt, sent, prs, node, logs, calls = waits
+    told = []
+
+    async def route(rt_, sender, name, pane, kind, body, urgency=None, refs=None, **_):
+        told.append(refs)
+    monkeypatch.setattr(pr_watcher.message_router, "_route", route)
+    pr_watcher.ci_waits.add("c1", "o/r#5", pane="2")
+    node[0] = ci_pr([run_node("test")])
+    wait_cycle(rt)
+    wait_cycle(rt)
+    assert told == [{"pr": "o/r#5"}]
+
+
+@pytest.mark.parametrize("wait, refs", [
+    ({"ref": "o/r#5"}, {"pr": "o/r#5"}),
+    ({"ref": "o/r@" + "a" * 40}, {}),
+    ({"ref": "o/r", "watch": "run", "workflow": "ci.yml"}, {}),
+    ({"ref": "o/r", "watch": "run", "workflow": "ci.yml", "run_id": 991}, {"run": 991}),
+    ({"ref": "kid", "watch": "child"}, {"children": ["kid"]}),
+])
+def test_message_refs_name_the_pr_run_or_child(wait, refs):
+    assert pr_watcher.ci_waits.message_refs(wait) == refs
+
+
 def test_a_failed_check_ends_the_wait_with_its_log_tail_and_no_blocker_follows(waits):
     rt, sent, prs, node, logs, calls = waits
     pr_watcher.ci_waits.add("c1", "o/r#5")
@@ -1334,7 +1359,7 @@ def test_a_wait_whose_message_cannot_be_delivered_stays(waits, monkeypatch):
     pr_watcher.ci_waits.add("c1", "o/r#5", now=1000)
     node[0] = ci_pr([run_node("test")])
 
-    async def refuse(*args):
+    async def refuse(*args, **_):
         raise ValueError("c1 runs several agents; pick a pane")
 
     monkeypatch.setattr(pr_watcher.message_router, "_route", refuse)
@@ -1348,7 +1373,7 @@ def test_two_panes_waiting_on_one_pr_are_each_woken(waits, monkeypatch):
     rt, sent, prs, node, logs, calls = waits
     routed = []
 
-    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None, **_):
         routed.append((name, pane))
 
     monkeypatch.setattr(pr_watcher.message_router, "_route", route)
@@ -1399,7 +1424,7 @@ def test_a_wait_message_is_urgent_even_where_github_messages_are_quiet(waits, mo
     rt, sent, prs, node, logs, calls = waits
     urgencies = []
 
-    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None, **_):
         urgencies.append(urgency)
 
     monkeypatch.setattr(pr_watcher.message_router, "_route", route)
@@ -1570,7 +1595,7 @@ def test_a_failed_delivery_retries_the_first_outcome(waits, monkeypatch):
     pr_watcher.ci_waits.add("c1", "o/r#5")
     down = [True]
 
-    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None, **_):
         if down[0]:
             raise ValueError("pane gone")
         sent.append((name, kind, body))
@@ -1632,7 +1657,7 @@ def test_a_retried_failure_marks_its_checks_told(waits, monkeypatch):
     pr_watcher.ci_waits.add("c1", "o/r#5")
     down = [True]
 
-    async def route(rt_, sender, name, pane, kind, body, urgency=None):
+    async def route(rt_, sender, name, pane, kind, body, urgency=None, **_):
         if down[0]:
             raise ValueError("pane gone")
         sent.append((name, kind, body))
@@ -2003,6 +2028,6 @@ def test_a_child_that_opens_readies_and_greens_a_pr_reaches_its_pm_as_one_finish
         cycle(rt)
     assert pr_events("pm") == [(None, "draft"), ("draft", "ready")] and finished_events() == [("c1", "o/r#5", "a1")]
     assert sent == [] and messages.inbox("pm") == []  # nobody sent a message
-    wake, urgent, _ = messages.digest_due("pm", now=start + messages.rollup_after() + 5, since=start - 1)
+    wake, urgent, _, _ = messages.digest_due("pm", now=start + messages.rollup_after() + 5, since=start - 1)
     assert urgent and wake.startswith("finished: c1 o/r#5 https://github.com/o/r/pull/5 (rolled up over")
     assert " · " not in wake  # the PR's own line (one per PR: where it stands) folds into the finished one

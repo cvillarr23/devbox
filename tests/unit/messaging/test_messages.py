@@ -35,12 +35,54 @@ def test_rejects_bad_kind_empty_and_oversized_bodies():
         messages.deliver("a", {"session": "../x"}, None, "update", "x")
 
 
+def test_an_old_record_reads_as_an_envelope_with_defaults():
+    old = {"id": 4, "at": 1700000000.5, "kind": "question", "body": "which table?",
+           "from": {"session": "c", "pane": "0"}, "read_at": None}
+    assert messages.envelope(old) == {"id": 4, "from": {"session": "c", "pane": "0"}, "to": {}, "kind": "question",
+                                      "urgency": "wake", "body": "which table?", "refs": {}, "rollup": [],
+                                      "sent_at": 1700000000.5}
+
+
+def test_refs_and_rollup_are_stored_only_when_given():
+    messages.deliver("a", SENDER, None, "update", "plain")
+    messages.deliver("a", SENDER, None, "update", "about a PR", refs={"pr": "o/r#3", "run": None, "children": []},
+                     rollup=[1])
+    plain, about = messages.inbox("a")
+    assert "refs" not in plain and "rollup" not in plain
+    assert messages.envelope(about)["refs"] == {"pr": "o/r#3"} and about["rollup"] == [1]
+
+
+@pytest.mark.parametrize("refs, rollup", [({"issue": 3}, None), ({"pr": 12}, None), ({"run": [1]}, None),
+                                          ({"children": "a"}, None), ({"children": ["../x"]}, None),
+                                          (["o/r#1"], None), (None, "1"), (None, [True]), (None, ["1"])])
+def test_bad_refs_and_rollup_are_refused(refs, rollup):
+    with pytest.raises(ValueError):
+        messages.deliver("a", SENDER, None, "update", "x", refs=refs, rollup=rollup)
+    assert messages.inbox("a") == []
+
+
 def test_pane_targeted_messages_reach_only_that_pane():
     messages.deliver("a", SENDER, "3", "question", "for three")
     messages.deliver("a", SENDER, None, "update", "for anyone")
     assert [m["body"] for m in messages.inbox("a", "3")] == ["for three", "for anyone"]
     assert [m["body"] for m in messages.inbox("a", "4")] == ["for anyone"]
     assert len(messages.inbox("a")) == 2
+
+
+def rendered(kind):
+    messages.deliver("a", SENDER, None, kind, "body")
+    return messages.render(messages.envelope(messages.inbox("a")[-1]))
+
+
+def test_a_question_keeps_the_generic_reply_suffix():
+    assert rendered("question").endswith("body  (reply: devbox-msg send pm:2 --kind ... '...')")
+
+
+def test_a_review_tells_the_child_to_push_and_a_contract_needs_no_reply():
+    review, contract = rendered("review"), rendered("contract")
+    assert "push the fixes, devbox reports the PR" in review and "devbox-msg send pm:2" in review
+    assert "no reply needed" in contract and "--kind blocker" in contract
+    assert "--kind ... '...'" not in review + contract
 
 
 def test_ack_marks_read_and_unread_filter():
@@ -251,7 +293,7 @@ def test_digest_is_one_message_per_batch_and_reports_each_event_once():
     pr("billing-docs", "acme/billing#43", "merge_ready", "approved")
     pr("billing-docs", "acme/billing#43", "merged", "merge_ready")
     events.append("pm", "user_action", action="answer")  # audit records are not digest news
-    body, urgent, _ = messages.digest_due("pm", now=now)
+    body, urgent, _, _ = messages.digest_due("pm", now=now)
     assert body == ("billing-api: acme/billing#41 checks failed · billing-ui: acme/billing#42 is merge-ready · "
                     "billing-docs: acme/billing#43 merged")
     assert urgent  # a merge and failed checks wake the PM
@@ -263,7 +305,7 @@ def test_digest_waits_for_the_batch_window():
     pr("c", "o/r#1", "approved")
     t0 = time.time()
     assert messages.digest_due("pm", now=t0 + 5) is None  # the oldest has not waited nudge_after
-    body, urgent, _ = messages.digest_due("pm", now=t0 + 45)
+    body, urgent, _, _ = messages.digest_due("pm", now=t0 + 45)
     assert body == "c: o/r#1 is approved" and not urgent
 
 
@@ -284,7 +326,7 @@ def test_digest_names_the_chosen_label_never_typed_text():
             ("q", "0-5", "question", {"choices": {}, "options": ["Postgres", "SQLite"]}),
             ("q2", "0-6", "question", {"choices": {}, "options": ["Postgres", "SQLite"]})):
         events.append("pm", "prompt", child=child, action="ended", prompt_id=ident, prompt_type=kind, labels=labels)
-    body, urgent, _ = messages.digest_due("pm", now=now)
+    body, urgent, _, _ = messages.digest_due("pm", now=now)
     assert body.split(" · ") == [
         "api: the user answered a permission prompt (Yes, and always allow)",
         "ui: the user approved the plan (Yes, auto-accept edits)",
@@ -304,7 +346,7 @@ def test_digest_lists_a_child_waiting_on_a_prompt_that_also_messaged_the_pm():
     events.append("pm", "child_ended", child="old", pr="o/r#9")
     events.append("pm", "membership", action="adopt", child="stray", parent="pm", actor="user", via="dashboard")
     messages.deliver("pm", {"session": "docs"}, None, "question", "ok?")
-    body, urgent, _ = messages.digest_due("pm", waiting={"api": ["permission"], "docs": ["plan"]}, now=now + 600)
+    body, urgent, _, _ = messages.digest_due("pm", waiting={"api": ["permission"], "docs": ["plan"]}, now=now + 600)
     assert body.split(" · ") == [
         "api is waiting on a permission prompt and messaged you (#1)",
         "ui: a plan approval was cleared in the terminal",  # opened and ended in one batch: one line
@@ -333,7 +375,7 @@ def test_a_first_digest_covers_events_since_the_server_started():
     started = time.time()
     pr("c", "o/r#2", "merged")
     assert not messages.has_digest("pm")
-    body, _, _ = messages.digest_due("pm", now=time.time() + 60, since=started)
+    body, _, _, _ = messages.digest_due("pm", now=time.time() + 60, since=started)
     assert body == "c: o/r#2 merged" and messages.has_digest("pm")
 
 
@@ -343,7 +385,7 @@ def test_a_burst_of_answered_prompts_folds_into_one_quiet_line():
         events.append("pm", "prompt", child="c", action="opened", prompt_id="0-%d" % i, prompt_type="question")
         events.append("pm", "prompt", child="c", action="ended", prompt_id="0-%d" % i, prompt_type="question", labels={})
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-9", prompt_type="question")
-    body, urgent, _ = messages.digest_due("pm", waiting={"c": ["question"]}, now=now + 600)
+    body, urgent, _, _ = messages.digest_due("pm", waiting={"c": ["question"]}, now=now + 600)
     assert body == "c: 4 questions answered, now waiting on a question"
     assert urgent  # the last one is still pending, past waiting_after
 
@@ -353,7 +395,7 @@ def test_a_young_pending_prompt_holds_the_batch_and_wakes_nobody():
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="question")
     assert messages.digest_due("pm", waiting={"c": ["question"]}, now=now) is None  # waited < waiting_after
     events.append("pm", "prompt", child="c", action="ended", prompt_id="0-1", prompt_type="question", labels={})
-    body, urgent, _ = messages.digest_due("pm", waiting={}, now=now)
+    body, urgent, _, _ = messages.digest_due("pm", waiting={}, now=now)
     assert body == "c: a question was cleared in the terminal" and not urgent
 
 
@@ -361,7 +403,7 @@ def test_a_prompt_the_user_is_typing_into_is_reported_without_waking_the_pm():
     now = started_digest()
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
     store.take_typing("c", "dash")
-    body, urgent, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    body, urgent, _, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
     assert body == "c is waiting on a plan approval" and not urgent
     store.release_typing("c", "dash")
 
@@ -391,11 +433,11 @@ def test_a_prompt_reported_during_typing_wakes_the_pm_once_typing_stops():
     now = started_digest()
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
     store.take_typing("c", "dash")
-    body, urgent, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    body, urgent, _, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
     assert not urgent
     assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 601) is None  # still typing
     store.release_typing("c", "dash")
-    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 602) == ("c is still waiting on a plan approval", True, [{"child": "c", "type": "plan"}])
+    assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 602)[:3] == ("c is still waiting on a plan approval", True, [{"child": "c", "type": "plan"}])
     assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 603) is None
 
 
@@ -404,7 +446,7 @@ def test_an_unreachable_childs_prompt_does_not_block_other_events_past_waiting_a
     events.append("pm", "prompt", child="r", action="opened", prompt_id="0-1", prompt_type="plan")
     pr("c", "o/r#1", "merged")
     assert messages.digest_due("pm", waiting={}, now=now, unknown={"r"}) is None
-    body, urgent, _ = messages.digest_due("pm", waiting={}, now=now + 600, unknown={"r"})
+    body, urgent, _, _ = messages.digest_due("pm", waiting={}, now=now + 600, unknown={"r"})
     assert body == "r is waiting on a plan approval · c: o/r#1 merged" and urgent
 
 
@@ -422,7 +464,7 @@ def test_replaced_prompts_cannot_hold_a_child_and_what_follows_it_forever():
     prompt("ended", "0-2", t0 + 400)
     prompt("opened", "0-3", t0 + cap - 50)  # the newest is still younger than waiting_after at the cap
     assert messages.digest_due("pm", waiting={"c": ["plan"]}, now=t0 + cap - 1) is None
-    body, urgent, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=t0 + cap + 1)
+    body, urgent, _, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=t0 + cap + 1)
     assert urgent and "d ended" in body
 
 
@@ -458,14 +500,14 @@ def test_a_held_child_is_not_listed_by_the_waiting_fallback():
     events.append("pm", "child_ended", child="gone")
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
     messages.deliver("pm", {"session": "c"}, None, "question", "hi")
-    body, urgent, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=time.time() + 40)
+    body, urgent, _, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=time.time() + 40)
     assert body == "gone ended"
 
 
 def test_a_prompt_only_digest_names_the_prompts_that_made_it_urgent():
     now = started_digest()
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
-    _, urgent, watch = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    _, urgent, watch, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
     assert urgent and watch == [{"child": "c", "type": "plan", "prompt_id": "0-1"}]
 
 
@@ -473,7 +515,7 @@ def test_a_digest_urgent_for_another_reason_has_nothing_to_drop():
     now = started_digest()
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
     pr("c", "o/r#1", "merged")
-    _, urgent, watch = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    _, urgent, watch, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
     assert urgent and watch == []
 
 
@@ -497,7 +539,7 @@ def test_nudge_drops_a_digest_whose_prompts_are_no_longer_pending():
 def test_a_digest_watch_names_the_prompt_ids():
     now = started_digest()
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-7", prompt_type="plan")
-    _, _, watch = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
+    _, _, watch, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
     assert watch == [{"child": "c", "type": "plan", "prompt_id": "0-7"}]
 
 
@@ -534,7 +576,7 @@ def test_a_watched_prompt_is_matched_by_id_and_unknown_children_still_need_the_p
 
 def test_digest_names_a_child_whose_context_crossed_the_high_level_without_waking_the_pm():
     lines, urgent, watch = messages._digest_lines([{"type": "context_high", "at": 1, "child": "ui-1", "pct": 84}], {}, {}, "pm")
-    assert lines == ["ui-1: context is 84% of the window and each turn is getting costly; consider a hand-off to a new session"]
+    assert lines == ["ui-1: context is 84% of the window and each turn is getting costly; it can hand off to a new session at its next milestone"]
     assert urgent is False and watch == []
     assert "context_high" in messages.DIGEST_TYPES
 

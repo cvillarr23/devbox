@@ -155,6 +155,16 @@ def test_busy_agent_and_quiet_mail_are_not_nudged(pods, instant, monkeypatch):
     assert not done.wait(.5)
 
 
+def test_the_deliver_operation_stores_the_envelope_refs_and_rollup(pods):
+    rt, target = pods
+    assert 'envelope' in release.FEATURES
+    target.on_workers(lambda: remote.rpc(
+        {'operation': 'deliver', 'session': 'child', 'from': {'session': 'devbox'}, 'pane': None, 'kind': 'update',
+         'body': 'finished: a', 'urgent': True, 'refs': {'children': ['a']}, 'rollup': [4, 7]}))
+    [message] = target.on_workers(lambda: messages.inbox('child'))
+    assert (message['refs'], message['rollup']) == ({'children': ['a']}, [4, 7])
+
+
 def test_failed_typing_is_retried(pods, instant, monkeypatch):
     rt, target = pods
     calls, done = _typed(monkeypatch, results=(False, True))

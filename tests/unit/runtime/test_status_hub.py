@@ -608,6 +608,13 @@ class Target:
         return result
 
 
+async def poll_remote(rt, name):
+    """One poll of NAME's remote, with its background hook mirror finished: Target swaps the process-wide
+    DEVBOX_STATE_DIR for each helper call, so a mirror still running would swap it under the tick's thread."""
+    await rt._poll_remote(name, rt.remotes[name])
+    await asyncio.gather(*rt._hook_tasks.values())
+
+
 def remote_child(rt, prompts, features=release.FEATURES):
     add(rt, 'pm')
     add(rt, 'child', parent='pm', kind='remote')
@@ -618,10 +625,18 @@ def remote_child(rt, prompts, features=release.FEATURES):
     return target
 
 
+async def poll_remote(rt, name):
+    """Poll NAME's remote and let its background hook sync finish. `Target.on_workers` swaps the process-wide
+    state dir, so a sync still running during a tick would swap it under the hub's thread, and an attention
+    record read from the workers dir could be written over the gateway's."""
+    await rt._poll_remote(name, rt.remotes[name])
+    await asyncio.gather(*rt._hook_tasks.values())
+
+
 @pytest.mark.asyncio
 async def test_remote_child_shows_in_the_tree_with_prompts(rt, prompts):
     remote_child(rt, prompts)
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     node = rt.hub.tree('pm')['nodes']['child']
     assert node['state'] == 'waiting' and node['environment'] == 'workers'
@@ -632,7 +647,7 @@ async def test_remote_child_shows_in_the_tree_with_prompts(rt, prompts):
 @pytest.mark.asyncio
 async def test_helper_without_the_features_still_works_without_prompts(rt, prompts):
     remote_child(rt, prompts, features=())
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     node = rt.hub.tree('pm')['nodes']['child']
     assert node['state'] == 'waiting' and node['prompts'] == [] and node['branch'] == ''
@@ -655,9 +670,9 @@ def test_previous_gateway_accepts_the_new_helper(monkeypatch):
     protocols 2 and 1 and knows no features) connects to this helper."""
     monkeypatch.setattr(remote.shutil, 'which', lambda tool: '/usr/bin/' + tool)
     hello = remote.rpc({'operation': 'hello'})
-    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals']
+    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope']
     monkeypatch.setattr(release, 'SUPPORTED_PROTOCOLS', frozenset({2, 1}))  # the previous release's
-    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals'}
+    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope'}
 
 
 def test_new_gateway_accepts_a_helper_without_features(monkeypatch):
@@ -1059,7 +1074,7 @@ async def test_a_remote_child_gets_the_same_attention_as_a_local_one(rt, prompts
     add(rt, 'local-child')
     event(rt, 'local-child', 'PermissionRequest')
     prompts['local-child', '0'] = PLAN
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     remote, local = rt.hub.nodes['child']['attention'], rt.hub.nodes['local-child']['attention']
     assert (remote['level'], remote['reason'], remote['ref']) == (local['level'], local['reason'], local['ref']) == ('needs', 'plan', '0-3')
@@ -1105,7 +1120,7 @@ async def test_a_resolved_cause_is_pruned_from_the_record_so_it_can_raise_again(
 @pytest.mark.asyncio
 async def test_an_unreachable_remote_session_keeps_its_dismissals(rt, prompts):
     remote_child(rt, prompts)
-    await rt._poll_remote('child', rt.remotes['child'])
+    await poll_remote(rt, 'child')
     await rt.hub.tick()
     store.update_attention('child', lambda r: {**r, 'dismissed': ['prompt:0-3']})
     rt.remote_states['child'] = {'state': 'unavailable', 'agents': []}
@@ -1195,3 +1210,62 @@ async def test_a_child_given_its_uid_after_it_started_is_not_reported_again(rt):
     store.ensure_uid('child', create=True)  # uids are given lazily, e.g. on the child's first done
     await rt.hub.tick()
     assert [r['child'] for r in events.read('pm', 'child_started', 0)] == ['child']
+
+
+# --- Stats: the tick meter and the per-session sidecar ---
+
+def _usage_status(name, discovered=None):
+    signals = {'session_id': 'c1', 'failures': {'count': 2}, 'subagents': {'done': 1, 'seconds': 4}}
+    return {'state': 'working', 'agents': [{'agent': 'claude', 'session_id': 'c1', 'updated_at': 1, 'signals': signals}]}
+
+
+@pytest.mark.asyncio
+async def test_ticks_are_timed_and_a_failed_one_is_counted(rt, monkeypatch, capsys):
+    add(rt, 'one')
+    await rt.hub.tick()
+
+    def broken(*args):
+        raise OSError('disk gone')
+    monkeypatch.setattr(rt.hub, '_compute', broken)
+    await rt.hub.tick()
+    (day,) = rt.hub.meter.pending().values()
+    assert sum(day['counts']) == 2 and day['failures'] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_hub_keeps_each_sessions_sidecar_on_its_worker_thread(rt, monkeypatch):
+    import threading
+    from devbox.agents import usage
+    from devbox.store import stats
+    totals = {'input': 100, 'output': 10, 'read': 0, 'write_5m': 0, 'write_1h': 0}
+    add(rt, 'one')
+    store.update_meta('one', {'title': 't'})
+    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+    monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {
+        'model': 'claude-opus-5-5', 'totals': totals, 'models': {'claude-opus-5-5': {'totals': totals, 'cost': 0.1}}})
+    writes, real = [], stats.record
+
+    def record(*args, **kwargs):
+        writes.append(threading.current_thread() is threading.main_thread())
+        return real(*args, **kwargs)
+    monkeypatch.setattr(stats, 'record', record)
+    await rt.hub.tick()
+    await rt.hub.tick()  # nothing changed: nothing written
+    assert writes == [False]
+    car = json.loads((Path(store.session_dir('one')) / stats.SIDECAR).read_text())
+    (day,) = car['days'].values()
+    assert day['tokens']['opus-5-5']['input'] == 100 and day['failures'] == 2 and car['env_type'] == 'local'
+
+
+@pytest.mark.asyncio
+async def test_a_failed_sidecar_write_does_not_fail_the_tick(rt, monkeypatch, capsys):
+    from devbox.store import stats
+    add(rt, 'one')
+    store.update_meta('one', {'title': 't'})
+    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+
+    def broken(*args, **kwargs):
+        raise OSError('disk full')
+    monkeypatch.setattr(stats, 'record', broken)
+    await rt.hub.tick()
+    assert rt.hub.fresh and 'could not record stats: disk full' in capsys.readouterr().out

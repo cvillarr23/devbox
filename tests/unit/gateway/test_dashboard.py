@@ -273,7 +273,7 @@ async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
     assert 'window.top === window' in response.text
 
 
-PAGES = ['/', '/graph', '/history', '/settings', '/dev/components', '/view/one']
+PAGES = ['/', '/graph', '/history', '/stats', '/settings', '/dev/components', '/view/one']
 
 
 @pytest.mark.asyncio

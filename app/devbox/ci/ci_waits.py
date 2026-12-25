@@ -73,6 +73,19 @@ def kind(wait):
     return wait.get("watch") or ("commit" if is_commit(wait["ref"]) else "pr")
 
 
+def message_refs(wait):
+    """The `refs` of the message that ends WAIT (messages.envelope): the PR, the pinned run or the child it
+    watched. A commit wait has none."""
+    watched = kind(wait)
+    if watched == "pr":
+        return {"pr": wait["ref"]}
+    if watched == "run":
+        return {"run": wait["run_id"]} if wait.get("run_id") else {}
+    if watched == "child":
+        return {"children": [wait["ref"]]}
+    return {}
+
+
 def until(wait):
     """The condition that ends WAIT; "ci" for a wait-ci wait."""
     return wait.get("until") or "ci"
