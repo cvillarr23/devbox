@@ -17,7 +17,7 @@ The maintainer tunes skills, model and effort defaults, the PM workspace and the
 | Identity | An install name, given when the install is added on the collector, bound to a revocable push token. No install ids or signing keys. `this` is reserved for the collector's own rows. |
 | Consent | Local stats need no consent. Sending starts only when the user pairs the install. `DO_NOT_TRACK=1`, `DEVBOX_TELEMETRY=0` and `[telemetry] locked` always win. |
 | Retention | The collector keeps rows for 2 years. `devbox stats forget <install>` deletes one install's rows. |
-| Dashboards | The collector's stats page with an install selector. A read-only export, `GET /api/stats/export`, for Grafana (Infinity datasource) is a follow-up. |
+| Dashboards | The collector's stats page with an install selector. A read-only export, `GET /api/stats/export`, feeds Grafana (Infinity datasource). |
 | Mesh | Standalone now. The push token is shaped like a peer credential (name, scope, revoke), so it can move under the peer registry of the mesh (#313) later. |
 
 The overview with the data-flow diagram and the UI mockups was reviewed in the design spike (#623).
@@ -46,7 +46,7 @@ flowchart LR
     route[POST /api/stats/push] --> rows[stats/installs/NAME/daily.jsonl]
     own[Its own stats/daily.jsonl, as install this] --> page
     rows --> page[Stats page, install selector]
-    rows --> export[GET /api/stats/export] --> grafana[Grafana, follow-up]
+    rows --> export[GET /api/stats/export] --> grafana[Grafana]
   end
 ```
 
@@ -111,9 +111,9 @@ The collector rejects a row, not the whole push, for an unknown event, an unknow
 - **Rows.** `<state>/stats/installs/<name>/daily.jsonl` (0600) holds one row per day. A push replaces rows under a per-install file lock, written atomically, so two pushes from the same install can't interleave. The collector's own rollup isn't copied: the stats page reads it in place as install `this`.
 - **Rate limit.** 12 pushes per install per hour, then 429. The pusher pushes once an hour, so only a broken or hostile sender hits it.
 - **Collecting off.** Until the user turns collecting on, a push with a valid token gets 503 with `Retry-After`, so a sender backs off as it does for any 5xx. A token stays valid while collecting is off. 401 means only an unknown or revoked token, so a sender can tell "unpaired" from "not collecting".
-- **Service tokens.** Behind Access, the gateway accepts a JWT without an email (a service token's) only on the push route. On every other route it is refused, whatever `DEVBOX_ACCESS_EMAILS` says, so a sender's Access credential can't open the dashboard.
+- **Service tokens.** Behind Access, the gateway accepts a JWT without an email (a service token's) only on the push route and the export route. On every other route it is refused, whatever `DEVBOX_ACCESS_EMAILS` says, so a sender's Access credential can't open the dashboard.
 - **Retention.** Rows older than 730 days are pruned on the next write for that install, and once a day for all installs. `devbox stats forget <install>` (also in Settings) deletes that install's folder and, unless `--keep-token` is given, its token.
-- **Reading.** `GET /api/stats?install=<name|all>` gains the install selector. `GET /api/stats/export` is the same data, read-only, with its own export token (scope `stats.read`), for Grafana. It can't push or forget.
+- **Reading.** `GET /api/stats?install=<name|all>` gains the install selector. `GET /api/stats/export?since=&install=<name|all>` is the same rows, read-only, flattened to one record per value for Grafana, with `since` bounded to 400 days and the response to 50,000 records (over that it fails rather than truncating). Its guard is one export token (prefix `dbxe_`, scope `stats.read`), kept as a SHA-256 in `<state>/stats/export-token.json` (0600), apart from `installs.json`, so it is never an install. It works on no other route, and it can't push or forget. See [usage](../guide/usage.md#reading-the-numbers-from-grafana).
 
 ### Consent
 
@@ -188,7 +188,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | Collector store and token check | `devbox/store/stats_collector.py`, routes in `devbox/gateway/server.py` | #633 |
 | Viewer | `devbox telemetry show` and "View next push": the same function as the pusher's body | #300 |
 | Stats page install selector | the #624 stats page | #635 |
-| Grafana export | `GET /api/stats/export` plus a datasource in the deployment repo | #636, a follow-up |
+| Grafana export | `devbox/store/stats_export.py` (token and records), `GET /api/stats/export` in `devbox/gateway/server.py`; the datasource goes in the deployment repo | #636 |
 
 None of these modules goes into `BUNDLE_APP_FILES` (`devbox/install/bootstrap.py`). A remote helper never imports them, and a test checks that the helper bundle, the CLI, the MCP server and `devbox-status` import no telemetry module.
 

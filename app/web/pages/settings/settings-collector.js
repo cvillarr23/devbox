@@ -45,7 +45,13 @@
     return pause ? `Senders pause until ${pause.replace('T', ' ').replace(/:\d\dZ$/, ' UTC')}.` : 'Senders push hourly.';
   }
 
-  const helpers = {rows, nameError, pauseUntil, pauseNote, PAUSES};
+  // What the export block says: EXPORT is {created} for the live export token, or null.
+  function exportNote(token, now) {
+    return token ? `An export token exists, created ${ago(token.created * 1000, now)}.`
+      : 'No export token. Create one to let Grafana read these numbers.';
+  }
+
+  const helpers = {rows, nameError, pauseUntil, pauseNote, exportNote, PAUSES};
   if (typeof module !== 'undefined') module.exports = helpers;
   root.devboxSettingsCollector = helpers;
 })(typeof window !== 'undefined' ? window : globalThis);

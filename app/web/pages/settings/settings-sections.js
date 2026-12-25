@@ -11,7 +11,7 @@ import {PushPreview} from './telemetry-preview.js';
 const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
 const {view: telemetryView} = window.devboxSettingsTelemetry;
-const {rows: collectorRows, nameError, pauseUntil, pauseNote, PAUSES} = window.devboxSettingsCollector;
+const {rows: collectorRows, nameError, pauseUntil, pauseNote, exportNote, PAUSES} = window.devboxSettingsCollector;
 const {rows: githubRows, loginNote, envNote, canPush} = window.devboxSettingsGithub;
 
 export function Pairs({pairs}) {
@@ -67,13 +67,15 @@ export function TelemetrySection() {
 }
 
 // The collector: whether this gateway takes other installs' pushes, the installs that may push, and the controls
-// it sends back. Every write is a user action on /api/stats/collector or /api/stats/installs.
+// it sends back, and the export token. Every write is a user action on /api/stats/collector, /api/stats/installs
+// or /api/stats/export-token.
 export function CollectorSection() {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(null);  // {kind: 'revoke' | 'forget', name}
+  const [asking, setAsking] = useState(null);  // {kind: 'revoke' | 'forget' | 'revoke-export', name?}
   const [added, setAdded] = useState(null);    // {name, token}: shown once, until Done
+  const [exportToken, setExportToken] = useState('');  // shown once, until Done
   // Loads and writes share one counter, so an answer that a newer one superseded never lands.
   const ticket = useRef(0);
   const load = () => {
@@ -96,6 +98,11 @@ export function CollectorSection() {
     setAdded(made);
     return api('/api/stats/collector');
   });
+  const createExport = () => write('Create', async () => {
+    setExportToken((await api('/api/stats/export-token', 'POST', {})).token);
+    return api('/api/stats/collector');
+  });
+  const revokeExport = () => write('Revoke', () => api('/api/stats/export-token/revoke', 'POST', {}));
   const path = (name) => '/api/stats/installs/' + encodeURIComponent(name);
   const revoke = (name) => write('Revoke', () => api(path(name) + '/revoke', 'POST', {}));
   const forget = (name, keep) => write('Forget', () => api(path(name), 'DELETE', {keep_token: keep}));
@@ -113,8 +120,11 @@ export function CollectorSection() {
     <${Field} id="f-collect-schema" label="Lowest schema accepted" hint="A sender on an older catalog schema stops and asks to update devbox.">
       <${Select} id="f-collect-schema" value=${String(state.min_schema)} disabled=${busy || state.schemas.length < 2} options=${state.schemas.map(String)}
         onChange=${(value) => patch({min_schema: Number(value)})}/><//>
+    <${ExportBlock} token=${exportToken} current=${state.export} busy=${busy} onCreate=${createExport}
+      onRevoke=${() => setAsking({kind: 'revoke-export'})} onDone=${() => setExportToken('')}/>
     ${asking && asking.kind === 'revoke' && html`<${Confirm} title=${'Revoke ' + asking.name + '?'} confirm="Revoke" danger onYes=${answer((a) => revoke(a.name))} onNo=${() => setAsking(null)}>Its next push is refused. The rows it already sent stay until you forget it.<//>`}
-    ${asking && asking.kind === 'forget' && html`<${ForgetConfirm} asking=${asking} onYes=${(keep) => { setAsking(null); forget(asking.name, keep); }} onNo=${() => setAsking(null)}/>`}`;
+    ${asking && asking.kind === 'forget' && html`<${ForgetConfirm} asking=${asking} onYes=${(keep) => { setAsking(null); forget(asking.name, keep); }} onNo=${() => setAsking(null)}/>`}
+    ${asking && asking.kind === 'revoke-export' && html`<${Confirm} title="Revoke the export token?" confirm="Revoke" danger onYes=${answer(revokeExport)} onNo=${() => setAsking(null)}>Grafana stops reading until you give it a new token.<//>`}`;
 }
 
 function InstallList({state, busy, onAsk}) {
@@ -136,6 +146,17 @@ function AddInstall({installs, busy, onAdd}) {
 function AddedToken({added, onDone}) {
   return html`<div role="status"><p class="dx-note">Push token for <strong>${added.name}</strong>. It is shown only this once: pair that gateway with it and this gateway's URL.</p>
     <${Cmd} text=${added.token} label=${'Copy the push token for ' + added.name}/><div class="dx-actions"><${Button} onClick=${onDone}>Done<//></div></div>`;
+}
+
+// The export token for Grafana: create it, see it once, or revoke it. No Field here: its label would replace the
+// button's own accessible name.
+function ExportBlock({token, current, busy, onCreate, onRevoke, onDone}) {
+  if (token) return html`<div role="status"><p class="dx-note">Export token. It is shown only this once: give it to Grafana's datasource as a secret. It can only read these numbers.</p>
+    <${Cmd} text=${token} label="Copy the export token"/><div class="dx-actions"><${Button} onClick=${onDone}>Done<//></div></div>`;
+  return html`<p class="dx-note"><strong>Export for Grafana.</strong> ${exportNote(current, Date.now())}</p>
+    <div class="dx-actions">${current
+      ? html`<${Button} variant="danger" disabled=${busy} onClick=${onRevoke}>Revoke export token<//>`
+      : html`<${Button} disabled=${busy} onClick=${onCreate}>Create export token<//>`}</div>`;
 }
 
 function ForgetConfirm({asking, onYes, onNo}) {

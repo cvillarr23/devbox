@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 from devbox.runtime import runtime
 from devbox.gateway import server
 from devbox.store import stats_collector
+from devbox.store import stats_export
 
 TEAM = 'team.cloudflareaccess.com'
 AUD = 'aud-one'
@@ -312,3 +313,20 @@ async def test_websocket_relays_with_jwt(access):
             assert (await ws.receive_str()) == 'echo hi'
     finally:
         await runner.cleanup()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('emails', [frozenset(), frozenset({'me@example.com'})])
+async def test_a_service_token_reads_the_export_with_an_export_token(access, emails):
+    client, jwks, app = access
+    app['access'].config = type(app['access'].config)(TEAM, [AUD], emails)
+    service = headers(jwks.signers[0].token(email=None, common_name='abc123.access'))
+    export_token = {'Authorization': 'Bearer ' + stats_export.create()}
+    assert (await client.get('/api/stats/export', headers=service)).status == 401  # passes Access, then no export token
+    assert (await client.get('/api/stats/export', headers={**service, **export_token})).status == 200
+    assert (await client.get('/api/stats', headers=service)).status == 401
+    response = await client.get('/api/stats/export', headers=export_token)
+    assert response.status == 401 and (await response.json())['error'] == 'Authentication required'  # no Access JWT
+    person = headers(jwks.signers[0].token(email='me@example.com'))
+    for path in ('/api/stats', '/api/sessions'):
+        assert (await client.get(path, headers={**person, **export_token})).status == 401, path

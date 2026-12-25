@@ -102,7 +102,8 @@ class CloudflareAccess:
     async def verify(self, request, session, service_token_ok=False):
         """Whether the request carries a valid Access JWT for a person. A service token's JWT has no email (it
         carries common_name) and passes only with SERVICE_TOKEN_OK, which the gateway gives the telemetry push
-        alone: a sender's service token must never open the dashboard, whatever DEVBOX_ACCESS_EMAILS says."""
+        and the stats export alone: a program's service token must never open the dashboard, whatever
+        DEVBOX_ACCESS_EMAILS says."""
         token = request.headers.get(HEADER) or request.cookies.get(COOKIE)
         if not token:
             return False
