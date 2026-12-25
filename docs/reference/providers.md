@@ -2,7 +2,7 @@
 
 A provider is a named model service a session can use instead of your Claude plan or Codex login, such as OpenRouter, OpenCode or Ollama on your own machine. devbox keeps a list of them under `[providers.<id>]` in `config.toml` and `local.toml`. Each entry holds a **reference** to its key, never the key itself.
 
-This page covers the registry and key references: what you can store, where keys live, and the API that model lists, spawning and the session picker use. Settings > **Providers** is where you add, edit and remove providers.
+This page covers the registry and key references: what you can store, where keys live, how a session runs on a provider, and the API that model lists, spawning and the session picker use. Settings > **Providers** is where you add, edit and remove providers.
 
 ## What devbox never does with a key
 
@@ -119,6 +119,74 @@ environments:
 ```
 
 The Settings editor for environments has a **Default provider** field. The built-in `local` environment can be edited for this field only, which writes `local: {type: local, default_provider: ...}` to `environments.local.yaml`. Clearing it makes `local` built in again. Saving an environment refuses a provider id that isn't in the registry, and removing a provider is refused while an environment names it. Both checks run under the runtime lock.
+
+## Sessions on a provider
+
+A Claude Code session can run on any provider with an `anthropic_url`. The agent is still `claude`, so its hooks, prompt cards, message delivery, plan approval, journal and hand-off all work as on the plan. Codex sessions on a provider come later. A codex spawn with `--provider` is refused, and a codex spawn ignores an environment's `default_provider`.
+
+```sh
+devbox spawn --provider opencode-go --prompt "..."               # the provider's default model
+devbox spawn --provider openrouter --model z-ai/glm-5 --prompt "..."
+devbox spawn --provider plan --prompt "..."                      # the Claude plan, over a default_provider
+```
+
+`--provider` is also a field of `session_spawn` and `POST /api/spawn`, and `devbox succeed` and `session_succeed` take it too.
+
+### Which provider a session gets
+
+1. The provider the spawn names. `plan` means the Claude plan. It is a reserved word, so no provider can have the id `plan`.
+2. The `default_provider` of the environment the session starts in.
+3. The Claude plan.
+
+A child never inherits its parent's provider. A PM on a provider spawns plan children unless it passes `--provider` or the environment has a default. A successor (`devbox succeed`) carries on with the provider its session was spawned on, unless `--provider` names another one or `plan`. A plan session's successor stays on the plan.
+
+The spawn is refused, and no session is made, when:
+- the id is unknown
+- the provider has no `anthropic_url`
+- it has no `model` and the spawn passes no `--model`
+- the model id isn't valid
+- the environment isn't local (remote environments come in a follow-up)
+- the key can't be read
+
+The error is the one from the failure table above, naming the reference. A `bao:` key is refused while the dashboard login lives on a remote environment, because a local session can't read it there.
+
+### Models and effort
+
+On a provider, `--model` is any of the provider's model ids, such as `z-ai/glm-5` or `qwen3:32b`. That is 1 to 128 letters, digits and `._:/@+-`, starting with a letter or digit. The `opus|sonnet|haiku` aliases are for the plan. Without `--model` the session runs the provider's `model`.
+
+The model goes to Claude Code through the environment, never as a `--model` flag. `--effort` isn't passed, since a provider model may not support it, and the spawn's `warning` says so.
+
+### The session's environment
+
+| Variable | Value |
+| --- | --- |
+| `ANTHROPIC_BASE_URL` | `anthropic_url` |
+| `ANTHROPIC_AUTH_TOKEN` | the key (`NO_KEY` for `none`), sent as `Authorization: Bearer` |
+| `ANTHROPIC_API_KEY` | empty. A key here makes Claude Code ask "use this API key?" and stall the session. |
+| `ANTHROPIC_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` | the model, so subagents, `model: sonnet` in agent files and `/model opus` stay on the provider |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL` | `small_model`, or the model. Titles, the auto-mode check and prompt suggestions use it. |
+| `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | the compaction window, below |
+
+These replace any `ANTHROPIC_*` value the gateway runs with. The key is only in the agent's process environment, never in `spawn.json`, `resume.json`, the layout, the prompt file or a log. devbox doesn't set `CLAUDE_CONFIG_DIR`, and nothing touches your stored Claude login. Claude Code 2.1.358 writes no `customApiKeyResponses` entry for these sessions. `tests/fixtures/hooks/claude-2.1.358-provider/` has the recording that shows this.
+
+`spawn.json` and `resume.json` record `provider`, `base_url`, `key_ref` and `small_model`.
+
+### Compaction
+
+Claude Code doesn't know a provider model's context and assumes 1M tokens. The session's window is therefore the smaller of the role's setting (`sessions.autocompact`, `sessions.autocompact_pm`) and the provider's `context`. Claude Code keeps its own autocompact buffer inside that window, so devbox adds no headroom. Claude Code also raises a window under 100k tokens to 100k.
+
+- With a `context` under 100k, the spawn warns that the session will run past it before compacting.
+- With no `context` and no window for the role (a PM with `sessions.autocompact_pm` off), the spawn warns that the session won't compact before the provider refuses a long conversation.
+
+### Restarts and reconnects
+
+When devbox recreates a provider session's terminal (a gateway restart, or opening a session whose Zellij session is gone), it reads the key again. It uses the reference and URL recorded in `spawn.json`, not the provider's current Settings entry. If the key can't be read, or the record is damaged, the main pane starts no agent. It shows `devbox: could not resume <session> on provider <id>: <reason>` and a shell, and the gateway log has the same line. A provider session is never resumed on your Claude login. Fix the key, then kill and respawn the session, or restart devbox. Attaching to a running session reads no key.
+
+### Limits
+
+- No Claude-only features, such as hosted web search, and no prompt caching where the provider has none (Ollama).
+- How well a model uses tools is up to the model.
+- Claude Code's banner shows `API Usage Billing` for a session on a provider.
 
 ## API
 

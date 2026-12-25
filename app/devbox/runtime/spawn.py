@@ -18,7 +18,9 @@ from devbox.agents import pane_input
 from devbox.agents import prompt_templates
 from devbox.agents import usage
 from devbox.messaging import messages
+from devbox.secrets import key_ref
 from devbox.secrets import secrets_config
+from devbox.store import providers
 from devbox.store import settings_registry
 from devbox.store import user_config
 from devbox.paths import APP_ROOT
@@ -36,19 +38,23 @@ DEFAULT_PERMISSION_MODE = "auto"
 # may have switched. bypassPermissions is left out so a restart never turns it back on.
 RESUME_PERMISSION_MODES = PERMISSION_MODES + ("default", "manual", "acceptEdits", "dontAsk")
 CODEX_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# A model id on a provider: wider than CODEX_MODEL_RE for OpenRouter's "z-ai/glm-5" and Ollama's "qwen3:32b".
+# It reaches Claude Code through the environment only, never a shell line.
+PROVIDER_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 MAX_PROMPT = 100_000
 # The built-in attention workflows (runtime/attention.py, which is not in the helper bundle); test_attention keeps them in step.
 WORKFLOWS = ("ticket", "spike", "pm", "none")
 
 
-def plan(args):
-    """Validate spawn arguments and return them with defaults filled in."""
+def plan(args, provider=None):
+    """Validate spawn arguments and return them with defaults filled in. PROVIDER is the record (registry_provider,
+    provider_of) of the provider the session runs on, None for the Claude plan."""
     agent = args.get("agent") or "claude"
     if agent not in AGENTS:
         raise ValueError("agent must be one of: " + ", ".join(AGENTS))
-    result = {"agent": agent, "model": _model(agent, args.get("model")),
-              "effort": effort(agent, args.get("effort")),
+    model = _provider_model(provider, args.get("model")) if provider else _model(agent, args.get("model"))
+    result = {"agent": agent, "model": model, "effort": "" if provider else effort(agent, args.get("effort")),
               "permission_mode": _permission_mode(agent, args.get("permission_mode")),
               "prompt": _prompt(args.get("prompt")), "worktree": _branch(args.get("worktree")),
               "cwd": args.get("cwd") or "", "environment": args.get("environment") or "local",
@@ -59,7 +65,63 @@ def plan(args):
         raise ValueError("Use 1-64 letters, numbers, underscores or hyphens for the name")
     if result["cwd"] and result["worktree"]:
         raise ValueError("Use --cwd or --worktree, not both")
+    result.update(_provider_fields(provider, model))
     return result
+
+
+def _provider_fields(provider, model):
+    """What spawn.json records of the provider: id, URL and key reference, never the key."""
+    if not provider:
+        return {key: "" for key in store.PROVIDER_KEYS}
+    return {"provider": provider["provider"], "base_url": provider["base_url"], "key_ref": provider["key_ref"],
+            "small_model": provider["small_model"] or model}
+
+
+def registry_provider(ident):
+    """IDENT's Settings entry as the provider record a new session starts on (see provider_of)."""
+    if not isinstance(ident, str) or not providers.ID.fullmatch(ident):
+        raise ValueError("--provider is a provider id from Settings, Providers, or %s for the Claude plan" % providers.PLAN)
+    config = providers.load().get(ident)
+    if config is None:
+        raise ValueError("Unknown provider %s; add it in Settings, Providers" % ident)
+    if not config.get("anthropic_url"):
+        raise ValueError("Provider %s has no anthropic_url, so it can't run Claude Code" % ident)
+    return {"provider": ident, "base_url": config["anthropic_url"], "key_ref": config.get("key") or "",
+            "model": config.get("model") or "", "small_model": config.get("small_model") or "",
+            "context": config.get("context")}
+
+
+def provider_of(spawned):
+    """The provider record a spawn.json or resume.json names, checked as the spawn checked it; None for the plan.
+
+    A damaged record is a ValueError, never the plan: a provider session must not quietly start on the
+    user's Claude login."""
+    ident = spawned.get("provider")
+    if not ident:
+        return None
+    model, small = spawned.get("model"), spawned.get("small_model") or spawned.get("model")
+    if not (isinstance(ident, str) and providers.ID.fullmatch(ident)
+            and all(isinstance(m, str) and PROVIDER_MODEL_RE.match(m) for m in (model, small))):
+        raise ValueError("the provider this session was spawned on is recorded wrongly")
+    try:
+        url = settings_registry.parse_url(spawned.get("base_url") if isinstance(spawned.get("base_url"), str) else "-")
+        providers.parse_ref(spawned.get("key_ref") or None)
+    except ValueError:
+        raise ValueError("the URL or key reference recorded for provider %s is not valid" % ident) from None
+    if not url:
+        raise ValueError("no URL is recorded for provider %s" % ident)
+    return {"provider": ident, "base_url": url, "key_ref": spawned.get("key_ref") or "", "model": model,
+            "small_model": small, "context": None}
+
+
+def _provider_model(provider, model):
+    """The model a provider session runs: the one asked for, else the provider's default."""
+    model = model or provider["model"]
+    if not model:
+        raise ValueError("Provider %s has no default model; pass --model" % provider["provider"])
+    if not isinstance(model, str) or not PROVIDER_MODEL_RE.match(model):
+        raise ValueError("invalid model name for provider %s" % provider["provider"])
+    return model
 
 
 def _workflow(name):
@@ -354,7 +416,8 @@ def resume_script(resume):
     if agent not in AGENTS or not isinstance(sid, str) or not UUID_RE.match(sid):
         return None
     model, mode = resume.get("model"), resume.get("permission_mode")
-    model = model if isinstance(model, str) and CODEX_MODEL_RE.match(model) else ""
+    # A provider session's model comes from its environment (provider_env).
+    model = model if isinstance(model, str) and CODEX_MODEL_RE.match(model) and not resume.get("provider") else ""
     level = effort_args(agent, resume.get("effort")) + autocompact_args(agent, resume.get("autocompact"))
     if agent == "claude":
         command = ["claude", "--resume", sid]
@@ -405,6 +468,70 @@ def autocompact_for(workflow):
     A PM has its own setting: it hands off instead of compacting."""
     key = "sessions.autocompact_pm" if workflow == "pm" else "sessions.autocompact"
     return usage.parse_autocompact(settings_registry.get(key))
+
+
+def provider_window(setting, provider):
+    """The token count a session compacts at. On a provider it never passes the model's context: Claude Code
+    doesn't know a non-Claude model's window and assumes 1M. Claude Code keeps its own autocompact buffer inside
+    the window, and raises a window under AUTOCOMPACT_MIN to it."""
+    context = (provider or {}).get("context")
+    if not context:
+        return setting
+    window = max(usage.AUTOCOMPACT_MIN, min(context, usage.AUTOCOMPACT_MAX))
+    return min(setting, window) if setting else window
+
+
+def provider_warnings(args, provider, window):
+    """What a provider spawn ignores or can't promise, for the spawn's warning. WINDOW is the session's
+    compaction window (provider_window)."""
+    if not provider:
+        return []
+    warnings = ["effort is not passed to a provider session"] if args.get("effort") else []
+    context = provider.get("context")
+    if context and context < usage.AUTOCOMPACT_MIN:
+        warnings.append("Claude Code compacts no earlier than %d tokens, past %s's context of %d"
+                        % (usage.AUTOCOMPACT_MIN, provider["provider"], context))
+    if not context and not window:
+        warnings.append("%s sets no context, so Claude Code takes the model's window as 1M tokens and won't compact "
+                        "before the provider refuses a long conversation; set context in Settings, Providers"
+                        % provider["provider"])
+    return warnings
+
+
+def provider_key(provider):
+    """The key PROVIDER's reference points at, read now with this home's OpenBao or Vault login. A failure is a
+    key_ref.KeyRefError that names the reference, never a key."""
+    bao = key_ref.Bao(secrets_config.addr(), secrets_config.namespace(), secrets_config.label())
+    return key_ref.resolve(provider["key_ref"], bao)
+
+
+def provider_env(env, provider, key):
+    """Point Claude Code at PROVIDER with KEY. Assigned, not defaulted, so ANTHROPIC_* values the gateway itself
+    runs with can't win. The key goes in ANTHROPIC_AUTH_TOKEN: ANTHROPIC_API_KEY would open Claude Code's "use
+    this API key?" dialog and stall the session, so it is set empty. Every model alias and the background
+    (small) model name the provider's ids, so no request asks it for a Claude model."""
+    model, small = provider["model"], provider["small_model"] or provider["model"]
+    env.update({"ANTHROPIC_BASE_URL": provider["base_url"], "ANTHROPIC_AUTH_TOKEN": key, "ANTHROPIC_API_KEY": "",
+                "ANTHROPIC_MODEL": model, "CLAUDE_CODE_SUBAGENT_MODEL": model,
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": model, "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": small, "ANTHROPIC_SMALL_FAST_MODEL": small})
+    return env
+
+
+def recreate_env(env, name):
+    """Prepare ENV for recreating NAME from its resume layout: its compaction window, no prompt suggestion and, for a provider session,
+    the recorded provider with its key read again from the recorded reference, not from the current Settings
+    entry. Returns why the key can't be read, so the caller starts no agent rather than one on the plan."""
+    spawned = store.read_spawn(name)
+    autocompact_env(env, spawned)
+    suggestion_env(env, spawned)
+    try:
+        provider = provider_of(spawned)
+        if provider:
+            provider_env(env, provider, provider_key(provider))
+    except (ValueError, key_ref.KeyRefError) as exc:
+        return "devbox: could not resume %s on provider %s: %s" % (name, spawned.get("provider"), exc)
+    return None
 
 
 def autocompact_env(env, spawned):
@@ -486,8 +613,9 @@ def live_sessions(env=None):
     return [line.split()[0] for line in listed if line.strip() and "(EXITED" not in line]
 
 
-def terminal_command(name, layout_file):
-    """Attach to the session if it is running, otherwise start it fresh from the layout.
+def terminal_command(name, layout_file, env=None):
+    """Attach to the session if it is running, otherwise start it fresh from the layout, with ENV (os.environ by
+    default) prepared by recreate_env.
 
     Zellij caches each session's tabs, cwds and running commands under ~/.cache/zellij,
     which lives on the persistent volume. After a container or pod replacement the
@@ -499,20 +627,26 @@ def terminal_command(name, layout_file):
     if name in live_sessions():
         return command + ["attach", name]
     subprocess.run(["zellij", "delete-session", name], capture_output=True, text=True)
-    return command + ["--new-session-with-layout", str(_reconnect_layout(name, layout_file)), "--session", name]
+    failure = recreate_env(os.environ if env is None else env, name)
+    return command + ["--new-session-with-layout", str(_reconnect_layout(name, layout_file, failure)), "--session", name]
 
 
-def _reconnect_layout(name, default_layout):
-    """The default layout, or one whose main pane resumes the last conversation."""
+def _reconnect_layout(name, default_layout, failure=None):
+    """The default layout, or one whose main pane resumes the last conversation. With FAILURE (recreate_env's
+    reason), the main pane shows it and starts no agent."""
     resume = store.read_resume(name)
-    script = resume_script(resume) if resume else None
+    script = _failure_script(failure) if failure else resume_script(resume) if resume else None
     if not script:
         return default_layout
-    cwd = resume.get("cwd")
+    cwd = (resume or {}).get("cwd")
     cwd = str(existing_dir(cwd)[1]) if isinstance(cwd, str) and cwd else os.getcwd()
     path = Path(store.session_dir(name)) / "resume-layout.kdl"
     path.write_text(layout(cwd, script))
     return path
+
+
+def _failure_script(failure):
+    return 'echo %s; exec "${SHELL:-sh}"' % _sh_quote(failure)
 
 
 def default_layout():
@@ -549,21 +683,25 @@ def restore_session(name, cwd):
     open_target_env(env)
     secrets_env(env)
     chrome_device_env(env)
-    spawned = store.read_spawn(name)
-    autocompact_env(env, spawned)
-    suggestion_env(env, spawned)
-    _create_detached(name, cwd, _reconnect_layout(name, default_layout()), env)
+    failure = recreate_env(env, name)
+    if failure:
+        print(failure, flush=True)
+    _create_detached(name, cwd, _reconnect_layout(name, default_layout(), failure), env)
 
 
-def start_agent(name, cwd, spec, prompt):
-    """Create the detached Zellij session with the agent already running in it."""
+def start_agent(name, cwd, spec, prompt, key=None):
+    """Create the detached Zellij session with the agent already running in it. KEY is the key of the provider
+    SPEC names; it goes into the session's environment only."""
+    if spec.get("provider") and not key:
+        raise ValueError("No key was resolved for provider %s" % spec["provider"])
     folder = Path(store.session_dir(name))
     folder.mkdir(parents=True, exist_ok=True)
     prompt_file = folder / "prompt.md"
     prompt_file.write_text(prompt)
     store.write_spawn(name, spec)
     layout_file = folder / "spawn-layout.kdl"
-    layout_file.write_text(layout(cwd, agent_script(spec["agent"], spec["model"], spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact"))))
+    model = "" if spec.get("provider") else spec["model"]  # a provider's model goes in the environment
+    layout_file.write_text(layout(cwd, agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact"))))
     env = {**os.environ, "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
@@ -572,6 +710,8 @@ def start_agent(name, cwd, spec, prompt):
     chrome_device_env(env)
     autocompact_env(env, spec)
     suggestion_env(env, spec)
+    if spec.get("provider"):
+        provider_env(env, spec, key)
     _create_detached(name, cwd, layout_file, env)
     if spec["agent"] == "claude":
         watch_trust(name, cwd)

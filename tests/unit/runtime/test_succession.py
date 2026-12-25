@@ -35,7 +35,7 @@ def _runtime(state, monkeypatch, *names, started=()):
         rt.sessions[name] = _entry(state, name, 7690 + len(rt.sessions))
         store.update_meta(name, {})
 
-    async def start_agent(name, spec, prompt):
+    async def start_agent(name, spec, prompt, key=None):
         prompts[name], specs[name] = prompt, spec
 
     async def no_zellij(*a, **k):
@@ -179,7 +179,7 @@ async def test_the_old_session_keeps_running_when_the_successor_ends_before_it_s
 async def test_a_failed_spawn_moves_nothing_and_a_second_hand_over_is_refused(state, monkeypatch):
     rt = _pm_with_children(state, monkeypatch)
 
-    async def broken(name, spec, prompt):
+    async def broken(name, spec, prompt, key=None):
         raise RuntimeError('agent would not start')
     monkeypatch.setattr(rt, '_start_agent', broken)
     with pytest.raises(RuntimeError):

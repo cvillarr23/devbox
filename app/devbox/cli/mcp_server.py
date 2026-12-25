@@ -79,7 +79,7 @@ def session_watch(args):
     return cli.watch_request(action, timeout=timeout, **{k: args.get(k) for k in WATCH_FIELDS})
 
 
-SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'model', 'effort', 'permission_mode', 'prompt', 'issue',
+SPAWN_FIELDS = ('name', 'environment', 'cwd', 'worktree', 'agent', 'provider', 'model', 'effort', 'permission_mode', 'prompt', 'issue',
                 'workflow', 'auto_nudge', 'auto_approve_plans')
 
 _AUTO_NUDGE = {'type': 'boolean', 'description': 'Message the agent once each time it stalls'}
@@ -345,7 +345,10 @@ def _tools():
                   'worktree': _string('Branch for a new git worktree from the current repo; not with cwd'),
                   'issue': _string('GitHub issue the session works on: N or owner/repo#N'),
                   'agent': _string('Agent to run', enum=['claude', 'codex']),
-                  'model': _string('Model name'),
+                  'provider': _string("Model provider id from Settings, Providers, or plan for the Claude plan; default: the "
+                                      "environment's default_provider, else the plan. claude only"),
+                  'model': _string("Model name; claude on the plan: opus, sonnet or haiku; on a provider: any of its model ids "
+                                   "(default: the provider's)"),
                   'effort': _string('Reasoning effort; claude: low, medium, high, xhigh, max; codex: minimal, low, medium, high, xhigh',
                                     enum=['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
                   'permission_mode': _string('Claude permission mode', enum=['plan', 'auto']),
@@ -359,6 +362,7 @@ def _tools():
                             '(or after the timeout). Write the hand-off first, or pass goal, state and next.',
          _schema({'name': _string("The successor's name; default: this name with the next -N"),
                   'agent': _string("Agent to run; default: this session's", enum=['claude', 'codex']),
+                  'provider': _string("Model provider id, or plan for the Claude plan; default: this session's"),
                   'model': _string('Model name'),
                   'effort': _string('Reasoning effort; claude: low, medium, high, xhigh, max; codex: minimal, low, medium, high, xhigh',
                                     enum=['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),

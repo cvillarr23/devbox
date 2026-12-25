@@ -50,6 +50,12 @@ Other observations:
 
 Not re-recorded, carried over unchanged from 2.1.289 (so these screens show the old wording): `claude-permission-auto-mode`, `claude-permission-mode-only`, `claude-plan-auto-mode`, `claude-question-preview`, and the hand-wrapped `claude-permission-narrow`, `claude-permission-narrow-label` and `claude-plan-narrow` (50 columns, not recorded from a live session). They need a session that offers those dialogs; `tests/unit/agents/test_prompts.py` still checks each against its signature.
 
+## Claude Code 2.1.358 on a provider (`claude-2.1.358-provider/`): verified
+
+One turn of a real 2.1.358 session pointed at the mock provider, recorded by `tests/smoke/provider_smoke.py`. It
+holds the hook payloads, the provider's request log, the user-config keys before and after, and two screens. Its
+[README](claude-2.1.358-provider/README.md) says how it was recorded and what it shows.
+
 ## Codex CLI 0.160 (`codex-0.160/`): unverified
 
 No authenticated Codex session was available when these were made, so no live

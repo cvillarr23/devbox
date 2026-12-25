@@ -59,6 +59,7 @@ arrives, write the hand-off as above (steps 1-4), then run:
 ```sh
 devbox succeed                      # or the MCP tool session_succeed
 devbox succeed --prompt-file successor-brief.md --model opus   # extra brief for the successor; its model
+devbox succeed --provider plan      # the successor keeps this session's provider unless you name another, or plan
 ```
 
 A successor starts beside this session with the hand-off as its first prompt, every child moves

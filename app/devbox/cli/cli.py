@@ -726,6 +726,7 @@ def spawn_request(args):
     prompt = sys.stdin.read() if args.prompt == '-' else args.prompt
     fields = {'name': args.name, 'environment': args.environment, 'cwd': args.cwd, 'worktree': args.worktree,
               'agent': args.agent, 'model': args.model, 'effort': args.effort, 'permission_mode': args.permission_mode, 'prompt': prompt,
+              'provider': getattr(args, 'provider', None),
               'issue': args.issue, 'workflow': getattr(args, 'workflow', None), 'origin_cwd': os.getcwd(),
               'auto_nudge': getattr(args, 'auto_nudge', False), 'auto_approve_plans': getattr(args, 'auto_approve_plans', False)}
     return {k: v for k, v in fields.items() if v}
@@ -755,7 +756,7 @@ def run_spawn(args):
         print(result['url'])
 
 
-SUCCEED_FIELDS = ('name', 'agent', 'model', 'effort', 'permission_mode', 'notes', 'timeout')
+SUCCEED_FIELDS = ('name', 'agent', 'provider', 'model', 'effort', 'permission_mode', 'notes', 'timeout')
 
 
 def succeed_session(data, caller=None):
@@ -779,7 +780,7 @@ def _widgets_as(caller):
 
 def run_succeed(args):
     """`devbox succeed`: the successor's name and page, and when this session ends."""
-    data = {'name': args.name, 'agent': args.agent, 'model': args.model, 'effort': args.effort,
+    data = {'name': args.name, 'agent': args.agent, 'provider': args.provider, 'model': args.model, 'effort': args.effort,
             'permission_mode': args.permission_mode, 'notes': _file_or_stdin(args.prompt_file),
             'timeout': parse_duration(args.timeout) if args.timeout else None,
             'goal': _stdin_or(args.goal), 'state': _stdin_or(args.state), 'next': _stdin_or(args.next_steps)}
@@ -810,7 +811,8 @@ def succeed_parser(sub):
     succeed = sub.add_parser('succeed', help='hand this session over to a new one that takes its children, then end it')
     succeed.add_argument('--name', help='the successor\'s name; default: this name with the next -N')
     succeed.add_argument('--agent', choices=('claude', 'codex'), help="default: this session's agent")
-    succeed.add_argument('--model')
+    succeed.add_argument('--provider', metavar='ID|plan', help="a provider id, or plan for the Claude plan; default: this session's")
+    succeed.add_argument('--model', help='claude on the plan: opus|sonnet|haiku; on a provider: any of its model ids')
     succeed.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
     succeed.add_argument('--permission-mode', choices=('plan', 'auto'), help='claude; default: auto')
     succeed.add_argument('--prompt-file', metavar='FILE|-', help='notes for the successor, added to its hand-off document')
@@ -1438,8 +1440,9 @@ def main():
         where.add_argument('--cwd')
         where.add_argument('--worktree', metavar='BRANCH', help='create a git worktree for BRANCH from the current repo')
         spawn.add_argument('--agent', choices=('claude', 'codex'))
-        spawn.add_argument('--model')
-        spawn.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
+        spawn.add_argument('--provider', metavar='ID|plan', help="a provider id from Settings, Providers, or plan for the Claude plan; default: the environment's default_provider, else the plan")
+        spawn.add_argument('--model', help="claude on the plan: opus|sonnet|haiku; on a provider: any of its model ids (default: the provider's)")
+        spawn.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh; not passed on a provider')
         spawn.add_argument('--permission-mode', choices=('plan', 'auto'), help='claude; default: auto')
         spawn.add_argument('--prompt', metavar='TEXT|-', help='initial prompt; - reads stdin')
         spawn.add_argument('--issue', metavar='N|OWNER/REPO#N|KEY-N', help='GitHub issue, or Jira key such as ACME-123, this session works on')

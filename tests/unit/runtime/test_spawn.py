@@ -194,7 +194,7 @@ async def gateway(tmp_path, monkeypatch, repo):
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
     monkeypatch.setenv('DEVBOX_WORKSPACE', str(repo))
     started = []
-    monkeypatch.setattr(spawn, 'start_agent', lambda name, cwd, spec, prompt: started.append((name, cwd, spec, prompt)))
+    monkeypatch.setattr(spawn, 'start_agent', lambda name, cwd, spec, prompt, key=None: started.append((name, cwd, spec, prompt)))
     rt = runtime.Runtime()
 
     async def fake_ensure(name, target='local', cwd=''):

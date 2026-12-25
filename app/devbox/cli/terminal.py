@@ -15,9 +15,6 @@ if entry['target']['type'] == 'local':
     os.environ.update(DEVBOX_SESSION=name, BROWSER=spawn.devbox_open(), SHELL=os.environ.get('SHELL') or '/bin/zsh')
     spawn.color_env(os.environ)
     spawn.chrome_device_env(os.environ)
-    spawned = spawn.store.read_spawn(name)
-    spawn.autocompact_env(os.environ, spawned)
-    spawn.suggestion_env(os.environ, spawned)
     args = spawn.terminal_command(name, str(spawn.default_layout()))
     os.execvp(args[0], args)
 else:

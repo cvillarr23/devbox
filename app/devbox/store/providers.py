@@ -15,6 +15,8 @@ import threading
 from devbox.store import settings_registry, user_config
 
 ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
+# Not a provider id: `--provider plan` starts a session on the Claude plan, over an environment's default_provider.
+PLAN = 'plan'
 FIELDS = ('label', 'anthropic_url', 'responses_url', 'key', 'models', 'model', 'small_model', 'context')
 URL_FIELDS = ('anthropic_url', 'responses_url')
 TEXT_FIELDS = ('label', 'model', 'small_model')
@@ -87,6 +89,8 @@ def validate(ident, config):
     """The fields devbox reads, checked; blank ones are dropped, so the file holds only what was set."""
     if not isinstance(ident, str) or not ID.fullmatch(ident) or not isinstance(config, dict):
         raise ValueError('A provider id is 1 to 64 lowercase letters, digits, "-" and "_", and its configuration an object')
+    if ident == PLAN:
+        raise ValueError('%s is reserved: --provider %s means the Claude plan' % (PLAN, PLAN))
     kept = {name: config[name] for name in FIELDS if config.get(name) not in (None, '')}
     for name in TEXT_FIELDS:
         _check_text(ident, name, kept.get(name, ''))
