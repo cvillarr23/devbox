@@ -25,11 +25,13 @@ from devbox.ci import github_health
 from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
 from devbox.secrets import gh_login
+from devbox.secrets import key_ref
 from devbox.install import bootstrap
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
 from devbox.store import history
+from devbox.store import providers
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.install import diagnostics
@@ -109,6 +111,8 @@ async def boundary(request, handler):
         return web.json_response({'error': str(exc)}, status=403)
     except widgets.RevConflict as exc:
         return web.json_response({'error': str(exc), 'widget': exc.widget, **exc.document}, status=409)
+    except providers.Conflict as exc:
+        return web.json_response({'error': str(exc), **providers.describe()}, status=409)
     except (ValueError, store.InvalidMeta, KeyError, TypeError) as exc:
         return web.json_response({'error': str(exc)}, status=400)
     except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
@@ -1396,8 +1400,11 @@ async def edit_target(request):
     if request.method == 'PUT':
         if request.query.get('create') and name in rt.targets:  # Add never replaces, even after another tab added the name
             return web.json_response({'error': '%s already exists; edit it instead' % name}, status=409)
-        await asyncio.to_thread(environments.save, name, await request.json())
-        rt.reload_targets()
+        config = await request.json()
+        async with rt.lock:  # removing a provider checks the environments that name it under the same lock
+            _check_default_provider(config)
+            await asyncio.to_thread(environments.save, name, config)
+            rt.reload_targets()
     else:
         async with rt.lock:  # ensure() checks its environment under the same lock, so none is mid-connect to this one
             _check_removable(rt, name)
@@ -1405,6 +1412,12 @@ async def edit_target(request):
             rt.reload_targets()
     print('Environment %s %s via %s' % (name, 'saved' if request.method == 'PUT' else 'removed', _policy(request)), flush=True)
     return web.json_response(environments.describe(rt.targets, rt.default_environment))
+
+
+def _check_default_provider(config):
+    provider = config.get('default_provider') if isinstance(config, dict) else None
+    if provider and provider not in providers.load():
+        raise ValueError('Unknown provider %s; add it under Providers first' % provider)
 
 
 def _check_removable(rt, name):
@@ -1416,6 +1429,96 @@ def _check_removable(rt, name):
         raise ValueError('%s is the default environment; choose another default first' % name)
     if rt.sessions_in(name):
         raise ValueError('Sessions run in %s: %s' % (name, ', '.join(rt.sessions_in(name))))
+
+
+async def providers_view(request):
+    """GET /api/providers: the model providers, the presets Add offers, and whether each key
+    reference resolves. Never a key. Dashboard only: the checks use the user's OpenBao login."""
+    _dashboard_only(request)
+    return web.json_response(await _providers_listing(request.app['runtime']))
+
+
+async def edit_provider(request):
+    """PUT /api/providers/{id}: add or replace a provider in local.toml. A pasted `api_key` is saved
+    to the user's own OpenBao or Vault path first, and only its reference is kept. DELETE removes
+    one the dashboard added. Both take `base_version`. The body is never logged."""
+    _user_action(request)
+    rt, ident = request.app['runtime'], request.match_info['id']
+    if request.method == 'PUT':
+        body = await request.json()
+        if request.query.get('create') and any(row['id'] == ident for row in providers.describe()['providers']):
+            return web.json_response({'error': '%s already exists; edit it instead' % ident}, status=409)
+        config = await _save_provider(rt, ident, body)
+        print('Provider %s saved via %s, key %s' % (ident, _policy(request), config.get('key') or 'not set'), flush=True)
+    else:
+        async with rt.lock:  # saving an environment checks its default_provider under the same lock
+            _check_provider_removable(rt, ident)
+            await asyncio.to_thread(providers.remove, ident, request.query.get('base_version'))
+        print('Provider %s removed via %s' % (ident, _policy(request)), flush=True)
+    return web.json_response(await _providers_listing(rt))
+
+
+async def _save_provider(rt, ident, body):
+    """Validate, save a pasted key, then write local.toml; a failure after the key is stored says so."""
+    if not isinstance(body, dict):
+        raise ValueError('Body must be a JSON object')
+    body = dict(body)
+    pasted, base_version = body.pop('api_key', None), body.pop('base_version', None)
+    config = providers.validate(ident, body)
+    providers.check_version(base_version)  # before the key goes anywhere
+    if pasted:
+        config['key'] = (await _provider_keys(rt, {'action': 'write', 'provider': ident, 'key': pasted}))['ref']
+    try:
+        await asyncio.to_thread(providers.save, ident, config, base_version)
+    except (providers.Conflict, ValueError, OSError) as exc:
+        if not pasted:
+            raise
+        raise RuntimeError('The key was saved to your %s path, but the provider was not: %s'
+                           % (secrets_config.label(), exc)) from None
+    return config
+
+
+def _check_provider_removable(rt, ident):
+    users = sorted(name for name, config in rt.targets.items() if config.get('default_provider') == ident)
+    if users:
+        raise ValueError('%s is the default provider of %s; choose another there first' % (ident, ', '.join(users)))
+
+
+# A key check runs once per listing; an unreachable OpenBao shows as an error badge, not a hung page.
+KEY_CHECK_TIMEOUT = 15
+
+
+async def _providers_listing(rt):
+    listing = await asyncio.to_thread(providers.describe)
+    refs = [row['config'].get('key') or '' for row in listing['providers'] if 'error' not in row]
+    states = await _key_states(rt, refs)
+    for row in listing['providers']:
+        row['key_state'] = states.get(row['config'].get('key') or '') if 'error' not in row else None
+    return {**listing, 'presets': providers.PRESETS,
+            'secrets': {'available': bool(secrets_config.addr()), 'label': secrets_config.label()}}
+
+
+async def _key_states(rt, refs):
+    """key_ref.check's answer for REFS: env and none here, bao references where the OpenBao login lives."""
+    stored = [ref for ref in refs if ref.startswith('bao:')]
+    states = key_ref.check([ref for ref in refs if ref not in stored])
+    if stored:
+        try:
+            states.update((await asyncio.wait_for(_provider_keys(rt, {'action': 'check', 'refs': stored}),
+                                                  KEY_CHECK_TIMEOUT))['keys'])
+        except (HelperTooOld, TargetOffline, ValueError, RuntimeError, OSError, asyncio.TimeoutError) as exc:
+            states.update({ref: {'state': 'error', 'detail': str(exc) or 'timed out'} for ref in stored})
+    return states
+
+
+async def _provider_keys(rt, args):
+    """Run a key_ref operation with the dashboard's OpenBao login: on the remote environment it lives in, or here."""
+    namespace = secrets_config.namespace()
+    args = {**args, 'addr': secrets_config.addr(), 'label': secrets_config.label(), **({'namespace': namespace} if namespace else {})}
+    environment = rt.login_remote()
+    if environment:
+        return await rt.provider_key(environment, args)
+    return await asyncio.to_thread(key_ref.operation, args)
 
 
 async def test_target(request):
@@ -1698,6 +1801,9 @@ def create_app(runtime=None):
     app.router.add_get('/api/environments/{name}/doctor', target_doctor)
     app.router.add_route('PUT', '/api/environments/{name}', edit_target)
     app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
+    app.router.add_get('/api/providers', providers_view)
+    app.router.add_route('PUT', '/api/providers/{id}', edit_provider)
+    app.router.add_route('DELETE', '/api/providers/{id}', edit_provider)
     app.router.add_get('/api/doctor', doctor)
     app.router.add_get('/settings', lambda _: page('settings/settings.html'))
     app.router.add_get('/graph', lambda _: page('graph/graph.html'))

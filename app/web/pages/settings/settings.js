@@ -7,9 +7,10 @@ import {api} from './settings-api.js';
 import {mountChrome} from '../../ui/app/attention-feed.js';
 import {REASONS_BY_LEVEL, LEVELS, LEVEL_LABEL, parseLevels, withLevel} from '../../ui/session/attention-model.js';
 import {Confirm, Pairs, UpdatesSection, EnvironmentsSection, GitHubSection, SecuritySection, AboutSection, TelemetrySection} from './settings-sections.js';
+import {ProvidersSection} from './settings-providers.js';
 
 const ORDER_BEFORE = ['General', 'Messages', 'Agents'];
-const ORDER_AFTER = ['Environments', 'GitHub', 'Appearance', 'Peers', 'Security', 'About'];
+const ORDER_AFTER = ['Environments', 'Providers', 'GitHub', 'Appearance', 'Peers', 'Security', 'About'];
 const DEFAULT_KINDS = (choices) => choices.filter((kind) => !['update', 'done'].includes(kind));
 const THEME_OPTIONS = THEMES.map((t) => ({value: t.id, label: themeText(t)}));
 const MODE_LABELS = {light: 'Light', dark: 'Dark'};
@@ -194,6 +195,7 @@ function App() {
     ${sections ? html`<${Stack}>
       ${[...ORDER_BEFORE, ...middle].map(registry)}
       <${Section} title="Environments" heading=${2}><${EnvironmentsSection}/><//>
+      <${Section} title="Providers" heading=${2}><${ProvidersSection}/><//>
       <${Section} title="GitHub" heading=${2}><${GitHubSection}/><//>
       <${AppearanceSection} settings=${named('Appearance').settings} onSave=${saveAll}/>
       <${Placeholder} name="Peers" text="Pairing with other devbox gateways will be set up here once peer pairing ships."/>

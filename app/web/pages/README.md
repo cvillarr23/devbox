@@ -6,7 +6,7 @@ One HTML page per dashboard route, with the scripts only that page uses:
 |---|---|---|
 | `/` | `index.html` | `home.js` |
 | `/view/<name>` | `view.html` | `view.js`, `panes.js`, `widget-host.js` |
-| `/settings` | `settings/settings.html` | `settings/settings.js`, `settings-api.js`, `settings-sections.js`, `settings-environments.js`, `settings-updates.js` |
+| `/settings` | `settings/settings.html` | `settings/settings.js`, `settings-api.js`, `settings-sections.js`, `settings-environments.js`, `settings-providers.js`, `settings-providers-model.js`, `settings-updates.js` |
 | `/graph` | `graph/graph.html` | `graph/graph.js` |
 | `/history` | `history/history.html` | `history/history.js` |
 | `/stats` | `stats/stats.html` | `stats/stats.js` |
@@ -16,4 +16,4 @@ Settings, graph, history, stats and catalog each have a folder. The home page an
 
 `server.page()` reads the HTML from here, by its path under `pages/`. It fills in `__DEVBOX_CONFIG__`, inlines the import map and tags every `/static/` URL. A new page script imports from `devbox/ui` and uses the shared components. See [Dashboard UI](../../../docs/design/ui.md).
 
-**Tests:** `tests/web/pages/` (`settings-environments.test.cjs`, `widget-host.test.mjs`) and `tests/unit/gateway/test_dashboard.py`.
+**Tests:** `tests/web/pages/` (`settings-environments.test.cjs`, `settings-providers.test.mjs`, `widget-host.test.mjs`) and `tests/unit/gateway/test_dashboard.py`.

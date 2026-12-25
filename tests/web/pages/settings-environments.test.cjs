@@ -26,3 +26,16 @@ test('adding refuses a name that is already listed',()=>{
   assert.equal(E.nameTaken(listing,'mac'),true);
   assert.equal(E.nameTaken(listing,'new'),false);
 });
+
+test('the local environment saves only its default provider, and others carry it too',()=>{
+  assert.deepEqual(E.configFrom({type:'local',default_provider:'ollama',path:'/x'}),{type:'local',default_provider:'ollama'});
+  assert.deepEqual(E.configFrom({type:'local',default_provider:''}),{type:'local'});
+  assert.deepEqual(E.configFrom({type:'ssh',host:'h',path:'',default_provider:'opencode-go'}),{type:'ssh',host:'h',default_provider:'opencode-go'});
+  assert.deepEqual(E.rows({type:'local',config:{type:'local',default_provider:'ollama'}}),[['default provider','ollama']]);
+});
+
+test('default provider choices start with the built-in login and keep an unknown current one',()=>{
+  const providers=[{id:'ollama',config:{label:'Ollama'}},{id:'p',config:{}}];
+  assert.deepEqual(E.providerOptions(providers,'gone'),[{value:'',label:'Claude plan · Codex login'},{value:'ollama',label:'Ollama'},
+    {value:'p',label:'p'},{value:'gone',label:'gone'}]);
+});

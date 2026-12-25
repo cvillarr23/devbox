@@ -1,7 +1,7 @@
 // Settings > Environments, the pure part: what each target shows and the body the editor saves.
 // The section itself is in settings-sections.js.
 (function (root) {
-  const FIELDS = {ssh: ['host'], kubernetes: ['context', 'namespace', 'selector', 'container']};
+  const FIELDS = {local: [], ssh: ['host'], kubernetes: ['context', 'namespace', 'selector', 'container']};
   const HINTS = {host: 'Host name or ~/.ssh/config alias', context: 'kubectl context; empty uses the gateway pod\'s ServiceAccount',
     namespace: 'Namespace of the workspace pod', selector: 'Label selector matching exactly one ready pod, e.g. app=workspace',
     container: 'Container to exec into'};
@@ -15,13 +15,17 @@
     if ((c.path || []).length) out.push(['path', c.path.join(', ')]);
     if (env.type !== 'local') out.push(['auto_bootstrap', c.auto_bootstrap ? 'on' : 'off']);
     for (const [key, label] of PREFS) if (typeof c[key] === 'boolean') out.push([label, c[key] ? 'on' : 'off']);
+    if (c.default_provider) out.push(['default provider', c.default_provider]);
     return out;
   }
 
   // The PUT body from the editor's values: blanks dropped, path one directory per line,
   // a preference left at "gateway default" omitted so the gateway setting applies.
+  // The built-in local environment takes only a default provider.
   function configFrom(values) {
     const config = {type: values.type};
+    if (values.default_provider) config.default_provider = values.default_provider;
+    if (values.type === 'local') return config;
     for (const key of FIELDS[values.type]) if ((values[key] || '').trim()) config[key] = values[key].trim();
     const path = (values.path || '').split('\n').map((d) => d.trim()).filter(Boolean);
     if (path.length) config.path = path;
@@ -42,7 +46,16 @@
     return lines.join('\n');
   }
 
-  const helpers = {rows, configFrom, testLines, nameTaken, FIELDS, HINTS, PREFS};
+  // The Default provider choices: the Claude plan or Codex login, then each provider by label.
+  // A name the listing lacks (say, set in the file before the provider was) stays selectable.
+  function providerOptions(providers, current) {
+    const options = [{value: '', label: 'Claude plan · Codex login'},
+      ...providers.map((p) => ({value: p.id, label: (p.config && p.config.label) || p.id}))];
+    if (current && !options.some((o) => o.value === current)) options.push({value: current, label: current});
+    return options;
+  }
+
+  const helpers = {rows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS};
   if (typeof module !== 'undefined') module.exports = helpers;
   root.devboxSettingsEnvironments = helpers;
 })(typeof window !== 'undefined' ? window : globalThis);

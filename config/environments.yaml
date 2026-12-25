@@ -4,6 +4,7 @@ environments:
   # server:
   #   type: ssh
   #   host: development-server  # Alias in mounted ~/.ssh/config
+  #   default_provider: opencode-go  # Optional: a provider id from [providers.<id>]; new sessions here use it
   # cluster-project:
   #   type: kubernetes
   #   context: development

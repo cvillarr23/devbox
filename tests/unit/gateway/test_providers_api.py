@@ -1,0 +1,269 @@
+"""/api/providers: the provider registry behind Settings, key checks and pasted keys, here and on a remote login."""
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+import aiohttp
+import pytest
+import pytest_asyncio
+import yaml
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'secrets'))
+from devbox.gateway import server
+from devbox.runtime import runtime
+from devbox.store import providers
+from test_key_ref import ENTITY, KEY, TOKEN, FakeKV
+
+AMBIENT = ('BAO_ADDR', 'VAULT_ADDR', 'VAULT_NAMESPACE', 'BAO_NAMESPACE', 'OPENROUTER_API_KEY')
+PERSONAL = f'users/{ENTITY}/devbox/providers/openrouter'
+
+
+@pytest.fixture
+def kv():
+    fake = FakeKV()
+    yield fake
+    fake.shutdown()
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch, kv):
+    for key in [k for k in os.environ if k.startswith('DEVBOX_') or k in AMBIENT]:
+        monkeypatch.delenv(key)
+    home = tmp_path / 'home'
+    (home / '.config/devbox').mkdir(parents=True)
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setattr(Path, 'home', lambda: home)
+    monkeypatch.setenv('DEVBOX_CONFIG', str(home / '.config/devbox/config.toml'))
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
+    monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'ctl.sock'))
+    monkeypatch.setenv('DEVBOX_SECRETS_ADDR', kv.url)
+    (tmp_path / 'environments.yaml').write_text('environments:\n  box:\n    type: ssh\n    host: box\n')
+    return home
+
+
+@pytest_asyncio.fixture
+async def dashboard(home):
+    app = server.create_app(runtime.Runtime())
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+        client.origin = str(client.make_url('')).rstrip('/')
+        client.write = {'Origin': client.origin}
+        yield client, app
+
+
+async def listing(client):
+    response = await client.get('/api/providers')
+    assert response.status == 200
+    return await response.json()
+
+
+async def put(client, ident, body, create=False):
+    return await client.put('/api/providers/%s%s' % (ident, '?create=1' if create else ''), json=body, headers=client.write)
+
+
+def by_id(data):
+    return {row['id']: row for row in data['providers']}
+
+
+@pytest.mark.asyncio
+async def test_add_edit_and_remove_from_presets(dashboard, home, monkeypatch):
+    client, _ = dashboard
+    monkeypatch.setenv('OPENROUTER_API_KEY', KEY)
+    data = await listing(client)
+    assert data['providers'] == [] and set(data['presets']) == set(providers.PRESETS)
+    assert data['secrets'] == {'available': True, 'label': 'OpenBao'}
+    body = {**data['presets']['openrouter'], 'key': 'env:OPENROUTER_API_KEY', 'base_version': data['version']}
+    response = await put(client, 'openrouter', body, create=True)
+    assert response.status == 200
+    data = await response.json()
+    row = by_id(data)['openrouter']
+    assert row['config']['anthropic_url'] == 'https://openrouter.ai/api' and 'env' not in row['config']
+    assert row['key_state'] == {'state': 'found', 'detail': ''}
+    response = await put(client, 'ollama', {**data['presets']['ollama'], 'base_version': data['version']}, create=True)
+    data = await response.json()
+    assert by_id(data)['ollama']['key_state']['state'] == 'none'
+    response = await put(client, 'ollama', {'anthropic_url': 'http://gpu-box:11434', 'key': 'none', 'base_version': data['version']})
+    data = await response.json()
+    assert by_id(data)['ollama']['config'] == {'anthropic_url': 'http://gpu-box:11434', 'key': 'none'}
+    response = await client.delete('/api/providers/ollama?base_version=' + data['version'], headers=client.write)
+    assert list(by_id(await response.json())) == ['openrouter']
+    assert KEY not in (home / '.config/devbox/local.toml').read_text()
+
+
+@pytest.mark.asyncio
+async def test_add_never_replaces_and_a_stale_version_is_refused(dashboard):
+    client, _ = dashboard
+    version = (await listing(client))['version']
+    body = {'anthropic_url': 'https://a.example.com', 'base_version': version}
+    assert (await put(client, 'p', body, create=True)).status == 200
+    response = await put(client, 'p', body, create=True)
+    assert response.status == 409 and 'already exists' in (await response.json())['error']
+    response = await put(client, 'p', {**body, 'label': 'Changed'})
+    data = await response.json()
+    assert response.status == 409 and 'changed since' in data['error'] and by_id(data)['p']['config'].get('label') is None
+    response = await client.delete('/api/providers/p?base_version=' + version, headers=client.write)
+    assert response.status == 409
+
+
+@pytest.mark.asyncio
+async def test_a_pasted_key_lands_at_the_personal_path_and_only_its_reference_is_kept(dashboard, home, kv, capsys):
+    client, _ = dashboard
+    (home / '.vault-token').write_text(TOKEN)
+    body = {**providers.PRESETS['openrouter'], 'api_key': KEY, 'key': 'env:IGNORED'}
+    response = await put(client, 'openrouter', body, create=True)
+    text = await response.text()
+    assert response.status == 200, text
+    assert kv.kv == {PERSONAL: {'api_key': KEY}}
+    row = by_id(await response.json())['openrouter']
+    assert row['config']['key'] == providers.personal_ref('openrouter')
+    assert row['key_state'] == {'state': 'found', 'detail': ''}
+    stored = (home / '.config/devbox/local.toml').read_text()
+    assert 'bao:secret/users/{entity}/devbox/providers/openrouter#api_key' in stored
+    for where in (text, stored, capsys.readouterr().out, await (await client.get('/api/providers')).text()):
+        assert KEY not in where
+
+
+@pytest.mark.asyncio
+async def test_a_paste_that_cannot_be_stored_saves_nothing(dashboard, home, kv):
+    client, _ = dashboard
+    response = await put(client, 'openrouter', {**providers.PRESETS['openrouter'], 'api_key': KEY}, create=True)
+    error = (await response.json())['error']
+    assert response.status == 503 and 'not logged in to OpenBao' in error and KEY not in error
+    assert kv.kv == {} and providers.load() == {}
+    response = await put(client, 'bad', {'anthropic_url': 'nope', 'api_key': KEY}, create=True)
+    assert response.status == 400 and kv.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_openbao_shows_as_an_error_badge(dashboard, home, kv, monkeypatch):
+    client, _ = dashboard
+    (home / '.vault-token').write_text(TOKEN)
+    providers.save('team', {'anthropic_url': 'https://a.example.com', 'key': 'bao:secret/team/llm#api_key'})
+    providers.save('nokey', {'anthropic_url': 'https://a.example.com'})
+    kv.shutdown()
+    kv.server_close()
+    data = by_id(await listing(client))
+    assert data['team']['key_state']['state'] == 'error' and 'unreachable' in data['team']['key_state']['detail']
+    assert data['nokey']['key_state']['state'] == 'missing'
+
+
+@pytest.mark.asyncio
+async def test_default_provider_round_trips_and_guards_removal(dashboard, home, tmp_path):
+    client, _ = dashboard
+    local_file = tmp_path / 'state/environments.local.yaml'
+    response = await client.put('/api/environments/box', json={'type': 'ssh', 'host': 'box', 'default_provider': 'ghost'},
+                                headers=client.write)
+    assert response.status == 400 and 'Unknown provider ghost' in (await response.json())['error']
+    providers.save('opencode-go', {'anthropic_url': 'https://opencode.ai/inference/go/anthropic'})
+    for name, config in (('box', {'type': 'ssh', 'host': 'box', 'default_provider': 'opencode-go'}),
+                         ('local', {'type': 'local', 'default_provider': 'opencode-go'})):
+        response = await client.put('/api/environments/' + name, json=config, headers=client.write)
+        assert response.status == 200, await response.text()
+    saved = yaml.safe_load(local_file.read_text())['environments']
+    assert saved == {'box': {'type': 'ssh', 'host': 'box', 'default_provider': 'opencode-go'},
+                     'local': {'type': 'local', 'default_provider': 'opencode-go'}}
+    listed = {e['name']: e for e in await (await client.get('/api/environments')).json()}
+    assert listed['local']['config']['default_provider'] == 'opencode-go'
+    response = await client.delete('/api/providers/opencode-go', headers=client.write)
+    assert response.status == 400 and 'default provider of box, local' in (await response.json())['error']
+    await client.put('/api/environments/local', json={'type': 'local'}, headers=client.write)
+    await client.put('/api/environments/box', json={'type': 'ssh', 'host': 'box'}, headers=client.write)
+    assert 'local' not in yaml.safe_load(local_file.read_text())['environments']
+    assert (await client.delete('/api/providers/opencode-go', headers=client.write)).status == 200
+
+
+@pytest.mark.asyncio
+async def test_agents_cannot_list_or_edit(dashboard):
+    client, app = dashboard
+    assert (await client.put('/api/providers/p', json={'anthropic_url': 'https://a.example.com'})).status == 403
+    site = web.UnixSite(client.server.runner, app['socket'])
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=app['socket'])) as unix:
+            async with unix.get('http://devbox/api/providers') as r:
+                assert r.status == 403
+            async with unix.put('http://devbox/api/providers/p', json={'anthropic_url': 'https://a.example.com'},
+                                headers={'Origin': 'http://devbox'}) as r:
+                assert r.status == 403
+    finally:
+        await site.stop()
+    assert providers.load() == {}
+
+
+class WorkersHelper:
+    """A remote environment's helper: the real rpc, run with that environment's home."""
+
+    def __init__(self, home, features=None):
+        from devbox.install import release
+        self.home, self.requests = home, []
+        self.features = frozenset(release.FEATURES if features is None else features)
+
+    def _rpc(self, request):
+        from devbox.remote import remote
+        old = os.environ['HOME']
+        os.environ['HOME'] = str(self.home)
+        try:
+            return remote.rpc(request)
+        finally:
+            os.environ['HOME'] = old
+
+    async def call(self, request, timeout=15):
+        self.requests.append(request)
+        return await asyncio.to_thread(self._rpc, request)
+
+
+@pytest.fixture
+def workers(dashboard, tmp_path, monkeypatch):
+    """The two-pod layout: the dashboard's OpenBao login lives in a remote environment's home."""
+    client, app = dashboard
+    rt = app['runtime']
+    rt.targets = {'workers': {'type': 'kubernetes'}}
+    rt.default_environment = 'workers'
+    rt.sessions['child'] = {'name': 'child', 'environment': 'workers', 'connection': 'connected',
+                            'target': {'type': 'kubernetes'}}
+    workers_home = tmp_path / 'workers-home'
+    workers_home.mkdir()
+    (workers_home / '.vault-token').write_text(TOKEN)
+    helper = WorkersHelper(workers_home)
+    rt.remotes['child'] = helper
+    monkeypatch.setattr(Path, 'home', lambda: Path(os.environ['HOME']))
+    return client, helper
+
+
+@pytest.mark.asyncio
+async def test_a_remote_login_checks_and_saves_keys_through_the_helper(workers, home, kv):
+    client, helper = workers
+    response = await put(client, 'openrouter', {**providers.PRESETS['openrouter'], 'api_key': KEY}, create=True)
+    assert response.status == 200, await response.text()
+    assert kv.kv == {PERSONAL: {'api_key': KEY}}
+    assert by_id(await response.json())['openrouter']['key_state']['state'] == 'found'
+    assert [r['action'] for r in helper.requests] == ['write', 'check']
+    assert {r['addr'] for r in helper.requests} == {kv.url}
+    assert not (home / '.vault-token').exists()
+
+
+@pytest.mark.asyncio
+async def test_an_old_helper_says_to_update_it(workers):
+    client, helper = workers
+    helper.features = frozenset({'prompts'})
+    providers.save('team', {'anthropic_url': 'https://a.example.com', 'key': 'bao:secret/team/llm#api_key'})
+    state = by_id(await listing(client))['team']['key_state']
+    assert state['state'] == 'error' and 'update the target helper' in state['detail']
+    response = await put(client, 'openrouter', {**providers.PRESETS['openrouter'], 'api_key': KEY}, create=True)
+    assert response.status == 503 and 'update the target helper' in (await response.json())['error']
+
+
+@pytest.mark.asyncio
+async def test_agents_cannot_queue_a_provider_key_write(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    from devbox.remote import remote
+    queue = tmp_path / 'requests'
+    queue.mkdir()
+    ident = 'b' * 32
+    (queue / (ident + '.json')).write_text('{"operation": "provider-key", "action": "check", "refs": []}')
+    remote.snapshot([], {})
+    assert 'Only the user' in (queue / (ident + '.response')).read_text()
