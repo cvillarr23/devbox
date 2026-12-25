@@ -82,3 +82,12 @@ def test_the_helper_bundle_has_the_spool_and_none_of_the_gateway_telemetry_code(
     bundled = set(bootstrap.BUNDLE_APP_FILES)
     assert 'devbox/store/counter_spool.py' in bundled
     assert not {n for n in bundled if 'telemetry' in n or n.endswith(('store/stats.py', 'store/stats_collector.py'))}
+
+
+def test_a_spooled_histogram_sample_is_bucketed(monkeypatch):
+    counter_spool.append('w', 'perf.spawn_seconds', 3.5, env_type='local', agent='claude')
+    counter_spool.append('w', 'perf.spawn_seconds', 2, env_type='local', agent='claude')  # on an edge: the lower bucket
+    stats.count_spooled(counter_spool.take('w'))
+    (hist,) = stats.report(1)['days'][0]['histograms']
+    assert hist['name'] == 'perf.spawn_seconds' and hist['fields'] == {'env_type': 'local', 'agent': 'claude'}
+    assert hist['counts'][2] == 1 and hist['counts'][3] == 1 and sum(hist['counts']) == 2

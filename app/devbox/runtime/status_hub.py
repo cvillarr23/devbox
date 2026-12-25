@@ -22,6 +22,7 @@ from devbox.store import counter_spool
 from devbox.store import events
 from devbox.store import settings_registry
 from devbox.store import stats
+from devbox.store import telemetry_catalog as catalog
 from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.agents import usage
@@ -124,9 +125,19 @@ class StatusHub:
                        'environment': e.get('environment', ''), 'connection': e.get('connection', '')}
                    for n, e in rt.sessions.items()}
         remote_states = dict(rt.remote_states)
+        self._observe_snapshot_ages(entries, dict(rt.remote_fetched))
         writes, self._attention_writes = self._attention_writes, {}
         statuses, metas, prs, counts, waits, judging = await asyncio.to_thread(self._compute, entries, remote_states, writes)
         self._update(entries, statuses, metas, prs, counts, waits, judging)
+
+    @staticmethod
+    def _observe_snapshot_ages(entries, fetched):
+        """Age of each remote session's last helper snapshot, by env type."""
+        now = time.monotonic()
+        for name, entry in entries.items():
+            if not entry['local'] and name in fetched:
+                env_type = entry['env_type'] if entry['env_type'] in catalog.ENV_TYPES else 'other'
+                stats.observe_value('perf.remote_snapshot_age_seconds', now - fetched[name], env_type=env_type)
 
     def _compute(self, entries, remote_states, writes=None):
         """Worker thread: one /proc walk for every local session, then file reads only, besides the attention

@@ -472,6 +472,76 @@
         "type": "int"
       }
     },
+    "perf.remote_snapshot_age_seconds": {
+      "fields": {
+        "env_type": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "local",
+            "ssh",
+            "kubernetes",
+            "other",
+            "unknown"
+          ]
+        }
+      },
+      "kind": "histogram",
+      "purpose": "Age of the remote helper snapshot at each status tick.",
+      "v": 1,
+      "value": {
+        "edges": [
+          1,
+          2,
+          5,
+          10,
+          30,
+          60,
+          120
+        ],
+        "type": "bucket"
+      }
+    },
+    "perf.spawn_seconds": {
+      "fields": {
+        "agent": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "claude",
+            "codex",
+            "unknown"
+          ]
+        },
+        "env_type": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "local",
+            "ssh",
+            "kubernetes",
+            "other",
+            "unknown"
+          ]
+        }
+      },
+      "kind": "histogram",
+      "purpose": "From a spawn request to the agent's first SessionStart.",
+      "v": 1,
+      "value": {
+        "edges": [
+          0.5,
+          1,
+          2,
+          5,
+          10,
+          30,
+          60,
+          120
+        ],
+        "type": "bucket"
+      }
+    },
     "perf.status_tick_seconds": {
       "fields": {},
       "kind": "histogram",
@@ -489,6 +559,68 @@
           5
         ],
         "type": "bucket"
+      }
+    },
+    "perf.terminal_switch_seconds": {
+      "fields": {
+        "env_type": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "local",
+            "ssh",
+            "kubernetes",
+            "other",
+            "unknown"
+          ]
+        }
+      },
+      "kind": "histogram",
+      "purpose": "From a click on a session to its terminal loading.",
+      "v": 1,
+      "value": {
+        "edges": [
+          0.025,
+          0.05,
+          0.1,
+          0.25,
+          0.5,
+          1,
+          2,
+          5
+        ],
+        "type": "bucket"
+      }
+    },
+    "perf.ws_reconnect": {
+      "fields": {
+        "env_type": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "local",
+            "ssh",
+            "kubernetes",
+            "other",
+            "unknown"
+          ]
+        },
+        "side": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "server",
+            "tree_stream"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Terminal relays that ended without a client close, and tree stream reconnects.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
       }
     },
     "pr.merged": {

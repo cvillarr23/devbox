@@ -169,6 +169,10 @@ TOKEN_KINDS = ("input", "output", "read", "write")
 ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
 LIFETIME_EDGES = (300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800)  # seconds
 TICK_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
+SPAWN_EDGES = (0.5, 1, 2, 5, 10, 30, 60, 120)  # seconds
+TERMINAL_SWITCH_EDGES = TICK_EDGES  # seconds
+SNAPSHOT_AGE_EDGES = (1, 2, 5, 10, 30, 60, 120)  # seconds
+RECONNECT_SIDES = ("server", "tree_stream")
 BUNDLED_SKILLS = ("devbox-bao-elevate", "devbox-browser", "devbox-handoff", "devbox-journal", "devbox-msg", "devbox-needs",
                   "devbox-notes", "devbox-spawn", "devbox-todo", "devbox-work-manager")  # plugins/devbox/skills/
 # Skills from public plugins, sent by name. A plugin skill's `plugin:skill` is written `plugin.skill`.
@@ -233,6 +237,14 @@ EVENTS = {e.name: e for e in (
              frame=Field(Hash8)),
     _histogram("agent.lifetime_seconds", "How long sessions lived, from start to end.", LIFETIME_EDGES, role=role),
     _histogram("perf.status_tick_seconds", "How long status-hub ticks took.", TICK_EDGES),
+    _histogram("perf.spawn_seconds", "From a spawn request to the agent's first SessionStart.", SPAWN_EDGES,
+               env_type=Field(Enum(ENV_TYPES)), agent=Field(Enum(AGENTS))),
+    _histogram("perf.terminal_switch_seconds", "From a click on a session to its terminal loading.",
+               TERMINAL_SWITCH_EDGES, env_type=Field(Enum(ENV_TYPES))),
+    _histogram("perf.remote_snapshot_age_seconds", "Age of the remote helper snapshot at each status tick.",
+               SNAPSHOT_AGE_EDGES, env_type=Field(Enum(ENV_TYPES))),
+    _counter("perf.ws_reconnect", "Terminal relays that ended without a client close, and tree stream reconnects.",
+             env_type=Field(Enum(ENV_TYPES)), side=Field(Enum(RECONNECT_SIDES))),
 )}
 
 # The envelope's `install`, sent once per push.

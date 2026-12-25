@@ -537,11 +537,20 @@ def count_spooled(records):
         return
     for record in records[:MAX_SPOOLED]:
         if isinstance(record, dict) and isinstance(record.get("f"), dict):
-            count_fields(record.get("n"), record["f"], record.get("v", 1))
+            _count_record(record)
         else:
             _drop("bad_request")
     if len(records) > MAX_SPOOLED:
         _drop("cap", len(records) - MAX_SPOOLED)
+
+
+def _count_record(record):
+    """One spooled record: a histogram's value is a sample, any other event is a count."""
+    event = telemetry_catalog.EVENTS.get(record.get("n"))
+    if event is not None and event.kind == "histogram":
+        observe_value(record["n"], record.get("v"), **{str(k): v for k, v in record["f"].items()})
+    else:
+        count_fields(record.get("n"), record["f"], record.get("v", 1))
 
 
 def count_fields(name, fields, value=1, now=None):

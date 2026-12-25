@@ -330,6 +330,7 @@ class Runtime:
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
+        self.remote_fetched = {}  # session -> time.monotonic() of its last snapshot
         self._hook_tasks = {}  # session -> its running mirror task
         self._hook_reads = {}  # session -> its mirror_for thread, kept until it finishes so a timeout never stacks another
         self._hook_uids = {}  # session -> its uid, allocated before the first hook mirror
@@ -1015,6 +1016,7 @@ class Runtime:
     async def spawn(self, parent, args, check_limit=True):
         """Start a child session for `parent` (None for a top-level spawn). A successor skips the
         spawn limit (CHECK_LIMIT false): the session it replaces frees its place."""
+        requested = time.time()
         spec = child_session.plan(args)
         spec['autocompact'] = child_session.autocompact_for(spec['workflow'])
         link = self._parent_link(parent, args.get('pane'))
@@ -1029,6 +1031,7 @@ class Runtime:
         try:
             cwd, worktree = await self._spawn_cwd(parent, spec, args.get('origin_cwd', ''))
             await self.ensure(name, spec['environment'], cwd)
+            self._mark_spawn(name, requested)
             if spec.get('issue'):
                 store.update_meta(name, {'work_item': spec['issue']})
             if spec.get('workflow'):
@@ -1050,6 +1053,12 @@ class Runtime:
                   'cwd': self.sessions[name]['cwd'], 'environment': spec['environment']}
         warning = await self._agent_warning(name, spec)
         return {**result, 'warning': warning} if warning else result
+
+    def _mark_spawn(self, name, requested):
+        """Let a local session's first SessionStart time the spawn. A remote helper's hooks don't get the mark."""
+        if self.sessions[name]['target']['type'] == 'local':
+            with contextlib.suppress(OSError, ValueError):
+                hook_context.mark_spawn(name, requested)
 
     async def _agent_warning(self, name, spec):
         """A warning when a local Codex child will likely fail to authenticate; None otherwise, and on any doubt.
@@ -1703,6 +1712,7 @@ class Runtime:
                 request['typing'] = _typing_mirror(name)
             result = await remote.call(request)
             self.remote_states[name] = result['states'][name]
+            self.remote_fetched[name] = time.monotonic()
             stats.count_spooled(self.remote_states[name].pop('telemetry', None))
             for request in result['requests']:
                 ident = request.get('id')

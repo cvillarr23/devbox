@@ -65,7 +65,11 @@ Schema version: 1.
 | `error.exception` | 1 | counter | int from 0 to 1000000000 | `source`: gateway, hub, helper<br>`exc_type`: one of 56 values, listed below<br>`frame`: hash8 | Uncaught exceptions, by source, built-in type and code location. |
 | `error.status_tick` | 1 | counter | int from 0 to 1000000000 | none | Status-hub ticks that failed. |
 | `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
+| `perf.remote_snapshot_age_seconds` | 1 | histogram | counts over edges 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown | Age of the remote helper snapshot at each status tick. |
+| `perf.spawn_seconds` | 1 | histogram | counts over edges 0.5, 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown<br>`agent`: claude, codex, unknown | From a spawn request to the agent's first SessionStart. |
 | `perf.status_tick_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | none | How long status-hub ticks took. |
+| `perf.terminal_switch_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | `env_type`: local, ssh, kubernetes, other, unknown | From a click on a session to its terminal loading. |
+| `perf.ws_reconnect` | 1 | counter | int from 0 to 1000000000 | `env_type`: local, ssh, kubernetes, other, unknown<br>`side`: server, tree_stream | Terminal relays that ended without a client close, and tree stream reconnects. |
 | `pr.merged` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Pull requests merged, by the role of the session that opened them. |
 | `telemetry.dropped` | 1 | counter | int from 0 to 1000000000 | `reason`: one of 13 values, listed below | Events or rows that were not counted or sent, by reason. |
 
@@ -79,7 +83,9 @@ Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubern
 
 <!-- telemetry-catalog:end -->
 
-The dashboard feature, CLI command and MCP tool counts, and the spawn and terminal-switch latencies, are added by their own changes.
+The dashboard feature, CLI command and MCP tool counts, and the terminal-switch latency, are added by their own changes.
+
+**Performance.** `perf.status_tick_seconds` times each status-hub tick, and failed ticks count in `error.status_tick`. `perf.spawn_seconds` runs from the spawn request to the agent's first `SessionStart`, for sessions spawned on the gateway host (a remote helper's spawns are not timed yet). `perf.remote_snapshot_age_seconds` is the age of each remote session's helper snapshot at every tick. `perf.ws_reconnect{side=server}` counts terminal relays the terminal ended without a client close. Edges are in seconds: ticks and terminal switches 0.025 to 5, spawns 0.5 to 120, snapshot age 1 to 120.
 
 The tables above are generated. After changing the catalog, run:
 
@@ -100,7 +106,7 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 
 `app/devbox/store/telemetry_scrub.py` turns raw measurements into catalog values and checks each row once more before it is buffered or sent. It runs after the catalog check, in the pusher and in `devbox telemetry show`.
 
-- **Buckets.** Durations use the catalog's fixed edges, a value on an edge falls in the bucket above it. Tokens and cost are exact daily sums, not buckets. Rows are per UTC day, so no timestamp is cut.
+- **Buckets.** Durations use the catalog's fixed edges, a value on an edge falls in the bucket below it. Tokens and cost are exact daily sums, not buckets. Rows are per UTC day, so no timestamp is cut.
 - **Names.** A model id maps to a catalog family, any other id to `other`. A skill is named only if it is bundled or public (`plugin:skill` is written `plugin.skill`), else `other`. Nothing is hashed with a salt, so a private skill name leaves no trace.
 - **Code location.** An exception is sent as the first 8 hex characters of the SHA-256 of the innermost devbox frame's `module:function`, which is the same on every install. With no devbox frame it is `<external>`. No path, line, message or local is read. `devbox telemetry show` also prints the readable `module:function`.
 - **Rare combinations.** `fold_rare` folds a counter below 3 for the day into `other` where the field allows it. The pusher decides whether to call it.
