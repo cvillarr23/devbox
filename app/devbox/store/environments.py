@@ -7,6 +7,7 @@ import shlex
 import tempfile
 import threading
 from pathlib import Path
+from urllib.parse import quote
 
 import yaml
 
@@ -18,6 +19,11 @@ NAME = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 HELPER = '.local/share/devbox/remote.py'
 REQUIRED = {'local': (), 'ssh': ('host',), 'kubernetes': ('namespace', 'selector', 'container')}
 FLAGS = ('auto_bootstrap', 'claude_remote_control', 'claude_in_chrome')
+LINK_LIMIT, LINK_LABEL_LIMIT = 8, 40
+LINK_URL = re.compile(r'https?://\S+', re.IGNORECASE)
+LINK_VALUES = ('namespace', 'pod', 'container', 'context', 'environment', 'session')
+# Only lower-case words in braces are placeholders, so the JSON in a Grafana Explore URL stays as written.
+PLACEHOLDER = re.compile(r'\{([a-z_]+)\}')
 _writing = threading.Lock()  # one read-modify-write of the dashboard's file at a time
 
 
@@ -95,7 +101,38 @@ def validate(name, config):
     if (kind == 'local' and dirs) or not isinstance(dirs, list) or not all(
             isinstance(d, str) and d.startswith('/') and not any(c in d for c in ':\n\0') for d in dirs):
         raise ValueError(f'{name}: path must be a list of absolute directories on the target')
+    if 'links' in config:
+        _check_links(name, kind, config['links'])
     return dict(config)
+
+
+def _check_links(name, kind, links):
+    if kind != 'kubernetes':
+        raise ValueError(f'{name}: links are for kubernetes environments only')
+    if not isinstance(links, dict) or len(links) > LINK_LIMIT:
+        raise ValueError(f'{name}: links must map at most {LINK_LIMIT} labels to URLs')
+    for label, url in links.items():
+        _check_link(name, label, url)
+
+
+def _check_link(name, label, url):
+    """A label holds no `=`, which separates it from its URL in the Settings editor."""
+    if not isinstance(label, str) or not 0 < len(label) <= LINK_LABEL_LIMIT or any(c in label for c in '=\r\n\0'):
+        raise ValueError(f'{name}: a link label is 1 to {LINK_LABEL_LIMIT} characters on one line, without =')
+    if not isinstance(url, str) or not LINK_URL.fullmatch(url) or '\0' in url:
+        raise ValueError(f'{name}: link {label} needs an http(s) URL without spaces')
+    unknown = [word for word in PLACEHOLDER.findall(url) if word not in LINK_VALUES]
+    if unknown:
+        raise ValueError(f'{name}: link {label} has an unknown placeholder {{{unknown[0]}}}; '
+                         f'known: {", ".join(LINK_VALUES)}')
+
+
+def session_links(templates, values):
+    """[{label, url}] for one session: each placeholder in TEMPLATES replaced by its percent-encoded value,
+    empty when the session has none (the context of an in-cluster environment)."""
+    def fill(match):
+        return quote(str(values.get(match[1]) or ''), safe='')
+    return [{'label': label, 'url': PLACEHOLDER.sub(fill, url)} for label, url in templates.items()]
 
 
 def save(name, config):
@@ -106,8 +143,8 @@ def save(name, config):
         return _save_local(config)
     if not isinstance(config, dict) or config.get('type') not in ('ssh', 'kubernetes'):
         raise ValueError('Only ssh and kubernetes environments can be added')
-    allowed = REQUIRED[config['type']] + ('context', 'path', 'default_provider') + FLAGS + ('type',)
-    config = validate(name, {k: v for k, v in config.items() if k in allowed and v not in (None, '', [])})
+    allowed = REQUIRED[config['type']] + ('context', 'path', 'default_provider', 'links') + FLAGS + ('type',)
+    config = validate(name, {k: v for k, v in config.items() if k in allowed and v not in (None, '', [], {})})
     with _writing:
         _write_local({**_read(local_path()), name: config})
 

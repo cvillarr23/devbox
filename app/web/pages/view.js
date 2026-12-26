@@ -6,6 +6,7 @@ import {onAttention} from '../ui/app/attention-feed.js';
 import {titleWith} from '../ui/app/attention-feed-model.js';
 import {h, render} from 'preact';
 import {LifecycleStrip} from '../ui/base/attention.js';
+import {ExternalLinks} from '../ui/base/links.js';
 import {cardPr} from '../ui/session/home-model.js';
 import {startErrorReports} from '../ui/app/error-reports.js';
 startErrorReports();
@@ -232,6 +233,14 @@ setInterval(() => {
   renderChrome();
 }, 250);
 
+// --- observability links of a session on a Kubernetes target, under the header ----------------
+function drawLinks(entry) {
+  const box = document.getElementById('h-links');
+  const links = (entry && entry.links) || [];
+  box.hidden = !links.length;
+  render(box.hidden ? null : h(ExternalLinks, {links, label: 'Observability'}), box);
+}
+
 // --- lifecycle strip: the session's workflow steps and one line per PR, under the header ------
 let lifeTicket = 0;
 function drawLifecycle(entry) {
@@ -246,7 +255,9 @@ async function refreshLifecycle() {
   if (document.hidden) return;
   const mine = ++lifeTicket;
   const r = await api('').catch(() => null);
-  if (mine === lifeTicket && r && r.ok) drawLifecycle(r.data);
+  if (mine !== lifeTicket || !r || !r.ok) return;
+  drawLinks(r.data);
+  drawLifecycle(r.data);
 }
 
 // --- reconnect -----------------------------------------------------------
@@ -572,6 +583,7 @@ async function watchForChildren() {
   term.addEventListener('load', focusTerminal);
   const {title, description, cwd, color, work_item, prs, layout} = s;
   applyMeta({title, description, cwd, color, work_item, prs, layout});
+  drawLinks(s);
   drawLifecycle(s);
   setInterval(refreshLifecycle, 15000);
 
