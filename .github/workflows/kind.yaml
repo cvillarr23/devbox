@@ -1,0 +1,50 @@
+name: kind
+# Smoke-test the Kubernetes deployment under its seccomp profile. Its own workflow, so that it
+# slows neither every PR nor a release.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - config/seccomp-*.json
+      - deploy/kubernetes/**
+      - tests/smoke/kind/**
+      - tests/smoke/container_smoke.py
+      - .github/workflows/kind.yaml
+permissions:
+  contents: read
+concurrency:
+  group: kind-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - uses: docker/setup-buildx-action@v3
+      # Reads the Image workflow's build cache and writes none, so it can't evict it.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: devbox-ci:kind
+          cache-from: type=gha,scope=${{ matrix.arch }}
+      # The pod runs without AppArmor here, and Ubuntu then denies it the user namespaces that
+      # Codex's sandbox needs.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: devbox
+      - run: tests/smoke/kind/run.sh
