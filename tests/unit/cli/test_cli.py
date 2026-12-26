@@ -269,6 +269,12 @@ def test_the_helper_bundle_alone_copies_a_long_report(tmp_path):
     assert done.stdout == 'True\n', done.stderr
 
 
+def test_the_helper_bundle_alone_reads_git_status(tmp_path):
+    done = run_bundled(tmp_path, 'remote.py', 'git-status', 'work', str(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {'state': 'none', 'cwd': str(tmp_path)}
+
+
 @pytest.mark.parametrize('command', ['bao-elevate', 'ssh-elevated'])
 def test_the_helper_bundle_alone_shows_elevation_help(tmp_path, command):
     done = run_bundled(tmp_path, 'cli.py', 'devbox', command, '--help')

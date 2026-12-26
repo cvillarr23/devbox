@@ -27,7 +27,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   keychain-ref: a provider record may hold a `keychain:` key reference, which the gateway resolves and sends the key of
 #   ports:   snapshot states carry the TCP ports the session's processes listen on (`ports`, listen_ports); Linux only
 #   pane-layout: the `panes` operation records the layout the session is created, resumed and restored with
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout')
+#   git-status: the `remote.py git-status <session> <cwd>` command, the Git widget's read
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

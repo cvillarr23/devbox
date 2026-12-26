@@ -19,6 +19,7 @@ ROOT = APP_ROOT
 os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
 sys.path.insert(0, str(ROOT))
 from devbox.agents import agent_process
+from devbox.agents import git_status
 from devbox.agents import listen_ports
 from devbox.store import devbox_store as store
 from devbox.runtime import spawn as child_session
@@ -153,6 +154,16 @@ def _session_state(name, discovered, listening):
         state['telemetry'] = spooled
     messages.nudge_due(name, lambda: state)
     return state
+
+
+def git_state(name, cwd):
+    """The `git-status` command: a process of its own, so a slow git never holds up the control connection."""
+    if not store.valid_name(name):
+        raise ValueError('Invalid session name')
+    try:
+        return git_status.read_session(store.session_status(name, create=False), cwd)
+    except git_status.GitError as exc:
+        return {'error': str(exc)}
 
 
 def attach(name, cwd):
@@ -363,6 +374,8 @@ def main():
             print(json.dumps(_answer(line)), flush=True)
     elif command == 'attach':
         attach(sys.argv[2], sys.argv[3])
+    elif command == 'git-status':
+        print(json.dumps(git_state(sys.argv[2], sys.argv[3])))
     elif command == 'forward':
         forward(sys.argv[2])
     else:

@@ -43,6 +43,7 @@ from devbox.agents import prompt_answer
 from devbox.install import release
 from devbox.install import report
 from devbox.secrets import secrets_config
+from devbox.agents import git_status
 from devbox.agents import session_details
 from devbox.store import settings_registry
 from devbox.store import stats
@@ -738,6 +739,17 @@ def public_entry(rt, name):
             **({'resume': status['resume']} if status.get('resume') else {})}
 
 
+async def _git_state(rt, name):
+    try:
+        return web.json_response(await rt.git_status(name))
+    except TargetOffline as exc:
+        return web.json_response({'error': str(exc)}, status=503)
+    except HelperTooOld as exc:
+        return web.json_response({'error': str(exc)}, status=501)
+    except git_status.GitError as exc:
+        return web.json_response({'error': str(exc)}, status=502)
+
+
 async def session(request):
     rt, name = request.app['runtime'], request.match_info['name']
     if name not in rt.sessions:
@@ -787,6 +799,8 @@ async def session(request):
             return web.json_response({**store.update_meta(name, data), 'cwd': rt.sessions[name]['cwd']})
     if action == 'work' and method == 'POST':
         return web.json_response(await rt.session_set(name, data))
+    if action == 'git' and method == 'GET':
+        return await _git_state(rt, name)
     if action == 'notes':
         if method == 'GET':
             content, version = store.read_notes(name)

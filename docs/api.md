@@ -169,6 +169,12 @@ is no longer current it is 409 `{"error": "notes changed", "content", "version"}
 `GET /api/sessions/{name}/events?type=&limit=` answers `{"events": [...]}`, oldest first, 100 by default. Each event
 has `type` and its own fields, for example `user_action`.
 
+`GET /api/sessions/{name}/git` answers the checkout where the session's most recently active agent is, else the
+session's directory: `{"state": "ok", "cwd", "root", "head", "branch", "detached", "upstream", "ahead", "behind",
+"changed", "conflicts", "untracked", "stashes", "worktrees", "more_worktrees", "repo_url", "branch_url"}`, or
+`{"state": "none", "cwd"}` outside a git checkout. An answer is cached for 5 seconds. It is 503 when the remote target
+is offline, 501 when its helper needs `devbox env bootstrap`, and 502 when git fails or takes too long.
+
 `GET /api/sessions/{name}/widgets` answers `{"widgets": {<id>: {..., "rev"}}}`.
 
 `GET /api/sessions/{name}/widgets/{widget}?scope=session|subtree&type=&limit=` reads one widget.

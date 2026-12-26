@@ -206,7 +206,7 @@ PUBLIC_SKILLS = ("superpowers.brainstorming", "superpowers.diagnosing-superpower
 RESULTS = ("ok", "error", "refused")
 # The dashboard's features, counted once each by the page (app/web/ui/app/telemetry.js keeps the same list).
 UI_FEATURES = ("pm_maximize", "pm_rail", "prompt_card", "widget_needs", "widget_todo", "widget_activity", "widget_notes",
-               "widget_work", "widget_settings", "widget_agents", "widget_usage", "other")
+               "widget_work", "widget_git", "widget_settings", "widget_agents", "widget_usage", "other")
 # `devbox` commands as the CLI names them in X-Devbox-Command: the command, plus its action where it has one.
 CLI_COMMANDS = ("todo.add", "todo.start", "todo.done", "todo.block", "todo.complete", "todo.list", "needs.add",
                 "needs.list", "needs.done", "needs.dismiss", "needs.merge", "board.show", "board.order", "board.dep",
@@ -279,7 +279,7 @@ EVENTS = {e.name: e for e in (
     _counter("error.user_action", "Dashboard actions that failed or were refused.", result=Field(Enum(("failed", "refused")))),
     _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.", v=2,
              reason=Field(Enum(DROP_REASONS))),
-    _counter("ui.feature", "Dashboard features used, counted by the page.", feature=Field(Enum(UI_FEATURES))),
+    _counter("ui.feature", "Dashboard features used, counted by the page.", feature=Field(Enum(UI_FEATURES)), v=2),
     _counter("cli.command", "devbox CLI commands that reached the gateway, by command and result.",
              command=Field(Enum(CLI_COMMANDS)), result=Field(Enum(RESULTS))),
     _counter("mcp.tool", "MCP tool calls that reached the gateway, by tool and result.",

@@ -129,7 +129,7 @@ Schema version: 1.
 | `perf.ws_reconnect` | 1 | counter | int from 0 to 1000000000 | `env_type`: local, ssh, kubernetes, other, unknown<br>`side`: server, tree_stream | Terminal relays that ended without a client close, and tree stream reconnects. |
 | `pr.merged` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Pull requests merged, by the role of the session that opened them. |
 | `telemetry.dropped` | 2 | counter | int from 0 to 1000000000 | `reason`: one of 16 values, listed below | Events or rows that were not counted or sent, by reason. |
-| `ui.feature` | 1 | counter | int from 0 to 1000000000 | `feature`: one of 12 values, listed below | Dashboard features used, counted by the page. |
+| `ui.feature` | 2 | counter | int from 0 to 1000000000 | `feature`: one of 13 values, listed below | Dashboard features used, counted by the page. |
 
 Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubernetes, native; `platform`: linux, darwin; `arch`: x86_64, arm64; `env_types`: list of local, ssh, kubernetes.
 
@@ -141,7 +141,7 @@ Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubern
 
 `family`: `opus-5-6`, `opus-5-5`, `opus-5`, `opus-4`, `sonnet-5-6`, `sonnet-5-5`, `sonnet-5`, `sonnet-4`, `fable-5-2`, `fable-5-1`, `fable-5`, `haiku-5-5`, `haiku-4-5`, `opus`, `sonnet`, `haiku`, `fable`, `mythos`, `claude`, `other`.
 
-`feature`: `pm_maximize`, `pm_rail`, `prompt_card`, `widget_needs`, `widget_todo`, `widget_activity`, `widget_notes`, `widget_work`, `widget_settings`, `widget_agents`, `widget_usage`, `other`.
+`feature`: `pm_maximize`, `pm_rail`, `prompt_card`, `widget_needs`, `widget_todo`, `widget_activity`, `widget_notes`, `widget_work`, `widget_git`, `widget_settings`, `widget_agents`, `widget_usage`, `other`.
 
 `reason`: `cap`, `unknown_event`, `bad_field`, `late`, `bad_request`, `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname`, `identity`, `push_rejected`, `push_invalid`, `too_old`.
 

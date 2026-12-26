@@ -79,3 +79,27 @@ class DetailsTest(unittest.TestCase):
             agent=store.session_status('s1')['agents'][0]
             self.assertEqual(agent['since'],100)
             self.assertEqual(agent['updated_at'],200)
+
+
+class ActiveCwdTest(unittest.TestCase):
+    def status(self, *agents):
+        return {'agents': [{'pid': -1, 'cwd': cwd, 'updated_at': at} for cwd, at in agents]}
+
+    def test_the_latest_agent_in_a_checkout_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            old, new, plain = (os.path.join(tmp, name) for name in ('old', 'new', 'plain'))
+            for repo in (old, new):
+                subprocess.run(['git', 'init', '-q', repo], check=True)
+            os.mkdir(plain)
+            with patch.object(details.proc_info, 'cwd', side_effect=OSError):
+                self.assertEqual(details.active_cwd(self.status((old, 1), (new, 2), (plain, 3)), tmp), new)
+                self.assertEqual(details.active_cwd(self.status((plain, 3)), tmp), tmp)
+                self.assertEqual(details.active_cwd({'agents': []}, tmp), tmp)
+
+    def test_the_process_cwd_beats_the_recorded_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            subprocess.run(['git', 'init', '-q', tmp], check=True)
+            with patch.object(details.proc_info, 'cwd', return_value=tmp):
+                self.assertEqual(details.active_cwd(self.status(('/gone', 1)), '/fallback'), tmp)

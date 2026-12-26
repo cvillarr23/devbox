@@ -12,7 +12,7 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 
 ## [Guide](guide/README.md)
 
-- [Session widgets](guide/session-widgets.md): notes, needs, todo, journal and the widget store.
+- [Session widgets](guide/session-widgets.md): notes, needs, todo, git, journal and the widget store.
 - [Messaging](guide/messaging.md): messages between sessions and their urgency.
 - [Work items, PRs, CI waits and watches](guide/work-items.md): GitHub and Jira items, a session's PRs, `devbox wait-ci`, `devbox watch`.
 - [PM workspace](guide/pm-workspace.md): the PM digest, spawning child sessions, the workspace.
