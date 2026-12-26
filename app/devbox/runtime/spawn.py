@@ -3,6 +3,7 @@
 Shared by the gateway (local targets) and the remote helper (managed targets),
 so the same checks and the same Zellij layout apply on both sides of the relay.
 """
+import contextlib
 import json
 import os
 import re
@@ -872,7 +873,7 @@ def _create_detached(name, cwd, layout_file, env):
 
     `attach --create-background` can't take a layout and tab actions need a
     client, so a pty client creates the layout and is dropped once the session
-    exists. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
+    has started. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
     a Mac) can ignore SIGTERM, so it is killed if it has not gone after a few seconds.
 
     """
@@ -881,16 +882,38 @@ def _create_detached(name, cwd, layout_file, env):
                                    cwd=cwd, env=env)
     try:
         _wait_for_session(name, env)
-    finally:
+    except BaseException:
         pane_input._detach(client)
+        _remove_unstarted(name, env)
+        raise
+    pane_input._detach(client)
 
 
-def _wait_for_session(name, env, timeout=10):
+START_TIMEOUT = 15  # with the clean-up after a failure, still under the 30 seconds a gateway gives a remote spawn
+
+
+def _wait_for_session(name, env, timeout=START_TIMEOUT):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        listed = subprocess.run(["zellij", "list-sessions", "-s", "-n"], env=env,
-                                capture_output=True, text=True).stdout.splitlines()
-        if name in listed:
+        if _has_started(name, env):
             return
         time.sleep(0.2)
     raise RuntimeError("zellij session %s did not start" % name)
+
+
+def _has_started(name, env):
+    """Whether the client that creates NAME is attached to it.
+
+    Zellij lists a session as soon as its server runs, before the layout is there. A client that leaves in
+    between, as on a busy machine, leaves a session that never starts and refuses every later attach."""
+    listed = subprocess.run(["zellij", "list-sessions", "-s", "-n"], env=env,
+                            capture_output=True, text=True).stdout.splitlines()
+    return name in listed and bool(pane_input.focused_panes(name))
+
+
+def _remove_unstarted(name, env):
+    """Delete NAME, which this process just made: still listed, it would pass for a live session, and no
+    restore would recreate it. Best effort, without pipes, which Zellij's server could inherit and keep open."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["zellij", "delete-session", "-f", name], env=env, timeout=5, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

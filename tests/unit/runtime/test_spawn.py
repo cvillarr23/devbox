@@ -543,6 +543,48 @@ def test_a_client_that_ignores_sigterm_does_not_hang_the_spawn(monkeypatch):
         stubborn[0].kill()
 
 
+class StartingZellij:
+    """A Zellij that lists a new session at once and shows its first client only after CHECKS looks."""
+
+    def __init__(self, monkeypatch, checks):
+        self.checks, self.calls = checks, []
+        monkeypatch.setattr(spawn, 'live_sessions', lambda env=None, timeout=None: [])
+        monkeypatch.setattr(spawn.subprocess, 'run', self.run)
+        monkeypatch.setattr(spawn.time, 'sleep', lambda seconds: None)
+        monkeypatch.setattr(spawn.pane_input, 'pty_client', lambda *a, **k: object())
+        monkeypatch.setattr(spawn.pane_input, '_detach', lambda client: self.calls.append('detach'))
+
+    def run(self, argv, **kwargs):
+        out = ''
+        if 'list-sessions' in argv:
+            out = 's\n'
+        elif 'list-clients' in argv:
+            self.checks -= 1
+            out = 'CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1 terminal_0 sh\n' if self.checks < 0 else ''
+            self.calls.append('attached' if self.checks < 0 else 'starting')
+        elif 'delete-session' in argv:
+            self.calls.append('delete ' + argv[-1])
+        return subprocess.CompletedProcess(argv, 0, out, '')
+
+
+def test_the_creating_client_stays_until_the_session_has_started(monkeypatch):
+    """Zellij lists a session before it has started. Without its client then, it never does: no agent runs, and
+    every later attach is refused."""
+    zellij = StartingZellij(monkeypatch, checks=3)
+    spawn._create_detached('s', '/', 'layout.kdl', {})
+    assert zellij.calls == ['starting', 'starting', 'starting', 'attached', 'detach']
+
+
+def test_a_session_that_never_starts_is_removed(monkeypatch):
+    """Left listed, it would pass for a live one, and no restore would recreate it."""
+    zellij = StartingZellij(monkeypatch, checks=10**9)
+    clock = iter(range(1000))
+    monkeypatch.setattr(spawn.time, 'monotonic', lambda: next(clock))
+    with pytest.raises(RuntimeError, match='did not start'):
+        spawn._create_detached('s', '/', 'layout.kdl', {})
+    assert zellij.calls[-2:] == ['detach', 'delete s']
+
+
 def test_a_spawn_never_adopts_a_zellij_session_left_running(monkeypatch):
     """A kill that could not delete its Zellij session frees the name; the next spawn must not report the old
     session as its own."""
