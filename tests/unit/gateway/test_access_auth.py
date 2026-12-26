@@ -12,6 +12,8 @@ from unittest.mock import AsyncMock
 
 from devbox.runtime import runtime
 from devbox.gateway import server
+from devbox.messaging import message_router
+from devbox.store import events
 from devbox.store import stats_collector
 from devbox.store import stats_export
 
@@ -371,3 +373,24 @@ async def test_doctor_has_no_access_warning_in_another_auth_mode(tmp_path, monke
     stats_collector.set_config({'collect': True})
     async with TestClient(TestServer(server.create_app(runtime.Runtime()))) as client:
         assert await doctor_warnings(client) == []
+
+
+@pytest.mark.asyncio
+async def test_user_actions_are_audited_with_the_access_email(access, monkeypatch):
+    client, jwks, app = access
+    rt = app['runtime']
+    rt.sessions['pm'] = rt.sessions['kid'] = {'connection': 'disconnected'}
+    rt.adopt = AsyncMock(return_value={})
+    rt.detach = AsyncMock(return_value={})
+    rt.spawn = AsyncMock(return_value={'name': 'kid'})
+    monkeypatch.setattr(server, '_message_targets', AsyncMock(return_value=[('kid', '0')]))
+    monkeypatch.setattr(message_router, 'send_as_user', AsyncMock(return_value=[{'to': 'kid'}]))
+    sent = {**headers(jwks.signers[0].token()), 'Origin': str(client.make_url('')).rstrip('/')}
+    for path, body in [('/api/sessions/pm/messages', {'kind': 'note', 'body': 'hi'}),
+                       ('/api/sessions/kid/adopt', {'parent': 'pm'}),
+                       ('/api/sessions/kid/detach', {}),
+                       ('/api/spawn', {'parent': 'pm'})]:
+        response = await client.post(path, json=body, headers=sent)
+        assert response.status == 200, (path, await response.text())
+    recorded = [(event['action'], event['viewer']) for event in events.read('kid', 'user_action')]
+    assert sorted(recorded) == [(action, 'me@example.com') for action in ('adopt', 'detach', 'message', 'spawn')]
