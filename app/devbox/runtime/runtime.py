@@ -703,7 +703,7 @@ class Runtime:
             pending = await self._clean_up_ended(name, by, heir, last_state, facts, archive_on_target=end_zellij)
         finally:
             if remote:
-                self._archive_later(remote, pending)
+                self._archive_later(remote, pending, heir)
 
     async def _clean_up_ended(self, name, by, heir, last_state, facts, archive_on_target):
         """The gateway's own part of a kill, which nothing on the target can hold up. Returns the target_archive
@@ -745,16 +745,27 @@ class Runtime:
             print('Could not note the folder of %s on its target: %s' % (name, exc), flush=True)
             return []
 
-    def _archive_later(self, remote, entries):
-        """Archive ENTRIES over REMOTE, the connection the kill left open, then close it. Runs once the kill has
-        finished: a slow target must not hold it up."""
+    def _archive_later(self, remote, entries, heir=None):
+        """Archive ENTRIES over REMOTE, the connection the kill left open, then close it. HEIR first gets the
+        unread messages there. Runs once the kill has finished: a slow target must not hold it up."""
         async def archive():
             try:
-                # a read of the ended session's folder on the target, such as its unread inbox, goes here
+                if heir:
+                    await self._forward_helper_unread(remote, entries, heir)  # before the folder moves
                 await self._archive_ended(remote, entries)
             finally:
                 await self._close_quietly(remote)
         self._defer(archive())
+
+    async def _forward_helper_unread(self, remote, entries, heir):
+        """Forward to HEIR what the ended sessions of ENTRIES left unread in the helper's inbox. Best effort: a
+        failure is logged and the archive goes on, with the messages in it."""
+        for ended in entries:
+            try:
+                async for records in message_router.remote_unread(remote, ended['name'], ended['uid']):
+                    await message_router.forward(self, records, ended['name'], heir)
+            except Exception as exc:
+                print('Could not forward the unread messages of %s on its target: %s' % (ended['name'], exc), flush=True)
 
     def _defer(self, work):
         task = asyncio.get_running_loop().create_task(work)

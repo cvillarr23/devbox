@@ -255,6 +255,17 @@ def take_undelivered(name):
     return records
 
 
+async def remote_unread(remote, name, uid):
+    """The unread messages in the helper's inbox of the ended session NAME, as records for forward(), a page at
+    a time: the helper has marked a page read, so it is forwarded before the next one can fail. Nothing from a
+    helper without the `take-unread` feature."""
+    more = "take-unread" in remote.features
+    while more:
+        page = await remote.call({"operation": "take-unread", "session": name, "uid": uid})
+        more = page["more"]
+        yield [_record(m) for m in page["messages"]]
+
+
 def _record(message):
     """MESSAGE as a record to forward. Its rollup is left behind: those ids belong to the old inbox."""
     return {"from": message["from"], "pane": None, "kind": message["kind"], "body": message["body"],
