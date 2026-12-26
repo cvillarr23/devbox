@@ -8,7 +8,7 @@ import {M, ws, cardsOn, hideKey} from './state.js';
 import {html, render as renderUi, TabBar} from 'devbox/ui';
 import {el} from './dom.js';
 import {renderRail} from './rail.js';
-import {renderChild, renderShell, renderForm} from './child.js';
+import {renderChild, renderShell, renderForm, initShell} from './child.js';
 import {renderQueue} from './needs.js';
 import {renderBoard, syncBoardCover} from './board.js';
 import {renderMessages, stopMessagePoll} from './messages.js';
@@ -250,6 +250,7 @@ function buildPane() {
   ws.shellFrame.className = 'ws-frame';
   ws.shellFrame.allow = 'clipboard-read; clipboard-write';
   ws.shellBox.append(ws.shellTitle, ws.shellFrame);
+  initShell();
   ws.formBox = el('div', undefined, 'ws-form');
   ws.pane.append(ws.header, ws.linksBox, ws.cards, ws.queue, ws.boardBox, ws.graphBox, ws.msgBox, ws.termBox, ws.shellBox, ws.formBox);
 }

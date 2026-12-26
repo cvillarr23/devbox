@@ -1,15 +1,14 @@
 import {M, ws, isPhone} from './state.js';
 import {html, render as renderUi, Button} from 'devbox/ui';
 import {render} from './index.js';
-import {releaseShell} from './child.js';
+import {syncShell} from './child.js';
 import {leaseEvent, watchTyping} from './typing.js';
 import {switchTimer, rememberEnv} from '../ui/app/perf-telemetry.js';
-import {releaseWhenHidden} from '../ui/terminal/hidden-release.js';
 import {devboxTelemetry} from '../ui/app/telemetry.js';
 
 let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
 const frames = new Map();  // child -> {iframe, loaded}: its terminal, loaded once (see syncFrames)
-let frameOrder = [], warming = null, hidden = null;
+let frameOrder = [], warming = null, viewer = null;  // the children whose terminals the page keeps or waits for; its part of ctx.viewer
 
 // The frame host, laid over the pane's slot, and the maximize bar; both live beside the pane.
 export function initFrames() {
@@ -30,15 +29,7 @@ export function initFrames() {
   ro.observe(ws.frameNote);
   ws.pane.addEventListener('scroll', () => placeHost(), {passive: true});
   addEventListener('resize', () => { syncMax(); sizeSlot(); placeHost(); });
-  hidden = releaseWhenHidden({graceMs: isPhone() || matchMedia('(pointer: coarse)').matches ? 0 : 30000, release: releaseFrames,
-    restore: () => { render(); syncFrames(); }});
-}
-
-// The page is hidden: every frame goes, the shell's too, so a background tab holds no zellij client
-// (see hidden-release.js).
-function releaseFrames() {
-  for (const n of [...frames.keys()]) dropFrame(n);
-  releaseShell();
+  viewer = ws.ctx.viewer.register({drop: unloadFrame, changed: syncFrames});
 }
 
 // --- child terminals ---------------------------------------------------
@@ -49,8 +40,9 @@ function releaseFrames() {
 // `inert` (no focus, keys or pointer). A switch never focuses the terminal by itself, so a stray
 // key meant for the page can't answer a prompt.
 //
-// A phone keeps only the frame it shows and loads none ahead (M.framePhoneDrops), and a hidden page
-// keeps none (releaseFrames).
+// A phone keeps only the frame it shows and loads none ahead (M.framePhoneDrops). Every frame but the
+// selected, shown one counts as hidden, so it goes once another viewer shows that child, and loads
+// again when it may (ui/terminal/terminal-viewer.js).
 //
 // Frames sit in frameHost, laid over frameSlot and never hidden with display:none: moving an
 // iframe reloads it, and a terminal that loads or resizes with no layout box would send zellij
@@ -135,7 +127,7 @@ async function ensureFrame(child) {
   f.iframe.allow = 'clipboard-read; clipboard-write';
   f.iframe.inert = true;
   f.iframe.style.visibility = 'hidden';
-  f.iframe.addEventListener('load', () => { f.loaded = true; watchTyping(child, f); switchTimer.finish(child, f.envType); });
+  f.iframe.addEventListener('load', () => onFrameLoad(child, f));
   ws.frameHost.append(f.iframe);
   const res = await fetch('/api/sessions/' + encodeURIComponent(child)).catch(() => null);
   const info = res && res.ok ? await res.json().catch(() => ({})) : {};
@@ -147,22 +139,36 @@ async function ensureFrame(child) {
   }
   f.envType = info.env_type;
   rememberEnv(child, info.env_type);
-  f.iframe.src = '/s/' + (info.port - 7690) + '/';
+  f.iframe.src = viewer.url('/s/' + (info.port - 7690) + '/');
   return f;
 }
 
+// An iframe also fires load for the blank document it gets when it is added.
+function onFrameLoad(child, f) {
+  if (!f.iframe.hasAttribute('src')) return;
+  f.loaded = true;
+  watchTyping(child, f);
+  switchTimer.finish(child, f.envType);
+  if (warming === child) loadNext();
+}
+
 function dropFrame(child) {
+  frameOrder = frameOrder.filter((n) => n !== child);
+  unloadFrame(child);
+}
+
+// The terminal goes, but the page still wants it: syncFrames loads it again once it may connect.
+function unloadFrame(child) {
   const f = frames.get(child);
   if (!f) return;
   frames.delete(child);
   f.iframe.remove();  // closes its connection
   leaseEvent(child, 'blur');
-  frameOrder = frameOrder.filter((n) => n !== child);
   if (warming === child) warming = null;
 }
 
 export function syncFrames() {
-  if (!ws.ctx || !ws.state || !ws.frameHost || (hidden && hidden.released())) return;
+  if (!ws.ctx || !ws.state || !ws.frameHost) return;
   syncMax();
   const pruned = M.framePrune(frameOrder, ws.state);
   frameOrder = pruned.order;
@@ -174,11 +180,14 @@ export function syncFrames() {
     const touched = M.frameTouch(frameOrder, ws.selected);
     frameOrder = touched.order;
     for (const n of touched.evicted) dropFrame(n);
-    if (!frames.has(ws.selected)) ensureFrame(ws.selected);
   }
+  const sized = shown || !!ws.frameHost.style.width;  // a frame needs a size to load at
+  if (!phone && sized && document.visibilityState !== 'hidden') frameOrder = [...M.framePrewarm(ws.state, frameOrder).reverse(), ...frameOrder];
+  viewer.set(Object.fromEntries(frameOrder.map((n) => [n, shown && n === ws.selected])));
+  if (frameOrder.includes(ws.selected) && !frames.has(ws.selected) && sized && viewer.mayAttach(ws.selected)) ensureFrame(ws.selected);
   const node = ws.mode === 'child' && ws.state.nodes[ws.selected];
   ws.frameNote.textContent = !node || node.kind === 'shell' ? ''
-    : frames.has(ws.selected) ? frames.get(ws.selected).failed || ''
+    : frameOrder.includes(ws.selected) ? (frames.get(ws.selected) || {}).failed || ''
     : 'Terminal unavailable: the session is ' + (node.connection || 'not connected') + '.';
   for (const [name, f] of frames) {
     const view = M.frameView(name, {selected: ws.selected, shown});
@@ -189,19 +198,14 @@ export function syncFrames() {
   const selected = frames.get(ws.selected);
   if (selected && selected.loaded && shown) switchTimer.finish(ws.selected, selected.envType);  // a kept terminal shows at once
   placeHost();
-  if (!phone && (shown || ws.frameHost.style.width)) warm();
+  if (!phone && sized) loadNext();
+  syncShell();
 }
 
-// Loads the PM's children ahead, one at a time, once the host has a size to load them at.
-function warm() {
-  if (warming && frames.has(warming) && !frames.get(warming).loaded) return;
-  warming = null;
-  const next = M.framePrewarm(ws.state, frameOrder)[0];
-  if (!next) return;
-  warming = next;
-  frameOrder = [next, ...frameOrder];  // loaded ahead, so the least recently viewed
-  ensureFrame(next).then((f) => {
-    if (!f) { warming = null; return; }
-    f.iframe.addEventListener('load', () => { if (warming === next) { warming = null; syncFrames(); } }, {once: true});
-  });
+// Loads the frames that wait, one at a time: the PM's children ahead, and those another viewer had taken.
+function loadNext() {
+  const current = warming && frames.get(warming);
+  if (current && !current.loaded && !current.failed) return;
+  warming = frameOrder.findLast((n) => !frames.has(n) && viewer.mayAttach(n)) || null;
+  if (warming) ensureFrame(warming);
 }

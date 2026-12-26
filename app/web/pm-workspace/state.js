@@ -5,7 +5,7 @@ import * as M from '../ui/session/workspace-model.js';
 export {M};
 
 export const ws = {
-  ctx: null,  // {pm, prefs, term, rail, pane, panel, tabs, leases, clientMode, showBrowser, hideBrowser, onMode}
+  ctx: null,  // {pm, prefs, term, rail, pane, panel, tabs, leases, viewer, clientMode, showBrowser, hideBrowser, onMode}
   state: null,  // the tree, as M.reduce keeps it
   selected: null,
   mode: 'pm',  // pm | child | prompts | board | messages | new
