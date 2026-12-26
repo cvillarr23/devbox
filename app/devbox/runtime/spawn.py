@@ -670,9 +670,9 @@ def zellij_command():
     return ["zellij", "--config", zellij_config(), "--config-dir", config_dir]
 
 
-def live_sessions(env=None):
+def live_sessions(env=None, timeout=None):
     """Names of running Zellij sessions; EXITED (resurrectable) ones are left out."""
-    listed = subprocess.run(["zellij", "list-sessions", "-n"], env=env,
+    listed = subprocess.run(["zellij", "list-sessions", "-n"], env=env, timeout=timeout,
                             capture_output=True, text=True).stdout.splitlines()
     return [line.split()[0] for line in listed if line.strip() and "(EXITED" not in line]
 
@@ -819,6 +819,30 @@ def _watch_trust(name, cwd, sleep=time.sleep, clock=time.monotonic):
         sleep(TRUST_EVERY)
 
 
+# Part of every refusal to create a session: the gateway matches the text, since a helper's error arrives as text only.
+ZELLIJ_LEFT_ALONE = "no Zellij session was started or ended"
+NAME_CHECK_TIMEOUT = 10
+
+
+def left_zellij_alone(exc):
+    """Whether EXC is a spawn refused before devbox made a Zellij session, so none of that name is devbox's to end."""
+    return ZELLIJ_LEFT_ALONE in str(exc)
+
+
+def _refuse_a_taken_name(name, env):
+    """Raise when a Zellij session NAME is running, or may be. The client would fail to create ours and the wait
+    for it would take the other one for it. That one may be a kill's survivor or one the user started by hand."""
+    try:
+        taken = name in live_sessions(env, timeout=NAME_CHECK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Zellij did not list its sessions within %ds, so %s may already be running; %s"
+                           % (NAME_CHECK_TIMEOUT, name, ZELLIJ_LEFT_ALONE)) from None
+    if taken:
+        raise RuntimeError("A Zellij session named %s is already running; %s. End it with "
+                           "`zellij delete-session -f %s` where it runs, or use another name"
+                           % (name, ZELLIJ_LEFT_ALONE, name))
+
+
 def _create_detached(name, cwd, layout_file, env):
     """Start the session under a throwaway pty client, then detach it.
 
@@ -827,11 +851,8 @@ def _create_detached(name, cwd, layout_file, env):
     exists. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
     a Mac) can ignore SIGTERM, so it is killed if it has not gone after a few seconds.
 
-    A live session of the same name, left by a kill that could not delete it, is refused: the client
-    would fail to create ours and the wait below would take the old one for it.
     """
-    if name in live_sessions(env):
-        raise RuntimeError("A Zellij session named %s is still running; delete it or use another name" % name)
+    _refuse_a_taken_name(name, env)
     client = pane_input.pty_client(zellij_command() + ["--new-session-with-layout", str(layout_file), "--session", name],
                                    cwd=cwd, env=env)
     try:

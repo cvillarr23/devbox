@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from unittest.mock import AsyncMock
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
@@ -282,7 +283,7 @@ async def test_failed_start_discards_session_and_worktree(gateway, monkeypatch):
         raise RuntimeError('zellij failed')
     monkeypatch.setattr(spawn, 'start_agent', boom)
     killed_by = []
-    async def fake_kill(name, by=None):
+    async def fake_kill(name, by=None, end_zellij=True):
         killed_by.append(by)
         rt.sessions.pop(name)
     rt.kill = fake_kill
@@ -290,6 +291,34 @@ async def test_failed_start_discards_session_and_worktree(gateway, monkeypatch):
     assert response.status == 503
     assert killed_by == ['boss']  # the PM's own rollback is not an ending to wake it for
     assert 'boss-1' not in rt.sessions and not (repo.parent / 'proj-feat-z').exists()
+
+
+@pytest.mark.asyncio
+async def test_a_spawn_refused_for_a_taken_name_leaves_that_zellij_session_alone(gateway, monkeypatch):
+    client, rt, started, repo = gateway
+    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None, timeout=None: ['boss-1'])
+    monkeypatch.setattr(spawn, 'start_agent',
+                        lambda name, cwd, *a: spawn._create_detached(name, cwd, 'layout.kdl', {}))
+    zellij = AsyncMock()
+    monkeypatch.setattr(runtime.environments, 'run', zellij)
+    response = await client.post('/api/sessions/boss/spawn', json={'worktree': 'feat/t', 'origin_cwd': str(repo)})
+    assert response.status == 503 and 'zellij delete-session -f boss-1' in (await response.json())['error']
+    zellij.assert_not_called()
+    assert 'boss-1' not in rt.sessions and not (repo.parent / 'proj-feat-t').exists()
+
+
+@pytest.mark.asyncio
+async def test_a_helpers_refusal_leaves_the_targets_zellij_session_alone(gateway, monkeypatch):
+    client, rt, *_ = gateway
+
+    async def refused(*args):
+        raise ValueError('A Zellij session named boss-1 is already running; ' + spawn.ZELLIJ_LEFT_ALONE)
+    monkeypatch.setattr(rt, '_start_agent', refused)
+    zellij = AsyncMock()
+    monkeypatch.setattr(runtime.environments, 'run', zellij)
+    assert (await client.post('/api/sessions/boss/spawn', json={})).status != 200
+    zellij.assert_not_called()
+    assert 'boss-1' not in rt.sessions
 
 
 @pytest.mark.asyncio
@@ -506,7 +535,7 @@ def test_a_client_that_ignores_sigterm_does_not_hang_the_spawn(monkeypatch):
         return stubborn[0]
     monkeypatch.setattr(spawn.pane_input, 'pty_client', client)
     monkeypatch.setattr(spawn, '_wait_for_session', lambda name, env: None)
-    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None: [])
+    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None, timeout=None: [])
     try:
         spawn._create_detached('s', '/', 'layout.kdl', {})
         assert stubborn[0].wait(timeout=2) is not None
@@ -517,10 +546,21 @@ def test_a_client_that_ignores_sigterm_does_not_hang_the_spawn(monkeypatch):
 def test_a_spawn_never_adopts_a_zellij_session_left_running(monkeypatch):
     """A kill that could not delete its Zellij session frees the name; the next spawn must not report the old
     session as its own."""
-    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None: ['s'])
+    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None, timeout=None: ['s'])
     monkeypatch.setattr(spawn.pane_input, 'pty_client', lambda *a, **k: pytest.fail('started a client'))
-    with pytest.raises(RuntimeError, match='Zellij session named s is still running'):
+    with pytest.raises(RuntimeError, match='zellij delete-session -f s') as refused:
         spawn._create_detached('s', '/', 'layout.kdl', {})
+    assert spawn.left_zellij_alone(refused.value)
+
+
+def test_a_hung_zellij_does_not_hang_the_name_check(monkeypatch):
+    def hang(argv, timeout=None, **kwargs):
+        raise subprocess.TimeoutExpired(argv, timeout)
+    monkeypatch.setattr(spawn.subprocess, 'run', hang)
+    monkeypatch.setattr(spawn.pane_input, 'pty_client', lambda *a, **k: pytest.fail('started a client'))
+    with pytest.raises(RuntimeError, match='did not list its sessions') as refused:
+        spawn._create_detached('s', '/', 'layout.kdl', {})
+    assert spawn.left_zellij_alone(refused.value)
 
 
 def test_sessions_are_created_with_an_explicit_config_dir(monkeypatch):
@@ -529,7 +569,7 @@ def test_sessions_are_created_with_an_explicit_config_dir(monkeypatch):
     monkeypatch.setattr(spawn.pane_input, 'pty_client', lambda argv, cwd=None, env=None: seen.append(argv) or object())
     monkeypatch.setattr(spawn.pane_input, '_detach', lambda client: None)
     monkeypatch.setattr(spawn, '_wait_for_session', lambda name, env: None)
-    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None: [])
+    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None, timeout=None: [])
     monkeypatch.setattr(spawn.subprocess, 'run', lambda *a, **k: None)
     monkeypatch.delenv('ZELLIJ_CONFIG_DIR', raising=False)
     monkeypatch.setenv('HOME', '/home/u')
