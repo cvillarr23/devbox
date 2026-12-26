@@ -45,6 +45,14 @@ async def _cookies(request):
     return response
 
 
+async def _clear(request):
+    return web.Response(text='ok', headers={'Clear-Site-Data': '"cookies"'})
+
+
+async def _authorization(request):
+    return web.json_response(request.headers.getall('Authorization', []))
+
+
 async def _redirect(request):
     raise web.HTTPFound(f'http://localhost:{request.url.port}/after?x=1')
 
@@ -69,6 +77,8 @@ def _upstream_app():
     app = web.Application()
     app.router.add_get('/cookies', _cookies)
     app.router.add_get('/redirect', _redirect)
+    app.router.add_get('/clear', _clear)
+    app.router.add_get('/authorization', _authorization)
     app.router.add_get('/events', _events)
     app.router.add_get('/ws', _socket)
     app.router.add_route('*', '/{path:.*}', _echo)
@@ -186,6 +196,52 @@ async def test_the_previewed_server_never_sees_the_token(gateway, browser):
     assert seen['headers']['Host'] == f'127.0.0.1:{gateway.port}'
     assert seen['headers']['Origin'] == f'http://127.0.0.1:{gateway.port}'
     assert (seen['method'], seen['path'], seen['body']) == ('POST', '/a%20b?q=1', 'hello')
+
+
+@pytest.mark.asyncio
+async def test_a_bare_token_does_not_sign_in(gateway, browser):
+    url = await gateway.open()
+    async with browser.get(url + '/authorization', headers={'Authorization': gateway.app['token']}) as response:
+        assert response.status == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('form', ['{}', 'bearer {}', 'Token {}', 'Bearer  {}'])
+async def test_no_form_of_the_token_is_forwarded_beside_the_cookie(gateway, browser, form):
+    url = await gateway.open()
+    headers = {**gateway.cookie(), 'Authorization': form.format(gateway.app['token'])}
+    async with browser.get(url + '/authorization', headers=headers) as response:
+        assert await response.json() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('token_first', [True, False])
+async def test_a_repeated_authorization_header_loses_only_the_token(gateway, browser, token_first):
+    url = await gateway.open()
+    ours, theirs = 'Bearer ' + gateway.app['token'], 'Custom the-apps-own-value'
+    headers = [('Authorization', value) for value in ((ours, theirs) if token_first else (theirs, ours))]
+    async with browser.get(url + '/authorization', headers=headers) as response:
+        assert response.status == 200
+        assert await response.json() == [theirs]
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_stops_while_a_request_is_in_flight_is_404(gateway, browser):
+    url = await gateway.open()
+    answers = [gateway.listening['one']]
+
+    async def listed_once(name):
+        return answers.pop() if answers else []
+    gateway.rt.listening = listed_once
+    async with browser.get(url + '/', headers=gateway.cookie()) as response:
+        assert response.status == 404
+
+
+@pytest.mark.asyncio
+async def test_the_previewed_server_cannot_clear_the_sign_in(gateway, browser):
+    url = await gateway.open()
+    async with browser.get(url + '/clear', headers=gateway.cookie()) as response:
+        assert 'Clear-Site-Data' not in response.headers
 
 
 @pytest.mark.asyncio

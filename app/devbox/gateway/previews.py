@@ -31,6 +31,14 @@ class Unavailable(Exception):
     """Why a preview can't be opened now."""
 
 
+class _Gone(Exception):
+    """The previewed server stopped, or its session ended, while a request was on its way."""
+
+
+def _gone():
+    return web.Response(status=404, text='The session no longer listens on this port.')
+
+
 def local_host(addresses):
     """The loopback address that reaches a local server bound to ADDRESSES."""
     reached = sorted((_reached(a) for a in addresses), key=lambda a: (':' in a, a))
@@ -164,16 +172,22 @@ class Previews:
         if origin and urlsplit(origin).netloc != request.host:
             return web.Response(status=403, text='Cross-origin requests are not allowed')
         if not await self._alive(slot):
-            return web.Response(status=404, text='The session no longer listens on this port.')
+            return _gone()
         try:
             return await self._forward(request, slot.name, slot.port)
+        except _Gone:
+            return _gone()
         except (aiohttp.ClientError, OSError, ValueError, asyncio.TimeoutError) as exc:
             return web.Response(status=502, text='The previewed server did not answer: %s' % exc)
 
     def _signed_in(self, request):
-        token = self.token().encode()
-        sent = (request.cookies.get(self.cookie, ''), request.headers.get('Authorization', '').removeprefix('Bearer '))
-        return bool(token) and any(secrets.compare_digest(value.encode(), token) for value in sent)
+        token = self.token()
+        if not token:
+            return False
+        bearer = ('Bearer ' + token).encode()
+        cookie = request.cookies.get(self.cookie, '').encode()
+        return secrets.compare_digest(cookie, token.encode()) or any(
+            secrets.compare_digest(value.encode(), bearer) for value in request.headers.getall('Authorization', ()))
 
     async def _forward(self, request, name, port):
         url, authority = await self._upstream(name, port)
@@ -192,10 +206,13 @@ class Previews:
 
     async def _upstream(self, name, port):
         """(base URL to connect to, the host:port the previewed server knows itself by)."""
+        addresses = await self.owned(name, port)
+        if not addresses:
+            raise _Gone
         if self.runtime.sessions[name]['target']['type'] != 'local':
             reached = await self.runtime.loopback_port(name, port)
             return f'http://127.0.0.1:{reached}', f'127.0.0.1:{port}'
-        host = local_host(await self.owned(name, port))
+        host = local_host(addresses)
         authority = f'[{host}]:{port}' if ':' in host else f'{host}:{port}'
         return 'http://' + authority, authority
 
@@ -207,18 +224,24 @@ class Previews:
         headers['Host'] = authority
         if 'Origin' in headers:
             headers['Origin'] = 'http://' + authority
-        if headers.get('Authorization') == 'Bearer ' + self.token():
-            del headers['Authorization']
+        self._drop_token_authorization(headers)
         cookies = [part.strip() for part in request.headers.get('Cookie', '').split(';')]
         kept = '; '.join(part for part in cookies if part and part.partition('=')[0].strip() != self.cookie)
         if kept:
             headers['Cookie'] = kept
         return headers
 
+    def _drop_token_authorization(self, headers):
+        """Every Authorization value holding the token goes, in whatever form; the app's own ones stay."""
+        theirs = [value for value in headers.popall('Authorization', ()) if self.token() not in value]
+        for value in theirs:
+            headers.add('Authorization', value)
+
     def _response_headers(self, upstream, authority):
         headers = CIMultiDict()
         for key, value in upstream.headers.items():
-            if key.lower() in _HOP:
+            # Clear-Site-Data clears cookies for every port of the host, the devbox sign-in included.
+            if key.lower() in _HOP or key.lower() == 'clear-site-data':
                 continue
             if key.lower() == 'set-cookie' and value.partition('=')[0].strip() == self.cookie:
                 continue  # it would sign the user out, or worse

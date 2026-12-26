@@ -399,7 +399,7 @@ login.
 
 Every request to a preview port needs the access token, as the login cookie (browsers send it to every port of the
 host) or a bearer. It must be same-origin, and is `404` once the session is gone or stops listening. The devbox
-cookie and token are removed before forwarding, and `Host` and `Origin` are rewritten to the previewed server's own
+cookie and token are removed before forwarding, `Clear-Site-Data` and a devbox `Set-Cookie` are dropped from answers, and `Host` and `Origin` are rewritten to the previewed server's own
 address. HTTP, streamed responses and websockets are relayed.
 
 Limits:
