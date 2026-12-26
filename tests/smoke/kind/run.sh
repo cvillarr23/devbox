@@ -5,18 +5,6 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 cluster="${KIND_CLUSTER:-devbox}"
 
-# x11vnc walks every possible file descriptor at startup, so under a kind node's unlimited
-# default it never answers. 1048576 is what a container gets from Docker.
-limit_open_files() {
-  local node
-  for node in $(kind get nodes --name "$cluster"); do
-    docker exec "$node" sh -c 'mkdir -p /etc/systemd/system/containerd.service.d &&
-      printf "[Service]\nLimitNOFILE=1048576\n" >/etc/systemd/system/containerd.service.d/nofile.conf &&
-      systemctl daemon-reload && systemctl restart containerd'
-  done
-  kubectl wait --for=condition=Ready nodes --all --timeout=2m
-}
-
 install_profile() {
   local node
   for node in $(kind get nodes --name "$cluster"); do
@@ -46,7 +34,6 @@ cleanup() {
 }
 
 trap cleanup EXIT
-limit_open_files
 install_profile
 deploy
 kubectl -n devbox port-forward deployment/devbox 17680:7680 >/dev/null &
