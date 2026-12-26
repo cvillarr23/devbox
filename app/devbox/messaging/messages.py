@@ -25,6 +25,7 @@ URGENT = frozenset(KINDS) - {"update", "done"}
 URGENCIES = ("urgent", "quiet")
 REF_KEYS = ("pr", "run", "children")
 MAX_BODY = 64 * 1024
+TAKE_LIMIT = 1_000_000  # encoded bytes a page of take_unread stays under; runtime.Remote reads 2 MB a line
 NUDGE_AFTER = 30
 BATCH_WINDOW = 10
 WAITING_AFTER = 300  # a prompt waits this long before it wakes the PM
@@ -292,6 +293,30 @@ def ack(name, pane=None, ids=None):
                 _write(name, message)
                 acked.append(message["id"])
     return acked
+
+
+def take_unread(name, uid):
+    """(NAME's oldest unread messages, how many more wait), marked read; none unless the folder is still UID's,
+    since a later session may use the name. One page stays under TAKE_LIMIT, with at least one message."""
+    with contextlib.suppress(FileNotFoundError), store._locked(name, create=False):
+        if uid and store.read_meta(name)["uid"] == uid:
+            waiting = inbox(name, unread=True)
+            taken = _first_page(waiting)
+            for message in taken:
+                message["read_at"] = time.time()
+                _write(name, message)
+            return taken, len(waiting) - len(taken)
+    return [], 0
+
+
+def _first_page(messages):
+    size, page = 0, []
+    for message in messages:
+        size += len(json.dumps(message))
+        if page and size > TAKE_LIMIT:
+            break
+        page.append(message)
+    return page
 
 
 def address(endpoint):
