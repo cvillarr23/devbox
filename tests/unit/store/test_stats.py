@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.agents import usage  # noqa: E402
+from devbox.agents import hook_signals, usage  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import history  # noqa: E402
 from devbox.store import stats  # noqa: E402
@@ -494,3 +494,87 @@ def test_the_sidecar_keeps_turn_totals_per_day():
     assert car['turns'] is True
     assert car['days'] == {YESTERDAY: {'prompts': 2, 'answers': 1, 'idle_seconds': 30, 'waiting_seconds': 5},
                            TODAY: {'prompts': 3, 'answers': 3, 'idle_seconds': 60}}
+
+
+# Failures by cause.
+
+def observed(**failures):
+    signals = {'session_id': 'c1', 'failures': failures}
+    return stats.observation({'agents': [{'agent': 'claude', 'signals': signals}]})
+
+
+def reliability():
+    return stats.report(1, now=NOW)['summary']['reliability']
+
+
+@pytest.mark.parametrize('error', stats.API_ERRORS + ('a_new_error', None))
+def test_a_stop_failure_is_counted_by_api_error_type(error):
+    live('solo')
+    (Path(store.session_dir('solo')) / 'events.jsonl').write_text(json.dumps({'at': NOW, 'type': 'stop_failure', 'error': error}) + '\n')
+    found = reliability()
+    assert found['stop_failures'] == {error if error in stats.API_ERRORS else 'other': 1}
+    assert found['counts']['stop_failure'] == 1
+    row = stats.report(1, now=NOW)['days'][0]
+    assert telemetry_catalog.validate_row(row) == row
+
+
+def test_tool_failures_are_broken_down_by_tool_and_cause():
+    live('solo')
+    stats.record('solo', observed(count=3, by={'bash/exit_nonzero': 2, 'read/not_found': 1}), 'ssh', now=NOW)
+    stats.record('solo', observed(count=4, by={'bash/exit_nonzero': 3, 'read/not_found': 1}), 'ssh', now=NOW)
+    found = reliability()
+    assert found['tool_failures'] == {'by_tool': {'bash': 3, 'read': 1}, 'by_cause': {'exit_nonzero': 3, 'not_found': 1}}
+    assert found['counts']['tool_failures'] == 4
+    row = stats.report(1, now=NOW)['days'][0]
+    assert telemetry_catalog.validate_row(row) == row
+
+
+def test_an_older_helpers_failures_count_as_other():
+    live('solo')
+    stats.record('solo', observed(count=2), 'ssh', now=NOW)
+    found = reliability()
+    assert found['tool_failures'] == {'by_tool': {'other': 2}, 'by_cause': {'other': 2}}
+
+
+def test_a_helper_updated_mid_conversation_classifies_only_the_new_failures():
+    live('solo')
+    stats.record('solo', observed(count=2), 'ssh', now=NOW)
+    stats.record('solo', observed(count=3, by={'bash/timeout': 1}), 'ssh', now=NOW)
+    assert reliability()['tool_failures']['by_cause'] == {'timeout': 1, 'other': 2}
+
+
+def test_a_new_conversation_under_the_same_id_counts_all_its_failures():
+    live('solo')
+    stats.record('solo', observed(count=5, by={'bash/timeout': 5}), 'ssh', now=NOW)
+    stats.record('solo', observed(count=2, by={'bash/timeout': 2}), 'ssh', now=NOW)
+    assert reliability()['tool_failures']['by_tool'] == {'bash': 7}
+
+
+def test_unknown_tools_and_causes_from_a_helper_are_never_stored():
+    folder = live('solo')
+    stats.record('solo', observed(count=3, by={'acme_secret_tool/exit_nonzero': 1, 'bash//home/alice': 1, 'junk': 1}), 'ssh', now=NOW)
+    assert reliability()['tool_failures'] == {'by_tool': {'other': 2, 'bash': 1},
+                                              'by_cause': {'exit_nonzero': 1, 'other': 2}}
+    stored = (folder / stats.SIDECAR).read_text() + (Path(stats._dir()) / 'daily.jsonl').read_text()
+    assert 'acme' not in stored and 'alice' not in stored
+
+
+def test_totals_equal_the_breakdown_over_rows_kept_from_before_it():
+    fixture()
+    found = stats.report(30, now=NOW)['summary']['reliability']
+    total = found['counts']['tool_failures']
+    assert sum(found['tool_failures']['by_tool'].values()) == total == sum(found['tool_failures']['by_cause'].values())
+    assert sum(found['stop_failures'].values()) == found['counts']['stop_failure']
+
+
+def test_exceptions_are_listed_by_source_and_type():
+    for frame in ('00000001', '00000002'):
+        stats.count_exception_fields({'source': 'hub', 'exc_type': 'keyerror', 'frame': frame}, now=NOW)
+    stats.count_exception_fields({'source': 'web', 'exc_type': 'other', 'frame': '00000003'}, now=NOW)
+    assert reliability()['exceptions'] == {'hub': {'keyerror': 2}, 'web': {'other': 1}}
+
+
+def test_the_failure_lists_match_the_catalog():
+    assert telemetry_catalog.FAILED_TOOLS == hook_signals.TOOLS
+    assert telemetry_catalog.FAILURE_CAUSES == hook_signals.CAUSES
+    assert telemetry_catalog.API_ERRORS == stats.API_ERRORS + ('other',)

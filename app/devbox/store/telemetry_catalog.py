@@ -9,6 +9,7 @@ sent is a diff to this file. Tests tie each list to the code that writes it.
 
 Versioning:
 - Adding an event, an optional field or an enum value bumps that event's `v`.
+- A collector rejects a whole day over an event it doesn't know, so update the collector before its senders.
 - Removing or retyping a field bumps `SCHEMA`.
 - The collector accepts `SCHEMA` and `SCHEMA - 1`.
 - A sender below the collector's `min_schema` stops sending.
@@ -169,6 +170,13 @@ FAMILIES = ("opus-5-6", "opus-5-5", "opus-5", "opus-4", "sonnet-5-6", "sonnet-5-
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "default")  # spawn.EFFORTS of both agents, then default
 TOKEN_KINDS = ("input", "output", "read", "write")
 ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
+API_ERRORS = ("rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error",
+              "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error",
+              "unknown", "other")  # stats.API_ERRORS, then other
+FAILED_TOOLS = ("bash", "powershell", "read", "write", "edit", "notebookedit", "glob", "grep", "webfetch", "websearch",
+                "agent", "task", "skill", "toolsearch", "artifact", "askuserquestion", "exitplanmode", "monitor",
+                "todowrite", "mcp_devbox", "mcp_other", "other")  # hook_signals.TOOLS
+FAILURE_CAUSES = ("denied", "timeout", "exit_nonzero", "not_found", "invalid_input", "other")  # hook_signals.CAUSES
 LIFETIME_EDGES = (300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800)  # seconds
 TICK_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
 SPAWN_EDGES = (0.5, 1, 2, 5, 10, 30, 60, 120)  # seconds
@@ -258,6 +266,9 @@ EVENTS = {e.name: e for e in (
     _counter("agent.subagents", "Subagents that finished.", role=role),
     _counter("agent.subagent_seconds", "Seconds subagents ran.", Number(0, 10**8), role=role),
     _counter("error.event", "Reliability events, by kind.", kind=Field(Enum(ERROR_EVENTS))),
+    _counter("error.stop_failure", "Turns that stopped on an API error, by error type.", error=Field(Enum(API_ERRORS))),
+    _counter("error.tool_failure", "Tool calls that failed, by tool and cause.", tool=Field(Enum(FAILED_TOOLS)),
+             cause=Field(Enum(FAILURE_CAUSES))),
     _counter("error.user_action", "Dashboard actions that failed or were refused.", result=Field(Enum(("failed", "refused")))),
     _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.", v=2,
              reason=Field(Enum(DROP_REASONS))),

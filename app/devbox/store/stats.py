@@ -6,7 +6,8 @@ Nothing here leaves the machine. The sources:
   split by UTC day. Hook signals go when an agent ends, so the sidecar is what outlives them; it moves into the
   archive with the session folder.
 - history.jsonl for ended sessions (role, lifetime), and each session's event log for reliability events
-  and merged PRs. Only an event's type, time, action, result and PR ref are read, never its text.
+  and merged PRs. Only an event's type, time, action, result, PR ref and API error type are read, never its
+  text.
 - The status hub's TickMeter, flushed to <state>/stats/perf.json.
 
 The rollup, <state>/stats/daily.jsonl, has one row per UTC day of counters and histograms, each keyed by a
@@ -22,7 +23,7 @@ import os
 import threading
 import time
 
-from devbox.agents import usage
+from devbox.agents import hook_signals, usage
 from devbox.store import devbox_store as store
 from devbox.store import history, settings_registry, telemetry_catalog, telemetry_scrub, user_config
 
@@ -50,6 +51,10 @@ EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "default")  # spa
 TOKEN_KINDS = ("input", "output", "read", "write")
 ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
 OPENED_ONLY = ("stuck", "stalled")  # logged again when cleared
+# The API error types a StopFailure hook names; any other is counted as other.
+API_ERRORS = ("rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error",
+              "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error",
+              "unknown")
 SIGNAL_COUNTS = (("failures", "agent.tool_failures"), ("subagents", "agent.subagents"),
                  ("subagent_seconds", "agent.subagent_seconds"))
 # The hooks' turn totals, kept per day in the sidecar like SIGNAL_COUNTS, and counted once per ended session.
@@ -89,9 +94,22 @@ def _signal_counts(signals):
     subagents = signals.get("subagents") or {}
     counts = {"failures": _number((signals.get("failures") or {}).get("count")),
               "subagents": _number(subagents.get("done")), "subagent_seconds": _number(subagents.get("seconds"))}
+    by = _failures_by((signals.get("failures") or {}).get("by"))
+    if by:  # a helper older than the breakdown sends none
+        counts["failures_by"] = by
     if isinstance(signals.get("turns"), dict):  # a helper older than turn counts sends none
         counts.update({key: _number(signals["turns"].get(key)) for key, _, _ in TURN_COUNTS})
     return counts
+
+
+def _failures_by(by):
+    """{"tool/cause": count} from a helper's BY, its keys held to the fixed lists so no other name is stored."""
+    found = {}
+    for key, count in (by.items() if isinstance(by, dict) else ()):
+        tool, _, cause = str(key).partition("/")
+        key = hook_signals.failure_key(tool, cause)
+        found[key] = found.get(key, 0) + _number(count)
+    return found
 
 
 def _spent_models(summary):
@@ -129,6 +147,7 @@ def record(name, seen, env_type, now=None):
         before = car["convs"].get(sid) or {}
         if counts.get("models") is not None:
             _add_spend(day, before.get("models") or {}, counts["models"])
+        _add_failures_by(day, before, counts)
         _add_signal_counts(day, before, counts)
         car["convs"][sid] = {**before, **counts, "at": now}
     _trim(car)
@@ -164,6 +183,19 @@ def _add_signal_counts(day, before, after):
             gained = after.get(key, 0)
         if gained:
             day[key] = round(day.get(key, 0) + gained, 3)
+
+
+def _add_failures_by(day, before, after):
+    """Add to DAY what each tool and cause gained. They start again together with the failure total, so
+    the breakdown never passes it."""
+    old = before.get("failures_by") or {}
+    if after.get("failures", 0) < _number(before.get("failures")):
+        old = {}
+    for key, count in (after.get("failures_by") or {}).items():
+        gained = count - _number(old.get(key))
+        if gained > 0:
+            by = day.setdefault("failures_by", {})
+            by[key] = by.get(key, 0) + gained
 
 
 def _trim(car):
@@ -381,6 +413,9 @@ def _count_spend(rows, car, role):
             row.add("agent.cost_usd", _number(cost), family=_enum(family, FAMILIES, "other"), role=role)
         for key, metric in SIGNAL_COUNTS:
             row.add(metric, _number(spent.get(key)), role=role)
+        for key, count in _failures_by(spent.get("failures_by")).items():
+            tool, _, cause = key.partition("/")
+            row.add("error.tool_failure", count, tool=tool, cause=cause)
 
 
 def _count_events(rows, records, name, role):
@@ -394,6 +429,8 @@ def _count_events(rows, records, name, role):
             continue
         if kind in ERROR_EVENTS and (kind not in OPENED_ONLY or record.get("action") == "opened"):
             row.add("error.event", 1, kind=kind)
+            if kind == "stop_failure":
+                row.add("error.stop_failure", 1, error=_enum(record.get("error"), API_ERRORS, "other"))
         elif kind == "compact":
             row.add("agent.compact", 1, role=role)
         elif kind == "context_high":
@@ -509,6 +546,10 @@ def summarize(rows):
                             for f in total.by("agent.tokens", "family")}},
         "reliability": {"sessions": sessions, "counts": counts,
                         "per_100_sessions": {k: round(v * 100 / sessions, 1) if sessions else None for k, v in counts.items()},
+                        "stop_failures": _filled(total.by("error.stop_failure", "error"), counts["stop_failure"]),
+                        "tool_failures": {f"by_{field}": _filled(total.by("error.tool_failure", field), counts["tool_failures"])
+                                          for field in ("tool", "cause")},
+                        "exceptions": total.nested("error.exception", "source", "exc_type"),
                         "tick": {"count": sum(tick), "p50": percentile(TICK_EDGES, tick, 0.5), "p95": percentile(TICK_EDGES, tick, 0.95),
                                  "failures": total.sum("error.status_tick")}},
         "skills": total.by("agent.skill", "skill"),
@@ -518,6 +559,13 @@ def summarize(rows):
                   "mcp": total.by("mcp.tool", "tool")},
         "per_day": [_day_summary(row) for row in rows],
     }
+
+
+def _filled(by, total):
+    """BY with what it leaves of TOTAL counted as other: rows kept from before the breakdown, older helpers
+    and older installs counted only the total."""
+    missing = total - sum(by.values())
+    return {**by, "other": by.get("other", 0) + missing} if missing > 0 else by
 
 
 def _latency(total, name, edges):

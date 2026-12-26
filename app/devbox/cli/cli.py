@@ -790,6 +790,7 @@ def stats_lines(found):
     lines += ['', '%-13s per 100 sessions (count)' % 'Reliability']
     lines += ['  %-18s %7s  (%s)' % (kind, _rate(reliability['per_100_sessions'].get(kind)), count)
               for kind, count in reliability['counts'].items()]
+    lines += _failure_lines(reliability)
     tick = reliability['tick']
     lines += ['', '%-13s p50 %s, p95 %s, %d failed of %d' % ('Status tick', _ms(tick['p50']), _ms(tick['p95']),
                                                             tick['failures'], tick['count'])]
@@ -802,6 +803,20 @@ def _origin(install):
     if install == 'all':
         return 'this install and every install that pushes its daily totals here.'
     return 'the daily totals %s pushed here.' % install
+
+
+def _failure_lines(reliability):
+    """What failed, largest first: one line per breakdown that has anything. An older gateway sends none."""
+    tools = reliability.get('tool_failures') or {}
+    exceptions = {'%s %s' % (source, kind): n for source, kinds in (reliability.get('exceptions') or {}).items()
+                  for kind, n in kinds.items()}
+    found = (('Stop failures', reliability.get('stop_failures')), ('Failures by tool', tools.get('by_tool')),
+             ('Failures by cause', tools.get('by_cause')), ('devbox exceptions', exceptions))
+    return ['  %-19s %s' % (label, _largest_first(values)) for label, values in found if values]
+
+
+def _largest_first(values):
+    return ', '.join('%s %s' % (k, v) for k, v in sorted(values.items(), key=lambda item: (-item[1], item[0])))
 
 
 def _breakdown(values, show=str):

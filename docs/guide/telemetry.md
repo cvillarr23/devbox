@@ -44,6 +44,7 @@ Skills bundled with devbox or from a public plugin are sent by name. Any other s
 
 ## Agent fields
 
+- **`error.stop_failure`** and **`error.tool_failure`** split `error.event{kind=stop_failure}` and `agent.tool_failures` by API error type, and by tool and cause. They hold names from fixed lists only, never error text. Update the collector before its senders: an older one rejects every day that holds them, and the sender tries a rejected day again for 14 days.
 - **`agent.session`** is counted once, on the day a session ended.
   - `family` is the model family the session spent the most tokens with. With no spend, it is the family of the model the session was launched with (the model the hooks recorded, else `launch.json` or `spawn.json`). [Model families](usage.md#model-families) lists the values. A session no agent ran in is sent without `family` and `effort`.
   - `effort` is the effort it was launched with, or `default` when none was named.
@@ -106,6 +107,8 @@ Schema version: 1.
 | `error.event` | 1 | counter | int from 0 to 1000000000 | `kind`: stop_failure, stuck, stalled, ci_gave_up | Reliability events, by kind. |
 | `error.exception` | 2 | counter | int from 0 to 1000000000 | `source`: gateway, hub, helper, hook, web<br>`exc_type`: one of 56 values, listed below<br>`frame`: hash8 | Uncaught exceptions, by source, built-in type and code location. |
 | `error.status_tick` | 1 | counter | int from 0 to 1000000000 | none | Status-hub ticks that failed. |
+| `error.stop_failure` | 1 | counter | int from 0 to 1000000000 | `error`: one of 12 values, listed below | Turns that stopped on an API error, by error type. |
+| `error.tool_failure` | 1 | counter | int from 0 to 1000000000 | `tool`: one of 22 values, listed below<br>`cause`: denied, timeout, exit_nonzero, not_found, invalid_input, other | Tool calls that failed, by tool and cause. |
 | `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
 | `mcp.tool` | 1 | counter | int from 0 to 1000000000 | `tool`: one of 35 values, listed below<br>`result`: ok, error, refused | MCP tool calls that reached the gateway, by tool and result. |
 | `perf.remote_snapshot_age_seconds` | 1 | histogram | counts over edges 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown | Age of the remote helper snapshot at each status tick. |
@@ -120,6 +123,8 @@ Schema version: 1.
 Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubernetes, native; `platform`: linux, darwin; `arch`: x86_64, arm64; `env_types`: list of local, ssh, kubernetes.
 
 `command`: `todo.add`, `todo.start`, `todo.done`, `todo.block`, `todo.complete`, `todo.list`, `needs.add`, `needs.list`, `needs.done`, `needs.dismiss`, `needs.merge`, `board.show`, `board.order`, `board.dep`, `journal.add`, `journal.import`, `journal.list`, `handoff.write`, `handoff.show`, `widget.list`, `widget.get`, `widget.set`, `widget.patch`, `succeed`, `session.set`, `wait-ci`, `watch.child`, `watch.pr`, `watch.run`, `watch.list`, `watch.cancel`, `attention.dismiss`, `attention.snooze`, `attention.seen`, `attention.unseen`, `attention.workflow`, `doctor`, `report`, `stats`, `telemetry.on`, `telemetry.off`, `telemetry.status`, `update`, `env.list`, `env.bootstrap`, `forward`, `spawn`, `kill`, `adopt`, `detach`, `events`, `prompts`, `wait`, `msg.send`, `msg.config`, `msg.inbox`, `msg.ack`, `msg.who`, `notes.cat`, `notes.append`, `notes.write`, `open`, `other`.
+
+`error`: `rate_limit`, `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `billing_error`, `invalid_request`, `model_not_found`, `server_error`, `max_output_tokens`, `cloud_credential_error`, `unknown`, `other`.
 
 `exc_type`: `arithmeticerror`, `assertionerror`, `attributeerror`, `baseexception`, `baseexceptiongroup`, `blockingioerror`, `brokenpipeerror`, `buffererror`, `childprocesserror`, `connectionabortederror`, `connectionerror`, `connectionrefusederror`, `connectionreseterror`, `eoferror`, `exception`, `exceptiongroup`, `fileexistserror`, `filenotfounderror`, `floatingpointerror`, `generatorexit`, `importerror`, `indentationerror`, `indexerror`, `interruptederror`, `isadirectoryerror`, `keyboardinterrupt`, `keyerror`, `lookuperror`, `memoryerror`, `modulenotfounderror`, `nameerror`, `notadirectoryerror`, `notimplementederror`, `oserror`, `overflowerror`, `permissionerror`, `processlookuperror`, `recursionerror`, `referenceerror`, `runtimeerror`, `stopasynciteration`, `stopiteration`, `syntaxerror`, `systemerror`, `systemexit`, `taberror`, `timeouterror`, `typeerror`, `unboundlocalerror`, `unicodedecodeerror`, `unicodeencodeerror`, `unicodeerror`, `unicodetranslateerror`, `valueerror`, `zerodivisionerror`, `other`.
 
