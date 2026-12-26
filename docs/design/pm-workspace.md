@@ -337,6 +337,7 @@ Every route below uses the existing HTTP auth. The **user-action** routes are ad
 | `POST /api/sessions/{s}/input` | **User action.** Types one line into an idle agent, the same as answering an `input` prompt. Refused unless the agent is idle or done |
 | `POST /api/sessions/{s}/messages` | **User action.** `{to_pane?, kind, body, urgency?}` sends a devbox message with sender `{"session": "user"}` |
 | `GET /api/sessions/{s}/messages?with={pm}` | The thread between two sessions, from both inboxes, read only. `with=user` adds gateway notices; an ended sender with messages still reads; `?threads=1` lists ended senders |
+| `GET /api/messages/edges` | Counts of agent messages between running sessions, by uid: `{edges: [{from_uid, to_uid, count, last_at}]}`, no text (the graph's Messages chip) |
 | `POST /api/sessions/{s}/adopt` | **User action.** `{parent}` links `s` under `parent` |
 | `POST /api/sessions/{s}/detach` | **User action.** Clears the link |
 | `POST /api/sessions/{s}/succeed` | `devbox succeed`: hand `s` over to a new session that takes its children (section 9) |

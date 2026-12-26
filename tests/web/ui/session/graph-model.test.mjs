@@ -377,3 +377,60 @@ test('turning history on changes the structure, so the layout runs again', () =>
   const on = H.withHistory(live, histResponse(hist('ui-nav', {parent_uid: 'live'})));
   assert.notEqual(G.structureKey(G.build(on)), G.structureKey(G.build(live)));
 });
+
+const talkers = [S('pm-a', {uid: 'ua'}), S('a-1', {uid: 'u1', parent: 'pm-a'}), S('pm-b', {uid: 'ub'})];
+const MESSAGES = [{from_uid: 'ua', to_uid: 'u1', count: 3, last_at: 10}, {from_uid: 'u1', to_uid: 'ua', count: 2, last_at: 11},
+  {from_uid: 'ua', to_uid: 'ub', count: 1, last_at: 12}];
+const withMessages = (opts = {}) => G.build(talkers, {messages: MESSAGES, kinds: {...G.KINDS, messages: true}, ...opts});
+const messageEdges = (g) => g.edges.filter((e) => e.kind === 'msg');
+
+test('the Messages layer is off by default', () => {
+  assert.equal(G.KINDS.messages, false);
+  assert.deepEqual(messageEdges(G.build(talkers, {messages: MESSAGES})), []);
+});
+
+test('each pair of sessions that talked gets one message edge with both directions counted', () => {
+  assert.deepEqual(messageEdges(withMessages()).map((e) => [e.id, e.count, e.forth, e.back, e.label]), [
+    ['msg:s:a-1#u1>s:pm-a#ua', 5, 2, 3, 'a-1 → pm-a: 2, pm-a → a-1: 3'],
+    ['msg:s:pm-a#ua>s:pm-b#ub', 1, 1, 0, 'pm-a → pm-b: 1'],
+  ]);
+  assert.ok(edge(withMessages(), 's:pm-a#ua', 's:a-1#u1').kind === 'parent', 'the parent edge stays');
+});
+
+test('a message edge needs both uids on the graph, so a reused name inherits none', () => {
+  const reused = [S('pm-a', {uid: 'ua'}), S('pm-b', {uid: 'new'})];
+  assert.deepEqual(messageEdges(G.build(reused, {messages: MESSAGES, kinds: {...G.KINDS, messages: true}})), []);
+  assert.deepEqual(messageEdges(withMessages({kinds: {...G.KINDS, messages: true, session: false}})), []);
+});
+
+test('message edges move no node and change no lane', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const off = G.layout(G.build(talkers), dagre);
+  const on = G.layout(withMessages(), dagre);
+  const spots = (L) => L.nodes.map((n) => [n.id, n.x, n.y]);
+  assert.deepEqual(spots(on), spots(off));
+  assert.deepEqual(on.lanes, off.lanes);
+});
+
+test('a message arc joins facing sides across columns and bows out on the right within one, with a spot for its count', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const L = G.layout(withMessages(), dagre);
+  const at = (id) => L.nodes.find((n) => n.id === id);
+  const [across, within] = messageEdges(L);
+  const child = at('s:a-1#u1'), pm = at('s:pm-a#ua'), other = at('s:pm-b#ub');
+  assert.ok(across.d.startsWith(`M${child.x} `), 'from the child\'s left side');
+  assert.ok(across.at[0] > pm.x + pm.w && across.at[0] < child.x, 'the count sits between the columns');
+  assert.ok(within.d.startsWith(`M${pm.x + pm.w} `));
+  assert.ok(within.at[0] > Math.max(pm.x + pm.w, other.x + other.w) && within.at[0] < L.width);
+});
+
+test('a new count redraws in place without a new layout', async () => {
+  const {default: dagre} = await import('../../../../app/web/vendor/dagre/dagre.module.js');
+  const before = withMessages();
+  const more = withMessages({messages: [{from_uid: 'ua', to_uid: 'ub', count: 9, last_at: 20}, ...MESSAGES.slice(0, 2)]});
+  assert.equal(G.structureKey(more), G.structureKey(before));
+  const placed = G.layout(before, dagre);
+  const [, drawn] = messageEdges(G.place(more, placed));
+  assert.equal(drawn.count, 9);
+  assert.deepEqual(drawn.at, messageEdges(placed)[1].at);
+});

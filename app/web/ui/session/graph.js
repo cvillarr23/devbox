@@ -95,8 +95,17 @@ const ARROWED = new Set(['relates', 'dep']);
  * link (red, dashed, arrowed), any other link between issues (dashed, arrowed) and an earlier PM to the
  * one that took over (dashed). An edge to anything only ended sessions reach is greyed and dashed. */
 export function GraphEdge({e, dim}) {
+  if (e.kind === 'msg') return html`<${MessageEdge} e=${e} dim=${dim}/>`;
   const marker = ARROWED.has(e.kind) ? (blocking(e) ? 'url(#dx-garrow-bad)' : 'url(#dx-garrow)') : undefined;
   return html`<path class=${cx('dx-gedge', e.kind, blocking(e) && 'blocks', e.hist && 'hist', dim && 'dim')} d=${e.d} marker-end=${marker}><title>${e.label || ''}</title></path>`;
+}
+
+/** Two sessions that messaged each other: the count at the middle, an arrow at each end that was sent to and
+ * the count per direction in the title. */
+function MessageEdge({e, dim}) {
+  const arrow = 'url(#dx-garrow-msg)';
+  return html`<path class=${cx('dx-gedge', 'msg', dim && 'dim')} d=${e.d} marker-end=${e.forth ? arrow : undefined} marker-start=${e.back ? arrow : undefined}><title>${e.label}</title></path>
+    ${e.at && html`<text class=${cx('dx-gcount', dim && 'dim')} x=${e.at[0]} y=${e.at[1]}>${e.count}</text>`}`;
 }
 
 /** What LAYOUT draws, for the legend: which edge styles and halos appear. */
@@ -104,19 +113,20 @@ export function legendOf(layout) {
   const sessions = layout.nodes.filter((n) => n.kind === 'session').map((n) => n.session);
   return {blocks: layout.edges.some(blocking), relates: layout.edges.some((e) => e.kind === 'relates' && !blocking(e)),
     epic: layout.edges.some((e) => e.kind === 'epic'), soon: sessions.some((s) => level(s) === 'check'),
+    messages: layout.edges.some((e) => e.kind === 'msg'),
     hist: layout.nodes.some((n) => n.hist), preceded: layout.edges.some((e) => e.kind === 'preceded')};
 }
 
-/** The legend. has: {blocks, relates, epic, soon, hist, preceded} turns on the entries for what the graph draws. */
+/** The legend. has: {blocks, relates, epic, soon, messages, hist, preceded} turns on the entries for what the graph draws. */
 export function GraphLegend({has = {}}) {
   return html`<div class="dx-glegend" aria-label="Legend"><span><i class="ln parent"></i>parent session</span><span><i class="ln link"></i>works on, opened</span>
     ${has.epic && html`<span><i class="ln epic"></i>part of epic</span>`}${has.blocks && html`<span><i class="ln blocks"></i>blocks</span>`}
-    ${has.relates && html`<span><i class="ln relates"></i>relates to</span>`}<span><i class="ring waiting"></i>needs you</span>
+    ${has.relates && html`<span><i class="ln relates"></i>relates to</span>`}${has.messages && html`<span><i class="ln msg"></i>messages</span>`}<span><i class="ring waiting"></i>needs you</span>
     ${has.soon && html`<span><i class="ring soon"></i>check soon</span>`}${has.preceded && html`<span><i class="ln preceded"></i>preceded by</span>`}
     ${has.hist && html`<span><i class="ring hist"></i>ended</span>`}</div>`;
 }
 
-const KIND_LABELS = [['session', 'Sessions'], ['wi', 'Work items'], ['pr', 'PRs'], ['repo', 'Repos'], ['epic', 'Epics'], ['links', 'Blocked-by'], ['subagent', 'Subagents']];
+const KIND_LABELS = [['session', 'Sessions'], ['wi', 'Work items'], ['pr', 'PRs'], ['repo', 'Repos'], ['epic', 'Epics'], ['links', 'Blocked-by'], ['subagent', 'Subagents'], ['messages', 'Messages']];
 
 /** The layer chips, Needs me only, and an optional trailing control. counts: {kind: n}. */
 export function GraphFilters({kinds, onKinds, counts = {}, needsOnly, onNeedsOnly, trailing}) {
@@ -204,7 +214,8 @@ export function GraphCanvas({layout, selected, onSelect, onOpen, fold, dim = () 
         <div class="dx-gplane" style=${{width: layout.width + 'px', height: layout.height + 'px', transform: `scale(${scale})`}}>
           <svg class="dx-gedges" width=${layout.width} height=${layout.height} aria-hidden="true">
             <defs><marker id="dx-garrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker>
-              <marker id="dx-garrow-bad" class="bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker></defs>
+              <marker id="dx-garrow-bad" class="bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker>
+              <marker id="dx-garrow-msg" class="msg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker></defs>
             ${layout.edges.map((e) => html`<${GraphEdge} key=${e.id} e=${e} dim=${dim(e.from) && dim(e.to)}/>`)}</svg>
           ${(layout.lanes || []).map((l) => html`<${GraphLane} key=${l.root} lane=${l} width=${layout.width} pm=${pms.get(l.root)} fold=${fold}/>`)}
           ${layout.nodes.map((n) => html`<${GraphNode} key=${n.id} n=${n} selected=${selected === n.id} dim=${n.kind !== 'repo' && dim(n.id)} onSelect=${onSelect} onOpen=${onOpen}/>`)}</div></div></div>
