@@ -61,7 +61,7 @@ Some node-local provisioners also count the full requested size of every volume 
 
 ## Backup and restore
 
-`scripts/devbox-backup.sh` stops devbox and archives every volume it mounts. It writes one `<volume>.tar.gz` per volume plus `SHA256SUMS`, then starts devbox again, even if the copy fails. Each backup directory also holds a `MANIFEST` that records the Deployment (or container) it came from; restore refuses a backup taken from a different one, and restores older backups that have no `MANIFEST` without that check. Stopping devbox makes the copy consistent: Chrome, Git and the JSON state files are quiescent. Expect about a minute of downtime and a Reconnect afterwards.
+`scripts/devbox-backup.sh` stops devbox and archives every volume it mounts. It writes one `<volume>.tar.gz` per volume plus `SHA256SUMS`, then starts devbox again, even if the copy fails. If any volume fails, the script exits non-zero, names the volume and removes the backup directory, so only a finished backup is left behind. Each backup directory also holds a `MANIFEST` that records the Deployment (or container) it came from; restore refuses a backup taken from a different one, and restores older backups that have no `MANIFEST` without that check. Stopping devbox makes the copy consistent: Chrome, Git and the JSON state files are quiescent. Expect about a minute of downtime and a Reconnect afterwards.
 
 ### Kubernetes
 
@@ -84,7 +84,7 @@ scripts/devbox-backup.sh k8s restore ~/backups/devbox/devbox-<timestamp> -n devb
 
 The copy is crash-consistent, not quiescent:
 
-- A file written while it is read can be torn, for example a half-written JSON state file or a database. `tar` then exits with a warning, which the script reports and does not treat as a failure.
+- A file written while it is read can be torn, for example a half-written JSON state file or a database. The script warns about the change and keeps the archive. A refused or failed `kubectl exec` still fails the backup.
 - Files created after the copy starts may be missing.
 - Git repositories survive it, but uncommitted work in a file that was changing may not.
 - Open agent conversations and other running processes are not captured. Only files are.

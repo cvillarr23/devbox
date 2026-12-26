@@ -11,7 +11,8 @@
 # quiescent. One gzip tarball per volume plus SHA256SUMS lands in DIR (default
 # ~/backups/devbox/<target>-<UTC timestamp>), readable only by you: archives hold agent
 # logins, Git and SSH configuration and the devbox access token. Restore replaces each
-# volume's contents with its archive. See docs/operations/README.md.
+# volume's contents with its archive. A backup that fails on any volume exits non-zero and
+# removes DIR. See docs/operations/README.md.
 #
 # Run it once per Deployment (-d): in the two-pod layout the gateway and the workers each have
 # their own volumes. Each backup directory records its Deployment in MANIFEST, and restore
@@ -28,11 +29,19 @@ log() { echo "devbox-backup: $*" >&2; }
 
 NAMESPACE=devbox-trial DEPLOYMENT=devbox ARGO_APP= ARGO_PARENT= CONTAINER=devbox OUT= HELPER=devbox-backup-helper
 ARGO_NAMESPACE=${ARGO_NAMESPACE:-argocd}
-LIVE= REPLICAS= ARGO_SYNC= ARGO_PARENT_SYNC= RESTORE_DIR= PARTIAL_RESTORE=
+LIVE= REPLICAS= ARGO_SYNC= ARGO_PARENT_SYNC= RESTORE_DIR= PARTIAL_RESTORE= INCOMPLETE_DIR=
 
 # Archive a volume's entries, not "." itself: on rawfile PVCs the volume root (and lost+found)
 # belongs to root, and restoring "." as UID 1000 would fail trying to reset its mode and times.
-ARCHIVE='cd "$1" && find . -mindepth 1 -maxdepth 1 ! -name lost+found -print0 | tar --null -T - --numeric-owner -czf -'
+PACK='find . -mindepth 1 -maxdepth 1 ! -name lost+found -print0 | tar --null -T - --numeric-owner -czf -'
+ARCHIVE='cd "$1" && '"$PACK"
+# tar exits 1 when a file changes while it is read, which is expected on a live volume. It is
+# handled here, inside the pod, because kubectl exec also exits 1 for its own errors.
+ARCHIVE_LIVE='cd "$1" || exit 2
+'"$PACK"'
+rc=$?
+[ "$rc" -eq 1 ] || exit "$rc"
+echo "devbox-backup: $2 changed while it was copied; the archive is crash-consistent" >&2'
 EXTRACT='cd "$1" && find . -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} + && tar --numeric-owner -xzf -'
 
 parse_args() {
@@ -57,6 +66,38 @@ new_backup_dir() {
   mkdir -p "$dir"
   chmod 700 "$dir"
   echo "$dir"
+}
+
+# save_archive VOLUME COMMAND...: COMMAND writes the volume's archive to stdout. gzip -t
+# catches a stream that was cut short although COMMAND exited 0.
+save_archive() {
+  volume=$1
+  shift
+  "$@" > "$dir/$volume.tar.gz" || die "archiving $volume failed (exit $?)"
+  gzip -t "$dir/$volume.tar.gz" || die "archiving $volume failed: the archive is not complete"
+}
+
+# The checksums are written last, once every volume has its archive.
+finish_backup() {
+  (cd "$dir" && sha256sum -- MANIFEST *.tar.gz > SHA256SUMS)
+  chmod 600 "$dir"/*
+  INCOMPLETE_DIR=
+  echo "$dir"
+}
+
+# A directory left by a failed backup would pass for a backup.
+remove_incomplete_backup() {
+  [ -n "$INCOMPLETE_DIR" ] || return 0
+  log "backup failed; removing $INCOMPLETE_DIR"
+  rm -rf -- "$INCOMPLETE_DIR" || log "could not remove $INCOMPLETE_DIR; do not restore from it"
+}
+
+# Call directly, not in $(...), so the EXIT trap belongs to this shell.
+start_backup() {
+  dir=$(new_backup_dir "$1")
+  INCOMPLETE_DIR=$dir
+  trap remove_incomplete_backup EXIT
+  write_manifest "$2"
 }
 
 # MANIFEST names the Deployment (or container) a backup came from and whether it was live.
@@ -183,6 +224,7 @@ EOF
 stop_helper() { kube delete pod "$HELPER" --ignore-not-found --wait=false >/dev/null 2>&1 || true; }
 
 k8s_cleanup() {
+  remove_incomplete_backup
   stop_helper
   if [ -n "$PARTIAL_RESTORE" ]; then
     _report_partial_restore
@@ -201,16 +243,13 @@ _report_partial_restore() {
   [ -z "$ARGO_PARENT_SYNC" ] || log "and for the parent: kubectl -n $ARGO_NAMESPACE patch application $ARGO_PARENT --type merge -p '{\"spec\":{\"syncPolicy\":{\"automated\":$ARGO_PARENT_SYNC}}}'"
 }
 
-# Archive each PVC from inside the running pod, at the path the Deployment mounts it. tar
-# exits 1 when a file changes while it is read; that is expected on a live volume and is not
-# a failure. Anything higher is.
+# Archive each PVC from inside the running pod, at the path the Deployment mounts it.
 k8s_backup_live() {
   [ -z "$ARGO_APP$ARGO_PARENT" ] || die "--live doesn't stop anything, so --argo-app and --argo-parent don't apply"
   pod=$(kube get pod -l "$(deployment_selector)" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
   [ -n "$pod" ] || die "no running pod for $DEPLOYMENT"
   container=$(kube get deployment "$DEPLOYMENT" -o jsonpath='{.spec.template.spec.containers[0].name}')
-  dir=$(new_backup_dir "$NAMESPACE")
-  write_manifest "$DEPLOYMENT"
+  start_backup "$NAMESPACE" "$DEPLOYMENT"
   mounts=$(kube get deployment "$DEPLOYMENT" -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.name}={.mountPath}{"\n"}{end}')
   vols=$(kube get deployment "$DEPLOYMENT" -o jsonpath='{range .spec.template.spec.volumes[*]}{.name}={.persistentVolumeClaim.claimName}{"\n"}{end}')
   for entry in $vols; do
@@ -219,20 +258,14 @@ k8s_backup_live() {
     path=$(printf '%s\n' "$mounts" | sed -n "s|^${entry%%=*}=||p" | head -n 1)
     [ -n "$path" ] || die "$DEPLOYMENT doesn't mount PVC $pvc in its first container"
     log "archiving PVC $pvc live from $pod:$path"
-    rc=0
-    kube exec "$pod" -c "$container" -- sh -c "$ARCHIVE" sh "$path" > "$dir/$pvc.tar.gz" || rc=$?
-    [ "$rc" -le 1 ] || die "archiving $pvc failed (exit $rc)"
-    [ "$rc" -eq 0 ] || log "$pvc changed while it was copied; the archive is crash-consistent"
+    save_archive "$pvc" kube exec "$pod" -c "$container" -- sh -c "$ARCHIVE_LIVE" sh "$path" "$pvc"
   done
-  (cd "$dir" && sha256sum -- MANIFEST *.tar.gz > SHA256SUMS)
-  chmod 600 "$dir"/*
-  echo "$dir"
+  finish_backup
 }
 
 k8s_backup() {
   [ -z "$LIVE" ] || { k8s_backup_live; return; }
-  dir=$(new_backup_dir "$NAMESPACE")
-  write_manifest "$DEPLOYMENT"
+  start_backup "$NAMESPACE" "$DEPLOYMENT"
   pvcs=$(deployment_pvcs)
   refuse_unpaused_argo
   trap k8s_cleanup EXIT
@@ -241,11 +274,9 @@ k8s_backup() {
   start_helper "$pvcs"
   for pvc in $pvcs; do
     log "archiving PVC $pvc"
-    kube exec "$HELPER" -- sh -c "$ARCHIVE" sh "/pvc/$pvc" > "$dir/$pvc.tar.gz"
+    save_archive "$pvc" kube exec "$HELPER" -- sh -c "$ARCHIVE" sh "/pvc/$pvc"
   done
-  (cd "$dir" && sha256sum -- MANIFEST *.tar.gz > SHA256SUMS)
-  chmod 600 "$dir"/*
-  echo "$dir"
+  finish_backup
 }
 
 k8s_restore() {
@@ -281,6 +312,7 @@ volume_tool() {
 }
 
 docker_cleanup() {
+  remove_incomplete_backup
   if [ -n "$PARTIAL_RESTORE" ]; then
     log "restore did not finish; $CONTAINER stays stopped on partly restored volumes. Rerun the restore."
     return
@@ -290,19 +322,16 @@ docker_cleanup() {
 
 docker_backup() {
   [ -z "$LIVE" ] || die "--live is for k8s only"
-  dir=$(new_backup_dir "$CONTAINER")
-  write_manifest "$CONTAINER"
+  start_backup "$CONTAINER" "$CONTAINER"
   vols=$(container_volumes)
   log "stopping $CONTAINER"
   docker stop "$CONTAINER" >/dev/null
   trap docker_cleanup EXIT
   for vol in $vols; do
     log "archiving volume $vol"
-    volume_tool "$vol" "$ARCHIVE" > "$dir/$vol.tar.gz"
+    save_archive "$vol" volume_tool "$vol" "$ARCHIVE"
   done
-  (cd "$dir" && sha256sum -- MANIFEST *.tar.gz > SHA256SUMS)
-  chmod 600 "$dir"/*
-  echo "$dir"
+  finish_backup
 }
 
 docker_restore() {
