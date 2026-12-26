@@ -11,6 +11,7 @@ from pathlib import Path
 
 from devbox.store import devbox_store as store
 from devbox.store import events
+from devbox.store import message_edges
 from devbox.messaging import messages
 
 RELATIONS = ("parent", "children", "siblings")
@@ -184,8 +185,44 @@ async def send(rt, sender, args):
     urgency = args.get("urgency") or None
     origin = messages._validated({"session": sender, "pane": pane}, args.get("kind"), args.get("body"), urgency)
     targets = _targets(rt, sender, pane, args.get("to", ""))
-    return {"delivered": [await _route(rt, origin, session, target, args["kind"], args["body"], urgency)
+    return {"delivered": [await _send_counted(rt, origin, session, target, args["kind"], args["body"], urgency)
                           for session, target in targets]}
+
+
+async def _send_counted(rt, origin, session, pane, kind, body, urgency):
+    """Route one agent's message, then count it on the edge between the two sessions. The uids are read before
+    the send, since either name may be reused while it is awaited."""
+    ends = _edge_ends(rt, origin["session"], session)
+    result = await _route(rt, origin, session, pane, kind, body, urgency)
+    if ends:
+        _record_edge(rt, *ends)
+    return result
+
+
+def _edge_ends(rt, sender, recipient):
+    """(sender uid, recipient uid), or None for a note to oneself, a sender with no session, or an end without a
+    readable uid. Never creates a session folder: one that is gone belongs to a session that just ended."""
+    if sender == recipient or sender not in rt.sessions:
+        return None
+    try:
+        ends = store.ensure_uid(sender), store.ensure_uid(recipient)
+        return ends if all(ends) else None
+    except (OSError, ValueError) as exc:
+        print("Could not read the uids of %s and %s: %s" % (sender, recipient, exc), flush=True)
+        return None
+
+
+def _record_edge(rt, from_uid, to_uid):
+    """Best effort: the message is already delivered."""
+    try:
+        message_edges.record(from_uid, to_uid, lambda: live_uids(rt.sessions))
+    except (OSError, ValueError) as exc:
+        print("Could not count the message from %s to %s: %s" % (from_uid, to_uid, exc), flush=True)
+
+
+def live_uids(names):
+    """The uids of the sessions NAMES."""
+    return {store.read_meta(name)["uid"] for name in names} - {""}
 
 
 async def send_as_user(rt, targets, kind, body, urgency=None):

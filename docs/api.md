@@ -251,6 +251,10 @@ offline target.
 With `?threads=1` it answers `{"threads": [{"name", "live", "unread", "last_at"}]}`: the other sessions that wrote
 to this one.
 
+`GET /api/messages/edges` (**dashboard**) answers `{"edges": [{"from_uid", "to_uid", "count", "last_at"}]}`: how many
+messages each running session's agents sent another running session, and when the last one went. It never holds
+message text. The dashboard's own messages and the gateway's notices are not counted.
+
 ## Links, browser and environments
 
 A link is a URL an agent asked the viewer to open. The viewer claims it, opens it and acknowledges it. `viewer` is an

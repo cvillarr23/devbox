@@ -9,6 +9,7 @@ Persistent state and configuration:
 - `settings_registry`: every setting the Settings page and `config.toml` know, with validation.
 - `work_items`: GitHub and Jira work items attached to sessions.
 - `events`: the append-only event log.
+- `message_edges`: how many messages each session sent another (`message_edges.json`, uids, counts and times only), written by the router on each send, behind `GET /api/messages/edges`.
 - `history`: the index of ended sessions (`history.jsonl`), written on kill and rebuilt from the archive, behind `GET /api/history`.
 - `stats`: the local usage, cost and reliability rollup (`stats/daily.jsonl`) and the per-session `stats.json` sidecars the status hub keeps, behind `GET /api/stats` and `devbox stats`.
 - `stats_collector`: the telemetry collector's installs (`stats/installs.json`, token hashes only), the rows they push (`stats/installs/<name>/daily.jsonl`) and its controls, behind `POST /api/stats/push`, `GET /api/stats?install=` and `devbox stats installs|add-install|revoke|forget`.

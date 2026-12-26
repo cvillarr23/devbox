@@ -1,5 +1,6 @@
 // The graph page: the session tree, each session's work item, its PRs grouped by repo, their epics,
-// links between issues and the board's dependencies between efforts, laid out by dagre. ?root=<session>
+// links between issues, the board's dependencies between efforts and (off by default) who messaged whom,
+// laid out by dagre. ?root=<session>
 // shows one subtree. A phone gets a tree of rows instead. Live state comes from the gateway's event
 // stream (/api/events); the 5 s poll of /api/sessions runs only while the stream is down.
 // ?history=7d|30d|all turns History on (ended sessions from /api/history), and ?epic=<key> scopes the
@@ -25,6 +26,8 @@ const viewUrl = (name) => `/view/${encodeURIComponent(name)}`;
 const open = (url) => window.open(url, '_blank', 'noopener');
 // A stream the gateway refused (too many open streams) is closed for good; try again after this long.
 const RECONNECT_MS = 15000;
+// How often the Messages layer reads the counts again while it is on.
+const MESSAGES_MS = 10000;
 // Every layer on, for the chips' counts.
 const ALL_KINDS = Object.fromEntries(Object.keys(KINDS).map((k) => [k, true]));
 
@@ -128,6 +131,26 @@ function useDeps(list) {
   return [deps, error, () => { setHeld({}); setAgain((n) => n + 1); }];
 }
 
+/** Who messaged whom (GET /api/messages/edges), read only while the Messages layer is ON: again when ROSTER
+ * changes and every MESSAGES_MS, since no event says a message was sent. A ticket drops an answer a later
+ * read, or turning the layer off, superseded. edges is null until the first answer. */
+function useMessages(on, rosterKey) {
+  const [state, setState] = useState({edges: null, error: ''});
+  const ticket = useRef(0);
+  const load = () => {
+    const mine = ++ticket.current;
+    if (!on) { setState({edges: null, error: ''}); return Promise.resolve(); }
+    return fetch('/api/messages/edges').then(async (r) => {
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !data || !Array.isArray(data.edges)) throw new Error((data && data.error) || 'HTTP ' + r.status);
+      if (mine === ticket.current) setState({edges: data.edges, error: ''});
+    }).catch((e) => { if (mine === ticket.current) setState((s) => ({...s, error: 'Could not load messages: ' + e.message})); });
+  };
+  useEffect(() => { load(); }, [on, rosterKey]);
+  usePoll(load, MESSAGES_MS, {enabled: on});
+  return [on ? state : {edges: null, error: ''}, load];
+}
+
 /** History's range ('' while off), kept in ?history= so a reload or a shared link keeps it, and the
  * range last chosen, which the chip turns back on with. */
 function useRange() {
@@ -201,9 +224,9 @@ const openNode = (n) => {
 };
 
 /** The graph of SESSIONS (graph sessions), laid out again only when its structure changes. */
-function useGraph(sessions, kinds, deps, collapsed) {
+function useGraph(sessions, kinds, deps, messages, collapsed) {
   const foldKey = [...collapsed].sort().join('|');
-  const graph = useMemo(() => build(sessions, {root: ROOT, kinds, deps, collapsed, epic: EPIC}), [sessions, kinds, deps, foldKey]);
+  const graph = useMemo(() => build(sessions, {root: ROOT, kinds, deps, messages, collapsed, epic: EPIC}), [sessions, kinds, deps, messages, foldKey]);
   const key = structureKey(graph);
   const placed = useMemo(() => layout(graph, dagre), [key]);
   return [graph, place(graph, placed)];
@@ -243,11 +266,13 @@ function Notices({graph, needsOnly, onNeedsOnly, onClear}) {
 }
 
 /** How many nodes of each type the unfiltered graph has, for the chips: without the display cap, so a
- * type the cap pushed out still shows its count. Blocked-by counts the links it draws. */
-function kindCounts(sessions, deps) {
-  const all = build(sessions, {root: ROOT, max: Infinity, kinds: ALL_KINDS, deps, epic: EPIC});
+ * type the cap pushed out still shows its count. Blocked-by and Messages count the edges they draw; Messages
+ * has no count until its edges are read. */
+function kindCounts(sessions, deps, messages) {
+  const all = build(sessions, {root: ROOT, max: Infinity, kinds: ALL_KINDS, deps, messages, epic: EPIC});
   const counts = Object.fromEntries(Object.keys(KINDS).map((k) => [k, all.nodes.filter((n) => n.kind === k).length]));
-  return {...counts, links: all.edges.filter((e) => e.kind === 'relates' || e.kind === 'dep').length};
+  return {...counts, links: all.edges.filter((e) => e.kind === 'relates' || e.kind === 'dep').length,
+    messages: messages ? all.edges.filter((e) => e.kind === 'msg').length : undefined};
 }
 
 const dimmer = (graph, needsOnly) => {
@@ -301,9 +326,10 @@ function Body({state, list, refresh, phone, filter, onClearText, rosterKey}) {
   }, [shown, past.data]);
   const entries = useMemo(() => new Map(list.map((s) => [s.name, s])), [list]);
   const [deps, depsError, retryDeps] = useDeps(list);
-  const counts = useMemo(() => kindCounts(sessions, deps), [sessions, deps]);
+  const [messages, retryMessages] = useMessages(kinds.messages, rosterKey);
+  const counts = useMemo(() => kindCounts(sessions, deps, messages.edges), [sessions, deps, messages.edges]);
   const fold = useFolds(sessions, deps);
-  const [graph, placed] = useGraph(sessions, kinds, deps, fold.collapsed);
+  const [graph, placed] = useGraph(sessions, kinds, deps, messages.edges, fold.collapsed);
   if (state.sessions === null) return state.error ? html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>` : html`<${Loading}/>`;
   if (ROOT && !list.some((s) => s.name === ROOT)) return html`<${Empty} big title=${`No session named ${ROOT}.`} hint="It may have ended." action=${html`<a class="dx-btn sm" href="/graph">Show every session</a>`}/>`;
   if (!list.length) return html`<${Empty} big title="No registered sessions" hint="New session on the home page starts one."/>`;
@@ -312,7 +338,8 @@ function Body({state, list, refresh, phone, filter, onClearText, rosterKey}) {
   const historyChip = html`<${GraphHistory} range=${range} onRange=${setRange} last=${lastRange}/>`;
   const props = {clearAll, graph: {...graph, rows: scopedTree(sessions, {root: ROOT, epic: EPIC})}, placed, sessions, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected, fold, historyChip};
   return html`<div class="graph-body"><div>${state.error && html`<${ErrorRetry} text=${state.error} onRetry=${refresh}/>`}${problem && html`<${Empty} err title=${problem}/>`}
-      ${depsError && html`<${ErrorRetry} text=${depsError} onRetry=${retryDeps}/>`}${past.error && html`<${ErrorRetry} text=${past.error} onRetry=${retryPast}/>`}</div>
+      ${depsError && html`<${ErrorRetry} text=${depsError} onRetry=${retryDeps}/>`}${past.error && html`<${ErrorRetry} text=${past.error} onRetry=${retryPast}/>`}
+      ${messages.error && html`<${ErrorRetry} text=${messages.error} onRetry=${retryMessages}/>`}</div>
     ${phone ? html`<${Phone} ...${props}/>` : html`<${Desktop} ...${props}/>`}</div>`;
 }
 

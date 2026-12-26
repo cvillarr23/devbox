@@ -178,6 +178,30 @@ async def test_message_route_sends_as_user_and_audits(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_message_edges_are_the_live_pairs_for_the_dashboard_only(client):
+    http, rt = client
+    from devbox.store import message_edges
+    rt.sessions['c1'] = {**rt.sessions['pm'], 'name': 'c1'}
+    pm, child = store.ensure_uid('pm', create=True), store.ensure_uid('c1', create=True)
+    message_edges.record(pm, child, lambda: [pm, child])
+    message_edges.record(pm, 'ended', lambda: [pm, child])
+    res = await http.get('/api/messages/edges')
+    assert res.status == 200
+    assert [(e['from_uid'], e['to_uid'], e['count']) for e in (await res.json())['edges']] == [(pm, child, 1)]
+    import aiohttp
+    from aiohttp import web
+    app = http.server.app
+    site = web.UnixSite(http.server.runner, app['socket'])
+    await site.start()
+    try:
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=app['socket'])) as unix:
+            async with unix.get('http://devbox/api/messages/edges') as r:
+                assert r.status == 403  # an agent may not read who messaged whom
+    finally:
+        await site.stop()
+
+
+@pytest.mark.asyncio
 async def test_pm_thread_holds_gateway_notices_and_ended_children_keep_theirs(client):
     http, rt = client
     from devbox.messaging import messages

@@ -1,6 +1,6 @@
 // The graph view's model: sessions as a layered graph of the session tree, each session's work item,
 // its PRs grouped by repo, the epics the work items belong to, links between work items and the
-// board's dependencies between efforts. Pure, so node tests cover it; the layout takes dagre as an
+// board's dependencies between efforts, and who messaged whom. Pure, so node tests cover it; the layout takes dagre as an
 // argument (app/web/vendor/dagre) instead of importing it.
 //
 // A session here is the session-card's props plus what the graph needs:
@@ -13,8 +13,9 @@
 // parentUid (its parent by uid, since names are reused) and preceded (its parentUid is the PM that took
 // over from it, not its parent).
 
-// The layers: node types, plus epics, links (blocked-by and relates-to) and subagents, which is off by default.
-export const KINDS = {session: true, wi: true, pr: true, repo: true, epic: true, links: true, subagent: false};
+// The layers: node types, plus epics, links (blocked-by and relates-to), and subagents and messages, which are
+// off by default.
+export const KINDS = {session: true, wi: true, pr: true, repo: true, epic: true, links: true, subagent: false, messages: false};
 export const MAX_NODES = 200;
 // A lane with more nodes than this starts folded to its PM.
 export const LANE_LIMIT = 60;
@@ -213,8 +214,9 @@ function joinLink(join, edges, from, to, type) {
 }
 
 // Every node and edge before the cap, in priority order: sessions (tree order), work items, epics, PRs,
-// repos, subagents. DEPS are the board's [{from, to}] session uids: effort TO waits on effort FROM.
-function collect(order, kinds, deps = []) {
+// repos, subagents. DEPS are the board's [{from, to}] session uids: effort TO waits on effort FROM. MESSAGES
+// are [{from_uid, to_uid, count}], who messaged whom.
+function collect(order, kinds, deps = [], messages = []) {
   const nodes = new Map(), edges = new Map();
   const add = (n) => { if (!nodes.has(n.id)) nodes.set(n.id, n); return nodes.get(n.id); };
   const join = (from, to, kind, label) => { const id = `${from}>${to}`; if (!edges.has(id)) edges.set(id, {id, from, to, kind, label}); };
@@ -264,6 +266,7 @@ function collect(order, kinds, deps = []) {
     const from = byUid.get(d.from), to = byUid.get(d.to);
     if (from && to && from !== to) join(from, to, 'dep', 'blocks');
   }
+  if (kinds.messages && kinds.session) for (const e of messageEdges(order, messages)) edges.set(e.id, e);
   for (const {session: s} of order) {
     if (!kinds.subagent || !kinds.session) break;
     for (const a of s.subagents || []) {
@@ -276,12 +279,35 @@ function collect(order, kinds, deps = []) {
   return markHistory(order, nodes, [...edges.values()]);
 }
 
+/** One edge per pair of shown sessions that messaged each other: forth counts from `from` to `to`, back the
+ * other way. The ends are in id order, so a reply never flips the edge. Its id is prefixed, since the pair
+ * may hold a parent edge too. */
+function messageEdges(order, messages) {
+  const byUid = new Map(order.filter((r) => r.session.uid).map((r) => [r.session.uid, r.session]));
+  const pairs = new Map();
+  for (const m of messages || []) {
+    const sender = byUid.get(m.from_uid), recipient = byUid.get(m.to_uid);
+    if (!sender || !recipient || sender === recipient) continue;
+    const forth = sessionId(sender) < sessionId(recipient);
+    const [a, b] = forth ? [sender, recipient] : [recipient, sender];
+    const id = `msg:${sessionId(a)}>${sessionId(b)}`;
+    if (!pairs.has(id)) pairs.set(id, {id, a, b, forth: 0, back: 0});
+    pairs.get(id)[forth ? 'forth' : 'back'] += m.count;
+  }
+  return [...pairs.values()].map(messageEdge).sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+function messageEdge({id, a, b, forth, back}) {
+  const label = [forth && `${a.name} → ${b.name}: ${forth}`, back && `${b.name} → ${a.name}: ${back}`].filter(Boolean).join(', ');
+  return {id, from: sessionId(a), to: sessionId(b), kind: 'msg', forth, back, count: forth + back, label};
+}
+
 /** NODES and EDGES with what only ended sessions reach marked hist, drawn greyed and dashed, and history
  * moved after everything live so the cap drops it first. */
 function markHistory(order, nodes, edges) {
   const live = order.filter((r) => !r.session.ended).map((r) => sessionId(r.session));
   const out = new Map();
-  for (const e of edges) if (e.kind !== 'parent' && e.kind !== 'preceded') { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); }
+  for (const e of edges) if (!['parent', 'preceded', 'msg'].includes(e.kind)) { if (!out.has(e.from)) out.set(e.from, []); out.get(e.from).push(e.to); }
   const reached = new Set(live);
   for (const todo = [...live]; todo.length;) for (const to of out.get(todo.pop()) || []) if (!reached.has(to)) { reached.add(to); todo.push(to); }
   const all = [...nodes.values()].map((n) => (n.kind === 'repo' || reached.has(n.id) ? n : {...n, hist: true}));
@@ -323,11 +349,12 @@ function fold(order, collapsed) {
 }
 
 /** {nodes, edges, total} for SESSIONS. Options: root (one subtree), kinds (the layers shown), max,
- * deps (the board's [{from, to}] session uids), collapsed (lane names that show their PM only) and
- * epic (an epic key: only the sessions on it, with their paths to their roots). */
-export function build(sessions, {root, kinds = KINDS, max = MAX_NODES, deps, collapsed, epic} = {}) {
+ * deps (the board's [{from, to}] session uids), messages (the gateway's [{from_uid, to_uid, count}], drawn
+ * with kinds.messages), collapsed (lane names that show their PM only) and epic (an epic key: only the
+ * sessions on it, with their paths to their roots). */
+export function build(sessions, {root, kinds = KINDS, max = MAX_NODES, deps, messages, collapsed, epic} = {}) {
   const {kept, hidden} = fold(onEpic(tree(sessions, {root}), epic), collapsed);
-  const all = collect(kept, {...KINDS, ...kinds}, deps);
+  const all = collect(kept, {...KINDS, ...kinds}, deps, messages);
   const shown = cap(all, max);
   return {...shown, nodes: withChildren(shown, hidden), total: all.nodes.length};
 }
@@ -398,6 +425,27 @@ function arc(a, b) {
   return `M${x1} ${y1} C${out} ${y1}, ${out} ${y2}, ${x2} ${y2}`;
 }
 
+/** A message edge: between two columns, a shallow bow from one facing side to the other; within a column, an
+ * arc out to the right. Both run low on the nodes, so they stay apart from parent edges and board deps.
+ * `at` is the middle of the curve, where the count goes. */
+function messageArc(a, b) {
+  const y1 = a.y + a.h * 0.75, y2 = b.y + b.h * 0.75;
+  if (Math.abs(a.x - b.x) < a.w) {
+    const x1 = a.x + a.w, x2 = b.x + b.w, out = Math.max(x1, x2) + ARC;
+    return {d: `M${x1} ${y1} C${out} ${y1}, ${out} ${y2}, ${x2} ${y2}`, at: [(x1 + 6 * out + x2) / 8, (y1 + y2) / 2]};
+  }
+  const rightward = a.x < b.x;
+  const x1 = rightward ? a.x + a.w : a.x, x2 = rightward ? b.x : b.x + b.w, mid = (x1 + x2) / 2;
+  return {d: `M${x1} ${y1} C${mid} ${y1 + ARC}, ${mid} ${y2 + ARC}, ${x2} ${y2}`, at: [mid, (y1 + y2) / 2 + ARC * 0.75]};
+}
+
+/** Edge E with its path: dagre's when it laid E out, else an arc. */
+function drawn(e, paths, by) {
+  if (paths.has(e.id)) return {...e, d: basis(paths.get(e.id))};
+  const a = by.get(e.from), b = by.get(e.to);
+  return e.kind === 'msg' ? {...e, ...messageArc(a, b)} : {...e, d: arc(a, b)};
+}
+
 const center = (n) => [Math.round(n.x + n.w / 2), n.y];
 
 const LANE_GAP = 16;
@@ -405,7 +453,7 @@ const LANE_HEAD = 24;   // room at the top of a lane for its PM's name
 const NO_LANE = '';
 // Edges that may join any two nodes, so they neither decide a node's lane nor take part in a lane's
 // layout: they are arcs drawn once the lanes are placed.
-const LOOSE = new Set(['relates', 'dep']);
+const LOOSE = new Set(['relates', 'dep', 'msg']);
 
 /** Each node's lane, named for its root session (laneName). A session belongs to its root, and an
  * earlier PM to the lane of the PM that took over from it; a work item or PR to the first lane (by name)
@@ -483,7 +531,7 @@ export function layout(graph, dagre) {
     y += head + one.height + LANE_GAP;
   }
   const by = new Map(placed.map((n) => [n.id, n]));
-  const edges = graph.edges.filter((e) => by.has(e.from) && by.has(e.to)).map((e) => ({...e, d: paths.has(e.id) ? basis(paths.get(e.id)) : arc(by.get(e.from), by.get(e.to))}));
+  const edges = graph.edges.filter((e) => by.has(e.from) && by.has(e.to)).map((e) => drawn(e, paths, by));
   const arcs = edges.some((e) => !paths.has(e.id));
   const width = Math.ceil(Math.max(0, ...placed.map((n) => n.x + n.w)) + (arcs ? ARC + 8 : 8));
   const height = lanes.length ? lanes[lanes.length - 1].y + lanes[lanes.length - 1].h : 0;
@@ -498,6 +546,6 @@ export function place(graph, placed) {
   const live = new Map(graph.nodes.map((n) => [n.id, n]));
   const liveEdges = new Map(graph.edges.map((e) => [e.id, e]));
   const nodes = placed.nodes.map((p) => ({...(live.get(p.id) || p), x: p.x, y: p.y, w: p.w, h: p.h, repo: p.repo}));
-  const edges = placed.edges.map((p) => ({...(liveEdges.get(p.id) || p), d: p.d}));
+  const edges = placed.edges.map((p) => ({...(liveEdges.get(p.id) || p), d: p.d, ...(p.at && {at: p.at})}));
   return {...placed, nodes, edges};
 }

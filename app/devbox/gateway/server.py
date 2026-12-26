@@ -35,6 +35,7 @@ from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
 from devbox.store import history
+from devbox.store import message_edges
 from devbox.store import providers
 from devbox.messaging import message_router
 from devbox.messaging import messages
@@ -1461,6 +1462,15 @@ async def message_thread(request):
     return web.json_response({'messages': sorted(found, key=lambda m: (m['at'], m['id']))})
 
 
+async def message_edge_list(request):
+    """GET /api/messages/edges: {edges: [{from_uid, to_uid, count, last_at}]}, who messaged whom among the live
+    sessions. Counts and times only, never text."""
+    _dashboard_only(request)
+    names = list(request.app['runtime'].sessions)
+    found = await asyncio.to_thread(lambda: message_edges.edges(message_router.live_uids(names)))
+    return web.json_response({'edges': found})
+
+
 async def _run_user_action(request, name, pane, data, action, args, fields):
     """Run ACTION on NAME's PANE, write the audit record, and map the result to a response."""
     rt = request.app['runtime']
@@ -2421,6 +2431,7 @@ def create_app(runtime=None):
     app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_post('/api/sessions/{name}/messages', send_message)
     app.router.add_get('/api/sessions/{name}/messages', message_thread)
+    app.router.add_get('/api/messages/edges', message_edge_list)
     app.router.add_route('*', '/api/sessions/{name}/{action:.*}', session)
     app.router.add_route('*', '/api/browser', browser)
     app.router.add_get('/api/environments', targets)

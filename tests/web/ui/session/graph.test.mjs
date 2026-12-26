@@ -113,3 +113,24 @@ test('a big lane\'s fold button names its lane and state, and toggles without se
   assert.match(out, /<button type="button" class="ln-fold" aria-expanded="false" aria-label="Unfold the pm-big lane"/);
   assert.ok(!/class="ln-fold"[^>]*aria-pressed/.test(out), 'the fold button is not a node');
 });
+
+test('a message edge draws its count, an arrow for each direction it was sent and both in its title', async () => {
+  const {GraphEdge} = await ui('session/graph.js');
+  const e = {id: 'msg:a>b', from: 'a', to: 'b', kind: 'msg', count: 5, forth: 2, back: 3, label: 'a → b: 2, b → a: 3', d: 'M0 0 L1 1', at: [40, 12]};
+  const out = render(h(GraphEdge, {e}));
+  assert.match(out, /class="dx-gedge msg"/);
+  assert.match(out, /marker-end="url\(#dx-garrow-msg\)"/);
+  assert.match(out, /marker-start="url\(#dx-garrow-msg\)"/);
+  assert.match(out, /<title>a → b: 2, b → a: 3<\/title>/);
+  assert.match(out, /<text class="dx-gcount" x="40" y="12">5<\/text>/);
+  assert.ok(!render(h(GraphEdge, {e: {...e, back: 0}})).includes('marker-start'));
+});
+
+test('the filters offer a Messages chip with no count until the layer is on, and the legend names its edge', async () => {
+  const {GraphFilters, GraphLegend, legendOf} = await ui('session/graph.js');
+  const out = render(h(GraphFilters, {kinds: {messages: false}, counts: {}, onKinds: () => {}, onNeedsOnly: () => {}}));
+  assert.match(out, /aria-pressed="false">Messages<\/button>/);
+  const has = legendOf({nodes: [], edges: [{kind: 'msg'}]});
+  assert.equal(has.messages, true);
+  assert.match(render(h(GraphLegend, {has})), /messages/);
+});

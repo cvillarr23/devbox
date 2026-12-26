@@ -35,6 +35,8 @@ export const GRAPH_SESSIONS = [
 const DEPS = [{from: 'u-pm', to: 'u-api'}];
 
 const GRAPH = build(GRAPH_SESSIONS, {deps: DEPS});
+// Who messaged whom: the two PMs, and the widget PM with its work manager, which waits on it.
+const MESSAGES = [{from_uid: 'u-pm', to_uid: 'u-wm', count: 6}, {from_uid: 'u-wm', to_uid: 'u-pm', count: 2}, {from_uid: 'u-api', to_uid: 'u-pm', count: 3}];
 const LAYOUT = layout(GRAPH, dagre);
 const node = (id) => LAYOUT.nodes.find((n) => n.id === id);
 const lit = new Set(GRAPH.nodes.filter(needsMe).map((n) => n.id));
@@ -67,6 +69,7 @@ export const graph = {name: 'Graph view', note: 'Session tree, work items, epics
   'needs me only': () => canvas({layout: LAYOUT, dim: (id) => !lit.has(id)}),
   'work items hidden': () => canvas({layout: filtered({wi: false})}),
   'subagents shown': () => canvas({layout: filtered({subagent: true})}),
+  'messages shown': () => canvas({layout: layout(build(GRAPH_SESSIONS, {deps: DEPS, messages: MESSAGES, kinds: {...KINDS, messages: true}}), dagre)}),
   'history on: an earlier PM and its ended worker': () => canvas({layout: layout(build(WITH_PAST, {deps: DEPS}), dagre)}),
   'history chip': () => html`<div class="cat-col"><${GraphHistory} range="" onRange=${() => {}}/><${GraphHistory} range="30d" onRange=${() => {}}/></div>`,
   'phone: history rows': () => html`<div data-density="comfortable" class="cat-col"><${GraphTree} rows=${tree(WITH_PAST, {root: 'pm-ui'})} onOpen=${() => {}}/></div>`,

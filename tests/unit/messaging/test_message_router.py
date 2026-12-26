@@ -11,6 +11,8 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.store import devbox_store as store
 from devbox.store import events
+from devbox.store import message_edges
+from devbox.messaging import message_router
 from devbox.messaging import messages
 from devbox.runtime import runtime
 from devbox.gateway import server
@@ -300,3 +302,104 @@ async def test_user_message_urgency_follows_the_rules(rt):
     assert messages.inbox("solo")[0]["urgent"] is False
     await server.message_router.send_as_user(rt, [("solo", "4")], "update", "now", "urgent")
     assert messages.inbox("solo")[1]["urgent"] is True
+
+
+def edges(rt):
+    return [(e["from_uid"], e["to_uid"], e["count"]) for e in message_edges.edges(message_router.live_uids(rt.sessions))]
+
+
+def uid(name):
+    return store.ensure_uid(name, create=True)
+
+
+@pytest.mark.asyncio
+async def test_each_agent_send_counts_on_the_edge_between_the_two_uids(rt):
+    for name in ("c1", "solo"):
+        uid(name)
+    await send(rt, "c1", "solo")
+    await send(rt, "c1", "solo")
+    await send(rt, "solo", "c1", pane="4")
+    assert sorted(edges(rt)) == sorted([(uid("c1"), uid("solo"), 2), (uid("solo"), uid("c1"), 1)])
+
+
+@pytest.mark.asyncio
+async def test_the_edge_index_holds_no_text_or_names(rt):
+    uid("c1"), uid("solo")
+    await send(rt, "c1", "solo", body="the secret plan", kind="blocker")
+    [row] = message_edges.edges(message_router.live_uids(rt.sessions))
+    assert set(row) == {"from_uid", "to_uid", "count", "last_at"}
+    raw = (Path(store.state_dir()) / "message_edges.json").read_text()
+    assert "secret" not in raw and "blocker" not in raw and "solo" not in raw
+
+
+@pytest.mark.asyncio
+async def test_a_session_reusing_a_name_inherits_no_edge(rt):
+    uid("c1"), uid("solo")
+    await send(rt, "c1", "solo")
+    store.update_meta("solo", {"uid": "another-session"})
+    assert edges(rt) == []
+
+
+@pytest.mark.asyncio
+async def test_a_send_queued_for_an_offline_target_counts(rt):
+    uid("c1"), uid("remote")
+    rt.sessions["remote"]["connection"] = "disconnected"
+    await send(rt, "c1", "remote:0")
+    assert edges(rt) == [(uid("c1"), uid("remote"), 1)]
+    rt.remotes["remote"] = helper()
+    await message_router.flush_outbox(rt, "remote")
+    assert edges(rt) == [(uid("c1"), uid("remote"), 1)]  # the delivery is not a second message
+
+
+@pytest.mark.asyncio
+async def test_user_messages_notices_and_self_sends_are_not_edges(rt):
+    uid("c1"), uid("multi")
+    await message_router.send_as_user(rt, [("c1", "0")], "update", "hi")
+    await message_router._route(rt, messages.DIGEST_SENDER, "c1", None, "update", "digest")
+    await send(rt, "multi", "multi:7", pane="3")
+    assert edges(rt) == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_edge_write_does_not_fail_the_send(rt, monkeypatch):
+    uid("c1"), uid("solo")
+
+    def full(*_):
+        raise OSError("disk full")
+    monkeypatch.setattr(message_edges, "record", full)
+    [item] = await send(rt, "c1", "solo")
+    assert item["delivery"] == "inbox"
+
+
+@pytest.mark.asyncio
+async def test_sends_in_flight_together_are_all_counted(rt):
+    uid("c1"), uid("remote")
+
+    async def slow(_):
+        await asyncio.sleep(0.01)
+        return {"id": 1}
+    rt.remotes["remote"] = helper()
+    rt.remotes["remote"].call.side_effect = slow
+    await asyncio.gather(*(send(rt, "c1", "remote") for _ in range(20)))
+    assert edges(rt) == [(uid("c1"), uid("remote"), 20)]
+
+
+@pytest.mark.parametrize("damage", [
+    b"not json", b"\xff\xfe", b'{"a": 1}', b'[{"from_uid": "a"}]',
+    b'[{"from_uid": "C1", "to_uid": "SOLO", "count": "3", "last_at": 0}]',
+])
+@pytest.mark.asyncio
+async def test_a_damaged_edge_file_starts_empty(rt, damage):
+    damage = damage.replace(b"C1", uid("c1").encode()).replace(b"SOLO", uid("solo").encode())
+    (Path(store.state_dir()) / "message_edges.json").write_bytes(damage)
+    assert edges(rt) == []
+    await send(rt, "c1", "solo")
+    assert edges(rt) == [(uid("c1"), uid("solo"), 1)]
+
+
+@pytest.mark.asyncio
+async def test_counting_never_brings_back_the_folder_of_an_ended_session(rt):
+    uid("solo")  # c1 ended: still listed for a moment, its folder already archived
+    await send(rt, "c1", "solo")
+    assert not Path(store.session_dir("c1")).exists()
+    assert edges(rt) == []
