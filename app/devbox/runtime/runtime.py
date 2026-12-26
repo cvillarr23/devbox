@@ -758,14 +758,33 @@ class Runtime:
         self._defer(archive())
 
     async def _forward_helper_unread(self, remote, entries, heir):
-        """Forward to HEIR what the ended sessions of ENTRIES left unread in the helper's inbox. Best effort: a
-        failure is logged and the archive goes on, with the messages in it."""
+        """Forward to HEIR what the ended sessions of ENTRIES left unread in the helper's inbox. Best effort:
+        what cannot be forwarded is logged, and the archive goes on."""
         for ended in entries:
-            try:
-                async for records in message_router.remote_unread(remote, ended['name'], ended['uid']):
-                    await message_router.forward(self, records, ended['name'], heir)
-            except Exception as exc:
-                print('Could not forward the unread messages of %s on its target: %s' % (ended['name'], exc), flush=True)
+            await self._forward_helper_inbox(remote, ended['name'], ended['uid'], heir)
+
+    async def _forward_helper_inbox(self, remote, name, uid, heir):
+        left = None  # unread on the target; unknown until the helper has answered
+        try:
+            async for records, left in message_router.remote_unread(remote, name, uid):
+                await self._forward_page(records, name, heir)
+        except Exception as exc:  # the helper may have marked a page read whose reply was lost
+            print('Could not read the unread messages of %s on its target (%s unread there before this try); '
+                  'some may be marked read and not forwarded: %s'
+                  % (name, 'an unknown number' if left is None else left, exc), flush=True)
+        else:
+            if left:
+                print('Stopped reading the messages of %s with %d still unread on its target' % (name, left), flush=True)
+
+    async def _forward_page(self, records, name, heir):
+        """Forward RECORDS, which the helper has already marked read, and log how many did not get through."""
+        sent = 0
+        try:
+            sent = await message_router.forward(self, records, name, heir)
+        finally:
+            if sent < len(records):
+                print('%d unread messages of %s were marked read on its target but not forwarded to %s'
+                      % (len(records) - sent, name, heir), flush=True)
 
     def _defer(self, work):
         task = asyncio.get_running_loop().create_task(work)

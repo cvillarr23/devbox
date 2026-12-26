@@ -7,7 +7,7 @@ import pytest
 
 from test_target_archive import mail, pending, rt, settle, target  # noqa: F401 (rt and target are fixtures)
 
-from devbox.messaging import messages
+from devbox.messaging import message_router, messages
 from devbox.remote import remote
 from devbox.store import devbox_store as store
 
@@ -109,7 +109,7 @@ async def test_a_large_inbox_arrives_in_pages(rt, target, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_page_already_read_is_forwarded_when_the_next_one_fails(rt, target, monkeypatch):
+async def test_a_page_already_read_is_forwarded_when_the_next_one_fails(rt, target, monkeypatch, capsys):
     monkeypatch.setattr(messages, 'TAKE_LIMIT', 1)
     await start(rt, 'kid', 'heir')
     mail(target)
@@ -126,6 +126,35 @@ async def test_a_page_already_read_is_forwarded_when_the_next_one_fails(rt, targ
     monkeypatch.setattr(remote, 'rpc', once)
     await hand_over(rt)
     assert bodies(target) == ['(forwarded from kid) old news']
+    assert 'of kid on its target (1 unread there before this try)' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_a_message_read_but_not_delivered_is_counted_in_the_log(rt, target, capsys):
+    await start(rt, 'kid', 'heir')
+    mail(target)
+    mail(target)
+
+    async def deliver(*args):
+        raise ValueError('refused')
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(message_router, '_deliver', deliver)
+        await hand_over(rt)
+    assert '2 unread messages of kid were marked read on its target but not forwarded to heir' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('bound, value, asked', [('TAKE_PAGES', 2, 2), ('TAKE_SECONDS', 0, 0)])
+async def test_the_read_is_bounded_in_pages_and_time(rt, target, monkeypatch, capsys, bound, value, asked):
+    monkeypatch.setattr(messages, 'TAKE_LIMIT', 1)
+    monkeypatch.setattr(message_router, bound, value)
+    await start(rt, 'kid', 'heir')
+    for _ in range(3):
+        mail(target)
+    await hand_over(rt)
+    assert target.operations().count('take-unread') == asked and len(bodies(target)) == asked
+    assert ('with 1 still unread' in capsys.readouterr().out) == bool(asked)
+    assert not target.folder().exists()  # the archive goes on
 
 
 @pytest.mark.parametrize('uid', ['someone-else', ''])
@@ -133,10 +162,10 @@ def test_the_helper_reads_only_the_inbox_of_the_sessions_uid(rt, target, uid):
     target.on(store.replace_meta, 'kid', {'uid': 'mine'})
     mail(target)
     answer = target.on(remote.rpc, {'operation': 'take-unread', 'session': 'kid', 'uid': uid})
-    assert answer == {'messages': [], 'more': False}
+    assert answer == {'messages': [], 'left': 0}
     assert target.on(messages.unread_count, 'kid') == 1
 
 
 def test_the_helper_answers_for_a_folder_that_is_gone_without_making_it(rt, target):
     answer = target.on(remote.rpc, {'operation': 'take-unread', 'session': 'kid', 'uid': 'mine'})
-    assert answer == {'messages': [], 'more': False} and not target.folder().exists()
+    assert answer == {'messages': [], 'left': 0} and not target.folder().exists()

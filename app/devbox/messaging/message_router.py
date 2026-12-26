@@ -16,6 +16,8 @@ from devbox.messaging import messages
 
 RELATIONS = ("parent", "children", "siblings")
 WATCHED_KINDS = ("done", "question", "blocker")  # what a sender's messages can end a `devbox watch child` on
+TAKE_PAGES = 20  # the most pages remote_unread asks one helper for
+TAKE_SECONDS = 30  # and the time after which it asks for no more
 
 
 def _split(address):
@@ -256,14 +258,21 @@ def take_undelivered(name):
 
 
 async def remote_unread(remote, name, uid):
-    """The unread messages in the helper's inbox of the ended session NAME, as records for forward(), a page at
-    a time: the helper has marked a page read, so it is forwarded before the next one can fail. Nothing from a
-    helper without the `take-unread` feature."""
-    more = "take-unread" in remote.features
-    while more:
-        page = await remote.call({"operation": "take-unread", "session": name, "uid": uid})
-        more = page["more"]
-        yield [_record(m) for m in page["messages"]]
+    """The unread messages in the helper's inbox of the ended session NAME, a page at a time as (records for
+    forward(), how many are still unread there): the helper has marked a page read, so it is forwarded before
+    the next one can fail. Stops after TAKE_PAGES pages or TAKE_SECONDS, so a helper that always has more cannot
+    keep it going. Nothing from a helper without the `take-unread` feature."""
+    if "take-unread" not in remote.features:
+        return
+    deadline = time.monotonic() + TAKE_SECONDS
+    for _ in range(TAKE_PAGES):
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            return
+        page = await remote.call({"operation": "take-unread", "session": name, "uid": uid}, timeout=min(seconds, 15))
+        yield [_record(m) for m in page["messages"]], page["left"]
+        if not page["left"]:
+            return
 
 
 def _record(message):

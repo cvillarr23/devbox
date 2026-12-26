@@ -325,8 +325,8 @@ def rpc(request):
     if op == 'take-unread':  # an ended session's mail, for its successor
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')
-        taken, more = messages.take_unread(request['session'], request['uid'])
-        return {'messages': taken, 'more': more}
+        taken, left = messages.take_unread(request['session'], request['uid'])
+        return {'messages': taken, 'left': left}
     if op == 'meta':  # the gateway's meta.json (parent link, title, messages settings), mirrored here
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')

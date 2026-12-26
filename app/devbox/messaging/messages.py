@@ -296,7 +296,7 @@ def ack(name, pane=None, ids=None):
 
 
 def take_unread(name, uid):
-    """(NAME's oldest unread messages, whether more wait), marked read; none unless the folder is still UID's,
+    """(NAME's oldest unread messages, how many more wait), marked read; none unless the folder is still UID's,
     since a later session may use the name. One page stays under TAKE_LIMIT, with at least one message."""
     with contextlib.suppress(FileNotFoundError), store._locked(name, create=False):
         if uid and store.read_meta(name)["uid"] == uid:
@@ -305,8 +305,8 @@ def take_unread(name, uid):
             for message in taken:
                 message["read_at"] = time.time()
                 _write(name, message)
-            return taken, len(taken) < len(waiting)
-    return [], False
+            return taken, len(waiting) - len(taken)
+    return [], 0
 
 
 def _first_page(messages):
