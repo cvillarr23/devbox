@@ -2,7 +2,10 @@
 """Drives real Zellij the way devbox does: spawn, read the screen, answer a prompt, nudge, resume, kill.
 
     python3 tests/smoke/pane_check.py                                    # this checkout, the zellij on PATH
-    docker exec -i devbox-ci python3 - < tests/smoke/pane_check.py       # inside the image
+    docker exec -i devbox-ci python3 - --scroll-region < tests/smoke/pane_check.py    # inside the image
+
+`--scroll-region` adds a sequence that ends the whole session on Zellij 0.41.2. Pass it only where the image's
+own Zellij is under test: a target may keep an older one.
 
 It calls the remote helper's operations in this process, which are the same functions the gateway runs
 for local sessions. The agent is FAKE: a script called `claude` that shows the folder-trust dialog, then
@@ -22,6 +25,8 @@ HERE = Path(__file__).resolve().parents[2] / 'app' if '__file__' in globals() el
 APP = HERE if HERE and HERE.is_dir() else Path('/opt/devbox/app')
 NAME = 'panecheck'
 RESUMED = '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10'
+# A scroll region whose top is below its bottom, then a scroll up, a scroll down and a reverse index.
+INVERTED_SCROLL_REGION = r"printf '\033[999;2r\033[S\033[T\033M'"
 
 FAKE_CLAUDE = r'''#!/usr/bin/env python3
 import os, sys, tty
@@ -102,7 +107,7 @@ def wait(what, condition, timeout=30):
     raise SystemExit('FAILED: timed out waiting for ' + what)
 
 
-def main(root):
+def main(root, scroll_region=False):
     sys.path.insert(0, str(APP))
     from devbox.agents import pane_input
     from devbox.remote import remote
@@ -131,6 +136,12 @@ def main(root):
     def type_line(pane, text):
         unattended()
         assert pane_input.type_line(NAME, pane, text), 'could not type into pane %s' % pane
+
+    def survives_inverted_scroll_region():
+        """Any program in a pane can send this. A Zellij server that panics on it takes the agent down too."""
+        type_line('1', INVERTED_SCROLL_REGION + '; echo survived-$((40+2))')
+        screen('1', 'survived-42')
+        assert NAME in spawn.live_sessions(), 'the session ended'
 
     def viewers_on_different_panes():
         """Two clients, first both on pane 0. The step takes only the one Zellij acts through off it on 0.46
@@ -179,6 +190,10 @@ def main(root):
         ask('ensure-session', cwd=work)
         screen('0', 'agent got: a nudge')
         print('a live session is kept: passed')
+
+        if scroll_region:
+            survives_inverted_scroll_region()
+            print('an inverted scroll region: passed')
     finally:
         ask('kill')
     wait('the session to end', lambda: NAME not in spawn.live_sessions())
@@ -201,7 +216,7 @@ if __name__ == '__main__':
     record_zellij_calls(last_calls)
     try:
         isolate(folder)
-        main(folder)
+        main(folder, scroll_region='--scroll-region' in sys.argv[1:])
     except BaseException:
         print('The last zellij commands, oldest first:', *last_calls, sep='\n', flush=True)
         raise
