@@ -4,7 +4,6 @@ import json, os, pty, select, shutil, subprocess, sys, time
 
 kit, url, token_file = sys.argv[1:]
 token = open(token_file).read().strip()
-TITLE = '^Kit$'
 ANSWERS = [('Gateway address', url), ('Access token', token)] + [('Enter to skip', 'y')] * 6
 
 
@@ -12,9 +11,22 @@ def tool(*command):
     return subprocess.run(command, capture_output=True, text=True, timeout=20).stdout.strip()
 
 
+def window_on_screen():
+    """The kit's window: there is no other one on this screen. None if it hasn't opened within 30 seconds."""
+    root = tool('xwininfo', '-root', '-int').split('Window id: ')[1].split()[0]
+    for _ in range(30):
+        found = dict(line.split('=') for line in tool('xdotool', 'mousemove', '400', '300', 'getmouselocation', '--shell').split())
+        if found.get('WINDOW') not in (None, '0', root):
+            return found['WINDOW']
+        time.sleep(1)
+    return None
+
+
 def copied():
     """Selects the sample lines with Shift and the mouse, presses Ctrl+Shift+C and returns the clipboard."""
-    window = tool('xdotool', 'search', '--onlyvisible', '--name', TITLE).split()[-1]
+    window = window_on_screen()
+    assert window, 'no window opened:\n' + tool('xwininfo', '-root', '-tree')
+    time.sleep(12)  # it still attaches and prints the sample lines
     tool('xdotool', 'windowfocus', window, 'mousemove', '--window', window, '30', '8', 'keydown', 'shift', 'mousedown', '1')
     for x, y in ((200, 40), (500, 70), (700, 90)):
         tool('xdotool', 'mousemove', '--window', window, str(x), str(y))
@@ -44,7 +56,7 @@ def run():
         seen += data.decode(errors='replace')
         if waiting and waiting[0][0] in seen:
             seen = ''
-            time.sleep(12 if len(waiting) == 6 else .3)  # the first question comes with a window that is still opening
+            time.sleep(3 if len(waiting) == 6 else .3)  # the first question comes with a window that is still opening
             if len(waiting) == 6 and shutil.which('xdotool'):
                 clipboard.append(copied())
             os.write(terminal, waiting.pop(0)[1].encode() + b'\r')
