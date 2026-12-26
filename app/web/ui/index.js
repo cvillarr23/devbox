@@ -42,6 +42,7 @@ export {ReportDialog, openReport} from './app/report-dialog.js';
 export {UpdateBanner} from './app/update-banner.js';
 export {NeedRow, NeedsList, PmNeeds} from './widgets/needs/needs.js';
 export {TodoList} from './widgets/todo/todo.js';
+export {GitStatus} from './widgets/git/git.js';
 export {WorkBoard, Effort, Decisions} from './widgets/board/board.js';
 export {GraphCanvas, GraphNode, GraphEdge, GraphLegend, GraphFilters, GraphDetail, GraphTree, GraphHistory} from './session/graph.js';
 export {Markdown} from './base/markdown.js';

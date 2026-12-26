@@ -4,7 +4,7 @@
 // list as UI_FEATURES in app/devbox/store/telemetry_catalog.py (a test compares them). Only a fixed id is
 // ever sent: no session name, text or path. A failed post keeps the ids for the next flush.
 export const FEATURES = ['pm_maximize', 'pm_rail', 'prompt_card', 'widget_needs', 'widget_todo', 'widget_activity',
-  'widget_notes', 'widget_work', 'widget_settings', 'widget_agents', 'widget_usage', 'other'];
+  'widget_notes', 'widget_work', 'widget_git', 'widget_settings', 'widget_agents', 'widget_usage', 'other'];
 export const FLUSH_MS = 60000;
 export const MAX_QUEUED = 50;  // the gateway counts at most this many per post
 

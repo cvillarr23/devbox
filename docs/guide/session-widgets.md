@@ -60,6 +60,12 @@ An item is named by its id (your own session's) or `SESSION/ID` (a descendant's;
 
 In the dashboard, **Needs me** is the first sidebar widget: the session's open items with checkboxes, a link that opens in a new tab and a copyable command; done items fold under "N done"; the user adds items, and with Edit changes, reorders (↑ ↓) or dismisses them. A tick sends only the new state, so it never conflicts with an agent's write; an edit names the item's version and reloads on a conflict. A session card shows "Needs me: N" for its own and its descendants' open items, and a PM's rail shows each child's count. The PM workspace's **Needs me** entry (and the phone tab of that name) shows the subtree's prompts, then its items: rows that share a key show as one (×N) and one tick closes them all, and **Merge…** gives two rows one key. The PM's default view is still its own terminal.
 
+### Git
+
+The **Git** widget shows the checkout where the session's most recently active agent is, else the session's working directory: the branch (or commit, when detached) with a copy button, how far it is ahead of or behind its upstream, changed, conflicted and untracked file counts, stashes, and the worktree list. For a github.com `origin` it links the repository, and the branch once `origin` has one of the same name. It fetches nothing, so ahead and behind are as of the last `git fetch`.
+
+It starts folded, and git runs only while it is unfolded. The widget reads `GET /api/sessions/<name>/git` every 10 seconds; the gateway serves the same answer for 5 seconds, to every viewer. The commands only read (no index refresh, no `core.fsmonitor` hook) and share a 5-second limit. For a remote session the gateway runs the target helper's `git-status` command over its own connection, which needs a helper with that feature (`devbox env bootstrap`).
+
 ### Journal and hand-off
 
 `devbox journal` (and the MCP tools `journal_add`, `journal_list`) writes and reads the session's `journal`; the devbox-journal skill tells agents which type to use. `devbox handoff` (and `handoff_write`, `handoff_show`) writes and reads the `status` block; the devbox-handoff skill and the **Hand off** button use it.

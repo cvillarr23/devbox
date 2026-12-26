@@ -1216,6 +1216,7 @@
             "widget_activity",
             "widget_notes",
             "widget_work",
+            "widget_git",
             "widget_settings",
             "widget_agents",
             "widget_usage",
@@ -1225,7 +1226,7 @@
       },
       "kind": "counter",
       "purpose": "Dashboard features used, counted by the page.",
-      "v": 1,
+      "v": 2,
       "value": {
         "max": 1000000000,
         "min": 0,

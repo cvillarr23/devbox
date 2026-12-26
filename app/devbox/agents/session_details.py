@@ -40,6 +40,28 @@ def repository(folder):
     return None
 
 
+def agent_cwd(agent):
+    """Where AGENT runs now: its process's cwd, else the one its hooks recorded."""
+    try:
+        return proc_info.cwd(agent['pid'])
+    except (OSError, KeyError):
+        return agent.get('cwd', '')
+
+
+def active_cwd(status, fallback):
+    """The cwd of the most recently active agent that is in a git checkout, else FALLBACK."""
+    for agent in sorted(status['agents'], key=_last_active, reverse=True):
+        cwd = agent_cwd(agent)
+        if cwd and os.path.isabs(cwd) and repository(cwd):
+            return cwd
+    return fallback
+
+
+def _last_active(agent):
+    stamp = agent.get('updated_at', agent.get('since'))
+    return stamp if isinstance(stamp, (int, float)) else 0
+
+
 def details(name, meta, status, runtime):
     folders = set()
     times = []
@@ -47,10 +69,7 @@ def details(name, meta, status, runtime):
         stamp = agent.get('updated_at', agent.get('since'))
         if isinstance(stamp, (int, float)):
             times.append(stamp)
-        try:
-            cwd = proc_info.cwd(agent['pid'])
-        except (OSError, KeyError):
-            cwd = agent.get('cwd', '')
+        cwd = agent_cwd(agent)
         if cwd and os.path.isabs(cwd):
             folders.add(cwd)
     if not folders:

@@ -31,6 +31,7 @@ from devbox.ci import ci_waits
 from devbox.ci import github_health
 from devbox.ci import pr_events
 from devbox.install import diagnostics
+from devbox.runtime import git_info
 from devbox.messaging import hook_context
 from devbox.messaging import message_router
 from devbox.messaging import messages
@@ -41,6 +42,7 @@ from devbox.runtime import provider_models
 from devbox.install import release
 from devbox.store import settings_registry
 from devbox.ci import pr_watcher
+from devbox.agents import git_status
 from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
 from devbox.runtime import succession
@@ -373,6 +375,7 @@ class Runtime:
         self.remote_states = {}
         self.remote_fetched = {}  # session -> time.monotonic() of its last snapshot
         self.spooled_telemetry = {}  # session -> counters its helper returned, counted on the next status tick
+        self.git_reads = git_info.GitReads()
         self._hook_tasks = {}  # session -> its running mirror task
         self._hook_reads = {}  # session -> its mirror_for thread, kept until it finishes so a timeout never stacks another
         self._hook_uids = {}  # session -> its uid, allocated before the first hook mirror
@@ -922,6 +925,29 @@ class Runtime:
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
             result = self._with_hub_usage(name, result)
         return {**status_hub.public_status(result), 'connection': entry['connection'], 'ci_wait': self.hub.ci_wait(name)}
+
+    async def git_status(self, name):
+        """The git state where session NAME's active agent is (git_status.read), from the session's recorded
+        target. Raises TargetOffline, HelperTooOld or git_status.GitError."""
+        entry = self.sessions[name]
+        key = (name, store.read_meta(name).get('uid'), entry['cwd'])
+        if entry['target']['type'] == 'local':
+            return await self.git_reads.local(key, self.status(name), entry['cwd'])
+        self._require_git_helper(name, entry)
+        try:
+            return await self.git_reads.remote(key, entry['target'], name, entry['cwd'])
+        except git_status.GitError:
+            raise
+        except (RuntimeError, OSError, ValueError, asyncio.TimeoutError) as exc:
+            raise TargetOffline('target offline: %s' % (str(exc).strip() or 'timed out')) from exc
+
+    def _require_git_helper(self, name, entry):
+        remote = self.remotes.get(name)
+        if remote is None or entry['connection'] != 'connected':
+            raise TargetOffline('target offline')
+        if 'git-status' not in remote.features:
+            raise HelperTooOld('The helper on this target cannot read git status; update the target helper '
+                               '(devbox env bootstrap)')
 
     def _with_hub_usage(self, name, result):
         """RESULT of remote session NAME with the hub's usage, which has the gateway's context levels and the
