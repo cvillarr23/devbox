@@ -24,7 +24,8 @@ spec:
       containers:
         - name: workers
           image: devbox-workers  # set to the devbox image by `images` in kustomization.yaml
-          command: [/opt/devbox/bin/worker-entrypoint]
+          # `command` replaces the image's ENTRYPOINT, so name tini here: it reaps orphaned processes.
+          command: [/usr/bin/tini, --, /opt/devbox/bin/worker-entrypoint]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

@@ -23,6 +23,11 @@ def main(container):
         assert unwanted not in processes, (unwanted, processes)
     assert 'sleep infinity' in processes, processes
     print('No server, ttyd or Chrome: passed')
+    assert sh(container, 'cat /proc/1/comm').stdout.strip() == 'tini'
+    orphan = sh(container, '(sleep 0.2 >/dev/null 2>&1 & echo $!)').stdout.strip()
+    time.sleep(1)
+    assert sh(container, f'test -e /proc/{orphan}', check=False).returncode != 0, 'orphan was not reaped'
+    print('tini is process 1 and reaps orphans: passed')
     user_status = '$HOME/.local/share/devbox/devbox-status'
     for pane, agent in (('1', 'claude'), ('2', 'codex')):
         payload = json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': agent})
