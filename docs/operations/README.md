@@ -16,7 +16,7 @@ To keep sessions running across devbox restarts on Kubernetes, run the [two-pod 
 
 ### Worker mode
 
-The same image can run as a headless **workers** pod: set the container command to `/opt/devbox/bin/worker-entrypoint`. It prepares the home directory, installs the remote helper from the image into `~/.local/share/devbox` (the same install a gateway's bootstrap performs), then idles under tini. It starts no HTTP server, ttyd or Chrome. A gateway runs sessions in it through a `kubernetes` environment.
+The same image can run as a headless **workers** pod: run `/opt/devbox/bin/worker-entrypoint` under `tini`, which reaps the processes that sessions leave behind. With Docker, set the container command to the script; the image's `tini` entrypoint stays. In Kubernetes, `command` replaces that entrypoint, so set `command: [/usr/bin/tini, --, /opt/devbox/bin/worker-entrypoint]`. The script prepares the home directory, installs the remote helper from the image into `~/.local/share/devbox` (the same install a gateway's bootstrap performs), then idles. It starts no HTTP server, ttyd or Chrome. A gateway runs sessions in it through a `kubernetes` environment.
 
 Use `/opt/devbox/bin/worker-ready` as the exec readiness probe. It succeeds once `zellij` and `python3` are on `PATH` and the helper is installed.
 
@@ -119,7 +119,7 @@ An agent on the workers pod reaches the gateway for `devbox spawn`, `kill`, `ope
 
 | Resource | Purpose |
 |---|---|
-| `devbox-workers` Deployment | Runs `/opt/devbox/bin/worker-entrypoint`, with `/opt/devbox/bin/worker-ready` as the readiness probe. It mounts the `devbox` PVC (home and the helper's state, `DEVBOX_STATE_DIR=/data/state`) and the `devbox-workspace` PVC. |
+| `devbox-workers` Deployment | Runs `/opt/devbox/bin/worker-entrypoint` under `tini`, with `/opt/devbox/bin/worker-ready` as the readiness probe. It mounts the `devbox` PVC (home and the helper's state, `DEVBOX_STATE_DIR=/data/state`) and the `devbox-workspace` PVC. |
 | `devbox-gateway` PVC (5Gi) | The gateway's own `/data`: session list, notes, access token, Chrome profile. The gateway no longer mounts `devbox` or `devbox-workspace`. |
 | `devbox` ServiceAccount, `devbox-exec` Role and RoleBinding | Lets the gateway `get` and `list` pods and `create` `pods/exec`, in the overlay's namespace and nothing else. The gateway pod mounts its token. |
 | `DEVBOX_DEFAULT_ENVIRONMENT=workers` on the gateway | Dashboard sessions and top-level `devbox spawn` start in the workers pod. The gateway has no `/workspace`, so `local` sessions there are for maintenance shells only. |
