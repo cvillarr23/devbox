@@ -150,6 +150,13 @@ def test_a_workers_gh_poll_is_not_comms():
     assert s['tool_turns'] == {}
 
 
+def test_a_haiku_call_is_priced_by_its_own_prompt_length():
+    call = lambda read: comms_cost.cost({'cache_read_input_tokens': read}, 'claude-haiku-5-5')  # noqa: E731
+    assert call(100_000) == pytest.approx(100_000 * .01 / 1e6)
+    assert call(100_001) == pytest.approx(100_001 * .05 / 1e6)
+    assert comms_cost.write_price('claude-haiku-5-5', 100_001) == pytest.approx(1.0 / 1e6)
+
+
 def test_comms_text_in_context_is_priced_at_write_then_read():
     s = comms_cost.summarise([comms_cost.analyse(pm_rows())])
     write = usd(create=1)

@@ -545,6 +545,7 @@ def append_notes(name, text):
 AGENTS = ("claude", "codex")
 # What spawn.json and resume.json record of a provider session: references and URLs, never a key.
 PROVIDER_KEYS = ("provider", "base_url", "key_ref", "small_model")
+LAUNCH_KEYS = ("agent", "model", "effort")
 PANE_RE = re.compile(r"^[0-9]{1,6}$")
 # Most urgent first; an acked "done" counts as idle.
 STATE_PRIORITY = {"waiting": 4, "working": 3, "done": 2, "unavailable": 1, "idle": 0}
@@ -1109,6 +1110,21 @@ def read_spawn(name):
     except ValueError:
         return {}
     return spawned if isinstance(spawned, dict) else {}
+
+
+def write_launch(name, spec):
+    """Record on the gateway which agent, model and effort a session was spawned with. A remote session's
+    spawn.json and resume.json are only on its target, so the stats would not know them."""
+    with _locked(name):
+        _atomic_write(os.path.join(session_dir(name), "launch.json"),
+                      json.dumps({k: _text(spec.get(k)) for k in LAUNCH_KEYS}) + "\n")
+
+
+def read_launch(folder):
+    """{agent, model, effort} of the session in FOLDER, live or archived, each "" when nothing recorded it. What
+    the hooks saw (resume.json) goes before what the spawn asked for."""
+    records = [_load(os.path.join(folder, f), {}) for f in ("resume.json", "launch.json", "spawn.json")]
+    return {k: next((r[k] for r in records if _text(r.get(k))), "") for k in LAUNCH_KEYS}
 
 
 def write_panes(name, spec):

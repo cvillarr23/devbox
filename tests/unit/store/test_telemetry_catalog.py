@@ -218,6 +218,10 @@ def test_the_values_match_the_rollup():
     assert {metric for _, metric in stats.SIGNAL_COUNTS} <= set(catalog.EVENTS)
 
 
+def test_families_an_older_gateway_sends_are_still_accepted():
+    assert {'opus-5-5', 'fable-5', 'opus', 'sonnet-5', 'sonnet-4', 'haiku-4-5', 'other'} <= set(catalog.FAMILIES)
+
+
 def test_the_bundled_skills_are_the_plugins_skills():
     found = sorted(p.name for p in (ROOT / 'plugins/devbox/skills').iterdir() if (p / 'SKILL.md').is_file())
     assert sorted(catalog.BUNDLED_SKILLS) == found, 'a new skill goes in BUNDLED_SKILLS in telemetry_catalog.py'

@@ -83,6 +83,40 @@ async def test_the_environment_default_applies_and_plan_overrides_it(rt):
     assert (spec['agent'], spec['provider']) == ('codex', '')
 
 
+def on_a_remote(rt, monkeypatch):
+    """Make RT's spawns land on a remote target, whose spawn.json and resume.json the gateway never has."""
+    local = rt.ensure
+
+    async def ensure(name, target='local', cwd='', **_):
+        entry = await local(name, target, cwd)
+        entry['target'] = {'type': 'ssh', 'host': 'build.example.com'}
+        return entry
+
+    async def start(name, spec, prompt, key=None):
+        rt.started.append((name, spec, key))
+    monkeypatch.setattr(rt, 'ensure', ensure)
+    monkeypatch.setattr(rt, '_start_agent', start)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('remote', [False, True])
+async def test_a_spawn_records_its_launch_on_the_gateway(rt, monkeypatch, remote):
+    if remote:
+        on_a_remote(rt, monkeypatch)
+    result, _, _ = await spawned(rt, model='opus', effort='high')
+    path = Path(store.session_dir(result['name'])) / 'launch.json'
+    assert json.loads(path.read_text()) == {'agent': 'claude', 'model': 'opus', 'effort': 'high'}
+
+
+@pytest.mark.asyncio
+async def test_a_launch_record_that_cannot_be_written_does_not_fail_the_spawn(rt, monkeypatch, capsys):
+    def broken(name, spec):
+        raise OSError('disk full')
+    monkeypatch.setattr(store, 'write_launch', broken)
+    result, _, _ = await spawned(rt, model='opus')
+    assert result['name'] in rt.sessions and 'disk full' in capsys.readouterr().out
+
+
 @pytest.mark.asyncio
 async def test_a_child_of_a_provider_session_starts_on_the_plan(rt):
     await spawned(rt, provider='glm', name='pm')

@@ -29,7 +29,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
-from devbox.agents.usage import PRICES  # noqa: E402
+from devbox.agents import usage as prices  # noqa: E402
 
 CHARS_PER_TOKEN = 3.8
 DEFAULT_MODEL = "opus-5-5"
@@ -47,15 +47,14 @@ LOOP = re.compile(r"\s*(until|while|sleep)\b")
 SPAWN_PROTOCOL = ("Your parent is `", "Your parent PM session is", "You were spawned by devbox session")
 
 
-def price_of(model):
-    """Per-million-token prices for MODEL, the default model's when the table has none."""
-    model = model or ""
-    return next((p for key, p in PRICES if key in model), None) or next(p for key, p in PRICES if key == DEFAULT_MODEL)
+def price_of(model, prompt=0):
+    """Per-million-token prices for a call to MODEL with PROMPT input tokens, the default model's when the table has none."""
+    return prices.price_of(model, prompt) or prices.price_of(DEFAULT_MODEL)
 
 
 def cost(usage, model):
     """USD for one API call. Cache writes without a TTL split count as 1-hour writes."""
-    price = price_of(model)
+    price = price_of(model, context_size(usage))
     split = usage.get("cache_creation") or {}
     write_5m = split.get("ephemeral_5m_input_tokens", 0)
     write_1h = split.get("ephemeral_1h_input_tokens", 0) if split else usage.get("cache_creation_input_tokens", 0)
@@ -69,8 +68,8 @@ def read_factor(model):
     return price["read"] / price["write_1h"]
 
 
-def write_price(model):
-    return price_of(model)["write_1h"] / 1e6
+def write_price(model, prompt=0):
+    return price_of(model, prompt)["write_1h"] / 1e6
 
 
 def context_size(usage):
@@ -241,7 +240,7 @@ def analyse(rows):
             seen.add(message.get("id"))
             usage = message.get("usage") or {}
             model = message.get("model")
-            call = {"w": cost(usage, model), "write": write_price(model), "read": read_factor(model), "ctx": context_size(usage), "cold": _cold(usage), "tools": len(blocks), "inputs": pending,
+            call = {"w": cost(usage, model), "write": write_price(model, context_size(usage)), "read": read_factor(model), "ctx": context_size(usage), "cold": _cold(usage), "tools": len(blocks), "inputs": pending,
                     "wake": _wake_kinds(wake_texts) if any(c == "wake" for c, _, _ in pending) else None,
                     "carry": dict(live)}
             for _, bucket, size in pending:

@@ -308,10 +308,10 @@ def _count_archived(rows, entry):
 
 def _count_session(row, entry, folder, role, car):
     """One ended session on the day it ended: its role, agent, env type, model family and effort, and its lifetime."""
-    launched = _read_json(os.path.join(folder, "resume.json")) or _read_json(os.path.join(folder, "spawn.json"))
-    agent = _enum(launched.get("agent") or car.get("agent"), AGENTS, "unknown")
+    launched = store.read_launch(folder)
+    agent = _enum(launched["agent"] or car.get("agent"), AGENTS, "unknown")
     row.add("agent.session", 1, role=role, agent=agent, env_type=_enum(car.get("env_type"), ENV_TYPES + ("other",), "unknown"),
-            family=_session_family(car, launched), effort=_enum(launched.get("effort"), EFFORTS, "default"))
+            **_model_fields(agent, car, launched))
     started, ended = entry.get("started_at"), entry.get("ended_at")
     if isinstance(started, (int, float)) and isinstance(ended, (int, float)) and ended >= started:
         row.observe("agent.lifetime_seconds", LIFETIME_EDGES, ended - started, role=role)
@@ -327,7 +327,14 @@ def _observe_turns(row, car, role):
         row.observe(metric, edges, sum(_number(d.get(key)) for d in days), role=role)
 
 
-def _session_family(car, launched):
+def _model_fields(agent, car, launched):
+    """The family and effort a session counts under. A session no agent ran in used no model, so it has neither."""
+    if agent == "unknown":
+        return {}
+    return {"family": _session_family(agent, car, launched), "effort": _enum(launched["effort"], EFFORTS, "default")}
+
+
+def _session_family(agent, car, launched):
     """The family a session ran on: the one it spent the most tokens with, else its launch model's."""
     spent = {}
     for counts in (car.get("days") or {}).values():
@@ -335,7 +342,12 @@ def _session_family(car, launched):
             spent[family] = spent.get(family, 0) + sum(_number(v) for v in (tokens or {}).values())
     if any(spent.values()):
         return _enum(max(spent, key=spent.get), FAMILIES, "other")
-    return usage.family(launched.get("model"))
+    return launch_family(agent, launched["model"])
+
+
+def launch_family(agent, model):
+    """The family of the MODEL an AGENT was launched with. Claude Code started without a model still runs a Claude one."""
+    return "claude" if agent == "claude" and not model else usage.family(model)
 
 
 def _backfill(folder, day):

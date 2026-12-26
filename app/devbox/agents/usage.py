@@ -8,12 +8,10 @@ import json
 import os
 import re
 
-# API-equivalent list prices in USD per million tokens, matched by a substring of the model id
-# (first match wins, so specific ids come first). An estimate: plans, discounts and price changes
-# are not reflected, and a model not listed has no cost.
-# Source: the claude-api skill's model table and prompt-caching notes (table cached 2026-09-25),
-# checked 2026-12-12. Cache writes are 1.25x the input price for the 5-minute TTL and 2x for the
-# 1-hour TTL; cache reads are 0.1x, except 0.05x on Opus 5.5 and 0.025x on Fable 5.1.
+# API-equivalent list prices in USD per million tokens, by model family (see `family`). An estimate:
+# plans, discounts and price changes are not reflected, and a model not listed has no cost.
+# Source: the pricing page on platform.claude.com, checked 2026-12-25. Cache writes are 1.25x the input
+# price for the 5-minute TTL and 2x for the 1-hour TTL; each model has its own cache read price.
 WRITE_5M, WRITE_1H = 1.25, 2.0
 
 
@@ -22,14 +20,31 @@ def _price(inp, out, read):
 
 
 PRICES = (
+    ('opus-5-6', _price(4.0, 20.0, 0.20)),
     ('opus-5-5', _price(4.0, 20.0, 0.20)),
-    ('fable-5', _price(10.0, 50.0, 0.25)),  # Fable 5.1; Fable 5 reads at 0.5, so its estimate is a little low
-    ('opus', _price(5.0, 25.0, 0.50)),  # Opus 5 and 4.x
-    ('sonnet-5', _price(2.0, 10.0, 0.20)),  # Sonnet 5 and 5.5
-    ('sonnet-4', _price(3.0, 15.0, 0.30)),
+    ('opus-5', _price(5.0, 25.0, 0.50)),
+    ('opus-4', _price(5.0, 25.0, 0.50)),  # Opus 4.5 to 4.8
+    ('sonnet-5-6', _price(2.0, 10.0, 0.10)),
+    ('sonnet-5-5', _price(2.0, 10.0, 0.10)),
+    ('sonnet-5', _price(2.0, 10.0, 0.20)),
+    ('sonnet-4', _price(3.0, 15.0, 0.30)),  # Sonnet 4, 4.5 and 4.6
+    ('fable-5-2', _price(8.0, 40.0, 0.20)),
+    ('fable-5-1', _price(10.0, 50.0, 0.25)),
+    ('fable-5', _price(10.0, 50.0, 1.00)),
+    ('haiku-5-5', _price(0.10, 0.50, 0.01)),
     ('haiku-4-5', _price(1.0, 5.0, 0.10)),
 )
-FAMILIES = tuple(key for key, _ in PRICES)  # a model's family is the PRICES entry it is priced by
+# A request whose prompt (input, cache reads and cache writes) is over LONG_PROMPT tokens is priced here in full.
+LONG_PROMPT = 100_000
+LONG_PRICES = {'haiku-5-5': _price(0.50, 2.50, 0.05)}
+# Versions that share a PRICES entry. Opus 4.0 cost more than the later 4.x, so it has no entry of its own.
+SHARED = {'opus-4': None, 'opus-4-5': 'opus-4', 'opus-4-6': 'opus-4', 'opus-4-7': 'opus-4', 'opus-4-8': 'opus-4',
+          'sonnet-4-5': 'sonnet-4', 'sonnet-4-6': 'sonnet-4'}
+LINES = ('opus', 'sonnet', 'haiku', 'fable', 'mythos')
+FAMILIES = tuple(key for key, _ in PRICES) + LINES + ('claude',)  # what `family` returns, besides 'other'
+MIXED_ALIASES = ('best', 'opusplan')  # Claude Code aliases that name no single line
+# A line and up to two version numbers of one or two digits, so a date after them is not a version.
+_MODEL = re.compile(r'(?<![a-z])(%s)(?![a-z])(?:[-.]?(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?)?' % '|'.join(LINES))
 TTL_5M, TTL_1H = 300, 3600
 # Context window in tokens. A transcript's model id carries no window, but the launch model does
 # for the extended one ("claude-opus-4-7[1m]"), so any model id naming it counts. The models that run
@@ -81,22 +96,49 @@ def _add(state, entry):
     for field, tokens in delta.items():
         totals[field] += tokens
         per_model[field] += tokens
-    state['last'] = {'context': delta['input'] + delta['read'] + delta['write_5m'] + delta['write_1h'],
+    prompt = delta['input'] + delta['read'] + delta['write_5m'] + delta['write_1h']
+    if _long_priced(model, prompt):
+        _add_long(per_model, delta)
+    state['last'] = {'context': prompt,
                      'at': entry.get('timestamp'), 'model': model,
                      'ttl': TTL_1H if w1 else TTL_5M if w5 else None}
+
+
+def _long_priced(model, prompt):
+    return prompt > LONG_PROMPT and family(model) in LONG_PRICES
+
+
+def _add_long(per_model, delta):
+    """Count a long request's tokens again as long_<field>: totals alone can't tell which requests were long. The
+    plain fields keep every token, so a reader that doesn't know these still counts them all."""
+    for field, tokens in delta.items():
+        per_model['long_' + field] = per_model.get('long_' + field, 0) + tokens
+
+
+def price_of(model, prompt=0):
+    """The per-million prices of one request to MODEL with PROMPT tokens of input, or None for a model not listed."""
+    if _long_priced(model, prompt):
+        return LONG_PRICES[family(model)]
+    return dict(PRICES).get(family(model))
 
 
 def cost(models):
     """USD for {model: tokens}, unrounded; None when any tokens belong to a model without a price."""
     total = 0.0
     for model, tokens in models.items():
-        price = next((p for key, p in PRICES if key in model), None)
+        price = price_of(model)
         if price is None:
             if any(tokens.values()):
                 return None
             continue
-        total += sum(tokens.get(field, 0) * price[field] for field in price) / 1_000_000
+        total += (sum(tokens.get(field, 0) * price[field] for field in price) + _long_extra(model, tokens, price)) / 1_000_000
     return total
+
+
+def _long_extra(model, tokens, price):
+    """What the long requests in TOKENS cost over PRICE, which already covers them once."""
+    long = LONG_PRICES.get(family(model))
+    return sum(tokens.get('long_' + field, 0) * (long[field] - price[field]) for field in price) if long else 0
 
 
 def _cost(models):
@@ -111,9 +153,16 @@ def _model_usage(models):
 
 
 def family(model):
-    """The model family of a model id, for counting: the PRICES key it matches (opus-5-5, sonnet-4, ...), or other."""
-    model = str(model or '').lower()
-    return next((f for f in FAMILIES if f in model), 'other')
+    """The model family of a model id, for counting: the PRICES key of a listed version (opus-5-5, sonnet-4, ...),
+    the line of an alias or a version not listed (opus), claude for any other Claude model, or other. An alias
+    never counts as a version: which one it means changes over time."""
+    model = str(model or '').lower().replace('[1m]', '')
+    found = _MODEL.search(model) if 'claude' in model else _MODEL.fullmatch(model)
+    if not found:
+        return 'claude' if 'claude' in model or model in MIXED_ALIASES else 'other'
+    version = '-'.join(part for part in found.groups() if part)
+    version = SHARED.get(version, version)
+    return version if version in FAMILIES else found.group(1)
 
 
 def parse_context_window(text):
@@ -156,13 +205,13 @@ def _extended(model):
 
 def _turn_cost(context, model):
     """USD to read CONTEXT tokens from a warm cache: what each further turn costs at least. None for a model without a price."""
-    price = next((p for key, p in PRICES if key in model), None)
+    price = price_of(model, context)
     return None if price is None else round(context * price['read'] / 1_000_000, 4)
 
 
 def _cold_cost(context, model):
     """USD to write CONTEXT tokens to the cache again: what a wake after the cache expired costs, at the 1-hour write price. None for a model without a price."""
-    price = next((p for key, p in PRICES if key in model), None)
+    price = price_of(model, context)
     return None if price is None else round(context * price['write_1h'] / 1_000_000, 4)
 
 
@@ -216,7 +265,8 @@ def summarize(path, keep=True):
 
     `ttl` is the cache lifetime the last turn recorded (seconds), None when it recorded none.
     `last_at` is that turn's ISO timestamp; warmth is the caller's to work out from it.
-    `models` is {model: {totals, cost}}: the same totals split by the model that spent them.
+    `models` is {model: {totals, cost}}: the same totals split by the model that spent them. A model in LONG_PRICES
+    also has long_<field> totals, the part of each field that long requests spent.
     With KEEP False the running totals are not cached: for a transcript read once, like an ended session's."""
     try:
         with open(path, 'rb') as f:

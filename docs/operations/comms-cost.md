@@ -22,7 +22,7 @@ A transcript is in the window when its file was last written inside it. Sessions
 ## Method
 
 - Each API call is counted once, deduplicated by `message.id` (Claude Code writes one line per content block).
-- A call is priced in API-equivalent USD with its own model's row of `PRICES` in `app/devbox/agents/usage.py`: input, 5-minute and 1-hour cache writes (1.25x and 2x input), cache reads (the model's read price, 0.05x input on Opus 5.5) and output. A write without a TTL split counts as a 1-hour write. A model the table doesn't know is priced as Opus 5.5.
+- A call is priced in API-equivalent USD with its own model's row of `PRICES` in `app/devbox/agents/usage.py`: input, 5-minute and 1-hour cache writes (1.25x and 2x input), cache reads (the model's read price, 0.05x input on Opus 5.5) and output. A Haiku 5.5 call is priced by its own prompt length. A write without a TTL split counts as a 1-hour write. A model the table doesn't know is priced as Opus 5.5.
 - **Wake:** a call whose only new input is a devbox nudge (`N devbox message(s): run devbox-msg inbox --unread`), a devbox Stop block, or a hook-injected message block (it starts with the trust note).
 - **Episode:** the calls from one input that isn't a tool result (a human prompt, a wake, a background task notice) up to the next one. The first call is the least a wake costs. The whole episode includes the work the agent then does.
 - **Cold:** a call that wrote back more than half of its context, because its cache had expired.

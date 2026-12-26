@@ -45,7 +45,7 @@ Skills bundled with devbox or from a public plugin are sent by name. Any other s
 ## Agent fields
 
 - **`agent.session`** is counted once, on the day a session ended.
-  - `family` is the model family the session spent the most tokens with. With no spend, it is the family of the model the session was launched with (`spawn.json`, or the model the hooks recorded). An unknown model is `other`.
+  - `family` is the model family the session spent the most tokens with. With no spend, it is the family of the model the session was launched with (the model the hooks recorded, else `launch.json` or `spawn.json`). [Model families](usage.md#model-families) lists the values. A session no agent ran in is sent without `family` and `effort`.
   - `effort` is the effort it was launched with, or `default` when none was named.
 - **`agent.skill`** is counted each time Claude calls its Skill tool (the `PreToolUse` hook).
   - The hook leaves only the skill's name in the session's spool. The gateway turns it into a catalog name when it counts it, and a private name is never counted or stored.
@@ -89,16 +89,16 @@ Schema version: 1.
 | `agent.answers` | 1 | histogram | counts over edges 0, 1, 2, 5, 10, 20, 50, 100, 200 | `role`: pm, worker | Answers the agent finished, per ended session. |
 | `agent.compact` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Context compactions. |
 | `agent.context_high` | 1 | counter | int from 0 to 1000000000 | none | Times a session's context ran high. |
-| `agent.cost_usd` | 1 | counter | number from 0 to 1000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Estimated cost in US dollars, by model family and role. |
+| `agent.cost_usd` | 2 | counter | number from 0 to 1000000 | `family`: one of 20 values, listed below<br>`role`: pm, worker | Estimated cost in US dollars, by model family and role. |
 | `agent.idle_seconds` | 1 | histogram | counts over edges 60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400 | `role`: pm, worker | Seconds finished answers waited for the next prompt, per ended session. |
 | `agent.lifetime_seconds` | 1 | histogram | counts over edges 300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800 | `role`: pm, worker | How long sessions lived, from start to end. |
 | `agent.mcp` | 1 | counter | int from 0 to 1000000000 | `server`: devbox, other<br>`role`: pm, worker | MCP tool calls, by server: devbox's own, any other as other. |
 | `agent.prompts` | 1 | histogram | counts over edges 0, 1, 2, 5, 10, 20, 50, 100, 200 | `role`: pm, worker | Prompts the user sent, per ended session. |
-| `agent.session` | 2 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`effort` (optional): minimal, low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
-| `agent.skill` | 1 | counter | int from 0 to 1000000000 | `skill`: one of 27 values, listed below<br>`family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker | Skill uses: a bundled or public skill by name, any other skill as other. |
+| `agent.session` | 3 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): one of 20 values, listed below<br>`effort` (optional): minimal, low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
+| `agent.skill` | 2 | counter | int from 0 to 1000000000 | `skill`: one of 27 values, listed below<br>`family`: one of 20 values, listed below<br>`role`: pm, worker | Skill uses: a bundled or public skill by name, any other skill as other. |
 | `agent.subagent_seconds` | 1 | counter | number from 0 to 100000000 | `role`: pm, worker | Seconds subagents ran. |
 | `agent.subagents` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Subagents that finished. |
-| `agent.tokens` | 1 | counter | number from 0 to 1000000000000 | `family`: opus-5-5, fable-5, opus, sonnet-5, sonnet-4, haiku-4-5, other<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
+| `agent.tokens` | 2 | counter | number from 0 to 1000000000000 | `family`: one of 20 values, listed below<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
 | `agent.tool_failures` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Tool calls that failed. |
 | `agent.waiting_seconds` | 1 | histogram | counts over edges 60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400 | `role`: pm, worker | Seconds permission requests waited for the user, per ended session. |
 | `cli.command` | 1 | counter | int from 0 to 1000000000 | `command`: one of 63 values, listed below<br>`result`: ok, error, refused | devbox CLI commands that reached the gateway, by command and result. |
@@ -122,6 +122,8 @@ Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubern
 `command`: `todo.add`, `todo.start`, `todo.done`, `todo.block`, `todo.complete`, `todo.list`, `needs.add`, `needs.list`, `needs.done`, `needs.dismiss`, `needs.merge`, `board.show`, `board.order`, `board.dep`, `journal.add`, `journal.import`, `journal.list`, `handoff.write`, `handoff.show`, `widget.list`, `widget.get`, `widget.set`, `widget.patch`, `succeed`, `session.set`, `wait-ci`, `watch.child`, `watch.pr`, `watch.run`, `watch.list`, `watch.cancel`, `attention.dismiss`, `attention.snooze`, `attention.seen`, `attention.unseen`, `attention.workflow`, `doctor`, `report`, `stats`, `telemetry.on`, `telemetry.off`, `telemetry.status`, `update`, `env.list`, `env.bootstrap`, `forward`, `spawn`, `kill`, `adopt`, `detach`, `events`, `prompts`, `wait`, `msg.send`, `msg.config`, `msg.inbox`, `msg.ack`, `msg.who`, `notes.cat`, `notes.append`, `notes.write`, `open`, `other`.
 
 `exc_type`: `arithmeticerror`, `assertionerror`, `attributeerror`, `baseexception`, `baseexceptiongroup`, `blockingioerror`, `brokenpipeerror`, `buffererror`, `childprocesserror`, `connectionabortederror`, `connectionerror`, `connectionrefusederror`, `connectionreseterror`, `eoferror`, `exception`, `exceptiongroup`, `fileexistserror`, `filenotfounderror`, `floatingpointerror`, `generatorexit`, `importerror`, `indentationerror`, `indexerror`, `interruptederror`, `isadirectoryerror`, `keyboardinterrupt`, `keyerror`, `lookuperror`, `memoryerror`, `modulenotfounderror`, `nameerror`, `notadirectoryerror`, `notimplementederror`, `oserror`, `overflowerror`, `permissionerror`, `processlookuperror`, `recursionerror`, `referenceerror`, `runtimeerror`, `stopasynciteration`, `stopiteration`, `syntaxerror`, `systemerror`, `systemexit`, `taberror`, `timeouterror`, `typeerror`, `unboundlocalerror`, `unicodedecodeerror`, `unicodeencodeerror`, `unicodeerror`, `unicodetranslateerror`, `valueerror`, `zerodivisionerror`, `other`.
+
+`family`: `opus-5-6`, `opus-5-5`, `opus-5`, `opus-4`, `sonnet-5-6`, `sonnet-5-5`, `sonnet-5`, `sonnet-4`, `fable-5-2`, `fable-5-1`, `fable-5`, `haiku-5-5`, `haiku-4-5`, `opus`, `sonnet`, `haiku`, `fable`, `mythos`, `claude`, `other`.
 
 `feature`: `pm_maximize`, `pm_rail`, `prompt_card`, `widget_needs`, `widget_todo`, `widget_activity`, `widget_notes`, `widget_work`, `widget_settings`, `widget_agents`, `widget_usage`, `other`.
 
@@ -150,6 +152,7 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 - Adding an event, an optional field or an enum value bumps that event's `v`.
 - Removing or retyping a field bumps the schema version.
 - A collector accepts its schema version and the one before.
+- Update the collector before its senders. An older collector refuses a whole row that has a value it doesn't know, such as a new model family. The sender offers refused closed days again until they are 14 days old, so they arrive once the collector is updated.
 - A sender below the collector's minimum schema stops sending until it is updated.
 
 ## Scrubbing
@@ -157,7 +160,7 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 `app/devbox/store/telemetry_scrub.py` turns raw measurements into catalog values and checks each row once more before it is buffered or sent. It runs after the catalog check, in the pusher and in `devbox telemetry show`.
 
 - **Buckets.** Durations use the catalog's fixed edges, a value on an edge falls in the bucket below it. Tokens and cost are exact daily sums, not buckets. Rows are per UTC day, so no timestamp is cut.
-- **Names.** A model id maps to a catalog family, any other id to `other`. A skill is named only if it is bundled or public (`plugin:skill` is written `plugin.skill`), else `other`. Nothing is hashed with a salt, so a private skill name leaves no trace.
+- **Names.** A model id maps to a catalog family, and one that is not Claude to `other`. A skill is named only if it is bundled or public (`plugin:skill` is written `plugin.skill`), else `other`. Nothing is hashed with a salt, so a private skill name leaves no trace.
 - **Code location.** An exception is sent as the first 8 hex characters of the SHA-256 of the innermost devbox frame's `module:function`, which is the same on every install. With no devbox frame it is `<external>`. No path, line, message or local is read. `devbox telemetry show` also prints the readable `module:function`.
 - **Rare combinations.** `fold_rare` folds a counter below 3 for the day into `other` where the field allows it. The pusher decides whether to call it.
 - **Scanner.** `scan` looks at every string in a row, keys included. Any match drops the whole row and counts it under `telemetry.dropped{reason}`. The row is never redacted and sent. It matches tokens and keys, long hex and base64 runs, emails, URLs, IP addresses, absolute paths, hostnames and this machine's user and host name. The reasons are `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname` and `identity`.

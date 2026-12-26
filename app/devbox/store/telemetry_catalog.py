@@ -163,7 +163,9 @@ class Event:
 ROLES = ("pm", "worker")
 AGENTS = ("claude", "codex", "unknown")
 ENV_TYPES = ("local", "ssh", "kubernetes", "other", "unknown")
-FAMILIES = ("opus-5-5", "fable-5", "opus", "sonnet-5", "sonnet-4", "haiku-4-5", "other")  # usage.FAMILIES, then other
+FAMILIES = ("opus-5-6", "opus-5-5", "opus-5", "opus-4", "sonnet-5-6", "sonnet-5-5", "sonnet-5", "sonnet-4",
+            "fable-5-2", "fable-5-1", "fable-5", "haiku-5-5", "haiku-4-5",
+            "opus", "sonnet", "haiku", "fable", "mythos", "claude", "other")  # usage.FAMILIES, then other
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "default")  # spawn.EFFORTS of both agents, then default
 TOKEN_KINDS = ("input", "output", "read", "write")
 ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
@@ -238,15 +240,15 @@ def _histogram(name, purpose, edges, v=1, **fields):
 
 
 EVENTS = {e.name: e for e in (
-    _counter("agent.session", "Sessions that ended, by role, agent, env type, model family and effort.", v=2,
+    _counter("agent.session", "Sessions that ended, by role, agent, env type, model family and effort.", v=3,
              role=role, agent=Field(Enum(AGENTS)), env_type=Field(Enum(ENV_TYPES)),
              family=Field(Enum(FAMILIES), optional=True), effort=Field(Enum(EFFORTS), optional=True)),
-    _counter("agent.tokens", "Tokens spent, by model family, role and token kind.", Number(0, 10**12),
+    _counter("agent.tokens", "Tokens spent, by model family, role and token kind.", Number(0, 10**12), v=2,
              family=family, role=role, kind=Field(Enum(TOKEN_KINDS))),
-    _counter("agent.cost_usd", "Estimated cost in US dollars, by model family and role.", Number(0, 10**6),
+    _counter("agent.cost_usd", "Estimated cost in US dollars, by model family and role.", Number(0, 10**6), v=2,
              family=family, role=role),
     _counter("pr.merged", "Pull requests merged, by the role of the session that opened them.", role=role),
-    _counter("agent.skill", "Skill uses: a bundled or public skill by name, any other skill as other.",
+    _counter("agent.skill", "Skill uses: a bundled or public skill by name, any other skill as other.", v=2,
              skill=Field(Enum(BUNDLED_SKILLS + PUBLIC_SKILLS + ("other",))), family=family, role=role),
     _counter("agent.mcp", "MCP tool calls, by server: devbox's own, any other as other.",
              server=Field(Enum(MCP_SERVERS)), role=role),

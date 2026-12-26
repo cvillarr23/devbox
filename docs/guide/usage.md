@@ -5,7 +5,7 @@ For each session with a Claude agent, devbox shows what the next reply will cost
 - **Context** is the input, cache-read and cache-creation tokens of the latest assistant turn: what the next reply re-sends.
 - **Cache warmth** compares the time since that turn with the cache lifetime the transcript recorded. Under half of it is *warm*, under all of it *cooling*, past it *cold*. A cold cache is re-read at full price, so a large cold session is the one to hand off (`devbox-handoff`) and `/clear` rather than continue. The lifetime is 1 hour when the turn wrote `ephemeral_1h_input_tokens`, 5 minutes when it wrote `ephemeral_5m_input_tokens`. When the transcript records neither, only the age shows.
 - **Totals** are input, output, cache-read and cache-write tokens over the whole transcript. A turn that Claude Code wrote several times (one line per content block) is counted once.
-- **Cost** is an *estimate*: the totals priced at a small table of API list prices per model (`PRICES` in `app/devbox/agents/usage.py`, with its source and date; cache writes are 1.25x input for 5m and 2x for 1h). It ignores plan discounts and price changes, and is empty for a model the table doesn't know. Update the table when prices change.
+- **Cost** is an *estimate*: the totals priced at a small table of API list prices per model (`PRICES` in `app/devbox/agents/usage.py`, with its source and date; cache writes are 1.25x input for 5m and 2x for 1h). It ignores plan discounts and price changes, and is empty for a model the table doesn't know. Haiku 5.5 costs more for a request whose prompt is over 100,000 tokens, cached tokens included, so each request is priced by its own length. A helper older than this split sends none, and its Haiku 5.5 requests all get the short-prompt price. Update the table when prices change.
 
 Where it shows: the **Usage** widget on the session page, and a context size plus warmth chip on each row of the PM workspace rail. The chip is recomputed from the last turn's time whenever the row redraws.
 
@@ -22,17 +22,33 @@ The `usage` helper feature announces this. A gateway shows no usage for a helper
 What it counts:
 
 - **Sessions** that ended in the span, by role (`pm` for a session that had children, else `worker`), agent and environment type, with the median and 90th percentile lifetime, and the **PRs merged** (a `pr` event reaching `merged` in a session's own log, each PR once).
-- **Cost and tokens** per day and per model family (the price-table entry a model matches, such as `opus-5-5`, `sonnet-4` or `haiku-4-5`, else `other`), PM vs worker, and the cost per merged PR. These are the same list-price estimates as above. A day's spend is what the agents spent on that UTC day, whatever day their session ended.
+- **Cost and tokens** per day and per [model family](#model-families), PM vs worker, and the cost per merged PR. These are the same list-price estimates as above. A day's spend is what the agents spent on that UTC day, whatever day their session ended.
 - **Reliability**, per 100 ended sessions: stop failures, stuck and stalled children (when they open, not when they clear), CI given up on, failed or refused user actions, tool failures, compactions and children past `context_high`. It also shows how long the status hub's once-a-second tick takes (p50 and p95) and how many ticks failed.
 
 Where the numbers come from:
 
 - The status hub keeps a small sidecar in each session's folder, `stats.json`. It holds the tokens and cost the session's agent spent and the tool failures and subagents its hooks counted, split by UTC day. Hook signals are dropped when an agent ends, so the sidecar is what keeps them, and it moves into the archive with the session folder. It works the same for remote sessions, from the usage and signals in the helper's status snapshot.
+- `launch.json`, in the gateway's folder of each spawned session, holds the agent, model and effort it was launched with. A remote session's own records are only on its target.
 - `history.jsonl` provides ended sessions. Each session's event log provides reliability events and merged PRs: only an event's type, time, action, result and PR ref are read, never its text.
 - A session that ended before sidecars existed has its last transcript read once instead, and its whole total counts on the day it ended. It has no tool-failure count. A session already running when sidecars arrived counts its spend so far on the day it is first seen.
 - Status-tick timings are kept in memory and written to `<state>/stats/perf.json` every 5 minutes and at shutdown.
 
-The rollup is `<state>/stats/daily.jsonl`, with one row per UTC day. A closed day is computed once and kept; today is computed again on every read. Rows hold only counts, durations, tokens, costs and enum fields (role, agent, model family, environment type, event kind). They have no session names, titles, URLs, paths or text. The files are `0600` in a `0700` folder. Each row is a list of `counters` and `histograms` keyed by a name and its fields (for example `agent.cost_usd {family, role}` or `perf.status_tick_seconds`), so the planned telemetry collector can reuse them. Percentiles are read from fixed histogram buckets, interpolated inside the bucket.
+The rollup is `<state>/stats/daily.jsonl`, with one row per UTC day. A closed day is computed once and kept, with the prices and families of that time; today is computed again on every read. Rows hold only counts, durations, tokens, costs and enum fields (role, agent, model family, environment type, event kind). They have no session names, titles, URLs, paths or text. The files are `0600` in a `0700` folder. Each row is a list of `counters` and `histograms` keyed by a name and its fields (for example `agent.cost_usd {family, role}` or `perf.status_tick_seconds`), so the planned telemetry collector can reuse them. Percentiles are read from fixed histogram buckets, interpolated inside the bucket.
+
+### Model families
+
+A session counts under the family it spent the most tokens with. Before it has spent any, it counts under the model it was launched with.
+
+| Family | Models |
+|---|---|
+| `opus-5-6`, `sonnet-5-5`, `haiku-5-5` and so on | A version in the price table. `opus-4` is Opus 4.5 to 4.8, and `sonnet-4` is Sonnet 4, 4.5 and 4.6. |
+| `opus`, `sonnet`, `haiku`, `fable`, `mythos` | A session launched with an alias that has not reported its real model, or a version the price table doesn't list. Neither has a cost. |
+| `claude` | A Claude Code session whose model isn't known. |
+| `other` | A model that is not Claude. |
+
+A session no agent ran in has the agent `unknown` and no family or effort. Effort `default` means the session was launched without one, or the gateway has no record of its launch: a remote session that devbox did not spawn, or one from before the gateway kept `launch.json`.
+
+Closed days from before these families keep the old ones: there, `opus` is Opus 5.6, 5 and 4.x, `sonnet-5` is every Sonnet 5.x, `fable-5` is every Fable 5.x, and an alias or a session with no agent can be `other`.
 
 ### Collecting other installs' numbers
 
