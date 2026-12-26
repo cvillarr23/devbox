@@ -30,4 +30,5 @@ print('keychain:', json.dumps(results.get('update'), indent=1))
 print('\n'.join(['missing: ' + ', '.join(missing)] * bool(missing) + bad) or 'every step reported')
 sys.exit(bool(missing or bad))
 PY
+${wrap[@]+"${wrap[@]}"} python3 "$spike/kit/hand.py" "$kit" http://127.0.0.1:17680 "$dir/state/access-token"
 rm "$kit/results.json"

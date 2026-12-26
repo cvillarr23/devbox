@@ -62,5 +62,6 @@ default:
     NSApplication.shared.setActivationPolicy(.regular)
     NSApplication.shared.activate(ignoringOtherApps: true)
     notifier.post()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 120) { notifier.finish("no answer in two minutes") }
     NSApplication.shared.run()
 }

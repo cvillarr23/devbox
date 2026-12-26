@@ -92,7 +92,9 @@
     await settled(pane.term);
     const text = 'the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox';
     // Zellij sometimes answers "There is no active session!", so both actions are tried until they work.
-    await run(pane, `until zellij action new-pane -d down -- sh -c 'sleep 6; for i in 1 2 3 4; do yes "${text}" | head -c ${mb}000000; done; echo; echo KIT-END; sleep 600'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done`, 1500);
+    const split = rendered(pane.term, () => screen(pane.term).some((l) => l.includes('KIT-SPLIT')), 15000);
+    pane.type(`until zellij action new-pane -d down -- sh -c 'sleep 8; for i in 1 2 3 4; do yes "${text}" | head -c ${mb}000000; done; echo; echo KIT-END; sleep 600'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done; printf 'KIT-%s\\n' SPLIT\r`);
+    if (await split === null) throw new Error('Zellij did not split the screen');
     await run(pane, 'clear; cat >/dev/null');
     const start = cursor(pane.term);
     if (start.y > pane.term.rows / 2) throw new Error('the upper pane did not get the focus');

@@ -1,5 +1,6 @@
-//! Does an updated Mac app keep its keychain item and its permission to notify? Asked of an app signed ad hoc and
-//! of one signed with a self-made certificate, each replaced by its next version in place.
+//! Does an updated Mac app keep its keychain item and its permission to notify? Asked of an app signed ad hoc, with
+//! a self-made certificate, and with the free Apple Development certificate if this Mac has one. Each is replaced by
+//! its next version in place.
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -16,7 +17,10 @@ struct Update {
 /// No questions asked: with prompts turned off, a read that would prompt fails.
 pub fn keychain(home: &Path) -> Value {
     let mut results = Map::new();
-    for signing in ["adhoc", "cert"] {
+    if let Err(reason) = sign_with_apple_certificate(home) {
+        results.insert("apple".into(), format!("not measured: {reason}").into());
+    }
+    for signing in ["adhoc", "cert", "apple"].into_iter().filter(|s| home.join("update").join(s).exists()) {
         let update = Update::new(home, signing);
         results.insert(signing.into(), update.keychain().unwrap_or_else(|error| json!({"error": error})));
         update.uninstall();
@@ -24,11 +28,35 @@ pub fn keychain(home: &Path) -> Value {
     results.into()
 }
 
+/// Signs copies of the two versions with the first Apple Development certificate. macOS may ask to use its key.
+fn sign_with_apple_certificate(home: &Path) -> Result<(), String> {
+    let identity = apple_identity().ok_or("this Mac has no Apple Development certificate")?;
+    let (from, to) = (home.join("update/adhoc"), home.join("update/apple"));
+    let _ = std::fs::remove_dir_all(&to);
+    let done = |command: &mut Command| command.stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let signed = done(Command::new("ditto").arg(&from).arg(&to))
+        && ["1", "2"].iter().all(|version| {
+            done(Command::new("codesign").args(["--force", "--identifier", "dev.devbox.kit.update", "--sign", &identity]).arg(to.join(version).join(APP)))
+        });
+    if !signed {
+        let _ = std::fs::remove_dir_all(&to);
+        return Err("signing with the Apple Development certificate failed".into());
+    }
+    Ok(())
+}
+
+fn apple_identity() -> Option<String> {
+    let output = Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output().ok()?;
+    let listed = String::from_utf8_lossy(&output.stdout).into_owned();
+    listed.lines().find(|l| l.contains("\"Apple Development"))?.split_whitespace().nth(1).map(String::from)
+}
+
 /// Sends a notification from version 1 and then from version 2. ASK puts a question to the user.
 pub fn notifications(home: &Path, ask: impl Fn(&str) -> Result<String, String>) -> Result<Value, String> {
-    let update = Update::new(home, "cert");
+    let signing = if home.join("update/apple").exists() { "apple" } else { "cert" };
+    let update = Update::new(home, signing);
     println!("\nA small app called Kit Update asks to send notifications. Please allow it.");
-    let mut results = Map::new();
+    let mut results = Map::from_iter([("signing".to_string(), signing.into())]);
     for version in ["1", "2"] {
         update.install(version)?;
         let outcome = update.notify()?;

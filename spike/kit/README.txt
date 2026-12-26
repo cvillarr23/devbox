@@ -21,6 +21,10 @@ It doesn't touch your other sessions. If it can't kill one, it says so.
 On a Mac it also stores one keychain item called dev.devbox.kit.update, reads it back and removes it, to see
 whether an updated app still may read it.
 
+Optional, on a Mac with Xcode: sign in to Xcode with a free Apple account (Settings, Accounts), choose Manage
+Certificates and add an Apple Development certificate. The kit then tests that one too. macOS asks once whether
+codesign may use its key.
+
 results.json holds only numbers, versions, your answers, and the operating system, processor and graphics card.
 It has no address, token or session name. Please read it before you share it.
 

@@ -275,8 +275,15 @@ async fn flood(kit: &Kits, cx: &mut AsyncWindowContext) -> Result<Value> {
     let id = open(kit, Some(slot), LARGE, cx).await?;
     settled(kit, cx).await?;
     let text = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox";
-    let print = format!("sleep 6; for i in 1 2 3 4; do yes \"{text}\" | head -c 50000000; done; echo; echo KIT-END; sleep 600");
-    run(kit, id, &format!("until zellij action new-pane -d down -- sh -c '{print}'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done"), cx).await?;
+    let print = format!("sleep 8; for i in 1 2 3 4; do yes \"{text}\" | head -c 50000000; done; echo; echo KIT-END; sleep 600");
+    type_text(kit, id, &format!("until zellij action new-pane -d down -- sh -c '{print}'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done; printf 'KIT-%s\\n' SPLIT\r"), cx)?;
+    let limit = Instant::now() + Duration::from_secs(15);
+    while !shows_line(kit, id, "KIT-SPLIT", cx) {
+        if Instant::now() > limit {
+            return Err("Zellij did not split the screen".into());
+        }
+        sleep(50, cx).await;
+    }
     run(kit, id, "clear; cat >/dev/null", cx).await?;
     let first = with(kit, cx, |kit, _| kit.pane(id).cursor())?;
     if first.line.0 > LARGE.rows as i32 / 2 {
