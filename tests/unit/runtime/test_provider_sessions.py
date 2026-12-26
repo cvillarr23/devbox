@@ -466,29 +466,42 @@ async def test_the_model_lists_context_narrows_the_compaction_window(rt, monkeyp
     from devbox.runtime import provider_models
     asked = []
 
-    async def context_of(ident, model, timeout):
-        asked.append((ident, model))
+    async def context_of(ident, model, timeout, login_remote=None):
+        asked.append((ident, model, login_remote))
         return 128_000
     monkeypatch.setattr(provider_models, 'context_of', context_of)
     result, spec, _ = await spawned(rt, provider='glm')
-    assert asked == [('glm', 'z-ai/glm-5')] and spec['autocompact'] == 128_000 and 'warning' not in result
+    assert asked == [('glm', 'z-ai/glm-5', None)] and spec['autocompact'] == 128_000 and 'warning' not in result
     providers.save('wide', {'anthropic_url': URL, 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm', 'context': 100_000})
     _, spec, _ = await spawned(rt, provider='wide')
     assert spec['autocompact'] == 100_000  # the Settings context, smaller than the listed one, wins
 
 
 @pytest.mark.asyncio
+async def test_a_spawn_tells_the_model_list_where_a_remote_login_lives(rt, monkeypatch):
+    from devbox.runtime import provider_models
+    asked = []
+
+    async def context_of(ident, model, timeout, login_remote=None):
+        asked.append(login_remote)
+    monkeypatch.setattr(provider_models, 'context_of', context_of)
+    monkeypatch.setattr(rt, 'login_remote', lambda: 'far')
+    await spawned(rt, provider='glm')
+    assert asked == ['far']
+
+
+@pytest.mark.asyncio
 async def test_an_unreadable_model_list_keeps_the_settings_context(rt, monkeypatch):
     from devbox.runtime import provider_models
 
-    async def context_of(ident, model, timeout):
+    async def context_of(ident, model, timeout, login_remote=None):
         raise RuntimeError('down')
     monkeypatch.setattr(provider_models, 'context_of', context_of)
     _, spec, _ = await spawned(rt, provider='glm')
     assert spec['autocompact'] == 200_000
     providers.save('bare', {'anthropic_url': URL, 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm'})
 
-    async def listed(ident, model, timeout):
+    async def listed(ident, model, timeout, login_remote=None):
         return 120_000
     monkeypatch.setattr(provider_models, 'context_of', listed)
     result, spec, _ = await spawned(rt, provider='bare')

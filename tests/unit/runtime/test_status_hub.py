@@ -1456,10 +1456,13 @@ async def test_cold_model_lists_are_fetched_a_few_at_a_time_and_a_failing_one_ba
     monkeypatch.setattr(status_hub.providers, 'load', lambda: {i: {'anthropic_url': 'https://x.example.com', 'models': 'opencode'} for i in 'abc'})
     monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf: False)
     now, asked, gate = [1000.0], [], asyncio.Event()
+    logins = set()
+    monkeypatch.setattr(rt, 'login_remote', lambda: 'far')
     monkeypatch.setattr(status_hub.time, 'monotonic', lambda: now[0])
 
-    async def list_models(ident, timeout):
+    async def list_models(ident, timeout, login_remote=None):
         asked.append(ident)
+        logins.add(login_remote)
         await gate.wait()
         return {'models': [], 'error': 'HTTP 500'}
     monkeypatch.setattr(provider_models, 'list_models', list_models)
@@ -1471,6 +1474,7 @@ async def test_cold_model_lists_are_fetched_a_few_at_a_time_and_a_failing_one_ba
     await tick()
     await tick()
     assert asked == ['a', 'b']  # two at a time; a running ask isn't started again
+    assert logins == {'far'}
     gate.set()
     await tick()
     assert asked == ['a', 'b', 'c']
