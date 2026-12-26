@@ -10,7 +10,8 @@ TEXT_MAX bytes; lists are capped, so the file stays small however long the sessi
     session_id   the agent conversation these belong to; a new one starts from nothing
     subagents    {active: [{id, type, started}], done, seconds}   SubagentStart/Stop
     compact      {at, trigger, count}                             PreCompact
-    failures     {count, last: {at, tool, error}}                 PostToolUseFailure
+    failures     {count, last: {at, tool, error},                 PostToolUseFailure
+                  by: {"tool/cause": count}}, from TOOLS and CAUSES
     checkpoints  [{at, kind: commit|pr|issue|artifact, text}], newest last
                                                                   PostToolUse of `git commit`, `gh pr create`,
                                                                   `gh issue create|edit` and an Artifact publish
@@ -44,6 +45,27 @@ _PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 _GH_ISSUE_WRITE = re.compile(r"(?:^|[\s;&|(])gh\s+issue\s+(?:create|edit)\b")
 _ISSUE_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/issues/\d+")
 _ARTIFACT_URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w-]+")
+
+DEVBOX_MCP_SERVERS = ("devbox", "plugin_devbox_devbox")
+# What a failed tool call is counted under: built-in tools by their lowercased name, MCP tools as devbox's or
+# another server's, everything else as other. A custom tool's name is never kept.
+BUILTIN_TOOLS = ("bash", "powershell", "read", "write", "edit", "notebookedit", "glob", "grep", "webfetch", "websearch",
+                 "agent", "task", "skill", "toolsearch", "artifact", "askuserquestion", "exitplanmode", "monitor",
+                 "todowrite")
+TOOLS = BUILTIN_TOOLS + ("mcp_devbox", "mcp_other", "other")
+CAUSES = ("denied", "timeout", "exit_nonzero", "not_found", "invalid_input", "other")
+SHELL_TOOLS = ("bash", "powershell")
+_EXIT_CODE = re.compile(r"Exit code [1-9]\d*")
+_SHELL_TIMEOUT = re.compile(r"^Command timed out after ", re.MULTILINE)
+# Matched at the start of the first line only: text further in may be quoted from a file or a server.
+_CAUSE_PATTERNS = tuple((cause, re.compile(pattern)) for cause, pattern in (
+    ("denied", r"Permission (to use .+ has been|for this (action|command) was) denied|The user doesn't want to proceed"
+               r"|EACCES\b|EPERM\b|Request failed with status code (401|403)\b"),
+    ("timeout", r"MCP error -32001\b|ETIMEDOUT\b|Request timed out|timeout of \d+ ?ms exceeded|Command timed out after "),
+    ("not_found", r"File does not exist|File not found|ENOENT\b|(Error: )?No such tool"
+                  r"|String to replace not found|Request failed with status code 404\b"),
+    ("invalid_input", r"InputValidationError|Input validation error|MCP error -32602\b"),
+))
 
 
 def update(signals, payload, now):
@@ -147,10 +169,43 @@ def _tool_failure(signals, payload, now):
     """A failed tool call; the user interrupting one isn't a failure."""
     if payload.get("is_interrupt") is True:
         return None
-    count = (signals.get("failures") or {}).get("count", 0) + 1
+    old = signals.get("failures") or {}
     last = {"at": now, "tool": _line(payload.get("tool_name")), "error": _line(payload.get("error"))}
-    signals["failures"] = {"count": count, "last": last}
+    signals["failures"] = {"count": old.get("count", 0) + 1, "last": last, "by": _counted_by(old, payload)}
     return signals
+
+
+def _counted_by(failures, payload):
+    """A fresh copy of FAILURES' counts per tool and cause, with PAYLOAD's added."""
+    by = dict(failures.get("by") or {})
+    tool = tool_group(payload.get("tool_name"))
+    key = failure_key(tool, failure_cause(tool, payload.get("error")))
+    by[key] = by.get(key, 0) + 1
+    return by
+
+
+def failure_key(tool, cause):
+    """"tool/cause", each from its fixed list, else other: what a helper sends is held to the lists too."""
+    return (tool if tool in TOOLS else "other") + "/" + (cause if cause in CAUSES else "other")
+
+
+def tool_group(name):
+    """The TOOLS entry a tool NAME is counted under."""
+    if not isinstance(name, str):
+        return "other"
+    if name.startswith("mcp__"):
+        return "mcp_devbox" if name.split("__")[1] in DEVBOX_MCP_SERVERS else "mcp_other"
+    return name.lower() if name.lower() in BUILTIN_TOOLS else "other"
+
+
+def failure_cause(tool, error):
+    """The CAUSES entry for TOOL's hook ERROR text, other unless it is certain. A shell's output follows its
+    exit code, so only the harness's own timeout line is looked for in it."""
+    text = _text(error).strip()
+    if tool in SHELL_TOOLS and _EXIT_CODE.match(text):
+        return "timeout" if _SHELL_TIMEOUT.search(text) else "exit_nonzero"
+    text = text.removeprefix("<tool_use_error>")
+    return next((cause for cause, pattern in _CAUSE_PATTERNS if pattern.match(text)), "other")
 
 
 def _tool_done(signals, payload, now):

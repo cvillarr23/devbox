@@ -156,6 +156,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | `pr.merged` | counter | `role` | cost per PR |
 | `agent.skill` (new) | counter | `skill` (a bundled or public name, else `other`), `family`, `role` | skills |
 | `error.event` | counter | `kind` (stop_failure, stuck, stalled, ci_gave_up) | reliability per version |
+| `error.stop_failure`, `error.tool_failure` (new, #721) | counter | `error` (an API error type); `tool` and `cause` | why things fail |
 | `error.user_action` | counter | `result` | reliability |
 | `error.status_tick` | counter | none | reliability |
 | `agent.compact`, `agent.tool_failures`, `agent.subagents`, `agent.subagent_seconds` | counter | `role` | reliability |
@@ -174,6 +175,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 - Removing or retyping a field bumps `SCHEMA`.
 - The collector accepts `SCHEMA` and `SCHEMA - 1`.
 - A sender below the collector's `min_schema` stops sending.
+- A collector rejects a whole row over an event it doesn't know, so update the collector before its senders.
 
 **Skills.** The bundled set is the skills in `plugins/devbox/skills/`. The public set is a fixed list in the catalog, of skills from public plugins. Anything else, including a user's own skills and skills from a private plugin on a work machine, counts as `other`. A salted hash was considered and rejected. It would count distinct private skills, but the maintainer can't read anything from it, and it puts an opaque value on the wire.
 

@@ -88,3 +88,13 @@ test('a network failure keeps the old numbers, shows the error and retries', asy
   await settle();
   assert.equal(asked[2].url, '/api/stats?since=7&install=laptop');
 });
+
+test('the Reliability card says why things failed, and names devbox\'s own exceptions', async () => {
+  await open();
+  const s = summary(2);
+  Object.assign(s.reliability, {stop_failures: {rate_limit: 2}, exceptions: {hub: {keyerror: 4}},
+    tool_failures: {by_tool: {mcp_devbox: 3}, by_cause: {exit_nonzero: 5}}});
+  await answer(asked[0], 2, 200, {install: 'this', days: [], installs: [], summary: s});
+  for (const text of ['Stop failures by API error', 'rate_limit', 'Tool failures by tool', 'mcp_devbox', 'Tool failures by cause',
+    'exit_nonzero', 'devbox exceptions by source and type', 'hub · keyerror']) assert.ok(root.textContent.includes(text), text);
+});

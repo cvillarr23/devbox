@@ -760,6 +760,88 @@
         "type": "int"
       }
     },
+    "error.stop_failure": {
+      "fields": {
+        "error": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "rate_limit",
+            "authentication_failed",
+            "oauth_org_not_allowed",
+            "account_on_hold",
+            "billing_error",
+            "invalid_request",
+            "model_not_found",
+            "server_error",
+            "max_output_tokens",
+            "cloud_credential_error",
+            "unknown",
+            "other"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Turns that stopped on an API error, by error type.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
+    "error.tool_failure": {
+      "fields": {
+        "cause": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "denied",
+            "timeout",
+            "exit_nonzero",
+            "not_found",
+            "invalid_input",
+            "other"
+          ]
+        },
+        "tool": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "bash",
+            "powershell",
+            "read",
+            "write",
+            "edit",
+            "notebookedit",
+            "glob",
+            "grep",
+            "webfetch",
+            "websearch",
+            "agent",
+            "task",
+            "skill",
+            "toolsearch",
+            "artifact",
+            "askuserquestion",
+            "exitplanmode",
+            "monitor",
+            "todowrite",
+            "mcp_devbox",
+            "mcp_other",
+            "other"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Tool calls that failed, by tool and cause.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
     "error.user_action": {
       "fields": {
         "result": {

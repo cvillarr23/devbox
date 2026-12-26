@@ -24,12 +24,18 @@ What it counts:
 - **Sessions** that ended in the span, by role (`pm` for a session that had children, else `worker`), agent and environment type, with the median and 90th percentile lifetime, and the **PRs merged** (a `pr` event reaching `merged` in a session's own log, each PR once).
 - **Cost and tokens** per day and per [model family](#model-families), PM vs worker, and the cost per merged PR. These are the same list-price estimates as above. A day's spend is what the agents spent on that UTC day, whatever day their session ended.
 - **Reliability**, per 100 ended sessions: stop failures, stuck and stalled children (when they open, not when they clear), CI given up on, failed or refused user actions, tool failures, compactions and children past `context_high`. It also shows how long the status hub's once-a-second tick takes (p50 and p95) and how many ticks failed.
+- **What failed**, as counts:
+  - Stop failures by API error type, as the `StopFailure` hook names it (`rate_limit`, `authentication_failed`, `server_error` and so on), else `other`.
+  - Tool failures by tool: built-in tools by their lowercased name, MCP tools as `mcp_devbox` or `mcp_other`, anything else as `other`.
+  - Tool failures by cause: `exit_nonzero` (a shell command's exit code), `timeout`, `denied` (the operating system or a server refused), `not_found`, `invalid_input`, else `other`. A cause is named only when the hook's error text makes it certain. Claude Code fires no failure hook for a permission refusal or for input it rejects before running the tool, so neither counts as a tool failure. Codex has no failure hooks.
+  - devbox's own uncaught exceptions, by source and built-in type.
+  - No error text, command, path or custom tool name is kept. Failures counted before the breakdown existed, or reported by an older remote helper, are `other`, so each breakdown adds up to its total.
 
 Where the numbers come from:
 
 - The status hub keeps a small sidecar in each session's folder, `stats.json`. It holds the tokens and cost the session's agent spent and the tool failures and subagents its hooks counted, split by UTC day. Hook signals are dropped when an agent ends, so the sidecar is what keeps them, and it moves into the archive with the session folder. It works the same for remote sessions, from the usage and signals in the helper's status snapshot.
 - `launch.json`, in the gateway's folder of each spawned session, holds the agent, model and effort it was launched with. A remote session's own records are only on its target.
-- `history.jsonl` provides ended sessions. Each session's event log provides reliability events and merged PRs: only an event's type, time, action, result and PR ref are read, never its text.
+- `history.jsonl` provides ended sessions. Each session's event log provides reliability events and merged PRs: only an event's type, time, action, result, PR ref and API error type are read, never its text.
 - A session that ended before sidecars existed has its last transcript read once instead, and its whole total counts on the day it ended. It has no tool-failure count. A session already running when sidecars arrived counts its spend so far on the day it is first seen.
 - Status-tick timings are kept in memory and written to `<state>/stats/perf.json` every 5 minutes and at shutdown.
 

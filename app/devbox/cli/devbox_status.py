@@ -27,11 +27,11 @@ from devbox.messaging import adapters, hook_context, messages  # noqa: E402
 from devbox.widgets import todo  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
+from devbox.agents import hook_signals  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
 SKILL_MAX = 64  # longer than any catalog skill name
-DEVBOX_MCP_SERVERS = ("devbox", "plugin_devbox_devbox")
 
 
 def agent_pid():
@@ -129,7 +129,7 @@ def _skill(tool_input):
 def _mcp_server(tool):
     """devbox for devbox's own MCP server (`mcp__devbox__…`, or `mcp__plugin_devbox_devbox__…` through the
     plugin), else other: no other server's name is written."""
-    return "devbox" if tool.split("__")[1] in DEVBOX_MCP_SERVERS else "other"
+    return "devbox" if tool.split("__")[1] in hook_signals.DEVBOX_MCP_SERVERS else "other"
 
 
 def _mirror_todos(agent, payload, session, pane=None):

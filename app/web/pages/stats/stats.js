@@ -56,10 +56,19 @@ function Cost({s, Shell, open}) {
     <${BarList} label="Cost by role" rows=${M.breakdown(s.cost.by_role, M.usd)} empty="No spend in this range."/></div><//>`;
 }
 
+function Failures({rel}) {
+  const tools = rel.tool_failures || {};
+  return html`<div class="stats-pair"><${BarList} label="Stop failures by API error" rows=${M.breakdown(rel.stop_failures)} empty="No stop failure in this range."/>
+      <${BarList} label="devbox exceptions by source and type" rows=${M.pairs(rel.exceptions)} empty="devbox raised none in this range."/></div>
+    <div class="stats-pair"><${BarList} label="Tool failures by tool" rows=${M.breakdown(tools.by_tool)} empty="No tool call failed in this range."/>
+      <${BarList} label="Tool failures by cause" rows=${M.breakdown(tools.by_cause)} empty="No tool call failed in this range."/></div>`;
+}
+
 function Reliability({s, Shell}) {
   const rel = s.reliability;
   return html`<${Shell} title="Reliability" heading=${2}><div class="stats-body">
     <${BarList} label="Per 100 ended sessions (count)" rows=${M.reliability(rel)}/>
+    <${Failures} rel=${rel}/>
     <${BarList} label="Events per 100 sessions, by devbox version (count)" rows=${M.versions(rel.by_version)} empty="No version reported yet."/></div><//>`;
 }
 

@@ -74,7 +74,8 @@ def test_compactions_are_counted():
 def test_tool_failures_keep_the_first_error_line_but_not_interrupts():
     signals = run(event("PostToolUseFailure", tool_name="Bash", error="\nExit code 1\nlong trace", is_interrupt=False),
                   event("PostToolUseFailure", tool_name="Bash", error="Interrupted", is_interrupt=True))
-    assert signals["failures"] == {"count": 1, "last": {"at": 1000.0, "tool": "Bash", "error": "Exit code 1"}}
+    assert signals["failures"] == {"count": 1, "last": {"at": 1000.0, "tool": "Bash", "error": "Exit code 1"},
+                                   "by": {"bash/exit_nonzero": 1}}
 
 
 def test_a_commit_is_a_checkpoint_only_when_git_says_it_made_one():
@@ -350,3 +351,40 @@ def test_a_gap_counts_for_at_most_a_day_and_a_new_conversation_starts_from_nothi
     assert asked["waiting_seconds"] == 86400 and asked["asked_at"] is None
     fresh = hook_signals.update(timed((0, event("Stop"))), {**event("UserPromptSubmit"), "session_id": "other"}, 5.0)
     assert fresh["session_id"] == "other" and fresh["turns"]["idle_seconds"] == 0 and fresh["turns"]["answers"] == 0
+
+
+def failure(tool, error):
+    return event("PostToolUseFailure", tool_name=tool, error=error, is_interrupt=False)
+
+
+@pytest.mark.parametrize("tool,error,key", [
+    ("Bash", "Exit code 1\nFile does not exist: the command's own output is never read", "bash/exit_nonzero"),
+    ("Bash", "Exit code 124", "bash/exit_nonzero"),
+    ("Bash", "Exit code 143\nCommand timed out after 2m 0.0s", "bash/timeout"),
+    ("PowerShell", "Command timed out after 2m 0.0s", "powershell/timeout"),
+    ("Bash", "Permission to use Bash with command ls has been denied.", "bash/denied"),
+    ("Read", "EACCES: permission denied, open '/srv/x'", "read/denied"),
+    ("Write", "EPERM: operation not permitted", "write/denied"),
+    ("WebFetch", "Request failed with status code 403", "webfetch/denied"),
+    ("Bash", "The user doesn't want to proceed with this tool use.", "bash/denied"),
+    ("Read", "File does not exist. Note: your current working directory is /srv.", "read/not_found"),
+    ("Glob", "ENOENT: no such file or directory", "glob/not_found"),
+    ("Edit", "<tool_use_error>String to replace not found in file.</tool_use_error>", "edit/not_found"),
+    ("WebFetch", "Request failed with status code 404", "webfetch/not_found"),
+    ("Monitor", "<tool_use_error>InputValidationError: Monitor failed", "monitor/invalid_input"),
+    ("mcp__docs__get", "Input validation error: Invalid arguments for tool get", "mcp_other/invalid_input"),
+    ("mcp__devbox__msg_send", "MCP error -32602: bad params", "mcp_devbox/invalid_input"),
+    ("mcp__plugin_devbox_devbox__msg_send", "MCP error -32001: Request timed out", "mcp_devbox/timeout"),
+    ("WebSearch", "timeout of 30000ms exceeded", "websearch/timeout"),
+    ("Read", "something nobody has seen: permission denied", "read/other"),
+    ("my_private_tool", "boom", "other/other"),
+    ("Bash", None, "bash/other"),
+])
+def test_a_tool_failure_is_counted_by_tool_and_cause(tool, error, key):
+    assert run(failure(tool, error))["failures"]["by"] == {key: 1}
+
+
+def test_failures_add_up_per_tool_and_cause():
+    signals = run(failure("Bash", "Exit code 1"), failure("Bash", "Exit code 2"), failure("Read", "boom"))
+    assert signals["failures"]["count"] == 3
+    assert signals["failures"]["by"] == {"bash/exit_nonzero": 2, "read/other": 1}
