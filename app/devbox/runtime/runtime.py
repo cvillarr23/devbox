@@ -46,6 +46,7 @@ from devbox.agents import git_status
 from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
 from devbox.runtime import succession
+from devbox.runtime import target_archive
 from devbox.runtime import watches
 from devbox.install import updates
 from devbox.store import user_config
@@ -439,7 +440,9 @@ class Runtime:
                 self._meta_sent.pop(name, None)
                 self._hook_sent.pop(name, None)
                 self._hook_uids.pop(name, None)
+                await self._archive_ended(remote, config)  # before the meta: NAME may reuse an ended session's folder
                 with contextlib.suppress(Exception):  # the poll retries it
+                    store.ensure_uid(name, create=True)  # a kill archives the target's folder by the uid in this meta
                     await self.sync_meta(name)
                     await self.sync_hook_state(name, remote)  # before the agent resumes, so its SessionStart has it
                 await self._send_panes(name, remote, panes)  # before anything there creates the session
@@ -625,33 +628,40 @@ class Runtime:
             return await environments.resolve(configured)
         return entry['target']
 
-    async def _kill_on_target(self, name, entry):
-        """Best-effort delete of a disconnected remote session's zellij via a fresh connection."""
-        remote = None
+    async def _open_target(self, entry):
+        """A fresh connection to the target of ENTRY, a session that is not connected."""
+        remote = Remote(await self._session_target(entry))
         try:
-            remote = Remote(await self._session_target(entry))
             await remote.connect()
-            await remote.call({'operation': 'kill', 'session': name})
-        except Exception as exc:
-            self._warn_zellij_left(name, exc)
-        finally:
-            if remote:
-                with contextlib.suppress(Exception):
-                    await remote.close()
+        except BaseException:
+            await self._close_quietly(remote)
+            raise
+        return remote
+
+    @staticmethod
+    async def _close_quietly(remote):
+        with contextlib.suppress(Exception):
+            await remote.close()
 
     async def _end_zellij(self, name, entry):
         """Delete NAME's zellij session where it runs. A hung or failing zellij or helper is only logged, so the
-        kill's own cleanup always runs."""
+        kill's own cleanup always runs. Returns the connection to the target for the kill to go on with and
+        close, None for a local session or an unreachable target."""
+        remote = None
         try:
             if entry['target']['type'] == 'local':
                 await environments.run(['zellij', 'delete-session', '-f', name])
-            elif remote := self.remotes.get(name):
+            else:
+                remote = self.remotes.get(name) or await self._open_target(entry)
                 await remote.call({'operation': 'kill', 'session': name})
-            else:  # not connected: end the gateway side regardless, and clean the target if reachable
-                await self._kill_on_target(name, entry)
         except Exception as exc:
             if not _no_zellij_session(exc):
                 self._warn_zellij_left(name, exc)
+        except BaseException:  # cancelled: the session stays, and so does its own connection
+            if remote and remote is not self.remotes.get(name):
+                await self._close_quietly(remote)
+            raise
+        return remote
 
     def _warn_zellij_left(self, name, exc):
         print('Kill: the Zellij session of %s may still be running: %s' % (name, exc), flush=True)
@@ -676,8 +686,19 @@ class Runtime:
         entry = self.sessions[name]
         last_state = self.status(name)['state']  # before the agent processes and folder go away
         facts = self._history_facts(name, entry)  # before its children move and its PRs leave the hub
-        if end_zellij:
-            await self._end_zellij(name, entry)
+        remote = await self._end_zellij(name, entry) if end_zellij else None
+        if remote:
+            self.remotes.pop(name, None)  # kept open past the disconnect, for the archive on the target
+        try:
+            await self._clean_up_ended(name, by, heir, last_state, facts, archive_on_target=end_zellij)
+        finally:
+            if remote:
+                self._archive_later(remote, entry['target'])
+
+    async def _clean_up_ended(self, name, by, heir, last_state, facts, archive_on_target):
+        """The gateway's own part of a kill, which nothing on the target can hold up. ARCHIVE_ON_TARGET False
+        leaves the target's folder: a Zellij session that may not be ours has a folder that may not be either."""
+        entry = self.sessions[name]
         await self.disconnect(name)
         self._rehome_children(name, heir)
         self.sessions.pop(name)
@@ -686,6 +707,8 @@ class Runtime:
         self.membership_requests = {i: r for i, r in self.membership_requests.items() if name not in (r['child'], r['parent'])}
         self.responses.pop(name, None)
         self._log_child_ended(name, last_state, by)
+        if archive_on_target and entry['target']['type'] != 'local':
+            self._note_target_folder(name, entry['target'])  # its uid is in the folder that moves next
         folder = Path(store.session_dir(name))
         if folder.exists():
             archive = folder.parent / '.archive'
@@ -700,6 +723,41 @@ class Runtime:
         self.save()
         if unread:
             self._forward_later(unread, name, heir)
+
+    def _note_target_folder(self, name, target):
+        """Record that NAME's folder on TARGET is to be archived; never stops a kill."""
+        try:
+            uid = store.read_meta(name)['uid']
+            if uid:
+                target_archive.add(name, uid, target)
+        except (OSError, ValueError) as exc:
+            print('Could not note the folder of %s on its target: %s' % (name, exc), flush=True)
+
+    def _archive_later(self, remote, target):
+        """Archive what is due on TARGET over REMOTE, then close it, once the kill has finished: a slow target
+        must not hold the kill up."""
+        async def archive():
+            try:
+                await self._archive_ended(remote, target)
+            finally:
+                await self._close_quietly(remote)
+        task = asyncio.get_running_loop().create_task(archive())
+        self._deferred.add(task)
+        task.add_done_callback(self._deferred.discard)
+
+    async def _archive_ended(self, remote, config):
+        """Have the helper behind REMOTE, on the target CONFIG names, archive the folders of the sessions that
+        ended there. Best effort: what fails, or an older helper cannot do, waits for the next connection."""
+        if 'archive' not in remote.features:
+            return
+        try:
+            entries = target_archive.due(config, _same_target)
+            if entries:
+                answer = await remote.call({'operation': 'archive', 'sessions': [
+                    {'session': e['name'], 'uid': e['uid']} for e in entries]})
+                target_archive.settle(entries, answer['failed'])
+        except Exception as exc:
+            print('Could not archive ended sessions on their target yet: %s' % exc, flush=True)
 
     def _history_facts(self, name, entry):
         """What the history index needs of NAME that its archive folder does not keep: its PRs and resolved

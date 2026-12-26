@@ -761,6 +761,7 @@ async def test_kill_disconnected_remote_session_always_succeeds(state, monkeypat
         return {'type': 'remote'}
 
     class FakeRemote:
+        features = frozenset()
         def __init__(self, config): pass
         async def connect(self): calls.append('connect')
         async def call(self, data): calls.append(data)

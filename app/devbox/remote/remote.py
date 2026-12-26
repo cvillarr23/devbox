@@ -219,6 +219,19 @@ def _gh_token(request):
     raise ValueError('Unknown gh-token action')
 
 
+def _archive(sessions):
+    """The `archive` operation: move the folders of ended SESSIONS ({session, uid}) away. Returns the uids of those
+    that failed, for the gateway to send again; one already gone or no longer that session's is done."""
+    failed = []
+    for ended in sessions:
+        try:
+            store.archive_session(ended['session'], ended['uid'])
+        except (OSError, ValueError) as exc:
+            print('Could not archive %s: %s' % (ended['session'], exc), file=sys.stderr, flush=True)
+            failed.append(ended['uid'])
+    return {'failed': failed}
+
+
 def _spawn_key(request):
     """The key of the provider a spawn request's spec names: the one the gateway sent, else read here with the
     OpenBao or Vault login the gateway names, which lives in this home. None for a plan session."""
@@ -278,6 +291,8 @@ def rpc(request):
         subprocess.run(['zellij', 'delete-session', '-f', name], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         return {'ok': True}
+    if op == 'archive':
+        return _archive(request['sessions'])
     if op == 'panes':  # the layout the gateway gives this session, kept for whatever creates it here
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')

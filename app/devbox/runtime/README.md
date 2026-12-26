@@ -5,6 +5,7 @@ Running sessions:
 - `runtime`: the gateway's `Runtime`. It starts, adopts, kills and polls sessions on every target, runs ttyd per session and owns `rt.lock`.
 - `spawn`: starting a session's zellij and agent, worktrees, folder trust and the terminal environment. Runs on the gateway and, in the helper bundle, on targets.
 - `succession`: `devbox succeed`: a session hands over to a fresh successor that takes its children, then ends.
+- `target_archive`: the ended remote sessions whose folder on the target is still to be archived, kept until the target has answered. Gateway only.
 - `git_info`: the Git widget's reads: cached briefly, one per session at a time; a remote one is a helper command of its own. Gateway only.
 - `status_hub`: the dashboard's live session status.
 - `provider_models`: a provider's model list (tool-capable models, their context and prices), fetched without a key and cached for ten minutes. Gateway only.
