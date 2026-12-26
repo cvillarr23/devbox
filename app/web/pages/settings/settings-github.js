@@ -42,7 +42,7 @@
 
   // What to say about a target that holds the login but that its environment no longer names.
   function staleNote({environment, target}) {
-    return `The login may still be on ${target}, which ${environment} no longer names. Run gh auth logout there.`;
+    return `${environment} may still be logged in on ${target}, its old target. Run gh auth logout there.`;
   }
 
   // " and on a, b": where Log out reaches besides the gateway, or ''.

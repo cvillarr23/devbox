@@ -82,5 +82,5 @@ test('environments a login or logout did not reach are named',()=>{
 
 test('a target an environment no longer names is warned about, never as logged out',()=>{
   assert.equal(G.staleNote({environment:'builder',target:'ssh old.example'}),
-    'The login may still be on ssh old.example, which builder no longer names. Run gh auth logout there.');
+    'builder may still be logged in on ssh old.example, its old target. Run gh auth logout there.');
 });

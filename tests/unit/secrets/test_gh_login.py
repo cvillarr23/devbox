@@ -601,18 +601,55 @@ async def test_a_sent_environment_that_moved_or_went_is_not_reported_as_logged_o
 
 
 @pytest.mark.asyncio
-async def test_a_new_login_does_not_follow_a_sent_environment_to_its_new_host(builder, gh):
+@pytest.mark.parametrize('change', [{'type': 'ssh', 'host': 'new.example'}, None], ids=['retargeted', 'removed'])
+async def test_a_new_login_does_not_follow_a_sent_environment_that_moved_or_went(builder, gh, change):
     client, app, _, helper = builder
     rt = app['runtime']
     rt.targets['builder'] = {'type': 'ssh', 'host': 'old.example'}
     await log_in(client, app, gh)
     await send(client, 'builder')
-    rt.targets['builder'] = {'type': 'ssh', 'host': 'new.example'}
+    if change:
+        rt.targets['builder'] = change
+    else:
+        del rt.targets['builder']
     helper.requests.clear()
     (gh / 'approve').unlink()
     await log_in(client, app, gh)
-    assert helper.requests == []
-    assert await others(client) == [{'environment': 'builder', 'sent': False}]
+    assert helper.requests == [] and 'other_errors' not in app['github'].progress()
+    status = await (await client.get('/api/github')).json()
+    assert status.get('others', []) == ([{'environment': 'builder', 'sent': False}] if change else [])
+    assert status['stale'] == [{'environment': 'builder', 'target': 'ssh old.example'}]
+
+
+@pytest.mark.asyncio
+async def test_sending_to_the_new_host_keeps_the_record_of_the_old_one(builder, gh):
+    client, app, _, _ = builder
+    rt = app['runtime']
+    rt.targets['builder'] = rt.sessions['other']['target'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    rt.targets['builder'] = rt.sessions['other']['target'] = {'type': 'ssh', 'host': 'new.example'}
+    await send(client, 'builder')
+    status = await logged_out(client)
+    assert status['others'] == [{'environment': 'builder', 'sent': False}]
+    assert status['stale'] == [{'environment': 'builder', 'target': 'ssh old.example'}]
+
+
+@pytest.mark.asyncio
+async def test_a_retargeted_default_gets_the_login_and_the_old_host_is_still_named(builder, gh):
+    client, app, _, _ = builder
+    rt = app['runtime']
+    workers_gh = rt.remotes['child'].config
+    rt.targets['workers'] = rt.sessions['child']['target'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    rt.targets['workers'] = rt.sessions['child']['target'] = {'type': 'ssh', 'host': 'new.example'}
+    (workers_gh / 'hosts.yml').unlink()
+    (gh / 'approve').unlink()
+    await log_in(client, app, gh)
+    assert TOKEN in (workers_gh / 'hosts.yml').read_text()
+    status = await logged_out(client)
+    assert status['target']['logged_in'] is False
+    assert status['stale'] == [{'environment': 'workers', 'target': 'ssh old.example'}]
 
 
 @pytest.mark.asyncio
