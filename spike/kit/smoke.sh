@@ -6,7 +6,7 @@ spike=$(cd "$(dirname "$0")/.." && pwd); kit=$1
 dir=$(mktemp -d /tmp/kit.XXXX)
 "$spike/dev/gateway.sh" "$dir" 17680 > "$dir.log" 2>&1 &
 gateway=$!
-trap 'kill $gateway; cat "$dir.log"' EXIT
+trap 'kill $gateway; tail -40 "$dir.log"' EXIT
 for _ in $(seq 60); do [ -s "$dir/state/access-token" ] && curl -s -o /dev/null http://127.0.0.1:17680/ && break; sleep 0.5; done
 wrap=()
 if [ "$(uname)" = Linux ]; then
@@ -14,7 +14,8 @@ if [ "$(uname)" = Linux ]; then
   # A build machine has no graphics card, so Chromium must be told to draw WebGL in software.
   export KIT_HOST_ARGS="--enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader"
 fi
-{ echo http://127.0.0.1:17680; cat "$dir/state/access-token"; } | KIT_QUICK=1 KIT_DEBUG=1 ${wrap[@]+"${wrap[@]}"} "$kit/kit"
+# Electron makes the output it shares non-blocking, which breaks whoever writes to it next, hence the cat.
+{ echo http://127.0.0.1:17680; cat "$dir/state/access-token"; } | KIT_QUICK=1 KIT_DEBUG=1 ${wrap[@]+"${wrap[@]}"} "$kit/kit" 2>&1 | cat
 if grep -qF "$(cat "$dir/state/access-token")" "$kit/results.json" || grep -q '127.0.0.1' "$kit/results.json"; then echo "results leak the gateway"; exit 1; fi
 python3 - "$kit/results.json" <<'PY'
 import json, sys
