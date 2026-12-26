@@ -141,14 +141,15 @@ check_main_ready() {
   [ "$conclusion" = success ] || die "CI on main ${sha:0:7} is '$conclusion', not green (wait for it, or fix it)"
 }
 
-# pr_checks PR: one "STATE NAME" line per check, leaving out the macOS workflow: its runners are
-# often stuck in GitHub's queue, and it is not a merge gate.
+# pr_checks PR: one "STATE NAME" line per check, leaving out the macOS workflow (its runners are
+# often stuck in GitHub's queue) and the kind workflow (the pin bump PR starts it, and its
+# throwaway cluster must not block a release). Neither is a merge gate here.
 pr_checks() {
   gh pr checks "$1" -R "$REPO" --json name,bucket,workflow \
-    --jq '.[] | select(.workflow != "macOS") | "\(.bucket) \(.name)"'
+    --jq '.[] | select(.workflow != "macOS" and .workflow != "kind") | "\(.bucket) \(.name)"'
 }
 
-# wait_for_checks PR: block until the PR's checks (but macOS) finish; fail on red.
+# wait_for_checks PR: block until the PR's checks (but macOS and kind) finish; fail on red.
 wait_for_checks() {
   local checks failed
   sleep 20  # let the checks register

@@ -1,0 +1,20 @@
+# The Kubernetes deployment as kind can run it (tests/smoke/kind/run.sh).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devbox
+resources:
+  - ../../../deploy/kubernetes
+images:
+  - name: ghcr.io/cvillarr23/devbox
+    newName: devbox-ci
+    newTag: kind
+patches:
+  # containerd inside a kind node reports AppArmor as unsupported and refuses a Localhost profile.
+  - target:
+      kind: Deployment
+      name: devbox
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/securityContext/appArmorProfile
+        value:
+          type: Unconfined

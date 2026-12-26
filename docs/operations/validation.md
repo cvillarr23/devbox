@@ -22,6 +22,8 @@ docker rm -f devbox-ci
 
 The smoke test uses an isolated session, checks card metadata and both terminal display assets, verifies Driftty selects the registered same-origin backend, executes the notes CLI over a real terminal WebSocket, verifies actual Codex sandbox execution, claims/acknowledges a local link, starts Chrome, fetches noVNC, completes a VNC handshake, opens a remote URL, and cleans up its session. It also checks `devbox doctor` for a working sandbox, the seccomp filter and the bundled tools. The token is read internally and is never printed. CI builds and runs this test on native `linux/amd64` and `linux/arm64` runners, pushes each tested build by digest, and only then publishes the multi-arch tags. The same checks run against Docker and Kubernetes.
 
+The `kind` workflow runs the same test against `deploy/kubernetes` in a [kind](https://kind.sigs.k8s.io/) cluster on amd64 and arm64 runners, under `config/seccomp-kubernetes.json`. It runs on pull requests that change the seccomp profiles, `deploy/kubernetes` or the kind smoke files, and by hand from the Actions tab. It is not part of a release. The pod runs without AppArmor there, so the AppArmor profile is not covered, and the node's open-file limit is capped at 1,048,576.
+
 To check worker mode, start the same image with `bin/worker-entrypoint` and run `python tests/smoke/worker_smoke.py --container <name>`. It checks the readiness probe, that no server, ttyd or Chrome runs, and that a Claude and a Codex pane each end up with one agent record.
 
 For a Kubernetes deployment with an active port-forward:
