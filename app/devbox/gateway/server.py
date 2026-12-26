@@ -1873,21 +1873,15 @@ async def provider_models_view(request):
     """GET /api/providers/{id}/models?agent=claude|codex&environment=NAME: the provider's tool-capable models
     that AGENT can run, cached for ten minutes. A list that can't be read is an answer with `error` and
     `free_text`, so the form keeps a free-text Model field and offers Retry. A provider on a loopback URL is
-    free text for a remote ENVIRONMENT: its sessions don't share the gateway's localhost."""
+    read by the helper of a remote ENVIRONMENT: its sessions don't share the gateway's localhost."""
     _dashboard_only(request)
     rt, ident = request.app['runtime'], request.match_info['id']
     config = providers.load().get(ident)
     if config is None:
         raise web.HTTPNotFound(text='Unknown provider %s' % ident)
-    if _remote_loopback(rt, request.query.get('environment'), config):
-        return web.json_response(provider_models.free_text(config, 'Type the model: this provider is on the target, which the gateway can\'t list'))
-    result = await provider_models.list_models(ident, login_remote=rt.login_remote())
+    target = rt.model_target(config, request.query.get('environment'))
+    result = await provider_models.list_models(ident, login_remote=rt.login_remote(), target=target)
     return web.json_response(provider_models.for_agent(result, request.query.get('agent') or 'claude'))
-
-
-def _remote_loopback(rt, environment, config):
-    target = rt.targets.get(environment) if environment else None
-    return bool(target) and target.get('type') != 'local' and provider_models.loopback(config)
 
 
 async def edit_provider(request):

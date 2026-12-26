@@ -259,6 +259,25 @@ def _spawn_key(request):
         raise ValueError(str(exc)) from None
 
 
+def _provider_models(request):
+    """The `provider-models` operation: a provider's model list on this machine's localhost. The key, sent or
+    referenced only when the list wants one, is never echoed back."""
+    from devbox.runtime import model_sources
+    key = request.get('key')
+    if key is None and request.get('key_ref'):
+        key = _referenced_key(request)
+    return model_sources.fetch(request['source'], request['base_url'], key)
+
+
+def _referenced_key(request):
+    """The key at REQUEST's reference, read with the OpenBao or Vault login the gateway names, which lives here."""
+    from devbox.secrets import key_ref
+    try:
+        return child_session.provider_key(request, child_session.helper_bao(request.get('bao')))
+    except key_ref.KeyRefError as exc:
+        raise ValueError(str(exc)) from None
+
+
 def rpc(request):
     op = request['operation']
     if op == 'hello':
@@ -351,6 +370,8 @@ def rpc(request):
         raise ValueError('Unknown bao-token action')
     if op == 'gh-token':  # the gateway's GitHub login, delivered by the dashboard; the token is never echoed back
         return _gh_token(request)
+    if op == 'provider-models':
+        return _provider_models(request)
     if op == 'provider-key':  # a provider key checked or saved with this home's OpenBao login; never echoed back
         from devbox.secrets import key_ref
         return key_ref.operation(request)

@@ -6,50 +6,58 @@ listed, each with {id, context, price_in, price_out, price_read, protocol}: pric
 tokens, None when the source has none, and `protocol` is how the provider serves the model (`responses`
 for Codex, anything else for Claude Code). The sources devbox knows by name list their models without a
 key, and none is sent to them. A `generic` URL that answers 401 or 403 is asked once more with the
-provider's key, which is never cached, logged or returned. Gateway only. See docs/reference/providers.md.
+provider's key, which is never cached, logged or returned. A provider on a remote target's localhost is read by
+that target's helper (a Target) and cached for it alone. Gateway only; model_sources holds what the helper shares.
+See docs/reference/providers.md.
 """
 import asyncio
-import ipaddress
+import json
 import time
-from urllib.parse import urlsplit
 
 import aiohttp
 
 from devbox.runtime import spawn
-from devbox.secrets import key_ref
+from devbox.runtime.model_sources import (NEEDS_KEY, OLLAMA_SHOWS, TIMEOUT, base_url, generic, generic_url, loopback,
+                                          ollama_model, ollama_names, opencode, opencode_url, openrouter,
+                                          openrouter_url)
+from devbox.secrets import key_ref, secrets_config
 from devbox.store import providers
 
 TTL = 600  # seconds a fetched list is served from the cache
-TIMEOUT = 10  # seconds one fetch may take in all, Ollama's per-model reads included
-OLLAMA_SHOWS = 4  # Ollama /api/show reads at a time
 BILLING = ('per_token', 'subscription', 'none')
-# OpenCode's entries say what they are; only chat models run an agent.
-OPENCODE_CHAT = 'chat'
-# The statuses that mean a generic list wants a key.
-NEEDS_KEY = (401, 403)
 
 _cache = {}  # fingerprint -> (fetched at, result)
 _inflight = {}  # fingerprint -> task fetching it
+
+
+class Target:
+    """A remote environment whose helper reads a list on its own localhost. IDENTITY is the host or cluster the
+    list belongs to; ASK is an async (request, timeout) that runs `provider-models` on it."""
+
+    def __init__(self, environment, identity, ask):
+        self.environment, self.ask = environment, ask
+        self.key = (environment, json.dumps(identity, sort_keys=True))
 
 
 def _now():
     return time.monotonic()
 
 
-async def list_models(ident, timeout=TIMEOUT, login_remote=None):
+async def list_models(ident, timeout=TIMEOUT, login_remote=None, target=None):
     """{models, billing, source, free_text, error?} for provider IDENT, from the cache when it is fresh.
     A failure is not cached, so the next call (the form's Retry) asks again. A KeyError for an unknown id.
-    LOGIN_REMOTE names the environment the OpenBao or Vault login lives in, when it isn't the gateway."""
+    LOGIN_REMOTE names the environment the OpenBao or Vault login lives in, when it isn't the gateway. With a
+    TARGET, its helper reads the list and it is cached for that target alone."""
     config = providers.load().get(ident)
     if config is None:
         raise KeyError('Unknown provider %s' % ident)
-    key = _fingerprint(ident, config)
-    hit = _fresh_hit(ident, config)
+    key = _fingerprint(ident, config, target)
+    hit = _fresh_hit(ident, config, target)
     if hit:
         return hit[1]
     task = _inflight.get(key)
     if task is None:
-        task = asyncio.ensure_future(_fetch(config, timeout, login_remote))
+        task = asyncio.ensure_future(_fetch(config, timeout, login_remote, target))
         _inflight[key] = task
         task.add_done_callback(lambda _t: _inflight.pop(key, None))
     result = await asyncio.shield(task)
@@ -58,28 +66,28 @@ async def list_models(ident, timeout=TIMEOUT, login_remote=None):
     return result
 
 
-def cached(ident, config, model):
+def cached(ident, config, model, target=None):
     """The cached entry for MODEL on provider IDENT (its Settings entry CONFIG) with the provider's billing, or
     None. Never fetches: the status hub calls it from its worker thread."""
-    hit = _fresh_hit(ident, config)
+    hit = _fresh_hit(ident, config, target)
     entry = next((m for m in hit[1]['models'] if m['id'] == model), None) if hit else None
     return {**entry, 'billing': hit[1]['billing']} if entry else None
 
 
-def fresh(ident, config):
+def fresh(ident, config, target=None):
     """Whether IDENT (Settings entry CONFIG) has a list in the cache that is still fresh."""
-    return _fresh_hit(ident, config) is not None
+    return _fresh_hit(ident, config, target) is not None
 
 
-def _fresh_hit(ident, config):
-    hit = _cache.get(_fingerprint(ident, config)) if config else None
+def _fresh_hit(ident, config, target):
+    hit = _cache.get(_fingerprint(ident, config, target)) if config else None
     return hit if hit and _now() - hit[0] < TTL else None
 
 
-async def context_of(ident, model, timeout, login_remote=None):
+async def context_of(ident, model, timeout, login_remote=None, target=None):
     """MODEL's context on provider IDENT in tokens, or None when the list doesn't give one in TIMEOUT seconds."""
     try:
-        result = await asyncio.wait_for(list_models(ident, timeout, login_remote), timeout)
+        result = await asyncio.wait_for(list_models(ident, timeout, login_remote, target), timeout)
     except (asyncio.TimeoutError, KeyError):
         return None
     return next((m['context'] for m in result['models'] if m['id'] == model), None)
@@ -89,23 +97,6 @@ def for_agent(result, agent):
     """RESULT with only the models AGENT can run: Codex speaks Responses, Claude Code everything else."""
     keep = (lambda m: m['protocol'] == 'responses') if agent == 'codex' else (lambda m: m['protocol'] != 'responses')
     return {**result, 'models': [m for m in result['models'] if keep(m)]}
-
-
-def loopback(config):
-    """Whether CONFIG's URLs point at the machine they are used on, which a remote target's sessions don't share
-    with the gateway."""
-    for url in (config.get('anthropic_url'), config.get('responses_url')):
-        host = urlsplit(url or '').hostname or ''
-        if host == 'localhost' or host.endswith('.localhost') or _loopback_ip(host):
-            return True
-    return False
-
-
-def _loopback_ip(host):
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 def free_text(config, reason):
@@ -123,21 +114,53 @@ def billing(config):
     return 'per_token' if source == 'openrouter' else 'none'
 
 
-def _fingerprint(ident, config):
-    return (ident, config.get('anthropic_url'), config.get('responses_url'), config.get('models'), config.get('key'))
+def _fingerprint(ident, config, target):
+    return (ident, config.get('anthropic_url'), config.get('responses_url'), config.get('models'), config.get('key'),
+            target.key if target else None)
 
 
-async def _fetch(config, timeout, login_remote):
+async def _fetch(config, timeout, login_remote, target):
     source = config.get('models') or ''
     if source not in FETCHERS:
         return free_text(config, 'This provider has no model list')
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http:
-            models = await asyncio.wait_for(FETCHERS[source](http, config, login_remote), timeout)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+        read = (_fetch_on_target(target, config, timeout, login_remote) if target
+                else _fetch_here(config, timeout, login_remote))
+        models = await asyncio.wait_for(read, timeout)
+    # RuntimeError: the target is offline, or its helper is too old.
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, RuntimeError) as exc:
         return {**free_text(config, ''), 'error': 'Could not read the model list: %s' % (_reason(exc))}
     models = sorted(models, key=lambda m: m['id'])
     return {'models': models, 'billing': billing(config), 'source': source, 'free_text': not models}
+
+
+async def _fetch_here(config, timeout, login_remote):
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http:
+        return await FETCHERS[config['models']](http, config, login_remote)
+
+
+async def _fetch_on_target(target, config, timeout, login_remote):
+    """The list as TARGET's helper reads it. The key goes there only when the list turns out to want it."""
+    request = {'source': config['models'], 'base_url': base_url(config)}
+    reply = await target.ask(request, timeout)
+    if 'needs_key' in reply:
+        status = reply['needs_key']
+        if config.get('key') in (None, '', 'none'):
+            raise ValueError('HTTP %d' % status)
+        key = await _key_for_target(config['key'], target.environment, login_remote, status)
+        reply = await target.ask({**request, **key}, timeout)
+    if not isinstance(reply.get('models'), list):
+        raise ValueError('the helper sent no model list')
+    return reply['models']
+
+
+async def _key_for_target(ref, environment, login_remote, status):
+    """What a `provider-models` request carries for the key: the reference, when it is a bao: one whose login
+    lives on that environment, else the key itself, as a spawn there sends it."""
+    if ref.startswith('bao:') and login_remote == environment:
+        return {'key_ref': ref, 'bao': {'addr': secrets_config.addr(), 'namespace': secrets_config.namespace(),
+                                        'label': secrets_config.label()}}
+    return {'key': await _key(ref, login_remote, status)}
 
 
 def _reason(exc):
@@ -156,23 +179,16 @@ async def _get_json(http, url, **kwargs):
         return await response.json(content_type=None)
 
 
-def _base(config):
-    return (config.get('anthropic_url') or config.get('responses_url') or '').rstrip('/')
-
-
 async def _fetch_openrouter(http, config, _login_remote):
-    parts = urlsplit(_base(config))
-    return openrouter(await _get_json(http, '%s://%s/api/v1/models' % (parts.scheme, parts.netloc)))
+    return openrouter(await _get_json(http, openrouter_url(base_url(config))))
 
 
 async def _fetch_opencode(http, config, _login_remote):
-    base = _base(config)
-    base = base[:-len('/anthropic')] if base.endswith('/anthropic') else base
-    return opencode(await _get_json(http, base + '/v1/models'))
+    return opencode(await _get_json(http, opencode_url(base_url(config))))
 
 
 async def _fetch_ollama(http, config, _login_remote):
-    base = _base(config)
+    base = base_url(config)
     names = ollama_names(await _get_json(http, base + '/api/tags'))
     gate = asyncio.Semaphore(OLLAMA_SHOWS)
 
@@ -184,7 +200,7 @@ async def _fetch_ollama(http, config, _login_remote):
 
 
 async def _fetch_generic(http, config, login_remote):
-    url = _base(config) + '/v1/models'
+    url = generic_url(base_url(config))
     try:
         reply = await _get_json(http, url)
     except aiohttp.ClientResponseError as exc:
@@ -218,98 +234,3 @@ async def _get_with_key(http, url, key):
 
 FETCHERS = {'openrouter': _fetch_openrouter, 'opencode': _fetch_opencode, 'ollama': _fetch_ollama,
             'generic': _fetch_generic}
-
-
-# --- parsers: one per source, each from the reply's JSON to model entries ----------------------------
-
-def _entry(ident, context=None, price_in=None, price_out=None, price_read=None, protocol='messages'):
-    return {'id': ident, 'context': context, 'price_in': price_in, 'price_out': price_out, 'price_read': price_read,
-            'protocol': protocol}
-
-
-def _items(reply):
-    data = reply.get('data') if isinstance(reply, dict) else reply
-    if not isinstance(data, list):
-        raise ValueError('the reply has no model list')
-    return [m for m in data if isinstance(m, dict) and isinstance(m.get('id'), str) and m['id']]
-
-
-def _count(value):
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
-
-
-def _per_million(value, scale=1.0):
-    """A price as the source writes it (a number or a numeric string) times SCALE, or None."""
-    try:
-        price = float(value) * scale
-    except (TypeError, ValueError):
-        return None
-    return round(price, 6) if price >= 0 else None
-
-
-def openrouter(reply):
-    """OpenRouter /api/v1/models: tool support in supported_parameters, prices per token. A model OpenRouter
-    serves without its Messages endpoint can't run in Claude Code, so it is left out."""
-    found = []
-    for m in _items(reply):
-        if 'tools' not in (m.get('supported_parameters') or []) or not _openrouter_messages(m):
-            continue
-        pricing = m.get('pricing') if isinstance(m.get('pricing'), dict) else {}
-        found.append(_entry(m['id'], _count(m.get('context_length')), _per_million(pricing.get('prompt'), 1e6),
-                            _per_million(pricing.get('completion'), 1e6),
-                            _per_million(pricing.get('input_cache_read'), 1e6)))
-    return found
-
-
-def _openrouter_messages(model):
-    endpoints = model.get('endpoints')
-    return not isinstance(endpoints, list) or any(str(e).endswith('/messages') for e in endpoints)
-
-
-def opencode(reply):
-    """OpenCode /inference[/go]/v1/models: chat models with capabilities.tools.supported, prices per 1M, and
-    the `api` table naming the protocols that serve each one."""
-    found = []
-    for m in _items(reply):
-        tools = ((m.get('capabilities') or {}).get('tools') or {}) if isinstance(m.get('capabilities'), dict) else {}
-        if m.get('type', OPENCODE_CHAT) != OPENCODE_CHAT or not (isinstance(tools, dict) and tools.get('supported')):
-            continue
-        text = (m.get('cost') or {}).get('text') if isinstance(m.get('cost'), dict) else None
-        text = text if isinstance(text, dict) else {}
-        inp = text.get('input') if isinstance(text.get('input'), dict) else {}
-        out = text.get('output') if isinstance(text.get('output'), dict) else {}
-        cache = inp.get('cache') if isinstance(inp.get('cache'), dict) else {}
-        found.append(_entry(m['id'], _count((m.get('limit') or {}).get('context') if isinstance(m.get('limit'), dict) else None),
-                            _per_million(inp.get('price')), _per_million(out.get('price')),
-                            _per_million(cache.get('read')), _opencode_protocol(m)))
-    return found
-
-
-def _opencode_protocol(model):
-    api = model.get('api') if isinstance(model.get('api'), dict) else {}
-    if 'responses' in api:
-        return 'responses'
-    return model.get('recommended_api') or next(iter(api), 'chat-completions')
-
-
-def ollama_names(reply):
-    """The model names Ollama /api/tags lists."""
-    models = reply.get('models') if isinstance(reply, dict) else None
-    if not isinstance(models, list):
-        raise ValueError('the reply has no model list')
-    return [m['name'] for m in models if isinstance(m, dict) and isinstance(m.get('name'), str) and m['name']]
-
-
-def ollama_model(name, show):
-    """NAME's entry from its Ollama /api/show reply, or None when it can't call tools. The context is the
-    model's own maximum (`<family>.context_length`); a smaller num_ctx is the Settings context's to say."""
-    if not isinstance(show, dict) or 'tools' not in (show.get('capabilities') or []):
-        return None
-    info = show.get('model_info') if isinstance(show.get('model_info'), dict) else {}
-    context = next((_count(v) for k, v in info.items() if k.endswith('.context_length') and _count(v)), None)
-    return _entry(name, context)
-
-
-def generic(reply):
-    """A generic /v1/models: ids only. It says nothing about tools, so every model is listed."""
-    return [_entry(m['id']) for m in _items(reply)]

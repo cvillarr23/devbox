@@ -722,9 +722,9 @@ def test_previous_gateway_accepts_the_new_helper(monkeypatch):
     protocols 2 and 1 and knows no features) connects to this helper."""
     monkeypatch.setattr(remote.shutil, 'which', lambda tool: '/usr/bin/' + tool)
     hello = remote.rpc({'operation': 'hello'})
-    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread']
+    assert hello['protocol'] == release.PROTOCOL == 2 and hello['features'] == ['prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models']
     monkeypatch.setattr(release, 'SUPPORTED_PROTOCOLS', frozenset({2, 1}))  # the previous release's
-    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread'}
+    assert connect(monkeypatch, hello).features == {'prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models'}
 
 
 def test_new_gateway_accepts_a_helper_without_features(monkeypatch):
@@ -1434,8 +1434,8 @@ async def test_a_provider_session_shows_its_provider_and_a_chip_priced_by_its_mo
     config = {'label': 'OpenCode Go', 'anthropic_url': 'https://opencode.ai/inference/go/anthropic', 'models': 'opencode'}
     monkeypatch.setattr(status_hub.providers, 'load', lambda: {'ogo': config})
     entry = {'id': 'glm-5.3', 'context': 1_000_000, 'price_in': 1.4, 'price_out': 4.4, 'price_read': None, 'billing': 'subscription'}
-    monkeypatch.setattr(provider_models, 'cached', lambda ident, conf, model: entry if (ident, model) == ('ogo', 'glm-5.3') else None)
-    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf: True)
+    monkeypatch.setattr(provider_models, 'cached', lambda ident, conf, model, target=None: entry if (ident, model) == ('ogo', 'glm-5.3') else None)
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf, target=None: True)
     await rt.hub.tick()
     node = rt.hub.nodes['cheap']
     assert node['provider'] == {'id': 'ogo', 'label': 'OpenCode Go', 'model': 'glm-5.3', 'billing': 'subscription'}
@@ -1457,13 +1457,13 @@ async def test_cold_model_lists_are_fetched_a_few_at_a_time_and_a_failing_one_ba
         add(rt, 's' + ident)
         rt.sessions['s' + ident]['provider'] = _provider_record(ident, 'm')
     monkeypatch.setattr(status_hub.providers, 'load', lambda: {i: {'anthropic_url': 'https://x.example.com', 'models': 'opencode'} for i in 'abc'})
-    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf: False)
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf, target=None: False)
     now, asked, gate = [1000.0], [], asyncio.Event()
     logins = set()
     monkeypatch.setattr(rt, 'login_remote', lambda: 'far')
     monkeypatch.setattr(status_hub.time, 'monotonic', lambda: now[0])
 
-    async def list_models(ident, timeout, login_remote=None):
+    async def list_models(ident, timeout, login_remote=None, target=None):
         asked.append(ident)
         logins.add(login_remote)
         await gate.wait()
@@ -1491,6 +1491,30 @@ async def test_cold_model_lists_are_fetched_a_few_at_a_time_and_a_failing_one_ba
     now[0] += status_hub.WARM_EVERY
     await tick()
     assert asked.count('a') == 3 and rt.hub.nodes['sa']['provider']['billing'] == 'per_token'
+
+
+@pytest.mark.asyncio
+async def test_a_remote_loopback_providers_list_is_read_on_the_sessions_own_target(rt, monkeypatch):
+    from devbox.runtime import provider_models
+    for name in ('here', 'far', 'gone'):
+        add(rt, name, kind='local' if name == 'here' else 'ssh')
+        rt.sessions[name]['provider'] = _provider_record('ollama', 'm')
+    rt.sessions['gone']['connection'] = 'disconnected'
+    rt.sessions['gone']['target'] = {'type': 'ssh', 'host': 'gone.example.com'}
+    rt.targets[rt.sessions['far']['environment']] = dict(rt.sessions['far']['target'])
+    monkeypatch.setattr(status_hub.providers, 'load', lambda: {'ollama': {'anthropic_url': 'http://localhost:11434',
+                                                                          'models': 'ollama'}})
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf, target=None: False)
+    asked = []
+
+    async def list_models(ident, timeout, login_remote=None, target=None):
+        asked.append(target.environment if target else None)
+        return {'models': []}
+    monkeypatch.setattr(provider_models, 'list_models', list_models)
+    await rt.hub.tick()
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert sorted(asked, key=str) == sorted([None, rt.sessions['far']['environment']], key=str)
 
 
 def test_the_backoff_doubles_up_to_its_ceiling():
@@ -1664,7 +1688,7 @@ async def test_a_remote_sessions_status_carries_the_usage_of_its_node(rt, tmp_pa
     _far(rt, _summary(50_000, level=None, pct=25))
     rt.sessions['far']['provider'] = _provider_record('a', 'm')
     monkeypatch.setattr(status_hub.providers, 'load', lambda: {'a': {'anthropic_url': 'https://x.example.com', 'models': 'opencode'}})
-    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf: True)
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf, target=None: True)
     monkeypatch.setattr(provider_models, 'cached', lambda *a: {'context': 1_000_000, 'billing': 'subscription'})
     await rt.hub.tick()
     usage = rt.status('far')['usage']
