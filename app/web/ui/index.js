@@ -37,6 +37,7 @@ export {SessionSettings} from './session/session-settings.js';
 export {Cmd} from './base/cmd.js';
 export {ActivityFeed} from './widgets/activity/activity.js';
 export {NotesPad} from './widgets/notes/notes.js';
+export {PortsList} from './widgets/ports/ports.js';
 export {LinksSection} from './terminal/browser-panel.js';
 export {AdoptPicker, MembershipRequests} from './session/membership.js';
 export {ReportDialog, openReport} from './app/report-dialog.js';

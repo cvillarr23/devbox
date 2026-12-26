@@ -383,8 +383,32 @@ To show a port to the user, turn it into a URL. `environment` on the node says w
 Then either open the URL in the gateway's own Chrome, with `POST /api/sessions/{name}/open` and
 `{"url", "target": "remote"}` (what `devbox-open --target remote` does; needs the `browser` feature, and the screen
 is under `/browser/`), or in the user's browser. The user's browser reaches the gateway's loopback only when it runs
-on the gateway host. From another machine, use `http://<gateway host>:<port>` for a gateway session listening on
-`0.0.0.0` or `::` whose port the network lets through; devbox does not publish or proxy it.
+on the gateway host. From another machine, use a [preview](#previews).
+
+### Previews
+
+A preview proxies one of a session's ports on a gateway port of its own, taken from `general.preview_ports`
+(`DEVBOX_PREVIEW_PORTS`). A port of its own is a separate origin, so the previewed pages can't use the dashboard's
+login.
+
+| Route | Answer |
+|---|---|
+| `GET /api/sessions/{name}/ports` | `{"previews": {"enabled", "reason"}, "chrome", "ports"}`. `ports` is `null` when unknown, else `[{"port", "address", "command", "scope": "loopback"\|"all", "preview": {"path"} or {"reason"}}]`. `chrome` says whether the gateway has its own Chrome |
+| `POST /api/sessions/{name}/ports/{port}/open` | opens the port in the gateway's own Chrome and answers as `.../open` |
+| `GET /preview/{name}/{port}` | the stable link: `302` to the preview port that shows it now. `404` when the session does not listen on the port, `503` with the reason when previews are off or every preview port is in use |
+
+Every request to a preview port needs the access token, as the login cookie (browsers send it to every port of the
+host) or a bearer. It must be same-origin, and is `404` once the session is gone or stops listening. The devbox
+cookie and token are removed before forwarding, `Clear-Site-Data` and a devbox `Set-Cookie` are dropped from answers, and `Host` and `Origin` are rewritten to the previewed server's own
+address. HTTP, streamed responses and websockets are relayed.
+
+Limits:
+
+- Previews need the `token` auth mode, and are plain HTTP: they are off on a dashboard served over HTTPS.
+- The preview ports must reach the browser. A container has to publish them, and an SSH tunnel has to forward them.
+- Previewed apps share the host's cookies with one another, and a preview port reused for another server shares
+  browser storage with the earlier one.
+- A remote session's connections through the forward last at most 5 minutes.
 
 ## Terminal websocket
 

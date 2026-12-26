@@ -44,7 +44,7 @@ export const serviceList = {name: 'Service list', note: 'One row per agent CLI o
   'one open': () => services('jira'),
 }};
 
-const WIDGETS = [{id: 'needs', name: 'Needs me'}, {id: 'activity', name: 'Activity'}, {id: 'todo', name: 'Agent todo'}, {id: 'notes', name: 'Notes'}, {id: 'acme-deploys', name: 'Deploys'}];
+const WIDGETS = [{id: 'needs', name: 'Needs me'}, {id: 'activity', name: 'Activity'}, {id: 'todo', name: 'Agent todo'}, {id: 'notes', name: 'Notes'}, {id: 'ports', name: 'Ports'}, {id: 'acme-deploys', name: 'Deploys'}];
 
 function Sortable({arrows}) {
   const [items, setItems] = useState(WIDGETS);

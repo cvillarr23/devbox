@@ -26,6 +26,7 @@ from devbox.secrets import auth_relay
 from devbox.secrets import key_ref
 from devbox.secrets import secrets_config
 from devbox.widgets import board
+from devbox.agents import listen_ports
 from devbox.install import bootstrap
 from devbox.ci import ci_waits
 from devbox.ci import github_health
@@ -2192,6 +2193,16 @@ class Runtime:
             self._relay_tasks.pop(request['id'], None)
         if name in self.sessions:
             self.responses.setdefault(name, {})[request['id']] = answer
+
+    async def listening(self, name):
+        """The ports NAME's processes listen on (listen_ports entries), or None when they can't be read."""
+        if self.sessions[name]['target']['type'] != 'local':
+            return listen_ports.clean(self.remote_states.get(name, {}).get('ports'))
+        cached = self.hub.status(name) if self.hub.fresh else None
+        if cached is not None:
+            return cached.get('ports')
+        found = await asyncio.to_thread(listen_ports.scan)
+        return None if found is None else found.get(name, [])
 
     async def loopback_port(self, name, port):
         """A port on devbox's own loopback that reaches `port` in the session's environment."""

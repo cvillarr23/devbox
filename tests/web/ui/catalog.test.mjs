@@ -43,8 +43,9 @@ test('every fixture state renders untrusted text as text', () => {
       const out = renderState(fn);
       assert.doesNotMatch(out, /<(img|script)\b/i, `${key} / ${name} rendered markup from text`);
       assert.deepEqual(handlerAttributes(out), [], `${key} / ${name} rendered an inline handler`);
-      // A same-page fragment (#category/card) has no scheme, so it can't carry javascript: or data:.
-      assert.doesNotMatch(out, /href="(?!https?:|#[\w/-]*")/i, `${key} / ${name} rendered a non-http(s) link`);
+      // A same-page fragment (#category/card) and a preview's stable path have no scheme, so neither can
+      // carry javascript: or data:.
+      assert.doesNotMatch(out, /href="(?!https?:|#[\w/-]*"|\/preview\/[\w-]+\/\d+")/i, `${key} / ${name} rendered a non-http(s) link`);
     }
   }
 });

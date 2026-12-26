@@ -4,6 +4,8 @@ services:
     image: ghcr.io/cvillarr23/devbox:0.32.70
     ports:
       - "127.0.0.1:${DEVBOX_HOST_PORT:-7680}:7680"
+      # Previews of session ports: uncomment, and set DEVBOX_PREVIEW_PORTS=7800-7809 in .env.
+      # - "127.0.0.1:7800-7809:7800-7809"
     env_file:
       - .env
     environment:

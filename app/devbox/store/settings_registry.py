@@ -106,6 +106,18 @@ def _native_default(native, other):
     return lambda env: native if env.get('DEVBOX_NATIVE') else other
 
 
+PREVIEW_PORTS_MAX = 100
+
+
+def parse_port_range(text):
+    """"FIRST-LAST" (inclusive, at most PREVIEW_PORTS_MAX ports), or empty."""
+    match = re.fullmatch(r'(\d{1,5})-(\d{1,5})', text)
+    if text and not (match and 0 < int(match[1]) <= int(match[2]) < 65536
+                     and int(match[2]) - int(match[1]) < PREVIEW_PORTS_MAX):
+        raise ValueError('a port range like 7800-7809, of at most %d ports, or empty' % PREVIEW_PORTS_MAX)
+    return text
+
+
 LAYOUT_LEVELS = ('worker', 'pm')
 LAYOUT_LIMIT = 20000
 
@@ -173,6 +185,10 @@ SETTINGS = (
     Setting('general.login_days', 'int', _native_default(365, 0), 'General', 'live',
             'Days the dashboard login cookie lasts; 0 until the browser quits. Takes effect at the next login.',
             env='DEVBOX_LOGIN_DAYS', label='Stay signed in for (days)'),
+    Setting('general.preview_ports', 'str', _native_default('7800-7809', ''), 'General', 'restart',
+            'Ports that serve previews of what sessions listen on, such as 7800-7809. Empty turns previews off. '
+            'A container must publish them too.', env='DEVBOX_PREVIEW_PORTS', check=parse_port_range,
+            label='Preview ports'),
     Setting('agents.claude_remote_control', 'bool', True, 'Agents', 'restart',
             'Turn on Claude remote control in the local home at each start, only when its key is absent. '
             'Each environment can override this in environments.yaml.', env='DEVBOX_CLAUDE_REMOTE_CONTROL',

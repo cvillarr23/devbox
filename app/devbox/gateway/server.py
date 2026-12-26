@@ -22,7 +22,9 @@ from urllib.parse import urlsplit
 
 import aiohttp
 from aiohttp import web
+from yarl import URL
 from devbox.gateway import access_auth
+from devbox.gateway import previews
 from devbox.ci import github_health
 from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
@@ -697,6 +699,81 @@ async def proxy(request):
         headers = {k: v for k, v in upstream.headers.items()
                    if k.lower() in ('content-type', 'cache-control', 'content-encoding', 'vary')}
         return web.Response(body=await upstream.read(), status=upstream.status, headers=headers)
+
+
+def _preview_slots():
+    first, _, last = settings_registry.get('general.preview_ports').partition('-')
+    return range(int(first), int(last) + 1) if first else range(0)
+
+
+def _previews_off(request):
+    if _cookie_secure(request):
+        return 'Preview ports are plain HTTP, and this dashboard is on HTTPS'
+    return request.app['previews'].off_reason()
+
+
+def _session_port(request):
+    name = request.match_info['name']
+    if name not in request.app['runtime'].sessions:
+        raise _session_not_found(request.app['runtime'], name)
+    return name, int(request.match_info['port'])
+
+
+async def _owned_port(request):
+    """(session name, port, the addresses it listens on), or 404 when the session owns no such port."""
+    name, port = _session_port(request)
+    addresses = await request.app['previews'].owned(name, port)
+    if not addresses:
+        raise web.HTTPNotFound(text='The session does not listen on this port')
+    return name, port, addresses
+
+
+async def preview(request):
+    """A preview's stable link: GET /preview/{name}/{port} redirects to the port that shows it now."""
+    name, port, addresses = await _owned_port(request)
+    refusal = _previews_off(request) or request.app['previews'].refusal(name, addresses)
+    if refusal:
+        raise web.HTTPServiceUnavailable(text=refusal)
+    try:
+        slot = await request.app['previews'].open(name, port)
+    except previews.Unavailable as exc:
+        raise web.HTTPServiceUnavailable(text=str(exc))
+    raise web.HTTPFound(str(URL.build(scheme='http', host=request.url.host, port=slot, path='/')))
+
+
+async def session_ports(request):
+    """GET /api/sessions/{name}/ports: what the session listens on, and how to see each port."""
+    rt, name = request.app['runtime'], request.match_info['name']
+    if name not in rt.sessions:
+        raise _session_not_found(rt, name)
+    found = await rt.listening(name)
+    off = _previews_off(request)
+    return web.json_response({
+        'previews': {'enabled': not off, 'reason': off},
+        'chrome': rt.browser.status()['available'],
+        'ports': None if found is None else [_port_view(request, name, entry, found, off) for entry in found]})
+
+
+def _port_view(request, name, entry, found, off):
+    addresses = [other['address'] for other in found if other['port'] == entry['port']]
+    refusal = off or request.app['previews'].refusal(name, addresses)
+    link = {'reason': refusal} if refusal else {'path': f"/preview/{name}/{entry['port']}"}
+    return {**{k: entry[k] for k in ('port', 'address', 'command')}, 'scope': previews.scope(entry['address']),
+            'preview': link}
+
+
+async def open_port(request):
+    """POST /api/sessions/{name}/ports/{port}/open: show an owned port in devbox's own Chrome."""
+    name, port, addresses = await _owned_port(request)
+    rt = request.app['runtime']
+    if not rt.browser.status()['available']:
+        raise ValueError("devbox's Chrome is not available on this gateway")
+    if rt.sessions[name]['target']['type'] == 'local':
+        host = previews.local_host(addresses)
+    else:
+        host = '127.0.0.1'
+    url = URL.build(scheme='http', host=host, port=await rt.loopback_port(name, port), path='/')
+    return web.json_response(await rt.browser.open(name, str(url), 'remote'))
 
 
 async def sessions(request):
@@ -2426,6 +2503,8 @@ def create_app(runtime=None):
             raise ValueError('Access token must have at least 24 characters')
     else:
         app['token'] = ''
+    app['previews'] = previews.Previews(app['runtime'], lambda: app['token'], COOKIE, _preview_slots(), bind_host(), auth)
+    app.on_cleanup.append(lambda app: app['previews'].close())
     app.cleanup_ctx.append(lifecycle)
     app.on_shutdown.append(lambda app: _close_streams(app))
     app.router.add_get('/healthz', lambda _: web.json_response({'ok': True}))
@@ -2445,6 +2524,9 @@ def create_app(runtime=None):
     app.router.add_post('/api/spawn', spawn_top_level)
     app.router.add_route('*', '/api/sessions', sessions)
     app.router.add_route('*', '/api/sessions/{name}', session)
+    app.router.add_get('/preview/{name}/{port:\\d+}', preview)
+    app.router.add_get('/api/sessions/{name}/ports', session_ports)
+    app.router.add_post('/api/sessions/{name}/ports/{port:\\d+}/open', open_port)
     app.router.add_get('/api/sessions/{name}/tree', tree)
     app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
     app.router.add_get('/api/events', gateway_events)
