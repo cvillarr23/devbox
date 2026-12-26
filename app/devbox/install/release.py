@@ -30,7 +30,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   git-status: the `remote.py git-status <session> <cwd>` command, the Git widget's read
 #   archive: the `archive` operation moves ended sessions' folders to the target's sessions/.archive, each only while it still has the uid sent and its Zellij session is gone
 #   take-unread: the `take-unread` operation returns a session's unread messages a page at a time and marks them read
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread')
+#   provider-models: the `provider-models` operation reads a provider's model list on the target's localhost
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

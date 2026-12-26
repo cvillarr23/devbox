@@ -203,6 +203,11 @@ def _bao_settings():
 TARGET_IDENTITY = {'ssh': ('host',), 'kubernetes': ('context', 'namespace', 'selector', 'container')}
 
 
+def _identity(config):
+    keys = ('type', *TARGET_IDENTITY.get(config.get('type'), ()))
+    return {key: config[key] for key in keys if config.get(key) is not None}
+
+
 def _require_ref_support(remote, spec):
     """An older helper reads a `keychain:` reference in the provider record as a malformed one."""
     if spec['key_ref'].startswith('keychain:') and 'keychain-ref' not in remote.features:
@@ -1288,7 +1293,7 @@ class Runtime:
         provider = provider or self._spawn_provider(args, environment)
         spec = child_session.plan(args, provider)
         if provider:
-            provider = await self._with_model_context(provider, spec['model'])
+            provider = await self._with_model_context(provider, spec['model'], environment)
         spec['autocompact'] = child_session.provider_window(child_session.autocompact_for(spec['workflow']), provider)
         link = self._parent_link(parent, args.get('pane'))
         if check_limit:
@@ -1346,13 +1351,14 @@ class Runtime:
     # Seconds a spawn waits for the provider's model list; past that it compacts by the Settings context alone.
     MODEL_CONTEXT_TIMEOUT = 5
 
-    async def _with_model_context(self, provider, model):
+    async def _with_model_context(self, provider, model, environment):
         """PROVIDER with MODEL's context from the provider's model list, when it lists one: the smaller of that and
         the Settings context, since a conversation past either one fails. Best effort: an unreadable list keeps
         PROVIDER as it is."""
         try:
+            config = providers.load().get(provider['provider']) or {}
             listed = await provider_models.context_of(provider['provider'], model, self.MODEL_CONTEXT_TIMEOUT,
-                                                      self.login_remote())
+                                                      self.login_remote(), self.model_target(config, environment))
         except Exception as exc:  # the spawn goes ahead on the Settings context
             print('spawn: model list of %s: %s' % (provider['provider'], exc), flush=True)
             return provider
@@ -1854,9 +1860,7 @@ class Runtime:
 
     def target_identity(self, environment):
         """The host or cluster ENVIRONMENT names now: its type and the values that select the target."""
-        config = self.targets[environment]
-        keys = ('type', *TARGET_IDENTITY.get(config['type'], ()))
-        return {key: config[key] for key in keys if config.get(key) is not None}
+        return _identity(self.targets[environment])
 
     def names_target(self, environment, identity):
         """Whether ENVIRONMENT is still configured and still names the host or cluster in IDENTITY."""
@@ -1889,6 +1893,29 @@ class Runtime:
                 raise HelperTooOld('The helper on %s cannot store the GitHub login; update the target helper '
                                    '(devbox env bootstrap)' % environment)
             return await remote.call({'operation': 'gh-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
+
+    def model_target(self, config, environment, recorded=None):
+        """Where the model list of the provider with Settings entry CONFIG is read for ENVIRONMENT: a
+        provider_models.Target when its URL is on a remote target's localhost, else None for the gateway. RECORDED
+        is a session's own target, whose list is wanted even after the environment has moved to another."""
+        target = recorded or self.targets.get(environment)
+        if not target or target.get('type') == 'local' or not provider_models.loopback(config):
+            return None
+        identity = _identity(target)
+
+        async def ask(request, timeout):
+            return await self._ask_models(environment, identity, request, timeout)
+        return provider_models.Target(environment, identity, ask)
+
+    async def _ask_models(self, environment, identity, request, timeout):
+        """Run `provider-models` on a connection of its own: the sessions' snapshots wait for theirs."""
+        if not self.names_target(environment, identity):
+            raise TargetOffline('%s no longer names the target this session runs on' % environment)
+        async with self._target_helper(environment, shared=False) as remote:
+            if 'provider-models' not in remote.features:
+                raise HelperTooOld('The helper on %s cannot list models; update the target helper '
+                                   '(devbox env bootstrap %s)' % (environment, environment))
+            return await remote.call({'operation': 'provider-models', **request}, timeout=timeout)
 
     async def target_doctor(self, environment):
         """The helper's doctor report from ENVIRONMENT, for Settings > Environments."""

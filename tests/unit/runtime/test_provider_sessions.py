@@ -466,7 +466,7 @@ async def test_the_model_lists_context_narrows_the_compaction_window(rt, monkeyp
     from devbox.runtime import provider_models
     asked = []
 
-    async def context_of(ident, model, timeout, login_remote=None):
+    async def context_of(ident, model, timeout, login_remote=None, target=None):
         asked.append((ident, model, login_remote))
         return 128_000
     monkeypatch.setattr(provider_models, 'context_of', context_of)
@@ -482,7 +482,7 @@ async def test_a_spawn_tells_the_model_list_where_a_remote_login_lives(rt, monke
     from devbox.runtime import provider_models
     asked = []
 
-    async def context_of(ident, model, timeout, login_remote=None):
+    async def context_of(ident, model, timeout, login_remote=None, target=None):
         asked.append(login_remote)
     monkeypatch.setattr(provider_models, 'context_of', context_of)
     monkeypatch.setattr(rt, 'login_remote', lambda: 'far')
@@ -494,14 +494,14 @@ async def test_a_spawn_tells_the_model_list_where_a_remote_login_lives(rt, monke
 async def test_an_unreadable_model_list_keeps_the_settings_context(rt, monkeypatch):
     from devbox.runtime import provider_models
 
-    async def context_of(ident, model, timeout, login_remote=None):
+    async def context_of(ident, model, timeout, login_remote=None, target=None):
         raise RuntimeError('down')
     monkeypatch.setattr(provider_models, 'context_of', context_of)
     _, spec, _ = await spawned(rt, provider='glm')
     assert spec['autocompact'] == 200_000
     providers.save('bare', {'anthropic_url': URL, 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm'})
 
-    async def listed(ident, model, timeout, login_remote=None):
+    async def listed(ident, model, timeout, login_remote=None, target=None):
         return 120_000
     monkeypatch.setattr(provider_models, 'context_of', listed)
     result, spec, _ = await spawned(rt, provider='bare')

@@ -14,6 +14,8 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'secrets'))
 from devbox.gateway import server
+from devbox.install import release
+from devbox.remote import remote
 from devbox.runtime import runtime
 from devbox.secrets import keychain
 from devbox.store import providers
@@ -365,11 +367,30 @@ async def test_the_model_list_is_filtered_by_agent(dashboard, models):
 
 
 @pytest.mark.asyncio
-async def test_a_loopback_provider_is_free_text_on_a_remote_environment(dashboard, models):
+async def test_a_loopback_provider_on_a_remote_environment_is_listed_by_its_helper(dashboard, models, monkeypatch):
     client, _ = dashboard
+    asked = []
+
+    class Helper:
+        features = frozenset(release.FEATURES)
+
+        def __init__(self, config):
+            pass
+
+        async def connect(self):
+            pass
+
+        async def call(self, request, timeout=15):
+            asked.append(request['operation'])
+            return remote.rpc(request)
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(runtime, 'Remote', Helper)
     data = await (await client.get('/api/providers/opencode/models?environment=box')).json()
-    assert data['models'] == [] and data['free_text'] is True and 'target' in data['reason']
-    assert models.requests == []
+    assert [m['id'] for m in data['models']] == ['glm-5.3', 'kimi-k3.1-pro'] and data['free_text'] is False
+    assert asked == ['provider-models']
 
 
 @pytest.mark.asyncio

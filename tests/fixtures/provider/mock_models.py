@@ -4,6 +4,7 @@ The replies keep the fields devbox reads from each source, trimmed from the live
 2026-12-25, plus entries each filter must drop (no tools, an embedding, a model OpenRouter serves only
 through its batch API). `requests` logs every path asked for; `fail` makes every reply a 500. With `key` set,
 a GET without it as a bearer token gets `refusal`; `bearers` logs the Authorization header of each request.
+With `redirect` set, a GET is answered with a redirect there.
 """
 import json
 import threading
@@ -53,6 +54,7 @@ class MockModels:
     def __init__(self):
         self.requests, self.fail = [], False
         self.key, self.refusal, self.bearers = None, 401, []
+        self.redirect = None
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(self))
         self.url = 'http://127.0.0.1:%d' % self.server.server_address[1]
 
@@ -73,6 +75,11 @@ def _handler(mock):
         def do_GET(self):
             mock.requests.append(self.path)
             mock.bearers.append(self.headers.get('Authorization'))
+            if mock.redirect:
+                self.send_response(302)
+                self.send_header('Location', mock.redirect)
+                self.send_header('Content-Length', '0')
+                return self.end_headers()
             if mock.key and self.headers.get('Authorization') != 'Bearer ' + mock.key:
                 return self._json({'error': 'unauthorized'}, mock.refusal)
             reply = ROUTES.get(self.path.partition('?')[0])

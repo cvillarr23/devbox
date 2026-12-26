@@ -8,7 +8,8 @@ Running sessions:
 - `target_archive`: the ended remote sessions whose folder on the target is still to be archived, kept until the target has answered. Gateway only.
 - `git_info`: the Git widget's reads: cached briefly, one per session at a time; a remote one is a helper command of its own. Gateway only.
 - `status_hub`: the dashboard's live session status.
-- `provider_models`: a provider's model list (tool-capable models, their context and prices), fetched without a key and cached for ten minutes. Gateway only.
+- `provider_models`: a provider's model list (tool-capable models, their context and prices), fetched without a key and cached for ten minutes per provider and remote target. Gateway only.
+- `model_sources`: each model-list source's parser and URL, and the helper's read of a list on a remote target's localhost. Standard library only; in the helper bundle.
 - `watches`: `devbox watch`: checks and stores a session's watches in `devbox.ci.ci_waits`, and ends its watches of descendant sessions from the status hub and the messages they send. Gateway only.
 - `attention`: which sessions need the user and why (level, reason, workflow steps, PM roll-ups), judged on the gateway by the status hub. Gateway only.
 - `notify`: push notifications.

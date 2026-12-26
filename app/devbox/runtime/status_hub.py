@@ -96,9 +96,9 @@ class StatusHub:
         self._first_seen = {}  # (name, cause key) -> when a cause with no stamp of its own was first seen
         self._todo_revs = {}  # name -> (todo widget rev, when it last changed); progress for stall detection
         self._attention_writes = {}  # name -> [change], applied to attention.json on the next tick's worker thread
-        self._cold_providers = set()  # provider ids of sessions whose model list was not cached at the last tick
-        self._warm_after = {}  # provider id -> (monotonic time before which it isn't asked again, its wait)
-        self._warming = {}  # provider id -> its background ask still running
+        self._cold_providers = {}  # list key (provider id, target key) not cached at the last tick -> (id, target)
+        self._warm_after = {}  # list key -> (monotonic time before which it isn't asked again, its wait)
+        self._warming = {}  # list key -> its background ask still running
         self.meter = stats.TickMeter()  # tick durations and failures, for GET /api/stats
         self._observed = {}  # name -> the stats observation its sidecar last recorded
 
@@ -135,7 +135,7 @@ class StatusHub:
         rt = self.runtime
         entries = {n: {'local': e['target']['type'] == 'local', 'env_type': e['target']['type'], 'cwd': e.get('cwd', ''),
                        'environment': e.get('environment', ''), 'connection': e.get('connection', ''),
-                       'provider': e.get('provider')}
+                       'provider': e.get('provider'), 'target': e['target']}
                    for n, e in rt.sessions.items()}
         remote_states = dict(rt.remote_states)
         self._observe_snapshot_ages(entries, dict(rt.remote_fetched))
@@ -163,18 +163,24 @@ class StatusHub:
         usage chip has the model's window and prices without anyone opening a form. A few asks run at a time, each
         within WARM_TIMEOUT, and a provider whose list can't be read waits longer after each failure."""
         now = time.monotonic()
-        for ident in sorted(self._cold_providers):
+        for key, (ident, target) in sorted(self._cold_providers.items(), key=str):
             if len(self._warming) >= WARM_AT_ONCE:
                 return
-            if ident not in self._warming and now >= self._warm_after.get(ident, (0, 0))[0]:
-                self._warming[ident] = asyncio.ensure_future(self._warm(ident))
+            if key not in self._warming and now >= self._warm_after.get(key, (0, 0))[0]:
+                self._warming[key] = asyncio.ensure_future(self._warm(key, ident, target))
 
-    async def _warm(self, ident):
+    async def _warm(self, key, ident, target):
         try:
-            ok = await _warmed(ident, self.runtime.login_remote())
+            ok = await _warmed(ident, self.runtime.login_remote(), target)
         finally:
-            self._warming.pop(ident, None)
-        self._warm_after[ident] = (0, 0) if ok else _backed_off(self._warm_after.get(ident), time.monotonic())
+            self._warming.pop(key, None)
+        self._warm_after[key] = (0, 0) if ok else _backed_off(self._warm_after.get(key), time.monotonic())
+
+    def _model_target(self, entry, config):
+        """Where the list of the session with gateway ENTRY, on the provider with Settings entry CONFIG, is read."""
+        if entry['local'] or not config:
+            return None
+        return self.runtime.model_target(config, entry['environment'], entry['target'])
 
     @staticmethod
     def _observe_snapshot_ages(entries, fetched):
@@ -197,7 +203,7 @@ class StatusHub:
         discovered = agent_process.processes() if local else []
         listening = listen_ports.scan() if local else None
         registry = providers.load() if any(e.get('provider') for e in entries.values()) else {}
-        cold = set()
+        cold = {}
         statuses, metas, counts = {}, {}, {}
         spooled = dict(spooled or {})  # name -> telemetry counters its session's code spooled
         for name, entry in entries.items():
@@ -218,9 +224,11 @@ class StatusHub:
                     status = _relevelled(name, status, levels)
                 provider = _session_provider(entry.get('provider'), registry)
                 if provider:
-                    status = _with_provider(status, provider, registry.get(provider['id']))
-                    if _list_cold(provider, registry):
-                        cold.add(provider['id'])
+                    config = registry.get(provider['id'])
+                    target = self._model_target(entry, config)
+                    status = _with_provider(status, provider, config, target)
+                    if _list_wanted(entry, config, provider, target):
+                        cold[provider['id'], target.key if target else None] = (provider['id'], target)
                 status['typing'] = store.typing_holders(name)  # the lease lives in the gateway's store
                 metas[name] = store.read_meta(name)
                 counts[name] = widgets.counters(name)
@@ -735,11 +743,11 @@ def _launch_models(name):
     return ((store.read_resume(name) or {}).get('model') or '',)
 
 
-async def _warmed(ident, login_remote):
+async def _warmed(ident, login_remote, target):
     """Whether provider IDENT's model list was read within WARM_TIMEOUT. A failure is logged: the chip goes without
     the model's window and prices until a later ask reads it."""
     try:
-        result = await asyncio.wait_for(provider_models.list_models(ident, WARM_TIMEOUT, login_remote),
+        result = await asyncio.wait_for(provider_models.list_models(ident, WARM_TIMEOUT, login_remote, target=target),
                                         WARM_TIMEOUT)
     except Exception as exc:
         result = {'error': str(exc) or type(exc).__name__}
@@ -785,20 +793,22 @@ def _session_provider(record, registry):
             'billing': provider_models.billing(config) if config else 'none'}
 
 
-def _with_provider(status, provider, config):
+def _with_provider(status, provider, config, target):
     """STATUS with the session's PROVIDER, and its usage priced by the cached model list of the provider's
-    Settings entry CONFIG: the model's window, and a cost only where the provider bills per token."""
+    Settings entry CONFIG, as read on TARGET: the model's window, and a cost only where the provider bills per token."""
     summary = status.get('usage')
     if isinstance(summary, dict) and isinstance(summary.get('context'), (int, float)):
-        pricing = provider_models.cached(provider['id'], config, provider['model']) if config else None
+        pricing = provider_models.cached(provider['id'], config, provider['model'], target) if config else None
         status = {**status, 'usage': usage.priced(summary, pricing)}
     return {**status, 'provider': provider}
 
 
-def _list_cold(provider, registry):
-    """Whether the provider is in Settings and its model list isn't cached, so the hub reads it in the background."""
-    config = registry.get(provider['id'])
-    return bool(config) and not provider_models.fresh(provider['id'], config)
+def _list_wanted(entry, config, provider, target):
+    """Whether the hub should read the provider's model list in the background: it is in Settings and not cached,
+    and a list on a remote TARGET has a connected session there to be for."""
+    if not config or (target and entry['connection'] != 'connected'):
+        return False
+    return not provider_models.fresh(provider['id'], config, target)
 
 
 def usage_chip(usage):

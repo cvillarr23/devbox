@@ -232,17 +232,29 @@ The New session and New child forms fill their Model field from the provider's m
 | `generic` | `<anthropic_url>/v1/models` | every id. The reply says nothing about tools, context or price. [A URL that needs a key](#a-list-that-needs-the-key) is asked again with it. |
 | empty | — | nothing: the Model field takes any text |
 
-A list is cached on the gateway for ten minutes per provider, and a Settings edit to the provider's URLs, `models` or `key` reads it again. A list that can't be read in 10 seconds isn't cached: the form shows the error, lets you type the model and offers Retry. On a remote environment, a provider whose URL is on `localhost` or a loopback address is on the target, not the gateway. The gateway doesn't read its list, and the form takes any text.
+A list is cached on the gateway for ten minutes per provider, and a Settings edit to the provider's URLs, `models` or `key` reads it again. A list that can't be read in 10 seconds isn't cached: the form shows the error, lets you type the model and offers Retry. 
+
+#### A provider on a remote target's localhost
+
+On a remote environment, a provider whose URL is on `localhost` or a loopback address is on the target, not the gateway, so the environment's helper reads the list there (the `provider-models` operation). The gateway opens a connection of its own for it, so a slow provider doesn't hold up a session's status. The list is cached for that provider and target, and the same list sets a session's [compaction window](#compaction) and [usage chip](#usage-and-billing). The helper reads loopback URLs only, without a proxy, and follows no redirects.
+
+The form takes any text, shows why and offers Retry when:
+
+- the helper is older than the `provider-models` feature (`devbox env bootstrap <environment>`)
+- the target is offline or doesn't answer in 10 seconds
+- the provider on the target can't be read
+
+For a session whose environment now names another host or cluster, no list is read, so its chip has no window. The chip's list is read only while such a session is connected.
 
 ### A list that needs the key
 
-When a `generic` URL answers 401 or 403, the gateway reads the provider's key, as a spawn does, and asks once more with `Authorization: Bearer`. No other source and no other status gets the key. It is not cached, logged or returned. The 10 seconds cover both requests and the key read.
+When a `generic` URL answers 401 or 403, the gateway reads the provider's key, as a spawn does, and asks once more with `Authorization: Bearer`. For a list on a remote target, the gateway sends the key to the helper for that second ask, or the reference when it is a `bao:` key whose login lives on that environment. No other source and no other status gets the key. It is not cached, logged or returned. The 10 seconds cover both requests and the key read.
 
 The list stays free text, with the reason as its error, when:
 
 - the endpoint refuses the key (`HTTP 401 with the provider's key`)
 - the reference doesn't resolve
-- the key is a `bao:` reference and the dashboard login lives on a remote environment, which the gateway can't read
+- the key is a `bao:` reference and the dashboard login lives on a remote environment, other than the one whose helper reads the list
 
 ### Restarts and reconnects
 
@@ -302,9 +314,11 @@ These are the interfaces that model lists, spawning and the session picker build
 
 `devbox.runtime.provider_models` (gateway only):
 
-- `async list_models(id, timeout=10)`: the [model list](#model-lists), cached. Raises `KeyError` for an unknown id.
-- `cached(id, config, model)`: the cached entry for one model, plus `billing`, or `None`. It never fetches.
+- `async list_models(id, timeout=10, login_remote=None, target=None)`: the [model list](#model-lists), cached. Raises `KeyError` for an unknown id. `target` is what `Runtime.model_target(config, environment)` returns for a list on a remote target.
+- `cached(id, config, model, target=None)`: the cached entry for one model, plus `billing`, or `None`. It never fetches.
 - `for_agent(result, agent)`, `billing(config)`, `loopback(config)`.
+
+`devbox.runtime.model_sources` (standard library only, part of the helper bundle): each source's parser and URL, and `fetch(source, base_url, key=None)`, the `provider-models` helper operation.
 
 Code that runs a session with a provider resolves the key at spawn time and passes it only in the agent's process environment. It must not write the key into session metadata or an env dump.
 
@@ -314,7 +328,7 @@ Code that runs a session with a provider resolves the key at spawn time and pass
 | --- | --- | --- |
 | `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label, keychain}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
 | `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to the personal path and replaced by its reference). With `api_key_store: "keychain"` it goes to the Keychain instead; refused off macOS. `?create=1` returns 409 if the id exists. Returns the listing. |
-| `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol}], billing, source, free_text, reason?, error?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, it couldn't be read (`error`), or the provider is on the target (`reason`). 404 for an unknown id. |
+| `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol}], billing, source, free_text, reason?, error?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, or it couldn't be read (`error`). `reason` says why a provider has no list. 404 for an unknown id. |
 | `DELETE /api/providers/{id}?base_version=` | dashboard user action | Removes a `local.toml` entry. Refused for a `config.toml`-only entry or one an environment names. Returns the listing. |
 
 `version` is a hash of the merged `[providers]` tables. A write whose `base_version` is stale gets 409 with the current listing. The order of a save with a pasted key is: validate, check the version, write the key, save the reference. If the last step fails, the 503 error says the key was saved to your path and the provider was not.
