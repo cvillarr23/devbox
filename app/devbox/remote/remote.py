@@ -219,12 +219,24 @@ def _gh_token(request):
     raise ValueError('Unknown gh-token action')
 
 
+def _running_zellij():
+    """The names of the Zellij sessions running here. Raises when Zellij cannot say, unlike spawn.live_sessions:
+    no answer must not read as no session."""
+    listed = subprocess.run(['zellij', 'list-sessions', '-n'], stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, timeout=5)
+    if listed.returncode and 'No active zellij sessions' not in listed.stdout + listed.stderr:
+        raise RuntimeError('Could not list the Zellij sessions: %s' % listed.stderr.strip()[:200])
+    return {line.split()[0] for line in listed.stdout.splitlines() if line.strip() and '(EXITED' not in line}
+
+
 def _archive(sessions):
     """The `archive` operation: move the folders of ended SESSIONS ({session, uid}) away. Returns the uids of those
     that failed, for the gateway to send again; one already gone or no longer that session's is done."""
-    failed = []
+    live, failed = _running_zellij(), []
     for ended in sessions:
         try:
+            if ended['session'] in live and store.read_meta(ended['session'])['uid'] == ended['uid']:
+                raise ValueError('its Zellij session is still running')  # so its agent may still use the folder
             store.archive_session(ended['session'], ended['uid'])
         except (OSError, ValueError) as exc:
             print('Could not archive %s: %s' % (ended['session'], exc), file=sys.stderr, flush=True)

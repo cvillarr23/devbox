@@ -28,7 +28,7 @@ BUNDLE_STAMP = 'BUNDLE'
 #   ports:   snapshot states carry the TCP ports the session's processes listen on (`ports`, listen_ports); Linux only
 #   pane-layout: the `panes` operation records the layout the session is created, resumed and restored with
 #   git-status: the `remote.py git-status <session> <cwd>` command, the Git widget's read
-#   archive: the `archive` operation moves ended sessions' folders to the target's sessions/.archive, each only while it still has the uid sent
+#   archive: the `archive` operation moves ended sessions' folders to the target's sessions/.archive, each only while it still has the uid sent and its Zellij session is gone
 FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.

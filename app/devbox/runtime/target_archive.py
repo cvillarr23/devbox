@@ -1,9 +1,9 @@
 """Ended remote sessions whose folder on the target is still to be archived (gateway only).
 
 A kill adds its session here before it asks the target, so a target that is unreachable, a helper too old to
-know the `archive` operation or a gateway restart only delays the move: the next session that connects to the
-same target sends what is due. Each entry is {name, uid, target}, TARGET being the one recorded on the session;
-the helper moves a folder only while it still has that uid.
+know the `archive` operation or a gateway restart only delays the move: a session that connects to the same
+target later has what is due sent. Each entry is {name, uid, target}, TARGET being the one recorded on the session;
+the helper moves a folder only while it still has that uid and the Zellij session is gone.
 """
 import json
 import os
@@ -18,7 +18,10 @@ def path():
 
 
 def add(name, uid, target):
-    _save([*_load(), {'name': name, 'uid': uid, 'target': target}][-MAX_PENDING:])
+    """Add an ended session; returns its entry."""
+    entry = {'name': name, 'uid': uid, 'target': target}
+    _save([*_load(), entry][-MAX_PENDING:])
+    return entry
 
 
 def due(config, same_target):

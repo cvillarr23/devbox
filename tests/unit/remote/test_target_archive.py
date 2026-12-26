@@ -4,6 +4,7 @@ The fake target runs the real helper (remote.rpc) against a state directory of i
 import asyncio
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,6 +29,14 @@ class Target:
         self.features = frozenset(release.FEATURES)
         self.requests, self.failing, self.hanging = [], set(), set()
         self.reachable, self.opened, self.closed = True, 0, 0
+        self.zellij = subprocess.CompletedProcess([], 1, '', 'No active zellij sessions found.')
+
+    def run(self, argv, **kwargs):
+        """subprocess.run on the host: `zellij list-sessions` answers self.zellij, the rest does nothing."""
+        return self.zellij if argv[:2] == ['zellij', 'list-sessions'] else subprocess.CompletedProcess(argv, 0, '', '')
+
+    def runs(self, *names):
+        self.zellij = subprocess.CompletedProcess([], 0, ''.join('%s [Created 1h ago]\n' % n for n in names), '')
 
     def on(self, fn, *args, **kwargs):
         gateway = os.environ['DEVBOX_STATE_DIR']
@@ -115,7 +124,7 @@ def rt(tmp_path, monkeypatch, target):
     monkeypatch.setattr(runtime, 'Remote', lambda config: Connection(target))
     monkeypatch.setattr(runtime.asyncio, 'create_subprocess_exec', process)
     monkeypatch.setattr(runtime.asyncio, 'open_connection', open_connection)
-    monkeypatch.setattr(remote.subprocess, 'run', lambda *args, **kwargs: None)  # no zellij here
+    monkeypatch.setattr(remote.subprocess, 'run', target.run)
     return new_gateway()
 
 
@@ -262,6 +271,7 @@ async def test_an_unreachable_target_is_cleaned_at_the_next_connect_after_a_rest
     await rt.ensure('elsewhere', 'other', '/')  # another host gets nothing
     assert target.folder().exists() and pending() == ['kid']
     await rt.ensure('next', 'far', '/')
+    await settle(rt)
     assert not target.folder().exists() and len(target.archived()) == 1 and pending() == []
     assert target.folder('next').exists()
 
@@ -278,6 +288,79 @@ async def test_a_reused_name_starts_without_the_old_sessions_files(rt, target):
     assert target.operations().index('archive') < target.operations().index('meta')
     assert target.on(messages.unread_count, 'kid') == 0 and len(target.archived()) == 1
     assert target.on(store.read_meta, 'kid')['uid'] == store.read_meta('kid')['uid'] != ''
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('broken', ['failing', 'hanging', 'old helper'])
+async def test_a_new_session_starts_in_the_old_folder_when_it_cannot_be_archived(rt, target, monkeypatch, broken):
+    """The rare case: the new session inherits the files, its uid takes the folder over, and nothing stays pending."""
+    monkeypatch.setattr(rt, 'REUSE_TIMEOUT', .05)
+    await rt.ensure('kid', 'far', '/')
+    mail(target)
+    target.failing = {'archive'}
+    await rt.kill('kid')
+    await settle(rt)
+    target.failing = {'archive'} if broken == 'failing' else set()
+    target.hanging = {'archive'} if broken == 'hanging' else set()
+    if broken == 'old helper':
+        target.features -= {'archive'}
+    entry = await asyncio.wait_for(rt.ensure('kid', 'far', '/'), 5)
+    assert entry['connection'] == 'connected' and pending() == []
+    assert target.on(store.read_meta, 'kid')['uid'] == store.read_meta('kid')['uid']
+    assert target.on(messages.unread_count, 'kid') == 1
+    assert target.opened == target.closed + 1  # the session's own connection was not the one that failed
+    target.failing, target.hanging = set(), set()
+    await rt.remotes['kid'].call({'operation': 'snapshot', 'sessions': ['kid']})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('broken', [False, True])
+async def test_sessions_reconnecting_together_send_the_pending_list_once(rt, target, broken):
+    for name in ('a', 'b'):
+        target.on(store.replace_meta, name, {'uid': 'uid-' + name})
+        target_archive.add(name, 'uid-' + name, FAR)
+    target.failing = {'archive'} if broken else set()
+    for name in ('one', 'two', 'three'):
+        await rt.ensure(name, 'far', '/')
+    await settle(rt)
+    await rt.ensure('four', 'far', '/')
+    await settle(rt)
+    assert target.operations().count('archive') == 1
+    assert pending() == (['a', 'b'] if broken else [])
+
+
+@pytest.mark.asyncio
+async def test_a_start_does_not_wait_for_the_other_pending_folders(rt, target):
+    target_archive.add('gone', 'uid-gone', FAR)
+    target.hanging = {'archive'}
+    entry = await asyncio.wait_for(rt.ensure('kid', 'far', '/'), 5)
+    assert entry['connection'] == 'connected' and pending() == ['gone']
+    for task in list(rt._deferred):
+        task.cancel()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('answer', ['still running', 'zellij broken'])
+async def test_a_folder_whose_zellij_may_still_run_stays_until_it_is_gone(rt, target, answer):
+    await rt.ensure('kid', 'far', '/')
+    if answer == 'still running':
+        target.runs('other', 'kid')
+    else:
+        target.zellij = subprocess.CompletedProcess([], 101, '', 'panicked')
+    await rt.kill('kid')
+    await settle(rt)
+    assert 'kid' not in rt.sessions and target.folder().exists() and pending() == ['kid']
+    target.runs('other')
+    await rt.ensure('next', 'far', '/')
+    await settle(rt)
+    assert not target.folder().exists() and pending() == []
+
+
+def test_an_exited_zellij_session_counts_as_gone(rt, target):
+    target.on(store.replace_meta, 'kid', {'uid': 'u'})
+    target.zellij = subprocess.CompletedProcess([], 0, 'kid [Created 1h ago] (EXITED - attach to resurrect)\n', '')
+    assert target.on(remote.rpc, {'operation': 'archive', 'sessions': [{'session': 'kid', 'uid': 'u'}]}) == {'failed': []}
+    assert not target.folder().exists()
 
 
 @pytest.mark.asyncio

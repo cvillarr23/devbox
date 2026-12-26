@@ -230,6 +230,11 @@ def _same_target(recorded, configured):
     return recorded.get('type') == configured.get('type') and all(recorded.get(k) == configured.get(k) for k in keys)
 
 
+def _target_key(config):
+    """What tells the host or cluster CONFIG names from others, as a dict key."""
+    return (config.get('type'), *(config.get(k) for k in TARGET_IDENTITY.get(config.get('type'), ())))
+
+
 def _step(name, ok, detail):
     return {'step': name, 'ok': ok, 'detail': detail}
 
@@ -335,6 +340,8 @@ def _chunks(text, size):
 
 class Runtime:
     RESTORE_BACKOFF = (15, 30, 60, 120, 375)  # seconds between remote restore tries (~10 min)
+    REUSE_TIMEOUT = 5  # seconds a new session's start waits for the folder of the ended one whose name it takes
+    ARCHIVE_RETRY = 300  # seconds between two sends of a target's pending archives, however many sessions connect
     RELAY_TIMEOUT = 90  # seconds one relayed request may run; the client gives up after 30
     # What agents may ask for, over the Unix socket or relayed from a remote target.
     # User actions (answering prompts, typing as the user) are never in this list; prompt-answer is
@@ -382,6 +389,7 @@ class Runtime:
         self._hook_uids = {}  # session -> its uid, allocated before the first hook mirror
         self._hook_sent = {}  # session -> the hook-state mirror text last sent to its target
         self._meta_sent = {}  # session -> the meta.json text last mirrored to its target
+        self._archive_sent = {}  # _target_key -> time.monotonic() when its pending archives were last sent
         self.responses = {}
         self._relay_tasks = {}  # request id -> task running that relayed request
         self._notice_tasks = set()  # widget notices to item adders, sent after the write returns
@@ -440,7 +448,8 @@ class Runtime:
                 self._meta_sent.pop(name, None)
                 self._hook_sent.pop(name, None)
                 self._hook_uids.pop(name, None)
-                await self._archive_ended(remote, config)  # before the meta: NAME may reuse an ended session's folder
+                await self._archive_reused(name, remote, config)  # before the meta, which makes the folder NAME's
+                self._archive_due_later(remote, config)
                 with contextlib.suppress(Exception):  # the poll retries it
                     store.ensure_uid(name, create=True)  # a kill archives the target's folder by the uid in this meta
                     await self.sync_meta(name)
@@ -689,16 +698,18 @@ class Runtime:
         remote = await self._end_zellij(name, entry) if end_zellij else None
         if remote:
             self.remotes.pop(name, None)  # kept open past the disconnect, for the archive on the target
+        pending = []
         try:
-            await self._clean_up_ended(name, by, heir, last_state, facts, archive_on_target=end_zellij)
+            pending = await self._clean_up_ended(name, by, heir, last_state, facts, archive_on_target=end_zellij)
         finally:
             if remote:
-                self._archive_later(remote, entry['target'])
+                self._archive_later(remote, pending)
 
     async def _clean_up_ended(self, name, by, heir, last_state, facts, archive_on_target):
-        """The gateway's own part of a kill, which nothing on the target can hold up. ARCHIVE_ON_TARGET False
-        leaves the target's folder: a Zellij session that may not be ours has a folder that may not be either."""
-        entry = self.sessions[name]
+        """The gateway's own part of a kill, which nothing on the target can hold up. Returns the target_archive
+        entries noted for the target. ARCHIVE_ON_TARGET False leaves the target's folder: a Zellij session that
+        may not be ours has a folder that may not be either."""
+        entry, pending = self.sessions[name], []
         await self.disconnect(name)
         self._rehome_children(name, heir)
         self.sessions.pop(name)
@@ -708,7 +719,7 @@ class Runtime:
         self.responses.pop(name, None)
         self._log_child_ended(name, last_state, by)
         if archive_on_target and entry['target']['type'] != 'local':
-            self._note_target_folder(name, entry['target'])  # its uid is in the folder that moves next
+            pending = self._note_target_folder(name, entry['target'])  # its uid is in the folder that moves next
         folder = Path(store.session_dir(name))
         if folder.exists():
             archive = folder.parent / '.archive'
@@ -723,39 +734,85 @@ class Runtime:
         self.save()
         if unread:
             self._forward_later(unread, name, heir)
+        return pending
 
     def _note_target_folder(self, name, target):
-        """Record that NAME's folder on TARGET is to be archived; never stops a kill."""
+        """Record that NAME's folder on TARGET is to be archived. Returns the entries made; never stops a kill."""
         try:
             uid = store.read_meta(name)['uid']
-            if uid:
-                target_archive.add(name, uid, target)
+            return [target_archive.add(name, uid, target)] if uid else []
         except (OSError, ValueError) as exc:
             print('Could not note the folder of %s on its target: %s' % (name, exc), flush=True)
+            return []
 
-    def _archive_later(self, remote, target):
-        """Archive what is due on TARGET over REMOTE, then close it, once the kill has finished: a slow target
-        must not hold the kill up."""
+    def _archive_later(self, remote, entries):
+        """Archive ENTRIES over REMOTE, the connection the kill left open, then close it. Runs once the kill has
+        finished: a slow target must not hold it up."""
         async def archive():
             try:
-                await self._archive_ended(remote, target)
+                # a read of the ended session's folder on the target, such as its unread inbox, goes here
+                await self._archive_ended(remote, entries)
             finally:
                 await self._close_quietly(remote)
-        task = asyncio.get_running_loop().create_task(archive())
+        self._defer(archive())
+
+    def _defer(self, work):
+        task = asyncio.get_running_loop().create_task(work)
         self._deferred.add(task)
         task.add_done_callback(self._deferred.discard)
 
-    async def _archive_ended(self, remote, config):
-        """Have the helper behind REMOTE, on the target CONFIG names, archive the folders of the sessions that
-        ended there. Best effort: what fails, or an older helper cannot do, waits for the next connection."""
-        if 'archive' not in remote.features:
+    async def _archive_reused(self, name, remote, config):
+        """Archive the folder an ended session named NAME left on the target, before a new NAME writes there. Best
+        effort: after REUSE_TIMEOUT the start goes on. The new uid then takes the folder over, so the entry goes too."""
+        reused = [e for e in target_archive.due(config, _same_target) if e['name'] == name]
+        if not reused:
+            return
+        if 'archive' in remote.features:
+            try:
+                await asyncio.wait_for(self._archive_apart(config, reused), self.REUSE_TIMEOUT)
+            except Exception as exc:
+                print('%s starts in the folder an ended session left on its target: %s' % (name, exc), flush=True)
+        self._forget_pending(reused)
+
+    @staticmethod
+    def _forget_pending(entries):
+        try:
+            target_archive.settle(entries, [])
+        except OSError as exc:  # harmless: the helper finds another uid there
+            print('Could not update the folders to archive on targets: %s' % exc, flush=True)
+
+    def _archive_due_later(self, remote, config):
+        """Send the target its pending archives in the background, now that REMOTE shows it is reachable. After a
+        restart every session reconnects at once, so only the first within ARCHIVE_RETRY sends them."""
+        key, now = _target_key(config), time.monotonic()
+        entries = target_archive.due(config, _same_target)
+        recent = now - self._archive_sent.get(key, float('-inf')) < self.ARCHIVE_RETRY
+        if not entries or recent or 'archive' not in remote.features:
+            return
+        self._archive_sent[key] = now
+        self._defer(self._archive_apart(config, entries))
+
+    async def _archive_apart(self, config, entries):
+        """Archive ENTRIES over a connection of its own: a call that times out drops its connection, which must
+        never be a session's."""
+        remote = Remote(config)
+        try:
+            await remote.connect()
+            await self._archive_ended(remote, entries)
+        except Exception as exc:
+            print('Could not archive ended sessions on their target yet: %s' % exc, flush=True)
+        finally:
+            await self._close_quietly(remote)
+
+    async def _archive_ended(self, remote, entries):
+        """Have the helper behind REMOTE archive the folders of ENTRIES. Best effort: what fails, what still has
+        a running Zellij session, or what an older helper cannot do stays pending."""
+        if not entries or 'archive' not in remote.features:
             return
         try:
-            entries = target_archive.due(config, _same_target)
-            if entries:
-                answer = await remote.call({'operation': 'archive', 'sessions': [
-                    {'session': e['name'], 'uid': e['uid']} for e in entries]})
-                target_archive.settle(entries, answer['failed'])
+            answer = await remote.call({'operation': 'archive', 'sessions': [
+                {'session': e['name'], 'uid': e['uid']} for e in entries]})
+            target_archive.settle(entries, answer['failed'])
         except Exception as exc:
             print('Could not archive ended sessions on their target yet: %s' % exc, flush=True)
 
