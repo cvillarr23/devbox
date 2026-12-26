@@ -1686,3 +1686,13 @@ async def test_a_remote_child_out_of_reach_is_not_named_for_context_high_again(r
     _far(rt, _summary(900_000), name='sub-pm')
     await rt.hub.tick()
     assert [e['child'] for e in events.read('pm', 'context_high')] == ['sub-pm']
+
+
+@pytest.mark.asyncio
+async def test_a_remote_codex_session_is_measured_against_the_window_it_reported(rt, tmp_path):
+    (tmp_path / 'config.toml').write_text('[sessions]\ncontext_warn_tokens = 40000\ncontext_window = "500000"\n')
+    _far(rt, _summary(129_200, model='gpt-5.5', agent='codex', window=258_400))
+    await rt.hub.tick()
+    usage = rt.hub.nodes['far']['usage']
+    assert (usage['level'], usage['pct'], usage['window'], usage['agent']) == ('warn', 50, 258_400, 'codex')
+    assert 'billing' not in usage

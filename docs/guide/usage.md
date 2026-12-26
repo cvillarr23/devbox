@@ -1,13 +1,23 @@
 # Session usage
 
-For each session with a Claude agent, devbox shows what the next reply will cost to resume. Codex sessions show nothing.
+For each session with a Claude or Codex agent, devbox shows what the next reply will cost to resume. A session with both shows Claude's. The points below describe Claude; [Codex sessions](#codex-sessions) says where Codex differs.
 
 - **Context** is the input, cache-read and cache-creation tokens of the latest assistant turn: what the next reply re-sends.
 - **Cache warmth** compares the time since that turn with the cache lifetime the transcript recorded. Under half of it is *warm*, under all of it *cooling*, past it *cold*. A cold cache is re-read at full price, so a large cold session is the one to hand off (`devbox-handoff`) and `/clear` rather than continue. The lifetime is 1 hour when the turn wrote `ephemeral_1h_input_tokens`, 5 minutes when it wrote `ephemeral_5m_input_tokens`. When the transcript records neither, only the age shows.
 - **Totals** are input, output, cache-read and cache-write tokens over the whole transcript. A turn that Claude Code wrote several times (one line per content block) is counted once.
 - **Cost** is an *estimate*: the totals priced at a small table of API list prices per model (`PRICES` in `app/devbox/agents/usage.py`, with its source and date; cache writes are 1.25x input for 5m and 2x for 1h). It ignores plan discounts and price changes, and is empty for a model the table doesn't know. Haiku 5.5 costs more for a request whose prompt is over 100,000 tokens, cached tokens included, so each request is priced by its own length. A helper older than this split sends none, and its Haiku 5.5 requests all get the short-prompt price. Update the table when prices change.
 
-Where it shows: the **Usage** widget on the session page, and a context size plus warmth chip on each row of the PM workspace rail. The chip is recomputed from the last turn's time whenever the row redraws.
+Where it shows: the **Usage** widget on the session page, and a context size plus warmth chip on each row of the PM workspace rail. The chip is recomputed from the last turn's time whenever the row redraws. A session card shows the context and window of a Codex session ("Codex · 92k / 258k"), and of a session on a [model provider](../reference/providers.md).
+
+## Codex sessions
+
+devbox reads the `token_count` events of the thread's rollout file: the `transcript_path` the agent's hook reported, else `sessions/*/*/*/rollout-*-<thread id>.jsonl` under `CODEX_HOME` (`~/.codex` when unset).
+
+- **Context** is the input tokens of the last request, cached ones included. Right after a compaction it is Codex's estimate of what it kept.
+- **Window** is the one Codex reports, and the percent is measured against it. The `sessions.context_window` setting applies only to Claude. The warning and high levels apply to both.
+- **Totals** are Codex's running totals: input without the cached part, output, cache read, and on a provider that reports them, cache writes.
+- **Cost** shows only on a [model provider](../reference/providers.md) that bills per token, from the provider's prices. On a provider the window is the model list's.
+- **Cache warmth** is unknown, because Codex records no cache lifetime. Only the age of the last turn shows.
 
 ## How it is read
 

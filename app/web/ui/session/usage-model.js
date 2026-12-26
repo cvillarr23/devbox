@@ -1,4 +1,4 @@
-// Context size and prompt-cache warmth of a Claude session, from its usage summary
+// Context size, prompt-cache warmth and token totals of a Claude or Codex session, from its usage summary
 // ({context, ttl, last_at, ...}). Pure: the PM rail and the Usage widget render it.
 const tokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
 const span = (s) => (s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.floor(s / 60) + 'm' : Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm');
@@ -31,4 +31,15 @@ function describe(usage, nowMs) {
   return {text: ctx + (w.state === 'unknown' ? ' · ' + span(w.age) : ' · ' + w.state), tone, title};
 }
 
-export {describe, amount, warmth, tokens, span};
+// [label, value] rows of the session's token totals and cost. Codex records no cache writes on its own
+// plan, and has a cost only on a provider that bills per token.
+function totalRows(usage) {
+  const t = usage.totals;
+  const codex = usage.agent === 'codex';
+  const rows = [['Input', tokens(t.input)], ['Output', tokens(t.output)], ['Cache read', tokens(t.read)]];
+  if (!codex) rows.push(['Cache write', tokens(t.write_5m + t.write_1h)]);
+  if (!codex || usage.billing === 'per_token') rows.push(['Cost (estimate)', typeof usage.cost === 'number' ? '$' + usage.cost.toFixed(2) : 'unknown model']);
+  return rows;
+}
+
+export {describe, amount, warmth, tokens, span, totalRows};
