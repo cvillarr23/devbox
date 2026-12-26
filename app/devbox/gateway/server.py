@@ -263,6 +263,11 @@ def _policy(request):
     return request.app['auth']
 
 
+def _viewer(request):
+    """Who the audit names: the Access email, or the auth policy where the connection identifies nobody."""
+    return request.get('access_email') or _policy(request)
+
+
 CLIENTS = ('cli', 'mcp')
 UI_MAX_EVENTS = 50
 UI_MAX_BYTES = 8 * 1024
@@ -1443,7 +1448,7 @@ async def _run_user_action(request, name, pane, data, action, args, fields):
     pm = data.get('via_pm')
     pm = pm if isinstance(pm, str) and pm in rt.sessions and pm != name else None
     via = 'pm:' + pm if pm else 'dashboard'
-    audit = {'actor': 'user', 'via': via, 'viewer': request.get('access_email') or _policy(request),
+    audit = {'actor': 'user', 'via': via, 'viewer': _viewer(request),
              'policy': request.app['user_actions'], 'target': '%s:%s' % (name, pane), 'action': action,
              'prompt_type': None, **_desktop_client(request), **fields}
 
@@ -1628,10 +1633,10 @@ async def _github_target_logout(runtime):
 
 
 def _audit_user_action(request, sessions, **fields):
-    """A user_action event in each of SESSIONS' logs: who (the listener's auth policy), what, and the result."""
+    """A user_action event in each of SESSIONS' logs: who, what, and the result."""
     for name in dict.fromkeys(sessions):
         try:
-            events.append(name, 'user_action', actor='user', via='dashboard', viewer=_policy(request),
+            events.append(name, 'user_action', actor='user', via='dashboard', viewer=_viewer(request),
                           **_desktop_client(request), **fields)
         except (OSError, ValueError) as exc:
             print('Could not audit %s on %s: %s' % (fields.get('action'), name, exc), flush=True)
