@@ -18,6 +18,8 @@ To keep sessions running across devbox restarts on Kubernetes, run the [two-pod 
 
 The same image can run as a headless **workers** pod: run `/opt/devbox/bin/worker-entrypoint` under `tini`, which reaps the processes that sessions leave behind. With Docker, set the container command to the script; the image's `tini` entrypoint stays. In Kubernetes, `command` replaces that entrypoint, so set `command: [/usr/bin/tini, --, /opt/devbox/bin/worker-entrypoint]`. The script prepares the home directory, installs the remote helper from the image into `~/.local/share/devbox` (the same install a gateway's bootstrap performs), then idles. It starts no HTTP server, ttyd or Chrome. A gateway runs sessions in it through a `kubernetes` environment.
 
+Stopping the pod ends it at once: `tini` passes SIGTERM to the idle process and exits, and the kernel then kills the session processes. They get no signal first, so let agents finish or save their work before you replace the pod.
+
 Use `/opt/devbox/bin/worker-ready` as the exec readiness probe. It succeeds once `zellij` and `python3` are on `PATH` and the helper is installed.
 
 The image's managed agent hooks and the helper's user hooks both run in this pod. They write to the same `DEVBOX_STATE_DIR`, so each pane keeps a single agent record. The default image already sets it to `/data`; set it explicitly on the pod to keep that path on the pod's volume.
