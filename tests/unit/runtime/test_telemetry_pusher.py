@@ -409,3 +409,15 @@ async def test_a_late_401_does_not_mark_a_new_pairing_with_the_same_collector(co
     collector.release.set()
     await push
     assert stats_pairing.paired() and not stats_pairing.read_state().get('unpaired_by_collector')
+
+
+def test_no_push_preview_or_download_holds_a_private_skill_name():
+    stats.count_spooled([{'n': 'agent.skill', 'f': {'skill': n}, 'v': 1} for n in ('acme:secret-sauce', 'my-own')],
+                        {'role': 'worker', 'family': 'opus'})
+    assert 'acme.secret-sauce' in stats.report(since=1)['summary']['skills']
+    for body in (push_body.next_push(), push_body.export_body()):
+        assert 'withheld' not in body
+        text = push_body.encode(body).decode()
+        assert 'secret-sauce' not in text and 'my-own' not in text
+        skills = [c for r in body['rows'] for c in r['counters'] if c['name'] == 'agent.skill']
+        assert [(c['fields']['skill'], c['value']) for c in skills] == [('other', 2)]

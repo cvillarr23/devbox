@@ -10,7 +10,7 @@ import secrets
 import time
 
 from devbox.store import devbox_store as store
-from devbox.store import stats
+from devbox.store import settings_registry, stats, telemetry_scrub
 from devbox.store import stats_collector as collector
 
 SCOPE = "stats.read"
@@ -67,11 +67,19 @@ def records(install=collector.ALL, since=DEFAULT_SINCE, now=None, meter=None):
     sums nothing. Raises UnknownInstall, TooMany, or ValueError for a bad SINCE."""
     found = []
     for name, version, rows in collector.install_rows(install, since, now, meter):
-        for row in rows:
+        for row in _exported_rows(name, rows):
             found.extend(_row_records(name, version, row))
             if len(found) > MAX_RECORDS:
                 raise TooMany("over %d records: use a smaller since or one install" % MAX_RECORDS)
     return found
+
+
+def _exported_rows(install, rows):
+    """ROWS as the export token's reader may see them. This install's own rows name private skills only when
+    the user allowed it; the rows another install pushed never held one."""
+    if install != collector.THIS or settings_registry.get("telemetry.export_skill_names"):
+        return rows
+    return [telemetry_scrub.public_row(row) for row in rows]
 
 
 def _row_records(install, version, row):

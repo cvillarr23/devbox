@@ -11,8 +11,10 @@ Nothing here leaves the machine. The sources:
 - The status hub's TickMeter, flushed to <state>/stats/perf.json.
 
 The rollup, <state>/stats/daily.jsonl, has one row per UTC day of counters and histograms, each keyed by a
-name and enum fields only (role, agent, model family, env type, event kind): the shape the telemetry
-collector keys its rollups by. A closed day is computed once and kept; today is computed on every read.
+name and enum fields (role, agent, model family, env type, event kind): the shape the telemetry
+collector keys its rollups by. The one exception is `agent.skill`, which keeps a private skill's own name
+here; telemetry_scrub.public_row names it `other` before a row leaves the machine. A closed day is computed
+once and kept; today is computed on every read.
 """
 import bisect
 import copy
@@ -34,6 +36,7 @@ MAX_SINCE = 400      # days the rollup keeps and a report may cover
 MAX_ROWS_BYTES = 5 * 1024 * 1024  # daily.jsonl: the oldest closed days go first past this
 MAX_ROW_ITEMS = 2000  # counters and histograms in one row, the cap the collector's push has too
 MAX_EXCEPTIONS = 50  # distinct error.exception counters one day holds; more are counted as dropped{cap}
+MAX_PRIVATE_SKILLS = 50  # distinct agent.skill counters of private skills one day holds; more count as other
 MAX_LIVE_KEYS = 2000  # distinct counters and histograms the gateway holds for one day
 LIVE_FILE = "live.json"
 MAX_SPOOLED = 500  # counters taken from one session at once
@@ -697,22 +700,52 @@ def _count_record(record, context):
     """One spooled record: a histogram's value is a sample, any other event is a count."""
     event = telemetry_catalog.EVENTS.get(record.get("n"))
     fields = _spooled_fields(record.get("n"), record["f"], context)
-    if event is not None and event.kind == "histogram":
+    if record.get("n") == "agent.skill":
+        _count_skill(fields, record.get("v", 1))
+    elif event is not None and event.kind == "histogram":
         observe_value(record["n"], record.get("v"), **{str(k): v for k, v in fields.items()})
     else:
         count_fields(record.get("n"), fields, record.get("v", 1))
 
 
 def _spooled_fields(name, fields, context):
-    """FIELDS of a spooled record NAME, with the fields it declares but lacks taken from CONTEXT. A skill is
-    spooled as the agent named it and counted by its catalog name, so a private one counts as other."""
+    """FIELDS of a spooled record NAME, with the fields it declares but lacks taken from CONTEXT."""
     event = telemetry_catalog.EVENTS.get(name) if isinstance(name, str) else None
     if event is None:
         return fields
-    found = {**{k: v for k, v in context.items() if k in event.fields}, **fields}
-    if name == "agent.skill":
-        found["skill"] = telemetry_scrub.skill_name(found.get("skill"))
-    return found
+    return {**{k: v for k, v in context.items() if k in event.fields}, **fields}
+
+
+def _count_skill(fields, value):
+    """One spooled skill use, under the skill's local name. The catalog holds no private name, so it checks
+    the other fields with the skill as other."""
+    day = _day()
+    try:
+        clean = telemetry_catalog.validate("agent.skill", {**fields, "skill": telemetry_scrub.OTHER})
+        clean["skill"] = telemetry_scrub.local_skill_name(fields.get("skill"))
+        count = telemetry_catalog.EVENTS["agent.skill"].value.clean(value)
+        _add_live(day, _skill_key(day, clean), "c", count)
+    except Exception:
+        _drop("bad_field", day=day)
+
+
+def _skill_key(day, fields):
+    """The counter key for FIELDS, under `other` when DAY already holds MAX_PRIVATE_SKILLS private ones."""
+    key = ("agent.skill", tuple(sorted(fields.items())))
+    if not _is_private_skill(key):
+        return key
+    with _live_lock:
+        held = _live.get(day, {"c": {}})["c"]
+        full = key not in held and sum(map(_is_private_skill, held)) >= MAX_PRIVATE_SKILLS
+    return ("agent.skill", tuple(sorted({**fields, "skill": telemetry_scrub.OTHER}.items()))) if full else key
+
+
+def _is_private_skill(key):
+    name, fields = key
+    if name != "agent.skill":
+        return False
+    skill = dict(fields)["skill"]
+    return skill != telemetry_scrub.OTHER and telemetry_scrub.skill_name(skill) == telemetry_scrub.OTHER
 
 
 def count_fields(name, fields, value=1, now=None):

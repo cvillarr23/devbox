@@ -1353,7 +1353,7 @@ async def test_spooled_counters_are_counted_with_the_sessions_role_and_model(rt)
     await rt.hub.tick()
     await rt.hub.tick()  # each counter is counted once
     assert rt.spooled_telemetry == {}
-    assert spooled_skills() == [('devbox-spawn', 'pm', 'other', 1), ('other', 'worker', 'other', 1),
+    assert spooled_skills() == [('devbox-spawn', 'pm', 'other', 1), ('my-private-skill', 'worker', 'other', 1),
                                 ('superpowers.writing-plans', 'worker', 'sonnet-4', 1)]
     stats.reset_live()
 

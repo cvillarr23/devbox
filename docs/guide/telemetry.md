@@ -40,7 +40,16 @@ Unpairing, or any of the above turning telemetry off, stops sending at once.
 - No third-party analytics SDKs or services.
 - Nothing from inside sessions: hooks, the MCP server, the CLI and remote helpers never open a network connection for telemetry. Only the gateway sends.
 
-Skills bundled with devbox or from a public plugin are sent by name. Any other skill, such as your own or one from a private plugin, counts as `other`.
+### Skill names
+
+Skills bundled with devbox, built into Claude Code or from a public plugin are sent by name. Any other skill, such as your own or one from a private plugin, is sent as `other`, summed into one count.
+
+This install's own [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliability-over-days) and Stats page show every skill's real name, because those numbers stay on the machine. The name becomes `other` when a push, **View next push** or the download is built.
+
+- The Grafana export also says `other` for this install. **Settings → Privacy & security → Telemetry** can allow real names there (`telemetry.export_skill_names`, off by default).
+- A day keeps up to 50 counts of private skills, one per skill, model family and role. Later ones count as `other`. A name over 100 characters, or one with anything but letters, digits, `.`, `-`, `_` and `:`, counts as `other` too.
+- Uses counted as `other` before devbox kept names can't be recovered.
+- Update a collector before its senders: an older one rejects every day that names a skill it doesn't know.
 
 ## Agent fields
 
@@ -49,9 +58,9 @@ Skills bundled with devbox or from a public plugin are sent by name. Any other s
   - `family` is the model family the session spent the most tokens with. With no spend, it is the family of the model the session was launched with (the model the hooks recorded, else `launch.json` or `spawn.json`). [Model families](usage.md#model-families) lists the values. A session no agent ran in is sent without `family` and `effort`.
   - `effort` is the effort it was launched with, or `default` when none was named.
 - **`agent.skill`** is counted each time Claude calls its Skill tool (the `PreToolUse` hook).
-  - The hook leaves only the skill's name in the session's spool. The gateway turns it into a catalog name when it counts it, and a private name is never counted or stored.
+  - The hook leaves only the skill's name in the session's spool. The gateway keeps it in this install's rollup, and names a private skill `other` in anything that is sent ([skill names](#skill-names)).
   - A bundled skill counts by its plain name, also when Claude names it through the devbox plugin (`devbox:devbox-msg` is `devbox-msg`).
-  - A public plugin's skill counts as `plugin.skill`. Every other skill is `other`.
+  - A public plugin's skill counts as `plugin.skill`. A private plugin's is kept the same way and sent as `other`.
   - The gateway adds `role` (`pm` when another session is its child) and `family` (the model of the session's last turn, else its launch model).
 - **Turns.** When a session ends, it adds one count to each of `agent.prompts`, `agent.answers`, `agent.idle_seconds` and `agent.waiting_seconds`, in the bucket of its totals over its whole life.
   - Prompts are `UserPromptSubmit` events. Answers are `Stop` events; a `Stop` that follows a stop hook's block is the same answer.
@@ -96,7 +105,7 @@ Schema version: 1.
 | `agent.mcp` | 1 | counter | int from 0 to 1000000000 | `server`: devbox, other<br>`role`: pm, worker | MCP tool calls, by server: devbox's own, any other as other. |
 | `agent.prompts` | 1 | histogram | counts over edges 0, 1, 2, 5, 10, 20, 50, 100, 200 | `role`: pm, worker | Prompts the user sent, per ended session. |
 | `agent.session` | 3 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): one of 20 values, listed below<br>`effort` (optional): minimal, low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
-| `agent.skill` | 2 | counter | int from 0 to 1000000000 | `skill`: one of 27 values, listed below<br>`family`: one of 20 values, listed below<br>`role`: pm, worker | Skill uses: a bundled or public skill by name, any other skill as other. |
+| `agent.skill` | 3 | counter | int from 0 to 1000000000 | `skill`: one of 60 values, listed below<br>`family`: one of 20 values, listed below<br>`role`: pm, worker | Skill uses: a bundled, built-in or public skill by name, any other skill as other. |
 | `agent.subagent_seconds` | 1 | counter | number from 0 to 100000000 | `role`: pm, worker | Seconds subagents ran. |
 | `agent.subagents` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Subagents that finished. |
 | `agent.tokens` | 2 | counter | number from 0 to 1000000000000 | `family`: one of 20 values, listed below<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
@@ -134,7 +143,7 @@ Install, sent once per push: `devbox_version`: version; `deploy`: docker, kubern
 
 `reason`: `cap`, `unknown_event`, `bad_field`, `late`, `bad_request`, `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname`, `identity`, `push_rejected`, `push_invalid`, `too_old`.
 
-`skill`: `devbox-bao-elevate`, `devbox-browser`, `devbox-handoff`, `devbox-journal`, `devbox-msg`, `devbox-needs`, `devbox-notes`, `devbox-spawn`, `devbox-todo`, `devbox-work-manager`, `superpowers.brainstorming`, `superpowers.diagnosing-superpowers`, `superpowers.dispatching-parallel-agents`, `superpowers.executing-plans`, `superpowers.finishing-a-development-branch`, `superpowers.receiving-code-review`, `superpowers.requesting-code-review`, `superpowers.subagent-driven-development`, `superpowers.systematic-debugging`, `superpowers.test-driven-development`, `superpowers.using-git-worktrees`, `superpowers.using-superpowers`, `superpowers.verification-before-completion`, `superpowers.writing-plans`, `superpowers.writing-skills`, `frontend-design.frontend-design`, `other`.
+`skill`: `devbox-bao-elevate`, `devbox-browser`, `devbox-handoff`, `devbox-journal`, `devbox-msg`, `devbox-needs`, `devbox-notes`, `devbox-spawn`, `devbox-todo`, `devbox-work-manager`, `artifact-capabilities`, `artifact-diagramming`, `batch`, `claude-api`, `claude-approvals`, `claude-in-chrome`, `code-review`, `dataviz`, `debug`, `deep-research`, `design`, `design-sync`, `doctor`, `eval-builder`, `fewer-permission-prompts`, `init`, `keybindings-help`, `loop`, `motion`, `plugin-authoring`, `review`, `run`, `run-skill-generator`, `schedule`, `security-review`, `ship`, `simplify`, `slides`, `steward`, `update-config`, `verify`, `whiteboard`, `workflow-authoring`, `superpowers.brainstorming`, `superpowers.diagnosing-superpowers`, `superpowers.dispatching-parallel-agents`, `superpowers.executing-plans`, `superpowers.finishing-a-development-branch`, `superpowers.receiving-code-review`, `superpowers.requesting-code-review`, `superpowers.subagent-driven-development`, `superpowers.systematic-debugging`, `superpowers.test-driven-development`, `superpowers.using-git-worktrees`, `superpowers.using-superpowers`, `superpowers.verification-before-completion`, `superpowers.writing-plans`, `superpowers.writing-skills`, `frontend-design.frontend-design`, `other`.
 
 `tool`: `notes_read`, `notes_append`, `open_url`, `msg_send`, `msg_inbox`, `session_spawn`, `session_succeed`, `session_kill`, `session_wait`, `session_set`, `session_attention`, `widget_get`, `widget_patch`, `needs_add`, `needs_list`, `needs_done`, `todo_add`, `todo_list`, `todo_start`, `todo_done`, `todo_block`, `todo_complete`, `board_show`, `board_order`, `board_dep`, `journal_add`, `journal_list`, `journal_import`, `handoff_write`, `handoff_show`, `session_prompts`, `session_prompt_answer`, `ci_wait`, `session_watch`, `other`.
 
@@ -165,7 +174,7 @@ That also writes `telemetry-ingest/catalog.json`. A test fails when either is ou
 `app/devbox/store/telemetry_scrub.py` turns raw measurements into catalog values and checks each row once more before it is buffered or sent. It runs after the catalog check, in the pusher and in `devbox telemetry show`.
 
 - **Buckets.** Durations use the catalog's fixed edges, a value on an edge falls in the bucket below it. Tokens and cost are exact daily sums, not buckets. Rows are per UTC day, so no timestamp is cut.
-- **Names.** A model id maps to a catalog family, and one that is not Claude to `other`. A skill is named only if it is bundled or public (`plugin:skill` is written `plugin.skill`), else `other`. Nothing is hashed with a salt, so a private skill name leaves no trace.
+- **Names.** A model id maps to a catalog family, and one that is not Claude to `other`. A sent row names a skill only if it is bundled, built into Claude Code or public (`plugin:skill` is written `plugin.skill`), else `other`. Nothing is hashed with a salt, so a private skill name leaves no trace in what is sent.
 - **Code location.** An exception is sent as the first 8 hex characters of the SHA-256 of the innermost devbox frame's `module:function`, which is the same on every install. With no devbox frame it is `<external>`. No path, line, message or local is read. `devbox telemetry show` also prints the readable `module:function`.
 - **Rare combinations.** `fold_rare` folds a counter below 3 for the day into `other` where the field allows it. The pusher decides whether to call it.
 - **Scanner.** `scan` looks at every string in a row, keys included. Any match drops the whole row and counts it under `telemetry.dropped{reason}`. The row is never redacted and sent. It matches tokens and keys, long hex and base64 runs, emails, URLs, IP addresses, absolute paths, hostnames and this machine's user and host name. The reasons are `secret`, `long_run`, `email`, `url`, `ip`, `path`, `hostname` and `identity`.

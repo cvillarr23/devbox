@@ -31,7 +31,7 @@ from devbox.agents import hook_signals  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
-SKILL_MAX = 64  # longer than any catalog skill name
+SKILL_MAX = 128  # past the longest name the gateway keeps, so a cut name is never counted as another
 
 
 def agent_pid():
@@ -106,7 +106,7 @@ def _record_spawn_time(agent, payload, session):
 
 def _count_telemetry(payload, session):
     """Telemetry counters for the gateway, through the session's spool (counter_spool). Only a skill's
-    name as the agent gave it is kept; the gateway counts a private one as other. An MCP server is kept
+    name as the agent gave it is kept; the gateway names a private one other in what it sends. An MCP server is kept
     only as devbox or other. Extra, like the signals."""
     tool = payload.get("tool_name")
     try:

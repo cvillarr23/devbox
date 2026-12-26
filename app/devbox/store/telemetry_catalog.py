@@ -188,6 +188,12 @@ TURN_SECONDS_EDGES = (60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400)  # id
 MCP_SERVERS = ("devbox", "other")
 BUNDLED_SKILLS = ("devbox-bao-elevate", "devbox-browser", "devbox-handoff", "devbox-journal", "devbox-msg", "devbox-needs",
                   "devbox-notes", "devbox-spawn", "devbox-todo", "devbox-work-manager")  # plugins/devbox/skills/
+# The skills and workflows Claude Code ships with, sent by name.
+CLAUDE_SKILLS = ("artifact-capabilities", "artifact-diagramming", "batch", "claude-api", "claude-approvals",
+                 "claude-in-chrome", "code-review", "dataviz", "debug", "deep-research", "design", "design-sync",
+                 "doctor", "eval-builder", "fewer-permission-prompts", "init", "keybindings-help", "loop", "motion",
+                 "plugin-authoring", "review", "run", "run-skill-generator", "schedule", "security-review", "ship",
+                 "simplify", "slides", "steward", "update-config", "verify", "whiteboard", "workflow-authoring")
 # Skills from public plugins, sent by name. A plugin skill's `plugin:skill` is written `plugin.skill`.
 PUBLIC_SKILLS = ("superpowers.brainstorming", "superpowers.diagnosing-superpowers", "superpowers.dispatching-parallel-agents",
                  "superpowers.executing-plans", "superpowers.finishing-a-development-branch",
@@ -256,8 +262,8 @@ EVENTS = {e.name: e for e in (
     _counter("agent.cost_usd", "Estimated cost in US dollars, by model family and role.", Number(0, 10**6), v=2,
              family=family, role=role),
     _counter("pr.merged", "Pull requests merged, by the role of the session that opened them.", role=role),
-    _counter("agent.skill", "Skill uses: a bundled or public skill by name, any other skill as other.", v=2,
-             skill=Field(Enum(BUNDLED_SKILLS + PUBLIC_SKILLS + ("other",))), family=family, role=role),
+    _counter("agent.skill", "Skill uses: a bundled, built-in or public skill by name, any other skill as other.", v=3,
+             skill=Field(Enum(BUNDLED_SKILLS + CLAUDE_SKILLS + PUBLIC_SKILLS + ("other",))), family=family, role=role),
     _counter("agent.mcp", "MCP tool calls, by server: devbox's own, any other as other.",
              server=Field(Enum(MCP_SERVERS)), role=role),
     _counter("agent.compact", "Context compactions.", role=role),

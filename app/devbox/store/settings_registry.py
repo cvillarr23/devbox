@@ -303,6 +303,10 @@ SETTINGS = (
             label='Send anonymous usage data'),
     Setting('telemetry.push_every', 'choice', '1h', 'Telemetry', 'live',
             'How often a paired gateway sends its numbers.', choices=('1h', '24h'), label='Send every'),
+    Setting('telemetry.export_skill_names', 'bool', False, 'Telemetry', 'live',
+            'Let the Grafana export name your private skills. Off: it names them other. This install\'s own stats '
+            'show them either way, and a push to a collector never names them.',
+            label='Skill names in the Grafana export'),
     Setting('secrets.provider', 'choice', 'openbao', 'Secrets', 'restart',
             'The secrets server: OpenBao or HashiCorp Vault. It sets the labels, the CLI the doctor checks '
             'and whether VAULT_ADDR counts.', env='DEVBOX_SECRETS_PROVIDER', choices=('openbao', 'vault'),

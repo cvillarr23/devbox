@@ -338,18 +338,20 @@ class TelemetryHookTest(DevboxStatusCliTest):
             stats.count_spooled(counter_spool.take("s1"), {"role": "worker", "family": "opus-5-5"})
             row = stats.report(1)["days"][0]
             stats.reset_live()
-        self.assertEqual(telemetry_catalog.validate_row(row), row)
-        self.assertIsNone(telemetry_scrub.scan(row))
-        return row
+        sent = telemetry_scrub.public_row(row)
+        self.assertEqual(telemetry_catalog.validate_row(sent), sent)
+        self.assertIsNone(telemetry_scrub.scan(sent))
+        return row, sent
 
-    def test_a_skill_use_is_spooled_by_name_only_and_counted_as_other_when_private(self):
+    def test_a_skill_use_is_spooled_by_name_only_and_sent_as_other_when_private(self):
         r = self.hook(SECRET_SKILL_PAYLOAD)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertEqual(self.spooled(), [{"n": "agent.skill", "f": {"skill": "acme:secret-sauce"}, "v": 1}])
-        row = self.gateway_row()
-        self.assertEqual([(c["name"], c["fields"]) for c in row["counters"]],
+        row, sent = self.gateway_row()
+        self.assertEqual([c["fields"]["skill"] for c in row["counters"]], ["acme.secret-sauce"])
+        self.assertEqual([(c["name"], c["fields"]) for c in sent["counters"]],
                          [("agent.skill", {"family": "opus-5-5", "role": "worker", "skill": "other"})])
-        text = json.dumps(row)
+        text = json.dumps(sent)
         self.assertEqual([s for s in SECRETS if s in text], [])
 
     def test_a_bundled_skill_counts_by_name_and_other_tools_spool_nothing(self):
@@ -358,7 +360,11 @@ class TelemetryHookTest(DevboxStatusCliTest):
         self.hook({**SECRET_SKILL_PAYLOAD, "hook_event_name": "PostToolUse"})
         self.hook({**SECRET_SKILL_PAYLOAD, "tool_input": "not an object"})
         self.assertEqual([r["f"]["skill"] for r in self.spooled()], ["devbox:devbox-msg", ""])
-        self.assertEqual({c["fields"]["skill"]: c["value"] for c in self.gateway_row()["counters"]}, {"devbox-msg": 1, "other": 1})
+        self.assertEqual({c["fields"]["skill"]: c["value"] for c in self.gateway_row()[0]["counters"]}, {"devbox-msg": 1, "other": 1})
+
+    def test_an_over_long_skill_name_is_not_cut_into_another_one(self):
+        self.hook({**SECRET_SKILL_PAYLOAD, "tool_input": {"skill": "a" * 101}})
+        self.assertEqual([c["fields"]["skill"] for c in self.gateway_row()[0]["counters"]], ["other"])
 
     def test_the_telemetry_step_costs_under_two_milliseconds(self):
         sys.path.insert(0, os.path.dirname(CLI))
@@ -379,6 +385,6 @@ class TelemetryHookTest(DevboxStatusCliTest):
             self.assertEqual((r.returncode, r.stdout), (0, ""))
         spooled = self.spooled()
         self.assertEqual([r["f"] for r in spooled], [{"server": "devbox"}] * 2 + [{"server": "other"}] * 2)
-        row = self.gateway_row()
+        row, _ = self.gateway_row()
         self.assertEqual({c["fields"]["server"]: c["value"] for c in row["counters"]}, {"devbox": 2, "other": 2})
         self.assertEqual([s for s in SECRETS if s in json.dumps(row) + json.dumps(spooled)], [])
