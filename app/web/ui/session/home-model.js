@@ -57,6 +57,7 @@ function cardSession(s, sessions, nowMs) {
   if (s.stuck) out.stuck = {state: s.stuck.state, command: s.stuck.command};
   if (s.usage && s.usage.level) out.context = {level: s.usage.level, pct: s.usage.pct, turnCost: s.usage.turn_cost};
   if (s.provider) out.provider = cardProvider(s);
+  else if (s.usage && s.usage.agent === 'codex') out.usage = amount(s.usage);
   if (s.attention) out.attention = s.attention;
   const pm = livePm(s, sessions);
   if (pm) out.pm = pm;

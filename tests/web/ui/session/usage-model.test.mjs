@@ -34,3 +34,17 @@ test('a provider chip shows the model window, and a cost only when billed per to
   assert.equal(U.amount({context: 92000, billing: 'none'}), '92k');
   assert.match(U.describe(u, t0 + 60000).title, /^Context 92000 tokens of 1000000;/);
 });
+
+const totals = {input: 7300, output: 380, read: 3300, write_5m: 0, write_1h: 0};
+
+test('a Claude session lists its cache writes and the cost estimate', () => {
+  const rows = U.totalRows({totals: {...totals, write_5m: 1000, write_1h: 500}, cost: 0.5});
+  assert.deepEqual(rows, [['Input', '7k'], ['Output', '380'], ['Cache read', '3k'], ['Cache write', '2k'], ['Cost (estimate)', '$0.50']]);
+  assert.deepEqual(U.totalRows({totals, cost: null}).at(-1), ['Cost (estimate)', 'unknown model']);
+});
+
+test('a Codex session has no cache write row, and a cost only when billed per token', () => {
+  const codex = {agent: 'codex', totals, cost: null};
+  assert.deepEqual(U.totalRows(codex), [['Input', '7k'], ['Output', '380'], ['Cache read', '3k']]);
+  assert.deepEqual(U.totalRows({...codex, billing: 'per_token', cost: 0.41}).at(-1), ['Cost (estimate)', '$0.41']);
+});

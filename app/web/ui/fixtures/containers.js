@@ -41,6 +41,7 @@ export const card = {name: 'Session card', note: 'Overridable session-card: with
   narrow: () => html`<div style=${{maxWidth: '260px'}}><${SessionCard} session=${SESSIONS.blocked} actions=${actions()}/></div>`,
   idle: () => html`<${SessionCard} session=${SESSIONS.idle}/>`,
   'costly context': () => html`<${SessionCard} session=${{...SESSIONS.working, context: {level: 'high', pct: 84, turnCost: 0.16}}}/>`,
+  'Codex usage': () => html`<${SessionCard} session=${{...SESSIONS.working, usage: '92k / 258k'}}/>`,
   done: () => html`<${SessionCard} session=${SESSIONS.done}/>`,
   'long name': () => html`<${SessionCard} session=${SESSIONS.longName}/>`,
   'name only': () => html`<${SessionCard} session=${SESSIONS.bare}/>`,

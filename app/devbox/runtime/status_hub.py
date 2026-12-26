@@ -770,8 +770,7 @@ def _relevelled(name, status, levels):
     if not (isinstance(summary, dict) and isinstance(summary.get('context'), (int, float))):
         return status
     launched = store.read_launch(store.session_dir(name))['model']
-    level = usage.context_level(summary['context'], str(summary.get('model') or ''), *levels, hints=(launched,))
-    return {**status, 'usage': {**summary, **level}}
+    return {**status, 'usage': usage.levelled(summary, *levels, hints=(launched,))}
 
 
 def _session_provider(record, registry):
@@ -804,10 +803,13 @@ def _list_cold(provider, registry):
 
 def usage_chip(usage):
     """What the rail needs of a session's usage: context size, cache lifetime, the time of the last turn and the cost
-    level, and on a provider the model's window, the cost so far and how the provider bills."""
+    level, and on a provider the model's window, the cost so far and how the provider bills.
+    A Codex session also gets `agent` and the window it reported."""
     if not isinstance(usage, dict):
         return None
     chip = {k: usage.get(k) for k in ('context', 'ttl', 'last_at', 'level', 'pct', 'turn_cost')}
+    if usage.get('agent') == 'codex':
+        chip.update({k: usage.get(k) for k in ('agent', 'window')})
     if usage.get('billing'):
         chip.update({k: usage.get(k) for k in ('window', 'cost', 'billing')})
     return chip
