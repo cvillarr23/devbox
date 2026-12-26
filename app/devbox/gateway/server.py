@@ -27,6 +27,7 @@ from devbox.ci import github_health
 from devbox.secrets import auth_relay
 from devbox.secrets import bao_login
 from devbox.secrets import gh_login
+from devbox.secrets import gh_targets
 from devbox.secrets import key_ref
 from devbox.secrets import keychain
 from devbox.install import bootstrap
@@ -1542,8 +1543,29 @@ async def github_status(request):
         status = {'host': gh_login.HOST, 'error': str(exc), 'env_token': gh_login.env_token(), 'login': gh.progress()}
     # While a login is pending the page polls every few seconds; the target is looked up once it ends.
     pending = status['login']['state'] == 'pending'
+    runtime = request.app['runtime']
     watcher = {'watcher': github_health.summary().get('api')}
-    return web.json_response({**status, **watcher, **({} if pending else await _github_target(request.app['runtime']))})
+    target = {} if pending else await _github_target(runtime)
+    return web.json_response({**status, **watcher, **target, **_github_others(runtime, request.app['github_targets'])})
+
+
+def _remote_environments(runtime):
+    return [name for name, target in runtime.targets.items() if target['type'] != 'local']
+
+
+def _github_others(runtime, targets):
+    """{'others': the remote environments besides the default one, and whether each receives the login}, or {}."""
+    sent = set(targets.names())
+    others = [{'environment': name, 'sent': name in sent}
+              for name in _remote_environments(runtime) if name != runtime.login_remote()]
+    return {'others': others} if others else {}
+
+
+def _github_environments(runtime, targets):
+    """The environments that hold the gateway's login or should: the default one, then those it was delivered to."""
+    default, configured = runtime.login_remote(), _remote_environments(runtime)
+    names = ([default] if default else []) + [name for name in targets.names() if name in configured]
+    return list(dict.fromkeys(names))
 
 
 async def _github_target(runtime):
@@ -1557,30 +1579,57 @@ async def _github_target(runtime):
         return {'target': {'environment': environment, 'error': str(exc)}}
 
 
-def _github_login(runtime):
-    """The gateway's GitHub login, which hands each new login on to the environment sessions run in."""
+def _github_login(runtime, targets):
+    """The gateway's GitHub login, which hands each new login on to the environments that receive it."""
     login = gh_login.GhLogin()
-    login.on_login = lambda: _after_github_login(runtime, login)
+    login.on_login = lambda: _after_github_login(runtime, login, targets)
     return login
 
 
-async def _after_github_login(runtime, login):
-    """Forget the watcher's failed reads, so wait-ci takes waits again before its next pass, then deliver the token."""
+async def _after_github_login(runtime, login, targets):
+    """Forget the watcher's failed reads, so wait-ci takes waits again before its next pass, then deliver the token.
+    Returns what the login's progress says about the delivery."""
     github_health.forget('api')
-    return await _deliver_github_token(runtime, login)
+    errors = await _deliver_github_token(runtime, login, targets, _github_environments(runtime, targets))
+    default = runtime.login_remote()
+    delivered = {'target': default} if default else {}
+    if default in errors:
+        delivered['target_error'] = errors.pop(default)
+    return {**delivered, **({'other_errors': errors} if errors else {})}
 
 
-async def _deliver_github_token(runtime, login):
-    """Store the gateway's gh token on the environment sessions run in. The outcome is returned to show, never raised."""
-    environment = runtime.login_remote()
-    if not environment:
+async def _deliver_github_token(runtime, login, targets, environments):
+    """Store the gateway's gh token on each of ENVIRONMENTS. Returns {environment: error} to show, never raises."""
+    if not environments:
         return {}
+    async with targets.lock:
+        try:
+            token = await login.token()
+        except gh_login.GhError as exc:
+            return dict.fromkeys(environments, str(exc))
+        errors = await asyncio.gather(*(_send_github_token(runtime, targets, name, token) for name in environments))
+    return {name: error for name, error in zip(environments, errors) if error}
+
+
+async def _send_github_token(runtime, targets, environment, token):
+    """Store TOKEN on ENVIRONMENT. Returns why it failed, or ''. The environment is remembered before the write,
+    because a write that fails midway may have left the token there."""
+    remembered = environment in targets.names()
     try:
-        await runtime.gh_token(environment, {'action': 'write', 'token': await login.token()})
-    except (gh_login.GhError, *TARGET_ERRORS) as exc:
-        print('github-login delivery environment=%s outcome=failed' % environment, flush=True)
-        return {'target': environment, 'target_error': str(exc)}
-    return {'target': environment}
+        targets.add(environment)
+        await runtime.gh_token(environment, {'action': 'write', 'token': token})
+    except HelperTooOld as exc:  # nothing was written
+        if not remembered:
+            targets.discard(environment)
+        return _delivery_failed(environment, exc)
+    except (OSError, *TARGET_ERRORS) as exc:
+        return _delivery_failed(environment, exc)
+    return ''
+
+
+def _delivery_failed(environment, exc):
+    print('github-login delivery environment=%s outcome=failed' % environment, flush=True)
+    return str(exc)
 
 
 async def github_login(request):
@@ -1596,19 +1645,22 @@ async def github_login(request):
 
 
 async def github_push(request):
-    """Copy the gateway's gh login to the environment sessions run in again, as after a failed delivery."""
+    """Copy the gateway's gh login to one environment: the default one, or the one named in the body."""
     _dashboard_only(request)
-    runtime = request.app['runtime']
-    if not runtime.login_remote():
+    runtime, targets = request.app['runtime'], request.app['github_targets']
+    body = await request.json() if request.can_read_body else {}
+    environment = body.get('environment') or runtime.login_remote()
+    if environment not in _remote_environments(runtime):
         raise web.HTTPNotFound()
-    delivered = await _deliver_github_token(runtime, request.app['github'])
-    if delivered.get('target_error'):
-        return web.json_response({'error': 'Not delivered to %s: %s' % (delivered['target'], delivered['target_error'])}, status=502)
-    return web.json_response(await _github_target(runtime))
+    errors = await _deliver_github_token(runtime, request.app['github'], targets, [environment])
+    if errors:
+        return web.json_response({'error': 'Not delivered to %s: %s' % (environment, errors[environment])}, status=502)
+    target = await _github_target(runtime) if environment == runtime.login_remote() else {}
+    return web.json_response({**target, **_github_others(runtime, targets)})
 
 
 async def github_logout(request):
-    """Log the gateway's gh out, then, best effort, the environment sessions run in."""
+    """Log the gateway's gh out, then, best effort, every environment that received the login."""
     _dashboard_only(request)
     runtime = request.app['runtime']
     try:
@@ -1617,19 +1669,35 @@ async def github_logout(request):
         return web.json_response({'error': str(exc)}, status=409)
     except gh_login.GhError as exc:
         return web.json_response({'error': str(exc)}, status=502)
-    return web.json_response({**status, **await _github_target_logout(runtime)})
+    return web.json_response({**status, **await _github_targets_logout(runtime, request.app['github_targets'])})
 
 
-async def _github_target_logout(runtime):
-    """Log the target's gh out after the gateway's; a failure is reported on the target and never undoes the gateway's."""
-    environment = runtime.login_remote()
-    if not environment:
-        return {}
+async def _github_targets_logout(runtime, targets):
+    """Log the environments' gh out after the gateway's. A failure is reported on its environment, which stays
+    remembered, and never undoes the gateway's logout."""
+    async with targets.lock:
+        environments_ = _github_environments(runtime, targets)
+        results = await asyncio.gather(*(_github_target_logout(runtime, targets, name) for name in environments_))
+    errors = {name: error for name, error in zip(environments_, results) if error}
+    default = runtime.login_remote()
+    out = {}
+    if default in errors:
+        out['target'] = {'environment': default, 'error': errors.pop(default)}
+    elif default:
+        out = await _github_target(runtime)
+    if errors:
+        out['other_errors'] = errors
+    return {**out, **_github_others(runtime, targets)}
+
+
+async def _github_target_logout(runtime, targets, environment):
+    """Log ENVIRONMENT's gh out and forget it. Returns why it is still logged in, or ''."""
     try:
         await runtime.gh_token(environment, {'action': 'logout'})
-    except TARGET_ERRORS as exc:
-        return {'target': {'environment': environment, 'error': 'Still logged in on %s: %s' % (environment, exc)}}
-    return await _github_target(runtime)
+        targets.discard(environment)
+    except (OSError, *TARGET_ERRORS) as exc:
+        return 'Still logged in on %s: %s' % (environment, exc)
+    return ''
 
 
 def _audit_user_action(request, sessions, **fields):
@@ -2238,7 +2306,8 @@ def create_app(runtime=None):
     app['token_port'] = _token_port()
     app['token_file'] = token_file
     app['bao'] = bao_login.from_env()
-    app['github'] = _github_login(app['runtime'])
+    app['github_targets'] = gh_targets.GhTargets()
+    app['github'] = _github_login(app['runtime'], app['github_targets'])
     app['pusher'] = pusher.Pusher(app['runtime'].hub.meter)
     if auth == 'cloudflare-access':
         app['access'] = access_auth.CloudflareAccess.from_env()

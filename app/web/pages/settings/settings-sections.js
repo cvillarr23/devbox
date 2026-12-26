@@ -12,7 +12,7 @@ const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
 const {view: telemetryView} = window.devboxSettingsTelemetry;
 const {rows: collectorRows, nameError, pauseUntil, pauseNote, exportNote, PAUSES} = window.devboxSettingsCollector;
-const {rows: githubRows, loginNote, envNote, canPush} = window.devboxSettingsGithub;
+const {rows: githubRows, loginNote, envNote, canPush, otherRows, loggedOutOn} = window.devboxSettingsGithub;
 
 export function Pairs({pairs}) {
   return html`<${List}>${pairs.map(([name, value]) => html`<${Row} key=${name} title=${String(value)} meta=${name}/>`)}<//>`;
@@ -25,7 +25,7 @@ export function Confirm({title, children, confirm, danger, onYes, onNo}) {
 }
 
 export function Status({status}) {
-  return status ? html`<div role="status" class=${'dx-note ' + (status.err ? 'err' : 'ok')}>${status.text}</div>` : null;
+  return status ? html`<div role="status" class=${'dx-note' + (status.pending ? '' : status.err ? ' err' : ' ok')}>${status.text}</div>` : null;
 }
 
 export function UpdatesSection() {
@@ -171,6 +171,14 @@ function DeviceCode({login}) {
   return html`<div class="dx-actions"><span class="dx-note">Enter this code at <a href=${login.verification_uri} target="_blank" rel="noopener noreferrer">${login.verification_uri}</a></span><${Cmd} text=${login.user_code} label="Copy code"/></div>`;
 }
 
+// The remote environments besides the default one, each with the action that gives it the gateway's login.
+function OtherEnvironments({rows, disabled, onSend}) {
+  if (!rows.length) return null;
+  return html`<p class="dx-note">Other environments</p>
+    <${List}>${rows.map(({environment, meta, action}) => html`<${Row} key=${environment} title=${environment} meta=${meta}
+      trail=${html`<${Button} size="sm" aria-label=${action + ' to ' + environment} disabled=${disabled} onClick=${() => onSend(environment)}>${action}<//>`}/>`)}<//>`;
+}
+
 // The gateway's gh login. The gateway runs gh's device flow; the browser only sees the one-time code,
 // the URL to enter it at and a status, never the token.
 // onState(status) hears each status this section shows, so a row around it can follow a login or logout.
@@ -179,6 +187,8 @@ export function GitHubSection({onState} = {}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
+  // What the last logout could not reach; the status polls say nothing about other environments.
+  const [leftover, setLeftover] = useState('');
   // Loads and writes share one counter, so a status that was in flight never lands after a newer answer.
   const ticket = useRef(0);
   const load = () => {
@@ -193,7 +203,7 @@ export function GitHubSection({onState} = {}) {
   const start = async () => {
     // Open the tab inside the click so popup blockers allow it, then point it at the verification URL.
     const tab = window.open('', '_blank');
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setLeftover('');
     try {
       const progress = await api('/api/github/login', 'POST', {});
       ++ticket.current;
@@ -202,14 +212,19 @@ export function GitHubSection({onState} = {}) {
       if (tab) { tab.opener = null; tab.location = progress.verification_uri; }
     } catch (e) { if (tab) tab.close(); setError(e.message); } finally { setBusy(false); }
   };
-  const push = async () => {
-    setBusy(true); setError('');
-    try { const t = await api('/api/github/push', 'POST', {}); ++ticket.current; setState((s) => ({...s, ...t})); }
-    catch (e) { setError(e.message); } finally { setBusy(false); }
+  // With no environment, the default one. A failed send may still have changed which environments receive
+  // the login, so the status is read again.
+  const push = async (environment) => {
+    setBusy(true); setError(''); setLeftover('');
+    try { const t = await api('/api/github/push', 'POST', environment ? {environment} : {}); ++ticket.current; setState((s) => ({...s, ...t})); }
+    catch (e) { await load(); setError(e.message); } finally { setBusy(false); }
   };
   const logout = async () => {
     setAsking(false); setBusy(true); setError('');
-    try { const s = await api('/api/github/logout', 'POST', {}); ++ticket.current; setState(s); }
+    try {
+      const s = await api('/api/github/logout', 'POST', {});
+      ++ticket.current; setState(s); setLeftover(Object.values(s.other_errors || {}).join('; '));
+    }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
@@ -219,12 +234,13 @@ export function GitHubSection({onState} = {}) {
     ${pending && html`<${DeviceCode} login=${login}/>`}
     <div class="dx-actions">
       <${Button} variant=${state.logged_in ? '' : 'primary'} loading=${busy} disabled=${locked || pending} onClick=${start}>${state.logged_in ? 'Log in again' : 'Log in to GitHub'}<//>
-      ${canPush(state) && html`<${Button} loading=${busy} onClick=${push}>Copy login to ${state.target.environment}<//>`}
+      ${canPush(state) && html`<${Button} loading=${busy} onClick=${() => push()}>Copy login to ${state.target.environment}<//>`}
       ${state.logged_in && html`<${Button} variant="danger" disabled=${locked || busy} onClick=${() => setAsking(true)}>Log out<//>`}
       ${problem && html`<${Button} variant="ghost" onClick=${load}>Check again<//>`}</div>
     ${locked && html`<p class="dx-note">${envNote(state)}</p>`}
-    <${Status} status=${problem ? {text: problem, err: true} : loginNote(login)}/>
-    ${asking && html`<${Confirm} title="Log out of GitHub?" confirm="Log out" danger onYes=${logout} onNo=${() => setAsking(false)}>gh on the gateway${state.target ? ' and on ' + state.target.environment : ''} forgets its github.com accounts. The PR watcher and wait-ci stop working until you log in again. The token itself stays valid until you revoke it on github.com.<//>`}`;
+    <${Status} status=${problem || leftover ? {text: problem || leftover, err: true} : loginNote(login)}/>
+    <${OtherEnvironments} rows=${otherRows(state)} disabled=${!state.logged_in || busy || pending} onSend=${push}/>
+    ${asking && html`<${Confirm} title="Log out of GitHub?" confirm="Log out" danger onYes=${logout} onNo=${() => setAsking(false)}>gh on the gateway${loggedOutOn(state)} forgets its github.com accounts. The PR watcher and wait-ci stop working until you log in again. The token itself stays valid until you revoke it on github.com.<//>`}`;
 }
 
 export function SecuritySection({about}) {
@@ -263,7 +279,7 @@ function EnvItem({env, files, onEdit, onListing}) {
   const run = async (label, fn) => {
     if (busy.current) return;
     busy.current = true;
-    setStatus({text: label + '...'});
+    setStatus({text: label + '...', pending: true});
     try { await fn(); setStatus(null); } catch (e) { setStatus({text: label + ': ' + e.message, err: true}); }
     busy.current = false;
   };

@@ -6,6 +6,7 @@ OpenBao/Vault access for sessions, and the gateway's GitHub login:
 - `vault_token`: reading and writing a session's token file.
 - `bao_login`: the dashboard's OIDC login flow.
 - `gh_login`: the dashboard's GitHub login, which drives `gh auth login --web` on the gateway.
+- `gh_targets`: the environments that receive the dashboard's GitHub login, remembered for the next login and logout.
 - `gh_token`: gh's status, a token handed in and logout on the host it runs on, for `gh_login` and the helper's `gh-token` operation.
 - `key_ref`: provider key references resolved and checked, and a pasted key saved to the user's own path or the Keychain; also the helper's `provider-key` operation.
 - `keychain`: the macOS Keychain through the `security` command.
