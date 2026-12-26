@@ -40,7 +40,7 @@ def test_notice_is_sent_once_per_level(tmp_path):
 
 def test_the_high_notice_gives_the_cost_and_the_milestone_rule_not_an_order_to_hand_off_now(tmp_path):
     high = hook_context.context_notice("pm", transcript(tmp_path, 260_000))
-    assert "about $0.05 per warm turn, $1.04 per cold wake" in high  # sonnet 5.5: read 0.20, 1h write 4.00 per M
+    assert "about $0.03 per warm turn, $1.04 per cold wake" in high  # sonnet 5.5: read 0.10, 1h write 4.00 per M
     assert "Hand off with devbox succeed at the next milestone" in high
     assert "the current wave's PRs have merged and their children have ended" in high
     assert "Don't ask the user" in high

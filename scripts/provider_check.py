@@ -241,8 +241,8 @@ def dollars(counts, model, price_in=None, price_out=None):
     """USD for COUNTS: the given per-million prices, else devbox's table when it has MODEL, else None."""
     if price_in is not None or price_out is not None:
         return ((price_in or 0) * counts["input"] + (price_out or 0) * counts["output"]) / 1e6
-    from devbox.agents.usage import PRICES
-    row = next((p for key, p in PRICES if key in (model or "")), None)
+    from devbox.agents.usage import price_of
+    row = price_of(model)
     return None if row is None else (row["input"] * counts["input"] + row["output"] * counts["output"]) / 1e6
 
 

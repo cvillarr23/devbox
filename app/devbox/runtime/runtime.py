@@ -1123,6 +1123,7 @@ class Runtime:
             cwd, worktree = await self._spawn_cwd(parent, spec, args.get('origin_cwd', ''))
             await self.ensure(name, spec['environment'], cwd, panes=panes or _new_panes(link, spec['workflow']))
             self._record_provider(name, spec)
+            self._record_launch(name, spec)
             self._mark_spawn(name, requested)
             if spec.get('issue'):
                 store.update_meta(name, {'work_item': spec['issue']})
@@ -1196,6 +1197,15 @@ class Runtime:
         if spec.get('provider'):
             self.sessions[name]['provider'] = {k: spec[k] for k in PROVIDER_ENTRY}
             self.save()
+
+    @staticmethod
+    def _record_launch(name, spec):
+        """Keep what NAME was launched with for the stats. Only the stats read it, so a failure is logged and the
+        spawn goes on."""
+        try:
+            store.write_launch(name, spec)
+        except OSError as exc:
+            print('spawn: could not record the launch of %s: %s' % (name, exc), flush=True)
 
     def _provider_request(self, remote, spec, key):
         """What a helper needs beside a spawn on SPEC's provider: KEY, or the OpenBao or Vault server to read it

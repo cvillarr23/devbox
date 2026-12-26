@@ -21,7 +21,7 @@ def test_totals_match_hand_count(tmp_path):
     assert got['context'] == 3503
     assert got['ttl'] == 3600
     assert got['last_at'] == '2026-01-01T00:02:00.000Z'
-    sonnet = (15 * 2.0 + 500 * 10.0 + 2000 * 0.2 + 3000 * 2.5) / 1e6  # sonnet-5-5: m1 + m2
+    sonnet = (15 * 2.0 + 500 * 10.0 + 2000 * 0.1 + 3000 * 2.5) / 1e6  # sonnet-5-5: m1 + m2
     opus = (3 * 4.0 + 50 * 20.0 + 3000 * 0.2 + 500 * 8.0) / 1e6  # opus-5-5
     assert got['cost'] == round(sonnet + opus, 4)
     assert got['estimate'] is True
@@ -36,11 +36,79 @@ def test_totals_split_by_model(tmp_path):
     assert models['claude-sonnet-5-5']['totals']['output'] == 500
 
 
-def test_family():
-    models = ('claude-opus-5-5', 'claude-opus-4-7[1m]', 'claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-haiku-4-5',
-              'claude-fable-5-1', 'gpt-5', '', None)
-    assert [usage.family(m) for m in models] == ['opus-5-5', 'opus', 'sonnet-5', 'sonnet-4', 'haiku-4-5', 'fable-5',
-                                                 'other', 'other', 'other']
+@pytest.mark.parametrize('model,family', [
+    ('claude-opus-5-6', 'opus-5-6'), ('claude-opus-5-5', 'opus-5-5'), ('claude-opus-5', 'opus-5'),
+    ('claude-opus-4-8', 'opus-4'), ('claude-opus-4-5-20251101', 'opus-4'), ('claude-opus-4-7[1m]', 'opus-4'),
+    ('claude-sonnet-5-6', 'sonnet-5-6'), ('claude-sonnet-5-5', 'sonnet-5-5'), ('claude-sonnet-5', 'sonnet-5'),
+    ('claude-sonnet-4-6', 'sonnet-4'), ('claude-sonnet-4-20250514', 'sonnet-4'),
+    ('claude-fable-5-2', 'fable-5-2'), ('claude-fable-5-1', 'fable-5-1'), ('claude-fable-5', 'fable-5'),
+    ('claude-haiku-5-5', 'haiku-5-5'), ('claude-haiku-4-5-20251001', 'haiku-4-5'),
+    ('anthropic/claude-sonnet-4.5', 'sonnet-4'), ('us.anthropic.claude-opus-4-6-v1:0', 'opus-4'),
+    ('claude-sonnet-4-5@20250929', 'sonnet-4')])
+def test_a_listed_version_has_its_own_family_and_a_price(model, family):
+    assert usage.family(model) == family and usage.cost({model: {'input': 1}}) > 0
+
+
+@pytest.mark.parametrize('model,family', [
+    ('opus', 'opus'), ('sonnet', 'sonnet'), ('haiku', 'haiku'), ('fable', 'fable'), ('sonnet[1m]', 'sonnet'), ('Opus', 'opus'),
+    ('opusplan', 'claude'),
+    ('claude-opus-5-7', 'opus'), ('claude-opus-6', 'opus'), ('claude-opus-5-55', 'opus'), ('claude-haiku-6', 'haiku'),
+    ('claude-sonnet-5-7-20270101', 'sonnet'), ('claude-mythos-5-1', 'mythos'), ('claude-opus-4-1-20250805', 'opus'),
+    ('claude-opus-4-20250514', 'opus'), ('claude-3-5-sonnet-20241022', 'sonnet'), ('claude-newline-7', 'claude')])
+def test_an_alias_or_unlisted_version_has_its_lines_family_and_no_price(model, family):
+    assert usage.family(model) == family and usage.cost({model: {'input': 1}}) is None
+
+
+def test_a_model_that_is_not_claude_is_other():
+    for model in ('gpt-5', 'z-ai/glm-5', 'acme/opus-mt-en', '', None):
+        assert usage.family(model) == 'other'
+        assert usage.cost({model or '': {'input': 1}}) is None
+
+
+# Per million tokens: input, output, cache read.
+@pytest.mark.parametrize('model,inp,out,read', [
+    ('claude-opus-5-6', 4, 20, .20), ('claude-opus-5-5', 4, 20, .20), ('claude-opus-5', 5, 25, .50), ('claude-opus-4-8', 5, 25, .50),
+    ('claude-sonnet-5-6', 2, 10, .10), ('claude-sonnet-5-5', 2, 10, .10), ('claude-sonnet-5', 2, 10, .20), ('claude-sonnet-4-6', 3, 15, .30),
+    ('claude-fable-5-2', 8, 40, .20), ('claude-fable-5-1', 10, 50, .25), ('claude-fable-5', 10, 50, 1.0),
+    ('claude-haiku-5-5', .10, .50, .01), ('claude-haiku-4-5', 1, 5, .10)])
+def test_costs_match_the_price_table(model, inp, out, read):
+    million = lambda field: usage.cost({model: {field: 1_000_000}})  # noqa: E731
+    assert [million(f) for f in ('input', 'output', 'read', 'write_5m', 'write_1h')] == pytest.approx(
+        [inp, out, read, inp * 1.25, inp * 2])
+
+
+def haiku_turn(ident, read, model='claude-haiku-5-5'):
+    """One request of 1,000 input, 2,000 5-minute write and READ cache-read tokens, with 500 out."""
+    return json.dumps({'type': 'assistant', 'requestId': ident, 'timestamp': '2026-01-01T00:00:00Z', 'message': {
+        'id': ident, 'model': model, 'usage': {'input_tokens': 1000, 'output_tokens': 500, 'cache_read_input_tokens': read,
+                                               'cache_creation_input_tokens': 2000}}}) + '\n'
+
+
+def test_haiku_5_5_prices_each_request_by_its_own_prompt_length(tmp_path):
+    short = (1000 * .10 + 500 * .50 + 97_000 * .01 + 2000 * .125) / 1e6  # 100,000 prompt tokens
+    long = (1000 * .50 + 500 * 2.50 + 97_001 * .05 + 2000 * .625) / 1e6  # 100,001
+    path = tmp_path / 't.jsonl'
+    path.write_text(haiku_turn('a', 97_000))
+    assert usage.summarize(str(path), keep=False)['cost'] == round(short, 4)
+    path.write_text(haiku_turn('a', 97_001))
+    assert usage.summarize(str(path), keep=False)['cost'] == round(long, 4)
+    path.write_text(haiku_turn('a', 97_000) + haiku_turn('b', 97_001) + haiku_turn('c', 97_000))
+    got = usage.summarize(str(path), keep=False)
+    assert usage.cost({m: u['totals'] for m, u in got['models'].items()}) == pytest.approx(2 * short + long)
+    assert got['totals'] == {'input': 3000, 'output': 1500, 'read': 291_001, 'write_5m': 6000, 'write_1h': 0}
+
+
+def test_only_a_model_with_a_long_prompt_price_splits_its_totals(tmp_path):
+    path = tmp_path / 't.jsonl'
+    path.write_text(haiku_turn('a', 500_000, model='claude-opus-5-6'))
+    totals = usage.summarize(str(path))['models']['claude-opus-5-6']['totals']
+    assert set(totals) == {'input', 'output', 'read', 'write_5m', 'write_1h'}
+
+
+def test_haiku_5_5_turn_and_cold_costs_follow_the_context():
+    level = lambda context: usage.context_level(context, 'claude-haiku-5-5', 60, 80)  # noqa: E731
+    assert (level(100_000)['turn_cost'], level(100_000)['cold_cost']) == (.001, .02)
+    assert (level(200_000)['turn_cost'], level(200_000)['cold_cost']) == (.01, .2)
 
 
 def test_second_call_reads_only_new_bytes(tmp_path, monkeypatch):

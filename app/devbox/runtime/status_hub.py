@@ -700,7 +700,15 @@ def _current_family(name, status):
     """The family of the model the session's last turn used, else the one it was launched with."""
     summary = (status or {}).get('usage')
     model = summary.get('model') if isinstance(summary, dict) else None
-    return usage.family(model or _launch_models(name)[0])
+    if model:
+        return usage.family(model)
+    launched = store.read_launch(store.session_dir(name))
+    return stats.launch_family(launched['agent'] or _newest_agent(status), launched['model'])
+
+
+def _newest_agent(status):
+    agents = (status or {}).get('agents') or []
+    return max(agents, key=lambda a: a.get('updated_at') or 0).get('agent') if agents else None
 
 
 def _launch_models(name):

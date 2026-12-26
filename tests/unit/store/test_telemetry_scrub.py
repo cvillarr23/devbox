@@ -39,7 +39,7 @@ def test_histogram_counts_fit_the_catalog():
 def test_model_family_is_always_a_catalog_family():
     for model in ('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'gpt-5-codex', '', None, 'x@y.com'):
         assert scrub.model_family(model) in catalog.FAMILIES
-    assert scrub.model_family('claude-fable-5-1') == 'fable-5'
+    assert scrub.model_family('claude-fable-5-1') == 'fable-5-1'
     assert scrub.model_family('gpt-5-codex') == 'other'
 
 

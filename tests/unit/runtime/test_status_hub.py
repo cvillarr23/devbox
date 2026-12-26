@@ -1358,6 +1358,21 @@ async def test_spooled_counters_are_counted_with_the_sessions_role_and_model(rt)
     stats.reset_live()
 
 
+@pytest.mark.asyncio
+async def test_a_remote_sessions_skill_before_its_first_turn_counts_its_launch_model(rt):
+    from devbox.store import stats
+    stats.reset_live()
+    add(rt, 'far', kind='ssh')
+    store.write_launch('far', {'agent': 'claude', 'model': 'sonnet', 'effort': 'high'})
+    add(rt, 'old', kind='ssh')  # spawned before launch records
+    for name in ('far', 'old'):
+        rt.remote_states[name] = {'state': 'working', 'agents': [{'pane': '0', 'agent': 'claude', 'state': 'working', 'updated_at': 1}]}
+        rt._queue_spooled(name, [{'n': 'agent.skill', 'f': {'skill': 'devbox:devbox-msg'}, 'v': 1}])
+    await rt.hub.tick()
+    assert spooled_skills() == [('devbox-msg', 'worker', 'claude', 1), ('devbox-msg', 'worker', 'sonnet', 1)]
+    stats.reset_live()
+
+
 def test_a_helper_flood_waits_capped_and_counts_the_rest_as_dropped(rt):
     from devbox.store import stats
     stats.reset_live()

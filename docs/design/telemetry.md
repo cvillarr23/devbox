@@ -166,7 +166,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | `perf.spawn_seconds`, `perf.terminal_switch_seconds` (new, #303) | histogram | `env_type` | latency |
 | `ui.feature`, `cli.command`, `mcp.tool` (new, #301) | counter | a feature, command or tool enum; `result` for `mcp.tool` | feature usage |
 
-`family` is a `usage.PRICES` key, or `other`. `effort` is `low`, `medium`, `high`, `xhigh`, `max` or `default`. It is a field of `agent.session` only, which keeps tokens and cost at a few rows a day. Adding it to them later is a catalog change, not a redesign.
+`family` is what `usage.family` returns: a `usage.PRICES` key for a listed version, the model line (`opus`) for an alias or an unlisted version, `claude` for a Claude session with no known model, or `other` for a model that is not Claude. A session no agent ran in has neither `family` nor `effort`. `effort` is `low`, `medium`, `high`, `xhigh`, `max` or `default`. It is a field of `agent.session` only, which keeps tokens and cost at a few rows a day. Adding it to them later is a catalog change, not a redesign.
 
 **Versioning** (written in the module docstring too):
 

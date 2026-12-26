@@ -34,13 +34,15 @@ def state(tmp_path, monkeypatch):
     return tmp_path
 
 
-def archived(name, ended_at, lifetime, kind='worker', resume=None, sidecar=None, events=(), meta=None):
+def archived(name, ended_at, lifetime, kind='worker', resume=None, sidecar=None, events=(), meta=None, launch=None):
     folder = Path(history.archive_dir()) / ('%s-%d' % (name, int(ended_at * 1e9)))
     folder.mkdir(parents=True)
     (folder / 'meta.json').write_text(json.dumps({**store.META_DEFAULTS, **(meta or {})}))
     (folder / 'events.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in events))
     if resume:
         (folder / 'resume.json').write_text(json.dumps(resume))
+    if launch:
+        (folder / 'launch.json').write_text(json.dumps(launch))
     if sidecar:
         (folder / stats.SIDECAR).write_text(json.dumps({'v': stats.V, **sidecar}))
     history.record(history.entry(folder.name, name, {'uid': name + '-uid', **(meta or {})}, {}, [], kind == 'pm',
@@ -167,6 +169,51 @@ def test_an_ended_session_counts_the_family_it_ran_on_and_its_effort():
     assert telemetry_catalog.validate_row(row) == row
 
 
+def ended_as(sidecar=None, **files):
+    """(agent, family, effort) counted for one session that ended yesterday, None for a field it was counted without."""
+    archived('one', NOW - DAY, 600, sidecar=sidecar, **files)
+    row = stats.report(2, now=NOW)['days'][0]
+    assert telemetry_catalog.validate_row(row) == row
+    [session] = [c['fields'] for c in row['counters'] if c['name'] == 'agent.session']
+    return tuple(session.get(k) for k in ('agent', 'family', 'effort'))
+
+
+REMOTE = {'agent': 'claude', 'env_type': 'kubernetes'}  # a remote session's sidecar: its other records are on the target
+
+
+def test_a_remote_session_with_tokens_counts_its_model_and_launch_effort():
+    found = ended_as({**REMOTE, 'days': {YESTERDAY: spent(1.0, family='opus-5-6')}},
+                     launch={'agent': 'claude', 'model': 'opus', 'effort': 'high'})
+    assert found == ('claude', 'opus-5-6', 'high')
+
+
+@pytest.mark.parametrize('model,family', [('opus', 'opus'), ('sonnet', 'sonnet'), ('haiku', 'haiku'), ('fable', 'fable'),
+                                          ('claude-sonnet-5-6', 'sonnet-5-6'), ('claude-opus-9', 'opus'), ('', 'claude'),
+                                          ('z-ai/glm-5', 'other')])
+def test_a_remote_session_without_tokens_counts_its_launch_model(model, family):
+    assert ended_as(REMOTE, launch={'agent': 'claude', 'model': model, 'effort': ''}) == ('claude', family, 'default')
+
+
+def test_a_remote_session_from_before_launch_records_is_still_a_claude_session():
+    assert ended_as(REMOTE) == ('claude', 'claude', 'default')
+
+
+def test_a_codex_session_with_no_known_model_is_not_claude():
+    assert ended_as(launch={'agent': 'codex', 'model': '', 'effort': 'low'}) == ('codex', 'other', 'low')
+
+
+def test_a_session_with_no_agent_is_counted_under_no_model():
+    assert ended_as() == ('unknown', None, None)
+    summary = stats.report(2, now=NOW)['summary']['sessions']
+    assert (summary['total'], summary['by_family_effort']) == (1, {})
+
+
+def test_what_the_hooks_recorded_wins_field_by_field_over_the_launch_record():
+    found = ended_as(resume={'agent': 'claude', 'session_id': 'c', 'model': 'claude-opus-5-6', 'effort': ''},
+                     launch={'agent': 'claude', 'model': 'opus', 'effort': 'max'})
+    assert found == ('claude', 'opus-5-6', 'max')
+
+
 def test_every_rollup_row_passes_the_telemetry_catalog():
     """A name or enum value the rollup writes but the catalog doesn't declare could never be pushed."""
     fixture()
@@ -269,6 +316,16 @@ def test_an_older_helper_without_per_model_totals_counts_as_its_last_model():
     live('one')
     stats.record('one', stats.observation(status({'input': 100}, model='claude-sonnet-5', models=False)), 'ssh', now=NOW)
     assert sidecar('one')['days'][TODAY]['tokens']['sonnet-5']['input'] == 100
+
+
+def test_long_haiku_prompts_are_priced_as_they_are_added():
+    live('one')
+    short, long = {'read': 90_000}, {'read': 290_000, 'long_read': 200_000}
+    stats.record('one', stats.observation(status(short, model='claude-haiku-5-5')), 'ssh', now=NOW)
+    stats.record('one', stats.observation(status(long, model='claude-haiku-5-5')), 'ssh', now=NOW + 1)
+    day = sidecar('one')['days'][TODAY]
+    assert day['tokens']['haiku-5-5'] == {'input': 0, 'output': 0, 'read': 290_000, 'write': 0}
+    assert day['cost']['haiku-5-5'] == pytest.approx((90_000 * .01 + 200_000 * .05) / 1e6)
 
 
 def test_a_session_without_agents_has_nothing_to_count():
