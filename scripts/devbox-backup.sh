@@ -12,7 +12,8 @@
 # ~/backups/devbox/<target>-<UTC timestamp>), readable only by you: archives hold agent
 # logins, Git and SSH configuration and the devbox access token. Restore replaces each
 # volume's contents with its archive. A backup that fails on any volume exits non-zero and
-# removes DIR. See docs/operations/README.md.
+# removes DIR. An interrupted backup (Ctrl-C, SIGTERM, hang-up) does the same and starts devbox
+# again; an interrupted restore leaves it stopped. See docs/operations/README.md.
 #
 # Run it once per Deployment (-d): in the two-pod layout the gateway and the workers each have
 # their own volumes. Each backup directory records its Deployment in MANIFEST, and restore
@@ -25,7 +26,8 @@
 set -eu
 
 die() { echo "devbox-backup: $*" >&2; exit 1; }
-log() { echo "devbox-backup: $*" >&2; }
+# A hang-up, or Ctrl-C on `... 2>&1 | tee`, leaves no stderr to write to. Cleanup must go on.
+log() { echo "devbox-backup: $*" >&2 || true; }
 
 NAMESPACE=devbox-trial DEPLOYMENT=devbox ARGO_APP= ARGO_PARENT= CONTAINER=devbox OUT= HELPER=devbox-backup-helper
 ARGO_NAMESPACE=${ARGO_NAMESPACE:-argocd}
@@ -33,7 +35,9 @@ LIVE= REPLICAS= ARGO_SYNC= ARGO_PARENT_SYNC= RESTORE_DIR= PARTIAL_RESTORE= INCOM
 
 # Archive a volume's entries, not "." itself: on rawfile PVCs the volume root (and lost+found)
 # belongs to root, and restoring "." as UID 1000 would fail trying to reset its mode and times.
-PACK='find . -mindepth 1 -maxdepth 1 ! -name lost+found -print0 | tar --null -T - --numeric-owner -czf -'
+# The pipeline's status is tar's, so a failed find adds a name that doesn't exist to make tar fail.
+PACK='{ find . -mindepth 1 -maxdepth 1 ! -name lost+found -print0 || printf "%s\0" ./find-failed; } |
+  tar --null -T - --numeric-owner -czf -'
 ARCHIVE='cd "$1" && '"$PACK"
 # tar exits 1 when a file changes while it is read, which is expected on a live volume. It is
 # handled here, inside the pod, because kubectl exec also exits 1 for its own errors.
@@ -85,6 +89,10 @@ finish_backup() {
   echo "$dir"
 }
 
+# Every cleanup starts with this, so a second Ctrl-C can't cut it short. PIPE is for a log
+# reader that the first one ended.
+shield_cleanup() { trap '' HUP INT TERM PIPE; }
+
 # A directory left by a failed backup would pass for a backup.
 remove_incomplete_backup() {
   [ -n "$INCOMPLETE_DIR" ] || return 0
@@ -96,7 +104,7 @@ remove_incomplete_backup() {
 start_backup() {
   dir=$(new_backup_dir "$1")
   INCOMPLETE_DIR=$dir
-  trap remove_incomplete_backup EXIT
+  trap 'shield_cleanup; remove_incomplete_backup' EXIT
   write_manifest "$2"
 }
 
@@ -224,6 +232,7 @@ EOF
 stop_helper() { kube delete pod "$HELPER" --ignore-not-found --wait=false >/dev/null 2>&1 || true; }
 
 k8s_cleanup() {
+  shield_cleanup
   remove_incomplete_backup
   stop_helper
   if [ -n "$PARTIAL_RESTORE" ]; then
@@ -312,21 +321,27 @@ volume_tool() {
 }
 
 docker_cleanup() {
+  shield_cleanup
   remove_incomplete_backup
   if [ -n "$PARTIAL_RESTORE" ]; then
     log "restore did not finish; $CONTAINER stays stopped on partly restored volumes. Rerun the restore."
     return
   fi
+  _finish_stopping
   docker start "$CONTAINER" >/dev/null && log "started $CONTAINER"
 }
+
+# The daemon goes on with an interrupted stop, which could land after the start. Stopping
+# again waits for it.
+_finish_stopping() { docker stop "$CONTAINER" >/dev/null 2>&1 || true; }
 
 docker_backup() {
   [ -z "$LIVE" ] || die "--live is for k8s only"
   start_backup "$CONTAINER" "$CONTAINER"
   vols=$(container_volumes)
   log "stopping $CONTAINER"
-  docker stop "$CONTAINER" >/dev/null
   trap docker_cleanup EXIT
+  docker stop "$CONTAINER" >/dev/null
   for vol in $vols; do
     log "archiving volume $vol"
     save_archive "$vol" volume_tool "$vol" "$ARCHIVE"
@@ -341,8 +356,8 @@ docker_restore() {
   vols=$(container_volumes)
   for vol in $vols; do [ -f "$RESTORE_DIR/$vol.tar.gz" ] || die "no archive for volume $vol"; done
   log "stopping $CONTAINER"
-  docker stop "$CONTAINER" >/dev/null
   trap docker_cleanup EXIT
+  docker stop "$CONTAINER" >/dev/null
   PARTIAL_RESTORE=1
   for vol in $vols; do
     log "restoring volume $vol"
@@ -356,6 +371,10 @@ target=$1 action=$2
 shift 2
 parse_args "$@"
 umask 077
+# dash skips the EXIT trap when a signal ends the script, so turn each signal into an exit.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 case "$target $action" in
   "k8s backup") k8s_backup ;;
   "k8s restore") k8s_restore ;;
