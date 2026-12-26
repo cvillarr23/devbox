@@ -32,6 +32,14 @@ test('model rows show context, and prices only where the provider bills per toke
   assert.deepEqual(P.modelOptions(null), []);
 });
 
+test('a model priced 0 in and out on a per-token provider reads as free', () => {
+  const m = {id: 'z-ai/glm-5.3:free', context: 1000000, price_in: 0, price_out: 0};
+  assert.equal(P.modelDetail(m, 'per_token'), '1M · free');
+  assert.equal(P.modelDetail({id: 'big-pickle', price_in: 0, price_out: 0}, 'per_token'), 'free');
+  assert.equal(P.modelDetail({...m, price_out: 4.4}, 'per_token'), '1M · $0.00/$4.40');
+  assert.equal(P.modelDetail(m, 'subscription'), '1M');
+});
+
 test('effort shows on the plan and for codex, not on a provider', () => {
   assert.equal(P.effortShown('claude', 'plan'), true);
   assert.equal(P.effortShown('claude', 'ogo'), false);

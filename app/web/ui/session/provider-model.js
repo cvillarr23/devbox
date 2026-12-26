@@ -19,12 +19,13 @@ function defaultProvider(agent, env, providers) {
 
 const tokens = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : Math.round(n / 1e3) + 'k');
 const price = (n) => '$' + n.toFixed(2);
+const priceLabel = (m) => (m.price_in === 0 && m.price_out === 0 ? 'free' : price(m.price_in) + '/' + price(m.price_out));
 
-// One model's detail: its context, and its prices per 1M tokens in and out where the provider bills per token.
+// One model's detail: its context, and, where the provider bills per token, its prices per 1M tokens in and out, or `free`.
 function modelDetail(model, billing) {
   const parts = [];
   if (model.context) parts.push(tokens(model.context));
-  if (billing === 'per_token' && model.price_in != null && model.price_out != null) parts.push(price(model.price_in) + '/' + price(model.price_out));
+  if (billing === 'per_token' && model.price_in != null && model.price_out != null) parts.push(priceLabel(model));
   return parts.join(' · ');
 }
 
