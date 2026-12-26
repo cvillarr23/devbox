@@ -9,28 +9,56 @@ import uuid
 import aiohttp
 
 
-async def _wait_for_terminal_output(ws, timeout=10):
-    """Wait for the shell's first output; a line typed before then can be lost on a slow runner."""
-    async def first_output():
-        async for message in ws:
+class _Terminal:
+    """A session's terminal websocket, read from connect on, so that a close is seen as it happens."""
+
+    def __init__(self, ws):
+        self.ws = ws
+        self._output = bytearray()
+        self._printed = asyncio.Event()
+        self._reader = asyncio.create_task(self._read())
+
+    async def _read(self):
+        async for message in self.ws:
             if message.type == aiohttp.WSMsgType.BINARY and message.data[:1] == b'0':
-                return
-        raise RuntimeError('Terminal closed before producing output')
-    try:
-        await asyncio.wait_for(first_output(), timeout)
-    except asyncio.TimeoutError:
-        raise RuntimeError('Terminal produced no output') from None
+                self._output = (self._output + message.data[1:])[-4096:]
+                self._printed.set()
+
+    async def wait_for_output(self, timeout=10):
+        """Wait for the shell's first output; a line typed before then can be lost on a slow runner."""
+        printed = asyncio.create_task(self._printed.wait())
+        await asyncio.wait({printed, self._reader}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+        printed.cancel()
+        if not self._printed.is_set():
+            self.check_open()
+            raise RuntimeError('Terminal produced no output')
+
+    def check_open(self):
+        if self._reader.done():
+            self._reader.result()
+            output = self._output.decode(errors='replace')
+            raise RuntimeError(f'Terminal closed (code {self.ws.close_code}); last output: {output!r}')
+
+    async def send(self, data):
+        self.check_open()
+        try:
+            await self.ws.send_bytes(data)
+        except ConnectionResetError:
+            await asyncio.wait({self._reader}, timeout=5)
+            self.check_open()
+            raise
 
 
-async def _notes_after_typing(api, ws, name, attempts=3):
+async def _notes_after_typing(api, terminal, name, attempts=3):
     """Type the notes command, resending if the prompt was not ready and the notes stay empty."""
     command = b'0devbox-notes append "terminal command executed shell=$ZSH_VERSION omz=$ZSH"\r'
     for _ in range(attempts):
-        await ws.send_bytes(command)
+        await terminal.send(command)
         for _ in range(30):
             notes = await api('GET', f'/api/sessions/{name}/notes')
             if 'terminal command executed' in notes['content']:
                 return notes
+            terminal.check_open()
             await asyncio.sleep(.25)
     return notes
 
@@ -104,8 +132,9 @@ async def check(args):
             print('Session card details, client modes, and Driftty backend: passed')
             async with client.ws_connect(base + f'/s/{entry["port"] - 7690}/ws', protocols=['tty']) as ws:
                 await ws.send_str(json.dumps({'AuthToken': '', 'columns': 100, 'rows': 30}))
-                await _wait_for_terminal_output(ws)
-                notes = await _notes_after_typing(api, ws, name)
+                terminal = _Terminal(ws)
+                await terminal.wait_for_output()
+                notes = await _notes_after_typing(api, terminal, name)
                 assert 'terminal command executed' in notes['content'], notes
                 assert 'shell=5.' in notes['content'], notes
                 assert 'omz=' in notes['content'] and '.oh-my-zsh' in notes['content'], notes
