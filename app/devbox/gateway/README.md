@@ -11,7 +11,7 @@ The HTTP and WebSocket server:
 
 **May import:** every package below it (`remote`, `runtime`, `install`, `ci`, `messaging`, `widgets`, `secrets`, `store`, `agents`), and nothing above (see [the package README](../README.md)). Nothing in the remote helper bundle imports the gateway.
 
-**Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_previews.py`, `test_providers_api.py`, `test_public_url.py`, `test_stats_api.py` (also `devbox stats`), `test_token_port.py`, `test_viewers.py`, `test_viewers_api.py`, `test_widget_api.py`. JS: `tests/web/pages/settings-providers.test.mjs`.
+**Tests:** `tests/unit/gateway/`: `test_access_auth.py`, `test_dashboard.py`, `test_previews.py`, `test_providers_api.py`, `test_public_url.py`, `test_stats_api.py` (also `devbox stats`), `test_token_port.py`, `test_uploads_api.py`, `test_viewers.py`, `test_viewers_api.py`, `test_widget_api.py`. JS: `tests/web/pages/settings-providers.test.mjs`.
 
 **Docs:** [Configuration: network behavior](../../../docs/reference/configuration.md#network-behavior), [Token port](../../../docs/reference/configuration.md#token-port), [Acting as the user](../../../docs/reference/configuration.md#acting-as-the-user), [Model providers](../../../docs/reference/providers.md), [Design: UI](../../../docs/design/ui.md).
 

@@ -66,6 +66,18 @@ The **Git** widget shows the checkout where the session's most recently active a
 
 It starts folded, and git runs only while it is unfolded. The widget reads `GET /api/sessions/<name>/git` every 10 seconds; the gateway serves the same answer for 5 seconds, to every viewer. The commands only read (no index refresh, no `core.fsmonitor` hook) and share a 5-second limit. For a remote session the gateway runs the target helper's `git-status` command over its own connection, which needs a helper with that feature (`devbox env bootstrap`).
 
+### Ports
+
+The **Ports** widget lists the TCP ports the session's processes listen on, each marked **local only** (loopback) or **all interfaces**. A port on all interfaces is reachable from that machine's network without devbox's token. **Preview** opens the port in a new tab through the gateway, behind the access token, and **Open in devbox's Chrome** opens it in the gateway's own browser. Previews need `general.preview_ports` (see [previews](../api.md#previews), which also lists the limits). The list needs Linux where the session runs.
+
+### Files
+
+The **Files** widget uploads files, such as screenshots and logs, into the session: pick them, or drop them on the widget. On a phone, **Photo or camera** opens the photo library or the camera. A file may be up to 25 MiB. It is saved in the session's working directory as `.devbox-uploads/<session>/<name>`, on the remote target for a remote session. A name keeps only letters, digits, `.`, `_` and `-`, and gets a number when it is taken, so an upload never overwrites a file.
+
+Nothing goes to the agent on its own. Each finished file has **Message agent**, which sends the session a message with the path, **Add to notes**, and a button that copies the path. The list lasts until the page is reloaded; the files stay until you delete them, or with the worktree they are in. The folder holds a `.gitignore`, so git neither shows nor commits it.
+
+Files go one at a time and carry on while the widget is folded. After a failed connection, **Retry** goes on where the upload stopped. Leaving the page ends an upload, and a part left unfinished for a day is removed by the next upload to that session. A remote session needs a helper with the `upload` feature (`devbox env bootstrap`).
+
 ### Journal and hand-off
 
 `devbox journal` (and the MCP tools `journal_add`, `journal_list`) writes and reads the session's `journal`; the devbox-journal skill tells agents which type to use. `devbox handoff` (and `handoff_write`, `handoff_show`) writes and reads the `status` block; the devbox-handoff skill and the **Hand off** button use it.

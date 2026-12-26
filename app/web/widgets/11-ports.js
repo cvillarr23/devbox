@@ -48,4 +48,4 @@ function Ports({ctx, open, setBadge}) {
     opening=${opening} onRetry=${retry} onChrome=${openInChrome}/>`;
 }
 
-devbox.registerWidget({id: 'ports', title: 'Ports', order: 12, component: Ports});
+devbox.registerWidget({id: 'ports', title: 'Ports', order: 11, component: Ports});

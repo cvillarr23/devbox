@@ -58,6 +58,7 @@ from devbox.runtime import spawn as child_session
 from devbox.runtime import provider_models
 from devbox.runtime import stats_push as pusher  # server.stats_push is the collector's route
 from devbox.runtime import status_hub
+from devbox.runtime import uploads
 from devbox.gateway import viewers as terminal_viewers
 from devbox.store import themes, work_items
 from devbox.install import updates
@@ -1003,7 +1004,7 @@ def _refuse_agent_widget_write(request):
         raise widgets.AccessDenied("agents write widgets with 'devbox widget' (the widget operation), not this route")
 
 
-FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers')  # what /api/info lists for every gateway
+FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers', 'uploads')  # what /api/info lists for every gateway
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
 
 
@@ -1518,6 +1519,50 @@ async def send_message(request):
     _audit_user_action(request, [name] + [s for s, _ in targets], action='message', kind=data['kind'],
                        to=[a['to'] for a in sent], text=_capped(data['body']))
     return web.json_response({'delivered': sent})
+
+
+async def upload_chunk(request):
+    """POST /api/sessions/{name}/uploads {id, name, size, offset, data}: a chunk of a file the user uploads into
+    the session's working directory. {received}, with `path` and `name` once the file is complete."""
+    _user_action(request)
+    rt, name = request.app['runtime'], _upload_session(request)
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise ValueError('Body must be a JSON object')
+    try:
+        uploads.check_size(data['size'])
+    except uploads.TooLarge as exc:
+        return web.json_response({'error': str(exc)}, status=413)
+    args = {'upload_id': data['id'], **{key: data[key] for key in ('name', 'size', 'offset', 'data')}}
+    return await _upload_response(request, name, rt.upload(name, args), data['size'])
+
+
+async def cancel_upload(request):
+    """DELETE /api/sessions/{name}/uploads/{upload_id}: drop an unfinished upload."""
+    _user_action(request)
+    name = _upload_session(request)
+    return await _upload_response(request, name, request.app['runtime'].cancel_upload(name, request.match_info['upload_id']))
+
+
+def _upload_session(request):
+    name = request.match_info['name']
+    if name not in request.app['runtime'].sessions:
+        raise web.HTTPNotFound()
+    return name
+
+
+async def _upload_response(request, name, action, size=None):
+    """ACTION's answer or what failed, with one audit record for a completed file."""
+    try:
+        result = await action
+    except TargetOffline as exc:
+        return web.json_response({'error': str(exc)}, status=503)
+    except HelperTooOld as exc:
+        return web.json_response({'error': str(exc)}, status=501)
+    if 'path' in result:
+        _audit_user_action(request, [name], action='upload', target=result['name'],
+                           text=_capped(result['path']), size=size, result='delivered')
+    return web.json_response(result)
 
 
 async def message_thread(request):
@@ -2508,6 +2553,8 @@ def create_app(runtime=None):
     app.router.add_post('/api/sessions/{name}/prompts/{prompt_id}/answer', answer_prompt)
     app.router.add_post('/api/sessions/{name}/input', type_input)
     app.router.add_post('/api/sessions/{name}/messages', send_message)
+    app.router.add_post('/api/sessions/{name}/uploads', upload_chunk)
+    app.router.add_delete('/api/sessions/{name}/uploads/{upload_id}', cancel_upload)
     app.router.add_get('/api/sessions/{name}/messages', message_thread)
     app.router.add_get('/api/messages/edges', message_edge_list)
     app.router.add_route('*', '/api/sessions/{name}/{action:.*}', session)
