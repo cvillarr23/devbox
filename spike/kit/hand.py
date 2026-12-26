@@ -1,6 +1,6 @@
 """Runs the kit in a terminal of its own and answers its questions, as a person would.
 usage: hand.py KIT_DIR URL TOKEN_FILE"""
-import json, os, pty, select, shutil, subprocess, sys, time
+import json, os, pty, re, select, shutil, subprocess, sys, time
 
 kit, url, token_file = sys.argv[1:]
 token = open(token_file).read().strip()
@@ -12,12 +12,12 @@ def tool(*command):
 
 
 def window_on_screen():
-    """The kit's window: there is no other one on this screen. None if it hasn't opened within 30 seconds."""
-    root = tool('xwininfo', '-root', '-int').split('Window id: ')[1].split()[0]
+    """The kit's window, or None if it hasn't opened within 30 seconds. Read from the window tree, since xdotool
+    finds no window on a screen without a window manager."""
     for _ in range(30):
-        found = dict(line.split('=') for line in tool('xdotool', 'mousemove', '400', '300', 'getmouselocation', '--shell').split())
-        if found.get('WINDOW') not in (None, '0', root):
-            return found['WINDOW']
+        window = re.search(r'(0x\w+) "[^"]*": \(.*?\)  [1-9]\d\d+x', tool('xwininfo', '-root', '-tree'))
+        if window:
+            return window[1]
         time.sleep(1)
     return None
 
@@ -27,7 +27,7 @@ def copied():
     window = window_on_screen()
     assert window, 'no window opened:\n' + tool('xwininfo', '-root', '-tree')
     time.sleep(12)  # it still attaches and prints the sample lines
-    tool('xdotool', 'windowfocus', window, 'mousemove', '--window', window, '30', '8', 'keydown', 'shift', 'mousedown', '1')
+    tool('xdotool', 'windowfocus', window, 'mousemove', '--window', window, '30', '32', 'keydown', 'shift', 'mousedown', '1')
     for x, y in ((200, 40), (500, 70), (700, 90)):
         tool('xdotool', 'mousemove', '--window', window, str(x), str(y))
         time.sleep(.2)
