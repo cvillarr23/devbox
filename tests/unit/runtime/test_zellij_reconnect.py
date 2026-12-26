@@ -51,6 +51,12 @@ def test_session_serialization_is_off():
     assert 'session_serialization false' in config.splitlines()
 
 
+def test_no_zellij_pane_opens_on_a_new_home():
+    """Such a pane keeps the focus, so nothing devbox types or reads reaches the agent."""
+    config = (Path(__file__).resolve().parents[3] / 'config/zellij.kdl').read_text().splitlines()
+    assert {'show_startup_tips false', 'show_release_notes false', 'show_setup_screen false'} <= set(config)
+
+
 UUID = '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10'
 
 
