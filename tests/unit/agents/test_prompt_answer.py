@@ -66,6 +66,7 @@ class FakeTerm:
 @pytest.fixture(autouse=True)
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
+    (tmp_path / "sessions/s1").mkdir(parents=True)  # as the gateway does at session start; hooks never make it
     monkeypatch.setattr(prompt_answer, "SETTLE", 0)
     monkeypatch.setattr(prompt_answer, "LOOK_EVERY", 0)
     return tmp_path

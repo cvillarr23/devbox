@@ -212,22 +212,32 @@ def _write_json(name, path, value):
 
 def read(name, widget, type=None, limit=None):
     """{widget, shape, rev, items} (or {.., content, version} for text). TYPE (one type, or several
-    separated by commas) and LIMIT filter a log."""
+    separated by commas) and LIMIT filter a log. A session that ended reads as empty, and the read does not
+    bring its folder back."""
     shape = spec(widget).shape
     if shape == "text":
         content, version = store.read_notes(name)
         return {"widget": widget, "shape": shape, "rev": version, "content": content, "version": version}
-    with store._locked(name):
-        if shape == "items":
-            doc = _items_doc(name, widget)
-            return {"widget": widget, "shape": shape, "rev": doc["rev"], "items": doc["items"]}
-        entries = _log_entries(name, widget)
-        rev = _load_json(_meta_path(name, widget), {}).get("rev", 0)
+    try:
+        with store._locked(name, create=False):
+            rev, entries = _read_locked(name, widget, shape)
+    except FileNotFoundError:
+        rev, entries = 0, []
+    if shape == "items":
+        return {"widget": widget, "shape": shape, "rev": rev, "items": entries}
     if type:
         wanted = set(type.split(","))
         entries = [e for e in entries if e.get("type") in wanted]
     limit = LOG_DEFAULT_LIMIT if limit is None else limit
     return {"widget": widget, "shape": shape, "rev": rev, "items": entries[-limit:] if limit else entries}
+
+
+def _read_locked(name, widget, shape):
+    """(rev, items) of an items or log widget; caller holds the lock."""
+    if shape == "items":
+        doc = _items_doc(name, widget)
+        return doc["rev"], doc["items"]
+    return _load_json(_meta_path(name, widget), {}).get("rev", 0), _log_entries(name, widget)
 
 
 def document_now(name, widget):

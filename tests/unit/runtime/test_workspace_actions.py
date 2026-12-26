@@ -133,6 +133,8 @@ async def test_killing_a_pm_ends_its_shells(client, monkeypatch):
 @pytest.mark.asyncio
 async def test_typing_lease_routes_audit_once_per_holder_and_let_a_second_holder_in(client):
     http, rt = client
+    for name in ('pm', 'kid'):
+        store.ensure_uid(name, create=True)
     rt.sessions['kid'] = {**rt.sessions['pm'], 'name': 'kid', 'port': 7691}
     post = lambda path, body, **kw: http.post('/api/sessions/kid/' + path, json=body, **kw)
     assert (await post('typing', {'holder': 'a'})).status == 403  # not from an agent

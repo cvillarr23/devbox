@@ -27,6 +27,7 @@ def lines(name):
 def hook(tmp_path, monkeypatch):
     """Run one payload through `sh -c devbox-status hook`, as Claude Code runs it, for pane 0 of session s1."""
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
+    (tmp_path / 'state/sessions/s1').mkdir(parents=True)  # as the gateway does at session start; hooks never make it
     env = {'PATH': os.environ['PATH'], 'DEVBOX_STATE_DIR': str(tmp_path / 'state'), 'HOME': str(tmp_path),
            'DEVBOX_CONFIG': str(tmp_path / 'none.toml'), 'ZELLIJ_SESSION_NAME': 's1', 'ZELLIJ_PANE_ID': '0'}
 

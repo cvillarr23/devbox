@@ -170,8 +170,9 @@ def _read_state(name):
 
 def _update_state(name, change):
     """Merge CHANGE(state) into the state file under the session lock, so hooks from two panes
-    can't overwrite each other's cursors. CHANGE must not read widgets (they take the same lock)."""
-    with store._locked(name):
+    can't overwrite each other's cursors. CHANGE must not read widgets (they take the same lock).
+    A session folder that is gone stays gone: FileNotFoundError."""
+    with store._locked(name, create=False):
         state = _read_state(name)
         result = change(state)
         store._atomic_write(_state_path(name), json.dumps(state) + "\n")

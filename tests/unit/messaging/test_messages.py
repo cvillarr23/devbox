@@ -401,6 +401,7 @@ def test_a_young_pending_prompt_holds_the_batch_and_wakes_nobody():
 
 def test_a_prompt_the_user_is_typing_into_is_reported_without_waking_the_pm():
     now = started_digest()
+    store.ensure_uid("c", create=True)
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
     store.take_typing("c", "dash")
     body, urgent, _, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
@@ -431,6 +432,7 @@ def test_a_child_ending_wakes_the_pm_unless_it_reported_done_or_the_pm_ended_it(
 
 def test_a_prompt_reported_during_typing_wakes_the_pm_once_typing_stops():
     now = started_digest()
+    store.ensure_uid("c", create=True)
     events.append("pm", "prompt", child="c", action="opened", prompt_id="0-1", prompt_type="plan")
     store.take_typing("c", "dash")
     body, urgent, _, _ = messages.digest_due("pm", waiting={"c": ["plan"]}, now=now + 600)
@@ -561,6 +563,8 @@ def test_nudge_defers_while_the_user_types_and_dropped_digests_do_not_count_towa
 
 def test_a_watched_prompt_is_matched_by_id_and_unknown_children_still_need_the_pm():
     from devbox.runtime import runtime
+    for name in ("c", "u"):
+        store.ensure_uid(name, create=True)
     rt = runtime.Runtime.__new__(runtime.Runtime)
     rt.hub = type("Hub", (), {"nodes": {"c": {"state": "waiting", "prompts": [{"id": "0-2", "type": "plan"}]},
                                          "u": {"state": "unavailable", "prompts": []}}})()

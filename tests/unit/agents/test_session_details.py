@@ -55,6 +55,7 @@ class DetailsTest(unittest.TestCase):
 
     def test_activity_survives_end_and_ack_does_not_count(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, DEVBOX_STATE_DIR=tmp):
+            store.ensure_uid('s1', create=True)
             with patch.object(store.time, 'time', return_value=100):
                 store.record_agent_event('s1','0','claude',{'hook_event_name':'Stop'},os.getpid())
             store.ack_done('s1')
@@ -73,6 +74,7 @@ class DetailsTest(unittest.TestCase):
 
     def test_repeated_working_events_advance_activity(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, DEVBOX_STATE_DIR=tmp):
+            store.ensure_uid('s1', create=True)
             for stamp in [100,200]:
                 with patch.object(store.time,'time',return_value=stamp):
                     store.record_agent_event('s1','0','codex',{'hook_event_name':'PreToolUse'},os.getpid())

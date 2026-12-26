@@ -110,7 +110,7 @@ Neither harness puts its own version in the payload. Claude writes it on each tr
 
 ## What devbox keeps
 
-Hooks are sensors. They write small per-pane files under `<state>/sessions/<name>/agents/`, never a raw payload, and never the event log (`events.jsonl`): the gateway reads the pane files, locally or through the target helper's status snapshot, and logs events itself.
+Hooks are sensors. They write small per-pane files under `<state>/sessions/<name>/agents/`, never a raw payload, and never the event log (`events.jsonl`): the gateway reads the pane files, locally or through the target helper's status snapshot, and logs events itself. The gateway makes the session folder when the session starts, and a hook never does: one that runs after a kill, such as `SessionEnd`, records nothing and leaves the archived session's folder gone. An agent in a Zellij session that devbox did not start records nothing either.
 
 | File | Content |
 |---|---|

@@ -32,6 +32,7 @@ def screen(name):
 @pytest.fixture(autouse=True)
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
+    (tmp_path / "sessions/s1").mkdir(parents=True)  # as the gateway does at session start; hooks never make it
     return tmp_path
 
 

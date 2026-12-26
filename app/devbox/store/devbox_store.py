@@ -676,6 +676,8 @@ def _pid_alive(pid):
 
 
 def record_agent_event(name, pane, agent, payload, pid):
+    """Record one hook event of the agent in PANE. A killed agent's last hook runs after the kill archived the
+    session folder, so a hook never makes that folder (the gateway does, at session start): FileNotFoundError."""
     if not PANE_RE.match(str(pane)):
         raise ValueError("invalid pane id: %r" % (pane,))
     if agent not in AGENTS:
@@ -683,7 +685,7 @@ def record_agent_event(name, pane, agent, payload, pid):
     state = event_state(payload)
     if state is None:
         return
-    with _locked(name):
+    with _locked(name, create=False):
         adir = _agents_dir(name)
         path = os.path.join(adir, "%s.json" % pane)
         now = time.time()
@@ -738,11 +740,12 @@ def _harness_version(prev, agent, payload):
 # their caps are in hook_signals.
 
 def record_hook_signal(name, pane, agent, payload):
-    """Keep PANE's signals in step with one hook event."""
+    """Keep PANE's signals in step with one hook event. A session folder that is gone stays gone:
+    FileNotFoundError."""
     if agent not in AGENTS:
         raise ValueError("unknown agent: %r" % (agent,))
     path = _pane_file(name, pane, ".signals.json")
-    with _locked(name):
+    with _locked(name, create=False):
         if payload.get("hook_event_name") == "SessionEnd":
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
@@ -1398,8 +1401,8 @@ TYPING_LEASE = 15  # seconds; a typing page renews at most every 5 and releases 
 @contextlib.contextmanager
 def typing_lock(name):
     """Held while keys are typed into NAME's panes. Separate from the session lock,
-    so hooks are never held up by a slow terminal."""
-    lock = os.path.join(_ensure_dir(name), ".typing.lock")
+    so hooks are never held up by a slow terminal. A session folder that is gone stays gone: FileNotFoundError."""
+    lock = os.path.join(session_dir(name), ".typing.lock")
     with open(lock, "a") as f:
         _hand_to_owner(lock)
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -1466,9 +1469,10 @@ def typing_holders(name):
 
 def take_typing(name, holder, ttl=TYPING_LEASE):
     """Take or renew HOLDER's user-typing lease, an id the page picks per tab. Never
-    refused: others typing too only keeps the session held. Returns HOLDER's lease."""
+    refused: others typing too only keeps the session held. Returns HOLDER's lease.
+    A session folder that is gone stays gone: FileNotFoundError."""
     _check_holder(holder)
-    with _locked(name):
+    with _locked(name, create=False):
         holders = _live_holders(name)
         holders[holder] = time.time() + ttl
         _write_holders(name, holders)
@@ -1490,11 +1494,15 @@ def set_typing(name, lease):
 
 
 def release_typing(name, holder):
-    """End HOLDER's lease; True if it held one. Other holders keep theirs."""
-    with _locked(name):
-        holders = _live_holders(name)
-        if holder not in holders:
-            return False
-        del holders[holder]
-        _write_holders(name, holders)
-        return True
+    """End HOLDER's lease; True if it held one. Other holders keep theirs. An ended session has no lease to
+    end, and its folder stays gone."""
+    try:
+        with _locked(name, create=False):
+            holders = _live_holders(name)
+            if holder not in holders:
+                return False
+            del holders[holder]
+            _write_holders(name, holders)
+            return True
+    except FileNotFoundError:
+        return False

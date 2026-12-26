@@ -66,6 +66,8 @@ def add(rt, name, parent='', kind='local', cwd='/'):
 
 
 def event(rt, name, hook, pane='0', **extra):
+    """A hook of NAME's agent, in the folder the gateway made when the session started."""
+    Path(store.session_dir(name)).mkdir(parents=True, exist_ok=True)
     store.record_agent_event(name, pane, 'claude', {'hook_event_name': hook, **extra}, ME)
 
 

@@ -125,6 +125,7 @@ def _report(store, event, session_id=UUID, **fields):
 def state(monkeypatch, tmp_path):
     from devbox.store import devbox_store as store
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
+    store.ensure_uid('s', create=True)  # as the gateway does at session start; hooks never make it
     return store
 
 
