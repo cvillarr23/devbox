@@ -8,7 +8,7 @@ Devbox's MIT license applies to its own code. Included tools retain their respec
 - **IBM Plex Sans, JetBrains Mono and Figtree**: fonts from the Fontsource packages recorded in `app/web/vendor/fonts/REVISION`, under the SIL Open Font License 1.1, preserved in `app/web/vendor/fonts/OFL.txt`.
 - **Lucide icons**: https://github.com/lucide-icons/lucide, ISC. The icon paths in `app/web/ui/icons.js` are drawn from Lucide; its license is preserved in `app/web/vendor/lucide/LICENSE`.
 - **ttyd**: https://github.com/tsl0922/ttyd, commit `2922cb89f518bae4d0fcf4d757a7419638fc71fc`. GPL-3.0; the image includes corresponding source and build inputs at `/usr/local/share/devbox/ttyd-source.tar.gz`. This repository's Dockerfile documents the compilation procedure.
-- **Zellij**: https://github.com/zellij-org/zellij, version 0.41.2, MIT.
+- **Zellij**: https://github.com/zellij-org/zellij, version 0.46.2, MIT.
 - **Oh My Zsh**: https://github.com/ohmyzsh/ohmyzsh, commit `60c9a7a839b790cd905d0fd4419435124fd1bdc0`, MIT; source and license are retained under `/opt/oh-my-zsh`.
 - **uv**: https://github.com/astral-sh/uv, version 0.12.23, MIT or Apache-2.0; licenses are preserved in `config/UV-LICENSE-*` and `/opt/devbox/config` in the image.
 - **noVNC**: https://github.com/novnc/noVNC, Debian package; component licenses are preserved under `/usr/share/novnc` and `/usr/share/doc/novnc` in the image.

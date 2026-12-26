@@ -271,7 +271,7 @@ The workers image changes only for tool updates, such as a new `claude`, `codex`
 
 A workers upgrade is announced the same way a whole-devbox restart is announced today. It replaces the workers pod, and every session comes back through the existing restore path: zellij recreated, the conversation resumed, nothing auto-run. The gateway stays up throughout. It shows the sessions as disconnected and retrying, then reattaches.
 
-A changed zellij version in the workers image cannot attach to a server started by the previous version. That is fine, because a workers upgrade restarts every zellij server anyway.
+A changed zellij version in the workers image may not see a server started by the previous version: 0.46.2 can't see a 0.41.2 session, but it can use a 0.44.0 one. That is fine, because a workers upgrade restarts every zellij server anyway. The gateway and workers images may have different zellij versions, because every zellij command for a session runs on the workers pod.
 
 ### GitOps
 
