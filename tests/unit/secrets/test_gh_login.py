@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -346,6 +347,9 @@ async def test_gateway_shutdown_kills_a_pending_login(tmp_path, monkeypatch, gh)
 class WorkersHelper:
     """A connected remote session's helper: the real rpc, run with the workers pod's own gh config."""
 
+    # GH_CONFIG_DIR is process-wide, so two helpers must not swap it at once.
+    env_lock = threading.Lock()
+
     def __init__(self, config, features=None):
         from devbox.install import release
         self.config, self.requests = config, []
@@ -353,12 +357,13 @@ class WorkersHelper:
 
     def _rpc(self, request):
         from devbox.remote import remote
-        old = os.environ['GH_CONFIG_DIR']
-        os.environ['GH_CONFIG_DIR'] = str(self.config)
-        try:
-            return remote.rpc(request)
-        finally:
-            os.environ['GH_CONFIG_DIR'] = old
+        with self.env_lock:
+            old = os.environ['GH_CONFIG_DIR']
+            os.environ['GH_CONFIG_DIR'] = str(self.config)
+            try:
+                return remote.rpc(request)
+            finally:
+                os.environ['GH_CONFIG_DIR'] = old
 
     async def call(self, request, timeout=15):
         self.requests.append(request)
@@ -434,6 +439,234 @@ async def test_a_target_that_cannot_log_out_is_named_and_the_gateway_stays_logge
     assert response.status == 200 and status['logged_in'] is False
     assert status['target']['error'].startswith('Still logged in on workers')
     assert not (gh / 'hosts.yml').exists()
+
+
+@pytest.fixture
+def builder(workers, tmp_path):
+    """A second remote environment, not the default, with its own gh config and a connected session."""
+    client, app, _, _ = workers
+    rt = app['runtime']
+    rt.targets.update({'builder': {'type': 'ssh'}, 'local': {'type': 'local'}})
+    rt.sessions['other'] = {'name': 'other', 'environment': 'builder', 'connection': 'connected',
+                            'target': {'type': 'ssh'}}
+    config = tmp_path / 'builder-gh'
+    config.mkdir()
+    helper = WorkersHelper(config)
+    rt.remotes['other'] = helper
+    return client, app, config, helper
+
+
+async def log_in(client, app, gh):
+    await post(client, '/api/github/login')
+    await finish(app['github'], gh, 'success')
+
+
+def send(client, environment):
+    return client.post('/api/github/push', json={'environment': environment}, headers={'Origin': client.origin})
+
+
+async def others(client):
+    return (await (await client.get('/api/github')).json())['others']
+
+
+@pytest.mark.asyncio
+async def test_a_login_reaches_another_environment_only_once_the_user_sends_it(builder, gh):
+    client, app, builder_gh, helper = builder
+    await log_in(client, app, gh)
+    assert await others(client) == [{'environment': 'builder', 'sent': False}]
+    assert helper.requests == []
+    response = await send(client, 'builder')
+    assert response.status == 200
+    assert (await response.json())['others'] == [{'environment': 'builder', 'sent': True}]
+    assert TOKEN in (builder_gh / 'hosts.yml').read_text()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('environment', ['nowhere', 'local'])
+async def test_the_login_is_not_sent_to_an_unknown_or_local_environment(builder, gh, environment):
+    client, app, _, _ = builder
+    await log_in(client, app, gh)
+    assert (await send(client, environment)).status == 404
+
+
+@pytest.mark.asyncio
+async def test_a_new_login_is_delivered_again_to_sent_environments(builder, gh):
+    client, app, builder_gh, _ = builder
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    (builder_gh / 'hosts.yml').unlink()
+    (gh / 'approve').unlink()
+    await log_in(client, app, gh)
+    assert TOKEN in (builder_gh / 'hosts.yml').read_text()
+
+
+@pytest.mark.asyncio
+async def test_a_new_login_names_the_sent_environments_it_did_not_reach(builder, gh):
+    client, app, _, helper = builder
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    helper.features = frozenset({'prompts'})
+    (gh / 'approve').unlink()
+    await log_in(client, app, gh)
+    progress = app['github'].progress()
+    assert progress['target'] == 'workers' and 'target_error' not in progress
+    assert 'update the target helper' in progress['other_errors']['builder']
+
+
+@pytest.mark.asyncio
+async def test_logout_reaches_every_environment_that_got_the_login(builder, gh):
+    client, app, builder_gh, helper = builder
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    status = await (await post(client, '/api/github/logout')).json()
+    assert not (builder_gh / 'hosts.yml').exists()
+    assert status['others'] == [{'environment': 'builder', 'sent': False}] and 'other_errors' not in status
+
+
+@pytest.mark.asyncio
+async def test_a_sent_environment_that_cannot_log_out_is_named_and_stays_remembered(builder, gh):
+    client, app, _, helper = builder
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    helper.features = frozenset({'prompts'})
+    status = await (await post(client, '/api/github/logout')).json()
+    assert status['other_errors']['builder'].startswith('Still logged in on builder')
+    assert status['others'] == [{'environment': 'builder', 'sent': True}]
+    assert status['target']['logged_in'] is False
+
+
+@pytest.mark.asyncio
+async def test_a_former_default_environment_is_still_logged_out(builder, gh):
+    client, app, _, _ = builder
+    await log_in(client, app, gh)
+    app['runtime'].default_environment = 'builder'
+    workers_gh = app['runtime'].remotes['child'].config
+    await post(client, '/api/github/logout')
+    assert not (workers_gh / 'hosts.yml').exists()
+
+
+@pytest.mark.asyncio
+async def test_a_send_a_helper_refuses_is_not_remembered(builder, gh):
+    client, app, _, helper = builder
+    helper.features = frozenset({'prompts'})
+    await log_in(client, app, gh)
+    response = await send(client, 'builder')
+    assert response.status == 502 and 'builder' in (await response.json())['error']
+    assert await others(client) == [{'environment': 'builder', 'sent': False}]
+
+
+@pytest.mark.asyncio
+async def test_a_send_that_fails_midway_is_remembered_so_logout_covers_it(builder, gh):
+    client, app, _, helper = builder
+    await log_in(client, app, gh)
+
+    async def drop(request, timeout=15):
+        raise OSError('connection reset')
+
+    helper.call = drop
+    assert (await send(client, 'builder')).status == 502
+    assert await others(client) == [{'environment': 'builder', 'sent': True}]
+
+
+@pytest.mark.asyncio
+async def test_a_send_after_logout_delivers_nothing_and_is_not_remembered(builder, gh):
+    client, app, builder_gh, _ = builder
+    assert (await send(client, 'builder')).status == 502
+    assert not (builder_gh / 'hosts.yml').exists()
+    assert await others(client) == [{'environment': 'builder', 'sent': False}]
+
+
+async def logged_out(client):
+    return await (await post(client, '/api/github/logout')).json()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', [{'type': 'ssh', 'host': 'new.example'}, None], ids=['retargeted', 'removed'])
+async def test_a_sent_environment_that_moved_or_went_is_not_reported_as_logged_out(builder, gh, change):
+    client, app, builder_gh, helper = builder
+    rt = app['runtime']
+    rt.targets['builder'] = rt.sessions['other']['target'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    if change:
+        rt.targets['builder'] = change
+    else:
+        del rt.targets['builder']
+    helper.requests.clear()
+    stale = [{'environment': 'builder', 'target': 'ssh old.example'}]
+    assert (await (await client.get('/api/github')).json())['stale'] == stale
+    status = await logged_out(client)
+    assert status['stale'] == stale and helper.requests == []
+    assert TOKEN in (builder_gh / 'hosts.yml').read_text()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', [{'type': 'ssh', 'host': 'new.example'}, None], ids=['retargeted', 'removed'])
+async def test_a_new_login_does_not_follow_a_sent_environment_that_moved_or_went(builder, gh, change):
+    client, app, _, helper = builder
+    rt = app['runtime']
+    rt.targets['builder'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    if change:
+        rt.targets['builder'] = change
+    else:
+        del rt.targets['builder']
+    helper.requests.clear()
+    (gh / 'approve').unlink()
+    await log_in(client, app, gh)
+    assert helper.requests == [] and 'other_errors' not in app['github'].progress()
+    status = await (await client.get('/api/github')).json()
+    assert status.get('others', []) == ([{'environment': 'builder', 'sent': False}] if change else [])
+    assert status['stale'] == [{'environment': 'builder', 'target': 'ssh old.example'}]
+
+
+@pytest.mark.asyncio
+async def test_sending_to_the_new_host_keeps_the_record_of_the_old_one(builder, gh):
+    client, app, _, _ = builder
+    rt = app['runtime']
+    rt.targets['builder'] = rt.sessions['other']['target'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    rt.targets['builder'] = rt.sessions['other']['target'] = {'type': 'ssh', 'host': 'new.example'}
+    await send(client, 'builder')
+    status = await logged_out(client)
+    assert status['others'] == [{'environment': 'builder', 'sent': False}]
+    assert status['stale'] == [{'environment': 'builder', 'target': 'ssh old.example'}]
+
+
+@pytest.mark.asyncio
+async def test_a_retargeted_default_gets_the_login_and_the_old_host_is_still_named(builder, gh):
+    client, app, _, _ = builder
+    rt = app['runtime']
+    workers_gh = rt.remotes['child'].config
+    rt.targets['workers'] = rt.sessions['child']['target'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    rt.targets['workers'] = rt.sessions['child']['target'] = {'type': 'ssh', 'host': 'new.example'}
+    (workers_gh / 'hosts.yml').unlink()
+    (gh / 'approve').unlink()
+    await log_in(client, app, gh)
+    assert TOKEN in (workers_gh / 'hosts.yml').read_text()
+    status = await logged_out(client)
+    assert status['target']['logged_in'] is False
+    assert status['stale'] == [{'environment': 'workers', 'target': 'ssh old.example'}]
+
+
+@pytest.mark.asyncio
+async def test_an_old_target_is_warned_about_until_the_user_forgets_it(builder, gh):
+    client, app, _, _ = builder
+    rt = app['runtime']
+    rt.targets['builder'] = {'type': 'kubernetes', 'namespace': 'ci', 'selector': 'app=worker', 'context': 'east'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    del rt.targets['builder']
+    where = 'kubernetes ci/app=worker (context east)'
+    assert (await logged_out(client))['stale'] == [{'environment': 'builder', 'target': where}]
+    response = await client.post('/api/github/forget', json={'environment': 'builder', 'target': where},
+                                 headers={'Origin': client.origin})
+    assert response.status == 200 and 'stale' not in await response.json()
+    assert 'stale' not in await (await client.get('/api/github')).json()
+    assert TOKEN not in (app['github_targets'].path).read_text()
 
 
 def test_agents_cannot_queue_a_gh_token_write(tmp_path, monkeypatch):

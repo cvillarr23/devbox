@@ -49,3 +49,38 @@ test('the PR watcher row says whether the gateway can read GitHub',()=>{
   assert.deepEqual(G.rows({...s,watcher:{ok:false,kind:'auth',reason:'not logged in'}}).at(-1),
     ['PR watcher',"Can't read GitHub: not logged in"]);
 });
+
+test('a pending login is marked as pending, not as a success',()=>{
+  const note=G.loginNote({state:'pending',expires_in:840});
+  assert.equal(note.pending,true);
+  assert.equal(Boolean(note.ok),false);
+});
+
+test('each other environment gets a row that says whether it receives the login',()=>{
+  const s={logged_in:true,others:[{environment:'builder',sent:false},{environment:'lab',sent:true}]};
+  assert.deepEqual(G.otherRows(s),[{environment:'builder',meta:'Not sent',action:'Send login'},
+    {environment:'lab',meta:'Receives the login',action:'Send again'}]);
+  assert.deepEqual(G.otherRows({logged_in:true}),[]);
+});
+
+test('the logout confirm names every environment that loses the login',()=>{
+  assert.equal(G.loggedOutOn({}),'');
+  assert.equal(G.loggedOutOn({target:{environment:'workers'}}),' and on workers');
+  assert.equal(G.loggedOutOn({target:{environment:'workers'},others:[{environment:'builder',sent:false},{environment:'lab',sent:true}]}),
+    ' and on workers, lab');
+  assert.equal(G.loggedOutOn({others:[{environment:'lab',sent:true}]}),' and on lab');
+});
+
+test('environments a login or logout did not reach are named',()=>{
+  const failed=G.loginNote({state:'done',target:'workers',other_errors:{lab:'target offline'}});
+  assert.equal(failed.err,true);
+  assert.equal(failed.text,'Logged in on the gateway, but not on lab: target offline');
+  assert.equal(G.loginNote({state:'done',target:'workers',target_error:'no helper',other_errors:{lab:'target offline'}}).text,
+    'Logged in on the gateway, but not on workers: no helper; lab: target offline');
+  assert.equal(G.loginNote({state:'done',other_errors:{}}).ok,true);
+});
+
+test('a target an environment no longer names is warned about, never as logged out',()=>{
+  assert.equal(G.staleNote({environment:'builder',target:'ssh old.example'}),
+    'builder may still be logged in on ssh old.example, its old target. Run gh auth logout there.');
+});

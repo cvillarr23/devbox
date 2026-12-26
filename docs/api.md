@@ -488,5 +488,6 @@ The desktop app does not need these; `server.py` has the details.
 | `POST /api/bao/login` | start an OpenBao login |
 | `GET /api/github` | GitHub login state |
 | `POST /api/github/login` | start a GitHub device login |
-| `POST /api/github/logout` | log GitHub out |
-| `POST /api/github/push` | copy the GitHub login to the target again |
+| `POST /api/github/logout` | log GitHub out, and every environment that received the login |
+| `POST /api/github/push` | copy the GitHub login to the default target, or to the `environment` in the body |
+| `POST /api/github/forget` | stop warning that an old `target` of `environment` may hold the login |

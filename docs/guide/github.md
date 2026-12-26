@@ -22,7 +22,7 @@ The token never reaches the browser. The dashboard only receives the one-time co
 
 ## Log out
 
-**Log out** runs `gh auth logout` on the gateway for every github.com account, then on the target sessions run on ([below](#sessions-on-other-targets)). GitHub keeps the token valid until you revoke it under **Settings → Applications → GitHub CLI** on github.com.
+**Log out** runs `gh auth logout` on the gateway for every github.com account, then on every environment that received the login ([below](#sessions-on-other-targets)). GitHub keeps the token valid until you revoke it under **Settings → Applications → GitHub CLI** on github.com.
 
 ## GH_TOKEN takes precedence
 
@@ -32,6 +32,12 @@ When `GH_TOKEN` or `GITHUB_TOKEN` is set in the gateway's environment, `gh` uses
 
 Sessions on the gateway share its home, so they share its login. When sessions run in another environment by default (the workers pod, or an SSH target set as the default environment), each new login is also delivered there. The gateway reads its token with `gh auth token` and hands it to that target's helper. The helper runs `gh auth login --with-token` and `gh auth setup-git`, so `gh` and `git push` over https work in its sessions too. The token goes from the gateway to the helper over the helper's own connection and is never echoed back.
 
-The section shows the target's login on its own row. If the delivery failed (the target was offline, or its helper predates the `gh-token` feature: run `devbox env bootstrap`), the gateway stays logged in and the section says so. **Copy login to <environment>** retries the delivery. **Log out** logs the gateway out first and then the target. When the target can't be reached, its row says it is still logged in there.
+The section shows the default target's login on its own row. If the delivery failed (the target was offline, or its helper predates the `gh-token` feature: run `devbox env bootstrap`), the gateway stays logged in and the section says so. **Copy login to <environment>** retries the delivery. **Log out** logs the gateway out first and then the target. When the target can't be reached, the section says it is still logged in there.
 
-Other environments, the ones that aren't the default, still log in with `gh auth login` in a session terminal.
+### Other environments
+
+The environments that aren't the default are listed under **Other environments**. **Send login** delivers the gateway's login to one of them, in the same way. Nothing is sent to an environment you haven't chosen.
+
+devbox remembers the environments that received the login, including a former default one, in `github-targets.json` in its state directory: the name, and the SSH host or the Kubernetes context, namespace, selector and container it named at the time. Each new login is delivered to them again, and **Log out** logs them out too. An environment is also remembered when a delivery fails partway, because the token may already be there. One that could not be logged out stays remembered: log in and log out again once it is reachable.
+
+devbox only reaches an environment as it is configured now. If you remove one, rename it or point it at another target, **Log out** can't reach the old target, and a new login is not delivered to the new one until you send it. The section says the environment may still be logged in on the old target and names it. Run `gh auth logout` there, then press **Forget**.
