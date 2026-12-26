@@ -826,7 +826,12 @@ def _create_detached(name, cwd, layout_file, env):
     client, so a pty client creates the layout and is dropped once the session
     exists. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
     a Mac) can ignore SIGTERM, so it is killed if it has not gone after a few seconds.
+
+    A live session of the same name, left by a kill that could not delete it, is refused: the client
+    would fail to create ours and the wait below would take the old one for it.
     """
+    if name in live_sessions(env):
+        raise RuntimeError("A Zellij session named %s is still running; delete it or use another name" % name)
     client = pane_input.pty_client(zellij_command() + ["--new-session-with-layout", str(layout_file), "--session", name],
                                    cwd=cwd, env=env)
     try:

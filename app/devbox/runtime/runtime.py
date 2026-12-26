@@ -6,6 +6,7 @@ import functools
 import itertools
 import json
 import os
+import re
 import signal
 import socket
 import sys
@@ -306,6 +307,11 @@ def _answer_target(child, prompt_id):
         return '%s:?' % child
 
 
+def _no_zellij_session(exc):
+    """Whether deleting a zellij session failed only because there was none: it had already exited."""
+    return isinstance(exc, RuntimeError) and re.search(r'Session: ".*" not found', str(exc)) is not None
+
+
 def _chunks(text, size):
     return [text[i:i + size] for i in range(0, len(text), size)] or ['']
 
@@ -347,6 +353,7 @@ class Runtime:
             store.stamp_legacy_links(self.sessions)  # uids, and parent_uid on links made before they existed
         self.membership_requests = {}  # id -> pending adoption request; the user alone accepts one
         self.succeeding = set()  # sessions handing over to a successor (succession.succeed) until they end
+        self.killing = set()  # sessions whose kill is under way: nothing may reattach them
         self.children = {}
         self.remotes = {}
         self.remote_states = {}
@@ -507,6 +514,8 @@ class Runtime:
         """
         task = self._restore_tasks.get(name)
         entry = self.sessions.get(name)
+        if name in self.killing:
+            return
         if entry and entry['target']['type'] != 'local' and not (task and not task.done()):
             self._restore_tasks[name] = asyncio.create_task(self._restore_remote(name))
 
@@ -590,11 +599,28 @@ class Runtime:
             await remote.connect()
             await remote.call({'operation': 'kill', 'session': name})
         except Exception as exc:
-            print('Could not remove remote session %s on its target: %s' % (name, exc), flush=True)
+            self._warn_zellij_left(name, exc)
         finally:
             if remote:
                 with contextlib.suppress(Exception):
                     await remote.close()
+
+    async def _end_zellij(self, name, entry):
+        """Delete NAME's zellij session where it runs. A hung or failing zellij or helper is only logged, so the
+        kill's own cleanup always runs."""
+        try:
+            if entry['target']['type'] == 'local':
+                await environments.run(['zellij', 'delete-session', '-f', name])
+            elif remote := self.remotes.get(name):
+                await remote.call({'operation': 'kill', 'session': name})
+            else:  # not connected: end the gateway side regardless, and clean the target if reachable
+                await self._kill_on_target(name, entry)
+        except Exception as exc:
+            if not _no_zellij_session(exc):
+                self._warn_zellij_left(name, exc)
+
+    def _warn_zellij_left(self, name, exc):
+        print('Kill: the Zellij session of %s may still be running: %s' % (name, exc), flush=True)
 
     async def kill(self, name, by=None, heir=None):
         """End NAME and archive its folder. HEIR, its successor from a hand-over, takes what would go to
@@ -604,19 +630,19 @@ class Runtime:
         for shell in store.shells(name):  # a PM's scratch shells end with it
             if shell in self.sessions:
                 await self.kill(shell)
+        self.killing.add(name)
+        try:
+            await self._end_session(name, by, heir)
+        finally:
+            self.killing.discard(name)
+
+    async def _end_session(self, name, by, heir):
+        """kill's own work on NAME, once its shells are gone and nothing can reattach it."""
         self.cancel_restore(name)
         entry = self.sessions[name]
         last_state = self.status(name)['state']  # before the agent processes and folder go away
         facts = self._history_facts(name, entry)  # before its children move and its PRs leave the hub
-        if entry['target']['type'] == 'local':
-            with contextlib.suppress(RuntimeError):
-                await environments.run(['zellij', 'delete-session', '-f', name])
-        else:
-            remote = self.remotes.get(name)
-            if remote:
-                await remote.call({'operation': 'kill', 'session': name})
-            else:  # not connected: end the gateway side regardless, and clean the target if reachable
-                await self._kill_on_target(name, entry)
+        await self._end_zellij(name, entry)
         await self.disconnect(name)
         self._rehome_children(name, heir)
         self.sessions.pop(name)
@@ -1834,8 +1860,8 @@ class Runtime:
                     continue
                 self._relay_tasks[ident] = asyncio.create_task(self._relay(name, request))
         except Exception as exc:
-            if self.remotes.get(name) is not remote or name not in self.sessions:
-                return  # ended or replaced while this snapshot was in flight
+            if self.remotes.get(name) is not remote or name not in self.sessions or name in self.killing:
+                return  # ended, ending or replaced while this snapshot was in flight
             print('Relay for %s failed: %s' % (name, exc), flush=True)
             self.remote_states[name] = {'state': 'unavailable', 'agents': []}
             await self.disconnect(name)  # also reaps the dead terminal, so ensure() can reattach

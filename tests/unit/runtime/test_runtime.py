@@ -851,3 +851,95 @@ def test_environment_path_prefixes_the_target_path(tmp_path):
     assert environments.with_path({'type': 'ssh', 'host': 'h'}, ['true']) == ['true']
     helper = environments.helper_command(config, 'rpc')
     assert helper[-2:] == ['devbox', 'rpc'] and helper[4] == f'{odd}:/opt/homebrew/bin'
+
+
+class _KillFailsRemote:
+    """A connected remote whose kill call fails; DURING runs first, while the kill is still waiting."""
+    features = frozenset()
+
+    def __init__(self, during=None):
+        self.during = during
+
+    async def call(self, data, timeout=15):
+        if data['operation'] == 'kill' and self.during:
+            await self.during()
+        raise RuntimeError('Target did not answer %s within 15s' % data['operation'])
+
+    async def close(self):
+        pass
+
+
+def _family_runtime(state, target):
+    """A runtime where `pm`, on TARGET, is a child of `wm` and the parent of `kid`."""
+    rt = runtime.Runtime()
+    for port, name in enumerate(('wm', 'pm', 'kid'), 7690):
+        rt.sessions[name] = {'name': name, 'port': port, 'connection': 'connected', 'environment': target,
+                             'target': {'type': target}, 'cwd': str(state), 'started_at': 1}
+        runtime.store.update_meta(name, {})
+    runtime.store.set_parent('pm', 'wm')
+    runtime.store.set_parent('kid', 'pm')
+    return rt
+
+
+def _assert_fully_killed(rt):
+    folder = Path(runtime.store.session_dir('pm'))
+    assert 'pm' not in rt.sessions and 'pm' not in json.loads(rt.path.read_text())
+    assert not folder.exists() and list((folder.parent / '.archive').glob('pm-*'))
+    assert runtime.store.children('wm') == ['kid']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('failure', [asyncio.TimeoutError(), OSError('no zellij'), RuntimeError('server is stuck')])
+async def test_kill_finishes_when_the_local_zellij_delete_fails(state, monkeypatch, capsys, failure):
+    rt = _family_runtime(state, 'local')
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock(side_effect=failure))
+    await rt.kill('pm')
+    _assert_fully_killed(rt)
+    assert 'Zellij session of pm may still be running' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_kill_of_a_session_with_no_zellij_session_is_quiet(state, monkeypatch, capsys):
+    rt = _family_runtime(state, 'local')
+    monkeypatch.setattr(runtime.environments, 'run',
+                        AsyncMock(side_effect=RuntimeError('Session: "pm" not found.\n')))
+    await rt.kill('pm')
+    _assert_fully_killed(rt)
+    assert 'may still be running' not in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_kill_is_not_swallowed(state, monkeypatch):
+    rt = _family_runtime(state, 'local')
+    monkeypatch.setattr(runtime.environments, 'run', AsyncMock(side_effect=asyncio.CancelledError()))
+    with pytest.raises(asyncio.CancelledError):
+        await rt.kill('pm')
+    assert 'pm' in rt.sessions and not rt.killing
+
+
+@pytest.mark.asyncio
+async def test_kill_finishes_when_the_connected_remote_kill_fails(state, capsys):
+    rt = _family_runtime(state, 'remote')
+    rt.remotes['pm'] = _KillFailsRemote()
+    await rt.kill('pm')
+    _assert_fully_killed(rt)
+    assert 'pm' not in rt.remotes
+    assert 'Zellij session of pm may still be running' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_a_relay_failure_during_a_kill_does_not_reattach_the_session(state):
+    rt = _family_runtime(state, 'remote')
+    restores = []
+
+    async def poll_fails():
+        await rt._poll_remote('pm', remote)
+        rt.reattach('pm')
+        restores.extend(rt._restore_tasks)
+        for task in rt._restore_tasks.values():
+            task.cancel()
+
+    remote = rt.remotes['pm'] = _KillFailsRemote(during=poll_fails)
+    await rt.kill('pm')
+    _assert_fully_killed(rt)
+    assert restores == [] and not rt.killing

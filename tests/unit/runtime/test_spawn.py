@@ -506,11 +506,21 @@ def test_a_client_that_ignores_sigterm_does_not_hang_the_spawn(monkeypatch):
         return stubborn[0]
     monkeypatch.setattr(spawn.pane_input, 'pty_client', client)
     monkeypatch.setattr(spawn, '_wait_for_session', lambda name, env: None)
+    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None: [])
     try:
         spawn._create_detached('s', '/', 'layout.kdl', {})
         assert stubborn[0].wait(timeout=2) is not None
     finally:
         stubborn[0].kill()
+
+
+def test_a_spawn_never_adopts_a_zellij_session_left_running(monkeypatch):
+    """A kill that could not delete its Zellij session frees the name; the next spawn must not report the old
+    session as its own."""
+    monkeypatch.setattr(spawn, 'live_sessions', lambda env=None: ['s'])
+    monkeypatch.setattr(spawn.pane_input, 'pty_client', lambda *a, **k: pytest.fail('started a client'))
+    with pytest.raises(RuntimeError, match='Zellij session named s is still running'):
+        spawn._create_detached('s', '/', 'layout.kdl', {})
 
 
 def test_sessions_are_created_with_an_explicit_config_dir(monkeypatch):
