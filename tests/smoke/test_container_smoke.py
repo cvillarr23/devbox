@@ -54,3 +54,20 @@ def test_a_terminal_that_closes_before_any_output_says_so_with_its_code():
 
     with pytest.raises(RuntimeError, match=r'Terminal closed \(code 1000\)'):
         asyncio.run(asyncio.wait_for(run(), 5))
+
+
+def test_the_last_output_is_shown_without_terminal_escapes():
+    async def run():
+        ws = ClosingSocket([b"\x1b[31m\xc3\x97\x1b[0m Thread '\x1b[0;31mscreen\x1b[0m' panicked.\r\n"
+                            b'\x1b]8;;\x1b\\\x1b[?25h\x1b[36m  help:\x1b[m'], 1000)
+        ws.typed.set()
+        terminal = container_smoke._Terminal(ws)
+        await asyncio.sleep(0)
+        await terminal.wait_for_output()
+        await asyncio.wait([terminal._reader])
+        terminal.check_open()
+
+    with pytest.raises(RuntimeError) as failure:
+        asyncio.run(asyncio.wait_for(run(), 5))
+    assert "× Thread 'screen' panicked." in str(failure.value)
+    assert '\\x1b' not in str(failure.value)

@@ -3,10 +3,14 @@
 import argparse
 import asyncio
 import json
+import re
 import subprocess
 import uuid
 
 import aiohttp
+
+# CSI, OSC (hyperlinks) and two-byte escape sequences.
+_ESCAPES = re.compile(r'\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|.)')
 
 
 class _Terminal:
@@ -36,7 +40,7 @@ class _Terminal:
     def check_open(self):
         if self._reader.done():
             self._reader.result()
-            output = self._output.decode(errors='replace')
+            output = _ESCAPES.sub('', self._output.decode(errors='replace'))
             raise RuntimeError(f'Terminal closed (code {self.ws.close_code}); last output: {output!r}')
 
     async def send(self, data):
