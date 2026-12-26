@@ -1,6 +1,6 @@
 import {create as createLeases} from '../ui/terminal/typing-lease.js';
 import {resolveMode} from '../ui/terminal/client-mode.js';
-import {releaseWhenHidden} from '../ui/terminal/hidden-release.js';
+import {createTerminalViewer} from '../ui/terminal/terminal-viewer.js';
 import {mount as mountBrowserPanel} from '../ui/terminal/browser-panel.js';
 import {onAttention} from '../ui/app/attention-feed.js';
 import {titleWith} from '../ui/app/attention-feed-model.js';
@@ -60,6 +60,32 @@ const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.f
 const leases = createLeases({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
 term.addEventListener('load', () => leases.watchFrame(NAME, term));
 addEventListener('pagehide', () => leases.releaseAll());
+
+// This page as a viewer of its terminals: a hidden page keeps them until another viewer shows the session
+// (see terminal-viewer.js). A phone or tablet is suspended in the background, so it lets go at once when the
+// gateway can't tell, and never connects while hidden.
+const touch = matchMedia('(pointer: coarse)').matches;
+const viewer = createTerminalViewer({graceMs: touch ? 0 : 30000, background: !touch});
+
+// The page's own terminal. The workspace and the browser panel cover it by making it hidden or inert.
+const ownTerminal = (() => {
+  let url = null, loaded = false;
+  const part = viewer.register({
+    drop: () => { loaded = false; term.src = 'about:blank'; },
+    changed: () => sync(),
+  });
+  // Without a layout box it would load at a small size and shrink the session for its other viewers.
+  const mayLoad = () => url && !loaded && !term.hidden && part.mayAttach(NAME);
+  function sync() {
+    part.set({[NAME]: !term.hidden && !term.inert});
+    if (!mayLoad()) return;
+    loaded = true;
+    term.src = part.url(url);
+  }
+  const reload = () => { loaded = false; sync(); };
+  new MutationObserver(sync).observe(term, {attributes: true, attributeFilter: ['hidden', 'inert']});
+  return {open(next) { url = next; reload(); }, reload};
+})();
 
 window.devbox = {
   registerWidget(w) {
@@ -456,7 +482,7 @@ async function activateWorkspace() {
     document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
     document.body.classList.add('ws');
     if (panes) panes.setHasRail(true);
-    devboxWorkspace.start({pm: NAME, prefs, panes, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases,
+    devboxWorkspace.start({pm: NAME, prefs, panes, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases, viewer,
       panel: document.getElementById('browser-panel'),
       showBrowser: () => document.getElementById('browser-toggle').click(),
       hideBrowser: () => document.getElementById('browser-hide').click(),
@@ -524,10 +550,7 @@ async function watchForChildren() {
   // Freeze device detection before an on-screen keyboard can change dimensions.
   const coarse = matchMedia('(pointer: coarse)').matches;
   const width = innerWidth;
-  let currentMode, termUrl;
-  // A hidden page lets its terminal go (see hidden-release.js); a phone at once, a desktop after a grace.
-  const hidden = releaseWhenHidden({graceMs: resolveMode('auto', coarse, width) === 'mobile' ? 0 : 30000,
-    release: () => { term.src = 'about:blank'; }, restore: () => { term.src = termUrl; }});
+  let currentMode;
   function selectClient() {
     const mode = resolveMode(selector.value, coarse, width);
     if (mode === currentMode) return;
@@ -535,10 +558,9 @@ async function watchForChildren() {
     window.devboxCurrentMode = mode;
     window.dispatchEvent(new Event('devbox:display'));
     document.getElementById('client-status').textContent = mode === 'mobile' ? 'Driftty' : 'Standard terminal';
-    termUrl = mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}` : `/s/${offset}/`;
-    if (!hidden.released()) term.src = termUrl;
+    ownTerminal.open(mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}` : `/s/${offset}/`);
   }
-  reloadTerminal = () => { if (!hidden.released()) term.src = termUrl; };
+  reloadTerminal = ownTerminal.reload;
   selector.addEventListener('change', () => {
     prefs.set('clientMode', selector.value);
     const url = new URL(location.href);

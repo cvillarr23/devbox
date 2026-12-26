@@ -12,7 +12,7 @@ import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {confirmModal} from './confirm.js';
 import {showRailError} from './rail.js';
 
-let shellShown = null;
+let shellShown = null, shellLoad = null, shellViewer = null;  // the shell last shown, its frame's load, and its part of ctx.viewer
 const viewer = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
 
 export function renderChild() {
@@ -67,21 +67,36 @@ export async function openShell() {
 
 // A scratch shell: its name and environment with Open full page, Close view and End shell over its
 // own terminal frame, which loads once per shell shown.
-export async function renderShell() {
+export function renderShell() {
   const name = ws.selected;
   render(html`<${ShellHead} name=${name} sh=${ws.state.nodes[name]}/>`, ws.shellTitle);
-  if (shellShown === name) return;
+  if (shellShown !== name) unloadShell();
   shellShown = name;
-  ws.shellFrame.removeAttribute('src');
-  const res = await fetch('/api/sessions/' + encodeURIComponent(name));
-  const info = await res.json().catch(() => ({}));
-  if (shellShown === name && res.ok) ws.shellFrame.src = '/s/' + (info.port - 7690) + '/';
+  syncShell();
 }
 
-// The page is hidden: the shell's terminal goes too; the next renderShell loads it again.
-export function releaseShell() {
-  shellShown = null;
-  if (ws.shellFrame) ws.shellFrame.removeAttribute('src');
+export function initShell() {
+  shellViewer = ws.ctx.viewer.register({drop: unloadShell, changed: syncShell});
+}
+
+// Tells the page's viewer whether the shell is on screen, and loads its terminal when it may connect. A
+// frame with no layout box waits: it would load at a small size.
+export function syncShell() {
+  const shown = !!shellShown && ws.mode === 'child' && ws.selected === shellShown && !!ws.shellFrame.getClientRects().length;
+  shellViewer.set(shellShown ? {[shellShown]: shown} : {});
+  if (shown && !shellLoad && shellViewer.mayAttach(shellShown)) loadShell(shellShown);
+}
+
+async function loadShell(name) {
+  const load = shellLoad = {};
+  const res = await fetch('/api/sessions/' + encodeURIComponent(name)).catch(() => null);
+  const info = res && res.ok ? await res.json().catch(() => ({})) : {};
+  if (shellLoad === load && info.port) ws.shellFrame.src = shellViewer.url('/s/' + (info.port - 7690) + '/');
+}
+
+function unloadShell() {
+  shellLoad = null;
+  ws.shellFrame.removeAttribute('src');
 }
 
 function ShellHead({name, sh}) {
@@ -101,7 +116,7 @@ async function endShell(name) {
     return;
   }
   shellShown = null;
-  ws.shellFrame.removeAttribute('src');
+  unloadShell();
   select(null);
 }
 
