@@ -9,6 +9,7 @@ for local sessions. The agent is FAKE: a script called `claude` that shows the f
 echoes each line it gets. Home, state, config and Zellij's sockets are in a temporary directory, so real
 sessions are neither seen nor touched.
 """
+import collections
 import os
 import shutil
 import subprocess
@@ -72,6 +73,23 @@ def isolate(root):
                       DEVBOX_CONFIG=str(root / 'config.toml'), ZELLIJ_SOCKET_DIR=str(root / 'sock'),
                       XDG_CACHE_HOME=str(root / 'home/.cache'), XDG_CONFIG_HOME=str(root / 'home/.config'),
                       PATH='%s:%s' % (root / 'bin', os.environ['PATH']))
+
+
+def record_zellij_calls(calls):
+    """Keep what each `zellij` command devbox runs returned: devbox itself only sees that a read or a key failed."""
+    run = subprocess.run
+
+    def recorded(argv, *args, **kwargs):
+        try:
+            result = run(argv, *args, **kwargs)
+        except subprocess.SubprocessError as exc:
+            calls.append(repr(exc))
+            raise
+        if argv[0] == 'zellij':
+            calls.append('exit %s: %s\n    stdout %r\n    stderr %r' % (
+                result.returncode, ' '.join(argv), result.stdout, result.stderr))
+        return result
+    subprocess.run = recorded
 
 
 def wait(what, condition, timeout=30):
@@ -179,8 +197,13 @@ def main(root):
 if __name__ == '__main__':
     # Short and under /tmp: a Unix socket path has about 100 bytes, and macOS's own temp folder uses half.
     folder = Path(tempfile.mkdtemp(prefix='pc-', dir='/tmp'))
+    last_calls = collections.deque(maxlen=40)
+    record_zellij_calls(last_calls)
     try:
         isolate(folder)
         main(folder)
+    except BaseException:
+        print('The last zellij commands, oldest first:', *last_calls, sep='\n', flush=True)
+        raise
     finally:
         shutil.rmtree(folder, ignore_errors=True)
