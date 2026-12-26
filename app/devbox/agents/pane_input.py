@@ -54,11 +54,18 @@ def _dump_args(version, path):
     return ["dump-screen", path] if version and version < (0, 44) else ["dump-screen", "--path", path]
 
 
-def focused_panes(session):
-    """Pane id focused by each attached client (`terminal_3` -> "3")."""
+def _focus_by_client(session):
+    """{client id: the pane it is focused on} for each attached client.
+
+    `terminal_3` becomes "3", the id hooks report. `plugin_3` is another pane and stays whole."""
     out = _action(session, "list-clients") or ""
     rows = [row.split(None, 2) for row in out.splitlines()[1:]]
-    return [cols[1].rsplit("_", 1)[-1] for cols in rows if len(cols) >= 2]
+    return {cols[0]: cols[1].removeprefix("terminal_") for cols in rows if len(cols) >= 2}
+
+
+def focused_panes(session):
+    """Pane id focused by each attached client."""
+    return list(_focus_by_client(session).values())
 
 
 def _controlling_tty():
@@ -126,12 +133,32 @@ def _detach_later(client):
 
 
 def _focus(session, pane):
+    """Focus PANE in the client Zellij acts through; False when that can't be shown.
+
+    Zellij types and reads through one attached client and doesn't say which: one fixed
+    client on 0.41, the last one to press a key on 0.46. While viewers look at different
+    panes, a client on PANE may be another one, and keys would land elsewhere. The acting
+    client is known once every client is on PANE, or once a step has moved one onto it."""
+    before = _focus_by_client(session)
+    if _all_on(pane, before):
+        return True
     for _ in range(MAX_FOCUS_STEPS):
-        if pane in focused_panes(session):
-            return True
         _action(session, "focus-next-pane")
         time.sleep(0.2)
-    return pane in focused_panes(session)
+        after = _focus_by_client(session)
+        if _all_on(pane, after) or _moved_onto(pane, before, after):
+            return True
+        before = after
+    return False
+
+
+def _all_on(pane, focus):
+    return bool(focus) and set(focus.values()) == {pane}
+
+
+def _moved_onto(pane, before, after):
+    """Whether a client that was attached BEFORE has stepped onto PANE."""
+    return any(after.get(client) == pane != was for client, was in before.items())
 
 
 def type_line(session, pane, text):
