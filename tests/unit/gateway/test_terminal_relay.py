@@ -9,12 +9,12 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.gateway import server
+from devbox.gateway import server, viewers
 
 
-async def _relay_pair(closed, env_type=None, terminal_ends=False):
+async def _relay_pair(closed, env_type=None, terminal_ends=False, terminal=None):
     """A stand-in for ttyd that sets CLOSED when its websocket ends, and a gateway relaying to it."""
-    async def terminal(request):
+    async def ttyd(request):
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         if terminal_ends:
@@ -24,12 +24,12 @@ async def _relay_pair(closed, env_type=None, terminal_ends=False):
         closed.set()
         return ws
     upstream_app = web.Application()
-    upstream_app.router.add_get('/ws', terminal)
+    upstream_app.router.add_get('/ws', ttyd)
     upstream = TestServer(upstream_app)
     await upstream.start_server()
 
     async def relay(request):
-        return await server._relay_websocket(request, request.app['session'], str(upstream.make_url('/ws')), [], env_type)
+        return await server._relay_websocket(request, request.app['session'], str(upstream.make_url('/ws')), [], env_type, terminal)
     gateway_app = web.Application()
     gateway_app.router.add_get('/ws', relay)
     gateway_app['session'] = aiohttp.ClientSession()
@@ -101,5 +101,21 @@ async def test_a_relay_the_browser_closes_counts_nothing(monkeypatch):
         await asyncio.wait_for(closed.wait(), 3)
         await asyncio.sleep(0.1)
         assert counted == []
+    finally:
+        await _close(upstream, gateway)
+
+
+@pytest.mark.asyncio
+async def test_an_evicted_terminal_closes_at_once_even_when_the_browser_is_suspended():
+    closed, terminal = asyncio.Event(), viewers.Terminal('one', 'phone-001', 0)
+    upstream, gateway = await _relay_pair(closed, terminal=terminal)
+    try:
+        browser = await gateway.ws_connect('/ws', autoping=False)  # it never reads, so it answers no close
+        await asyncio.sleep(0.1)
+        assert not closed.is_set()
+        terminal.evicted.set()
+        await asyncio.wait_for(closed.wait(), 2)
+        message = await browser.receive()
+        assert (message.type, message.data) == (aiohttp.WSMsgType.CLOSE, 1000)
     finally:
         await _close(upstream, gateway)

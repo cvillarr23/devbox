@@ -16,7 +16,7 @@ async def test_info_says_what_the_gateway_supports(dashboard, monkeypatch):
     assert response.status == 200
     info = await response.json()
     assert before <= info.pop('server_time') <= time.time()
-    assert info == {'version': release.version(), 'features': ['events-stream', 'answer', 'input', 'messages', 'links', 'ports'],
+    assert info == {'version': release.version(), 'features': ['events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers'],
                     'auth_mode': 'token', 'user_actions': 'all', 'token_port': False,
                     'public_url': 'https://devbox.example.com'}
 
