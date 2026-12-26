@@ -10,6 +10,6 @@ The helper that runs sessions on an SSH target. The gateway starts `~/.local/sha
 
 **May import:** every package below it (`runtime`, `install`, `ci`, `messaging`, `widgets`, `secrets`, `store`, `agents`), and nothing above (see [the package README](../README.md)). Everything it imports must be in the helper bundle (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`).
 
-**Tests:** `tests/unit/remote/`: `test_attach_missing_cwd.py`, `test_remote_state.py`. Also `tests/smoke/` `mac_target_smoke.py`.
+**Tests:** `tests/unit/remote/`: `test_attach_missing_cwd.py`, `test_remote_state.py`, `test_target_archive.py`. Also `tests/smoke/` `mac_target_smoke.py`.
 
 **Docs:** [Mac target](../../../docs/install/mac-target.md), [Work machine](../../../docs/install/work-machine.md), [Design: session runtime](../../../docs/design/session-runtime.md).

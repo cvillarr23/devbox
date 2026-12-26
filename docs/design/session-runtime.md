@@ -201,13 +201,13 @@ Everything an agent can do in a session already has a remote path, because the s
 |---|---|---|
 | Session identity | Zellij session name equals devbox session name on both sides; `DEVBOX_SESSION` is set by `attach` | gateway `runtime.json` |
 | Status hooks | Hooks write agent records in the workers pod; the gateway reads them through `snapshot` every second | workers helper state |
-| Session folder | The gateway makes `sessions/<name>/` when a session starts or comes back, and its first `meta` write makes the one on the workers pod. Hooks never make it, so a hook that runs as a killed agent exits cannot bring it back | gateway state; workers helper state |
+| Session folder | The gateway makes `sessions/<name>/` when a session starts or comes back, and its first `meta` write makes the one on the workers pod. Hooks never make it, so a hook that runs as a killed agent exits cannot bring it back. A kill archives both copies, each to `sessions/.archive/<name>-<ns>` on its own side (see [Ended sessions on the target](#ended-sessions-on-the-target)) | gateway state; workers helper state |
 | `devbox msg send` | Request queued in the helper, answered by the gateway's router on the next `snapshot` | — |
 | Message delivery | Gateway calls `deliver`; while the workers pod is unreachable, messages wait in the gateway outbox and flush oldest-first on reconnect | workers inboxes; gateway outbox |
 | Urgent-message nudges | The helper nudges idle agents inside each `snapshot` | workers |
 | Session metadata | The gateway owns `meta.json` and mirrors it to the helper's `meta` operation on connect, on spawn and after each change | gateway state, copy in workers state |
 | Notes | Request relayed to the gateway | gateway state |
-| `devbox spawn`, `kill`, `wait` | Request relayed; the gateway runs the lifecycle and calls `spawn` or `kill` on the helper | gateway `runtime.json` (parent links in session metadata) |
+| `devbox spawn`, `kill`, `wait` | Request relayed; the gateway runs the lifecycle and calls `spawn`, or `kill` and then `archive`, on the helper | gateway `runtime.json` (parent links in session metadata) |
 | `--worktree` on spawn | Gateway calls the helper's `worktree`; the worktree is created in the workers pod's `/workspace` | workers |
 | Resume after a zellij restart | `attach` recreates a dead zellij from the resume layout | workers `resume.json` |
 | `devbox open`, OAuth callbacks | Request relayed; the gateway opens the URL in its Chrome or the viewer's browser, forwarding a workers `localhost` port when needed | — |
@@ -219,6 +219,19 @@ Gaps to close:
 - **PR event notifications.** The watcher matches a PR to a session by the session's view URL in the PR body, or by a local checkout. Remote sessions are skipped today. The view-URL match works for any session. The checkout match needs the workers session's repository and branch, which the helper can report in `snapshot`.
 - **Relay latency.** A relayed request waits for the next one-second poll, and it fails after 30 seconds if the gateway is offline. A request made during a gateway restart therefore fails with "Devbox control connection is offline". That is acceptable for interactive use. The gateway runs each relayed request as a task of its own, limited to 90 seconds, so a slow or hung request delays only its own answer. Other sessions' requests, nudges, notifications and the PR watcher keep running. `devbox wait` already re-asks in slices. Message sends could queue in the helper and retry, which is a follow-up if it proves noisy.
 - **One control connection per session.** Each session has its own `kubectl exec` control process. With a few dozen sessions that is fine. A shared connection per environment would cut the exec count, but it is not needed for this design.
+
+### Ended sessions on the target
+
+Ending a session archives the gateway's `sessions/<name>/` and then, in the background, the target's. The two archives hold different files: the target's has the agent records, `resume.json` and the message inbox.
+
+- **After the local cleanup.** The gateway first deletes the Zellij session (bounded, best effort) and finishes its own cleanup. Only then does it call the helper's `archive` operation, so a target that fails or hangs there never holds up a kill.
+- **By uid, not name.** The helper moves a folder only while its `meta.json` still has the ended session's uid. Another gateway may use the same target, and a later session may use the same name.
+- **Only once Zellij is gone.** The helper leaves a folder while its Zellij session still runs, or when Zellij cannot say, because the agent may still use it. The folder stays pending.
+- **Retried.** The gateway notes the folder in `target-archive.json` in its state directory before it asks. Whatever could not be archived (an unreachable target, an older helper) is sent again in the background when a session connects to that target, at most once every 5 minutes per target, however many sessions reconnect. The list keeps the newest 500 folders.
+- **A reused name.** A new session that takes the name of a pending folder has it archived first, over a separate connection and for about 5 seconds at most. If that fails, the session starts anyway and takes the folder over: it inherits the old session's message inbox, agent records, pending prompts and `resume.json`, and the folder is archived when the new session ends.
+- **Not removed.** Archives stay on the target, as they do on the gateway. Delete old folders under the target's `sessions/.archive/` when you need the space.
+
+Folders left by sessions that ended before devbox did this stay where they are. A target cannot tell them from the folders of another gateway's disconnected sessions, so devbox has no command to clean them up. Move one by hand only when no gateway that uses the target still lists its session.
 
 ### Chrome and VNC
 

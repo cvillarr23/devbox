@@ -285,6 +285,23 @@ def replace_meta(name, meta):
                       json.dumps({**META_DEFAULTS, **clean}, indent=2) + "\n")
 
 
+def archive_session(name, uid):
+    """Move NAME's folder to sessions/.archive (helper side, once the gateway has ended the session); True when
+    it moved. Only while the folder still belongs to UID: another gateway, or a later session, may use the name."""
+    try:
+        with _locked(name, create=False):
+            if not uid or read_meta(name)["uid"] != uid:
+                return False
+            archive = os.path.join(sessions_root(), ".archive")
+            if not os.path.isdir(archive):
+                os.makedirs(archive, exist_ok=True)
+                _hand_to_owner(archive)
+            os.rename(session_dir(name), os.path.join(archive, "%s-%d" % (name, time.time_ns())))
+            return True
+    except FileNotFoundError:
+        return False
+
+
 def parent_session(meta):
     """The session half of a meta `parent` link ("session" or "session:pane")."""
     return meta.get("parent", "").partition(":")[0]
