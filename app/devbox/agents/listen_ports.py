@@ -8,6 +8,7 @@ import os
 import re
 import socket
 import struct
+import threading
 
 from devbox.agents import agent_process, proc_info
 from devbox.redact import REDACTED, SECRET_NAME, redact
@@ -25,11 +26,13 @@ class Scanner:
 
     def __init__(self):
         self._owners = {}  # inode -> (session, pid, start identity, command), or None when no session owns it
+        self._lock = threading.Lock()  # the status hub's worker thread and a preview's read share one
 
     def scan(self):
         """{session: [{port, address, pid, command}]}, lowest ports first, or None when the sockets can't be read."""
         try:
-            return self._scan()
+            with self._lock:
+                return self._scan()
         except (OSError, ValueError, IndexError):
             return None
 

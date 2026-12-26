@@ -20,6 +20,7 @@ Environment variables and settings, mounts, bootstrap, and the network and agent
 | `DEVBOX_USER_ACTIONS` | `all` | Where the dashboard may act as the user (answer an agent's prompt, type a line into an idle agent). `all`: on every HTTP listener. `access-only`: only through Cloudflare Access or the auth proxy; the token listener can still view but not act. Recommended with Access ([acting as the user](#acting-as-the-user)) |
 | `DEVBOX_SECURE_COOKIE` | unset | Set `1` when HTTPS terminates at a reverse proxy |
 | `DEVBOX_LOGIN_DAYS` | unset (`365` on the native macOS install) | Setting `general.login_days`. Days the dashboard login cookie lasts. Unset or `0`: until the browser quits. The cookie holds the access token, so it stays valid until the token changes |
+| `DEVBOX_PREVIEW_PORTS` | unset (`7800-7809` on the native macOS install) | Setting `general.preview_ports`. A port range, at most 100 ports, that serves [previews](../api.md#previews) of what sessions listen on. Unset or empty: previews are off. In Docker, publish the same range, as `compose.yaml` shows |
 | `DEVBOX_CHROME_SANDBOX` | `0` | Set `1` when the runtime permits Chrome's sandbox namespaces |
 | `PLAYWRIGHT_MCP_SANDBOX` | `false` (image) | Playwright MCP launches Chrome with `--no-sandbox`, because the default Docker seccomp profile blocks Chrome's namespaces and the sandbox chroot crashes it. The container is the sandbox, so don't browse untrusted sites in a session that has credentials mounted. Unset it or set `true` where the runtime allows Chrome's sandbox |
 | `PLAYWRIGHT_MCP_CONFIG` | `/opt/devbox/config/playwright-mcp.json` (image) | Playwright MCP config: headless Google Chrome with `--disable-dev-shm-usage`, for the small `/dev/shm` in containers. Devbox does not register the Playwright MCP: install it as an agent plugin or server. Codex filters the environment of stdio MCP servers, so add `env_vars = ["PLAYWRIGHT_MCP_SANDBOX", "PLAYWRIGHT_MCP_CONFIG"]` to its `[mcp_servers.playwright]` table |
@@ -151,6 +152,7 @@ The page has a category list on the left: General, Agents, Attention, Messages, 
 | Default workspace | `general.workspace` | `DEVBOX_WORKSPACE` | At once |
 | Open target | `general.open_target` | `DEVBOX_OPEN_TARGET` | Sessions started afterwards |
 | Login days | `general.login_days` | `DEVBOX_LOGIN_DAYS` | Next login |
+| Preview ports | `general.preview_ports` | `DEVBOX_PREVIEW_PORTS` | After a gateway restart |
 | Claude remote control | `agents.claude_remote_control` | `DEVBOX_CLAUDE_REMOTE_CONTROL` | After a gateway restart |
 | Spawned PR flow | `spawn.pr_flow` | `DEVBOX_SPAWN_PR_FLOW` | Sessions started afterwards |
 | PMs approve child plans | `pm.approve_child_plans` | `DEVBOX_PM_APPROVE_CHILD_PLANS` | At once |
@@ -259,7 +261,7 @@ Every attempt, including stale, busy and failed ones, appends a `user_action` re
 
 ## Network behavior
 
-Only the HTTP gateway is exposed (plus its token port, if `DEVBOX_TOKEN_PORT` is set). Individual ttyd servers, VNC, websockify, and forwarded preview ports listen on container loopback. SSH and Kubernetes exec connections originate from devbox. Remote helpers do not expose an inbound network listener.
+Only the HTTP gateway is exposed (plus its token port, if `DEVBOX_TOKEN_PORT` is set). Individual ttyd servers, VNC, websockify, and remote port forwards listen on container loopback. Preview ports (`DEVBOX_PREVIEW_PORTS`, off in a container unless set) listen like the gateway and require the access token. SSH and Kubernetes exec connections originate from devbox. Remote helpers do not expose an inbound network listener.
 
 Browser requests and remote forwarding use argument lists and quoted SSH commands. Environment targets come from operator-mounted configuration; the API does not accept arbitrary backend addresses. HTTP requests reject cross-origin mutations, and each viewer must claim a link before acknowledging it.
 

@@ -5,8 +5,8 @@
 // Needs me comes first at every level; Activity stays open, Agent todo, Notes and Git start folded
 // (Git so that no git command runs until someone asks).
 const DEFAULTS = {
-  worker: {order: ['needs', 'activity', 'todo', 'notes', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'git']},
-  pm: {order: ['needs', 'activity', 'todo', 'notes', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'git']},
+  worker: {order: ['needs', 'activity', 'todo', 'notes', 'ports', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'git']},
+  pm: {order: ['needs', 'activity', 'todo', 'notes', 'ports', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'git']},
 };
 
 export const levelOf = (hasChildren) => (hasChildren ? 'pm' : 'worker');
