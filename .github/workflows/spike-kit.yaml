@@ -4,10 +4,14 @@ on:
     branches: [spike/265-desktop-prototype]
 permissions:
   contents: read
-concurrency:
-  group: spike-kit
-  cancel-in-progress: true
 jobs:
+  mac-update:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: spike/update/build.sh "$RUNNER_TEMP/update"
+      - run: spike/update/check.sh "$RUNNER_TEMP/update"
   kit:
     strategy:
       fail-fast: false

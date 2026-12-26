@@ -4,7 +4,7 @@ import Security
 import UserNotifications
 
 let service = "dev.devbox.kit.update"
-let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "kit"]
 
 func store() -> OSStatus {
@@ -38,7 +38,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.requestAuthorization(options: [.alert, .sound]) { granted, error in
             guard granted else { return self.finish("not allowed \(error?.localizedDescription ?? "")") }
             let content = UNMutableNotificationContent()
-            content.title = "Kit, version \(version)"
+            content.title = "Kit, version \(appVersion)"
             content.body = "Notifications work."
             center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
                 self.finish(error?.localizedDescription ?? "sent")

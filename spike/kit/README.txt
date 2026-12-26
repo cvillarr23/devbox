@@ -15,7 +15,7 @@ Compares terminal stacks for the desktop app against your own devbox gateway. Ta
 5. Leave the test windows uncovered, plugged in to power, and don't type until the kit asks you to.
 
 It starts up to 21 scratch sessions named kit-... on the gateway at a time and kills them again, also after Ctrl+C.
-They run shells only, no agents, and need about 1.5 GB of memory there while the background test runs.
+They run shells only, no agents, and need about 1 GB of memory there while the background test runs.
 It doesn't touch your other sessions. If it can't kill one, it says so.
 
 On a Mac it also stores one keychain item called dev.devbox.kit.update, reads it back and removes it, to see
