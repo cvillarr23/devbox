@@ -1,4 +1,4 @@
-// Usage: context size, prompt-cache warmth and token totals of the session's Claude agent,
+// Usage: context size, prompt-cache warmth and token totals of the session's Claude or Codex agent,
 // read from its transcript. The cost is an API-list-price estimate, not a bill.
 import * as U from '../ui/session/usage-model.js';
 
@@ -23,19 +23,14 @@ devbox.registerWidget({
     function render() {
       rows.innerHTML = '';
       if (!usage) {
-        rows.innerHTML = '<div class="muted">No Claude usage yet. It shows once a Claude agent in this session has replied.</div>';
+        rows.innerHTML = '<div class="muted">No usage yet. It shows once a Claude or Codex agent in this session has replied.</div>';
         return;
       }
       const d = U.describe(usage, Date.now());
       const w = U.warmth(usage, Date.now());
       line('Context', U.tokens(usage.context) + ' tokens');
       line('Cache', w ? w.state + ' · last turn ' + U.span(w.age) + ' ago' + (w.ttl ? ' of ' + U.span(w.ttl) : '') : 'unknown', d && d.tone);
-      const t = usage.totals;
-      line('Input', U.tokens(t.input));
-      line('Output', U.tokens(t.output));
-      line('Cache read', U.tokens(t.read));
-      line('Cache write', U.tokens(t.write_5m + t.write_1h));
-      line('Cost (estimate)', usage.cost === null ? 'unknown model' : '$' + usage.cost.toFixed(2));
+      for (const [label, value] of U.totalRows(usage)) line(label, value);
     }
 
     const take = (st) => { usage = (st && st.usage) || null; render(); };

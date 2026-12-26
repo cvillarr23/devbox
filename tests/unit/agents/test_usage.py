@@ -318,3 +318,100 @@ def test_a_subscription_or_unpriced_provider_shows_tokens_only():
         assert got['models']['anthropic/claude-sonnet-4']['cost'] is None and got['window'] == pricing['context']
     unknown = usage.priced(_provider_summary(), None)
     assert (unknown['window'], unknown['pct'], unknown['cost'], unknown['billing']) == (None, None, None, 'none')
+
+
+ROLLOUT = Path(__file__).resolve().parents[2] / 'fixtures/usage/codex-0.180/rollout.jsonl'
+THREAD = '01a2b41d-76b1-70f2-b7d0-97d27eb3b38e'
+
+
+def _rollout_lines():
+    return ROLLOUT.read_bytes().splitlines(True)
+
+
+def _codex_agent(path, **extra):
+    return {'agent': 'codex', 'session_id': THREAD, 'transcript_path': str(path), 'updated_at': 1, **extra}
+
+
+def test_codex_rollout_totals_split_cached_from_input(tmp_path):
+    path = tmp_path / 'r.jsonl'
+    path.write_bytes(ROLLOUT.read_bytes())
+    got = usage.summarize_codex(str(path))
+    assert got['totals'] == {'input': 7300, 'output': 380, 'read': 3300, 'write_5m': 0, 'write_1h': 0}
+    assert (got['agent'], got['context'], got['window'], got['model']) == ('codex', 1800, 258_400, 'gpt-5.4')
+    assert (got['cost'], got['ttl'], got['estimate']) == (None, None, True)
+    assert got['last_at'].startswith('2026-12-26T')
+    assert got['models']['gpt-5.5']['totals'] == {'input': 6200, 'output': 330, 'read': 2600, 'write_5m': 0, 'write_1h': 0}
+    assert got['models']['gpt-5.4']['totals'] == {'input': 1100, 'output': 50, 'read': 700, 'write_5m': 0, 'write_1h': 0}
+    assert got['models']['gpt-5.4']['cost'] is None
+
+
+def test_codex_context_after_a_compaction_is_its_estimated_total(tmp_path):
+    lines = _rollout_lines()
+    compacted = next(i for i, line in enumerate(lines) if b'"total_tokens":11038' in line)
+    path = tmp_path / 'r.jsonl'
+    path.write_bytes(b''.join(lines[:compacted + 1]))
+    assert usage.summarize_codex(str(path))['context'] == 11_038
+
+
+def test_codex_rollout_is_read_incrementally(tmp_path):
+    lines = _rollout_lines()
+    path = tmp_path / 'r.jsonl'
+    path.write_bytes(b''.join(lines[:6]))
+    usage.summarize_codex(str(path))
+    with open(path, 'ab') as f:
+        f.write(b''.join(lines[6:]))
+    assert usage.summarize_codex(str(path))['totals']['input'] == 7300
+
+
+def test_codex_cache_writes_are_not_counted_as_input(tmp_path):
+    use = {'input_tokens': 100, 'cached_input_tokens': 60, 'cache_write_input_tokens': 30, 'output_tokens': 5}
+    path = tmp_path / 'r.jsonl'
+    path.write_text(json.dumps({'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {
+        'total_token_usage': use, 'last_token_usage': use}}}) + '\n')
+    got = usage.summarize_codex(str(path))
+    assert got['totals'] == {'input': 10, 'output': 5, 'read': 60, 'write_5m': 30, 'write_1h': 0}
+    assert got['window'] is None
+
+
+def test_codex_rollout_without_token_counts_has_no_usage(tmp_path):
+    path = tmp_path / 'r.jsonl'
+    path.write_bytes(b''.join(_rollout_lines()[:2]) + b'{"type":"event_msg","payload":{"type":"token_count","info":null}}\n')
+    assert usage.summarize_codex(str(path)) is None
+    assert usage.summarize_codex(str(tmp_path / 'none')) is None
+
+
+def test_rollout_path_is_found_by_thread_id(tmp_path, monkeypatch):
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    folder = tmp_path / 'sessions/2026/12/26'
+    folder.mkdir(parents=True)
+    path = folder / ('rollout-2026-12-26T20-49-19-%s.jsonl' % THREAD)
+    path.write_text('')
+    assert usage.rollout_path({'session_id': THREAD}) == str(path)
+    assert usage.rollout_path({'session_id': '*'}) is None
+    assert usage.rollout_path({'session_id': '01a2b41d-0000-0000-0000-000000000000'}) is None
+    assert usage.rollout_path({'session_id': THREAD, 'transcript_path': '/x/y.jsonl'}) == '/x/y.jsonl'
+
+
+def test_status_of_a_codex_session_measures_against_the_reported_window(tmp_path):
+    path = tmp_path / 'r.jsonl'
+    path.write_bytes(ROLLOUT.read_bytes())
+    got = usage.for_status({'agents': [_codex_agent(path)]}, warn=1000, high=5000, window=500_000,
+                           hints=('claude-opus-4-7[1m]',))
+    assert (got['level'], got['pct'], got['window']) == ('warn', 0, 258_400)
+    assert (got['turn_cost'], got['cold_cost']) == (None, None)
+
+
+def test_status_prefers_the_claude_agent_over_a_newer_codex_one(tmp_path):
+    rollout, transcript = tmp_path / 'r.jsonl', tmp_path / 't.jsonl'
+    rollout.write_bytes(ROLLOUT.read_bytes())
+    transcript.write_bytes(FIXTURE.read_bytes())
+    claude = {'agent': 'claude', 'transcript_path': str(transcript), 'updated_at': 0}
+    assert usage.for_status({'agents': [_codex_agent(rollout, updated_at=9), claude]})['context'] == 3503
+
+
+def test_a_codex_session_on_a_per_token_provider_is_priced(tmp_path):
+    path = tmp_path / 'r.jsonl'
+    path.write_bytes(ROLLOUT.read_bytes())
+    pricing = {'context': 1_000_000, 'price_in': 1.0, 'price_out': 4.0, 'price_read': 0.1, 'billing': 'per_token'}
+    got = usage.priced(usage.for_status({'agents': [_codex_agent(path)]}), pricing)
+    assert (got['window'], got['cost']) == (1_000_000, round((7300 * 1.0 + 380 * 4.0 + 3300 * 0.1) / 1e6, 4))

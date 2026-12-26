@@ -1,9 +1,11 @@
-"""Token usage of a Claude session, read from its transcript (~/.claude/projects/<slug>/<id>.jsonl).
+"""Token usage of an agent session, read from its transcript: Claude's ~/.claude/projects/<slug>/<id>.jsonl or
+Codex's rollout, ~/.codex/sessions/<date>/rollout-<time>-<thread id>.jsonl.
 
-The transcript only grows, so each call parses the bytes added since the last one and keeps
+Either file only grows, so each call parses the bytes added since the last one and keeps
 running totals per file. Runs where the agent runs: the gateway for local sessions, the
 helper for remote ones.
 """
+import glob
 import json
 import os
 import re
@@ -59,7 +61,9 @@ CONTEXT_WARN, CONTEXT_HIGH = 150_000, 250_000
 AUTOCOMPACT_MIN, AUTOCOMPACT_MAX = 100_000, 1_000_000
 TAIL_BYTES = (256 * 1024, 4 * 1024 * 1024)  # how much of a transcript's end last_context reads, then retries with
 
-_cache = {}  # path -> {inode, offset, seen, totals, last}
+_cache = {}  # path -> the state of its reader (_state or _codex_state), with inode and offset
+_rollouts = {}  # thread id -> rollout path, once found
+_THREAD_ID = re.compile(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 
 
 def _num(value):
@@ -67,7 +71,7 @@ def _num(value):
 
 
 def _state():
-    return {'inode': None, 'offset': 0, 'seen': set(),
+    return {'seen': set(),
             'totals': {'input': 0, 'output': 0, 'read': 0, 'write_5m': 0, 'write_1h': 0},
             'models': {}, 'last': None}
 
@@ -268,13 +272,26 @@ def summarize(path, keep=True):
     `models` is {model: {totals, cost}}: the same totals split by the model that spent them. A model in LONG_PRICES
     also has long_<field> totals, the part of each field that long requests spent.
     With KEEP False the running totals are not cached: for a transcript read once, like an ended session's."""
+    state = _read_new(path, keep, _state, _add)
+    if state is None:
+        return None
+    last = state['last']
+    if not last:
+        return None
+    return {'context': last['context'], 'ttl': last['ttl'], 'last_at': last['at'], 'model': last['model'],
+            'totals': dict(state['totals']), 'cost': _cost(state['models']), 'models': _model_usage(state['models']),
+            'estimate': True}
+
+
+def _read_new(path, keep, new_state, add):
+    """The running state of the file at PATH after giving ADD each entry written since the last call, or None for a
+    file that can't be read. A new or shrunk file starts over from NEW_STATE(). With KEEP False nothing is cached."""
     try:
         with open(path, 'rb') as f:
             info = os.fstat(f.fileno())
             state = _cache.get(path) if keep else None
             if state is None or state['inode'] != info.st_ino or info.st_size < state['offset']:
-                state = _state()
-                state['inode'] = info.st_ino
+                state = {**new_state(), 'inode': info.st_ino, 'offset': 0}
                 if keep:
                     _cache[path] = state
             f.seek(state['offset'])
@@ -288,14 +305,85 @@ def summarize(path, keep=True):
         except ValueError:
             continue
         if isinstance(entry, dict):
-            _add(state, entry)
+            add(state, entry)
     state['offset'] += end
-    last = state['last']
-    if not last:
+    return state
+
+
+def summarize_codex(path):
+    """What summarize returns, for the Codex rollout at PATH, or None before its first token count. Also `agent`
+    ('codex') and `window`, the context window Codex reports (None when it doesn't). Codex records no cache
+    lifetime, and a plan has no price per token, so `ttl` and every cost are None."""
+    state = _read_new(path, True, _codex_state, _add_codex)
+    if not state or not state['last']:
         return None
-    return {'context': last['context'], 'ttl': last['ttl'], 'last_at': last['at'], 'model': last['model'],
-            'totals': dict(state['totals']), 'cost': _cost(state['models']), 'models': _model_usage(state['models']),
+    last = state['last']
+    totals = _codex_totals(state['total'])
+    return {'agent': 'codex', 'context': last['context'], 'window': last['window'], 'ttl': None,
+            'last_at': last['at'], 'model': state['model'], 'totals': totals, 'cost': None,
+            'models': {m: {'totals': dict(t), 'cost': None} for m, t in state['models'].items() if any(t.values())},
             'estimate': True}
+
+
+def _codex_state():
+    return {'model': '', 'info': None, 'total': {}, 'models': {}, 'last': None}
+
+
+def _add_codex(state, entry):
+    payload = entry.get('payload')
+    if not isinstance(payload, dict):
+        return
+    if entry.get('type') == 'turn_context':
+        state['model'] = str(payload.get('model') or '')
+    elif payload.get('type') == 'token_count':
+        _add_token_count(state, payload.get('info'), entry.get('timestamp'))
+
+
+def _add_token_count(state, info, at):
+    """Codex repeats a count unchanged (on resume, or for new rate limits), which is not a new turn."""
+    if not isinstance(info, dict) or info == state['info']:
+        return
+    total, last = info.get('total_token_usage'), info.get('last_token_usage')
+    if not (isinstance(total, dict) and isinstance(last, dict)):
+        return
+    _add_model_spend(state, _codex_totals(state['total']), _codex_totals(total))
+    window = _num(info.get('model_context_window'))
+    # After a compaction only total_tokens is set: Codex's estimate of the context it kept.
+    context = _num(last.get('input_tokens')) or _num(last.get('total_tokens'))
+    state.update(info=info, total=total, last={'context': context, 'window': window or None, 'at': at})
+
+
+def _add_model_spend(state, before, after):
+    """Count what the totals gained for the model of the current turn."""
+    spent = state['models'].setdefault(state['model'], dict.fromkeys(after, 0))
+    for field, tokens in after.items():
+        spent[field] += max(0, tokens - before[field])
+
+
+def _codex_totals(use):
+    """Codex's cumulative usage in the fields of a Claude summary. Its input_tokens includes what was read from
+    and written to the cache."""
+    read, write = _num(use.get('cached_input_tokens')), _num(use.get('cache_write_input_tokens'))
+    return {'input': max(0, _num(use.get('input_tokens')) - read - write), 'output': _num(use.get('output_tokens')),
+            'read': read, 'write_5m': write, 'write_1h': 0}
+
+
+def rollout_path(agent):
+    """The rollout of the Codex pane record AGENT: the path its hook reported, else the file named after its
+    thread, since what the Codex daemon reports carries no path."""
+    path = agent.get('transcript_path')
+    if isinstance(path, str) and os.path.isabs(path):
+        return path
+    thread = agent.get('session_id')
+    if not (isinstance(thread, str) and _THREAD_ID.fullmatch(thread)):
+        return None
+    if thread not in _rollouts:
+        home = os.environ.get('CODEX_HOME') or os.path.expanduser('~/.codex')
+        found = glob.glob(os.path.join(glob.escape(home), 'sessions/*/*/*/rollout-*-%s.jsonl' % thread))
+        if not found:
+            return None
+        _rollouts[thread] = found[0]
+    return _rollouts[thread]
 
 
 def transcript_path(agent, home=None):
@@ -311,17 +399,44 @@ def transcript_path(agent, home=None):
 
 
 def for_status(status, warn=CONTEXT_WARN, high=CONTEXT_HIGH, window=None, hints=()):
-    """The usage summary of the newest Claude agent in a session status, or None, with the context level for WARN and HIGH
-    (WINDOW and HINTS as in context_level)."""
-    agents = [a for a in status.get('agents', []) if a.get('agent') == 'claude']
-    if not agents:
+    """The usage summary of the newest Claude agent in a session status, else of its newest Codex agent, or None,
+    with the context level for WARN and HIGH (WINDOW and HINTS as in context_level)."""
+    agent = _summarized_agent(status.get('agents', []))
+    if not agent:
         return None
-    agent = max(agents, key=lambda a: a.get('updated_at') or 0)
+    summary = _summary_of(agent)
+    return levelled(summary, warn, high, window, hints) if summary else None
+
+
+def _summarized_agent(agents):
+    """Claude comes first: a Codex it runs as a tool must not take over its session's chip."""
+    for kind in ('claude', 'codex'):
+        found = [a for a in agents if a.get('agent') == kind]
+        if found:
+            return max(found, key=lambda a: a.get('updated_at') or 0)
+    return None
+
+
+def _summary_of(agent):
+    if agent['agent'] == 'codex':
+        path = rollout_path(agent)
+        return summarize_codex(path) if path else None
     path = transcript_path(agent)
-    summary = summarize(path) if path else None
-    if summary:
-        summary.update(context_level(summary['context'], summary['model'], warn, high, window, hints))
-    return summary
+    return summarize(path) if path else None
+
+
+def levelled(summary, warn, high, window=None, hints=()):
+    """SUMMARY with its context level (see context_level)."""
+    if summary.get('agent') == 'codex':
+        return _codex_levelled(summary, warn, high)
+    return {**summary, **context_level(summary['context'], str(summary.get('model') or ''), warn, high, window, hints)}
+
+
+def _codex_levelled(summary, warn, high):
+    """Codex reports its own window, so the Claude guess and the context_window setting don't apply."""
+    window = summary.get('window')
+    level = context_level(summary['context'], '', warn, high, window)
+    return {**summary, **level, 'pct': level['pct'] if window else None}
 
 
 def last_context(path):

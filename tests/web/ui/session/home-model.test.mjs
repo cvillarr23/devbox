@@ -119,3 +119,12 @@ test('a provider session gets a badge with its usage; a plan session none',()=>{
   assert.equal(M.cardSession(entry({provider:{id:'gone',model:'m'}}),[],NOW).provider.label,'gone');
   assert.equal(M.cardSession(entry({usage:{context:5}}),[],NOW).provider,undefined);
 });
+
+test('a Codex session on its own plan gets a usage line; a Claude one none, and a provider keeps its own',()=>{
+  const usage={agent:'codex',context:92000,window:258400,cost:null};
+  assert.equal(M.cardSession(entry({usage}),[],NOW).usage,'92k / 258k');
+  assert.equal(M.cardSession(entry({usage:{context:92000}}),[],NOW).usage,undefined);
+  const paid=M.cardSession(entry({usage:{...usage,billing:'per_token',cost:0.41},provider:{id:'or',label:'OpenRouter',model:'m'}}),[],NOW);
+  assert.equal(paid.usage,undefined);
+  assert.equal(paid.provider.usage,'92k / 258k · $0.41');
+});
