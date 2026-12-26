@@ -69,6 +69,8 @@ devbox bao-elevate --revoke                                  # revoke early and 
 
 `--paths` is informational: the approver sees it, but the token gets the broker's fixed elevated policy.
 
+In a session on a remote target (a workers pod or an SSH target), `bao-elevate` and `ssh-elevated` run on the target, not on the gateway. They read the target's own environment, `config.toml` and service-account token, so set `DEVBOX_BAO_BROKER_URL`, `DEVBOX_BAO_K8S_ROLE` (the role bound to the target's service account), the server address and `DEVBOX_SSH_ELEVATED_PATH` there. The gateway's `[secrets]` settings are not forwarded for them. A target without that configuration, such as an SSH host with no projected service-account token, gets a one-line error.
+
 ## Privileged SSH (`devbox ssh-elevated`)
 
 Two tiers keep root on an SSH target behind the same phone approval as `devbox bao-elevate`:

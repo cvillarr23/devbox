@@ -241,15 +241,17 @@ def test_report_issue_prints_the_link_when_the_browser_cannot_be_reached(state, 
 
 
 def run_bundled(tmp_path, *argv, **env):
-    """Run Python on ARGV beside a copy of the helper bundle's files alone, as a remote target has them."""
+    """Run Python on ARGV beside a copy of the helper bundle's files alone, as a remote target has them.
+    A variable given as None is left unset."""
     app = tmp_path / 'bundle'
     for name in bootstrap.BUNDLE_APP_FILES:
         (app / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(bootstrap.ROOT / name, app / name)
+    env = {'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path), 'DEVBOX_REMOTE': '1',
+           'DEVBOX_STATE_DIR': str(tmp_path / 'state'),
+           'DEVBOX_SOCKET': str(tmp_path / 'absent.sock'), **env}
     return subprocess.run([sys.executable, '-I', *argv], cwd=app, capture_output=True, text=True, timeout=60,
-                          env={'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path), 'DEVBOX_REMOTE': '1',
-                               'DEVBOX_STATE_DIR': str(tmp_path / 'state'),
-                               'DEVBOX_SOCKET': str(tmp_path / 'absent.sock'), **env})
+                          env={k: v for k, v in env.items() if v is not None})
 
 
 @pytest.mark.parametrize('env', [{}, {'DEVBOX_SESSION': 'work', 'DEVBOX_RELAY_WAIT': '1'}],
@@ -265,6 +267,42 @@ def test_the_helper_bundle_alone_copies_a_long_report(tmp_path):
     code = "import sys; sys.path.insert(0, '.'); from devbox.cli import cli; print(cli.copy_to_clipboard('full report'))"
     done = run_bundled(tmp_path, '-c', code, DEVBOX_CLIP_TTY='/dev/null')
     assert done.stdout == 'True\n', done.stderr
+
+
+@pytest.mark.parametrize('command', ['bao-elevate', 'ssh-elevated'])
+def test_the_helper_bundle_alone_shows_elevation_help(tmp_path, command):
+    done = run_bundled(tmp_path, 'cli.py', 'devbox', command, '--help')
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith(f'usage: devbox {command} ')
+
+
+@pytest.mark.parametrize('argv', [('bao-elevate', '--reason', 'x'), ('ssh-elevated', '--reason', 'x', 'box', '--', 'true')],
+                         ids=['bao-elevate', 'ssh-elevated'])
+def test_the_helper_bundle_alone_says_elevation_is_not_configured(tmp_path, argv):
+    done = run_bundled(tmp_path, 'cli.py', 'devbox', *argv, DEVBOX_SESSION='work')
+    assert done.returncode == 1
+    assert done.stderr.startswith(f'devbox: {argv[0]} is not configured: ') and done.stderr.count('\n') == 1
+
+
+def write_target_token(home):
+    """An elevated token where a target's helper keeps its state when DEVBOX_STATE_DIR is unset."""
+    token = home / '.local/state/devbox/sessions/work/bao-token'
+    token.parent.mkdir(parents=True)
+    token.write_text('elevated')
+
+
+def test_bundled_bao_elevate_uses_the_targets_state_dir(tmp_path):
+    write_target_token(tmp_path)
+    done = run_bundled(tmp_path, 'cli.py', 'devbox', 'bao-elevate', '--session', 'work', '--exec', '--',
+                       'sh', '-c', 'echo $BAO_TOKEN', DEVBOX_STATE_DIR=None)
+    assert done.stdout == 'elevated\n', done.stderr
+
+
+def test_bundled_ssh_elevated_uses_the_targets_state_dir(tmp_path):
+    write_target_token(tmp_path)
+    done = run_bundled(tmp_path, 'cli.py', 'devbox', 'ssh-elevated', '--session', 'work', '--path', 'secret/x', 'box',
+                       '--', 'true', DEVBOX_STATE_DIR=None, BAO_ADDR='http://127.0.0.1:1')
+    assert done.returncode == 1 and 'cannot reach 127.0.0.1:1' in done.stderr
 
 
 def test_remote_report_shows_its_own_session_and_errors(state, monkeypatch, capsys):

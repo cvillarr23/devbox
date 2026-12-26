@@ -36,6 +36,14 @@ def use_relay_without_socket():
         os.environ['DEVBOX_REMOTE'] = '1'
 
 
+def use_target_state():
+    """On a target, default the state directory to the helper's own, for commands that read session files there.
+
+    A shell the helper did not start lacks DEVBOX_STATE_DIR, and the gateway's default (/data) is not there."""
+    if os.environ.get('DEVBOX_REMOTE') == '1':
+        os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
+
+
 def socket_listening():
     """A socket file nobody serves (a crashed server, a test run) counts as absent."""
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -1235,6 +1243,7 @@ def run_bao_elevate(argv):
         parser.error('--revoke stands alone')
     if not (args.revoke or args.reason or args.exec_):
         parser.error('give --reason, --exec -- COMMAND, or --revoke')
+    use_target_state()
     session = current_session(args.session)['session']
     try:
         if args.revoke:
@@ -1277,6 +1286,7 @@ def run_ssh_elevated(argv):
         i = argv.index('--')
         argv, command = argv[:i], argv[i + 1:]
     args = ssh_elevated_parser().parse_args(argv)
+    use_target_state()
     session = current_session(args.session)['session']
     try:
         return ssh_elevated.run(session, args.host, command, args.path, args.reason, args.ttl,
@@ -1453,9 +1463,7 @@ def _msg_who(args):
 
 
 def msg_main(argv, prog='devbox-msg'):
-    if os.environ.get('DEVBOX_REMOTE') == '1':
-        # The inbox is read from this target's own helper state, like the hooks write it.
-        os.environ.setdefault('DEVBOX_STATE_DIR', str(Path.home() / '.local/state/devbox'))
+    use_target_state()  # the inbox is read from where the hooks write it
     parser = _msg_parser(prog)
     # `send parent --kind question TEXT` leaves TEXT after an option, which
     # argparse hands back as extras rather than as more `words`.
