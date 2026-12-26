@@ -7,7 +7,8 @@ name: Release
 # workflows, which is why the build and the assets are called here, and why the release commit
 # doesn't start another release. A failed run is finished with "Re-run failed jobs", or, when the
 # fix is a change to this workflow, by the next run: a release committed but never tagged is
-# finished first. Run it by hand from the Actions tab to retry on main without a new merge.
+# finished first. Run it by hand from the Actions tab to retry on main without a new merge: plan
+# refuses any other ref, and releases something new only when CI passed on main's tip.
 on:
   workflow_run:
     workflows: [Test and publish]
@@ -30,6 +31,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:

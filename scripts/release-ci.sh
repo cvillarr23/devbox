@@ -9,7 +9,10 @@
 # pick its bump, no label means patch, and the highest bump wins. Nothing to release (only skip
 # PRs, or no commits but release commits) prints skip=true. A release whose commit reached main but
 # was never tagged (its run failed) is finished instead: plan prints resume=<that commit>, and the
-# newer commits wait for the next release. See "Releasing" in docs/operations/README.md.
+# newer commits wait for the next release.
+#
+# A run started by hand (GITHUB_EVENT_NAME=workflow_dispatch) is refused off main, and releases
+# something new only when CI passed on SHA. See "Releasing" in docs/operations/README.md.
 set -euo pipefail
 
 # shellcheck source=release.sh
@@ -76,8 +79,31 @@ unfinished_release() {
   git log --format='%H %s' "$1" | awk -v want="Release v$2" 'substr($0, 42) == want { print $1; exit }'
 }
 
+manual_run() {
+  [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]
+}
+
+# require_main_ref: a run by hand can start on any ref, and the release commit is pushed from
+# that checkout to main, so a branch ahead of main would release its unmerged commits.
+require_main_ref() {
+  manual_run || return 0
+  [ "${GITHUB_REF:-}" = refs/heads/main ] ||
+    die "manual runs release main only, not ${GITHUB_REF:-an unknown ref}; run the workflow from main"
+}
+
+# require_green_ci SHA: a run by hand does not follow a passing CI run, so look for one.
+require_green_ci() {
+  local runs
+  manual_run || return 0
+  runs=$(gh run list -R "$REPO" --workflow ci.yaml --branch main --event push --commit "$1" \
+    --status success --json databaseId --jq length) || die "cannot read the CI runs of ${1:0:7}"
+  [ "$runs" -gt 0 ] ||
+    die "no successful CI run for ${1:0:7} on main; wait for it (a passing run releases on its own) or fix it"
+}
+
 plan() {
   local sha=$1 prev old bump commit resume
+  require_main_ref
   prev=$(last_tag "$sha")
   [ -n "$prev" ] || die "no previous v* tag before $sha"
   old=$(current_version .)
@@ -94,6 +120,7 @@ plan() {
   if [ "$bump" = skip ]; then
     echo "skip=true"
   else
+    require_green_ci "$sha"
     echo "skip=false"
     echo "version=$(next_version "$old" "$bump")"
   fi

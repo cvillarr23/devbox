@@ -204,3 +204,59 @@ def test_plan_refuses_pins_ahead_without_a_release_commit(tmp_path):
     subprocess.run(['git', 'commit', '-qam', 'Hand-edited pins (#3)'], cwd=tmp_path, check=True)
     r = ci('plan HEAD', cwd=tmp_path)
     assert r.returncode != 0 and 'pins say 0.3.3' in r.stderr
+
+
+def manual_plan(tmp_path, ref='refs/heads/main', runs='echo 0', event='workflow_dispatch'):
+    """plan HEAD's SHA as an Actions run of EVENT on REF, with gh answering the CI query by running RUNS."""
+    env = f'export GITHUB_EVENT_NAME={event} GITHUB_REF={ref}'
+    return ci(f'{env}; gh() {{ echo "gh $*" >&2; {runs}; }}; plan "$(git rev-parse HEAD)"', cwd=tmp_path)
+
+
+@pytest.mark.parametrize('ref', ['refs/heads/fix/x', 'refs/tags/v0.3.2', 'refs/heads/main-2', ''])
+def test_plan_refuses_a_manual_run_off_main(tmp_path, ref):
+    release_repo(tmp_path, ['Fix (#1)'])
+    r = manual_plan(tmp_path, ref=ref, runs='echo 1')
+    assert r.returncode != 0 and 'release main only' in r.stderr
+    assert r.stdout == ''
+
+
+def test_plan_releases_a_manual_run_only_with_green_ci(tmp_path):
+    release_repo(tmp_path, ['Fix (#1)'])
+    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
+    r = manual_plan(tmp_path, runs='echo 0')
+    assert r.returncode != 0 and 'no successful CI run' in r.stderr
+    assert 'skip=false' not in r.stdout
+    r = manual_plan(tmp_path, runs='echo 1')
+    assert r.returncode == 0, r.stderr
+    assert 'version=0.3.3' in r.stdout.splitlines()
+    assert f'--workflow ci.yaml --branch main --event push --commit {head} --status success' in r.stderr
+
+
+def test_plan_refuses_a_manual_run_when_ci_cannot_be_read(tmp_path):
+    release_repo(tmp_path, ['Fix (#1)'])
+    r = manual_plan(tmp_path, runs='return 1')
+    assert r.returncode != 0 and 'cannot read the CI runs' in r.stderr
+    assert 'skip=false' not in r.stdout
+
+
+def test_plan_needs_no_ci_run_when_a_manual_run_releases_nothing(tmp_path):
+    release_repo(tmp_path, ['Docs release:skip (#3)'])
+    r = manual_plan(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert 'skip=true' in r.stdout.splitlines() and 'gh run' not in r.stderr
+
+
+def test_plan_needs_no_ci_run_to_finish_a_release_by_hand(tmp_path):
+    release_repo(tmp_path, ['Fix (#1)'])
+    subprocess.run(['bash', '-c', f'source {SCRIPT}; bump_pins . 0.3.2 0.3.3'], cwd=tmp_path, check=True)
+    subprocess.run(['git', 'commit', '-qam', 'Release v0.3.3'], cwd=tmp_path, check=True)
+    r = manual_plan(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert 'bump=resume' in r.stdout.splitlines() and 'gh run' not in r.stderr
+
+
+def test_plan_after_ci_passes_does_not_query_ci_again(tmp_path):
+    release_repo(tmp_path, ['Fix (#1)'])
+    r = manual_plan(tmp_path, event='workflow_run')
+    assert r.returncode == 0, r.stderr
+    assert 'version=0.3.3' in r.stdout.splitlines() and 'gh run' not in r.stderr
