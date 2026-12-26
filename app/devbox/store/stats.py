@@ -100,6 +100,7 @@ def _signal_counts(signals):
     by = _failures_by((signals.get("failures") or {}).get("by"))
     if by:  # a helper older than the breakdown sends none
         counts["failures_by"] = by
+    counts.update(_refusal_counts(signals.get("refusals") or {}))
     if isinstance(signals.get("turns"), dict):  # a helper older than turn counts sends none
         counts.update({key: _number(signals["turns"].get(key)) for key, _, _ in TURN_COUNTS})
     return counts
@@ -108,11 +109,25 @@ def _signal_counts(signals):
 def _failures_by(by):
     """{"tool/cause": count} from a helper's BY, its keys held to the fixed lists so no other name is stored."""
     found = {}
-    for key, count in (by.items() if isinstance(by, dict) else ()):
+    for key, count in _items(by):
         tool, _, cause = str(key).partition("/")
         key = hook_signals.failure_key(tool, cause)
         found[key] = found.get(key, 0) + _number(count)
     return found
+
+
+def _refusal_counts(refusals):
+    """{refusals, refusals_by} from a helper's REFUSALS, or {} when it sends none. Tool names are held to the
+    fixed list, and the total is their sum."""
+    by = {}
+    for tool, count in _items(refusals.get("by")):
+        tool = tool if tool in hook_signals.TOOLS else "other"
+        by[tool] = by.get(tool, 0) + _number(count)
+    return {"refusals": sum(by.values()), "refusals_by": by} if by else {}
+
+
+def _items(value):
+    return value.items() if isinstance(value, dict) else ()
 
 
 def _spent_models(summary):
@@ -150,7 +165,8 @@ def record(name, seen, env_type, now=None):
         before = car["convs"].get(sid) or {}
         if counts.get("models") is not None:
             _add_spend(day, before.get("models") or {}, counts["models"])
-        _add_failures_by(day, before, counts)
+        _add_breakdown(day, before, counts, "failures", "failures_by")
+        _add_breakdown(day, before, counts, "refusals", "refusals_by")
         _add_signal_counts(day, before, counts)
         car["convs"][sid] = {**before, **counts, "at": now}
     _trim(car)
@@ -188,16 +204,16 @@ def _add_signal_counts(day, before, after):
             day[key] = round(day.get(key, 0) + gained, 3)
 
 
-def _add_failures_by(day, before, after):
-    """Add to DAY what each tool and cause gained. They start again together with the failure total, so
+def _add_breakdown(day, before, after, total, breakdown):
+    """Add to DAY what each key of BREAKDOWN gained. The keys start again together with their TOTAL, so
     the breakdown never passes it."""
-    old = before.get("failures_by") or {}
-    if after.get("failures", 0) < _number(before.get("failures")):
+    old = before.get(breakdown) or {}
+    if after.get(total, 0) < _number(before.get(total)):
         old = {}
-    for key, count in (after.get("failures_by") or {}).items():
+    for key, count in (after.get(breakdown) or {}).items():
         gained = count - _number(old.get(key))
         if gained > 0:
-            by = day.setdefault("failures_by", {})
+            by = day.setdefault(breakdown, {})
             by[key] = by.get(key, 0) + gained
 
 
@@ -419,6 +435,8 @@ def _count_spend(rows, car, role):
         for key, count in _failures_by(spent.get("failures_by")).items():
             tool, _, cause = key.partition("/")
             row.add("error.tool_failure", count, tool=tool, cause=cause)
+        for tool, count in _refusal_counts({"by": spent.get("refusals_by")}).get("refusals_by", {}).items():
+            row.add("error.tool_refusal", count, tool=tool)
 
 
 def _count_events(rows, records, name, role):
@@ -534,6 +552,7 @@ def summarize(rows):
     tick = total.histogram("perf.status_tick_seconds")
     counts = {**{k: total.sum("error.event", kind=k) for k in ERROR_EVENTS},
               "user_action_failed": total.sum("error.user_action"), "tool_failures": total.sum("agent.tool_failures"),
+              "tool_refusals": total.sum("error.tool_refusal"),
               "compactions": total.sum("agent.compact"), "context_high": total.sum("agent.context_high")}
     return {
         "sessions": {"total": sessions, "by_role": total.by("agent.session", "role"), "by_agent": total.by("agent.session", "agent"),
@@ -552,6 +571,7 @@ def summarize(rows):
                         "stop_failures": _filled(total.by("error.stop_failure", "error"), counts["stop_failure"]),
                         "tool_failures": {f"by_{field}": _filled(total.by("error.tool_failure", field), counts["tool_failures"])
                                           for field in ("tool", "cause")},
+                        "tool_refusals": {"by_tool": total.by("error.tool_refusal", "tool")},
                         "exceptions": total.nested("error.exception", "source", "exc_type"),
                         "tick": {"count": sum(tick), "p50": percentile(TICK_EDGES, tick, 0.5), "p95": percentile(TICK_EDGES, tick, 0.95),
                                  "failures": total.sum("error.status_tick")}},

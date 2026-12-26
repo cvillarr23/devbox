@@ -559,6 +559,8 @@ _EVENT_STATES = {
     "PostToolUse": "working",
     # A failed tool also answers its permission prompt; the agent carries on.
     "PostToolUseFailure": "working",
+    # Auto mode refused the call; the agent carries on.
+    "PermissionDenied": "working",
     "PermissionRequest": "waiting",
     "Stop": "done",
     # Claude sends this instead of Stop when the turn ends on an API error.
@@ -1022,7 +1024,7 @@ def _update_prompt(name, pane, agent, payload):
                            "sig": _input_sig(tool_input)}])[-_RECENT_TOOLS:]
         _atomic_write(tools_path, json.dumps(tools) + "\n")
         _clear_prompt_locked(name, pane)
-    elif event in ("PostToolUse", "PostToolUseFailure"):
+    elif event in ("PostToolUse", "PostToolUseFailure", "PermissionDenied"):
         done = _text(payload.get("tool_use_id"))
         _atomic_write(tools_path, json.dumps([t for t in tools if t.get("id") != done]) + "\n")
         current = _load(_pane_file(name, pane, ".prompt.json"), {})

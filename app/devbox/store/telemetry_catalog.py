@@ -275,6 +275,7 @@ EVENTS = {e.name: e for e in (
     _counter("error.stop_failure", "Turns that stopped on an API error, by error type.", error=Field(Enum(API_ERRORS))),
     _counter("error.tool_failure", "Tool calls that failed, by tool and cause.", tool=Field(Enum(FAILED_TOOLS)),
              cause=Field(Enum(FAILURE_CAUSES))),
+    _counter("error.tool_refusal", "Tool calls auto mode refused, by tool.", tool=Field(Enum(FAILED_TOOLS))),
     _counter("error.user_action", "Dashboard actions that failed or were refused.", result=Field(Enum(("failed", "refused")))),
     _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.", v=2,
              reason=Field(Enum(DROP_REASONS))),

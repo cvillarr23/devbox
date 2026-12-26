@@ -344,12 +344,14 @@ async def test_the_ui_route_buckets_a_switch_time_and_refuses_anything_else(dash
 def test_devbox_stats_prints_what_failed(monkeypatch, capsys):
     reliability = {**SUMMARY['reliability'], 'stop_failures': {'rate_limit': 2, 'other': 1},
                    'tool_failures': {'by_tool': {'bash': 5, 'other': 1}, 'by_cause': {'exit_nonzero': 6}},
+                   'tool_refusals': {'by_tool': {'bash': 2}},
                    'exceptions': {'hub': {'keyerror': 4}}}
     monkeypatch.setitem(SUMMARY, 'reliability', reliability)
     _, out = run_stats(monkeypatch, capsys)
     assert 'Stop failures       rate_limit 2, other 1' in out
     assert 'Failures by tool    bash 5, other 1' in out
     assert 'Failures by cause   exit_nonzero 6' in out
+    assert 'Refusals by tool    bash 2' in out
     assert 'devbox exceptions   hub keyerror 4' in out
 
 

@@ -23,6 +23,7 @@ fired that devbox doesn't register: PostToolBatch, MessageDisplay and SubagentSt
 |---|---|---|
 | `permission-allow` | PreToolUse → PermissionRequest → Notification `permission_prompt` → PostToolUse → Stop | `1` answers. PermissionRequest has no `tool_use_id`. |
 | `permission-deny` | PreToolUse → PermissionRequest → Notification, then nothing until the next UserPromptSubmit | `4. No` fires **no hook at all**: no Stop, no PostToolUseFailure. |
+| `permission-denied-auto` | SessionStart → UserPromptSubmit → PreToolUse → PermissionDenied → Stop | Recorded on its own, with `--permission-mode auto` against the mock provider, whose reply to the auto mode check can't be parsed: auto mode refuses the call and `reason` says it could not evaluate it. A `deny` rule on the same command, in `default` mode, fired no PermissionDenied and no PostToolUseFailure. |
 | `permission-deny-note` | … → PreToolUse of the agent's next attempt → PermissionRequest → … → PostToolUse | Down ×3, Tab turns row 4 into "No, and tell Claude what to do differently". The typed text replaces the label, and Enter sends it. |
 | `question-single` | PreToolUse → PermissionRequest → Notification → PostToolUse → Stop | The option digit answers at once. `tool_response.answers` maps question to label. |
 | `question-multi` | same | Two questions, the first multi-select: digits toggle `[✔]`, Tab moves on. The second is answered with "Type something": its digit, then text, then Enter. The submit tab lists every answer, then `1` submits. A multi-select answer is the labels joined with ", ". |

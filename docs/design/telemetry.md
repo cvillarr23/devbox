@@ -159,6 +159,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | `error.stop_failure`, `error.tool_failure` (new, #721) | counter | `error` (an API error type); `tool` and `cause` | why things fail |
 | `error.user_action` | counter | `result` | reliability |
 | `error.status_tick` | counter | none | reliability |
+| `error.tool_refusal` (new, #731) | counter | `tool` | calls auto mode refused, apart from failures |
 | `agent.compact`, `agent.tool_failures`, `agent.subagents`, `agent.subagent_seconds` | counter | `role` | reliability |
 | `agent.context_high` | counter | none (it is logged for a child in its PM's log, so the rollup doesn't know the role) | reliability |
 | `error.exception` (new, #304) | counter | `source` (gateway, hub, helper, hook, web), `exc_type` (an enum of built-in exception names, else `other`), `frame` (`Hash8`) | reliability per version |

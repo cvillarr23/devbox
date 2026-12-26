@@ -14,6 +14,7 @@ export const RELIABILITY = [
   ['ci_gave_up', 'CI given up', 'A CI wait gave up'],
   ['user_action_failed', 'Failed user actions', 'A dashboard action failed or was refused'],
   ['tool_failures', 'Tool failures', 'A tool call failed'],
+  ['tool_refusals', 'Refused tool calls', 'Auto mode refused a tool call'],
   ['compactions', 'Compactions', 'An agent compacted its context'],
   ['context_high', 'Past context_high', 'A child went past its context_high threshold'],
 ];
