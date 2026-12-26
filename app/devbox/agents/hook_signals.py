@@ -237,7 +237,7 @@ def _tool_done(signals, payload, now):
 
 
 def _todos(signals, tool_input):
-    """Counts only: the items themselves go to the todo widget (todo.mirror_claude)."""
+    """Counts only: the items themselves go to the todo widget (todo.mirror_plan)."""
     return _step_counts(signals, tool_input.get("todos") if isinstance(tool_input, dict) else None)
 
 

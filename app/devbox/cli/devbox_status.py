@@ -15,8 +15,10 @@ items and closed-item notices (see devbox.messaging.hook_context). That JSON is 
 can never break an agent. Set DEVBOX_STATUS_DEBUG=1 to see errors.
 """
 import argparse
+import contextlib
 import json
 import os
+import signal
 import sys
 import traceback
 
@@ -32,6 +34,13 @@ from devbox.agents.current_session import detect, SessionDetectionError  # noqa:
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
 SKILL_MAX = 128  # past the longest name the gateway keeps, so a cut name is never counted as another
+# All of one mirror's gateway calls together. The hook is killed at 5 seconds (bootstrap's timeout), and
+# messages are still to be delivered; a relayed call alone takes a second or two.
+MIRROR_SECONDS = 4.0
+
+
+class _OutOfTime(BaseException):
+    """The mirror's time limit ran out. Not an Exception, so no handler on the way takes it for a failed call."""
 
 
 def agent_pid():
@@ -133,22 +142,76 @@ def _mcp_server(tool):
 
 
 def _mirror_todos(agent, payload, session, pane=None):
-    """Claude's TodoWrite plan, mirrored into the session's todo widget. Extra: a failure never costs the
-    pane its state update or the message delivery."""
-    if agent != "claude" or payload.get("hook_event_name") != "PostToolUse" or payload.get("tool_name") != "TodoWrite":
+    """The agent's plan (Claude's TodoWrite, Codex's update_plan), mirrored into the session's todo widget.
+    Extra: a failure or a slow gateway never costs the pane its state update or the message delivery."""
+    plan = _reported_plan(agent, payload)
+    if plan is None:
         return
-    tool_input = payload.get("tool_input")
+    src, steps = plan
     try:
         from devbox.cli import cli
-        cli.use_relay_without_socket()
 
         def call(action, **args):  # as this session, through the gateway (or the relay on a remote target)
             return cli.invoke(session, 'widget', {'action': action, 'session': session, 'pane': pane, **args})
-        todo.mirror_claude(call, tool_input.get("todos") if isinstance(tool_input, dict) else None)
-    except Exception as exc:
+        with _time_limit(MIRROR_SECONDS):
+            cli.use_relay_without_socket()
+            if _gateway_takes(call, session, src):
+                todo.mirror_plan(call, src, steps)
+    except (Exception, _OutOfTime) as exc:
         counter_spool.append_exception(session, "hook", exc)
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
+
+
+@contextlib.contextmanager
+def _time_limit(seconds):
+    """Raise _OutOfTime in the block once SECONDS have passed. An alarm, as it also ends a socket read and
+    the relay's wait, each with its own far longer timeout."""
+    def expire(signum, frame):
+        raise _OutOfTime('the todo mirror took over %ss' % seconds)
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _gateway_takes(call, session, src):
+    """Whether the gateway accepts a plan from SRC; every one with a todo widget takes claude's. A yes is
+    remembered in the session's folder: asking costs a round trip, which over a relay can use up the time
+    one plan has, and the next one then needs none. The folder is never created here, since a killed agent's
+    last hook would bring its ended session back; without it the gateway is asked again."""
+    if src == "claude":
+        return True
+    marker = os.path.join(store.session_dir(session), "todo-takes-" + src)
+    if os.path.exists(marker):
+        return True
+    if not todo.accepts_source(call, src):
+        return False
+    _remember(marker)
+    return True
+
+
+def _remember(marker):
+    """Create the empty file MARKER, or nothing when it can't be written."""
+    with contextlib.suppress(OSError):
+        open(marker, "w").close()
+
+
+def _reported_plan(agent, payload):
+    """(src, steps) when this event reports the session agent's whole plan, else None. A Codex subagent's
+    tool events carry `agent_id`: its plan is its own, not the session's."""
+    if payload.get("hook_event_name") != "PostToolUse":
+        return None
+    tool_input = payload.get("tool_input")
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    if agent == "claude" and payload.get("tool_name") == "TodoWrite":
+        return "claude", tool_input.get("todos")
+    if agent == "codex" and payload.get("tool_name") == "update_plan" and not payload.get("agent_id"):
+        return "codex", tool_input.get("plan")
+    return None
 
 
 def _state_text(payload, session, pane):
