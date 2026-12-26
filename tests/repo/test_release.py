@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,8 +16,13 @@ PINS = ['compose.yaml', 'deploy/kubernetes/deployment.yaml',
 
 
 def sh(code, cwd=None, script=SCRIPT):
-    return subprocess.run(['bash', '-c', f'source {script}; {code}'], cwd=cwd,
+    return subprocess.run(['bash', '-c', f'source {script}; {code}'], cwd=cwd, env=outside_actions(),
                           capture_output=True, text=True)
+
+
+def outside_actions():
+    """The environment without GITHUB_*: the CI run's own event and ref would change what `plan` does."""
+    return {name: value for name, value in os.environ.items() if not name.startswith('GITHUB_')}
 
 
 def ci(code, cwd=None):
@@ -204,6 +210,15 @@ def test_plan_refuses_pins_ahead_without_a_release_commit(tmp_path):
     subprocess.run(['git', 'commit', '-qam', 'Hand-edited pins (#3)'], cwd=tmp_path, check=True)
     r = ci('plan HEAD', cwd=tmp_path)
     assert r.returncode != 0 and 'pins say 0.3.3' in r.stderr
+
+
+def test_plan_ignores_the_event_and_ref_of_the_run_testing_it(tmp_path, monkeypatch):
+    monkeypatch.setenv('GITHUB_EVENT_NAME', 'workflow_dispatch')
+    monkeypatch.setenv('GITHUB_REF', 'refs/tags/v0.0.1')
+    release_repo(tmp_path, ['Fix (#1)'])
+    r = ci('plan HEAD', cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert 'version=0.3.3' in r.stdout.splitlines()
 
 
 def manual_plan(tmp_path, ref='refs/heads/main', runs='echo 0', event='workflow_dispatch'):
