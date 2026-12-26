@@ -1613,3 +1613,74 @@ async def test_an_event_for_a_parent_that_ends_during_the_tick_does_not_bring_it
     monkeypatch.setattr(store, 'link_valid', ends_after_the_check)
     await rt.hub.tick()
     assert Path(store.state_dir(), 'ended-boss').exists() and not folder_exists('boss')
+
+
+# --- a remote session's context level comes from the gateway's settings -------------------------------------
+
+def _summary(context, model='claude-sonnet-4-6', **extra):
+    """A usage summary as a helper sends it: levelled with the default thresholds, or not at all."""
+    return {'context': context, 'model': model, 'totals': {'input': 0, 'output': 0, 'read': 0, 'write_5m': 0, 'write_1h': 0},
+            'models': {}, 'cost': None, 'ttl': None, 'last_at': None, **extra}
+
+
+def _far(rt, summary, name='far', parent=''):
+    if name not in rt.sessions:
+        add(rt, name, parent=parent, kind='remote')
+    rt.remote_states[name] = {'state': 'working', 'agents': [], 'usage': summary}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('sent', [{'level': None, 'pct': 25}, {}])
+async def test_a_remote_session_is_levelled_by_the_gateways_thresholds(rt, tmp_path, sent):
+    (tmp_path / 'config.toml').write_text('[sessions]\ncontext_warn_tokens = 40000\ncontext_high_tokens = 90000\n'
+                                          'context_window = "500000"\n')
+    _far(rt, _summary(50_000, **sent))
+    await rt.hub.tick()
+    usage = rt.hub.nodes['far']['usage']
+    assert (usage['level'], usage['pct']) == ('warn', 10)
+
+
+@pytest.mark.asyncio
+async def test_a_remote_sessions_launch_model_sets_its_window(rt):
+    _far(rt, _summary(100_000, level=None, pct=50))
+    store.write_launch('far', {'agent': 'claude', 'model': 'claude-sonnet-4-6[1m]'})
+    await rt.hub.tick()
+    assert rt.hub.nodes['far']['usage']['pct'] == 10
+
+
+@pytest.mark.asyncio
+async def test_a_remote_summary_without_a_context_is_left_alone(rt):
+    _far(rt, {'model': 'claude-sonnet-4-6'})
+    await rt.hub.tick()
+    assert rt.hub.nodes['far']['usage']['level'] is None
+
+
+@pytest.mark.asyncio
+async def test_a_remote_sessions_status_carries_the_usage_of_its_node(rt, tmp_path, monkeypatch):
+    from devbox.runtime import provider_models
+    (tmp_path / 'config.toml').write_text('[sessions]\ncontext_warn_tokens = 40000\n')
+    _far(rt, _summary(50_000, level=None, pct=25))
+    rt.sessions['far']['provider'] = _provider_record('a', 'm')
+    monkeypatch.setattr(status_hub.providers, 'load', lambda: {'a': {'anthropic_url': 'https://x.example.com', 'models': 'opencode'}})
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf: True)
+    monkeypatch.setattr(provider_models, 'cached', lambda *a: {'context': 1_000_000, 'billing': 'subscription'})
+    await rt.hub.tick()
+    usage = rt.status('far')['usage']
+    assert (usage['level'], usage['pct'], usage['window']) == ('warn', 5, 1_000_000)
+    assert status_hub.usage_chip(usage) == rt.hub.nodes['far']['usage']
+
+
+@pytest.mark.asyncio
+async def test_a_remote_child_out_of_reach_is_not_named_for_context_high_again(rt):
+    add(rt, 'pm')
+    add(rt, 'sub-pm', parent='pm:0', kind='remote')
+    add(rt, 'leaf', parent='sub-pm:0')
+    _far(rt, _summary(1_000), name='sub-pm')
+    await rt.hub.tick()
+    _far(rt, _summary(900_000), name='sub-pm')
+    await rt.hub.tick()
+    rt.remote_states['sub-pm'] = {'state': 'unavailable', 'agents': []}
+    await rt.hub.tick()
+    _far(rt, _summary(900_000), name='sub-pm')
+    await rt.hub.tick()
+    assert [e['child'] for e in events.read('pm', 'context_high')] == ['sub-pm']
