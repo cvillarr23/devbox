@@ -15,6 +15,7 @@ Call [`GET /api/info`](#gateway-info) first and hide what the gateway's `feature
 - [Event streams](#event-streams)
 - [Listening ports](#listening-ports)
 - [Terminal websocket](#terminal-websocket)
+- [Terminal viewers](#terminal-viewers)
 - [Other routes](#other-routes)
 
 ## Conventions
@@ -84,7 +85,8 @@ action** checks and most 404s have a plain-text body.
 `GET /api/info`
 
 ```json
-{"version": "0.32.44", "features": ["events-stream", "answer", "input", "messages", "links", "ports", "browser"],
+{"version": "0.32.44", "features": ["events-stream", "answer", "input", "messages", "links", "ports", "terminal-viewers",
+              "browser"],
  "auth_mode": "token", "user_actions": "all", "token_port": false,
  "public_url": "https://devbox.example.com", "server_time": 1767614405.2}
 ```
@@ -393,6 +395,50 @@ The gateway relays to [ttyd](https://github.com/tsl0922/ttyd), at the commit pin
 - A message is at most 16 MiB.
 - The relay does not forward ttyd's close code. Reconnect on any close you did not ask for, and send the size again.
 - Hold the [typing lease](#typing-lease) while the user types.
+- With the `terminal-viewers` feature, add `?viewer=ID` to say whose terminal it is (next section). The gateway does
+  not pass it to ttyd.
+
+## Terminal viewers
+
+With the `terminal-viewers` feature, a terminal the user is not looking at can stay connected while nobody else looks
+at that session. Zellij sizes a session to its smallest client, so the gateway closes a hidden terminal as soon as
+another viewer shows the session. Without the feature, close a hidden terminal yourself.
+
+`GET /api/viewers?viewer=ID` (**dashboard**) is a websocket, one per page or window. `ID` is 8 to 64 letters, digits,
+`_` or `-` that the client picks at random and keeps while the page lives, also when it reconnects. A bad `ID` is 400.
+More than 128 open viewers is 503. A newer socket with the same `ID` replaces the older one.
+
+The client sends its full state when the socket opens and on every change:
+
+```json
+{"terminals": {"billing-api": true, "billing-ui": false}}
+```
+
+List every session whose terminal the client has open or wants open, at most 16. `true` means the user can see that
+terminal now: the window is visible and the terminal is on screen. A malformed report closes the socket with code 1008.
+Sessions the gateway does not know are ignored.
+
+The gateway answers the first report, and then sends every change:
+
+```json
+{"terminals": {"billing-api": "free", "billing-ui": "shown"}, "closed": ["billing-ui"]}
+```
+
+| State | Other viewers | A hidden client |
+|---|---|---|
+| `shown` | one shows it now | has been disconnected; does not connect |
+| `recent` | none now, but one did in the last 5 minutes | keeps a connected terminal; does not connect a new one |
+| `free` | none in the last 5 minutes | may connect in the background |
+
+- `closed` lists the client's terminals that the gateway closed since the last message, with websocket code 1000. If the
+  client shows one by now, it connects it again.
+- Report `true` before connecting a terminal the user just opened. One that is still reported hidden, while another
+  viewer shows the session, waits up to 5 seconds for the report and is then closed.
+- Only showing counts. A hidden viewer never disconnects another, and connecting in the background is not showing.
+- A viewer whose socket drops keeps its last report for 30 seconds. After that its hidden terminals are closed, and what
+  it still has connected counts as showing. A terminal whose viewer never reports counts as showing after 10 seconds.
+- A terminal opened without `viewer` counts as showing while it is connected, and is never closed for another viewer.
+- The gateway sees only terminals that connect through it, not a direct `zellij attach`.
 
 ## Other routes
 

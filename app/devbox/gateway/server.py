@@ -53,6 +53,7 @@ from devbox.runtime import spawn as child_session
 from devbox.runtime import provider_models
 from devbox.runtime import stats_push as pusher  # server.stats_push is the collector's route
 from devbox.runtime import status_hub
+from devbox.gateway import viewers as terminal_viewers
 from devbox.store import themes, work_items
 from devbox.install import updates
 from devbox.widgets import widgets
@@ -555,13 +556,16 @@ async def static(request):
 # session to its smallest client: a sleeping phone or a dropped network never sends a close, so without
 # a missed pong to end the relay its client would keep the session at its size for every viewer.
 TERMINAL_HEARTBEAT = 20
+REPORT_WAIT = 5  # seconds a hidden terminal's open waits for its page to say it is shown after all
+VIEWER_SWEEP = 5  # seconds between two looks at what only time changes for the viewers
 
 
 def _env_type(target_type):
     return target_type if target_type in telemetry_catalog.ENV_TYPES else 'other'
 
 
-async def _relay_websocket(request, client, url, protocols, env_type=None):
+async def _relay_websocket(request, client, url, protocols, env_type=None, terminal=None):
+    """Relay until either side ends, or until TERMINAL is evicted because another viewer shows its session."""
     async with client.ws_connect(url, protocols=protocols, max_msg_size=16*1024*1024) as upstream:
         downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=16*1024*1024, heartbeat=TERMINAL_HEARTBEAT)
         await downstream.prepare(request)
@@ -574,14 +578,49 @@ async def _relay_websocket(request, client, url, protocols, env_type=None):
                 elif message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
                     break
         tasks = [asyncio.create_task(relay(upstream, downstream)), asyncio.create_task(relay(downstream, upstream))]
+        if terminal:
+            tasks.append(asyncio.create_task(terminal.evicted.wait()))
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         if env_type and tasks[0].done() and not tasks[1].done():  # the terminal ended it: the client may reconnect
             stats.count('perf.ws_reconnect', env_type=_env_type(env_type), side='server')
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # The terminal first: a suspended phone answers no close, and waiting for it would hold the size.
+        await upstream.close()
         await downstream.close()
         return downstream
+
+
+async def _relay_terminal(request, client, url, protocols, env_type, session, viewer_id):
+    """Relay a session's terminal, counted for its viewer while it is connected."""
+    registry = request.app['viewers']
+    if await _stays_blocked(registry, session, viewer_id):
+        return await _refuse_terminal(request, registry, protocols, session, viewer_id)
+    terminal = registry.attach(session, viewer_id)
+    try:
+        return await _relay_websocket(request, client, url, protocols, env_type, terminal)
+    finally:
+        registry.detach(terminal)
+
+
+async def _stays_blocked(registry, session, viewer_id):
+    """A page that was just shown opens its terminal and reports on two sockets, so the report may come second."""
+    deadline = time.monotonic() + REPORT_WAIT
+    while registry.blocked(session, viewer_id):
+        if time.monotonic() >= deadline:
+            return True
+        await asyncio.sleep(0.1)
+    return False
+
+
+async def _refuse_terminal(request, registry, protocols, session, viewer_id):
+    """Accept and close normally: the terminal page retries after an HTTP error or any code but 1000."""
+    downstream = web.WebSocketResponse(protocols=protocols)
+    await downstream.prepare(request)
+    registry.refused(session, viewer_id)
+    await downstream.close()
+    return downstream
 
 
 def _is_terminal_page(request):
@@ -607,32 +646,40 @@ async def _terminal_page(request, entry, port):
     return response
 
 
+def _viewer_id(request):
+    """The viewer this terminal belongs to, or None: then it counts as showing while it is connected."""
+    viewer_id = request.query.get('viewer')
+    return viewer_id if terminal_viewers.valid_id(viewer_id) else None
+
+
 async def proxy(request):
     rt = request.app['runtime']
     if request.path.startswith('/browser/'):
         if not rt.browser.status()['running']:
             raise web.HTTPServiceUnavailable(text='Start the browser from the Browser panel')
-        port, path = 6080, '/' + request.match_info['path']
-        env_type = None
+        port, path, query = 6080, '/' + request.match_info['path'], request.query_string
+        env_type = session_name = None
     else:
         slot = int(request.match_info['slot'])
         if not 0 <= slot < 100:
             raise web.HTTPNotFound()
         port = 7690 + slot
-        entry = next((v for v in rt.sessions.values() if v['port'] == port), None)
+        session_name, entry = next(((n, v) for n, v in rt.sessions.items() if v['port'] == port), (None, None))
         if not entry or entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
-        path = request.path
+        path, query = request.path, request.rel_url.without_query_params('viewer').query_string
         env_type = (entry.get('target') or {}).get('type', 'unknown')
         if _is_terminal_page(request):
             return await _terminal_page(request, entry, port)
     url = f'http://127.0.0.1:{port}{path}'
-    if request.query_string:
-        url += '?' + request.query_string
+    if query:
+        url += '?' + query
     client = request.app['client']
     if request.headers.get('Upgrade', '').lower() == 'websocket':
         protocols = [p.strip() for p in request.headers.get('Sec-WebSocket-Protocol', '').split(',') if p.strip()]
-        return await _relay_websocket(request, client, url, protocols, env_type)
+        if session_name is None:
+            return await _relay_websocket(request, client, url, protocols)
+        return await _relay_terminal(request, client, url, protocols, env_type, session_name, _viewer_id(request))
     # Pass the body through as sent: ttyd's page is 734 KB plain and 195 KB gzipped, and the
     # workspace loads it once per child terminal it keeps.
     forward = {'Accept-Encoding': request.headers.get('Accept-Encoding', 'identity')}
@@ -852,7 +899,7 @@ def _refuse_agent_widget_write(request):
         raise widgets.AccessDenied("agents write widgets with 'devbox widget' (the widget operation), not this route")
 
 
-FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports')  # what /api/info lists for every gateway
+FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers')  # what /api/info lists for every gateway
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
 
 
@@ -1105,6 +1152,57 @@ async def gateway_events(request):
         return _too_many_streams()
     subscriber, snapshot = rt.hub.subscribe_all()  # right after the cap check: no await between
     return await _stream(request, subscriber, snapshot, lambda changes: False)
+
+
+async def viewers(request):
+    """GET /api/viewers?viewer=ID, a websocket: the client reports which sessions' terminals it has and which it
+    is showing, and hears what the other viewers show and which of its terminals were closed."""
+    _dashboard_only(request)
+    registry, viewer_id = request.app['viewers'], request.query.get('viewer')
+    if not terminal_viewers.valid_id(viewer_id):
+        raise ValueError('viewer must be 8 to 64 letters, digits, _ or -')
+    if request.headers.get('Upgrade', '').lower() != 'websocket':
+        raise ValueError('Open this as a websocket')
+    if len(registry.links) >= terminal_viewers.MAX_VIEWERS:
+        return web.json_response({'error': 'Too many open viewers'}, status=503)
+    link = registry.connect(viewer_id)  # right after the cap check: no await between
+    socket = web.WebSocketResponse(max_msg_size=64*1024, heartbeat=TERMINAL_HEARTBEAT)
+    try:
+        await socket.prepare(request)
+        tasks = [asyncio.create_task(_read_reports(request.app['runtime'], registry, link, socket)),
+                 asyncio.create_task(_write_states(registry, link, socket))]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    finally:
+        registry.disconnect(link)
+    await socket.close()
+    return socket
+
+
+async def _read_reports(rt, registry, link, socket):
+    async for message in socket:
+        try:
+            terminals = terminal_viewers.parse_report(message.json())
+        except (ValueError, TypeError) as exc:
+            await socket.close(code=aiohttp.WSCloseCode.POLICY_VIOLATION, message=str(exc).encode()[:120])
+            return
+        registry.report(link, {name: showing for name, showing in terminals.items() if name in rt.sessions})
+
+
+async def _write_states(registry, link, socket):
+    while not link.ended:
+        message = registry.take(link)
+        if message:
+            await socket.send_json(message)
+        await link.wake.wait()
+
+
+async def _sweep_viewers(registry):
+    while True:
+        await asyncio.sleep(VIEWER_SWEEP)
+        registry.sweep()
 
 
 def _too_many_streams():
@@ -2075,8 +2173,9 @@ async def lifecycle(app):
     prune = asyncio.create_task(_prune_collector())
     live = asyncio.create_task(_flush_live_counters())
     push = asyncio.create_task(app['pusher'].run())
+    sweep = asyncio.create_task(_sweep_viewers(app['viewers']))
     yield
-    for pending in (push, live, prune, restore, task):
+    for pending in (sweep, push, live, prune, restore, task):
         pending.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await pending
@@ -2115,11 +2214,13 @@ async def _prune_collector():
 
 async def _close_streams(app):
     app['runtime'].hub.close()
+    app['viewers'].close()
 
 
 def create_app(runtime=None):
     app = web.Application(middlewares=[client_counts, boundary], client_max_size=2*1024*1024)
     app['runtime'] = runtime or Runtime()
+    app['viewers'] = terminal_viewers.TerminalViewers()
     app['socket'] = os.environ.get('DEVBOX_SOCKET', '/tmp/devbox-control.sock')
     token_file = Path(os.environ.get('DEVBOX_TOKEN_FILE', str(Path(store.state_dir()) / 'access-token')))
     auth = os.environ.get('DEVBOX_AUTH_MODE', 'token')
@@ -2169,6 +2270,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/sessions/{name}/tree', tree)
     app.router.add_get('/api/sessions/{name}/tree/events', tree_events)
     app.router.add_get('/api/events', gateway_events)
+    app.router.add_get('/api/viewers', viewers)
     app.router.add_get('/api/history', history_view)
     app.router.add_get('/api/stats', stats_view)
     app.router.add_get('/api/telemetry/preview', telemetry_preview)
