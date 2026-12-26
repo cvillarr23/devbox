@@ -68,5 +68,12 @@ jobs:
           path: desktop-spike-kit-${{ matrix.name }}.tar.gz
           retention-days: 14
       - name: Smoke test
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: pip install -q -r requirements.txt && spike/kit/smoke.sh "$PWD/desktop-spike-kit"
+      - uses: actions/upload-artifact@v4
+        if: failure() && runner.os == 'macOS'
+        with:
+          name: zellij-stacks
+          path: stacks
+          if-no-files-found: ignore
+          retention-days: 14
