@@ -169,12 +169,33 @@
     return {sessions: behind.length, show: B.percentiles(took.filter((t) => t !== null)), not_drawn: took.filter((t) => t === null).length};
   }
 
+  // Ctrl+Shift+C on Linux, which no webview offers by itself. Cmd+C on a Mac needs nothing.
+  function copyShortcut(term) {
+    term.attachCustomKeyEventHandler((event) => {
+      if (!(event.ctrlKey && event.shiftKey && event.code === 'KeyC')) return true;
+      event.preventDefault();
+      if (event.type === 'keydown' && term.hasSelection()) copyText(term);
+      return false;
+    });
+  }
+
+  // Through a text field of its own: a webview copies only what the page itself has selected.
+  function copyText(term) {
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.value = term.getSelection();
+    field.select();
+    document.execCommand('copy');
+    field.remove();
+    term.focus();
+  }
+
   // For the checks by hand. Runs until the window is closed.
   async function manual() {
     const p = await pane(cfg.slots[0], 140, 45);
     await B.fullscreen(p);
     await B.run(p, "clear; printf '┌──────┐  -> => != ===  日本語テスト  👩‍💻 🚀  \\ue0b0\\n│ kit  │  \\033[1mbold\\033[0m \\033[3mitalic\\033[0m \\033[4munderline\\033[0m\\n└──────┘\\n'");
     p.term.options.macOptionIsMeta = true;
+    copyShortcut(p.term);
     p.term.focus();
     await new Promise(() => {});
   }
