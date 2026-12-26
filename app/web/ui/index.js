@@ -13,6 +13,7 @@ export {BarList, DayBars} from './base/bars.js';
 export {Tip} from './base/tip.js';
 export {AttentionReason, StepTrack, LifecycleStrip, LevelHeader, RollupBadge} from './base/attention.js';
 export {Chip, FilterBar} from './base/chip.js';
+export {ExternalLinks} from './base/links.js';
 export {List, ListGroup, Row, Check} from './containers/list.js';
 export {Section, Stack} from './containers/section.js';
 export {RailRow, RailGroup, RailActions, RailFold, StateDot, LevelDot} from './containers/rail.js';

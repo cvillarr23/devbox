@@ -52,7 +52,7 @@ header{display:flex;align-items:center;gap:.5rem;padding:.5rem .6rem;border-bott
 header .titles{flex:1;min-width:0}
 #h-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #h-name{color:var(--muted);font-size:.85em}
-#h-life{padding:var(--s-3) .6rem;border-bottom:1px solid var(--border)}
+#h-links,#h-life{padding:var(--s-3) .6rem;border-bottom:1px solid var(--border)}
 header a,header button{color:var(--muted);background:none;border:0;cursor:pointer;font:inherit;text-decoration:none;padding:.2rem .35rem}
 header a:hover,header button:hover{color:var(--fg)}
 #widgets{flex:1;overflow:auto;background:var(--surface-2);padding:var(--s-3);display:grid;gap:var(--s-3);align-content:start}
@@ -141,6 +141,7 @@ body.ws-max .ws-frame-host{z-index:7}
       <div class="titles"><div id="h-title"></div><div id="h-name"></div></div>
       <button id="close-btn" title="Hide sidebar">▸</button>
     </header>
+    <div id="h-links" hidden></div>
     <div id="h-life" hidden></div>
     <div id="widgets"><div id="widget-stack"></div></div>
   </aside>

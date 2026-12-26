@@ -1974,6 +1974,16 @@ class Runtime:
         reconnects use the new configuration; connected sessions keep their connection."""
         self.targets = environments.load()
 
+    def links(self, name):
+        """NAME's observability links: its environment's current templates, filled from the target the session
+        connected to. None once the environment is retargeted, since its URLs may describe another cluster."""
+        entry = self.sessions[name]
+        configured = self.targets.get(entry['environment']) or {}
+        if not configured.get('links') or not _same_target(entry['target'], configured):
+            return []
+        return environments.session_links(configured['links'],
+                                          {**entry['target'], 'environment': entry['environment'], 'session': name})
+
     def sessions_in(self, environment):
         return sorted(n for n, e in self.sessions.items() if e.get('environment') == environment)
 

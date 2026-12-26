@@ -9,7 +9,7 @@ import {copyText} from '../../ui/base/cmd.js';
 import {PushPreview} from './telemetry-preview.js';
 
 const {rows: updateRows} = window.devboxSettingsUpdates;
-const {rows: envRows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
+const {rows: envRows, configFrom, testLines, nameTaken, providerOptions, linkLines, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
 const {view: telemetryView} = window.devboxSettingsTelemetry;
 const {rows: collectorRows, nameError, pauseUntil, pauseNote, exportNote, PAUSES} = window.devboxSettingsCollector;
 const {rows: githubRows, loginNote, envNote, canPush, otherRows, loggedOutOn, staleNote} = window.devboxSettingsGithub;
@@ -326,7 +326,7 @@ const prefOf = (c, key) => (typeof c[key] === 'boolean' ? (c[key] ? 'on' : 'off'
 // The built-in local environment shows only its default provider.
 function EnvEditor({env, listing, providers, onSaved, onCancel}) {
   const c = env ? env.config : {type: 'ssh'};
-  const [values, setValues] = useState(() => ({name: env ? env.name : '', type: c.type, path: (c.path || []).join('\n'),
+  const [values, setValues] = useState(() => ({name: env ? env.name : '', type: c.type, path: (c.path || []).join('\n'), links: linkLines(c.links),
     auto_bootstrap: !!c.auto_bootstrap, ...Object.fromEntries(Object.values(FIELDS).flat().map((k) => [k, c[k] || ''])),
     ...Object.fromEntries(PREFS.map(([k]) => [k, prefOf(c, k)])), default_provider: c.default_provider || ''}));
   const [status, setStatus] = useState(null);
@@ -347,6 +347,7 @@ function EnvEditor({env, listing, providers, onSaved, onCancel}) {
     <${Field} id="env-type" label="Type"><${Select} id="env-type" value=${values.type} disabled=${!!env} options=${['ssh', 'kubernetes']} onChange=${set('type')}/><//>
     ${FIELDS[values.type].map((key) => html`<div key=${key}>${text(key, key, HINTS[key])}</div>`)}
     <${Field} id="env-path" label="path" hint="Directories put ahead of PATH on the target, one per line (e.g. /opt/homebrew/bin on a Mac)"><${Textarea} id="env-path" rows=${2} value=${values.path} onInput=${set('path')}/><//>
+    ${values.type === 'kubernetes' && html`<${Field} id="env-links" label="links" hint="Shown on each session's page, one 'Label = URL' per line. The URL may use {namespace}, {pod}, {container}, {context}, {environment} and {session}"><${Textarea} id="env-links" rows=${3} value=${values.links} onInput=${set('links')}/><//>`}
     <${Field} id="env-auto" label="auto_bootstrap" hint="Reinstall the helper when it is another release. It writes agent hooks into your home on the target."><${Switch} id="env-auto" label="auto_bootstrap" checked=${values.auto_bootstrap} onChange=${set('auto_bootstrap')}/><//>
     ${PREFS.map(([key, label]) => html`<${Field} key=${key} id=${'env-' + key} label=${label} hint="Set when this target is bootstrapped"><${Select} id=${'env-' + key} value=${values[key]} options=${PREF_OPTIONS} onChange=${set(key)}/><//>`)}
     ${provider}${actions}</form>`;

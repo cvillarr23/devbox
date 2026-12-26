@@ -121,7 +121,7 @@ A session entry holds:
 | `started_at`, `last_activity_at`, `agent_names`, `folders`, `repositories` | details |
 | `unread`, `needs_open`, `todo`, `blockers`, `pr_list`, `ci_wait`, `usage`, `provider` | counters and cards |
 | `attention`, `rollup`, `work_item_shown` | see [attention](design/attention.md) |
-| `stuck`, `view_url`, `cwd_missing`, `resume` | present only when they apply |
+| `stuck`, `view_url`, `links`, `cwd_missing`, `resume` | present only when they apply. `links` is a Kubernetes session's [observability links](reference/configuration.md#observability-links), `[{"label", "url"}]` |
 
 `POST /api/spawn` starts a session with an agent in it. The body takes `agent` (`claude` or `codex`), `name`,
 `environment`, `cwd`, `model`, `effort`, `permission_mode`, `provider`, `prompt`, `issue`, `workflow`, `auto_nudge`,

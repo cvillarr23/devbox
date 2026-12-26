@@ -81,6 +81,34 @@ A mounted SSH key is readable by every session and agent in the container. Point
 
 For Kubernetes, create a Secret separately and mount its kubeconfig at `$HOME/.kube/config` using an overlay. Do not commit the credential contents. A target role typically needs pod listing, `pods/exec`, and only the namespace(s) you intend to manage.
 
+## Observability links
+
+A `kubernetes` environment can name links to show on the page of each session that runs on it, under the session's title: a Grafana dashboard, an Argo CD application, logs, or anything else with a URL. With no `links`, nothing is shown.
+
+```yaml
+environments:
+  workers:
+    type: kubernetes
+    namespace: dev
+    selector: app=workspace
+    container: workspace
+    links:
+      Grafana: https://grafana.example.com/d/pods?var-namespace={namespace}&var-pod={pod}
+      Argo CD: https://argocd.example.com/applications/argocd/workspace
+      Logs: https://grafana.example.com/explore?var-pod={pod}
+```
+
+| Placeholder | Value |
+| --- | --- |
+| `{namespace}`, `{container}`, `{context}` | From the target the session connected to. `{context}` is empty for an in-cluster environment |
+| `{pod}` | The pod the session is connected to |
+| `{environment}` | The environment's name |
+| `{session}` | The session's name |
+
+Each value is percent-encoded. Other braces stay as written, so a Grafana Explore URL with JSON in it works, but any other lower-case word in braces is refused as a typo. There can be up to 8 links. A label is up to 40 characters without `=`, and a URL starts with `http://` or `https://` and has no spaces. A bad entry is rejected like any other invalid environment key: the gateway does not start on a bad file, and the Settings page refuses the save. `links` on a `local` or `ssh` environment is an error.
+
+**Settings › Environments** edits them as one `Label = URL` line each. A saved edit shows on open session pages within 15 seconds, with no reconnect. A session whose environment has since been pointed at another host or cluster shows no links.
+
 ## Hooks and bootstrap
 
 The container image installs managed agent hooks without changing mounted user config. Remote bootstrap uses user hook configuration and makes a `.pre-devbox` backup of existing JSON settings. If `~/.claude/settings.json` or `~/.codex/hooks.json` (or the `~/.claude` or `~/.codex` directory) is a symlink, bootstrap and startup leave it alone: no hooks, no `remoteControlAtStartup`, no `.pre-devbox` copy next to the link. Bootstrap prints `Skipped: ...` and `devbox doctor` reports `agent_settings.<agent>.state: managed-link` with `hooks: false` and a hint. Add the entries to the file the link points at (see the README's dotfiles section). `devbox doctor` also shows `hooks` and `remote_control` for every target. Review Codex user hooks through `/hooks`; bootstrap does not bypass trust review or approval policies.
@@ -222,7 +250,7 @@ A session keeps the layout it was created with: resume, restore after a gateway 
 
 **Environments** lists every target with the file it comes from and has **Test**, **Bootstrap** and **Doctor** for each one. Test reaches the target (for Kubernetes, finds its one ready pod), prints its `python3` version and greets the helper without installing anything; when the helper is missing or another release it says so, and Bootstrap installs or updates it (the same as `devbox env bootstrap <name>`). Doctor shows `devbox doctor` as the target's helper sees it.
 
-**Add environment** and **Edit** write `$DEVBOX_STATE_DIR/environments.local.yaml`, never `DEVBOX_ENVIRONMENTS`, which is often a read-only mount (compose, a ConfigMap) or a tracked file with comments. An entry there replaces the environments file's entry of the same name; **Copy to edit** on a file entry starts one. Removing it brings the file's entry back. An entry of the environments file itself can't be removed from the page: edit that file. The form covers the keys devbox reads: `host`, or `context`, `namespace`, `selector` and `container`, plus `path`, `auto_bootstrap`, the per-environment `claude_remote_control` and `claude_in_chrome` overrides, and `default_provider` (see [Model providers](providers.md#default-provider-per-environment)). The built-in `local` environment has an **Edit** for its default provider only. Changes apply to new sessions and reconnects at once; connected sessions keep their connection. The page refuses to remove the default environment or one that sessions use. Saving and removing are dashboard-only user actions; Test is dashboard-only, and Bootstrap stays open to `devbox env bootstrap` over the control socket.
+**Add environment** and **Edit** write `$DEVBOX_STATE_DIR/environments.local.yaml`, never `DEVBOX_ENVIRONMENTS`, which is often a read-only mount (compose, a ConfigMap) or a tracked file with comments. An entry there replaces the environments file's entry of the same name; **Copy to edit** on a file entry starts one. Removing it brings the file's entry back. An entry of the environments file itself can't be removed from the page: edit that file. The form covers the keys devbox reads: `host`, or `context`, `namespace`, `selector` and `container`, plus `path`, `links` ([Observability links](#observability-links)), `auto_bootstrap`, the per-environment `claude_remote_control` and `claude_in_chrome` overrides, and `default_provider` (see [Model providers](providers.md#default-provider-per-environment)). The built-in `local` environment has an **Edit** for its default provider only. Changes apply to new sessions and reconnects at once; connected sessions keep their connection. The page refuses to remove the default environment or one that sessions use. Saving and removing are dashboard-only user actions; Test is dashboard-only, and Bootstrap stays open to `devbox env bootstrap` over the control socket.
 
 **Providers** lists the model providers under `[providers.<id>]` in `config.toml` and `local.toml`, with a badge for whether each key reference resolves. **Add provider** starts from a preset (OpenCode Go, OpenCode, OpenRouter, Ollama or another compatible URL). The key is a reference (`env:VAR` or `bao:path#field`) or `none`. With `[secrets]` set, a pasted key is saved to your own OpenBao or Vault path and only its reference is stored. Saves go to `local.toml` and send the listing's version, so a write based on an outdated listing is refused and the list reloads. Saving and removing are dashboard-only user actions, and listing is dashboard-only because the key checks use your OpenBao login. Fields, references, the policy the personal path needs, and the API are in [Model providers](providers.md).
 

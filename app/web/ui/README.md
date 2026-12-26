@@ -2,7 +2,7 @@
 
 The component framework, imported as `devbox/ui`. `index.js` exports every component, and `importmap.json` maps the bare specifiers (`devbox/ui`, `preact`, `htm`, `dagre`) for every page. Both stay at this level, so `import … from 'devbox/ui'` is the same whatever moves below.
 
-- `base/`: primitives with no layout of their own: `html`, `icons`, `button`, `badge`, `chip`, `progress`, `stat`, `bars`, `states`, `cmd`, `markdown`, `fields`, `combobox`, plus `safe-url`, `use-poll` and `markdown-model` (the parser `markdown` renders).
+- `base/`: primitives with no layout of their own: `html`, `icons`, `button`, `badge`, `chip`, `links`, `progress`, `stat`, `bars`, `states`, `cmd`, `markdown`, `fields`, `combobox`, plus `safe-url`, `use-poll` and `markdown-model` (the parser `markdown` renders).
 - `containers/`: components that lay out or hold others: `card`, `section`, `list`, `rail`, `tabbar`, `topbar`, `splitter`, `overlay`, `menu`, `thread`, `prompt-card`.
 - `theme/`: `tokens.css` (Graphite), `themes/` (one CSS file per other theme and `themes.json`, the manifest), `base.css` (the `dx-*` rules), `boot.js` (applies the theme before first paint), `theme-model.js` and `terminal-theme.js`.
 - `widgets/`: the widget registry (`registry.js`), `legacy-widget.js`, and one folder per widget with its view, pure model and panel: `activity/`, `board/`, `git/`, `needs/`, `notes/`, `todo/`.

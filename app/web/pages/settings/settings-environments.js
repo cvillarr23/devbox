@@ -7,12 +7,27 @@
     container: 'Container to exec into'};
   const PREFS = [['claude_remote_control', 'Claude Remote Control'], ['claude_in_chrome', 'Claude in Chrome']];
 
+  // A links mapping as the editor's `Label = URL` lines, and back. A label has no '=', a URL may.
+  const linkLines = (links) => Object.entries(links || {}).map(([label, url]) => `${label} = ${url}`).join('\n');
+
+  function parseLinks(text) {
+    const links = new Map();
+    for (const line of (text || '').split('\n').map((l) => l.trim()).filter(Boolean)) {
+      const cut = line.includes('=') ? line.indexOf('=') : line.length;
+      const label = line.slice(0, cut).trim();
+      if (links.has(label)) throw new Error(`there are two links labelled ${label}`);
+      links.set(label, line.slice(cut + 1).trim());
+    }
+    return Object.fromEntries(links);
+  }
+
   // [label, value] rows describing one environment; pure, for the tests.
   function rows(env) {
     const c = env.config || {};
     const out = (FIELDS[env.type] || []).filter((key) => c[key]).map((key) => [key, c[key]]);
     if (env.type === 'kubernetes' && !c.context) out.unshift(['context', 'in-cluster ServiceAccount']);
     if ((c.path || []).length) out.push(['path', c.path.join(', ')]);
+    if (c.links) out.push(['links', Object.keys(c.links).join(', ')]);
     if (env.type !== 'local') out.push(['auto_bootstrap', c.auto_bootstrap ? 'on' : 'off']);
     for (const [key, label] of PREFS) if (typeof c[key] === 'boolean') out.push([label, c[key] ? 'on' : 'off']);
     if (c.default_provider) out.push(['default provider', c.default_provider]);
@@ -29,6 +44,8 @@
     for (const key of FIELDS[values.type]) if ((values[key] || '').trim()) config[key] = values[key].trim();
     const path = (values.path || '').split('\n').map((d) => d.trim()).filter(Boolean);
     if (path.length) config.path = path;
+    const links = values.type === 'kubernetes' ? parseLinks(values.links) : {};
+    if (Object.keys(links).length) config.links = links;
     if (values.auto_bootstrap) config.auto_bootstrap = true;
     for (const [key] of PREFS) if (values[key] === 'on' || values[key] === 'off') config[key] = values[key] === 'on';
     return config;
@@ -55,7 +72,7 @@
     return options;
   }
 
-  const helpers = {rows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS};
+  const helpers = {rows, configFrom, testLines, nameTaken, providerOptions, linkLines, FIELDS, HINTS, PREFS};
   if (typeof module !== 'undefined') module.exports = helpers;
   root.devboxSettingsEnvironments = helpers;
 })(typeof window !== 'undefined' ? window : globalThis);
