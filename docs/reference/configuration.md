@@ -340,6 +340,8 @@ AppArmor profile. Kubernetes selects the corresponding OCI profile
 `devbox.json` from the kubelet's seccomp directory and the same AppArmor name.
 The provided installer loads only these named profiles; it does not change
 global kernel settings, add outer capabilities, or bypass agent approval policies.
+`devbox.json` covers amd64 and arm64 nodes. The installer copies it, so after an
+upgrade that changes the profile, run the installer on each node again.
 
 `DEVBOX_APPARMOR_PROFILE` chooses the Compose AppArmor profile. On hosts without
 AppArmor, use `unconfined`; the custom seccomp filter and Codex's own sandbox

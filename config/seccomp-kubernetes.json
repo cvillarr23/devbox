@@ -4,7 +4,9 @@
   "architectures": [
     "SCMP_ARCH_X86_64",
     "SCMP_ARCH_X86",
-    "SCMP_ARCH_X32"
+    "SCMP_ARCH_X32",
+    "SCMP_ARCH_AARCH64",
+    "SCMP_ARCH_ARM"
   ],
   "syscalls": [
     {
@@ -835,6 +837,17 @@
           "op": "SCMP_CMP_EQ"
         }
       ]
+    },
+    {
+      "names": [
+        "arm_fadvise64_64",
+        "arm_sync_file_range",
+        "sync_file_range2",
+        "breakpoint",
+        "cacheflush",
+        "set_tls"
+      ],
+      "action": "SCMP_ACT_ALLOW"
     },
     {
       "names": [
