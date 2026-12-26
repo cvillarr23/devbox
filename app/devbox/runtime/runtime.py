@@ -1170,7 +1170,8 @@ class Runtime:
         the Settings context, since a conversation past either one fails. Best effort: an unreadable list keeps
         PROVIDER as it is."""
         try:
-            listed = await provider_models.context_of(provider['provider'], model, self.MODEL_CONTEXT_TIMEOUT)
+            listed = await provider_models.context_of(provider['provider'], model, self.MODEL_CONTEXT_TIMEOUT,
+                                                      self.login_remote())
         except Exception as exc:  # the spawn goes ahead on the Settings context
             print('spawn: model list of %s: %s' % (provider['provider'], exc), flush=True)
             return provider

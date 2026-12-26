@@ -4,8 +4,9 @@ The New session and New child forms fill their Model field from it, the spawn ta
 for the compaction window, and the usage chip its window and prices. Only models that can call tools are
 listed, each with {id, context, price_in, price_out, price_read, protocol}: prices are USD per million
 tokens, None when the source has none, and `protocol` is how the provider serves the model (`responses`
-for Codex, anything else for Claude Code). No key is sent: the sources devbox knows list their models
-without one. Gateway only. See docs/reference/providers.md.
+for Codex, anything else for Claude Code). The sources devbox knows by name list their models without a
+key, and none is sent to them. A `generic` URL that answers 401 or 403 is asked once more with the
+provider's key, which is never cached, logged or returned. Gateway only. See docs/reference/providers.md.
 """
 import asyncio
 import ipaddress
@@ -14,6 +15,8 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
+from devbox.runtime import spawn
+from devbox.secrets import key_ref
 from devbox.store import providers
 
 TTL = 600  # seconds a fetched list is served from the cache
@@ -22,6 +25,8 @@ OLLAMA_SHOWS = 4  # Ollama /api/show reads at a time
 BILLING = ('per_token', 'subscription', 'none')
 # OpenCode's entries say what they are; only chat models run an agent.
 OPENCODE_CHAT = 'chat'
+# The statuses that mean a generic list wants a key.
+NEEDS_KEY = (401, 403)
 
 _cache = {}  # fingerprint -> (fetched at, result)
 _inflight = {}  # fingerprint -> task fetching it
@@ -31,9 +36,10 @@ def _now():
     return time.monotonic()
 
 
-async def list_models(ident, timeout=TIMEOUT):
+async def list_models(ident, timeout=TIMEOUT, login_remote=None):
     """{models, billing, source, free_text, error?} for provider IDENT, from the cache when it is fresh.
-    A failure is not cached, so the next call (the form's Retry) asks again. A KeyError for an unknown id."""
+    A failure is not cached, so the next call (the form's Retry) asks again. A KeyError for an unknown id.
+    LOGIN_REMOTE names the environment the OpenBao or Vault login lives in, when it isn't the gateway."""
     config = providers.load().get(ident)
     if config is None:
         raise KeyError('Unknown provider %s' % ident)
@@ -43,7 +49,7 @@ async def list_models(ident, timeout=TIMEOUT):
         return hit[1]
     task = _inflight.get(key)
     if task is None:
-        task = asyncio.ensure_future(_fetch(config, timeout))
+        task = asyncio.ensure_future(_fetch(config, timeout, login_remote))
         _inflight[key] = task
         task.add_done_callback(lambda _t: _inflight.pop(key, None))
     result = await asyncio.shield(task)
@@ -70,10 +76,10 @@ def _fresh_hit(ident, config):
     return hit if hit and _now() - hit[0] < TTL else None
 
 
-async def context_of(ident, model, timeout):
+async def context_of(ident, model, timeout, login_remote=None):
     """MODEL's context on provider IDENT in tokens, or None when the list doesn't give one in TIMEOUT seconds."""
     try:
-        result = await asyncio.wait_for(list_models(ident, timeout), timeout)
+        result = await asyncio.wait_for(list_models(ident, timeout, login_remote), timeout)
     except (asyncio.TimeoutError, KeyError):
         return None
     return next((m['context'] for m in result['models'] if m['id'] == model), None)
@@ -118,16 +124,16 @@ def billing(config):
 
 
 def _fingerprint(ident, config):
-    return (ident, config.get('anthropic_url'), config.get('responses_url'), config.get('models'))
+    return (ident, config.get('anthropic_url'), config.get('responses_url'), config.get('models'), config.get('key'))
 
 
-async def _fetch(config, timeout):
+async def _fetch(config, timeout, login_remote):
     source = config.get('models') or ''
     if source not in FETCHERS:
         return free_text(config, 'This provider has no model list')
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http:
-            models = await FETCHERS[source](http, config)
+            models = await asyncio.wait_for(FETCHERS[source](http, config, login_remote), timeout)
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
         return {**free_text(config, ''), 'error': 'Could not read the model list: %s' % (_reason(exc))}
     models = sorted(models, key=lambda m: m['id'])
@@ -154,18 +160,18 @@ def _base(config):
     return (config.get('anthropic_url') or config.get('responses_url') or '').rstrip('/')
 
 
-async def _fetch_openrouter(http, config):
+async def _fetch_openrouter(http, config, _login_remote):
     parts = urlsplit(_base(config))
     return openrouter(await _get_json(http, '%s://%s/api/v1/models' % (parts.scheme, parts.netloc)))
 
 
-async def _fetch_opencode(http, config):
+async def _fetch_opencode(http, config, _login_remote):
     base = _base(config)
     base = base[:-len('/anthropic')] if base.endswith('/anthropic') else base
     return opencode(await _get_json(http, base + '/v1/models'))
 
 
-async def _fetch_ollama(http, config):
+async def _fetch_ollama(http, config, _login_remote):
     base = _base(config)
     names = ollama_names(await _get_json(http, base + '/api/tags'))
     gate = asyncio.Semaphore(OLLAMA_SHOWS)
@@ -177,8 +183,37 @@ async def _fetch_ollama(http, config):
     return [m for m in await asyncio.gather(*(show(n) for n in names)) if m]
 
 
-async def _fetch_generic(http, config):
-    return generic(await _get_json(http, _base(config) + '/v1/models'))
+async def _fetch_generic(http, config, login_remote):
+    url = _base(config) + '/v1/models'
+    try:
+        reply = await _get_json(http, url)
+    except aiohttp.ClientResponseError as exc:
+        if exc.status not in NEEDS_KEY or config.get('key') in (None, '', 'none'):
+            raise
+        key = await _key(config['key'], login_remote, exc.status)
+        reply = await _get_with_key(http, url, key)
+    return generic(reply)
+
+
+async def _key(ref, login_remote, status):
+    """The key REF points at, read as a spawn reads it. A ValueError says why the list stays refused with STATUS."""
+    if ref.startswith('bao:') and login_remote:
+        raise ValueError("HTTP %d, and the gateway can't read %s: its login is on %s" % (status, ref, login_remote))
+    try:
+        return await asyncio.to_thread(spawn.provider_key, {'key_ref': ref})
+    except key_ref.KeyRefError as exc:
+        raise ValueError('HTTP %d, and %s' % (status, exc)) from None
+
+
+async def _get_with_key(http, url, key):
+    """The reply to URL asked with KEY. The errors are replaced, not passed on: aiohttp's carry the request's
+    headers, and a header it can't encode is quoted in the message."""
+    try:
+        return await _get_json(http, url, headers={'Authorization': 'Bearer ' + key})
+    except aiohttp.ClientResponseError as exc:
+        raise ValueError("HTTP %d with the provider's key" % exc.status) from None
+    except (aiohttp.ClientError, ValueError) as exc:
+        raise ValueError("%s with the provider's key" % type(exc).__name__) from None
 
 
 FETCHERS = {'openrouter': _fetch_openrouter, 'opencode': _fetch_opencode, 'ollama': _fetch_ollama,

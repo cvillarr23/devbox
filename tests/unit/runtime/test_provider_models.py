@@ -1,11 +1,13 @@
 """A provider's model list: each source's parser and filters, the ten-minute cache, and billing."""
 import asyncio
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 
 from devbox.runtime import provider_models
+from devbox.secrets import key_ref
 from devbox.store import providers
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'fixtures/provider'))
@@ -148,3 +150,117 @@ async def test_an_unreachable_url_says_so_plainly(home):
     providers.save('dead', {'anthropic_url': 'http://127.0.0.1:1/api', 'key': 'none', 'models': 'openrouter'})
     result = await provider_models.list_models('dead')
     assert result['error'] == 'Could not read the model list: could not connect to 127.0.0.1:1'
+
+
+# A generic list that needs the provider's key
+
+KEY = 'sk-test-SECRET-0123456789'
+
+
+@pytest.fixture
+def locked(mock, monkeypatch):
+    """The generic provider on a mock whose /v1/models requires the key its `env:` reference names."""
+    monkeypatch.setenv('TEST_MODELS_KEY', KEY)
+    mock.key = KEY
+    use_key(mock, 'env:TEST_MODELS_KEY')
+    return mock
+
+
+def use_key(mock, ref, source='generic', path=''):
+    providers.save('generic', {'anthropic_url': mock.url + path, 'key': ref, 'models': source})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('refusal', [401, 403])
+async def test_a_refused_generic_list_is_read_again_with_the_key(locked, refusal):
+    locked.refusal = refusal
+    result = await provider_models.list_models('generic')
+    assert ids(result) == ['local-model', 'other-model'] and result['free_text'] is False
+    assert locked.bearers == [None, 'Bearer ' + KEY]
+    await provider_models.list_models('generic')
+    assert len(locked.requests) == 2  # cached
+    assert KEY not in repr((result, provider_models._cache, provider_models._inflight))
+
+
+@pytest.mark.asyncio
+async def test_an_open_generic_list_is_never_sent_the_key(locked):
+    locked.key = None
+    assert ids(await provider_models.list_models('generic')) == ['local-model', 'other-model']
+    assert locked.bearers == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_server_error_is_not_retried_with_the_key(locked):
+    locked.fail = True
+    assert 'HTTP 500' in (await provider_models.list_models('generic'))['error']
+    assert locked.bearers == [None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('ref,source,path', [('none', 'generic', ''), ('', 'generic', ''),
+                                             ('env:TEST_MODELS_KEY', 'openrouter', '/api')])
+async def test_no_retry_without_a_key_or_for_another_source(locked, ref, source, path):
+    use_key(locked, ref, source, path)
+    result = await provider_models.list_models('generic')
+    assert result['error'] == 'Could not read the model list: HTTP 401'
+    assert locked.bearers == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_key_is_an_error_and_is_not_cached(locked, monkeypatch):
+    monkeypatch.setenv('TEST_MODELS_KEY', 'sk-wrong-SECRET')
+    result = await provider_models.list_models('generic')
+    assert (result['models'], result['free_text']) == ([], True)
+    assert result['error'] == "Could not read the model list: HTTP 401 with the provider's key"
+    monkeypatch.setenv('TEST_MODELS_KEY', KEY)
+    assert ids(await provider_models.list_models('generic')) == ['local-model', 'other-model']
+
+
+@pytest.mark.asyncio
+async def test_a_key_that_does_not_resolve_names_the_reference(locked, monkeypatch):
+    monkeypatch.delenv('TEST_MODELS_KEY')
+    result = await provider_models.list_models('generic')
+    assert result['free_text'] is True
+    assert result['error'].startswith('Could not read the model list: HTTP 401, and env:TEST_MODELS_KEY: ')
+    assert locked.bearers == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_key_that_cannot_go_in_a_header_is_not_quoted(locked, monkeypatch):
+    monkeypatch.setenv('TEST_MODELS_KEY', KEY + '\nX-Injected: 1')
+    result = await provider_models.list_models('generic')
+    assert result['free_text'] is True and KEY not in result['error'] and 'Injected' not in result['error']
+
+
+@pytest.mark.asyncio
+async def test_a_bao_key_whose_login_is_remote_is_not_read(locked, monkeypatch):
+    def resolve(*_args):
+        raise AssertionError('the gateway must not read this key')
+    monkeypatch.setattr(key_ref, 'resolve', resolve)
+    use_key(locked, 'bao:secret/team/models#api_key')
+    result = await provider_models.list_models('generic', login_remote='workers')
+    assert result['free_text'] is True and 'workers' in result['error']
+    assert locked.bearers == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_remote_login_still_reads_the_gateways_own_env_key(locked):
+    assert ids(await provider_models.list_models('generic', login_remote='workers')) == ['local-model', 'other-model']
+
+
+@pytest.mark.asyncio
+async def test_changing_the_key_reference_reads_the_list_again(locked, monkeypatch):
+    await provider_models.list_models('generic')
+    monkeypatch.setenv('OTHER_MODELS_KEY', KEY)
+    use_key(locked, 'env:OTHER_MODELS_KEY')
+    await provider_models.list_models('generic')
+    assert len(locked.requests) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_key_read_that_hangs_ends_with_the_fetch_timeout(locked, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(key_ref, 'resolve', lambda *_args: release.wait(5) and KEY)
+    result = await provider_models.list_models('generic', timeout=0.5)
+    release.set()
+    assert result['error'] == 'Could not read the model list: timed out'

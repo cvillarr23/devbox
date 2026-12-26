@@ -157,7 +157,7 @@ class StatusHub:
 
     async def _warm(self, ident):
         try:
-            ok = await _warmed(ident)
+            ok = await _warmed(ident, self.runtime.login_remote())
         finally:
             self._warming.pop(ident, None)
         self._warm_after[ident] = (0, 0) if ok else _backed_off(self._warm_after.get(ident), time.monotonic())
@@ -716,11 +716,12 @@ def _launch_models(name):
     return ((store.read_resume(name) or {}).get('model') or '',)
 
 
-async def _warmed(ident):
+async def _warmed(ident, login_remote):
     """Whether provider IDENT's model list was read within WARM_TIMEOUT. A failure is logged: the chip goes without
     the model's window and prices until a later ask reads it."""
     try:
-        result = await asyncio.wait_for(provider_models.list_models(ident, WARM_TIMEOUT), WARM_TIMEOUT)
+        result = await asyncio.wait_for(provider_models.list_models(ident, WARM_TIMEOUT, login_remote),
+                                        WARM_TIMEOUT)
     except Exception as exc:
         result = {'error': str(exc) or type(exc).__name__}
     if 'error' in result:

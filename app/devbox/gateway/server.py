@@ -1750,7 +1750,7 @@ async def provider_models_view(request):
         raise web.HTTPNotFound(text='Unknown provider %s' % ident)
     if _remote_loopback(rt, request.query.get('environment'), config):
         return web.json_response(provider_models.free_text(config, 'Type the model: this provider is on the target, which the gateway can\'t list'))
-    result = await provider_models.list_models(ident)
+    result = await provider_models.list_models(ident, login_remote=rt.login_remote())
     return web.json_response(provider_models.for_agent(result, request.query.get('agent') or 'claude'))
 
 

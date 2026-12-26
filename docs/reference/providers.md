@@ -222,17 +222,27 @@ A provider session is never priced as a Claude model, even when its model id nam
 
 ### Model lists
 
-The New session and New child forms fill their Model field from the provider's model list. `models` names where it comes from. devbox sends no key, because these lists don't need one:
+The New session and New child forms fill their Model field from the provider's model list. `models` names where it comes from. The first three list their models without a key, and devbox sends them none:
 
 | `models` | Read from | Listed |
 | --- | --- | --- |
 | `openrouter` | `https://<host>/api/v1/models` | models with `tools` in `supported_parameters` that OpenRouter serves on its Messages endpoint. Context and per-token prices. A model priced at 0, such as a `:free` one, shows as `free` in the Model field. |
 | `opencode` | `anthropic_url` without its trailing `/anthropic`, plus `/v1/models` | `chat` models whose `capabilities.tools` is supported. Context and prices per 1M. A model served on the Responses API is for Codex, the others for Claude Code. Free models are listed, and the Model field shows them as `free`. |
 | `ollama` | `<anthropic_url>/api/tags`, then `/api/show` for each model, four at a time | models whose capabilities include `tools`. The model's maximum context (`<family>.context_length`), which can be more than the `num_ctx` it runs with: set `context` for that. No prices. |
-| `generic` | `<anthropic_url>/v1/models` | every id. The reply says nothing about tools, context or price. A URL that needs a key to list its models gives the error below. |
+| `generic` | `<anthropic_url>/v1/models` | every id. The reply says nothing about tools, context or price. [A URL that needs a key](#a-list-that-needs-the-key) is asked again with it. |
 | empty | — | nothing: the Model field takes any text |
 
-A list is cached on the gateway for ten minutes per provider, and a Settings edit to the provider's URLs or `models` reads it again. A list that can't be read in 10 seconds isn't cached: the form shows the error, lets you type the model and offers Retry. On a remote environment, a provider whose URL is on `localhost` or a loopback address is on the target, not the gateway. The gateway doesn't read its list, and the form takes any text.
+A list is cached on the gateway for ten minutes per provider, and a Settings edit to the provider's URLs, `models` or `key` reads it again. A list that can't be read in 10 seconds isn't cached: the form shows the error, lets you type the model and offers Retry. On a remote environment, a provider whose URL is on `localhost` or a loopback address is on the target, not the gateway. The gateway doesn't read its list, and the form takes any text.
+
+### A list that needs the key
+
+When a `generic` URL answers 401 or 403, the gateway reads the provider's key, as a spawn does, and asks once more with `Authorization: Bearer`. No other source and no other status gets the key. It is not cached, logged or returned. The 10 seconds cover both requests and the key read.
+
+The list stays free text, with the reason as its error, when:
+
+- the endpoint refuses the key (`HTTP 401 with the provider's key`)
+- the reference doesn't resolve
+- the key is a `bao:` reference and the dashboard login lives on a remote environment, which the gateway can't read
 
 ### Restarts and reconnects
 

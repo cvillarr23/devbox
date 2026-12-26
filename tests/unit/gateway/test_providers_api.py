@@ -388,3 +388,37 @@ async def test_the_light_listing_skips_key_checks(dashboard, monkeypatch):
     data = await (await client.get('/api/providers?keys=0')).json()
     assert by_id(data)['p']['key_state'] is None
     assert by_id(await listing(client))['p']['key_state']['state'] == 'missing'
+
+
+# A generic list that needs the provider's key
+
+LIST_KEY = 'sk-test-SECRET-0123456789'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('sent,listed', [(LIST_KEY, ['local-model', 'other-model']), ('sk-wrong-SECRET-42', [])])
+async def test_a_generic_list_behind_a_key_shows_the_key_nowhere(dashboard, models, monkeypatch, capfd, caplog,
+                                                                 sent, listed):
+    client, _ = dashboard
+    caplog.set_level('DEBUG')
+    monkeypatch.setenv('TEST_MODELS_KEY', sent)
+    models.key = LIST_KEY
+    providers.save('locked', {'anthropic_url': models.url, 'key': 'env:TEST_MODELS_KEY', 'models': 'generic'})
+    response = await client.get('/api/providers/locked/models')
+    text = await response.text()
+    data = await response.json()
+    assert response.status == 200 and [m['id'] for m in data['models']] == listed
+    assert data['free_text'] is (not listed) and ('error' in data) is (not listed)
+    assert models.bearers == [None, 'Bearer ' + sent]
+    output = capfd.readouterr()
+    assert 'SECRET' not in text + output.out + output.err + caplog.text
+
+
+@pytest.mark.asyncio
+async def test_the_model_list_never_reads_a_key_whose_login_is_remote(workers, models):
+    client, _ = workers
+    models.key = LIST_KEY
+    providers.save('locked', {'anthropic_url': models.url, 'key': 'bao:secret/team/models#api_key', 'models': 'generic'})
+    data = await (await client.get('/api/providers/locked/models')).json()
+    assert data['free_text'] is True and 'its login is on workers' in data['error']
+    assert models.bearers == [None]
