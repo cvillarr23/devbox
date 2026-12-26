@@ -12,7 +12,7 @@ case "$*" in
   *"get deployment"*"spec.replicas"*) echo 1 ;;
   *"get deployment"*"containers[0].image"*) echo img ;;
   *"get deployment"*"go-template"*) echo app=devbox ;;
-  *" exec "*) [ -z "$MOCK_FAIL_EXEC" ] || exit 1; echo data ;;
+  *" exec "*) [ -z "$MOCK_FAIL_EXEC" ] || exit 1; echo data | gzip ;;
 esac
 exit 0
 '''
