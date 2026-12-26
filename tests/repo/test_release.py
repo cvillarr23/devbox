@@ -260,3 +260,15 @@ def test_plan_after_ci_passes_does_not_query_ci_again(tmp_path):
     r = manual_plan(tmp_path, event='workflow_run')
     assert r.returncode == 0, r.stderr
     assert 'version=0.3.3' in r.stdout.splitlines() and 'gh run' not in r.stderr
+
+
+def test_release_pr_checks_leave_out_macos_and_kind(tmp_path):
+    checks = [{'name': name, 'bucket': 'fail', 'workflow': workflow} for name, workflow in
+              [('test', 'Test and publish'), ('install', 'macOS'), ('smoke (arm64)', 'kind')]]
+    gh = tmp_path / 'gh'
+    gh.write_text("#!/bin/sh\n# gh pr checks N -R REPO --json FIELDS --jq FILTER\n"
+                  f"echo '{json.dumps(checks)}' | jq -r \"$9\"\n")
+    gh.chmod(0o755)
+    r = subprocess.run(['bash', '-c', f'source {SCRIPT}; pr_checks 1'], env={'PATH': f'{tmp_path}:/usr/bin:/bin'},
+                       capture_output=True, text=True)
+    assert r.stdout.splitlines() == ['fail test'], r.stderr
