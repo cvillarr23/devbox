@@ -40,6 +40,11 @@
       meta: sent ? 'Receives the login' : 'Not sent', action: sent ? 'Send again' : 'Send login'}));
   }
 
+  // What to say about a target that holds the login but that its environment no longer names.
+  function staleNote({environment, target}) {
+    return `The login may still be on ${target}, which ${environment} no longer names. Run gh auth logout there.`;
+  }
+
   // " and on a, b": where Log out reaches besides the gateway, or ''.
   function loggedOutOn(s) {
     const names = [...(s.target ? [s.target.environment] : []), ...(s.others || []).filter((o) => o.sent).map((o) => o.environment)];
@@ -65,7 +70,7 @@
     return s.env_token ? `${s.env_token} is set in the gateway's environment, and it wins over this login. Change it where it is set.` : '';
   }
 
-  const helpers = {rows, loginNote, envNote, canPush, otherRows, loggedOutOn};
+  const helpers = {rows, loginNote, envNote, canPush, otherRows, loggedOutOn, staleNote};
   if (typeof module !== 'undefined') module.exports = helpers;
   root.devboxSettingsGithub = helpers;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1671,6 +1671,17 @@ class Runtime:
         target = self.targets.get(name)
         return None if target is None or target['type'] == 'local' else name
 
+    def target_identity(self, environment):
+        """The host or cluster ENVIRONMENT names now: its type and the values that select the target."""
+        config = self.targets[environment]
+        keys = ('type', *TARGET_IDENTITY.get(config['type'], ()))
+        return {key: config[key] for key in keys if config.get(key) is not None}
+
+    def names_target(self, environment, identity):
+        """Whether ENVIRONMENT is still configured and still names the host or cluster in IDENTITY."""
+        configured = self.targets.get(environment)
+        return configured is not None and _same_target(identity, configured)
+
     async def bao_token(self, environment, args):
         """Run the `bao-token` operation on ENVIRONMENT's helper (write the token or look it up)."""
         async with self._target_helper(environment) as remote:

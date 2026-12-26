@@ -1546,26 +1546,42 @@ async def github_status(request):
     runtime = request.app['runtime']
     watcher = {'watcher': github_health.summary().get('api')}
     target = {} if pending else await _github_target(runtime)
-    return web.json_response({**status, **watcher, **target, **_github_others(runtime, request.app['github_targets'])})
+    return web.json_response({**status, **watcher, **target, **_github_remembered(runtime, request.app['github_targets'])})
 
 
 def _remote_environments(runtime):
     return [name for name, target in runtime.targets.items() if target['type'] != 'local']
 
 
-def _github_others(runtime, targets):
-    """{'others': the remote environments besides the default one, and whether each receives the login}, or {}."""
-    sent = set(targets.names())
-    others = [{'environment': name, 'sent': name in sent}
-              for name in _remote_environments(runtime) if name != runtime.login_remote()]
-    return {'others': others} if others else {}
+def _github_remembered(runtime, targets):
+    """What the remembered deliveries add to a status: {'others': the remote environments besides the default one,
+    and whether each receives the login, 'stale': the targets that may hold it but no environment names now},
+    each left out when empty."""
+    current, default = _github_sent(runtime, targets), runtime.login_remote()
+    others = [{'environment': name, 'sent': name in current}
+              for name in _remote_environments(runtime) if name != default]
+    stale = [{'environment': e['name'], 'target': _describe_target(e['target'])}
+             for e in targets.entries() if not runtime.names_target(e['name'], e['target'])]
+    return {**({'others': others} if others else {}), **({'stale': stale} if stale else {})}
+
+
+def _github_sent(runtime, targets):
+    """The environments that received the login and still name the target it went to."""
+    return list(dict.fromkeys(e['name'] for e in targets.entries() if runtime.names_target(e['name'], e['target'])))
+
+
+def _describe_target(identity):
+    """A remembered target in words: `ssh HOST`, or `kubernetes NAMESPACE/SELECTOR`."""
+    if identity.get('type') == 'kubernetes':
+        context = ' (context %s)' % identity['context'] if identity.get('context') else ''
+        return 'kubernetes %s/%s%s' % (identity.get('namespace', '?'), identity.get('selector', '?'), context)
+    return '%s %s' % (identity.get('type'), identity.get('host', '?'))
 
 
 def _github_environments(runtime, targets):
     """The environments that hold the gateway's login or should: the default one, then those it was delivered to."""
-    default, configured = runtime.login_remote(), _remote_environments(runtime)
-    names = ([default] if default else []) + [name for name in targets.names() if name in configured]
-    return list(dict.fromkeys(names))
+    default = runtime.login_remote()
+    return list(dict.fromkeys(([default] if default else []) + _github_sent(runtime, targets)))
 
 
 async def _github_target(runtime):
@@ -1614,13 +1630,16 @@ async def _deliver_github_token(runtime, login, targets, environments):
 async def _send_github_token(runtime, targets, environment, token):
     """Store TOKEN on ENVIRONMENT. Returns why it failed, or ''. The environment is remembered before the write,
     because a write that fails midway may have left the token there."""
-    remembered = environment in targets.names()
+    if environment not in runtime.targets:  # removed while this waited for the lock
+        return 'No environment %s' % environment
+    identity = runtime.target_identity(environment)
+    remembered = {'name': environment, 'target': identity} in targets.entries()
     try:
-        targets.add(environment)
+        targets.add(environment, identity)
         await runtime.gh_token(environment, {'action': 'write', 'token': token})
     except HelperTooOld as exc:  # nothing was written
         if not remembered:
-            targets.discard(environment)
+            targets.discard(environment, identity)
         return _delivery_failed(environment, exc)
     except (OSError, *TARGET_ERRORS) as exc:
         return _delivery_failed(environment, exc)
@@ -1656,7 +1675,7 @@ async def github_push(request):
     if errors:
         return web.json_response({'error': 'Not delivered to %s: %s' % (environment, errors[environment])}, status=502)
     target = await _github_target(runtime) if environment == runtime.login_remote() else {}
-    return web.json_response({**target, **_github_others(runtime, targets)})
+    return web.json_response({**target, **_github_remembered(runtime, targets)})
 
 
 async def github_logout(request):
@@ -1687,17 +1706,33 @@ async def _github_targets_logout(runtime, targets):
         out = await _github_target(runtime)
     if errors:
         out['other_errors'] = errors
-    return {**out, **_github_others(runtime, targets)}
+    return {**out, **_github_remembered(runtime, targets)}
 
 
 async def _github_target_logout(runtime, targets, environment):
-    """Log ENVIRONMENT's gh out and forget it. Returns why it is still logged in, or ''."""
+    """Log ENVIRONMENT's gh out and forget that target. Returns why it is still logged in, or ''."""
+    if environment not in runtime.targets:  # removed while this waited for the lock; its entry is now stale
+        return ''
+    identity = runtime.target_identity(environment)
     try:
         await runtime.gh_token(environment, {'action': 'logout'})
-        targets.discard(environment)
+        targets.discard(environment, identity)
     except (OSError, *TARGET_ERRORS) as exc:
         return 'Still logged in on %s: %s' % (environment, exc)
     return ''
+
+
+async def github_forget(request):
+    """Stop warning about an old target, once the user has logged gh out there."""
+    _dashboard_only(request)
+    runtime, targets = request.app['runtime'], request.app['github_targets']
+    body = await request.json()
+    async with targets.lock:
+        for entry in targets.entries():
+            if (entry['name'] == body.get('environment') and _describe_target(entry['target']) == body.get('target')
+                    and not runtime.names_target(entry['name'], entry['target'])):
+                targets.discard(entry['name'], entry['target'])
+    return web.json_response(_github_remembered(runtime, targets))
 
 
 def _audit_user_action(request, sessions, **fields):
@@ -2399,6 +2434,7 @@ def create_app(runtime=None):
     app.router.add_post('/api/github/login', github_login)
     app.router.add_post('/api/github/logout', github_logout)
     app.router.add_post('/api/github/push', github_push)
+    app.router.add_post('/api/github/forget', github_forget)
     return app
 
 

@@ -12,7 +12,7 @@ const {rows: updateRows} = window.devboxSettingsUpdates;
 const {rows: envRows, configFrom, testLines, nameTaken, providerOptions, FIELDS, HINTS, PREFS} = window.devboxSettingsEnvironments;
 const {view: telemetryView} = window.devboxSettingsTelemetry;
 const {rows: collectorRows, nameError, pauseUntil, pauseNote, exportNote, PAUSES} = window.devboxSettingsCollector;
-const {rows: githubRows, loginNote, envNote, canPush, otherRows, loggedOutOn} = window.devboxSettingsGithub;
+const {rows: githubRows, loginNote, envNote, canPush, otherRows, loggedOutOn, staleNote} = window.devboxSettingsGithub;
 
 export function Pairs({pairs}) {
   return html`<${List}>${pairs.map(([name, value]) => html`<${Row} key=${name} title=${String(value)} meta=${name}/>`)}<//>`;
@@ -171,6 +171,15 @@ function DeviceCode({login}) {
   return html`<div class="dx-actions"><span class="dx-note">Enter this code at <a href=${login.verification_uri} target="_blank" rel="noopener noreferrer">${login.verification_uri}</a></span><${Cmd} text=${login.user_code} label="Copy code"/></div>`;
 }
 
+// Targets that may still hold the login although no environment names them, so Log out cannot reach them.
+function StaleTargets({stale, disabled, onForget}) {
+  const [asking, setAsking] = useState(null);
+  return html`${stale.map((old) => html`<div class="dx-actions" key=${old.environment + ' ' + old.target}>
+      <span role="status" class="dx-note err">${staleNote(old)}</span>
+      <${Button} size="sm" aria-label=${'Forget ' + old.target} disabled=${disabled} onClick=${() => setAsking(old)}>Forget<//></div>`)}
+    ${asking && html`<${Confirm} title=${'Forget ' + asking.target + '?'} confirm="Forget" danger onYes=${() => { setAsking(null); onForget(asking); }} onNo=${() => setAsking(null)}>devbox stops warning about it. The token stays there unless you ran gh auth logout on it.<//>`}`;
+}
+
 // The remote environments besides the default one, each with the action that gives it the gateway's login.
 function OtherEnvironments({rows, disabled, onSend}) {
   if (!rows.length) return null;
@@ -227,6 +236,12 @@ export function GitHubSection({onState} = {}) {
     }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   };
+  // The response lists what is still stale, and nothing when the list is empty.
+  const forget = async (old) => {
+    setBusy(true); setError('');
+    try { const t = await api('/api/github/forget', 'POST', old); ++ticket.current; setState((s) => ({...s, stale: t.stale})); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
   if (!state) return error ? html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>` : html`<${Empty} title="Loading…"/>`;
   const locked = Boolean(state.env_token);
   const problem = error || state.error;
@@ -239,6 +254,7 @@ export function GitHubSection({onState} = {}) {
       ${problem && html`<${Button} variant="ghost" onClick=${load}>Check again<//>`}</div>
     ${locked && html`<p class="dx-note">${envNote(state)}</p>`}
     <${Status} status=${problem || leftover ? {text: problem || leftover, err: true} : loginNote(login)}/>
+    <${StaleTargets} stale=${state.stale || []} disabled=${busy} onForget=${forget}/>
     <${OtherEnvironments} rows=${otherRows(state)} disabled=${!state.logged_in || busy || pending} onSend=${push}/>
     ${asking && html`<${Confirm} title="Log out of GitHub?" confirm="Log out" danger onYes=${logout} onNo=${() => setAsking(false)}>gh on the gateway${loggedOutOn(state)} forgets its github.com accounts. The PR watcher and wait-ci stop working until you log in again. The token itself stays valid until you revoke it on github.com.<//>`}`;
 }

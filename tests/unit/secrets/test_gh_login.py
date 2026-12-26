@@ -576,6 +576,62 @@ async def test_a_send_after_logout_delivers_nothing_and_is_not_remembered(builde
     assert await others(client) == [{'environment': 'builder', 'sent': False}]
 
 
+async def logged_out(client):
+    return await (await post(client, '/api/github/logout')).json()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', [{'type': 'ssh', 'host': 'new.example'}, None], ids=['retargeted', 'removed'])
+async def test_a_sent_environment_that_moved_or_went_is_not_reported_as_logged_out(builder, gh, change):
+    client, app, builder_gh, helper = builder
+    rt = app['runtime']
+    rt.targets['builder'] = rt.sessions['other']['target'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    if change:
+        rt.targets['builder'] = change
+    else:
+        del rt.targets['builder']
+    helper.requests.clear()
+    stale = [{'environment': 'builder', 'target': 'ssh old.example'}]
+    assert (await (await client.get('/api/github')).json())['stale'] == stale
+    status = await logged_out(client)
+    assert status['stale'] == stale and helper.requests == []
+    assert TOKEN in (builder_gh / 'hosts.yml').read_text()
+
+
+@pytest.mark.asyncio
+async def test_a_new_login_does_not_follow_a_sent_environment_to_its_new_host(builder, gh):
+    client, app, _, helper = builder
+    rt = app['runtime']
+    rt.targets['builder'] = {'type': 'ssh', 'host': 'old.example'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    rt.targets['builder'] = {'type': 'ssh', 'host': 'new.example'}
+    helper.requests.clear()
+    (gh / 'approve').unlink()
+    await log_in(client, app, gh)
+    assert helper.requests == []
+    assert await others(client) == [{'environment': 'builder', 'sent': False}]
+
+
+@pytest.mark.asyncio
+async def test_an_old_target_is_warned_about_until_the_user_forgets_it(builder, gh):
+    client, app, _, _ = builder
+    rt = app['runtime']
+    rt.targets['builder'] = {'type': 'kubernetes', 'namespace': 'ci', 'selector': 'app=worker', 'context': 'east'}
+    await log_in(client, app, gh)
+    await send(client, 'builder')
+    del rt.targets['builder']
+    where = 'kubernetes ci/app=worker (context east)'
+    assert (await logged_out(client))['stale'] == [{'environment': 'builder', 'target': where}]
+    response = await client.post('/api/github/forget', json={'environment': 'builder', 'target': where},
+                                 headers={'Origin': client.origin})
+    assert response.status == 200 and 'stale' not in await response.json()
+    assert 'stale' not in await (await client.get('/api/github')).json()
+    assert TOKEN not in (app['github_targets'].path).read_text()
+
+
 def test_agents_cannot_queue_a_gh_token_write(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
     from devbox.remote import remote

@@ -79,3 +79,8 @@ test('environments a login or logout did not reach are named',()=>{
     'Logged in on the gateway, but not on workers: no helper; lab: target offline');
   assert.equal(G.loginNote({state:'done',other_errors:{}}).ok,true);
 });
+
+test('a target an environment no longer names is warned about, never as logged out',()=>{
+  assert.equal(G.staleNote({environment:'builder',target:'ssh old.example'}),
+    'The login may still be on ssh old.example, which builder no longer names. Run gh auth logout there.');
+});
