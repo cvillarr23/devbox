@@ -2,6 +2,7 @@
 and a server-sent event stream, remote children, and helpers with and without the prompts
 and branch features."""
 import asyncio
+import inspect
 import json
 import os
 import subprocess
@@ -75,7 +76,7 @@ def prompts(monkeypatch):
     records = {}
     real = store.session_status
 
-    def session_status(name, discovered=None):
+    def session_status(name, discovered=None, create=True):
         status = real(name, discovered)
         for agent in status['agents']:
             if (name, agent['pane']) in records:
@@ -981,7 +982,7 @@ async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, p
     event(rt, 'loose', 'UserPromptSubmit')
     monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {'level': levels[status['name']], 'pct': 85, 'context': 1}
                         if status.get('name') in levels else None)
-    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered: {'name': name, 'state': 'idle', 'agents': []})
+    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered, create: {'name': name, 'state': 'idle', 'agents': []})
     await rt.hub.tick()
     assert events.read('pm', 'context_high') == []  # the first tick only seeds
     levels['child'] = 'high'
@@ -1006,7 +1007,7 @@ async def test_only_a_pm_child_is_named_for_context_high(rt, prompts, monkeypatc
     add(rt, 'leaf', parent='sub-pm:0')
     monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {'level': levels[status['name']], 'pct': 90, 'context': 1}
                         if status.get('name') in levels else None)
-    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered: {'name': name, 'state': 'idle', 'agents': []})
+    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered, create: {'name': name, 'state': 'idle', 'agents': []})
     await rt.hub.tick()
     levels.update(worker='high', **{'sub-pm': 'high'})
     await rt.hub.tick()
@@ -1263,7 +1264,7 @@ async def test_a_child_given_its_uid_after_it_started_is_not_reported_again(rt):
 
 # --- Stats: the tick meter and the per-session sidecar ---
 
-def _usage_status(name, discovered=None):
+def _usage_status(name, discovered=None, create=True):
     signals = {'session_id': 'c1', 'failures': {'count': 2}, 'subagents': {'done': 1, 'seconds': 4}}
     return {'state': 'working', 'agents': [{'agent': 'claude', 'session_id': 'c1', 'updated_at': 1, 'signals': signals}]}
 
@@ -1494,3 +1495,121 @@ def test_the_backoff_doubles_up_to_its_ceiling():
     assert status_hub._backed_off(None, 10) == (10 + status_hub.WARM_EVERY, status_hub.WARM_EVERY)
     assert status_hub._backed_off((0, 120), 10) == (250, 240)
     assert status_hub._backed_off((0, status_hub.WARM_MAX), 10) == (10 + status_hub.WARM_MAX, status_hub.WARM_MAX)
+
+
+# --- a kill during a tick: the worker thread must not bring the ended session's folder back -------------------
+
+def end(name):
+    """Move NAME's folder away as a kill does; the tick's thread finds out only when it looks."""
+    folder = Path(store.session_dir(name))
+    if folder.exists():
+        folder.rename(folder.parent.parent / ('ended-' + name))
+
+
+def folder_exists(name):
+    return Path(store.session_dir(name)).exists()
+
+
+def end_before_lock(monkeypatch, rt, name):
+    """End NAME at the last moment: as someone is about to take its session lock."""
+    real = store._locked
+
+    def locked(who, *args, **kwargs):
+        if who == name:
+            rt.sessions.pop(name, None)
+            end(name)
+        return real(who, *args, **kwargs)
+    monkeypatch.setattr(store, '_locked', locked)
+
+
+def dead_agent(rt, name):
+    """A record of an agent whose process is gone, as a kill leaves it."""
+    event(rt, name, 'Stop')
+    record = Path(store._agents_dir(name), '0.json')
+    record.write_text(json.dumps({**json.loads(record.read_text()), 'pid': 2 ** 22 + 1}))
+
+
+@pytest.fixture
+def codex(monkeypatch):
+    """A Codex agent in kid's pane 0 that only its daemon knows (no hooks), waiting on an approval."""
+    process = {'agent': 'codex', 'session': 'kid', 'pane': '0', 'pid': ME, 'pid_start': 'x', 'cwd': '/', 'resumed': ''}
+    monkeypatch.setattr(agent_process, 'processes', lambda: [process])
+    monkeypatch.setattr(agent_process, 'identity', lambda pid: 'x')
+    monkeypatch.setattr(store.codex_daemon, 'threads', lambda: [{'id': 't1'}])
+    monkeypatch.setattr(store.codex_daemon, 'match', lambda *args: {'id': 't1'})
+    monkeypatch.setattr(store.codex_daemon, 'state', lambda thread: 'waiting')
+    monkeypatch.setattr(store.codex_daemon, 'waiting_on', lambda thread: 'permission')
+
+
+@pytest.mark.asyncio
+async def test_a_tick_over_an_ended_session_does_not_bring_its_folder_back(rt):
+    add(rt, 'boss')
+    add(rt, 'kid', parent='boss')
+    add(rt, 'far', parent='boss', kind='ssh')
+    for name in ('boss', 'kid', 'far'):  # still in the hub's snapshot
+        end(name)
+    await rt.hub.tick()
+    assert [n for n in ('boss', 'kid', 'far') if folder_exists(n)] == []
+
+
+@pytest.mark.asyncio
+async def test_a_dead_agents_cleanup_does_not_bring_an_ended_sessions_folder_back(rt, monkeypatch):
+    add(rt, 'kid')
+    dead_agent(rt, 'kid')
+    end_before_lock(monkeypatch, rt, 'kid')
+    await rt.hub.tick()
+    assert not folder_exists('kid') and rt.hub.status('kid')['agents'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_codex_daemon_record_does_not_bring_an_ended_sessions_folder_back(rt, monkeypatch, codex):
+    add(rt, 'kid')
+    store.ensure_uid('kid', create=True)
+    end_before_lock(monkeypatch, rt, 'kid')
+    await rt.hub.tick()
+    assert not folder_exists('kid')
+
+
+@pytest.mark.asyncio
+async def test_a_codex_session_without_hooks_or_a_folder_still_gets_its_daemon_records(rt, codex):
+    add(rt, 'kid')
+    await rt.hub.tick()
+    await rt.hub.tick()
+    assert store.read_prompt('kid', '0')['type'] == 'permission'
+    assert Path(store._agents_dir('kid'), '0.json').exists()
+
+
+def test_reading_the_uid_of_a_session_that_ends_meanwhile_gives_none(rt, monkeypatch):
+    add(rt, 'kid')
+    store.ensure_uid('kid', create=True)
+    end_before_lock(monkeypatch, rt, 'kid')
+    assert store.ensure_uid('kid') == '' and not folder_exists('kid')
+
+
+@pytest.mark.asyncio
+async def test_an_attention_change_queued_before_a_kill_does_not_bring_the_folder_back(rt, capsys):
+    add(rt, 'kid')
+    store.ensure_uid('kid', create=True)
+    rt.hub._attention_writes = {'kid': [lambda r: {**r, 'marks': {'report': 1}}]}
+    end('kid')
+    del rt.sessions['kid']
+    await rt.hub.tick()
+    assert not folder_exists('kid') and 'attention' not in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_an_event_for_a_parent_that_ends_during_the_tick_does_not_bring_its_folder_back(rt, monkeypatch):
+    add(rt, 'boss')
+    add(rt, 'kid', parent='boss')
+    await rt.hub.tick()
+    event(rt, 'kid', 'SessionStart')  # its first hook: a child_started event for boss
+    valid = store.link_valid
+
+    def ends_after_the_check(meta):
+        found = valid(meta)
+        if found and any(f.function == '_log_started' for f in inspect.stack()):
+            end('boss')
+        return found
+    monkeypatch.setattr(store, 'link_valid', ends_after_the_check)
+    await rt.hub.tick()
+    assert Path(store.state_dir(), 'ended-boss').exists() and not folder_exists('boss')

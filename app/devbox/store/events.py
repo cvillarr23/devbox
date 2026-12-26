@@ -70,13 +70,14 @@ def _cap_text(value):
     return value
 
 
-def append(name, type, **fields):
+def append(name, type, create=True, **fields):
     """Append one event to session NAME's log and return the record.
 
     `type` is the record type and `fields` its payload (see the module
     docstring). `at` is stamped here, and `text` is capped. Rotates first when
     the file is already over MAX_BYTES. Safe to call from any thread or
-    process; the session lock serializes writers.
+    process; the session lock serializes writers. With CREATE False a session
+    folder that is gone stays gone: FileNotFoundError.
     """
     if not isinstance(type, str) or not type:
         raise ValueError("event type is required")
@@ -85,7 +86,7 @@ def append(name, type, **fields):
         record["text"] = _cap_text(record["text"])
     line = json.dumps(record, separators=(",", ":")) + "\n"
     path = _path(name)
-    with store._locked(name):
+    with store._locked(name, create):
         try:
             if os.path.getsize(path) >= MAX_BYTES:
                 os.replace(path, path + ".1")
