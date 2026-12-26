@@ -48,7 +48,8 @@ def ids(result):
 @pytest.mark.asyncio
 async def test_openrouter_lists_tool_models_on_its_messages_endpoint_priced_per_million(mock):
     result = await provider_models.list_models('openrouter')
-    assert ids(result) == ['z-ai/glm-5.3']
+    assert ids(result) == ['z-ai/glm-5.3', 'z-ai/glm-5.3:free']
+    assert (result['models'][1]['price_in'], result['models'][1]['price_out']) == (0, 0)
     assert result['models'][0] == {'id': 'z-ai/glm-5.3', 'context': 1000000, 'price_in': 1.4, 'price_out': 4.4,
                                    'price_read': 0.14, 'protocol': 'messages'}
     assert (result['billing'], result['source'], result['free_text']) == ('per_token', 'openrouter', False)
@@ -115,7 +116,7 @@ async def test_a_failure_is_answered_but_not_cached(mock):
     result = await provider_models.list_models('openrouter')
     assert result['free_text'] is True and 'HTTP 500' in result['error'] and result['models'] == []
     mock.fail = False
-    assert ids(await provider_models.list_models('openrouter')) == ['z-ai/glm-5.3']
+    assert ids(await provider_models.list_models('openrouter')) == ['z-ai/glm-5.3', 'z-ai/glm-5.3:free']
 
 
 @pytest.mark.asyncio

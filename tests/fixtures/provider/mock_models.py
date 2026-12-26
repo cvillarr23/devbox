@@ -12,6 +12,8 @@ OPENROUTER = {'data': [
     {'id': 'z-ai/glm-5.3', 'context_length': 1000000, 'supported_parameters': ['tools', 'temperature'],
      'pricing': {'prompt': '0.0000014', 'completion': '0.0000044', 'input_cache_read': '0.00000014'},
      'endpoints': ['/api/v1/chat/completions', '/api/v1/messages', '/api/v1/responses']},
+    {'id': 'z-ai/glm-5.3:free', 'context_length': 1000000, 'supported_parameters': ['tools'],
+     'pricing': {'prompt': '0', 'completion': '0'}, 'endpoints': ['/api/v1/messages']},
     {'id': 'acme/no-tools', 'context_length': 32000, 'supported_parameters': ['temperature'],
      'pricing': {'prompt': '0.000001', 'completion': '0.000001'}, 'endpoints': ['/api/v1/messages']},
     {'id': 'acme/batch-only', 'context_length': 32000, 'supported_parameters': ['tools'],

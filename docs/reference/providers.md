@@ -226,8 +226,8 @@ The New session and New child forms fill their Model field from the provider's m
 
 | `models` | Read from | Listed |
 | --- | --- | --- |
-| `openrouter` | `https://<host>/api/v1/models` | models with `tools` in `supported_parameters` that OpenRouter serves on its Messages endpoint. Context and per-token prices. |
-| `opencode` | `anthropic_url` without its trailing `/anthropic`, plus `/v1/models` | `chat` models whose `capabilities.tools` is supported. Context and prices per 1M. A model served on the Responses API is for Codex, the others for Claude Code. Free models are listed at $0. |
+| `openrouter` | `https://<host>/api/v1/models` | models with `tools` in `supported_parameters` that OpenRouter serves on its Messages endpoint. Context and per-token prices. A model priced at 0, such as a `:free` one, shows as `free` in the Model field. |
+| `opencode` | `anthropic_url` without its trailing `/anthropic`, plus `/v1/models` | `chat` models whose `capabilities.tools` is supported. Context and prices per 1M. A model served on the Responses API is for Codex, the others for Claude Code. Free models are listed, and the Model field shows them as `free`. |
 | `ollama` | `<anthropic_url>/api/tags`, then `/api/show` for each model, four at a time | models whose capabilities include `tools`. The model's maximum context (`<family>.context_length`), which can be more than the `num_ctx` it runs with: set `context` for that. No prices. |
 | `generic` | `<anthropic_url>/v1/models` | every id. The reply says nothing about tools, context or price. A URL that needs a key to list its models gives the error below. |
 | empty | — | nothing: the Model field takes any text |
