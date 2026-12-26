@@ -351,3 +351,12 @@ def test_devbox_stats_prints_what_failed(monkeypatch, capsys):
     assert 'Failures by tool    bash 5, other 1' in out
     assert 'Failures by cause   exit_nonzero 6' in out
     assert 'devbox exceptions   hub keyerror 4' in out
+
+
+def test_devbox_stats_prints_the_ten_most_used_skills_by_name(monkeypatch, capsys):
+    skills = {'skill-%02d' % i: 20 - i for i in range(11)}
+    monkeypatch.setitem(SUMMARY, 'skills', {**skills, 'other': 99})
+    _, out = run_stats(monkeypatch, capsys)
+    line = next(line for line in out.splitlines() if line.startswith('Skills'))
+    assert line.split(None, 1)[1].startswith('skill-00 20, skill-01 19') and line.endswith('skill-09 11, other 99')
+    assert 'skill-10' not in out

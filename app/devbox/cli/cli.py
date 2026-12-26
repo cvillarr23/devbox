@@ -791,6 +791,7 @@ def stats_lines(found):
     lines += ['  %-18s %7s  (%s)' % (kind, _rate(reliability['per_100_sessions'].get(kind)), count)
               for kind, count in reliability['counts'].items()]
     lines += _failure_lines(reliability)
+    lines += _skill_lines(summary.get('skills') or {})
     tick = reliability['tick']
     lines += ['', '%-13s p50 %s, p95 %s, %d failed of %d' % ('Status tick', _ms(tick['p50']), _ms(tick['p95']),
                                                             tick['failures'], tick['count'])]
@@ -813,6 +814,15 @@ def _failure_lines(reliability):
     found = (('Stop failures', reliability.get('stop_failures')), ('Failures by tool', tools.get('by_tool')),
              ('Failures by cause', tools.get('by_cause')), ('devbox exceptions', exceptions))
     return ['  %-19s %s' % (label, _largest_first(values)) for label, values in found if values]
+
+
+def _skill_lines(skills):
+    """The ten most used skills, then `other`; nothing when no skill was used."""
+    if not skills:
+        return []
+    named = sorted((item for item in skills.items() if item[0] != 'other'), key=lambda item: (-item[1], item[0]))[:10]
+    other = [('other', skills['other'])] if 'other' in skills else []
+    return ['', '%-13s %s' % ('Skills', ', '.join('%s %s' % item for item in named + other))]
 
 
 def _largest_first(values):

@@ -30,10 +30,11 @@ Hooks and helpers write sidecars such as `sessions/<name>/stats.json`. The statu
 | | Threat | Mitigation | Owner |
 |---|---|---|---|
 | S | A session writes a fake sidecar to change its counts | Accepted: a session can already do anything its user can. The worst case is wrong numbers about the user's own install. | accepted |
-| T | A sidecar carries a free string (a skill name, a path, a branch) into a counter field | `stats.record` takes only enum values from fixed tuples, and anything else becomes `other`. The pusher validates every row with the catalog again before sending. | #624, #295 |
+| T | A sidecar carries a free string (a skill name, a path, a branch) into a counter field | `stats.record` takes only enum values from fixed tuples, and anything else becomes `other`. A skill's name is the one exception: it is kept only if it matches a name pattern of at most 100 characters. The pusher validates every row with the catalog again before sending. | #624, #295, #720 |
 | R | It's unclear later what was counted | The viewer shows the stored rows byte for byte. | #300 |
-| I | A secret or a piece of PII ends up in a row | No free string type in the catalog. Skills outside the bundled and public set become `other`. A send-time scanner rejects a row that matches a token, email, path, URL or host pattern, even inside an allowed field, and counts the rejection. | #295, #296 |
-| D | A runaway session writes many events | Counters are sums per day and enum tuple, so the row's size is bounded by the catalog, not by the event count. | #624 |
+| I | A secret or a piece of PII ends up in a row | No free string type in the catalog. The local rollup keeps a private skill's name; `telemetry_scrub.public_row` makes it `other` before a row is sent, and the catalog refuses a row where that didn't happen. A send-time scanner rejects a row that matches a token, email, path, URL or host pattern, even inside an allowed field, and counts the rejection. | #295, #296, #720 |
+| D | A runaway session writes many events | Counters are sums per day and enum tuple, so the row's size is bounded by the catalog, not by the event count. Private skill names are capped at 50 counters a day. | #624, #720 |
+| I | A session on the same machine reads private skill names through `GET /api/stats` | Accepted: the session runs as the same user and can read the rollup and the transcripts directly. | accepted |
 | E | Telemetry code runs inside a session or a remote helper | No telemetry module is in `BUNDLE_APP_FILES`. A test checks that the CLI, the MCP server, `devbox-status` and the helper import no telemetry module, and that sessions get no `DEVBOX_TELEMETRY*` or push-token env. | #634 |
 
 ### E2. Pairing and the sender's telemetry settings (B2)
@@ -99,12 +100,12 @@ The Settings → Privacy & security → Telemetry card, `devbox telemetry pair|u
 |---|---|---|---|
 | S | Someone reads the stats without the dashboard | `GET /api/stats` is read-only and reachable from the dashboard and the control socket, on purpose, so `devbox stats` works; the install selector (`?install=`) keeps that guard. Over the network it needs the gateway's normal access auth. The export needs the export token (scope `stats.read`), in every auth mode. | #624, #635, #636 |
 | I | A session on the collector reads every paired install's numbers through the control socket | Accepted: the rows are catalog-only, and the session runs as the same user, as for B1, so it could read the store files directly anyway. | accepted |
-| I | Grafana or its datasource leaks the export token | It is kept in the deployment's secret store, not the repo. It can only read catalog rows, and it is revoked from Settings. | #636 |
+| I | Grafana or its datasource leaks the export token | It is kept in the deployment's secret store, not the repo. It can only read the exported rows, which name private skills only when `telemetry.export_skill_names` is on (off by default, and agents can't change settings). It is revoked from Settings. | #636 |
 | E | The export token pushes or forgets | It is refused on every route but the export, and the push token is refused on the export. | #636 |
 | E | A service token opens the dashboard through the export route | A JWT without an email passes Access only on the push and export routes, and each route then checks its own token. | #636 |
 | I | The export token leaks from the collector's store | `export-token.json` (0600) holds only its SHA-256. There is one token, revoked from Settings. | #636 |
 | D | A large export ties up the gateway | `since` is at most 400 days and the response 50,000 records; the work runs off the event loop and needs the token. | #636 |
-| T | A reader renders a stored value as HTML | Values are enums and numbers only. The page renders them as text through the shared components. | #635 |
+| T | A reader renders a stored value as HTML | Values are enums, numbers and, from this install, skill names that match a name pattern. The page renders them as text through the shared components. | #635 |
 
 ## Accepted risks
 

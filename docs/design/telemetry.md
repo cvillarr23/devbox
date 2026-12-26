@@ -12,8 +12,8 @@ The maintainer tunes skills, model and effort defaults, the PM workspace and the
 | Topology | One gateway is the **collector**. Each other gateway is a **sender** and pushes its daily rollup rows to the collector. Any gateway can be either, and a gateway with no pairing is neither. |
 | Transport | HTTPS `POST /api/stats/push` to the collector's own URL, usually its Cloudflare Access hostname. It carries an Access service token when the collector is behind Access, plus a devbox push token. |
 | Schedule | Hourly by default, at a random minute. Each push carries the closed days not yet accepted plus today's open row. `telemetry.push_every` can drop it to daily. |
-| Payload | The daily rollup that `devbox stats` already keeps ([#624](https://github.com/cvillarr23/devbox/issues/624), `devbox/store/stats.py`), checked against a typed allowlist catalog. Every field is an enum, a bucket or a bounded number. Exact daily token and cost sums are allowed. |
-| Skills | Skills bundled with devbox or from a public plugin are sent by name. Every other skill counts as `other`. |
+| Payload | The daily rollup that `devbox stats` already keeps ([#624](https://github.com/cvillarr23/devbox/issues/624), `devbox/store/stats.py`), checked against a typed allowlist catalog. Every field sent is an enum, a bucket or a bounded number. Exact daily token and cost sums are allowed. |
+| Skills | Skills bundled with devbox, built into Claude Code or from a public plugin are sent by name. Every other skill is sent as `other`. The local rollup keeps its real name. |
 | Identity | An install name, given when the install is added on the collector, bound to a revocable push token. No install ids or signing keys. `this` is reserved for the collector's own rows. |
 | Consent | Local stats need no consent. Sending starts only when the user pairs the install. `DO_NOT_TRACK=1`, `DEVBOX_TELEMETRY=0` and `[telemetry] locked` always win. |
 | Retention | The collector keeps rows for 2 years. `devbox stats forget <install>` deletes one install's rows. |
@@ -154,7 +154,7 @@ There is no free string type. The first events reuse the names the #624 rollup a
 | `agent.tokens` | counter (`Number`) | `family`, `role`, `kind` (input, output, read, write) | models, PM vs worker |
 | `agent.cost_usd` | counter (`Number`) | `family`, `role` | PM vs worker, cost per PR |
 | `pr.merged` | counter | `role` | cost per PR |
-| `agent.skill` (new) | counter | `skill` (a bundled or public name, else `other`), `family`, `role` | skills |
+| `agent.skill` (new) | counter | `skill` (a bundled, built-in or public name, else `other`), `family`, `role` | skills |
 | `error.event` | counter | `kind` (stop_failure, stuck, stalled, ci_gave_up) | reliability per version |
 | `error.stop_failure`, `error.tool_failure` (new, #721) | counter | `error` (an API error type); `tool` and `cause` | why things fail |
 | `error.user_action` | counter | `result` | reliability |
@@ -177,7 +177,9 @@ There is no free string type. The first events reuse the names the #624 rollup a
 - A sender below the collector's `min_schema` stops sending.
 - A collector rejects a whole row over an event it doesn't know, so update the collector before its senders.
 
-**Skills.** The bundled set is the skills in `plugins/devbox/skills/`. The public set is a fixed list in the catalog, of skills from public plugins. Anything else, including a user's own skills and skills from a private plugin on a work machine, counts as `other`. A salted hash was considered and rejected. It would count distinct private skills, but the maintainer can't read anything from it, and it puts an opaque value on the wire.
+**Skills.** The bundled set is the skills in `plugins/devbox/skills/`. The built-in set (Claude Code's own) and the public set (public plugins') are fixed lists in the catalog. Anything else, including a user's own skills and skills from a private plugin on a work machine, is sent as `other`. A salted hash was considered and rejected. It would count distinct private skills, but the maintainer can't read anything from it, and it puts an opaque value on the wire.
+
+**Local names (#720).** `other` for everything private made the install's own Top skills useless, so the rollup keeps the real name and `telemetry_scrub.public_row` maps it when a row leaves the machine: the push, its preview, the download and, unless `telemetry.export_skill_names` allows it, the Grafana export. The catalog still lists only public names, so a send path that skipped the mapping would have its row refused, not sent. Counters that become alike are summed, so the number of private skills doesn't show either. Names come from a hook payload: they are checked against a pattern, capped in length, and a day holds at most 50 counters of private ones.
 
 ## Where the code goes
 

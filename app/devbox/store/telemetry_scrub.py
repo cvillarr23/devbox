@@ -17,6 +17,7 @@ from devbox.store import telemetry_catalog as catalog
 
 OTHER = 'other'
 EXTERNAL = '<external>'
+LOCAL_SKILL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,99}')  # a skill's name as this install keeps it
 MIN_IDENTITY = 3  # a shorter user or host name would match inside ordinary values
 
 Frame = namedtuple('Frame', 'hash location')
@@ -51,7 +52,46 @@ def skill_name(name):
     name = str(name or '').replace(':', '.')
     if name.startswith('devbox.') and name[len('devbox.'):] in catalog.BUNDLED_SKILLS:
         return name[len('devbox.'):]
-    return name if name in catalog.BUNDLED_SKILLS + catalog.PUBLIC_SKILLS else OTHER
+    return name if name in catalog.BUNDLED_SKILLS + catalog.CLAUDE_SKILLS + catalog.PUBLIC_SKILLS else OTHER
+
+
+def local_skill_name(name):
+    """A skill's name for this install's own rollup: the catalog name, else the name itself, with `:` as `.`.
+    It comes from a hook payload, so anything that doesn't look like a skill's name is `other`."""
+    public = skill_name(name)
+    if public != OTHER:
+        return public
+    name = str(name or '').replace(':', '.')
+    return name if LOCAL_SKILL.fullmatch(name) else OTHER
+
+
+def public_row(row):
+    """ROW as it may leave the machine: each `agent.skill` counter under its catalog name, and those that are
+    then alike summed, so how many private skills were used doesn't show either. ROW is not changed. A part
+    that isn't a counter is left for the catalog to refuse."""
+    counters = row.get('counters') if isinstance(row, dict) else None
+    if not isinstance(counters, list):
+        return row
+    skills = [c for c in counters if _is_skill_counter(c)]
+    if not skills:
+        return row
+    at = counters.index(skills[0])  # a rollup row's counters are sorted by name, so the skills are together
+    others = [c for c in counters if not _is_skill_counter(c)]
+    return {**row, 'counters': others[:at] + _summed_public(skills) + others[at:]}
+
+
+def _is_skill_counter(item):
+    return (isinstance(item, dict) and item.get('name') == 'agent.skill' and isinstance(item.get('fields'), dict)
+            and all(isinstance(v, str) for v in item['fields'].values()) and isinstance(item.get('value'), (int, float)))
+
+
+def _summed_public(skills):
+    found = {}
+    for item in skills:
+        fields = {**item['fields'], 'skill': skill_name(item['fields'].get('skill'))}
+        key = tuple(sorted(fields.items()))
+        found[key] = found.get(key, 0) + item['value']
+    return [{'name': 'agent.skill', 'fields': dict(key), 'value': value} for key, value in sorted(found.items())]
 
 
 def frames(tb):

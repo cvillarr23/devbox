@@ -71,13 +71,18 @@ def _has_data(row):
 
 def _body(rows):
     return {"schema": telemetry_catalog.SCHEMA, "install": _install(),
-            "rows": [telemetry_catalog.validate_row(r) for r in rows]}
+            "rows": [_wire_row(r) for r in rows]}
+
+
+def _wire_row(row):
+    """ROW with private skills named `other`, checked against the catalog."""
+    return telemetry_catalog.validate_row(telemetry_scrub.public_row(row))
 
 
 def _sort_row(body, row):
     """Add ROW to BODY's rows, or to `withheld` with the reason the catalog or the scrubber refuses it."""
     try:
-        checked = telemetry_catalog.validate_row(row)
+        checked = _wire_row(row)
     except telemetry_catalog.CatalogError:  # its message may quote the refused value: never shown
         body.setdefault("withheld", []).append({"day": row.get("day"), "reason": "catalog"})
         return

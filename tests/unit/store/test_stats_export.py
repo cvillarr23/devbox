@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox import redact  # noqa: E402
-from devbox.store import stats  # noqa: E402
+from devbox.store import settings_registry, stats  # noqa: E402
 from devbox.store import stats_collector as collector  # noqa: E402
 from devbox.store import stats_export as export  # noqa: E402
 
@@ -112,3 +112,17 @@ def test_more_records_than_the_cap_fail(monkeypatch):
 def test_an_export_token_is_redacted():
     token = export.create()
     assert token not in redact.redact('it is %s here' % token)
+
+
+def exported_skills():
+    return sorted((r['skill'], r['value']) for r in export.records('this', 1) if r['name'] == 'agent.skill')
+
+
+def test_the_export_names_private_skills_only_when_the_setting_allows_it():
+    stats.reset_live()
+    stats.count_spooled([{'n': 'agent.skill', 'f': {'skill': n}, 'v': 1} for n in ('acme:one', 'mine')],
+                        {'role': 'worker', 'family': 'opus'})
+    assert exported_skills() == [('other', 2)]
+    settings_registry.update({'telemetry.export_skill_names': True})
+    assert exported_skills() == [('acme.one', 1), ('mine', 1)]
+    stats.reset_live()

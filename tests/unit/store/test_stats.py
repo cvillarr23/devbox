@@ -578,3 +578,35 @@ def test_the_failure_lists_match_the_catalog():
     assert telemetry_catalog.FAILED_TOOLS == hook_signals.TOOLS
     assert telemetry_catalog.FAILURE_CAUSES == hook_signals.CAUSES
     assert telemetry_catalog.API_ERRORS == stats.API_ERRORS + ('other',)
+
+
+def spool_skills(*names):
+    stats.count_spooled([{'n': 'agent.skill', 'f': {'skill': n}, 'v': 1} for n in names],
+                        {'role': 'worker', 'family': 'opus'})
+
+
+def counted_skills():
+    return stats.report(since=1)['summary']['skills']
+
+
+def test_a_private_skill_shows_by_name_on_this_install():
+    spool_skills('acme:secret-sauce', 'acme:secret-sauce', 'devbox:devbox-msg', '<b>bad</b>')
+    assert counted_skills() == {'acme.secret-sauce': 2, 'devbox-msg': 1, 'other': 1}
+
+
+def test_a_day_holds_a_limited_number_of_private_skills():
+    names = ['mine-%d' % i for i in range(stats.MAX_PRIVATE_SKILLS + 3)]
+    spool_skills(*names, names[0], 'devbox-msg')
+    found = counted_skills()
+    assert found['other'] == 3 and found[names[0]] == 2 and found['devbox-msg'] == 1
+    assert len(found) == stats.MAX_PRIVATE_SKILLS + 2
+
+
+def test_a_spooled_skill_with_a_bad_field_is_dropped():
+    stats.count_spooled([{'n': 'agent.skill', 'f': {'skill': 'mine', 'family': 'nope', 'role': 'worker'}, 'v': 1}])
+    assert counted_skills() == {}
+
+
+def test_only_the_spool_may_count_a_private_skill():
+    stats.count('agent.skill', skill='mine', family='opus', role='worker')
+    assert counted_skills() == {}

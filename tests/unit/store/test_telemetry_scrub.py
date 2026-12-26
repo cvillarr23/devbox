@@ -149,3 +149,35 @@ def test_identity_names_are_filtered_through_the_catalog(monkeypatch):
     assert scrub._local_names() == set()
     monkeypatch.setattr(scrub.socket, 'gethostname', lambda: 'buildbox.example.net')
     assert scrub._local_names() == {'buildbox', 'buildbox.example.net'}
+
+
+def test_a_local_skill_name_keeps_a_private_skill_and_refuses_anything_but_a_name():
+    assert scrub.local_skill_name('acme:secret-sauce') == 'acme.secret-sauce'
+    assert scrub.local_skill_name('devbox:devbox-msg') == 'devbox-msg'
+    assert scrub.local_skill_name('a' * 100) == 'a' * 100
+    for bad in ('', None, 'a' * 101, '<img src=x>', '/home/someone/x', 'two words', 'me@example.com', '__proto__', 'a\n'):
+        assert scrub.local_skill_name(bad) == 'other', bad
+
+
+def skill(name, value, family='opus', role='worker'):
+    return {'name': 'agent.skill', 'fields': {'skill': name, 'family': family, 'role': role}, 'value': value}
+
+
+def test_a_public_row_sums_every_private_skill_into_one_other_counter():
+    row = {**ROW, 'counters': [ROW['counters'][0], skill('acme.one', 2), skill('devbox-msg', 1), skill('mine', 3),
+                               skill('other', 1), skill('mine', 5, role='pm')]}
+    before = copy.deepcopy(row)
+    public = scrub.public_row(row)
+    assert row == before
+    assert public['counters'] == [ROW['counters'][0], skill('other', 5, role='pm'), skill('devbox-msg', 1), skill('other', 6)]
+    catalog.validate_row(public)
+
+
+@pytest.mark.parametrize('row', [{}, {'counters': None}, {'counters': ['x', {'name': 'agent.skill'}]}])
+def test_a_malformed_row_stays_for_the_catalog_to_refuse(row):
+    assert scrub.public_row(row) == row
+
+
+def test_claude_codes_built_in_skills_are_public():
+    for name in ('code-review', 'simplify', 'init', 'deep-research', 'update-config'):
+        assert scrub.skill_name(name) == name
