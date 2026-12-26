@@ -1,6 +1,7 @@
 """Type into a specific Zellij pane, or read what it shows.
 
-Zellij 0.41 actions only reach the focused pane of an attached client, so
+Zellij before 0.44 can only type into, and read, the focused pane of an
+attached client, and a remote target may still have one. So on every version
 this attaches a short-lived client when none is attached, moves focus until
 the target pane has it, then types the line and presses Enter.
 
@@ -9,8 +10,10 @@ one a prompt answer holds for its whole claim, look and type sequence.
 """
 import contextlib
 import fcntl
+import functools
 import os
 import pty
+import re
 import shutil
 import struct
 import subprocess
@@ -33,6 +36,22 @@ def _action(session, *args):
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout if result.returncode == 0 else None
+
+
+def _zellij_version():
+    """(major, minor) of the zellij on PATH, or None when it doesn't say."""
+    try:
+        result = subprocess.run(["zellij", "--version"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.search(r"(\d+)\.(\d+)", result.stdout)
+    return (int(found[1]), int(found[2])) if found else None
+
+
+def _dump_args(version, path):
+    """`dump-screen` into PATH. Zellij 0.44 replaced the positional path with --path and refuses the old form.
+    An unknown VERSION is taken for a current one."""
+    return ["dump-screen", path] if version and version < (0, 44) else ["dump-screen", "--path", path]
 
 
 def focused_panes(session):
@@ -140,6 +159,11 @@ class _Pane:
     def __init__(self, session):
         self.session = session
 
+    @functools.cached_property
+    def _version(self):
+        """Read once per attachment, not per process: Zellij can be upgraded under a running helper."""
+        return _zellij_version()
+
     def dump(self, pane):
         """The visible text of PANE, or None when it can't be focused or read."""
         folder = tempfile.mkdtemp(prefix="devbox-screen-")
@@ -147,7 +171,7 @@ class _Pane:
             if not _focus(self.session, str(pane)):
                 return None
             path = os.path.join(folder, "screen.txt")
-            if _action(self.session, "dump-screen", path) is None:
+            if _action(self.session, *_dump_args(self._version, path)) is None:
                 return None
             with open(path, errors="replace") as f:
                 return f.read()
