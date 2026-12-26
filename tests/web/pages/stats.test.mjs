@@ -8,7 +8,15 @@ import {installDom} from './_dom.mjs';
 
 const {render} = await ui('index.js');
 
-const settle = () => new Promise((r) => setTimeout(r, 60));  // Preact runs effects after a frame, at most 35 ms
+// Preact runs effects after a frame, which without requestAnimationFrame is a 35 ms timer that then arms a
+// second one: a stalled event loop can let a longer sleep here end between the two. Make the frame an
+// immediate, so that waiting follows the event loop's order and not the clock.
+(await import('preact')).options.requestAnimationFrame = (flush) => setImmediate(flush);
+
+/** Lets a click or an answer reach the screen: render, effects, then what those effects caused. */
+async function settle() {
+  for (let turn = 0; turn < 3; turn++) await new Promise((r) => setImmediate(r));
+}
 
 const summary = (sessions) => ({
   sessions: {total: sessions, by_role: {}, by_agent: {}, by_env_type: {}, by_family_effort: {},
