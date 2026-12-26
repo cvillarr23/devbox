@@ -5,6 +5,18 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 cluster="${KIND_CLUSTER:-devbox}"
 
+# x11vnc walks every possible file descriptor at startup, so under a kind node's unlimited
+# default it never answers. 1048576 is what a container gets from Docker.
+limit_open_files() {
+  local node
+  for node in $(kind get nodes --name "$cluster"); do
+    docker exec "$node" sh -c 'mkdir -p /etc/systemd/system/containerd.service.d &&
+      printf "[Service]\nLimitNOFILE=1048576\n" >/etc/systemd/system/containerd.service.d/nofile.conf &&
+      systemctl daemon-reload && systemctl restart containerd'
+  done
+  kubectl wait --for=condition=Ready nodes --all --timeout=2m
+}
+
 install_profile() {
   local node
   for node in $(kind get nodes --name "$cluster"); do
@@ -20,18 +32,7 @@ deploy() {
   kubectl -n devbox rollout status deployment/devbox --timeout=5m
 }
 
-probe_vnc() {
-  kubectl -n devbox exec -i deployment/devbox -- sh -c 'echo "nofile: $(ulimit -n)"; ps -eo pid,pcpu,stat,wchan:32,time,args | grep -E "[x]11vnc|[X]vfb"; python3 -' <<'PY' || true
-import socket, time
-start = time.time()
-with socket.create_connection(('127.0.0.1', 5900), 5) as vnc:
-    vnc.settimeout(90)
-    print('greeting', vnc.recv(12), 'after', round(time.time() - start, 1), 's')
-PY
-}
-
 dump_state() {
-  probe_vnc
   kubectl -n devbox get pods -o wide || true
   kubectl -n devbox describe pods || true
   kubectl -n devbox logs deployment/devbox --tail=200 || true
@@ -45,6 +46,7 @@ cleanup() {
 }
 
 trap cleanup EXIT
+limit_open_files
 install_profile
 deploy
 kubectl -n devbox port-forward deployment/devbox 17680:7680 >/dev/null &
