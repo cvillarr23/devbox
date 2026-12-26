@@ -1,0 +1,100 @@
+// The measurements. A classic script, so it can also be injected into the dashboard's own terminal page.
+// A "pane" is {term, type(text)}: an xterm.js Terminal and a function that sends keys to its session.
+(() => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const CHARS = 'abcdefghijklmnopqrstuvwxyz';
+
+  function percentiles(values) {
+    const v = [...values].sort((a, b) => a - b);
+    const at = (p) => (v.length ? Math.round(v[Math.min(v.length - 1, Math.floor(v.length * p))] * 10) / 10 : null);
+    return {n: v.length, p50: at(.5), p95: at(.95), max: v.length ? Math.round(v[v.length - 1] * 10) / 10 : null};
+  }
+
+  // Every line of the visible screen.
+  function screen(term) {
+    const b = term.buffer.active;
+    return Array.from({length: term.rows}, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) || '');
+  }
+
+  // Resolves with the time of the first render after which TEST holds, or null after TIMEOUT.
+  function rendered(term, test, timeout) {
+    return new Promise((resolve) => {
+      const done = (value) => { sub.dispose(); clearTimeout(timer); resolve(value); };
+      const sub = term.onRender(() => { if (test()) done(performance.now()); });
+      const timer = setTimeout(() => done(null), timeout);
+    });
+  }
+
+  const cell = (term, x, y) => term.buffer.active.getLine(y)?.getCell(x)?.getChars();
+
+  // The longest gap between animation frames until the returned function is called.
+  function watchFrames() {
+    let last = performance.now(), worst = 0, on = true;
+    const tick = (now) => { worst = Math.max(worst, now - last); last = now; if (on) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    return () => { on = false; return Math.round(Math.max(worst, performance.now() - last)); };
+  }
+
+  async function run(pane, line, wait = 1200) { pane.type(line + '\r'); await sleep(wait); }
+
+  // The attach has drawn and gone quiet for a second.
+  async function settled(term, limit = 30000) {
+    const start = performance.now();
+    let last = start, seen = false;
+    const sub = term.onWriteParsed(() => { last = performance.now(); seen = true; });
+    while (performance.now() - start < limit && !(seen && performance.now() - last > 1000)) await sleep(100);
+    sub.dispose();
+  }
+
+  // Types COUNT keys; each one's time runs from the send to the render that shows it at the cursor.
+  async function keys(pane, count, gap, stop = () => false) {
+    const {term} = pane, times = [];
+    let lost = 0, missed = 0;  // missed: in a row
+    for (let i = 0; i < count && missed < 5 && !stop(); i++) {
+      if (i % 40 === 39) { pane.type('\r'); await sleep(200); }
+      const b = term.buffer.active, x = b.cursorX, y = b.baseY + b.cursorY, c = CHARS[i % 26];
+      const seen = rendered(term, () => cell(term, x, y) === c, 3000), t0 = performance.now();
+      pane.type(c);
+      const t1 = await seen;
+      if (t1 === null) { lost++; missed++; } else { times.push(t1 - t0); missed = 0; }
+      await sleep(gap + (i * 7) % 11);  // off the display's frame rhythm
+    }
+    return {...percentiles(times), lost};
+  }
+
+  // The session's shell pane fills the terminal, once per session: the action is a toggle.
+  const full = new Set();
+  async function fullscreen(pane) {
+    await settled(pane.term);
+    if (full.has(pane.slot)) return;
+    full.add(pane.slot);
+    const shows = (text) => screen(pane.term).some((l) => l.includes(text));
+    const ready = rendered(pane.term, () => shows('KIT-READY'), 20000);
+    pane.type("printf 'KIT-%s\\n' READY\r");
+    if (await ready === null) throw new Error('the shell did not start');
+    for (let i = 0; i < 2 && !shows('FULLSCREEN'); i++) await run(pane, 'zellij action toggle-fullscreen');
+  }
+
+  async function echo(pane, count = 200) {
+    await fullscreen(pane);
+    await run(pane, 'clear; cat >/dev/null');
+    const result = await keys(pane, count, 35);
+    pane.type('\x03');
+    return result;
+  }
+
+  // Types in one Zellij pane while the pane below prints 50 MB.
+  async function flood(pane, mb = 50) {
+    await settled(pane.term);
+    const text = 'the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox';
+    await run(pane, `zellij action new-pane -d down -- sh -c 'sleep 4; yes "${text}" | head -c ${mb}000000; echo; echo KIT-END; sleep 600'; zellij action move-focus up`, 1500);
+    await run(pane, 'clear; cat >/dev/null');
+    const ended = () => screen(pane.term).some((l) => l.includes('KIT-END') && !l.includes('sleep'));
+    await rendered(pane.term, () => screen(pane.term).some((l) => l.includes('quick brown') && !l.includes('sleep')), 15000);
+    const stopFrames = watchFrames(), t0 = performance.now();
+    const result = await keys(pane, 400, 30, ended);
+    return {...result, worst_frame_ms: stopFrames(), seconds: Math.round(performance.now() - t0) / 1000, ended: ended()};
+  }
+
+  window.kitBench = {sleep, percentiles, screen, rendered, watchFrames, run, settled, fullscreen, keys, echo, flood};
+})();

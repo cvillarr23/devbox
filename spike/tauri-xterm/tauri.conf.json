@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "kit-tauri",
+  "version": "0.0.0",
+  "identifier": "dev.devbox.kit",
+  "build": {"frontendDist": "../page/dist"},
+  "app": {
+    "withGlobalTauri": true,
+    "security": {"csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"},
+    "windows": [{"title": "Kit", "width": 1280, "height": 860, "alwaysOnTop": true, "backgroundThrottling": "disabled"}]
+  }
+}

@@ -1,0 +1,68 @@
+name: Desktop spike kit
+on:
+  push:
+    branches: [spike/265-desktop-prototype]
+permissions:
+  contents: read
+concurrency:
+  group: spike-kit
+  cancel-in-progress: true
+jobs:
+  kit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, name: linux-x86_64}
+          - {os: macos-15, name: macos-arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      ZELLIJ_VERSION: 0.41.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri fonts-dejavu-core xvfb
+          curl --retry 3 -fsSLo /tmp/ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+          sudo install -m755 /tmp/ttyd /usr/local/bin/ttyd
+      - name: macOS tools
+        if: runner.os == 'macOS'
+        run: brew install ttyd
+      - name: Zellij
+        run: |
+          case "$RUNNER_OS" in Linux) t=x86_64-unknown-linux-musl;; *) t=aarch64-apple-darwin;; esac
+          curl --retry 3 -fsSL "https://github.com/zellij-org/zellij/releases/download/v$ZELLIJ_VERSION/zellij-$t.tar.gz" | tar xz -C /tmp zellij
+          sudo install -m755 /tmp/zellij /usr/local/bin/zellij
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            spike/target
+          key: spike-${{ matrix.name }}-${{ hashFiles('spike/Cargo.lock') }}
+      - name: Page and Electron
+        working-directory: spike
+        run: |
+          (cd page && npm ci && npm run build)
+          (cd electron && npm ci && npx --no-install install-electron)
+      - name: Hosts
+        working-directory: spike
+        run: rustup update stable --no-self-update && cargo +stable build --release --locked
+      - name: Assemble
+        run: |
+          spike/kit/assemble.sh desktop-spike-kit
+          tar czf desktop-spike-kit-${{ matrix.name }}.tar.gz desktop-spike-kit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-spike-kit-${{ matrix.name }}
+          path: desktop-spike-kit-${{ matrix.name }}.tar.gz
+          retention-days: 14
+      - name: Smoke test
+        timeout-minutes: 15
+        run: pip install -q -r requirements.txt && spike/kit/smoke.sh "$PWD/desktop-spike-kit"
