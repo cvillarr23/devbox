@@ -26,6 +26,15 @@ The `kind` workflow runs the same test against `deploy/kubernetes` in a [kind](h
 
 To check worker mode, start the same image with `bin/worker-entrypoint` and run `python tests/smoke/worker_smoke.py --container <name>`. It checks the readiness probe, that no server, ttyd or Chrome runs, and that a Claude and a Codex pane each end up with one agent record.
 
+`tests/smoke/pane_check.py` drives the installed Zellij as devbox does, with a fake agent: it spawns a session, reads the screen, answers a folder-trust prompt, sends a line to a pane without focus and past two viewers on different panes, then kills the session and restores it with its conversation. Run it for each Zellij version that a target may have. It keeps its home, state and Zellij sockets in a temporary directory, so it is safe beside live sessions. CI runs it in the image and against Homebrew's Zellij:
+
+```sh
+python tests/smoke/pane_check.py                                                  # this checkout, the zellij on PATH
+docker exec -i devbox-ci python3 - --scroll-region < tests/smoke/pane_check.py    # inside the image
+```
+
+`--scroll-region` also sends a scroll region whose top is below its bottom, and checks that the session survives. Zellij 0.41.2 crashes on it and the whole session ends, so pass it only for the image's own Zellij.
+
 For a Kubernetes deployment with an active port-forward:
 
 ```sh

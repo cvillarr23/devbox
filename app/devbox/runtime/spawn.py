@@ -875,8 +875,8 @@ def _create_detached(name, cwd, layout_file, env):
 
     `attach --create-background` can't take a layout and tab actions need a
     client, so a pty client creates the layout and is dropped once the session
-    has started. The session and the agent in it keep running. Zellij 0.46's client (Homebrew's on
-    a Mac) can ignore SIGTERM, so it is killed if it has not gone after a few seconds.
+    has started. The session and the agent in it keep running. Zellij 0.46's client can ignore
+    SIGTERM (seen on a Mac), so it is killed if it has not gone after a few seconds.
 
     """
     _refuse_a_taken_name(name, env)

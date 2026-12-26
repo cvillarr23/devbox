@@ -57,6 +57,12 @@ def test_no_zellij_pane_opens_on_a_new_home():
     assert {'show_startup_tips false', 'show_release_notes false', 'show_setup_screen false'} <= set(config)
 
 
+def test_a_nested_zellij_opens_no_question():
+    """The question takes the keys meant for the pane it covers."""
+    config = (Path(__file__).resolve().parents[3] / 'config/zellij.kdl').read_text()
+    assert 'nested_session_handling "never"' in config.splitlines()
+
+
 UUID = '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10'
 
 

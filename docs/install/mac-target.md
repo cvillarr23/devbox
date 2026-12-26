@@ -21,6 +21,8 @@ browser ── gateway container (ttyd, dashboard)
 
    `htop` is optional; the side pane falls back to `top`. Install Claude Code (and Codex) as you normally would, and log in once in Terminal.
 
+   **Upgrading Zellij later:** an upgrade from a Zellij older than 0.44 to 0.44 or later hides the running sessions: the new `zellij` can't see them, so devbox takes them for ended and starts a second copy of each. End the sessions in devbox first, then upgrade, then reconnect them. Check with `zellij --version`. Between 0.44 and 0.46.2 running sessions stay visible. The same goes for any SSH target.
+
 2. Turn on **System Settings → General → Sharing → Remote Login**, and allow your user (or the dedicated one below).
 
 3. Choose the account sessions run as:
