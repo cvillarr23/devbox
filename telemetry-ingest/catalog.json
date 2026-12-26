@@ -1215,6 +1215,7 @@
             "widget_todo",
             "widget_activity",
             "widget_notes",
+            "widget_files",
             "widget_work",
             "widget_git",
             "widget_settings",
@@ -1226,7 +1227,7 @@
       },
       "kind": "counter",
       "purpose": "Dashboard features used, counted by the page.",
-      "v": 2,
+      "v": 3,
       "value": {
         "max": 1000000000,
         "min": 0,

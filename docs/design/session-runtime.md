@@ -204,6 +204,7 @@ Everything an agent can do in a session already has a remote path, because the s
 | Session folder | The gateway makes `sessions/<name>/` when a session starts or comes back, and its first `meta` write makes the one on the workers pod. Hooks never make it, so a hook that runs as a killed agent exits cannot bring it back. A kill archives both copies, each to `sessions/.archive/<name>-<ns>` on its own side (see [Ended sessions on the target](#ended-sessions-on-the-target)) | gateway state; workers helper state |
 | `devbox msg send` | Request queued in the helper, answered by the gateway's router on the next `snapshot` | — |
 | Message delivery | Gateway calls `deliver`; while the workers pod is unreachable, messages wait in the gateway outbox and flush oldest-first on reconnect | workers inboxes; gateway outbox |
+| Uploads | The dashboard sends a file in chunks; the gateway relays each to the helper's `upload` operation, which writes it in the session's working directory | the session's checkout |
 | Urgent-message nudges | The helper nudges idle agents inside each `snapshot` | workers |
 | Session metadata | The gateway owns `meta.json` and mirrors it to the helper's `meta` operation on connect, on spawn and after each change | gateway state, copy in workers state |
 | Notes | Request relayed to the gateway | gateway state |

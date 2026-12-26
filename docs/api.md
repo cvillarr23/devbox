@@ -86,7 +86,7 @@ action** checks and most 404s have a plain-text body.
 
 ```json
 {"version": "0.32.44", "features": ["events-stream", "answer", "input", "messages", "links", "ports", "terminal-viewers",
-              "browser"],
+              "uploads", "browser"],
  "auth_mode": "token", "user_actions": "all", "token_port": false,
  "public_url": "https://devbox.example.com", "server_time": 1767614405.2}
 ```
@@ -254,6 +254,18 @@ to this one.
 `GET /api/messages/edges` (**dashboard**) answers `{"edges": [{"from_uid", "to_uid", "count", "last_at"}]}`: how many
 messages each running session's agents sent another running session, and when the last one went. It never holds
 message text. The dashboard's own messages and the gateway's notices are not counted.
+
+`POST /api/sessions/{name}/uploads` (**user action**) writes a file into the session's working directory, as
+`.devbox-uploads/{name}/<file name>`, a chunk per request:
+`{"id", "name", "size", "offset", "data"}`. `id` is 32 hex digits the client picks for the file, `size` the whole
+file's bytes (at most 25 MiB) and `data` up to 512 KiB in base64, starting at byte `offset`. It answers
+`{"received"}`, the bytes that have arrived. The next chunk starts there, also after a chunk was lost or sent twice.
+Once all have, it answers `{"received", "path", "name"}`: devbox picks the final name, which keeps only letters, digits,
+`.`, `_` and `-` and gets a number when it is taken. It is 413 for a larger file, 400 when the unfinished file or the
+working directory is gone, 503 when the remote target is offline, and 501 when its helper needs `devbox env bootstrap`.
+
+`DELETE /api/sessions/{name}/uploads/{upload_id}` (**user action**) drops an unfinished upload and answers
+`{"cancelled": true}`.
 
 ## Links, browser and environments
 
