@@ -330,3 +330,72 @@ async def test_add_never_replaces_an_existing_name(dashboard):
     headers = {"Origin": client.origin}
     r = await client.put("/api/environments/box?create=1", json={"type": "ssh", "host": "other"}, headers=headers)
     assert r.status == 409
+
+
+KUBE = {"type": "kubernetes", "namespace": "dev", "selector": "app=ws", "container": "ws"}
+LINKS = {"Grafana": "https://grafana.example.com/d/x?ns={namespace}&pod={pod}",
+         "Logs": "https://logs.example.com/?ctx={context}&q=%7B{session}%7D&raw={\"a\":1}&env={environment}&c={container}"}
+
+
+@pytest.mark.parametrize("links", [
+    ["https://example.com"],
+    {"": "https://example.com"},
+    {"x" * 41: "https://example.com"},
+    {"a=b": "https://example.com"},
+    {"a\nb": "https://example.com"},
+    {1: "https://example.com"},
+    {"a": "javascript:alert(1)"},
+    {"a": "grafana.example.com"},
+    {"a": "https://example.com/a b"},
+    {"a": "https://example.com/{namspace}"},
+    {"a": 7},
+    {"l%d" % i: "https://example.com" for i in range(9)},
+])
+def test_bad_links_are_refused(links):
+    with pytest.raises(ValueError, match="link"):
+        environments.validate("workers", {**KUBE, "links": links})
+
+
+def test_links_are_for_kubernetes_only():
+    with pytest.raises(ValueError, match="link"):
+        environments.validate("box", {"type": "ssh", "host": "box", "links": {"a": "https://example.com"}})
+
+
+def test_saving_an_environment_keeps_its_links_in_order(files):
+    environments.save("workers", {**KUBE, "links": LINKS})
+    assert list(environments.load()["workers"]["links"].items()) == list(LINKS.items())
+    environments.save("workers", {**KUBE, "links": {}})
+    assert "links" not in environments.load()["workers"]
+
+
+def test_links_fill_placeholders_percent_encoded_and_leave_other_braces():
+    values = {"namespace": "dev", "pod": "ws-1", "container": "ws", "environment": "workers", "session": "a b/&"}
+    assert environments.session_links(LINKS, values) == [
+        {"label": "Grafana", "url": "https://grafana.example.com/d/x?ns=dev&pod=ws-1"},
+        {"label": "Logs", "url": 'https://logs.example.com/?ctx=&q=%7Ba%20b%2F%26%7D&raw={"a":1}&env=workers&c=ws'}]
+
+
+def kube_session(rt, configured, **target):
+    rt.targets["workers"] = configured
+    rt.sessions["one"] = {"name": "one", "environment": "workers", "cwd": "/w", "port": 7690, "connection": "connected",
+                          "started_at": 1, "target": {**KUBE, "pod": "ws-7", **target}}
+
+
+@pytest.mark.asyncio
+async def test_a_kubernetes_session_lists_its_links(dashboard):
+    client, app = dashboard
+    kube_session(app["runtime"], {**KUBE, "links": {"Grafana": "https://g.example.com/{namespace}/{pod}"}})
+    entry = await (await client.get("/api/sessions/one")).json()
+    assert entry["links"] == [{"label": "Grafana", "url": "https://g.example.com/dev/ws-7"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured, target", [
+    (KUBE, {}),  # no links configured
+    ({**KUBE, "namespace": "other", "links": LINKS}, {}),  # retargeted since the session connected
+    ({"type": "ssh", "host": "box"}, {}),  # no longer a Kubernetes environment
+])
+async def test_a_session_without_links_omits_the_field(dashboard, configured, target):
+    client, app = dashboard
+    kube_session(app["runtime"], configured, **target)
+    assert "links" not in await (await client.get("/api/sessions/one")).json()

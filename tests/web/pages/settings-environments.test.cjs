@@ -39,3 +39,18 @@ test('default provider choices start with the built-in login and keep an unknown
   assert.deepEqual(E.providerOptions(providers,'gone'),[{value:'',label:'Claude plan · Codex login'},{value:'ollama',label:'Ollama'},
     {value:'p',label:'p'},{value:'gone',label:'gone'}]);
 });
+
+test('links are edited as Label = URL lines and only a kubernetes environment saves them',()=>{
+  const links={Grafana:'https://g.example.com/d?ns={namespace}&pod={pod}','Argo CD':'https://argo.example.com/'};
+  const text='Grafana = https://g.example.com/d?ns={namespace}&pod={pod}\nArgo CD = https://argo.example.com/';
+  assert.equal(E.linkLines(links),text);
+  assert.equal(E.linkLines(undefined),'');
+  const base={type:'kubernetes',namespace:'n',selector:'s',container:'c'};
+  assert.deepEqual(E.configFrom({...base,links:'\n'+text+'\n\n'}),{...base,links});
+  assert.deepEqual(E.configFrom({...base,links:''}),base);
+  assert.deepEqual(E.configFrom({type:'ssh',host:'h',links:text}),{type:'ssh',host:'h'});
+  // A line without '=' goes to the gateway as a label with no URL, which it refuses by name.
+  assert.deepEqual(E.configFrom({...base,links:'Grafana'}).links,{Grafana:''});
+  assert.throws(()=>E.configFrom({...base,links:'a = https://x\na = https://y'}),/two links labelled a/);
+  assert.deepEqual(E.rows({type:'kubernetes',config:{...base,context:'x',links}}).find(([k])=>k==='links'),['links','Grafana, Argo CD']);
+});
