@@ -25,10 +25,10 @@ def _path(name):
 
 def append(name, event, value=1, **fields):
     """Add one counter, EVENT with FIELDS, to session NAME's spool. Does nothing once the file is full.
-    Never raises: a counter must not break the hook that counts it."""
+    Never raises: a counter must not break the hook that counts it. A session folder that is gone stays gone."""
     line = json.dumps({"n": event, "f": fields, "v": value}, separators=(",", ":"), default=str) + "\n"
     try:
-        with store._locked(name):
+        with store._locked(name, create=False):
             if os.path.exists(_path(name)) and os.path.getsize(_path(name)) >= MAX_BYTES:
                 return
             created = not os.path.exists(_path(name))

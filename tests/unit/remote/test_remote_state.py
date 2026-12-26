@@ -2,6 +2,7 @@
 and the helper nudges its idle agents. The fake target runs the real helper (remote.rpc)
 against a second state directory."""
 import asyncio
+import functools
 import json
 import os
 import sys
@@ -193,6 +194,7 @@ async def test_typing_lease_is_mirrored_and_defers_the_helpers_nudge(pods, insta
     calls, done = _typed(monkeypatch)
     _agent(target, 'claude')
     _urgent_message(target, 'review')
+    store.ensure_uid('child', create=True)
     store.take_typing('child', 'tab-a')
     await rt._poll_remote('child', target)
     assert _helper_lease(target)['holder'] == 'tab-a'
@@ -208,6 +210,7 @@ async def test_typing_lease_is_mirrored_and_defers_the_helpers_nudge(pods, insta
 async def test_typing_lease_is_not_sent_to_a_helper_without_the_feature(pods):
     rt, target = pods
     target.features = frozenset(f for f in release.FEATURES if f != 'typing')
+    store.ensure_uid('child', create=True)
     store.take_typing('child', 'tab-a')
     await rt._poll_remote('child', target)
     snapshot = [r for r in target.requests if r['operation'] == 'snapshot'][0]
@@ -543,6 +546,7 @@ def test_cursors_taken_before_the_first_mirror_move_to_the_gateway_clock(pods, m
     from devbox.messaging import hook_context
     rt, target = pods
     monkeypatch.setattr(hook_context.time, 'time', lambda: 1000.0)  # the helper's clock
+    target.on_workers(functools.partial(store.ensure_uid, 'child', create=True))
     target.on_workers(hook_context.start_cursor, 'child')
     target.on_workers(hook_context.write_mirror, 'child', {'uid': 'u', 'now': 995.0, 'settings': {}, 'status': {}, 'needs': []})
     assert target.on_workers(hook_context._read_state, 'child')['needs_seen'] == 995.0

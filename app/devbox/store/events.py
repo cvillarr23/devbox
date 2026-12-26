@@ -103,22 +103,31 @@ def append(name, type, create=True, **fields):
 def read(name, type=None, limit=DEFAULT_LIMIT):
     """Newest-last list of the most recent LIMIT events, optionally of one type.
 
-    Reads the previous file too. A torn or non-JSON line is skipped.
+    Reads the previous file too. A torn or non-JSON line is skipped. A session
+    that ended has no events here, and reading does not bring its folder back.
     """
-    path = _path(name)
-    records = []
-    with store._locked(name):
-        for p in (path + ".1", path):
-            try:
-                with open(p) as f:
-                    lines = f.readlines()
-            except FileNotFoundError:
-                continue
-            for line in lines:
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(record, dict) and (type is None or record.get("type") == type):
-                    records.append(record)
+    try:
+        with store._locked(name, create=False):
+            records = _records(name, type)
+    except FileNotFoundError:
+        return []
     return records[-limit:] if limit else records
+
+
+def _records(name, type):
+    """Every event of NAME (of TYPE, if given), oldest first; caller holds the lock."""
+    path, records = _path(name), []
+    for p in (path + ".1", path):
+        try:
+            with open(p) as f:
+                lines = f.readlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(record, dict) and (type is None or record.get("type") == type):
+                records.append(record)
+    return records

@@ -20,6 +20,7 @@ SID = "98dbc0af-2413-431b-82e2-cc1781cc59fd"
 @pytest.fixture(autouse=True)
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVBOX_STATE_DIR", str(tmp_path))
+    (tmp_path / "sessions/s1").mkdir(parents=True)  # as the gateway does at session start; hooks never make it
     return tmp_path
 
 
@@ -313,6 +314,7 @@ def test_the_helper_bundle_alone_records_signals(tmp_path):
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "DEVBOX_STATE_DIR": str(tmp_path / "state"),
            "DEVBOX_CONFIG": str(tmp_path / "none.toml"), "ZELLIJ_SESSION_NAME": "s1", "ZELLIJ_PANE_ID": "3",
            "DEVBOX_STATUS_DEBUG": "1"}
+    (tmp_path / "state/sessions/s1").mkdir(parents=True)
     payload = json.dumps(event("PreCompact", trigger="auto"))
     done = subprocess.run([sys.executable, "-I", str(app / "devbox-status"), "hook", "--agent", "claude"],
                           input=payload, env=env, capture_output=True, text=True, cwd=tmp_path)

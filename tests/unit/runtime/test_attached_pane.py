@@ -25,6 +25,12 @@ def fake_proc(root, pid, argv, env, start=100):
         f.write("%d (claude x) %s\n" % (pid, " ".join(fields)))
 
 
+def make_folders(state):
+    """The session folders, as the gateway makes them at session start; hooks never do."""
+    for name in ("devbox", "fantasy-pm"):
+        os.makedirs(os.path.join(state, "sessions", name))
+
+
 class AttachedPaneTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -33,6 +39,7 @@ class AttachedPaneTest(unittest.TestCase):
         os.makedirs(self.proc)
         os.environ["DEVBOX_PROC_ROOT"] = self.proc
         os.environ["DEVBOX_STATE_DIR"] = self.state
+        make_folders(self.state)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -92,6 +99,7 @@ class CliRoutingTest(unittest.TestCase):
         self.proc = os.path.join(self.tmp.name, "proc")
         self.state = os.path.join(self.tmp.name, "state")
         os.makedirs(self.proc)
+        make_folders(self.state)
         fake_proc(self.proc, 10, ["/home/developer/.local/bin/claude", "attach", "0ed0a90c"],
                   {"ZELLIJ_SESSION_NAME": "devbox", "ZELLIJ_PANE_ID": "0"})
         # The job itself was launched from fantasy-pm.

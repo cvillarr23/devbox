@@ -865,11 +865,15 @@ async def session(request):
         if action == 'typing/release':
             return web.json_response({'released': await asyncio.to_thread(store.release_typing, name, holder)})
         had = await asyncio.to_thread(store.typing_holders, name)  # flock: off the event loop
-        lease = await asyncio.to_thread(store.take_typing, name, holder)  # takes it, or renews this holder's own
+        try:
+            lease = await asyncio.to_thread(store.take_typing, name, holder)  # takes it, or renews this holder's own
+        except FileNotFoundError:  # killed since the check above
+            raise _session_not_found(rt, name) from None
         via = data.get('via')
         if holder not in had:  # a burst of typing starts, not a renewal
             sessions = [name] + ([via] if isinstance(via, str) and via in rt.sessions and via != name else [])
-            await asyncio.to_thread(_audit_user_action, request, sessions, target=name, action='terminal_input', result='delivered')
+            await asyncio.to_thread(_audit_user_action, request, sessions, target=name, action='terminal_input', result='delivered',
+                                    create=False)  # off the event loop, so a kill may land first
         return web.json_response(lease)
     if action == 'status' and method == 'GET':
         return web.json_response(rt.status(name))

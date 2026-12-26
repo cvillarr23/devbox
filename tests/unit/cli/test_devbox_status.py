@@ -17,6 +17,7 @@ class DevboxStatusCliTest(unittest.TestCase):
         self.env = {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.tmp.name,
                     "DEVBOX_CONFIG": os.path.join(self.tmp.name, "none.toml"), "HOME": self.tmp.name,
                     "ZELLIJ_SESSION_NAME": "s1", "ZELLIJ_PANE_ID": "3"}
+        os.makedirs(os.path.join(self.tmp.name, "sessions", "s1"))  # as the gateway does at session start; hooks never make it
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -28,6 +29,10 @@ class DevboxStatusCliTest(unittest.TestCase):
             cmd = ["sh", "-c", " ".join(shlex.quote(c) for c in cmd)]
         data = payload if isinstance(payload, str) else json.dumps(payload)
         return subprocess.run(cmd, input=data, env=env or self.env, capture_output=True, text=True)
+
+    def recorded(self):
+        """Every file hooks left in the state dir's session folders."""
+        return [f for _, _, files in os.walk(os.path.join(self.tmp.name, "sessions")) for f in files]
 
     def entry(self):
         with open(os.path.join(self.tmp.name, "sessions", "s1", "agents", "3.json")) as f:
@@ -182,7 +187,7 @@ class DevboxStatusCliTest(unittest.TestCase):
         env = {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.tmp.name}
         r = self.hook({"hook_event_name": "Stop"}, env=env)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "sessions")))
+        self.assertEqual(self.recorded(), [])
 
     def claude_in_pane(self, pid):
         """A fake process table holding one devbox claude in s1:3, working in the temp dir."""
@@ -201,12 +206,24 @@ class DevboxStatusCliTest(unittest.TestCase):
     def test_claude_outside_devbox_in_the_same_cwd_is_not_recorded(self):
         env = self.claude_in_pane(os.getpid() + 100000)
         self.hook({"hook_event_name": "UserPromptSubmit", "cwd": self.tmp.name}, env=env)
-        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "sessions")))
+        self.assertEqual(self.recorded(), [])
 
     def test_claude_found_by_process_is_recorded_when_it_runs_the_hook(self):
         env = self.claude_in_pane(os.getpid())
         self.hook({"hook_event_name": "UserPromptSubmit", "cwd": self.tmp.name}, env=env)
         self.assertEqual(self.entry()["state"], "working")
+
+    def test_a_hook_after_a_kill_leaves_the_archived_folder_gone(self):
+        """A killed agent still runs its SessionEnd hook, just after the kill moved the session folder to the archive."""
+        folder = os.path.join(self.tmp.name, "sessions", "s1")
+        os.rename(folder, os.path.join(self.tmp.name, "archived"))
+        for payload in ({"hook_event_name": "SessionEnd", "reason": "other"}, {"hook_event_name": "SessionStart"},
+                        {"hook_event_name": "PostToolUse", "tool_name": "Bash"}, {"hook_event_name": "Stop"},
+                        {"hook_event_name": "UserPromptSubmit", "prompt": "hi"},
+                        {"hook_event_name": "PreCompact", "trigger": "auto"}):  # sets no state, only signals and a counter
+            r = self.hook(payload)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), payload)
+            self.assertFalse(os.path.exists(folder), payload)
 
     def test_garbage_input_still_exits_zero(self):
         for bad in ["not json", "", "[1,2]"]:
@@ -369,7 +386,6 @@ class TelemetryHookTest(DevboxStatusCliTest):
     def test_the_telemetry_step_costs_under_two_milliseconds(self):
         sys.path.insert(0, os.path.dirname(CLI))
         from devbox.cli import devbox_status
-        os.makedirs(os.path.join(self.tmp.name, "sessions", "s1"))
         took = []
         with mock.patch.dict(os.environ, {"DEVBOX_STATE_DIR": self.tmp.name}):
             for i in range(50):

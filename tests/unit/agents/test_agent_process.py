@@ -20,6 +20,7 @@ class ProcessTest(unittest.TestCase):
         self.env = patch.dict(os.environ, DEVBOX_PROC_ROOT=str(self.root / 'proc'), DEVBOX_STATE_DIR=str(self.root / 'state'))
         self.env.start()
         (self.root / 'proc').mkdir()
+        (self.root / 'state/sessions/work').mkdir(parents=True)  # as the gateway does at session start; hooks never make it
 
     def tearDown(self):
         self.env.stop()

@@ -29,6 +29,7 @@ def main(container):
     assert sh(container, f'test -e /proc/{orphan}', check=False).returncode != 0, 'orphan was not reaped'
     print('tini is process 1 and reaps orphans: passed')
     user_status = '$HOME/.local/share/devbox/devbox-status'
+    sh(container, 'mkdir -p "$DEVBOX_STATE_DIR/sessions/smoke"')  # the gateway makes it at session start; hooks never do
     for pane, agent in (('1', 'claude'), ('2', 'codex')):
         payload = json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': agent})
         for script in ('/opt/devbox/app/devbox-status', user_status):

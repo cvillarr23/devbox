@@ -201,6 +201,7 @@ Everything an agent can do in a session already has a remote path, because the s
 |---|---|---|
 | Session identity | Zellij session name equals devbox session name on both sides; `DEVBOX_SESSION` is set by `attach` | gateway `runtime.json` |
 | Status hooks | Hooks write agent records in the workers pod; the gateway reads them through `snapshot` every second | workers helper state |
+| Session folder | The gateway makes `sessions/<name>/` when a session starts or comes back, and its first `meta` write makes the one on the workers pod. Hooks never make it, so a hook that runs as a killed agent exits cannot bring it back | gateway state; workers helper state |
 | `devbox msg send` | Request queued in the helper, answered by the gateway's router on the next `snapshot` | — |
 | Message delivery | Gateway calls `deliver`; while the workers pod is unreachable, messages wait in the gateway outbox and flush oldest-first on reconnect | workers inboxes; gateway outbox |
 | Urgent-message nudges | The helper nudges idle agents inside each `snapshot` | workers |

@@ -456,6 +456,7 @@ class Runtime:
                      **({'panes': panes} if panes else {})}
             self.sessions[name] = entry
             self.save()
+            store.ensure_uid(name, create=True)  # before any agent runs: hooks never make the session folder
             if config['type'] == 'local' and panes:
                 store.write_panes(name, panes)
             command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-i', '127.0.0.1', '-p', str(port),
@@ -1837,7 +1838,7 @@ class Runtime:
                 unknown = {c for c in node['children'] if c in nodes and nodes[c].get('state') == 'unavailable'}
                 digest = await asyncio.to_thread(messages.digest_due, name, waiting, None, self.started_at, unknown,
                                                  _pm_cache(node))
-                if digest:
+                if digest and name in self.sessions:  # a kill may land during the thread; delivering remakes the folder
                     body, urgent, watch, fields = digest
                     await message_router._route(self, messages.DIGEST_SENDER, name, None, 'update', body,
                                                 'urgent' if urgent else 'quiet', watch, **fields)

@@ -5,6 +5,7 @@ run: the devbox state dir for local sessions, the helper's state dir on a
 managed target. The agent hook then only ever reads local files. Ids are a
 per-session sequence so `devbox-msg ack 12` stays easy to type.
 """
+import contextlib
 import json
 import os
 import re
@@ -280,10 +281,11 @@ def pending(name, pane, urgent_only=False):
 
 
 def ack(name, pane=None, ids=None):
-    """Mark messages read (all visible ones when IDS is None); return the ids acked."""
+    """Mark messages read (all visible ones when IDS is None); return the ids acked: none for a session that
+    ended, whose folder stays gone."""
     wanted = None if ids is None else {int(i) for i in ids}
     acked = []
-    with store._locked(name):
+    with contextlib.suppress(FileNotFoundError), store._locked(name, create=False):
         for message in inbox(name, pane, unread=True):
             if wanted is None or message["id"] in wanted:
                 message["read_at"] = time.time()
@@ -378,10 +380,24 @@ def _pane_agents(status, pane):
 
 
 def _mark_nudged(name, ids, now):
-    with store._locked(name):
+    """Mark IDS nudged; False when NAME ended meanwhile (its folder stays gone), so there is nobody to nudge."""
+    try:
+        with store._locked(name, create=False):
+            for message in _all(name):
+                if message["id"] in ids:
+                    message["nudged_at"] = now
+                    _write(name, message)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _unmark_nudged(name, ids):
+    """Let a later pass nudge the unread ones of IDS again. A session that ended needs none, and its folder stays gone."""
+    with contextlib.suppress(FileNotFoundError), store._locked(name, create=False):
         for message in _all(name):
-            if message["id"] in ids:
-                message["nudged_at"] = now
+            if message["id"] in ids and not message["read_at"]:
+                message["nudged_at"] = None
                 _write(name, message)
 
 
@@ -395,11 +411,7 @@ def _type_nudge(type_line, name, pane, line, ids, now):
     if typed is False:
         for i in ids:
             _retry_at[(name, i)] = now + NUDGE_RETRY
-        with store._locked(name):
-            for message in _all(name):
-                if message["id"] in ids and not message["read_at"]:
-                    message["nudged_at"] = None
-                    _write(name, message)
+        _unmark_nudged(name, ids)
 
 
 def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
@@ -422,7 +434,8 @@ def nudge_due(name, get_status, type_line=None, now=None, still_needed=None):
             by_pane.setdefault(pane, []).append(message)
     if not by_pane:
         return []
-    _mark_nudged(name, {m["id"] for nudged in by_pane.values() for m in nudged}, now)
+    if not _mark_nudged(name, {m["id"] for nudged in by_pane.values() for m in nudged}, now):
+        return []
     if type_line is None:
         from devbox.agents import pane_input
         type_line = pane_input.type_line
@@ -996,10 +1009,11 @@ def _wake_watch(items):
 
 
 def _log_wake(name, items, now):
-    """A `digest` record in NAME's log naming the events that woke it, for the dashboard. Best effort."""
+    """A `digest` record in NAME's log naming the events that woke it, for the dashboard. Best effort:
+    a session that ended meanwhile gets none, and its folder stays gone."""
     counts = {group: sum(1 for i in items if i["group"] == group) for group in GROUPS}
     try:
-        events.append(name, "digest", at=now, woke=True, reasons=[m for i in _wakers(items) for m in i["marks"]],
+        events.append(name, "digest", create=False, at=now, woke=True, reasons=[m for i in _wakers(items) for m in i["marks"]],
                       held_min=int((now - _first_wake(items, now)) // 60), **counts)
     except (OSError, ValueError) as exc:
         print("devbox: could not log the wake of %s: %s" % (name, exc), file=sys.stderr, flush=True)

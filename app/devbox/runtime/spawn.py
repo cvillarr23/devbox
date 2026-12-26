@@ -830,7 +830,8 @@ def watch_trust(name, cwd):
 
 
 def _watch_trust(name, cwd, sleep=time.sleep, clock=time.monotonic):
-    """Record a `trust` prompt if the agent pane shows the trust dialog and no hook came."""
+    """Record a `trust` prompt if the agent pane shows the trust dialog and no hook came. A session killed
+    meanwhile gets none, and its folder stays gone."""
     start = clock()
     sleep(TRUST_AFTER)
     while clock() - start < TRUST_UNTIL:
@@ -839,7 +840,8 @@ def _watch_trust(name, cwd, sleep=time.sleep, clock=time.monotonic):
         screen = pane_input.dump_screen(name, AGENT_PANE)
         if screen and prompt_templates.signature_matches("claude", "trust", screen):
             if not store.reported_panes(name):
-                store.write_prompt(name, AGENT_PANE, "claude", "trust", source="screen", trust={"path": cwd})
+                with contextlib.suppress(FileNotFoundError):
+                    store.write_prompt(name, AGENT_PANE, "claude", "trust", create=False, source="screen", trust={"path": cwd})
             return
         sleep(TRUST_EVERY)
 

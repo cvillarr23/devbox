@@ -38,6 +38,7 @@ def hook(env, script, agent, pane, event):
 @pytest.mark.parametrize('agent,pane', [('claude', 1), ('codex', 2)])
 def test_managed_and_user_hooks_make_one_record_per_pane(worker, agent, pane):
     managed = APP / 'devbox-status'
+    (Path(worker['DEVBOX_STATE_DIR']) / 'sessions/w1').mkdir(parents=True)  # as the gateway does at session start; hooks never make it
     user = Path(worker['HOME']) / '.local/share/devbox/devbox-status'
     assert user.exists()
     for script in (managed, user):

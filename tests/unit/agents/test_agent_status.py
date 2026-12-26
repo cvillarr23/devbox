@@ -47,6 +47,7 @@ class AgentStatusTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ["DEVBOX_STATE_DIR"] = self.tmp.name
+        store.ensure_uid("s1", create=True)  # as the gateway does at session start; hooks never make it
 
     def tearDown(self):
         self.tmp.cleanup()

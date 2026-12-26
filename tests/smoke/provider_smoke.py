@@ -152,6 +152,7 @@ def run(claude, record):
     with mock_anthropic.MockProvider() as mock:
         env = session_env(root, cfg, mock.url)
         os.environ['DEVBOX_STATE_DIR'] = env['DEVBOX_STATE_DIR']
+        store.ensure_uid(SESSION, create=True)  # the gateway does this at session start; hooks never make the folder
         pid, fd = pty.fork()
         if pid == 0:
             os.chdir(work)
