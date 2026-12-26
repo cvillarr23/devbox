@@ -197,7 +197,7 @@ async def gateway(tmp_path, monkeypatch, repo):
     monkeypatch.setattr(spawn, 'start_agent', lambda name, cwd, spec, prompt, key=None: started.append((name, cwd, spec, prompt)))
     rt = runtime.Runtime()
 
-    async def fake_ensure(name, target='local', cwd=''):
+    async def fake_ensure(name, target='local', cwd='', **_):
         rt.sessions[name] = {'name': name, 'port': 7700 + len(rt.sessions), 'connection': 'connected',
                              'environment': target, 'target': {'type': 'local'}, 'cwd': cwd or str(repo),
                              'started_at': 1}

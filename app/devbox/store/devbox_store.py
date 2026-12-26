@@ -22,6 +22,7 @@ from devbox.agents import codex_daemon
 from devbox.agents import hook_signals
 from devbox.agents import proc_info
 from devbox.agents import prompt_templates
+from devbox.store import pane_layouts
 from devbox.store import work_items
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -1108,6 +1109,21 @@ def read_spawn(name):
     except ValueError:
         return {}
     return spawned if isinstance(spawned, dict) else {}
+
+
+def write_panes(name, spec):
+    """Record the pane layout the session was created with, so resume and restore rebuild it. Apart from
+    spawn.json, whose presence means the session was spawned with an agent."""
+    with _locked(name):
+        _atomic_write(os.path.join(session_dir(name), "panes.json"), json.dumps(spec) + "\n")
+
+
+def read_panes(name):
+    """The layout write_panes recorded, or None for a session without a usable one."""
+    try:
+        return pane_layouts.parse_spec(json.loads(_read(os.path.join(session_dir(name), "panes.json")) or "null"))
+    except ValueError:
+        return None
 
 
 def read_resume(name):

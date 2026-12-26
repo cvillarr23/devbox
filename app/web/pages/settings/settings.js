@@ -11,6 +11,7 @@ import {UpdatesSection, SecuritySection, AboutSection, TelemetrySection, Collect
 import {PairingSection} from './settings-pairing-section.js';
 import {Fields, FieldsCard} from './settings-fields.js';
 import {ServicesPane, WidgetsSection, RestartBanner, RestartCard} from './settings-panes.js';
+import {SessionLayoutsSection} from './settings-session-layouts-card.js';
 
 const {DEFAULT, layout, parseHash, hashFor, search, hitCount} = window.devboxSettingsCategories;
 const THEME_OPTIONS = THEMES.map((t) => ({value: t.id, label: themeText(t)}));
@@ -102,6 +103,7 @@ const CARD_VIEW = {
   fields: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}/>`,
   attention: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}/>`,
   appearance: (card, ctx) => html`<${AppearanceSection} settings=${card.settings} onSave=${ctx.saveAll}/>`,
+  layouts: (card, ctx) => html`<${SessionLayoutsSection} stored=${ctx.hidden['sessions.layouts']} error=${ctx.error} onSave=${ctx.saveAll}/>`,
   widgets: (card, ctx) => html`<${WidgetsSection} stored=${ctx.hidden['widgets.layout']} onSave=${ctx.saveAll}/>`,
   telemetry: (card, ctx) => html`<${FieldsCard} card=${card} onSave=${ctx.save}><${TelemetryBlocks}/><${CollectorSection}/><//>`,
   security: (card, ctx) => html`<${Section} title=${card.title} heading=${2}><${SecuritySection} about=${ctx.about}/><//>`,
@@ -180,7 +182,7 @@ function App() {
   const filtering = filter.trim() !== '';
   useScrollTo(route, filtering);
   const current = categories.find((c) => c.id === (route.category || DEFAULT));
-  const ctx = {about, hidden: settings.data ? settings.data.hidden : {}, save: settings.save, saveAll: settings.saveAll};
+  const ctx = {about, hidden: settings.data ? settings.data.hidden : {}, save: settings.save, saveAll: settings.saveAll, error: settings.error};
   const nav = html`<${CategoryNav} categories=${categories} current=${route.category || (filtering ? '' : DEFAULT)} groups=${current.cards.map((c) => ({id: c.id, title: c.title}))}
     onGroup=${jump} filter=${filter} onFilter=${setFilter} hits=${hitsByCategory(hits)}/>`;
   const header = html`<p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>

@@ -405,7 +405,7 @@ def test_doctor_checks_the_providers_cli(home, monkeypatch):
 
 def test_widget_layout_default_is_hidden_validated_and_merged_by_level(home):
     key = "widgets.layout"
-    assert settings_registry.hidden_values() == {key: {}, "telemetry.enabled": False}
+    assert settings_registry.hidden_values() == {key: {}, "sessions.layouts": {}, "telemetry.enabled": False}
     assert all(s["key"] != key for sec in settings_registry.describe() for s in sec["settings"])
     worker = {"order": ["needs", "notes"], "hidden": ["usage"], "closed": {"notes": True}}
     settings_registry.update({key: {"worker": worker}})

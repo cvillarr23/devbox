@@ -192,8 +192,30 @@ The page has a category list on the left: General, Agents, Attention, Messages, 
 | OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
 | Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` |
 | Default sidebar layout per level (Settings → Widgets, or a session's layout menu) | `widgets.layout` | none | At once |
+| Panes new sessions start with ([Session layouts](#session-layouts)) | `sessions.layouts` | none | New sessions |
 
 Privacy & security also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out). System has **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
+
+### Session layouts
+
+Settings → General → **Session layouts** picks the panes a new session starts with, for each kind:
+
+| Kind | Which sessions | Default |
+| --- | --- | --- |
+| `child` | Spawned by another session | `one` |
+| `pm` | Spawned with `--workflow pm`, with or without a parent | `three` |
+| `manual` | Started by hand: from the dashboard, a top-level spawn, or a scratch shell | `three` |
+
+`one` is the agent alone. `three` is the agent beside a shell and `htop` (`top` without it). A custom layout puts up to 4 panes, each a shell or a command, stacked to the right of the agent, and gives the agent 30 to 90 percent of the width. The agent pane is always there, first. Settings refuses an invalid layout with the reason, and an invalid value written into a config file is ignored.
+
+```toml
+[sessions]
+layouts = '{"child": "logs", "custom": {"logs": {"agent_width": 70, "side": [{"command": ""}, {"command": "tail -f app.log"}]}}}'
+```
+
+A layout's commands run in the sessions that use it, on the gateway or on a remote target. Only the dashboard can save the setting (an agent on the control socket can't), along with anyone who can edit the config files.
+
+A session keeps the layout it was created with: resume, restore after a gateway or pod restart, and a hand-over to a successor all use it, whatever the setting says by then, and a session that later becomes a PM keeps it too. Sessions from before this setting keep three panes. A remote target whose helper predates it also gives three panes until it is updated (`devbox env bootstrap <name>`).
 
 **Environments** lists every target with the file it comes from and has **Test**, **Bootstrap** and **Doctor** for each one. Test reaches the target (for Kubernetes, finds its one ready pod), prints its `python3` version and greets the helper without installing anything; when the helper is missing or another release it says so, and Bootstrap installs or updates it (the same as `devbox env bootstrap <name>`). Doctor shows `devbox doctor` as the target's helper sees it.
 
