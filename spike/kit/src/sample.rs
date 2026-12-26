@@ -75,3 +75,26 @@ fn memory(pid: Pid) -> Option<u64> {
     let done = unsafe { libc::proc_pid_rusage(pid.as_u32() as i32, libc::RUSAGE_INFO_V2, (&mut info as *mut libc::rusage_info_v2).cast()) };
     (done == 0).then_some(info.ri_phys_footprint)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use std::time::Duration;
+
+    #[test]
+    fn a_busy_grandchild_counts_as_its_hosts_load() {
+        let mut sampler = Sampler::new();
+        let mut host = Command::new("sh").args(["-c", "sh -c 'while :; do :; done' & wait"]).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let before = sampler.take(host.id());
+        std::thread::sleep(Duration::from_secs(1));
+        let after = sampler.take(host.id());
+        let _ = Command::new("pkill").args(["-P", &host.id().to_string()]).status();
+        let _ = host.kill();
+        let _ = host.wait();
+        let busy = after.cpu_ms - before.cpu_ms;
+        assert!((600..1400).contains(&busy), "{busy} ms of CPU in one second");
+        assert!(after.bytes > 0 && after.processes == 2, "{} bytes, {} processes", after.bytes, after.processes);
+    }
+}

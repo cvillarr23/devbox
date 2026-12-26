@@ -14,7 +14,7 @@ async fn measure(cfg: &Config) -> Result<Value, String> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let terminal = Terminal::attach(cfg, cfg.slots[0], 140, 45, move |data| drop(tx.send((Instant::now(), data.to_vec())))).await?;
     quiet(&mut rx).await;
-    for line in ["zellij action toggle-fullscreen\r", "clear; cat >/dev/null\r"] {
+    for line in ["until zellij action toggle-fullscreen; do sleep .1; done\r", "clear; cat >/dev/null\r"] {
         terminal.write(line);
         sleep(Duration::from_millis(1200)).await;
     }

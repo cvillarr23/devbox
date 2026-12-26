@@ -48,6 +48,13 @@ fn resize(host: State<'_, Host>, id: u32, cols: u16, rows: u16) {
 }
 
 #[tauri::command]
+fn flow(host: State<'_, Host>, id: u32, on: bool) {
+    if let Some(terminal) = host.terminals.lock().unwrap().get(&id) {
+        terminal.flow(on);
+    }
+}
+
+#[tauri::command]
 fn close(host: State<'_, Host>, id: u32) {
     host.terminals.lock().unwrap().remove(&id);
 }
@@ -92,7 +99,7 @@ fn main() {
     link::emit(&serde_json::json!({"result": {"versions": {"tauri": tauri::VERSION, "webview": tauri::webview_version().ok()}}}));
     tauri::Builder::default()
         .manage(host)
-        .invoke_handler(tauri::generate_handler![config, open, write, resize, close, raw, raw_ack, emit])
+        .invoke_handler(tauri::generate_handler![config, open, write, resize, flow, close, raw, raw_ack, emit])
         .run(tauri::generate_context!())
         .expect("window");
 }

@@ -14,14 +14,29 @@
     glInfo = ctx ? String(ctx.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : ctx.RENDERER)) : 'unknown';
   }
 
+  // Writes to the terminal, and pauses the session's output while more than HIGH batches wait to be drawn.
+  // The limits are those of ttyd's own page.
+  function paced(p, batch = 100000, high = 10, low = 4) {
+    let written = 0, waiting = 0, paused = false;
+    const pause = (on) => { if (paused !== on) { paused = on; host.flow(p.id, !on); } };
+    return (data) => {
+      written += data.byteLength;
+      if (written <= batch) { p.term.write(data); return; }
+      written = 0;
+      waiting++;
+      p.term.write(data, () => { waiting--; if (waiting < low) pause(false); });
+      if (waiting > high) pause(true);
+    };
+  }
+
   // One terminal on SLOT; slot null gives a bare terminal with no session.
-  async function pane(slot, cols, rows) {
+  async function pane(slot, cols, rows, gl = true) {
     const el = root.appendChild(document.createElement('div'));
     const term = new window.Terminal({...OPTIONS, cols, rows});
     term.open(el);
-    if (cfg.renderer === 'webgl') addWebgl(term);
+    if (gl && cfg.renderer === 'webgl') addWebgl(term);
     const p = {term, id: ++next, slot, el};
-    p.attach = (onData = (d) => term.write(d)) => host.open(p.id, slot, term.cols, term.rows, onData);
+    p.attach = (onData = paced(p)) => host.open(p.id, slot, term.cols, term.rows, onData);
     p.type = (text) => host.write(p.id, text);
     if (slot !== null) term.onData(p.type);  // typing, and the terminal's own answers to queries
     p.detach = () => host.close(p.id);
@@ -107,6 +122,44 @@
     return {panes: panes.length};
   }
 
+  async function sampled(name) {
+    await B.sleep(3000);
+    host.emit({mark: 'idle', name, seconds: cfg.idle_seconds});
+    await B.sleep(cfg.idle_seconds * 1000 + 500);
+  }
+
+  async function quietShell(p) { await B.fullscreen(p); await B.run(p, 'clear; cat >/dev/null'); }
+
+  // Shows a background pane in place of CURRENT: time until its first draw.
+  async function show(p, current) {
+    const drawn = B.rendered(p.term, () => true, 5000), t0 = performance.now();
+    current.el.style.display = 'none';
+    p.el.style.display = '';
+    if (cfg.renderer === 'webgl') addWebgl(p.term);
+    const t1 = await drawn;
+    return t1 === null ? null : t1 - t0;
+  }
+
+  // One pane on screen, first alone and then with every other session connected behind it.
+  // A background terminal reads its output but has no renderer until it's shown.
+  async function background() {
+    const [first, ...rest] = cfg.slots;
+    const front = await pane(first, 140, 45);
+    await quietShell(front);
+    await sampled('load_alone');
+    const behind = await Promise.all(rest.map((slot) => pane(slot, 140, 45, false)));
+    await Promise.all(behind.map(quietShell));
+    for (const p of behind) p.el.style.display = 'none';
+    await sampled('load_with_background');
+    const took = [];
+    let current = front;
+    for (const p of behind.slice(0, 10)) { took.push(await show(p, current)); current = p; await B.sleep(300); }
+    for (const p of [front, ...behind]) p.type('\x03');
+    await B.sleep(500);
+    await Promise.all([front, ...behind].map((p) => p.remove()));
+    return {sessions: behind.length, show: B.percentiles(took.filter((t) => t !== null)), not_drawn: took.filter((t) => t === null).length};
+  }
+
   // For the checks by hand. Runs until the window is closed.
   async function manual() {
     const p = await pane(cfg.slots[0], 140, 45);
@@ -125,9 +178,10 @@
     resize: () => withPane(cfg.slots[2], (p) => resize(p)),
     raw,
     manual,
+    background,
     flood: () => withPane(cfg.slots[1], (p) => B.flood(p)),
   };
-  for (const name of cfg.steps || Object.keys(steps).filter((s) => s !== 'manual')) {
+  for (const name of cfg.steps || Object.keys(steps).filter((s) => !['manual', 'background'].includes(s))) {
     try { host.emit({result: {[name]: await steps[name]()}}); } catch (e) { host.emit({result: {[name]: {error: String(e && e.message || e)}}}); }
   }
   host.emit({result: {env: {webgl: glInfo, user_agent: navigator.userAgent, device_pixel_ratio: devicePixelRatio, visible: document.visibilityState}}});

@@ -59,6 +59,11 @@ impl Gateway {
     }
 }
 
+/// For trying the kit out; numbers from a quick run aren't results.
+pub fn quick() -> bool {
+    std::env::var_os("KIT_QUICK").is_some()
+}
+
 /// Sessions the kit started. Dropping this kills them.
 pub struct Scratch<'a> {
     gateway: &'a Gateway,
@@ -80,8 +85,7 @@ impl<'a> Scratch<'a> {
     }
 
     pub fn config(&self, renderer: &str, mode: &str, steps: Option<Vec<String>>) -> Config {
-        // For trying the kit out; numbers from a quick run aren't results.
-        let quick = std::env::var_os("KIT_QUICK").is_some();
+        let quick = quick();
         Config {
             url: self.gateway.url.clone(),
             token: self.gateway.token.clone(),
@@ -95,12 +99,31 @@ impl<'a> Scratch<'a> {
     }
 }
 
+impl Scratch<'_> {
+    /// Kills the sessions, trying again for a while. An error names those that are still there.
+    pub fn end(mut self) -> Result<(), String> {
+        self.kill_all();
+        if self.names.is_empty() {
+            return Ok(());
+        }
+        Err(format!("couldn't kill {}. Please kill them from the dashboard", std::mem::take(&mut self.names).join(", ")))
+    }
+
+    fn kill_all(&mut self) {
+        for attempt in 0..3 {
+            if attempt > 0 && !self.names.is_empty() {
+                std::thread::sleep(Duration::from_secs(5));
+            }
+            self.names.retain(|name| !self.gateway.kill(name));
+        }
+    }
+}
+
 impl Drop for Scratch<'_> {
     fn drop(&mut self) {
+        self.kill_all();
         for name in &self.names {
-            if !self.gateway.kill(name) {
-                eprintln!("  Couldn't kill the scratch session {name}. Please kill it from the dashboard.");
-            }
+            eprintln!("  Couldn't kill the scratch session {name}. Please kill it from the dashboard.");
         }
     }
 }

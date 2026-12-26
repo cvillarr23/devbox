@@ -204,31 +204,35 @@ async fn fullscreen(kit: &Kits, id: usize, slot: u16, cx: &mut AsyncWindowContex
     }
     for _ in 0..2 {
         if !shows_line(kit, id, "FULLSCREEN", cx) {
-            run(kit, id, "zellij action toggle-fullscreen", cx).await?;
+            run(kit, id, "until zellij action toggle-fullscreen; do sleep .1; done", cx).await?;
         }
     }
     Ok(())
 }
 
-/// Types COUNT keys; each one's time runs from the send to the end of the paint that shows it at the cursor.
-async fn keys(kit: &Kits, id: usize, count: usize, gap: u64, stop_at: Option<&str>, cx: &mut AsyncWindowContext) -> Result<Value> {
+/// Types COUNT keys from START; each one's time runs from the send to the end of the paint that shows it in its cell.
+/// The cell is counted, not read from the cursor, which is elsewhere while Zellij redraws another pane.
+async fn keys(kit: &Kits, id: usize, start: Cell, count: usize, gap: u64, stop_at: Option<&str>, cx: &mut AsyncWindowContext) -> Result<Value> {
     let (mut times, mut lost, mut missed) = (vec![], 0, 0);
+    let mut at = start;
     for i in 0..count {
         if missed == 5 || stop_at.is_some_and(|text| shows_line(kit, id, text, cx)) {
             break;
         }
         if i % 40 == 39 {
             type_text(kit, id, "\r", cx)?;
+            at = Cell::new(at.line + 1, start.column);
             sleep(200, cx).await;
         }
         let key = (b'a' + (i % 26) as u8) as char;
         let (painted, seen) = oneshot::channel();
         let sent = with(kit, cx, |kit, _| {
-            kit.watch = Some(Watch { pane: id, at: kit.pane(id).cursor(), key, painted });
+            kit.watch = Some(Watch { pane: id, at, key, painted });
             let sent = Instant::now();
             kit.pane(id).type_text(&key.to_string());
             sent
         })?;
+        at.column += 1;
         let limit = cx.background_executor().timer(Duration::from_secs(3));
         match futures::future::select(seen, limit).await {
             futures::future::Either::Left((Ok(at), _)) => {
@@ -258,7 +262,8 @@ async fn echo(kit: &Kits, cx: &mut AsyncWindowContext) -> Result<Value> {
     let id = open(kit, Some(slot), LARGE, cx).await?;
     fullscreen(kit, id, slot, cx).await?;
     run(kit, id, "clear; cat >/dev/null", cx).await?;
-    let result = keys(kit, id, 200, 35, None, cx).await?;
+    let start = with(kit, cx, |kit, _| kit.pane(id).cursor())?;
+    let result = keys(kit, id, start, 200, 35, None, cx).await?;
     type_text(kit, id, "\x03", cx)?;
     sleep(300, cx).await;
     close(kit, id, cx)?;
@@ -270,16 +275,20 @@ async fn flood(kit: &Kits, cx: &mut AsyncWindowContext) -> Result<Value> {
     let id = open(kit, Some(slot), LARGE, cx).await?;
     settled(kit, cx).await?;
     let text = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox";
-    let print = format!("sleep 4; yes \"{text}\" | head -c 50000000; echo; echo KIT-END; sleep 600");
-    run(kit, id, &format!("zellij action new-pane -d down -- sh -c '{print}'; zellij action move-focus up"), cx).await?;
+    let print = format!("sleep 6; for i in 1 2 3 4; do yes \"{text}\" | head -c 50000000; done; echo; echo KIT-END; sleep 600");
+    run(kit, id, &format!("until zellij action new-pane -d down -- sh -c '{print}'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done"), cx).await?;
     run(kit, id, "clear; cat >/dev/null", cx).await?;
+    let first = with(kit, cx, |kit, _| kit.pane(id).cursor())?;
+    if first.line.0 > LARGE.rows as i32 / 2 {
+        return Err("the upper pane did not get the focus".into());
+    }
     let limit = Instant::now() + Duration::from_secs(15);
     while Instant::now() < limit && !shows_line(kit, id, "quick brown", cx) {
         sleep(16, cx).await;
     }
     let frames = Frames::watch(cx)?;
     let start = Instant::now();
-    let mut result = keys(kit, id, 400, 30, Some("KIT-END"), cx).await?;
+    let mut result = keys(kit, id, first, 400, 30, Some("KIT-END"), cx).await?;
     result["worst_frame_ms"] = frames.stop().into();
     result["seconds"] = start.elapsed().as_secs_f64().into();
     result["ended"] = shows_line(kit, id, "KIT-END", cx).into();

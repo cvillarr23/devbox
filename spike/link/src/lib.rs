@@ -101,6 +101,11 @@ impl Terminal {
         self.send(b'1', serde_json::json!({"columns": cols, "rows": rows}).to_string().as_bytes());
     }
 
+    /// Asks ttyd to pause or resume the session's output.
+    pub fn flow(&self, on: bool) {
+        self.send(if on { b'3' } else { b'2' }, &[]);
+    }
+
     pub fn close(&self) {
         let _ = self.tx.send(Message::Close(None));
     }

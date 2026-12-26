@@ -7,6 +7,7 @@ if (window.__TAURI__) (() => {
     open: (id, slot, cols, rows, onData) => invoke('open', {id, slot, cols, rows, onData: channel(onData)}),
     write: (id, text) => invoke('write', {id, text}),
     resize: (id, cols, rows) => invoke('resize', {id, cols, rows}),
+    flow: (id, on) => invoke('flow', {id, on}),
     close: (id) => invoke('close', {id}),
     raw: (mb, onData) => new Promise((resolve, reject) => {
       const take = channel(async (data) => { await onData(data); if (await invoke('raw_ack')) resolve(); });

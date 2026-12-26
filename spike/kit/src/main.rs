@@ -2,6 +2,8 @@
 mod gateway;
 mod probe;
 mod sample;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod update;
 
 use gateway::{Gateway, Scratch};
 use sample::Sampler;
@@ -14,8 +16,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const SESSIONS: usize = 8;
+const BACKGROUND: usize = 20;
 const HOST_LIMIT: Duration = Duration::from_secs(600);
 static STOP: AtomicBool = AtomicBool::new(false);
+static LEFT_BEHIND: AtomicBool = AtomicBool::new(false);
 
 struct Candidate {
     name: &'static str,
@@ -35,24 +39,40 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let home = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).ok_or("can't find the kit's folder")?;
-    // Names of candidates to run; none means all.
-    let only: Vec<String> = std::env::args().skip(1).collect();
+    // Names of candidates to run (none means all), and --no-checks to leave out the checks by hand.
+    let (flags, only): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|a| a.starts_with("--"));
+    let by_hand = !flags.iter().any(|f| f == "--no-checks") && std::io::stdin().is_terminal();
     let (url, token) = ask()?;
     let gateway = Gateway::new(&url, &token);
-    let mut results = json!({"machine": machine(), "gateway": gateway.check()?, "candidates": {}, "checklist": {}});
-    println!("\nThe gateway answers. This takes about 15 minutes. Leave the test windows uncovered and don't type.");
-    println!("The kit starts {SESSIONS} scratch sessions named kit-... at a time and kills them afterwards.\n");
+    let mut results = json!({"machine": machine(), "gateway": gateway.check()?, "candidates": {}, "background": {}, "checklist": {}});
+    println!("\nThe gateway answers. This takes about 20 minutes. Leave the test windows uncovered and don't type.");
+    println!("The kit starts up to {} scratch sessions named kit-... at a time and kills them afterwards.\n", BACKGROUND + 1);
     results["network_only"] = measured(probe_step(&gateway));
     let wanted = |c: &Candidate| (only.is_empty() || only.iter().any(|o| o == c.name)) && !STOP.load(Ordering::Relaxed);
     let candidates = candidates(&home);
     for candidate in candidates.iter().filter(|c| wanted(c)) {
         println!("{}", candidate.name);
-        results["candidates"][candidate.name] = measured(run_candidate(&gateway, candidate, None));
+        results["candidates"][candidate.name] = measured(run_candidate(&gateway, candidate, SESSIONS, None));
         save(&home, &results, &gateway)?;
     }
-    if std::io::stdin().is_terminal() && !STOP.load(Ordering::Relaxed) {
-        results["checklist"] = checklist(&gateway, &candidates)?;
+    for candidate in candidates.iter().filter(|c| wanted(c) && BACKGROUND_CANDIDATES.contains(&c.name)) {
+        println!("{} with background sessions", candidate.name);
+        results["background"][candidate.name] = measured(run_candidate(&gateway, candidate, background_sessions() + 1, Some(vec!["background".into()])));
+        save(&home, &results, &gateway)?;
     }
+    let mac = cfg!(target_os = "macos") && only.is_empty() && !STOP.load(Ordering::Relaxed);
+    if mac {
+        println!("keychain after an update");
+        results["update"] = json!({"keychain": update::keychain(&home)});
+        println!("  {}", results["update"]);
+    }
+    if by_hand && !STOP.load(Ordering::Relaxed) {
+        results["checklist"] = checklist(&gateway, &candidates)?;
+        if mac {
+            results["update"]["notifications"] = measured(update::notifications(&home, answer));
+        }
+    }
+    results["sessions_left_behind"] = LEFT_BEHIND.load(Ordering::Relaxed).into();
     let path = save(&home, &results, &gateway)?;
     println!("\nDone. Results: {}", path.display());
     Ok(())
@@ -124,13 +144,27 @@ fn probe_step(gateway: &Gateway) -> Result<Value, String> {
     Ok(result)
 }
 
-fn run_candidate(gateway: &Gateway, candidate: &Candidate, steps: Option<Vec<String>>) -> Result<Value, String> {
-    let scratch = Scratch::start(gateway, SESSIONS)?;
+const BACKGROUND_CANDIDATES: &[&str] = &["tauri-webgl", "electron-webgl"];
+
+fn background_sessions() -> usize {
+    if gateway::quick() { 6 } else { BACKGROUND }
+}
+
+fn run_candidate(gateway: &Gateway, candidate: &Candidate, sessions: usize, steps: Option<Vec<String>>) -> Result<Value, String> {
+    // For trying single steps out, such as KIT_STEPS=echo,flood.
+    let steps = steps.or_else(|| Some(std::env::var("KIT_STEPS").ok()?.split(',').map(String::from).collect()));
+    let scratch = Scratch::start(gateway, sessions)?;
     let mut sampler = Sampler::new();
     let mut host = start_host(candidate, &scratch.config(candidate.renderer, candidate.mode, steps))?;
     let result = follow_host(&mut host, &mut sampler);
     let _ = host.kill();
     let _ = host.wait();
+    // A session that can't be ended may be stuck and hold up others on that gateway, so nothing more is started.
+    if let Err(error) = scratch.end() {
+        eprintln!("  {error}. The kit stops here.");
+        LEFT_BEHIND.store(true, Ordering::Relaxed);
+        STOP.store(true, Ordering::Relaxed);
+    }
     result
 }
 
@@ -172,8 +206,9 @@ fn follow_host(host: &mut Child, sampler: &mut Sampler) -> Result<Value, String>
         };
         if let Some(seconds) = message["seconds"].as_u64().filter(|_| message["mark"] == "idle") {
             let load = sample_idle(sampler, host.id(), seconds);
-            println!("  idle_load: {load}");
-            results.insert("idle_load".into(), load);
+            let name = message["name"].as_str().unwrap_or("idle_load");
+            println!("  {name}: {load}");
+            results.insert(name.into(), load);
         }
         for (name, value) in message["result"].as_object().into_iter().flatten() {
             println!("  {name}: {value}");

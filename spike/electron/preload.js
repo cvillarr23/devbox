@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('kitHost', {
   open: (id, slot, cols, rows, onData) => { sinks.set(id, onData); return ipcRenderer.invoke('open', id, slot, cols, rows); },
   write: (id, text) => ipcRenderer.send('write', id, text),
   resize: (id, cols, rows) => ipcRenderer.invoke('resize', id, cols, rows),
+  flow: (id, on) => ipcRenderer.send('flow', id, on),
   close: (id) => { sinks.delete(id); return ipcRenderer.invoke('close', id); },
   raw: (mb, onData) => { rawSink = onData; return ipcRenderer.invoke('raw', mb); },
   emit: (msg) => ipcRenderer.send('emit', msg),

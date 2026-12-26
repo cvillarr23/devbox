@@ -46,14 +46,18 @@
     sub.dispose();
   }
 
-  // Types COUNT keys; each one's time runs from the send to the render that shows it at the cursor.
-  async function keys(pane, count, gap, stop = () => false) {
+  const cursor = (term) => { const b = term.buffer.active; return {x: b.cursorX, y: b.baseY + b.cursorY}; };
+
+  // Types COUNT keys from START; each one's time runs from the send to the render that shows it in its cell.
+  // The cell is counted, not read from the cursor, which is elsewhere while Zellij redraws another pane.
+  async function keys(pane, start, count, gap, stop = () => false) {
     const {term} = pane, times = [];
+    let {x, y} = start;
     let lost = 0, missed = 0;  // missed: in a row
     for (let i = 0; i < count && missed < 5 && !stop(); i++) {
-      if (i % 40 === 39) { pane.type('\r'); await sleep(200); }
-      const b = term.buffer.active, x = b.cursorX, y = b.baseY + b.cursorY, c = CHARS[i % 26];
-      const seen = rendered(term, () => cell(term, x, y) === c, 3000), t0 = performance.now();
+      if (i % 40 === 39) { pane.type('\r'); x = start.x; y++; await sleep(200); }
+      const at = {x: x++, y}, c = CHARS[i % 26];
+      const seen = rendered(term, () => cell(term, at.x, at.y) === c, 3000), t0 = performance.now();
       pane.type(c);
       const t1 = await seen;
       if (t1 === null) { lost++; missed++; } else { times.push(t1 - t0); missed = 0; }
@@ -72,27 +76,30 @@
     const ready = rendered(pane.term, () => shows('KIT-READY'), 20000);
     pane.type("printf 'KIT-%s\\n' READY\r");
     if (await ready === null) throw new Error('the shell did not start');
-    for (let i = 0; i < 2 && !shows('FULLSCREEN'); i++) await run(pane, 'zellij action toggle-fullscreen');
+    for (let i = 0; i < 2 && !shows('FULLSCREEN'); i++) await run(pane, 'until zellij action toggle-fullscreen; do sleep .1; done');
   }
 
   async function echo(pane, count = 200) {
     await fullscreen(pane);
     await run(pane, 'clear; cat >/dev/null');
-    const result = await keys(pane, count, 35);
+    const result = await keys(pane, cursor(pane.term), count, 35);
     pane.type('\x03');
     return result;
   }
 
-  // Types in one Zellij pane while the pane below prints 50 MB.
+  // Types in one Zellij pane while the pane below prints 50 MB, four times over so there are enough keys to count.
   async function flood(pane, mb = 50) {
     await settled(pane.term);
     const text = 'the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox';
-    await run(pane, `zellij action new-pane -d down -- sh -c 'sleep 4; yes "${text}" | head -c ${mb}000000; echo; echo KIT-END; sleep 600'; zellij action move-focus up`, 1500);
+    // Zellij sometimes answers "There is no active session!", so both actions are tried until they work.
+    await run(pane, `until zellij action new-pane -d down -- sh -c 'sleep 6; for i in 1 2 3 4; do yes "${text}" | head -c ${mb}000000; done; echo; echo KIT-END; sleep 600'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done`, 1500);
     await run(pane, 'clear; cat >/dev/null');
+    const start = cursor(pane.term);
+    if (start.y > pane.term.rows / 2) throw new Error('the upper pane did not get the focus');
     const ended = () => screen(pane.term).some((l) => l.includes('KIT-END') && !l.includes('sleep'));
     await rendered(pane.term, () => screen(pane.term).some((l) => l.includes('quick brown') && !l.includes('sleep')), 15000);
     const stopFrames = watchFrames(), t0 = performance.now();
-    const result = await keys(pane, 400, 30, ended);
+    const result = await keys(pane, start, 400, 30, ended);
     return {...result, worst_frame_ms: stopFrames(), seconds: Math.round(performance.now() - t0) / 1000, ended: ended()};
   }
 

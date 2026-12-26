@@ -46,6 +46,7 @@ function pageWindow() {
   ipcMain.handle('open', (_e, ...a) => open(win, ...a));
   ipcMain.on('write', (_e, id, text) => socks.get(id)?.send(Buffer.from('0' + text)));
   ipcMain.handle('resize', (_e, id, columns, rows) => socks.get(id)?.send(Buffer.from('1' + JSON.stringify({columns, rows}))));
+  ipcMain.on('flow', (_e, id, on) => socks.get(id)?.send(Buffer.from(on ? '3' : '2')));
   ipcMain.handle('close', (_e, id) => { socks.get(id)?.close(); socks.delete(id); });
   ipcMain.handle('raw', (_e, mb) => raw(win, mb));
   ipcMain.on('emit', (_e, msg) => { emit(msg); if (msg.done) app.quit(); });

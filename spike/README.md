@@ -6,6 +6,7 @@ Measures candidate terminal stacks for the desktop app against a real devbox gat
 - `tauri-xterm/`: Tauri 2, with a Rust core that owns the websockets.
 - `electron/`: the same page in Electron, plus the dashboard's own terminal page as the baseline.
 - `native/`: a gpui window with alacritty_terminal.
+- `update/`: a small Mac app in two versions, to see what survives an update signed ad hoc or with one's own certificate.
 - `kit/`: the runner. It asks for the gateway and token, creates scratch sessions, runs each candidate,
   samples CPU and memory, kills the sessions and writes `results.json`.
 - `dev/gateway.sh`: a throwaway local gateway for testing the kit.
