@@ -49,6 +49,12 @@ def test_the_spool_stops_at_its_cap_and_survives_junk(monkeypatch):
     counter_spool.append('missing-session', 'agent.compact')  # never raises
 
 
+def test_taking_the_spool_of_an_ended_session_does_not_bring_its_folder_back():
+    """The status hub takes every session's spool on a worker thread, so a take can land just after a kill."""
+    assert counter_spool.take('gone') == []
+    assert not Path(store.session_dir('gone')).exists()
+
+
 def test_spooled_counters_the_catalog_refuses_are_dropped_and_a_flood_is_cut(monkeypatch):
     monkeypatch.setattr(stats, 'MAX_SPOOLED', 2)
     stats.count_spooled([{'n': 'nope', 'f': {}, 'v': 1}, 'x', {'n': 'agent.compact', 'f': {'role': 'pm'}}, {'n': 'agent.compact', 'f': {'role': 'pm'}}])

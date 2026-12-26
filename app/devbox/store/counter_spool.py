@@ -86,10 +86,11 @@ def append_exception(name, source, exc):
 
 def take(name):
     """The counters in session NAME's spool, oldest first, as [{"n", "f", "v"}]. The file is emptied, so
-    each counter is handed over once. At most MAX_TAKEN; a torn line is skipped."""
+    each counter is handed over once. At most MAX_TAKEN; a torn line is skipped. A session that has
+    ended has none, and its folder is not brought back."""
     path = _path(name)
     try:
-        with store._locked(name):
+        with store._locked(name, create=False):
             with open(path) as f:
                 lines = f.readlines()
             os.truncate(path, 0)

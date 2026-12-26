@@ -12,6 +12,7 @@ with no root (`subscribe_all`, the gateway-wide stream) gets every session, plus
 """
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 
@@ -142,7 +143,20 @@ class StatusHub:
         spooled, rt.spooled_telemetry = rt.spooled_telemetry, {}
         statuses, metas, prs, counts, waits, judging = await asyncio.to_thread(self._compute, entries, remote_states, writes, spooled)
         self._update(entries, statuses, metas, prs, counts, waits, judging)
+        self._give_folders(statuses)
         self._warm_models()
+
+    def _give_folders(self, statuses):
+        """Make the folder of each live session that has an agent but has written nothing yet (a Codex without hooks,
+        a remote session behind an older helper), so the next tick can keep its records. Done here on the event
+        loop, where no kill can come between the check and the write."""
+        for name, status in statuses.items():
+            if not status.get('agents') or name not in self.runtime.sessions or os.path.isdir(store.session_dir(name)):
+                continue
+            try:
+                store.ensure_uid(name, create=True)
+            except (OSError, ValueError) as exc:
+                print('status hub: %s: could not make its folder: %s' % (name, exc), flush=True)
 
     def _warm_models(self):
         """Fetch the model list of each provider a session runs on and the cache lacks, in the background, so the
@@ -174,7 +188,8 @@ class StatusHub:
     def _compute(self, entries, remote_states, writes=None, spooled=None):
         """Worker thread: one /proc walk for every local session, then file reads only, besides the attention
         record changes the last tick queued. Widget counters and attention records are read for remote
-        sessions too: both live on the gateway."""
+        sessions too: both live on the gateway. A kill can archive a session's folder at any point of this, so
+        nothing here may create one: take the session lock with `create=False`."""
         _write_attention(writes or {})
         local = [n for n, e in entries.items() if e['local']]
         levels = (settings_registry.get('sessions.context_warn_tokens'), settings_registry.get('sessions.context_high_tokens'),
@@ -188,7 +203,7 @@ class StatusHub:
         for name, entry in entries.items():
             try:
                 if entry['local']:
-                    status = store.session_status(name, discovered)
+                    status = store.session_status(name, discovered, create=False)
                     status = {**status, 'unread': messages.unread_count(name),
                               'branch': store.session_branch(status, entry['cwd']),
                               'ports': _session_ports(listening, name)}
@@ -254,7 +269,7 @@ class StatusHub:
                 continue  # a gone parent's name, reused by a new session, hears nothing
             for action, prompt in changes:
                 try:
-                    events.append(parent, 'prompt', child=name, action=action, prompt_id=prompt['id'],
+                    events.append(parent, 'prompt', create=False, child=name, action=action, prompt_id=prompt['id'],
                                   prompt_type=prompt.get('type'), labels=_labels(prompt))
                 except (OSError, ValueError) as exc:
                     print('status hub: %s: could not log a prompt event: %s' % (name, exc), flush=True)
@@ -282,7 +297,7 @@ class StatusHub:
             if not parent or parent not in statuses or not store.link_valid(meta):
                 continue
             try:
-                events.append(parent, 'stuck', child=name, action=action, pid=record.get('pid'), state=record.get('state'),
+                events.append(parent, 'stuck', create=False, child=name, action=action, pid=record.get('pid'), state=record.get('state'),
                               command=record.get('command'), since=record.get('since'))
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a stuck event: %s' % (name, exc), flush=True)
@@ -304,7 +319,7 @@ class StatusHub:
             if not parent or parent not in statuses or not store.link_valid(meta):
                 continue
             try:
-                events.append(parent, 'child_started', child=name, child_uid=uid)
+                events.append(parent, 'child_started', create=False, child=name, child_uid=uid)
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a started event: %s' % (name, exc), flush=True)
 
@@ -317,7 +332,7 @@ class StatusHub:
                     if parent in statuses and store.link_valid(metas.get(n, {})) and statuses[n].get('state') != 'unavailable'}
         for kind, name, fields in self._stalls.update(children, time.time()):
             try:
-                events.append(parents[name], kind, child=name, **fields)
+                events.append(parents[name], kind, create=False, child=name, **fields)
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a %s event: %s' % (name, kind, exc), flush=True)
 
@@ -337,7 +352,7 @@ class StatusHub:
             for pane, signals in panes.items():
                 for kind, fields in _signal_records(before.get(name, {}).get(pane, {}), signals):
                     try:
-                        events.append(name, kind, pane=pane, **fields)
+                        events.append(name, kind, create=False, pane=pane, **fields)
                     except (OSError, ValueError) as exc:
                         print('status hub: %s: could not log a %s event: %s' % (name, kind, exc), flush=True)
 
@@ -370,7 +385,7 @@ class StatusHub:
             if not parent or parent not in statuses or not store.link_valid(meta):
                 continue
             try:
-                events.append(parent, 'context_high', child=name, pct=statuses[name]['usage'].get('pct'))
+                events.append(parent, 'context_high', create=False, child=name, pct=statuses[name]['usage'].get('pct'))
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not log a context event: %s' % (name, exc), flush=True)
 
@@ -599,11 +614,14 @@ def _attention_settings():
 
 
 def _write_attention(writes):
-    """Apply each session's queued attention record changes; one that fails waits for the next tick to ask again."""
+    """Apply each session's queued attention record changes; one that fails waits for the next tick to ask again.
+    One for a session whose folder is gone, killed since the last tick, is dropped."""
     for name, changes in writes.items():
         for change in changes:
             try:
-                store.update_attention(name, change)
+                store.update_attention(name, change, create=False)
+            except FileNotFoundError:
+                pass
             except (OSError, ValueError) as exc:
                 print('status hub: %s: could not update attention: %s' % (name, exc), flush=True)
 

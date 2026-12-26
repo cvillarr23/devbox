@@ -293,14 +293,17 @@ def parent_session(meta):
 def ensure_uid(name, create=False):
     """NAME's uid, giving the session a random one the first time. "" when the session has no folder,
     unless CREATE says NAME is a live session that just hasn't written anything yet."""
-    if not create and not os.path.isdir(session_dir(name)):
+    try:
+        with _locked(name, create):
+            meta = read_meta(name)
+            if not meta["uid"]:
+                meta["uid"] = uuid.uuid4().hex
+                _atomic_write(os.path.join(session_dir(name), "meta.json"), json.dumps(meta, indent=2) + "\n")
+            return meta["uid"]
+    except FileNotFoundError:
+        if create:
+            raise
         return ""
-    with _locked(name):
-        meta = read_meta(name)
-        if not meta["uid"]:
-            meta["uid"] = uuid.uuid4().hex
-            _atomic_write(os.path.join(session_dir(name), "meta.json"), json.dumps(meta, indent=2) + "\n")
-        return meta["uid"]
 
 
 def link_valid(meta):
@@ -503,10 +506,11 @@ def read_attention(name):
     return {**ATTENTION_DEFAULTS, **{k: v for k, v in stored.items() if k in ATTENTION_DEFAULTS}}
 
 
-def update_attention(name, change, base_rev=None):
+def update_attention(name, change, base_rev=None, create=True):
     """Apply CHANGE (record -> new record, or None for no change) under the session lock and bump rev.
-    With BASE_REV, refuse (AttentionConflict) when the record moved on since the caller read it."""
-    with _locked(name):
+    With BASE_REV, refuse (AttentionConflict) when the record moved on since the caller read it.
+    With CREATE False a session folder that is gone stays gone: FileNotFoundError."""
+    with _locked(name, create):
         record = read_attention(name)
         if base_rev is not None and int(base_rev) != record["rev"]:
             raise AttentionConflict(record)
@@ -711,8 +715,11 @@ def record_agent_event(name, pane, agent, payload, pid):
 
 
 def _ensure_agents_dir(adir):
+    """Make ADIR in its session folder. The caller's lock does not stop a kill from archiving that folder,
+    so this never makes the folder itself: FileNotFoundError."""
     if not os.path.isdir(adir):
-        os.makedirs(adir, exist_ok=True)
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(adir)
         _hand_to_owner(adir)
 
 
@@ -807,20 +814,20 @@ def _write_prompt_locked(name, pane, agent, kind, fields):
     return record
 
 
-def write_prompt(name, pane, agent, kind, **fields):
-    """Record a prompt seen without a hook (folder trust on screen, the Codex daemon)."""
+def write_prompt(name, pane, agent, kind, create=True, **fields):
+    """Record a prompt seen without a hook (folder trust on screen, the Codex daemon). With CREATE False a
+    session folder that is gone stays gone: FileNotFoundError."""
     if kind not in PROMPT_TYPES or agent not in AGENTS:
         raise ValueError("invalid prompt %s/%s" % (agent, kind))
-    with _locked(name):
-        if not os.path.isdir(_agents_dir(name)):
-            os.makedirs(_agents_dir(name), exist_ok=True)
-            _hand_to_owner(_agents_dir(name))
+    with _locked(name, create):
+        _ensure_agents_dir(_agents_dir(name))
         return _write_prompt_locked(name, str(pane), agent, kind, fields)
 
 
-def clear_prompt(name, pane, prompt_id=None):
-    """Remove PANE's prompt (only if its id is PROMPT_ID, when given); True if removed."""
-    with _locked(name):
+def clear_prompt(name, pane, prompt_id=None, create=True):
+    """Remove PANE's prompt (only if its id is PROMPT_ID, when given); True if removed. With CREATE False a
+    session folder that is gone stays gone: FileNotFoundError."""
+    with _locked(name, create):
         return _clear_prompt_locked(name, str(pane), prompt_id)
 
 
@@ -1153,11 +1160,44 @@ def read_resume(name):
     return None
 
 
-def session_status(name, discovered=None):
+def _drop_dead_agents(name, files):
+    """Remove the pane records FILES, whose agents are gone, with what else was kept for those panes.
+    A kill ends the agents just before it archives the folder, so the folder may be gone by now."""
+    with contextlib.suppress(FileNotFoundError), _locked(name, create=False):
+        for f in files:
+            for stale in (f, *(f[:-len(".json")] + suffix for suffix in (".prompt.json", ".tool.json", ".signals.json"))):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(os.path.join(_agents_dir(name), stale))
+
+
+def _record_daemon_agent(name, entry, previous, waiting_on, create):
+    """Keep what the Codex daemon says of one pane: ENTRY when it differs from PREVIOUS, and the prompt it is
+    WAITING_ON. With CREATE False nothing is kept for a session that has no folder."""
+    try:
+        if entry != previous:
+            _save_daemon_agent(name, entry, create)
+        _sync_daemon_prompt(name, entry["pane"], waiting_on, entry["session_id"], create)
+    except FileNotFoundError:
+        if create:
+            raise
+
+
+def _save_daemon_agent(name, entry, create):
+    """Keep ENTRY, what the Codex daemon says of its pane, as that pane's record."""
+    with _locked(name, create):
+        adir = _agents_dir(name)
+        _ensure_agents_dir(adir)
+        _atomic_write(os.path.join(adir, entry["pane"] + ".json"), json.dumps(entry) + "\n")
+        _write_resume(name, entry, {})
+
+
+def session_status(name, discovered=None, create=True):
     """{state, agents}: agents sorted by pane, dead agent processes dropped.
 
     DISCOVERED is agent_process.processes() when the caller already walked /proc
-    (the status hub does once per second for every session)."""
+    (the status hub does once per second for every session). What the Codex daemon says
+    is recorded in the session folder; with CREATE False only if there is one, since the
+    session may have ended meanwhile."""
     adir = _agents_dir(name)
     try:
         files = sorted(f for f in os.listdir(adir) if _is_pane_record(f))
@@ -1179,11 +1219,7 @@ def session_status(name, discovered=None):
             entry["state"] = "idle"
         agents.append(entry)
     if dead:
-        with _locked(name):
-            for f in dead:
-                for stale in (f, *(f[:-len(".json")] + suffix for suffix in (".prompt.json", ".tool.json", ".signals.json"))):
-                    with contextlib.suppress(FileNotFoundError):
-                        os.unlink(os.path.join(adir, stale))
+        _drop_dead_agents(name, dead)
     if discovered is None:
         discovered = agent_process.processes()
     records = codex_daemon.threads() if any(p["agent"] == "codex" and p["session"] == name for p in discovered) else []
@@ -1204,13 +1240,7 @@ def session_status(name, discovered=None):
                  "since": previous.get("since", now) if previous.get("state") == state else now,
                  "updated_at": thread.get("updatedAt") or previous.get("updated_at", now),
                  "acked": previous.get("acked", False) if previous.get("state") == state else False}
-        if entry != previous:
-            with _locked(name):
-                os.makedirs(adir, exist_ok=True)
-                _hand_to_owner(adir)
-                _atomic_write(os.path.join(adir, process["pane"] + ".json"), json.dumps(entry) + "\n")
-                _write_resume(name, entry, {})
-        _sync_daemon_prompt(name, process["pane"], codex_daemon.waiting_on(thread), thread["id"])
+        _record_daemon_agent(name, entry, previous, codex_daemon.waiting_on(thread), create)
         agents = [a for a in agents if a["pane"] != process["pane"] or a["agent"] != "codex"] + [entry]
     known = {(a["pane"], a["agent"]) for a in agents}
     agents.extend(a for a in agent_process.presence(name, discovered) if (a["pane"], a["agent"]) not in known)
@@ -1285,14 +1315,14 @@ def session_branch(status, cwd=""):
     return branch(cwd)
 
 
-def _sync_daemon_prompt(name, pane, waiting_on, thread_id):
+def _sync_daemon_prompt(name, pane, waiting_on, thread_id, create):
     """Codex's daemon says the thread waits on an approval or on input: keep a typed
     record when no hook wrote one, and drop it once the daemon stops waiting."""
     current = read_prompt(name, pane)
     if waiting_on and not current:
-        write_prompt(name, pane, "codex", waiting_on, source="daemon", agent_session_id=thread_id)
+        write_prompt(name, pane, "codex", waiting_on, create=create, source="daemon", agent_session_id=thread_id)
     elif not waiting_on and current and current.get("source") == "daemon":
-        clear_prompt(name, pane, current["id"])
+        clear_prompt(name, pane, current["id"], create=create)
 
 
 def _attach_signals(name, agents):
