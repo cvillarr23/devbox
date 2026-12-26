@@ -14,6 +14,7 @@ async fn measure(cfg: &Config) -> Result<Value, String> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let terminal = Terminal::attach(cfg, cfg.slots[0], 140, 45, move |data| drop(tx.send((Instant::now(), data.to_vec())))).await?;
     quiet(&mut rx).await;
+    shell_answers(&terminal, &mut rx).await?;
     for line in ["until zellij action toggle-fullscreen; do sleep .1; done\r", "clear; cat >/dev/null\r"] {
         terminal.write(line);
         sleep(Duration::from_millis(1200)).await;
@@ -54,6 +55,22 @@ async fn reattach(cfg: &Config) -> Result<Value, String> {
         terminal.close();
     }
     Ok(serde_json::json!({"first_output": link::percentiles(first), "last_output": link::percentiles(last)}))
+}
+
+/// Zellij can drop what is typed while a session is still starting, so this types until the shell answers.
+async fn shell_answers(terminal: &Terminal, rx: &mut mpsc::UnboundedReceiver<(Instant, Vec<u8>)>) -> Result<(), String> {
+    let mut output = String::new();
+    for _ in 0..15 {
+        terminal.write("\x15printf 'KIT-%s\\n' READY\r");
+        sleep(Duration::from_secs(2)).await;
+        while let Ok((_, data)) = rx.try_recv() {
+            output.push_str(&String::from_utf8_lossy(&data));
+        }
+        if output.contains("KIT-READY") {
+            return Ok(());
+        }
+    }
+    Err("the shell did not start".into())
 }
 
 /// Waits until output has arrived and then stopped for a second.

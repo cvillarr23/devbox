@@ -68,15 +68,22 @@
 
   // The session's shell pane fills the terminal, once per session: the action is a toggle.
   const full = new Set();
+  let asked = 0;
   async function fullscreen(pane) {
     await settled(pane.term);
     if (full.has(pane.slot)) return;
-    full.add(pane.slot);
     const shows = (text) => screen(pane.term).some((l) => l.includes(text));
-    const ready = rendered(pane.term, () => shows('KIT-READY'), 20000);
-    pane.type("printf 'KIT-%s\\n' READY\r");
-    if (await ready === null) throw new Error('the shell did not start');
-    for (let i = 0; i < 2 && !shows('FULLSCREEN'); i++) await run(pane, 'until zellij action toggle-fullscreen; do sleep .1; done');
+    // Zellij can drop what is typed while a session is still starting, so this types until the shell answers.
+    // A new word each time: an earlier step's answer doesn't show that the shell is free now.
+    const ready = `READY${++asked}`;
+    for (let i = 0; i < 15 && !shows(`KIT-${ready}`); i++) await run(pane, `\x15printf 'KIT-%s\\n' ${ready}`, 2000);
+    if (!shows(`KIT-${ready}`)) throw new Error('the shell did not start');
+    if (shows('FULLSCREEN')) { full.add(pane.slot); return; }
+    // Sent once and then waited for: on a slow server a second toggle would undo the first.
+    const filled = rendered(pane.term, () => shows('FULLSCREEN'), 60000);
+    await run(pane, 'until zellij action toggle-fullscreen; do sleep .1; done');
+    if (await filled === null) throw new Error('the pane did not fill the window');
+    full.add(pane.slot);
   }
 
   async function echo(pane, count = 200) {
@@ -92,14 +99,14 @@
     await settled(pane.term);
     const text = 'the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox';
     // Zellij sometimes answers "There is no active session!", so both actions are tried until they work.
-    const split = rendered(pane.term, () => screen(pane.term).some((l) => l.includes('KIT-SPLIT')), 15000);
-    pane.type(`until zellij action new-pane -d down -- sh -c 'sleep 8; for i in 1 2 3 4; do yes "${text}" | head -c ${mb}000000; done; echo; echo KIT-END; sleep 600'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done; printf 'KIT-%s\\n' SPLIT\r`);
+    const split = rendered(pane.term, () => screen(pane.term).some((l) => l.includes('KIT-SPLIT')), 30000);
+    pane.type(`until zellij action new-pane -d down -- sh -c 'sleep 12; for i in 1 2 3 4; do yes "${text}" | head -c ${mb}000000; done; echo; echo KIT-END; sleep 600'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done; printf 'KIT-%s\\n' SPLIT\r`);
     if (await split === null) throw new Error('Zellij did not split the screen');
     await run(pane, 'clear; cat >/dev/null');
     const start = cursor(pane.term);
     if (start.y > pane.term.rows / 2) throw new Error('the upper pane did not get the focus');
     const ended = () => screen(pane.term).some((l) => l.includes('KIT-END') && !l.includes('sleep'));
-    await rendered(pane.term, () => screen(pane.term).some((l) => l.includes('quick brown') && !l.includes('sleep')), 15000);
+    await rendered(pane.term, () => screen(pane.term).some((l) => l.includes('quick brown') && !l.includes('sleep')), 30000);
     const stopFrames = watchFrames(), t0 = performance.now();
     const result = await keys(pane, start, 400, 30, ended);
     return {...result, worst_frame_ms: stopFrames(), seconds: Math.round(performance.now() - t0) / 1000, ended: ended()};

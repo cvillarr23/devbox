@@ -108,18 +108,27 @@
   async function idle() {
     root.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
     const panes = await Promise.all(cfg.slots.map((slot) => pane(slot, 80, 24)));
-    await Promise.all(panes.map(async (p) => {
-      await B.fullscreen(p);
-      await B.run(p, 'clear; cat >/dev/null');
-    }));
-    await B.sleep(3000);
-    host.emit({mark: 'idle', seconds: cfg.idle_seconds});
-    await B.sleep(cfg.idle_seconds * 1000 + 500);
+    try {
+      await everyPane(panes, quietShell);
+      await B.sleep(3000);
+      host.emit({mark: 'idle', seconds: cfg.idle_seconds});
+      await B.sleep(cfg.idle_seconds * 1000 + 500);
+    } finally { await closeQuiet(panes); }
+    return {panes: panes.length};
+  }
+
+  // Waits for all of them, also when one fails, so nothing is still typing when the panes are closed.
+  async function everyPane(panes, fn) {
+    const failed = (await Promise.allSettled(panes.map(fn))).find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+
+  // The next steps use the same sessions, so their shells are freed and no small pane stays attached.
+  async function closeQuiet(panes) {
     for (const p of panes) p.type('\x03');
     await B.sleep(500);
     await Promise.all(panes.map((p) => p.remove()));
     root.style.gridTemplateColumns = '';
-    return {panes: panes.length};
   }
 
   async function sampled(name) {

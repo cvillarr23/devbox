@@ -9,6 +9,7 @@ use gpui::{canvas, div, point, prelude::*, px, rgb, size, App, AsyncWindowContex
 use link::{Config, Terminal};
 use pane::{Pane, Size, FONT};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::cell::Cell as Shared;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -193,21 +194,33 @@ async fn fullscreen(kit: &Kits, id: usize, slot: u16, cx: &mut AsyncWindowContex
     if with(kit, cx, |kit, _| kit.full.contains(&slot))? {
         return Ok(());
     }
-    with(kit, cx, |kit, _| kit.full.push(slot))?;
-    type_text(kit, id, "printf 'KIT-%s\\n' READY\r", cx)?;
-    let limit = Instant::now() + Duration::from_secs(20);
-    while !shows_line(kit, id, "KIT-READY", cx) {
+    // Zellij can drop what is typed while a session is still starting, so this types until the shell answers.
+    // A new word each time: an earlier step's answer doesn't show that the shell is free now.
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let word = format!("READY{}", ASKED.fetch_add(1, Ordering::Relaxed));
+    let answer = format!("KIT-{word}");
+    for _ in 0..15 {
+        if !shows_line(kit, id, &answer, cx) {
+            type_text(kit, id, &format!("\x15printf 'KIT-%s\\n' {word}\r"), cx)?;
+            sleep(2000, cx).await;
+        }
+    }
+    if !shows_line(kit, id, &answer, cx) {
+        return Err("the shell did not start".into());
+    }
+    if shows_line(kit, id, "FULLSCREEN", cx) {
+        return with(kit, cx, |kit, _| kit.full.push(slot));
+    }
+    // Sent once and then waited for: on a slow server a second toggle would undo the first.
+    run(kit, id, "until zellij action toggle-fullscreen; do sleep .1; done", cx).await?;
+    let limit = Instant::now() + Duration::from_secs(60);
+    while !shows_line(kit, id, "FULLSCREEN", cx) {
         if Instant::now() > limit {
-            return Err("the shell did not start".into());
+            return Err("the pane did not fill the window".into());
         }
         sleep(50, cx).await;
     }
-    for _ in 0..2 {
-        if !shows_line(kit, id, "FULLSCREEN", cx) {
-            run(kit, id, "until zellij action toggle-fullscreen; do sleep .1; done", cx).await?;
-        }
-    }
-    Ok(())
+    with(kit, cx, |kit, _| kit.full.push(slot))
 }
 
 /// Types COUNT keys from START; each one's time runs from the send to the end of the paint that shows it in its cell.
@@ -275,9 +288,9 @@ async fn flood(kit: &Kits, cx: &mut AsyncWindowContext) -> Result<Value> {
     let id = open(kit, Some(slot), LARGE, cx).await?;
     settled(kit, cx).await?;
     let text = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox";
-    let print = format!("sleep 8; for i in 1 2 3 4; do yes \"{text}\" | head -c 50000000; done; echo; echo KIT-END; sleep 600");
+    let print = format!("sleep 12; for i in 1 2 3 4; do yes \"{text}\" | head -c 50000000; done; echo; echo KIT-END; sleep 600");
     type_text(kit, id, &format!("until zellij action new-pane -d down -- sh -c '{print}'; do sleep .1; done; until zellij action move-focus up; do sleep .1; done; printf 'KIT-%s\\n' SPLIT\r"), cx)?;
-    let limit = Instant::now() + Duration::from_secs(15);
+    let limit = Instant::now() + Duration::from_secs(30);
     while !shows_line(kit, id, "KIT-SPLIT", cx) {
         if Instant::now() > limit {
             return Err("Zellij did not split the screen".into());
@@ -289,7 +302,7 @@ async fn flood(kit: &Kits, cx: &mut AsyncWindowContext) -> Result<Value> {
     if first.line.0 > LARGE.rows as i32 / 2 {
         return Err("the upper pane did not get the focus".into());
     }
-    let limit = Instant::now() + Duration::from_secs(15);
+    let limit = Instant::now() + Duration::from_secs(30);
     while Instant::now() < limit && !shows_line(kit, id, "quick brown", cx) {
         sleep(16, cx).await;
     }
@@ -332,14 +345,8 @@ async fn idle(kit: &Kits, cx: &mut AsyncWindowContext) -> Result<Value> {
     for slot in &slots {
         ids.push(open(kit, Some(*slot), SMALL, cx).await?);
     }
-    settled(kit, cx).await?;
-    for (id, slot) in ids.iter().zip(&slots) {
-        fullscreen(kit, *id, *slot, cx).await?;
-        type_text(kit, *id, "clear; cat >/dev/null\r", cx)?;
-    }
-    sleep(3000, cx).await;
-    link::emit(&json!({"mark": "idle", "seconds": seconds}));
-    sleep(u64::from(seconds) * 1000 + 500, cx).await;
+    let outcome = sit_idle(kit, &ids, &slots, seconds, cx).await;
+    // Also after a failure: the next steps use the same sessions.
     for id in &ids {
         type_text(kit, *id, "\x03", cx)?;
     }
@@ -347,7 +354,19 @@ async fn idle(kit: &Kits, cx: &mut AsyncWindowContext) -> Result<Value> {
     for id in &ids {
         close(kit, *id, cx)?;
     }
-    Ok(json!({"panes": ids.len()}))
+    outcome.map(|()| json!({"panes": ids.len()}))
+}
+
+async fn sit_idle(kit: &Kits, ids: &[usize], slots: &[u16], seconds: u32, cx: &mut AsyncWindowContext) -> Result<()> {
+    settled(kit, cx).await?;
+    for (id, slot) in ids.iter().zip(slots) {
+        fullscreen(kit, *id, *slot, cx).await?;
+        type_text(kit, *id, "clear; cat >/dev/null\r", cx)?;
+    }
+    sleep(3000, cx).await;
+    link::emit(&json!({"mark": "idle", "seconds": seconds}));
+    sleep(u64::from(seconds) * 1000 + 500, cx).await;
+    Ok(())
 }
 
 /// The longest gap between frames while it runs.

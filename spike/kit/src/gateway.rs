@@ -76,12 +76,28 @@ impl<'a> Scratch<'a> {
         let mut scratch = Self { gateway, names: vec![], slots: vec![] };
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() % 100_000_000;
         for i in 0..count {
-            let name = format!("kit-{stamp}-{i}");
-            // Recorded first: a create that fails halfway may still have made the session.
-            scratch.names.push(name.clone());
-            scratch.slots.push(gateway.create(&name)?);
+            let slot = scratch.create(&format!("kit-{stamp}-{i}"))?;
+            scratch.slots.push(slot);
         }
         Ok(scratch)
+    }
+
+    /// A busy gateway sometimes fails to start a session, so this tries three times, each under a name of its own.
+    fn create(&mut self, name: &str) -> Result<u16, String> {
+        let mut outcome = Err(String::new());
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_secs(5));
+            }
+            let name = if attempt == 0 { name.to_string() } else { format!("{name}-{attempt}") };
+            // Recorded first: a create that fails halfway may still have made the session.
+            self.names.push(name.clone());
+            outcome = self.gateway.create(&name);
+            if outcome.is_ok() {
+                break;
+            }
+        }
+        outcome
     }
 
     pub fn config(&self, renderer: &str, mode: &str, steps: Option<Vec<String>>) -> Config {

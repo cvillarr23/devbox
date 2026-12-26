@@ -1,7 +1,7 @@
 Desktop spike kit
 =================
 
-Compares terminal stacks for the desktop app against your own devbox gateway. Takes about 20 minutes, plus
+Compares terminal stacks for the desktop app against your own devbox gateway. Takes about 25 minutes, plus
 5 minutes of checks by hand at the end.
 
 1. Unpack it, open a terminal in the unpacked folder.
@@ -28,4 +28,4 @@ codesign may use its key.
 results.json holds only numbers, versions, your answers, and the operating system, processor and graphics card.
 It has no address, token or session name. Please read it before you share it.
 
-A gateway behind Cloudflare Access can't be reached with a token alone; use its LAN address.
+A gateway behind Cloudflare Access can't be reached with a token alone; use another address of it that takes the token.

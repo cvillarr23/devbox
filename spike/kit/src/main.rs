@@ -45,14 +45,16 @@ fn run() -> Result<(), String> {
     let (url, token) = ask()?;
     let gateway = Gateway::new(&url, &token);
     let mut results = json!({"machine": machine(), "gateway": gateway.check()?, "candidates": {}, "background": {}, "checklist": {}});
-    println!("\nThe gateway answers. This takes about 20 minutes. Leave the test windows uncovered and don't type.");
+    println!("\nThe gateway answers. This takes about 25 minutes. Leave the test windows uncovered and don't type.");
     println!("The kit starts up to {} scratch sessions named kit-... at a time and kills them afterwards.\n", BACKGROUND + 1);
-    results["network_only"] = measured(probe_step(&gateway));
     let wanted = |c: &Candidate| (only.is_empty() || only.iter().any(|o| o == c.name)) && !STOP.load(Ordering::Relaxed);
     let candidates = candidates(&home);
     for candidate in candidates.iter().filter(|c| wanted(c)) {
         println!("{}", candidate.name);
+        // Measured again next to each candidate, so a gateway that got busier isn't taken for a slower candidate.
+        let network = measured(probe_step(&gateway));
         results["candidates"][candidate.name] = measured(run_candidate(&gateway, candidate, SESSIONS, None));
+        results["candidates"][candidate.name]["network_only"] = network;
         save(&home, &results, &gateway)?;
     }
     for candidate in candidates.iter().filter(|c| wanted(c) && BACKGROUND_CANDIDATES.contains(&c.name)) {
@@ -137,10 +139,9 @@ fn measured(result: Result<Value, String>) -> Value {
 }
 
 fn probe_step(gateway: &Gateway) -> Result<Value, String> {
-    println!("network only");
     let scratch = Scratch::start(gateway, 1)?;
     let result = probe::run(&scratch.config("none", "probe", None))?;
-    println!("  {result}");
+    println!("  network only: {result}");
     Ok(result)
 }
 
