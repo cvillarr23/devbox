@@ -15,8 +15,10 @@ items and closed-item notices (see devbox.messaging.hook_context). That JSON is 
 can never break an agent. Set DEVBOX_STATUS_DEBUG=1 to see errors.
 """
 import argparse
+import contextlib
 import json
 import os
+import signal
 import sys
 import traceback
 
@@ -32,6 +34,13 @@ from devbox.agents.current_session import detect, SessionDetectionError  # noqa:
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
 SKILL_MAX = 128  # past the longest name the gateway keeps, so a cut name is never counted as another
+# All of one mirror's gateway calls together. The hook is killed at 5 seconds (bootstrap's timeout), and
+# messages are still to be delivered; a relayed call alone takes a second or two.
+MIRROR_SECONDS = 4.0
+
+
+class _OutOfTime(BaseException):
+    """The mirror's time limit ran out. Not an Exception, so no handler on the way takes it for a failed call."""
 
 
 def agent_pid():
@@ -134,23 +143,55 @@ def _mcp_server(tool):
 
 def _mirror_todos(agent, payload, session, pane=None):
     """The agent's plan (Claude's TodoWrite, Codex's update_plan), mirrored into the session's todo widget.
-    Extra: a failure never costs the pane its state update or the message delivery."""
+    Extra: a failure or a slow gateway never costs the pane its state update or the message delivery."""
     plan = _reported_plan(agent, payload)
     if plan is None:
         return
     src, steps = plan
     try:
         from devbox.cli import cli
-        cli.use_relay_without_socket()
 
         def call(action, **args):  # as this session, through the gateway (or the relay on a remote target)
             return cli.invoke(session, 'widget', {'action': action, 'session': session, 'pane': pane, **args})
-        if src == 'claude' or todo.accepts_source(call, src):  # every gateway with a todo widget takes claude
-            todo.mirror_plan(call, src, steps)
-    except Exception as exc:
+        with _time_limit(MIRROR_SECONDS):
+            cli.use_relay_without_socket()
+            if _gateway_takes(call, session, src):
+                todo.mirror_plan(call, src, steps)
+    except (Exception, _OutOfTime) as exc:
         counter_spool.append_exception(session, "hook", exc)
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
+
+
+@contextlib.contextmanager
+def _time_limit(seconds):
+    """Raise _OutOfTime in the block once SECONDS have passed. An alarm, as it also ends a socket read and
+    the relay's wait, each with its own far longer timeout."""
+    def expire(signum, frame):
+        raise _OutOfTime('the todo mirror took over %ss' % seconds)
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _gateway_takes(call, session, src):
+    """Whether the gateway accepts a plan from SRC; every one with a todo widget takes claude's. A yes is
+    remembered in the session's folder: asking costs a round trip, which over a relay can use up the time
+    one plan has, and the next one then needs none."""
+    if src == "claude":
+        return True
+    marker = os.path.join(store.session_dir(session), "todo-takes-" + src)
+    if os.path.exists(marker):
+        return True
+    if not todo.accepts_source(call, src):
+        return False
+    os.makedirs(os.path.dirname(marker), exist_ok=True)
+    open(marker, "w").close()
+    return True
 
 
 def _reported_plan(agent, payload):

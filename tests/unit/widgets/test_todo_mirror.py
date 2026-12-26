@@ -1,6 +1,10 @@
 """Claude Code's TodoWrite and Codex's update_plan, mirrored into the todo widget by the PostToolUse status hook."""
 import json
+import shutil
+import socket
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -261,3 +265,75 @@ def test_an_empty_update_plan_clears_the_untouched_steps(monkeypatch):
     hook(monkeypatch, update_plan(('a', 'pending')))
     hook(monkeypatch, update_plan())
     assert widgets.read('s', 'todo')['items'] == []
+
+
+LIMIT = 0.5
+
+
+@pytest.fixture
+def short_budget(monkeypatch):
+    monkeypatch.setattr(devbox_status, 'MIRROR_SECONDS', LIMIT)
+
+
+def timed(run):
+    start = time.monotonic()
+    run()
+    return time.monotonic() - start
+
+
+def mirror_event(agent='codex'):
+    devbox_status._mirror_todos(agent, update_plan(('a', 'pending')) if agent == 'codex' else
+                                {'hook_event_name': 'PostToolUse', 'tool_name': 'TodoWrite',
+                                 'tool_input': {'todos': plan(('a', 'pending'))}}, 's')
+
+
+@pytest.mark.parametrize('agent', ['claude', 'codex'])
+def test_a_gateway_that_never_answers_costs_the_mirror_only_the_time_limit(monkeypatch, short_budget, agent):
+    folder = tempfile.mkdtemp()  # tmp_path can be too long for a Unix socket
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server.bind(folder + '/s')
+        server.listen()  # accepts into the backlog and never answers
+        monkeypatch.setenv('DEVBOX_SOCKET', folder + '/s')
+        monkeypatch.delenv('DEVBOX_REMOTE', raising=False)
+        assert timed(lambda: mirror_event(agent)) < LIMIT + 1
+    finally:
+        server.close()
+        shutil.rmtree(folder)
+
+
+def test_an_unserved_relay_costs_the_mirror_only_the_time_limit_and_leaves_no_request(monkeypatch, short_budget, tmp_path):
+    monkeypatch.setenv('DEVBOX_REMOTE', '1')
+    monkeypatch.setenv('DEVBOX_SESSION', 's')
+    assert timed(mirror_event) < LIMIT + 1
+    assert list((tmp_path / 'state' / 'requests').iterdir()) == []
+
+
+def slow_gateway(seen, seconds, only=None):
+    def gateway(action, **args):
+        seen.append(action)
+        if only in (None, action):
+            time.sleep(seconds)
+        return call(action, **args)
+    return gateway
+
+
+def test_the_calls_of_one_mirror_share_the_time_limit(monkeypatch, short_budget):
+    seen = []
+    elapsed = timed(lambda: hook(monkeypatch, update_plan(('a', 'pending')), gateway=slow_gateway(seen, LIMIT * .7)))
+    assert elapsed < LIMIT + .3 and 'patch' not in seen
+    assert widgets.read('s', 'todo')['items'] == []
+
+
+def test_the_gateway_is_asked_about_codex_only_until_it_says_yes(monkeypatch, short_budget):
+    seen = []
+    hook(monkeypatch, update_plan(('a', 'pending')), gateway=slow_gateway(seen, LIMIT * 2, only='get'))
+    assert seen == ['list', 'get']
+    seen.clear()
+    hook(monkeypatch, update_plan(('a', 'pending')), gateway=slow_gateway(seen, 0))
+    assert seen == ['get', 'patch']
+    assert list(by_text()) == ['a']
+
+
+def test_the_mirrors_time_limit_fits_inside_the_hooks():
+    assert devbox_status.MIRROR_SECONDS < 5  # bootstrap registers PostToolUse with timeout 5
