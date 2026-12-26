@@ -20,7 +20,18 @@ deploy() {
   kubectl -n devbox rollout status deployment/devbox --timeout=5m
 }
 
+probe_vnc() {
+  kubectl -n devbox exec -i deployment/devbox -- sh -c 'echo "nofile: $(ulimit -n)"; ps -eo pid,pcpu,stat,wchan:32,time,args | grep -E "[x]11vnc|[X]vfb"; python3 -' <<'PY' || true
+import socket, time
+start = time.time()
+with socket.create_connection(('127.0.0.1', 5900), 5) as vnc:
+    vnc.settimeout(90)
+    print('greeting', vnc.recv(12), 'after', round(time.time() - start, 1), 's')
+PY
+}
+
 dump_state() {
+  probe_vnc
   kubectl -n devbox get pods -o wide || true
   kubectl -n devbox describe pods || true
   kubectl -n devbox logs deployment/devbox --tail=200 || true
