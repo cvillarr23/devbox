@@ -14,12 +14,13 @@ Running sessions:
 - `attention`: which sessions need the user and why (level, reason, workflow steps, PM roll-ups), judged on the gateway by the status hub. Gateway only.
 - `notify`: push notifications.
 - `browser`: the shared Chrome and its lock.
+- `uploads`: writes a file the user uploads, a chunk at a time, into the session's working directory. Runs on the gateway and, in the helper bundle, on targets.
 - `clipboard`: the `clip`/`xclip`/`xsel`/`wl-copy`/`wl-paste` shims (OSC 52). `bin/` runs it with `python3 -m devbox.runtime.clipboard`.
 
 **May import:** `devbox.install`, `devbox.ci`, `devbox.messaging`, `devbox.widgets`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)). `runtime` starts ttyd with the `app/terminal.py` launcher (`devbox.cli.terminal`).
 
-**Remote helper bundle:** `spawn` and `clipboard` ship to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep their imports bundled.
+**Remote helper bundle:** `spawn`, `clipboard` and `uploads` ship to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep their imports bundled.
 
-**Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_attention.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_git_info.py`, `test_membership.py`, `test_notify.py`, `test_provider_models.py`, `test_provider_sessions.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_wait.py`, `test_child_watches.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
+**Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_attention.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_git_info.py`, `test_membership.py`, `test_notify.py`, `test_provider_models.py`, `test_provider_sessions.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_uploads.py`, `test_wait.py`, `test_child_watches.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
 
 **Docs:** [Configuration: spawning child sessions](../../../docs/guide/pm-workspace.md#spawning-child-sessions), [Runtime profiles](../../../docs/reference/configuration.md#runtime-profiles), [Push notifications](../../../docs/guide/notifications.md#push-notifications), [Host Chrome](../../../docs/install/host-chrome.md), [Design: session runtime](../../../docs/design/session-runtime.md), [Design: attention](../../../docs/design/attention.md).

@@ -2,11 +2,11 @@
 // (the gateway's `widgets.layout`, shared across devices) and the session's own override (meta
 // `layout`: {order, hidden, closed}), each over the one before. Pure, so the host and its menu share one rule.
 
-// Needs me comes first at every level; Activity stays open, Agent todo, Notes and Git start folded
+// Needs me comes first at every level; Activity stays open, Agent todo, Notes, Files and Git start folded
 // (Git so that no git command runs until someone asks).
 const DEFAULTS = {
-  worker: {order: ['needs', 'activity', 'todo', 'notes', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'git']},
-  pm: {order: ['needs', 'activity', 'todo', 'notes', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'git']},
+  worker: {order: ['needs', 'activity', 'todo', 'notes', 'files', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'files', 'git']},
+  pm: {order: ['needs', 'activity', 'todo', 'notes', 'files', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'files', 'git']},
 };
 
 export const levelOf = (hasChildren) => (hasChildren ? 'pm' : 'worker');

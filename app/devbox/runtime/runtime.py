@@ -47,6 +47,7 @@ from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
 from devbox.runtime import succession
 from devbox.runtime import target_archive
+from devbox.runtime import uploads
 from devbox.runtime import watches
 from devbox.install import updates
 from devbox.store import user_config
@@ -1851,6 +1852,34 @@ class Runtime:
             return await remote.call(request, timeout=self.USER_ACTION_TIMEOUT)
         except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
             raise TargetOffline('target offline: %s' % exc) from exc
+
+    async def upload(self, name, args):
+        """Write a chunk of a file the user uploads (uploads.write_chunk) into session NAME's working directory."""
+        return await self._upload_action(name, 'upload', uploads.write_chunk, args)
+
+    async def cancel_upload(self, name, upload_id):
+        return await self._upload_action(name, 'upload-cancel', uploads.cancel, {'upload_id': upload_id})
+
+    async def _upload_action(self, name, operation, local, args):
+        """LOCAL with ARGS here, or OPERATION on the target NAME runs on. Raises TargetOffline or HelperTooOld."""
+        entry = self.sessions[name]
+        if entry['target']['type'] == 'local':
+            return await asyncio.to_thread(local, name, entry['cwd'], **args)
+        remote = self._upload_helper(name, entry)
+        try:
+            return await remote.call({'operation': operation, 'session': name, 'cwd': entry['cwd'], **args},
+                                     timeout=self.USER_ACTION_TIMEOUT)
+        except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
+            raise TargetOffline('target offline: %s' % exc) from exc
+
+    def _upload_helper(self, name, entry):
+        remote = self.remotes.get(name)
+        if remote is None or entry['connection'] != 'connected':
+            raise TargetOffline('target offline')
+        if 'upload' not in remote.features:
+            raise HelperTooOld('The helper on this target cannot take uploads; update the target helper '
+                               '(devbox env bootstrap)')
+        return remote
 
     def login_remote(self):
         """The environment the dashboard's OpenBao, Vault or GitHub token belongs in, or None when sessions run on the gateway."""

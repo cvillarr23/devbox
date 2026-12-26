@@ -162,6 +162,9 @@ a.dx-btn { text-decoration: none }
 .dx-row .dt pre { margin: 0; font: var(--fs-xs)/1.5 var(--font-mono); background: var(--surface-2); border-radius: var(--r-ctl); padding: var(--s-3); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 .dx-row .dt .tags { display: flex; flex-wrap: wrap; gap: var(--s-2) }
 .dx-row .dt .tags .dx-badge { white-space: normal; height: auto; min-height: 1.75em; max-width: 100%; overflow-wrap: anywhere }
+/* Files: the box that takes dropped files; it is highlighted while a file is over it. */
+.dx-drop { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); margin: var(--s-3) var(--pad-x); padding: var(--s-4); border: 1px dashed var(--line); border-radius: var(--r-ctl) }
+.dx-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent) }
 .dx-status { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); padding: var(--s-3) var(--pad-x); border-bottom: 1px solid var(--line-soft) }
 .dx-status > .hd { font: 600 var(--fs-xs) var(--font-sans); color: var(--muted) }
 .dx-status > .lbl { font-weight: 600; font-size: var(--fs-xs); margin-top: var(--s-2) }

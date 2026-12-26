@@ -78,7 +78,7 @@ def queue_request(operation, args):
 # Operations that act as the user. Only the gateway sends them, over the rpc
 # transport it started; agents' CLI and MCP calls reach the gateway through the
 # request queue below, which refuses them.
-USER_OPERATIONS = ('answer', 'input', 'bao-token', 'gh-token', 'provider-key')
+USER_OPERATIONS = ('answer', 'input', 'bao-token', 'gh-token', 'provider-key', 'upload', 'upload-cancel')
 
 
 def snapshot(names, responses, typing=False):
@@ -360,6 +360,13 @@ def rpc(request):
     if op == 'ack':
         store.ack_done(request['session'])
         return {'ok': True}
+    if op == 'upload':  # a chunk of a file the user uploads into the session's working directory
+        from devbox.runtime import uploads
+        return uploads.write_chunk(request['session'], request['cwd'], request['upload_id'], request['name'],
+                                   request['size'], request['offset'], request['data'])
+    if op == 'upload-cancel':
+        from devbox.runtime import uploads
+        return uploads.cancel(request['session'], request['cwd'], request['upload_id'])
     if op == 'bao-token':  # the user's OpenBao or Vault login, delivered by the gateway; the token is never echoed back
         from devbox.secrets import vault_token
         if request['action'] == 'write':
