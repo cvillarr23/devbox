@@ -11,6 +11,15 @@ SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'devbox-backup.sh'
 DASH = shutil.which('dash')
 needs_dash = pytest.mark.skipif(not DASH, reason='dash is not installed')
 
+
+def _has_gnu_tar():
+    """The script runs tar inside the devbox image, so GNU's. macOS bsdtar exits 1, not 2, for a
+    missing name, which --live reads as a file that changed."""
+    return 'GNU tar' in subprocess.run(['tar', '--version'], capture_output=True, text=True).stdout
+
+
+needs_gnu_tar = pytest.mark.skipif(not _has_gnu_tar(), reason='tar is not GNU tar')
+
 # MOCK_SIGNAL_ON names a call during which the whole process group is signalled, as Ctrl-C does.
 SIGNAL_HOOK = r'''[ -z "$MOCK_SIGNAL_ON" ] || case "$*" in *"$MOCK_SIGNAL_ON"*) kill -"$MOCK_SIGNAL" 0 ;; esac
 '''
@@ -288,6 +297,7 @@ def test_interrupted_docker_restore_keeps_the_container_stopped(tmp_path):
     assert 'devbox stays stopped on partly restored volumes' in result.stderr
 
 
+@needs_gnu_tar
 @pytest.mark.parametrize('mode', [[], ['--live']])
 def test_backup_fails_when_find_cannot_list_a_volume(tmp_path, mode):
     volume = tmp_path / 'volume'
