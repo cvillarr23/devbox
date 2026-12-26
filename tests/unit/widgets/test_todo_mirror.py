@@ -327,6 +327,7 @@ def test_the_calls_of_one_mirror_share_the_time_limit(monkeypatch, short_budget)
 
 def test_the_gateway_is_asked_about_codex_only_until_it_says_yes(monkeypatch, short_budget):
     seen = []
+    Path(devbox_status.store.session_dir('s')).mkdir(parents=True)  # a live session has its folder
     hook(monkeypatch, update_plan(('a', 'pending')), gateway=slow_gateway(seen, LIMIT * 2, only='get'))
     assert seen == ['list', 'get']
     seen.clear()
@@ -337,3 +338,17 @@ def test_the_gateway_is_asked_about_codex_only_until_it_says_yes(monkeypatch, sh
 
 def test_the_mirrors_time_limit_fits_inside_the_hooks():
     assert devbox_status.MIRROR_SECONDS < 5  # bootstrap registers PostToolUse with timeout 5
+
+
+def test_a_hook_without_a_session_folder_mirrors_the_plan_and_creates_none(monkeypatch):
+    """A killed agent's last hook must not bring its ended session back."""
+    patches, counted = [], []
+    monkeypatch.setattr(devbox_status.counter_spool, 'append_exception', lambda *args: counted.append(args))
+
+    def elsewhere(action, **args):  # a gateway that keeps its state somewhere else
+        if action == 'patch':
+            patches.append(args['ops'])
+        return widgets.listing('gateway') if action == 'list' else {'rev': 0, 'items': []}
+    hook(monkeypatch, update_plan(('a', 'pending')), gateway=elsewhere)
+    assert len(patches) == 1 and counted == []
+    assert not Path(devbox_status.store.session_dir('s')).exists()

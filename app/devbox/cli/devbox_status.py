@@ -181,7 +181,8 @@ def _time_limit(seconds):
 def _gateway_takes(call, session, src):
     """Whether the gateway accepts a plan from SRC; every one with a todo widget takes claude's. A yes is
     remembered in the session's folder: asking costs a round trip, which over a relay can use up the time
-    one plan has, and the next one then needs none."""
+    one plan has, and the next one then needs none. The folder is never created here, since a killed agent's
+    last hook would bring its ended session back; without it the gateway is asked again."""
     if src == "claude":
         return True
     marker = os.path.join(store.session_dir(session), "todo-takes-" + src)
@@ -189,9 +190,14 @@ def _gateway_takes(call, session, src):
         return True
     if not todo.accepts_source(call, src):
         return False
-    os.makedirs(os.path.dirname(marker), exist_ok=True)
-    open(marker, "w").close()
+    _remember(marker)
     return True
+
+
+def _remember(marker):
+    """Create the empty file MARKER, or nothing when it can't be written."""
+    with contextlib.suppress(OSError):
+        open(marker, "w").close()
 
 
 def _reported_plan(agent, payload):
