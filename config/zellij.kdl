@@ -3,6 +3,12 @@ default_mode "locked"
 // Sessions are not cached on the persistent home, so a replaced container never resurrects old commands.
 session_serialization false
 
+// Newer Zellij opens these panes on a new home. They keep the focus, and devbox types into the focused pane.
+// A Zellij without them ignores the names.
+show_startup_tips false
+show_release_notes false
+show_setup_screen false
+
 keybinds clear-defaults=true {
     locked {
         bind "Ctrl g" { SwitchToMode "Normal"; }
