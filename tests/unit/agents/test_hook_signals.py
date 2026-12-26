@@ -388,3 +388,25 @@ def test_failures_add_up_per_tool_and_cause():
     signals = run(failure("Bash", "Exit code 1"), failure("Bash", "Exit code 2"), failure("Read", "boom"))
     assert signals["failures"]["count"] == 3
     assert signals["failures"]["by"] == {"bash/exit_nonzero": 2, "read/other": 1}
+
+
+def refusal(tool):
+    return event("PermissionDenied", tool_name=tool, tool_input={"command": "curl https://acme.example/secret"},
+                 tool_use_id="toolu_refused", reason="[Data Exfiltration] to acme.example")
+
+
+def test_refused_calls_are_counted_by_tool_and_not_as_failures():
+    signals = run(refusal("Bash"), refusal("Bash"), refusal("mcp__docs__get"), refusal("my_private_tool"))
+    assert signals["refusals"] == {"count": 4, "by": {"bash": 2, "mcp_other": 1, "other": 1}}
+    assert "failures" not in signals
+
+
+def test_nothing_of_a_refused_call_is_kept_but_its_tool():
+    stored = json.dumps(run(refusal("Bash")))
+    assert "acme" not in stored and "curl" not in stored and "Exfiltration" not in stored
+
+
+def test_the_recorded_auto_mode_denial_is_one_refusal():
+    recorded = (FIXTURES / "claude-2.1.358/permission-denied-auto.jsonl").read_text().splitlines()
+    signals = run(*(json.loads(line) for line in recorded))
+    assert signals["refusals"] == {"count": 1, "by": {"bash": 1}} and "failures" not in signals

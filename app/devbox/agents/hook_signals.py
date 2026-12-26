@@ -12,6 +12,7 @@ TEXT_MAX bytes; lists are capped, so the file stays small however long the sessi
     compact      {at, trigger, count}                             PreCompact
     failures     {count, last: {at, tool, error},                 PostToolUseFailure
                   by: {"tool/cause": count}}, from TOOLS and CAUSES
+    refusals     {count, by: {tool: count}}, from TOOLS           PermissionDenied (auto mode refused the call)
     checkpoints  [{at, kind: commit|pr|issue|artifact, text}], newest last
                                                                   PostToolUse of `git commit`, `gh pr create`,
                                                                   `gh issue create|edit` and an Artifact publish
@@ -182,6 +183,17 @@ def _counted_by(failures, payload):
     key = failure_key(tool, failure_cause(tool, payload.get("error")))
     by[key] = by.get(key, 0) + 1
     return by
+
+
+def _permission_denied(signals, payload, now):
+    """A call auto mode refused. It never ran, so it is no failure; only its tool is kept, never the
+    call or the reason."""
+    old = signals.get("refusals") or {}
+    by = dict(old.get("by") or {})
+    tool = tool_group(payload.get("tool_name"))
+    by[tool] = by.get(tool, 0) + 1
+    signals["refusals"] = {"count": old.get("count", 0) + 1, "by": by}
+    return signals
 
 
 def failure_key(tool, cause):
@@ -438,6 +450,7 @@ _HANDLERS = {
     "SubagentStop": _subagent_stop,
     "PreCompact": _pre_compact,
     "PostToolUseFailure": _tool_failure,
+    "PermissionDenied": _permission_denied,
     "PostToolUse": _tool_done,
     "Stop": _stop,
     "StopFailure": _stop_failure,

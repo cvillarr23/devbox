@@ -53,6 +53,7 @@ This install's own [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliabi
 
 ## Agent fields
 
+- **`error.tool_refusal`** counts the calls Claude Code's auto mode refused, by tool. They are in no failure counter. It holds tool names from the fixed list only, never the call or the reason. Update the collector before its senders.
 - **`error.stop_failure`** and **`error.tool_failure`** split `error.event{kind=stop_failure}` and `agent.tool_failures` by API error type, and by tool and cause. They hold names from fixed lists only, never error text. Update the collector before its senders: an older one rejects every day that holds them, and the sender tries a rejected day again for 14 days.
 - **`agent.session`** is counted once, on the day a session ended.
   - `family` is the model family the session spent the most tokens with. With no spend, it is the family of the model the session was launched with (the model the hooks recorded, else `launch.json` or `spawn.json`). [Model families](usage.md#model-families) lists the values. A session no agent ran in is sent without `family` and `effort`.
@@ -118,6 +119,7 @@ Schema version: 1.
 | `error.status_tick` | 1 | counter | int from 0 to 1000000000 | none | Status-hub ticks that failed. |
 | `error.stop_failure` | 1 | counter | int from 0 to 1000000000 | `error`: one of 12 values, listed below | Turns that stopped on an API error, by error type. |
 | `error.tool_failure` | 1 | counter | int from 0 to 1000000000 | `tool`: one of 22 values, listed below<br>`cause`: denied, timeout, exit_nonzero, not_found, invalid_input, other | Tool calls that failed, by tool and cause. |
+| `error.tool_refusal` | 1 | counter | int from 0 to 1000000000 | `tool`: one of 22 values, listed below | Tool calls auto mode refused, by tool. |
 | `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
 | `mcp.tool` | 1 | counter | int from 0 to 1000000000 | `tool`: one of 35 values, listed below<br>`result`: ok, error, refused | MCP tool calls that reached the gateway, by tool and result. |
 | `perf.remote_snapshot_age_seconds` | 1 | histogram | counts over edges 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown | Age of the remote helper snapshot at each status tick. |

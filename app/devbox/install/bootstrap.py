@@ -34,9 +34,9 @@ EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
 # Older Codex ignores events it doesn't know, so user installs register these whatever Codex they run.
 CODEX_EVENTS = EVENTS + ['SubagentStart', 'SubagentStop', 'PreCompact']
 # Claude has Notification rather than Interrupt, and the failures that end a tool call or a turn
-# without PostToolUse or Stop, which Codex has no event for.
-CLAUDE_EVENTS = EVENTS[:-1] + ['Notification', 'PostToolUseFailure', 'StopFailure', 'SubagentStart',
-                               'SubagentStop', 'PreCompact']
+# without PostToolUse or Stop, which Codex has no event for, and the calls auto mode refuses.
+CLAUDE_EVENTS = EVENTS[:-1] + ['Notification', 'PostToolUseFailure', 'PermissionDenied', 'StopFailure',
+                               'SubagentStart', 'SubagentStop', 'PreCompact']
 
 
 def remote_control_enabled(env=None):

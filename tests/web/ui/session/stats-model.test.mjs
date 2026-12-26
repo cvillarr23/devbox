@@ -48,6 +48,7 @@ test('reliability lists every kind in a fixed order, with its rate and count', (
   const by = Object.fromEntries(rows.map((r) => [r.label, r]));
   assert.deepEqual([by.Stuck.value, by.Stuck.display], [25, '25.0 (1)']);
   assert.deepEqual([by['Tool failures'].display, by.Stalled.display, by.Stalled.value], ['150.0 (6)', '– (0)', 0]);
+  assert.equal(by['Refused tool calls'].hint, 'Auto mode refused a tool call');
   assert.deepEqual(M.tick(SUMMARY.reliability).map((t) => t.value), ['14 ms', '41 ms', '0']);
 });
 

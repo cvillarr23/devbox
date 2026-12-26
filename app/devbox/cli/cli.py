@@ -809,10 +809,12 @@ def _origin(install):
 def _failure_lines(reliability):
     """What failed, largest first: one line per breakdown that has anything. An older gateway sends none."""
     tools = reliability.get('tool_failures') or {}
+    refused = reliability.get('tool_refusals') or {}
     exceptions = {'%s %s' % (source, kind): n for source, kinds in (reliability.get('exceptions') or {}).items()
                   for kind, n in kinds.items()}
     found = (('Stop failures', reliability.get('stop_failures')), ('Failures by tool', tools.get('by_tool')),
-             ('Failures by cause', tools.get('by_cause')), ('devbox exceptions', exceptions))
+             ('Failures by cause', tools.get('by_cause')), ('Refusals by tool', refused.get('by_tool')),
+             ('devbox exceptions', exceptions))
     return ['  %-19s %s' % (label, _largest_first(values)) for label, values in found if values]
 
 

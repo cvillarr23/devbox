@@ -567,6 +567,39 @@ def test_totals_equal_the_breakdown_over_rows_kept_from_before_it():
     assert sum(found['stop_failures'].values()) == found['counts']['stop_failure']
 
 
+# Refused calls.
+
+def refused(**refusals):
+    signals = {'session_id': 'c1', 'refusals': refusals}
+    return stats.observation({'agents': [{'agent': 'claude', 'signals': signals}]})
+
+
+def test_refused_calls_are_counted_by_tool_and_not_as_failures():
+    live('solo')
+    stats.record('solo', refused(count=2, by={'bash': 2}), 'ssh', now=NOW)
+    stats.record('solo', refused(count=4, by={'bash': 3, 'read': 1}), 'ssh', now=NOW)
+    found = reliability()
+    assert found['counts']['tool_refusals'] == 4 and found['tool_refusals'] == {'by_tool': {'bash': 3, 'read': 1}}
+    assert found['counts']['tool_failures'] == 0
+    row = stats.report(1, now=NOW)['days'][0]
+    assert telemetry_catalog.validate_row(row) == row
+
+
+def test_a_new_conversation_under_the_same_id_counts_all_its_refusals():
+    live('solo')
+    stats.record('solo', refused(count=5, by={'bash': 5}), 'ssh', now=NOW)
+    stats.record('solo', refused(count=2, by={'bash': 2}), 'ssh', now=NOW)
+    assert reliability()['counts']['tool_refusals'] == 7
+
+
+def test_unknown_tool_names_in_a_helpers_refusals_are_never_stored():
+    folder = live('solo')
+    stats.record('solo', refused(count=2, by={'acme_secret_tool': 1, '/home/alice': 1}), 'ssh', now=NOW)
+    assert reliability()['tool_refusals'] == {'by_tool': {'other': 2}}
+    stored = (folder / stats.SIDECAR).read_text() + (Path(stats._dir()) / 'daily.jsonl').read_text()
+    assert 'acme' not in stored and 'alice' not in stored
+
+
 def test_exceptions_are_listed_by_source_and_type():
     for frame in ('00000001', '00000002'):
         stats.count_exception_fields({'source': 'hub', 'exc_type': 'keyerror', 'frame': frame}, now=NOW)

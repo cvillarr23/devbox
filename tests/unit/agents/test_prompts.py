@@ -135,6 +135,19 @@ def test_a_failed_tool_answers_its_permission_prompt():
     assert store.session_status("s1", [])["agents"][0]["state"] == "working"
 
 
+def test_a_refused_call_is_not_described_by_a_later_permission_notification():
+    """Auto mode refuses a call with no PostToolUse; a dialog reported after it must not take its name."""
+    events = flow(CLAUDE / "permission-allow.jsonl")
+    pre = next(e for e in events if e["hook_event_name"] == "PreToolUse")
+    replay(events[:events.index(pre) + 1])
+    refused = {**pre, "hook_event_name": "PermissionDenied", "reason": "[Irreversible Local Destruction]"}
+    store.record_agent_event("s1", "0", "claude", refused, ME)
+    assert store.session_status("s1", [])["agents"][0]["state"] == "working"
+    store.record_agent_event("s1", "0", "claude",
+                             {**pre, "hook_event_name": "Notification", "notification_type": "permission_prompt"}, ME)
+    assert store.read_prompt("s1", "0") is None
+
+
 def test_post_tool_use_of_another_tool_keeps_the_record():
     events = flow(CLAUDE / "permission-allow.jsonl")
     replay(events[:3])

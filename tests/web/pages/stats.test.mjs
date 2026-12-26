@@ -101,8 +101,8 @@ test('the Reliability card says why things failed, and names devbox\'s own excep
   await open();
   const s = summary(2);
   Object.assign(s.reliability, {stop_failures: {rate_limit: 2}, exceptions: {hub: {keyerror: 4}},
-    tool_failures: {by_tool: {mcp_devbox: 3}, by_cause: {exit_nonzero: 5}}});
+    tool_failures: {by_tool: {mcp_devbox: 3}, by_cause: {exit_nonzero: 5}}, tool_refusals: {by_tool: {webfetch: 2}}});
   await answer(asked[0], 2, 200, {install: 'this', days: [], installs: [], summary: s});
   for (const text of ['Stop failures by API error', 'rate_limit', 'Tool failures by tool', 'mcp_devbox', 'Tool failures by cause',
-    'exit_nonzero', 'devbox exceptions by source and type', 'hub · keyerror']) assert.ok(root.textContent.includes(text), text);
+    'exit_nonzero', 'Refused tool calls by tool', 'webfetch', 'devbox exceptions by source and type', 'hub · keyerror']) assert.ok(root.textContent.includes(text), text);
 });

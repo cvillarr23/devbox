@@ -58,10 +58,12 @@ function Cost({s, Shell, open}) {
 
 function Failures({rel}) {
   const tools = rel.tool_failures || {};
+  const refused = rel.tool_refusals || {};
   return html`<div class="stats-pair"><${BarList} label="Stop failures by API error" rows=${M.breakdown(rel.stop_failures)} empty="No stop failure in this range."/>
       <${BarList} label="devbox exceptions by source and type" rows=${M.pairs(rel.exceptions)} empty="devbox raised none in this range."/></div>
     <div class="stats-pair"><${BarList} label="Tool failures by tool" rows=${M.breakdown(tools.by_tool)} empty="No tool call failed in this range."/>
-      <${BarList} label="Tool failures by cause" rows=${M.breakdown(tools.by_cause)} empty="No tool call failed in this range."/></div>`;
+      <${BarList} label="Tool failures by cause" rows=${M.breakdown(tools.by_cause)} empty="No tool call failed in this range."/></div>
+    <${BarList} label="Refused tool calls by tool" rows=${M.breakdown(refused.by_tool)} empty="Auto mode refused no tool call in this range."/>`;
 }
 
 function Reliability({s, Shell}) {

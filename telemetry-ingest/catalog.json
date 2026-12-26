@@ -875,6 +875,46 @@
         "type": "int"
       }
     },
+    "error.tool_refusal": {
+      "fields": {
+        "tool": {
+          "optional": false,
+          "type": "enum",
+          "values": [
+            "bash",
+            "powershell",
+            "read",
+            "write",
+            "edit",
+            "notebookedit",
+            "glob",
+            "grep",
+            "webfetch",
+            "websearch",
+            "agent",
+            "task",
+            "skill",
+            "toolsearch",
+            "artifact",
+            "askuserquestion",
+            "exitplanmode",
+            "monitor",
+            "todowrite",
+            "mcp_devbox",
+            "mcp_other",
+            "other"
+          ]
+        }
+      },
+      "kind": "counter",
+      "purpose": "Tool calls auto mode refused, by tool.",
+      "v": 1,
+      "value": {
+        "max": 1000000000,
+        "min": 0,
+        "type": "int"
+      }
+    },
     "error.user_action": {
       "fields": {
         "result": {
