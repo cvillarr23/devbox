@@ -133,22 +133,38 @@ def _mcp_server(tool):
 
 
 def _mirror_todos(agent, payload, session, pane=None):
-    """Claude's TodoWrite plan, mirrored into the session's todo widget. Extra: a failure never costs the
-    pane its state update or the message delivery."""
-    if agent != "claude" or payload.get("hook_event_name") != "PostToolUse" or payload.get("tool_name") != "TodoWrite":
+    """The agent's plan (Claude's TodoWrite, Codex's update_plan), mirrored into the session's todo widget.
+    Extra: a failure never costs the pane its state update or the message delivery."""
+    plan = _reported_plan(agent, payload)
+    if plan is None:
         return
-    tool_input = payload.get("tool_input")
+    src, steps = plan
     try:
         from devbox.cli import cli
         cli.use_relay_without_socket()
 
         def call(action, **args):  # as this session, through the gateway (or the relay on a remote target)
             return cli.invoke(session, 'widget', {'action': action, 'session': session, 'pane': pane, **args})
-        todo.mirror_claude(call, tool_input.get("todos") if isinstance(tool_input, dict) else None)
+        if src == 'claude' or todo.accepts_source(call, src):  # every gateway with a todo widget takes claude
+            todo.mirror_plan(call, src, steps)
     except Exception as exc:
         counter_spool.append_exception(session, "hook", exc)
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
             traceback.print_exc()
+
+
+def _reported_plan(agent, payload):
+    """(src, steps) when this event reports the session agent's whole plan, else None. A Codex subagent's
+    tool events carry `agent_id`: its plan is its own, not the session's."""
+    if payload.get("hook_event_name") != "PostToolUse":
+        return None
+    tool_input = payload.get("tool_input")
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    if agent == "claude" and payload.get("tool_name") == "TodoWrite":
+        return "claude", tool_input.get("todos")
+    if agent == "codex" and payload.get("tool_name") == "update_plan" and not payload.get("agent_id"):
+        return "codex", tool_input.get("plan")
+    return None
 
 
 def _state_text(payload, session, pane):

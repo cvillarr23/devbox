@@ -1,4 +1,5 @@
-"""Claude Code's TodoWrite, mirrored into the todo widget by the PostToolUse status hook."""
+"""Claude Code's TodoWrite and Codex's update_plan, mirrored into the todo widget by the PostToolUse status hook."""
+import json
 import sys
 from pathlib import Path
 
@@ -18,6 +19,8 @@ def call(action, **args):
     """The widget operation as the session's agent: what cli.widget_request reaches through the gateway."""
     if action == 'get':
         return widgets.read('s', args['widget'])
+    if action == 'list':
+        return widgets.listing('s')
     try:
         return widgets.patch('s', args['widget'], args['ops'], 'agent', args.get('base_rev'))
     except (widgets.ItemConflict, widgets.RevConflict) as exc:
@@ -25,7 +28,7 @@ def call(action, **args):
 
 
 def mirror(todos):
-    return todo.mirror_claude(call, todos)
+    return todo.mirror_plan(call, 'claude', todos)
 
 
 def plan(*pairs):
@@ -135,7 +138,7 @@ def test_a_concurrent_start_makes_the_mirror_retry_instead_of_leaving_two_in_pro
             item = by_text()['p']
             widgets.patch('s', 'todo', [{'op': 'update', 'id': item['id'], 'fields': {'state': 'in_progress'}}], 'agent')
         return out
-    todo.mirror_claude(racy, plan(('c', 'in_progress')))
+    todo.mirror_plan(racy, 'claude', plan(('c', 'in_progress')))
     states = [i['state'] for i in widgets.read('s', 'todo')['items'] if i['state'] == 'in_progress']
     assert len(states) == 1
 
@@ -148,15 +151,15 @@ def test_an_add_that_lands_after_the_read_makes_the_mirror_retry():
         if action == 'get' and racing.pop('once', False):
             widgets.patch('s', 'todo', [{'op': 'add', 'fields': {'text': 'own', 'state': 'in_progress'}}], 'agent')
         return out
-    todo.mirror_claude(racy, plan(('c', 'in_progress')))
+    todo.mirror_plan(racy, 'claude', plan(('c', 'in_progress')))
     assert {i['text']: i['state'] for i in widgets.read('s', 'todo')['items']} == {'own': 'pending', 'c': 'in_progress'}
 
 
 def test_two_mirrors_that_read_an_empty_list_do_not_both_add():
     stale = widgets.read('s', 'todo')
-    todo.mirror_claude(call, plan(('c', 'pending')))
+    todo.mirror_plan(call, 'claude', plan(('c', 'pending')))
     reads = iter([stale])
-    todo.mirror_claude(lambda a, **k: next(reads, None) or call(a, **k) if a == 'get' else call(a, **k), plan(('c', 'pending')))
+    todo.mirror_plan(lambda a, **k: next(reads, None) or call(a, **k) if a == 'get' else call(a, **k), 'claude', plan(('c', 'pending')))
     assert [i['text'] for i in widgets.read('s', 'todo')['items']] == ['c']
 
 
@@ -170,7 +173,7 @@ def test_the_hook_switches_to_the_relay_before_it_calls(monkeypatch):
     assert seen[0] == 'relay' and 'invoke' in seen
 
 
-def test_only_claudes_posttooluse_todowrite_reaches_the_widget(monkeypatch):
+def test_only_a_posttooluse_plan_reaches_the_widget(monkeypatch):
     from devbox.cli import cli
     monkeypatch.setattr(cli, 'invoke', lambda session, op, args: call(args.pop('action'), **args))
     call_ = {'hook_event_name': 'PostToolUse', 'tool_name': 'TodoWrite', 'tool_input': {'todos': plan(('a', 'pending'))}}
@@ -180,3 +183,81 @@ def test_only_claudes_posttooluse_todowrite_reaches_the_widget(monkeypatch):
     assert widgets.read('s', 'todo')['items'] == []
     devbox_status._mirror_todos('claude', call_, 's')
     assert list(by_text()) == ['a']
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / 'fixtures' / 'hooks' / 'codex-0.180'
+
+
+def recorded_plan(name):
+    """The recorded PostToolUse update_plan payload of the NAME flow."""
+    events = [json.loads(line) for line in (FIXTURES / name).read_text().splitlines() if line]
+    return next(e for e in events if e['hook_event_name'] == 'PostToolUse' and e.get('tool_name') == 'update_plan')
+
+
+def update_plan(*pairs):
+    return {'hook_event_name': 'PostToolUse', 'tool_name': 'update_plan',
+            'tool_input': {'plan': [{'step': c, 'status': s} for c, s in pairs]}}
+
+
+def hook(monkeypatch, payload, agent='codex', gateway=call):
+    from devbox.cli import cli
+    monkeypatch.setattr(cli, 'use_relay_without_socket', lambda: None)
+    monkeypatch.setattr(cli, 'invoke', lambda session, op, args: gateway(args.pop('action'), **args))
+    devbox_status._mirror_todos(agent, payload, 's')
+
+
+def states():
+    return {text: (i['state'], i['src']) for text, i in by_text().items()}
+
+
+def test_a_recorded_codex_plan_reaches_the_widget(monkeypatch):
+    payload = recorded_plan('plan-compact.jsonl')
+    hook(monkeypatch, payload)
+    steps = payload['tool_input']['plan']
+    assert [i['text'] for i in widgets.read('s', 'todo')['items']] == [s['step'] for s in steps]
+    assert {i['src'] for i in by_text().values()} == {'codex'}
+
+
+def test_a_user_tick_survives_an_update_plan_that_did_not_move_the_step(monkeypatch):
+    hook(monkeypatch, update_plan(('a', 'in_progress'), ('b', 'pending')))
+    tick(by_text()['b'], 'done')
+    hook(monkeypatch, update_plan(('a', 'completed'), ('b', 'pending')))
+    assert states() == {'a': ('done', 'codex'), 'b': ('done', 'codex')}
+
+
+def test_a_codex_subagents_own_plan_is_not_mirrored(monkeypatch):
+    hook(monkeypatch, recorded_plan('subagent.jsonl'))
+    assert widgets.read('s', 'todo')['items'] == []
+
+
+def test_a_gateway_that_does_not_list_codex_is_not_sent_a_plan(monkeypatch):
+    seen = []
+
+    def older(action, **args):
+        seen.append(action)
+        listing = call(action, **args)
+        if action == 'list':
+            listing['widgets']['todo']['fields']['src']['choices'] = ['claude', '']
+        return listing
+    hook(monkeypatch, update_plan(('a', 'pending')), gateway=older)
+    assert seen == ['list']
+
+
+def test_each_agents_mirror_leaves_the_others_steps_alone(monkeypatch):
+    mirror(plan(('claude step', 'pending')))
+    hook(monkeypatch, update_plan(('codex step', 'pending')))
+    mirror(plan(('claude step', 'completed')))
+    assert states() == {'claude step': ('done', 'claude'), 'codex step': ('pending', 'codex')}
+
+
+@pytest.mark.parametrize('tool_input', [None, 'x', {}, {'plan': 'x'}])
+def test_a_malformed_update_plan_removes_nothing(monkeypatch, tool_input):
+    hook(monkeypatch, update_plan(('a', 'pending')))
+    hook(monkeypatch, {**update_plan(), 'tool_input': tool_input})
+    assert list(by_text()) == ['a']
+
+
+def test_an_empty_update_plan_clears_the_untouched_steps(monkeypatch):
+    hook(monkeypatch, update_plan(('a', 'pending')))
+    hook(monkeypatch, update_plan())
+    assert widgets.read('s', 'todo')['items'] == []
