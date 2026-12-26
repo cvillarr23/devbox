@@ -215,6 +215,7 @@ class StatusHub:
                     # A helper without the prompts and branch features sends neither: show none.
                     status = {'branch': '', **remote_states.get(name, UNAVAILABLE)}
                     status['unread'] = status.get('unread', 0) + message_router.queued_count(name)
+                    status = _relevelled(name, status, levels)
                 provider = _session_provider(entry.get('provider'), registry)
                 if provider:
                     status = _with_provider(status, provider, registry.get(provider['id']))
@@ -373,9 +374,9 @@ class StatusHub:
     def _log_context(self, statuses, metas):
         """A `context_high` event in the parent's log for each child whose context crossed context_high since
         the last tick, for the PM digest. The first tick only seeds, and a child that drops below the level is
-        reported again when it crosses it again."""
+        reported again when it crosses it again. A remote child out of reach keeps what it had."""
         before = self._high
-        self._high = {n for n, s in statuses.items() if (s.get('usage') or {}).get('level') == 'high'}
+        self._high = {n for n, s in statuses.items() if _context_high(s, n in (before or ()))}
         if before is None:
             return
         parents = _parents(metas)
@@ -752,6 +753,25 @@ def _backed_off(previous, now):
     previous wait, up to WARM_MAX."""
     wait = min(WARM_MAX, previous[1] * 2) if previous and previous[1] else WARM_EVERY
     return now + wait, wait
+
+
+def _context_high(status, was):
+    """Whether the session's context is past context_high; WAS, the last answer, while it is out of reach."""
+    if status.get('state') == 'unavailable':
+        return was
+    return (status.get('usage') or {}).get('level') == 'high'
+
+
+def _relevelled(name, status, levels):
+    """STATUS of remote session NAME with its usage levelled by the gateway's LEVELS (warn, high, window). The
+    helper levels it with the default thresholds and does not know the launch model, which the gateway recorded
+    at the spawn. The summary comes from the target, so one without a numeric context is left alone."""
+    summary = status.get('usage')
+    if not (isinstance(summary, dict) and isinstance(summary.get('context'), (int, float))):
+        return status
+    launched = store.read_launch(store.session_dir(name))['model']
+    level = usage.context_level(summary['context'], str(summary.get('model') or ''), *levels, hints=(launched,))
+    return {**status, 'usage': {**summary, **level}}
 
 
 def _session_provider(record, registry):

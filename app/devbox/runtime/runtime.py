@@ -920,7 +920,16 @@ class Runtime:
         else:
             result = self.remote_states.get(name, {'state': 'unavailable', 'agents': []})
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
+            result = self._with_hub_usage(name, result)
         return {**status_hub.public_status(result), 'connection': entry['connection'], 'ci_wait': self.hub.ci_wait(name)}
+
+    def _with_hub_usage(self, name, result):
+        """RESULT of remote session NAME with the hub's usage, which has the gateway's context levels and the
+        provider's window and prices. The helper's own stands before a tick and when the hub is behind."""
+        cached = self.hub.status(name) if self.hub.fresh else None
+        if not (result.get('usage') and cached and cached.get('usage')):
+            return result
+        return {**result, 'usage': cached['usage']}
 
     async def adopt(self, child, parent, pane=None, actor='user', via='dashboard'):
         """Link CHILD under PARENT (moving it when it has another parent). Raises ValueError when refused."""
