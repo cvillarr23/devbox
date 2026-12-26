@@ -15,7 +15,7 @@
 # --unattended never prompts and fails instead of asking for sudo. See docs/install/macos-native.md.
 set -euo pipefail
 
-DEVBOX_VERSION=0.32.59
+DEVBOX_VERSION=0.32.60
 REPO=cvillarr23/devbox
 PREFIX=${DEVBOX_PREFIX:-"$HOME/Library/Application Support/devbox"}  # a shorter path keeps the control socket bindable
 case "$PREFIX" in /*) ;; *) echo "install-macos: DEVBOX_PREFIX must be an absolute path, not $PREFIX" >&2; exit 1 ;; esac
