@@ -85,7 +85,7 @@ async def _spawn_successor(rt, caller, args):
     provider = None if spec.get('provider') or spec['agent'] != 'claude' else _recorded_provider(rt, caller)
     if not provider and spec['agent'] == 'claude':
         spec.setdefault('provider', providers.PLAN)  # a plan session's successor stays off a default_provider
-    return await rt.spawn(parent or None, spec, check_limit=False, provider=provider)
+    return await rt.spawn(parent or None, spec, check_limit=False, provider=provider, panes=entry.get('panes'))
 
 
 def _recorded_provider(rt, caller):

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from devbox.agents import usage
-from devbox.store import themes, user_config
+from devbox.store import pane_layouts, themes, user_config
 
 # Same kinds as messages.URGENT; test_settings_registry keeps the two in step.
 MESSAGE_KINDS = ('question', 'blocker', 'contract', 'review', 'github', 'update', 'done')
@@ -150,6 +150,13 @@ def _layout_level(fields):
     if not isinstance(closed, dict) or not ids(list(closed)) or not all(isinstance(v, bool) for v in closed.values()):
         raise ValueError('closed as widget ids mapped to true or false')
     return fields
+
+
+def _check_pane_layouts(raw):
+    try:
+        return pane_layouts.parse_setting(raw)
+    except ValueError as exc:
+        raise ValueError('a valid set of layouts (%s)' % exc) from None
 
 
 SETTINGS = (
@@ -317,6 +324,9 @@ SETTINGS = (
     Setting('secrets.k8s_role', 'str', '', 'Secrets', 'live',
             'Kubernetes auth role devbox bao-elevate logs in with (the role bound to devbox\'s service account).',
             env='DEVBOX_SECRETS_K8S_ROLE', aliases=('DEVBOX_BAO_K8S_ROLE',), label='Kubernetes role'),
+    Setting('sessions.layouts', 'json', {}, 'Sessions', 'live',
+            'The panes new sessions start with: a layout each for child, PM and hand-started sessions, and your '
+            'own layouts.', check=_check_pane_layouts, hidden=True, label='Session layouts'),
     Setting('widgets.layout', 'json', {}, 'Widgets', 'live',
             'Your default widget layout for worker and PM sessions, saved from a session\'s layout menu. '
             'A session\'s own layout overrides it.', check=parse_layout, hidden=True, label='Default widget layout'),

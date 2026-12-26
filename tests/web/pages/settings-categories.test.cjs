@@ -54,12 +54,12 @@ test('an unknown section gets a card of its own in General, even when its name c
   const cats=C.layout(sections([['Peer sync',['peers.every']],['General',['general.workspace']],['Sessions!',['x.y']]]));
   const general=cats.find((c)=>c.id==='general');
   assert.deepEqual(general.cards.map((card)=>[card.id,card.title]),
-    [['general','General'],['peer-sync','Peer sync'],['section-sessions','Sessions!']]);
+    [['general','General'],['session-layouts','Session layouts'],['peer-sync','Peer sync'],['section-sessions','Sessions!']]);
 });
 
 test('an empty fields card is left out; service and custom cards stay',()=>{
   const cats=C.layout(sections([]));
-  assert.deepEqual(cats.find((c)=>c.id==='general').cards,[]);
+  assert.deepEqual(cats.find((c)=>c.id==='general').cards.map((card)=>card.id),['session-layouts']);
   assert.deepEqual(cats.find((c)=>c.id==='integrations').cards.map((card)=>card.id),['github','jira','vault','environments','providers','peers']);
   assert.deepEqual(cats.find((c)=>c.id==='system').cards.map((card)=>card.id),['updates','about','restart']);
 });

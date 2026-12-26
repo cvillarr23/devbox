@@ -19,6 +19,7 @@ from devbox.store import environments
 from devbox.store import events
 from devbox.store import providers
 from devbox.store import history
+from devbox.store import pane_layouts
 from devbox.store import stats
 from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
@@ -206,6 +207,19 @@ def _require_ref_support(remote, spec):
                            'helper (devbox env bootstrap)' % spec['environment'])
 
 
+def _new_panes(link, workflow):
+    """The pane layout Settings gives a new session with parent LINK ("" for none) and WORKFLOW."""
+    return pane_layouts.spec_for(settings_registry.get('sessions.layouts'), pane_layouts.kind_of(link, workflow))
+
+
+def _session_panes(old, panes, restoring):
+    """The layout of the session ensure() is making. An entry keeps what it was created with: one from before
+    layouts were recorded keeps none, so it stays as it was. A new one gets PANES, else the hand-started layout."""
+    if old:
+        return old.get('panes')
+    return None if restoring else panes or _new_panes('', None)
+
+
 def _same_target(recorded, configured):
     """Whether RECORDED (a session's resolved target) is still the host or cluster CONFIGURED names,
     a missing value counting as a value. Resolving only adds keys such as the Kubernetes pod."""
@@ -387,7 +401,7 @@ class Runtime:
         store._atomic_write(str(self.path.parent / 'sessions.json'),
                             json.dumps({n: v['port'] for n, v in self.sessions.items()}))
 
-    async def ensure(self, name, target='local', cwd='', restoring=False, expect_target=None):
+    async def ensure(self, name, target='local', cwd='', restoring=False, expect_target=None, panes=None):
         if not (store.valid_name(name) if restoring else store.valid_new_name(name)):
             raise ValueError('Invalid session or environment')
         async with self.lock:
@@ -400,6 +414,7 @@ class Runtime:
                 if old['connection'] == 'connected':
                     return old
                 raise ValueError('Disconnect the existing terminal before reconnecting')
+            panes = _session_panes(old, panes, restoring)
             config = await environments.resolve(self.targets[target])
             if config['type'] == 'local':
                 cwd = cwd or settings_registry.get('general.workspace')
@@ -424,6 +439,7 @@ class Runtime:
                 with contextlib.suppress(Exception):  # the poll retries it
                     await self.sync_meta(name)
                     await self.sync_hook_state(name, remote)  # before the agent resumes, so its SessionStart has it
+                await self._send_panes(name, remote, panes)  # before anything there creates the session
                 recorded = (old or {}).get('provider')
                 if restoring or recorded:  # attach alone would resume it from the target's own record
                     await self._ensure_remote_session(name, remote, cwd, recorded, target)
@@ -433,9 +449,12 @@ class Runtime:
                 raise ValueError('Session capacity reached')
             entry = {'name': name, 'environment': target, 'cwd': cwd, 'port': port,
                      'target': config, 'connection': 'starting', 'started_at': time.time(),
-                     **({'provider': old['provider']} if old and old.get('provider') else {})}
+                     **({'provider': old['provider']} if old and old.get('provider') else {}),
+                     **({'panes': panes} if panes else {})}
             self.sessions[name] = entry
             self.save()
+            if config['type'] == 'local' and panes:
+                store.write_panes(name, panes)
             command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-i', '127.0.0.1', '-p', str(port),
                        '-b', f'/s/{port - 7690}', *ttyd_client_options(), sys.executable, str(ROOT / 'terminal.py'), name]
             try:
@@ -459,6 +478,17 @@ class Runtime:
                 entry['connection'] = 'failed'
                 self.save()
                 raise
+
+    @staticmethod
+    async def _send_panes(name, remote, panes):
+        """Record NAME's pane layout on its target. A helper from before pane-layout keeps three panes, and a
+        failure never stops the session."""
+        if not panes or 'pane-layout' not in remote.features:
+            return
+        try:
+            await remote.call({'operation': 'panes', 'session': name, 'panes': panes})
+        except Exception as exc:
+            print('Could not send the pane layout of %s to its target: %s' % (name, exc), flush=True)
 
     async def _ensure_remote_session(self, name, remote, cwd, recorded=None, environment=None):
         """Recreate NAME's zellij on its target without a viewer, resuming its agent, on RECORDED, the provider
@@ -1067,10 +1097,11 @@ class Runtime:
                 for a in self.remote_states[name]['agents']) else self.remote_states[name]['state']
         return self.status(name)
 
-    async def spawn(self, parent, args, check_limit=True, provider=None):
+    async def spawn(self, parent, args, check_limit=True, provider=None, panes=None):
         """Start a child session for `parent` (None for a top-level spawn). A successor skips the
         spawn limit (CHECK_LIMIT false): the session it replaces frees its place, and passes PROVIDER, the record
-        of the provider it carries on with. That record never comes from ARGS, which an agent writes."""
+        of the provider it carries on with, and PANES, its pane layout. Neither comes from ARGS, which an agent
+        writes."""
         requested = time.time()
         environment = args.get('environment') or self._default_environment(parent)
         provider = provider or self._spawn_provider(args, environment)
@@ -1090,7 +1121,7 @@ class Runtime:
         self.spawning += 1
         try:
             cwd, worktree = await self._spawn_cwd(parent, spec, args.get('origin_cwd', ''))
-            await self.ensure(name, spec['environment'], cwd)
+            await self.ensure(name, spec['environment'], cwd, panes=panes or _new_panes(link, spec['workflow']))
             self._record_provider(name, spec)
             self._mark_spawn(name, requested)
             if spec.get('issue'):

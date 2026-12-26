@@ -25,6 +25,7 @@ from devbox.runtime import spawn as child_session
 from devbox.messaging import messages
 from devbox.agents import usage
 from devbox.store import counter_spool
+from devbox.store import pane_layouts
 
 
 _helper_spool = []  # counters for failures no session owns, returned by the next snapshot
@@ -265,6 +266,11 @@ def rpc(request):
         # zellij's server can inherit them, which would hang this helper.
         subprocess.run(['zellij', 'delete-session', '-f', name], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        return {'ok': True}
+    if op == 'panes':  # the layout the gateway gives this session, kept for whatever creates it here
+        if not store.valid_name(request['session']):
+            raise ValueError('Invalid session')
+        store.write_panes(request['session'], pane_layouts.parse_spec(request['panes']))
         return {'ok': True}
     if op == 'ensure-session':
         # Recreate the session's zellij detached, resuming its agent as local restore does; a live one is kept.

@@ -23,6 +23,7 @@
     {id: 'general', category: 'general', title: 'General', kind: 'fields'},
     {id: 'sessions', category: 'general', title: 'Sessions', kind: 'fields'},
     {id: 'child-sessions', category: 'general', title: 'Child sessions', kind: 'fields'},
+    {id: 'session-layouts', category: 'general', title: 'Session layouts', kind: 'layouts', words: 'layout panes pane zellij terminal htop shell child pm custom'},
     {id: 'claude', category: 'agents', title: 'Claude', kind: 'service', service: 'agent', icon: 'bot', summary: 'Remote control, Claude in Chrome, auto-compact'},
     {id: 'codex', category: 'agents', title: 'Codex', kind: 'service', service: 'agent', icon: 'bot', summary: 'Nothing to set yet'},
     {id: 'attention', category: 'attention', title: 'Attention', kind: 'attention'},

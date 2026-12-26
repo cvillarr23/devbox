@@ -13,6 +13,7 @@ from pathlib import Path
 
 from devbox.install import bootstrap
 from devbox.store import devbox_store as store
+from devbox.store import pane_layouts
 from devbox.store import work_items
 from devbox.agents import pane_input
 from devbox.agents import prompt_templates
@@ -406,7 +407,11 @@ def _kdl(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def layout(cwd, script):
+def layout(cwd, script, panes=None):
+    """The Zellij layout of a session: the agent's pane, running SCRIPT (a shell when None) in CWD, and the side
+    panes of PANES (see pane_layouts; three panes when None). With CWD None, Zellij uses its client's."""
+    panes = panes or pane_layouts.BUILT_IN["three"]
+    main = _main_tab(cwd, script, panes)
     return """layout {
     default_tab_template {
         pane size=1 borderless=true {
@@ -418,22 +423,39 @@ def layout(cwd, script):
         }
     }
     tab name="main" {
-        pane split_direction="vertical" {
-            pane size="70%%" command="sh" cwd=%s {
-                args "-c" %s
-            }
-            pane split_direction="horizontal" size="30%%" {
-                pane
-                pane {
-                    command "sh"
-                    args "-c" "command -v htop >/dev/null && exec htop || exec top"
-                    start_suspended false
-                }
-            }
-        }
+%s
     }
 }
-""" % (_kdl(cwd), _kdl(script))
+""" % "\n".join("        " + line for line in main)
+
+
+def _main_tab(cwd, script, panes):
+    """The lines of the tab's panes."""
+    side = panes["side"]
+    if not side:
+        return _agent_pane(cwd, script, "")
+    agent = _agent_pane(cwd, script, ' size="%d%%"' % panes["agent_width"])
+    column = [line for pane in side for line in _side_pane(pane["command"])]
+    return ['pane split_direction="vertical" {', *_indent(agent),
+            '    pane split_direction="horizontal" size="%d%%" {' % (100 - panes["agent_width"]),
+            *_indent(_indent(column)), "    }", "}"]
+
+
+def _agent_pane(cwd, script, size):
+    where = "" if cwd is None else " cwd=" + _kdl(cwd)
+    if script is None:
+        return ["pane" + size + where]
+    return ["pane" + size + ' command="sh"' + where + " {", '    args "-c" ' + _kdl(script), "}"]
+
+
+def _side_pane(command):
+    if not command:
+        return ["pane"]
+    return ["pane {", '    command "sh"', '    args "-c" ' + _kdl(command), "    start_suspended false", "}"]
+
+
+def _indent(lines):
+    return ["    " + line for line in lines]
 
 
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
@@ -696,16 +718,18 @@ def terminal_command(name, layout_file, env=None):
 
 
 def _reconnect_layout(name, default_layout, failure=None):
-    """The default layout, or one whose main pane resumes the last conversation. With FAILURE (recreate_env's
-    reason), the main pane shows it and starts no agent."""
+    """The layout NAME was created with, its main pane resuming the last conversation if there is one;
+    DEFAULT_LAYOUT when there is neither. With FAILURE (recreate_env's reason), the main pane shows it and starts
+    no agent."""
     resume = store.read_resume(name)
     script = _failure_script(failure) if failure else resume_script(resume) if resume else None
-    if not script:
+    panes = store.read_panes(name)
+    if not script and not panes:
         return default_layout
     cwd = (resume or {}).get("cwd")
-    cwd = str(existing_dir(cwd)[1]) if isinstance(cwd, str) and cwd else os.getcwd()
-    path = Path(store.session_dir(name)) / "resume-layout.kdl"
-    path.write_text(layout(cwd, script))
+    cwd = str(existing_dir(cwd)[1]) if isinstance(cwd, str) and cwd else None
+    path = Path(store.session_dir(name)) / ("resume-layout.kdl" if script else "new-layout.kdl")
+    path.write_text(layout(cwd, script, panes))
     return path
 
 
@@ -774,7 +798,7 @@ def start_agent(name, cwd, spec, prompt, key=None):
     store.write_spawn(name, spec)
     layout_file = folder / "spawn-layout.kdl"
     model = "" if spec.get("provider") else spec["model"]  # a provider's model goes in the environment
-    layout_file.write_text(layout(cwd, agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact"))))
+    layout_file.write_text(layout(cwd, agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact")), store.read_panes(name)))
     env = {**gateway_env(), "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
