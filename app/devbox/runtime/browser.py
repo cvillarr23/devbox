@@ -1,6 +1,7 @@
 """On-demand browser processes and acknowledged local-viewer link requests."""
 import asyncio
 import os
+import resource
 import shutil
 import socket
 import sys
@@ -72,6 +73,24 @@ def clear_foreign_lock(profile, host=None):
     return True
 
 
+# libvncserver, inside x11vnc, checks every descriptor up to the soft open-file limit on each new
+# connection, before its greeting. Under a container's unlimited limit that never finishes.
+X11VNC_OPEN_FILES = 65536
+
+
+def _cap_open_files():
+    """Lower, never raise, this process's soft open-file limit. Runs in the child before exec."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    # RLIM_INFINITY is -1 on Linux, so it does not compare as higher than the cap.
+    if soft == resource.RLIM_INFINITY or soft > X11VNC_OPEN_FILES:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (X11VNC_OPEN_FILES, hard))
+
+
+def _preexec(command):
+    """Only x11vnc is capped: Chrome and the other panel programs keep the gateway's limit."""
+    return _cap_open_files if command[0] == 'x11vnc' else None
+
+
 class Browser:
     def __init__(self):
         self.processes = []
@@ -125,7 +144,8 @@ class Browser:
             try:
                 for cmd in commands:
                     proc = await asyncio.create_subprocess_exec(*cmd, env=self.env,
-                                                               stdout=asyncio.subprocess.DEVNULL)
+                                                               stdout=asyncio.subprocess.DEVNULL,
+                                                               preexec_fn=_preexec(cmd))
                     self.processes.append(proc)
                     await asyncio.sleep(.4)
                     if proc.returncode is not None:
