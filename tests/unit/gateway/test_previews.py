@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 import os
+import random
 import socket
 from unittest.mock import AsyncMock
 
@@ -20,12 +21,15 @@ SLOTS = 2
 
 
 def _free_range(size):
-    """The first of SIZE consecutive ports that are free now."""
+    """The first of SIZE consecutive ports that are free now.
+
+    They are below the ports the system hands out for port 0 (from 32768 on Linux, 49152 on macOS), or the test
+    servers started next could take one: macOS hands them out in order. The start is random, so that test runs
+    at the same time rarely try the same ports.
+    """
     for _ in range(200):
-        with socket.socket() as probe:
-            probe.bind(('127.0.0.1', 0))
-            first = probe.getsockname()[1]
-        with contextlib.suppress(OSError, OverflowError):
+        first = random.randrange(20000, 30000)
+        with contextlib.suppress(OSError):
             for port in range(first, first + size):
                 with socket.socket() as other:
                     other.bind(('127.0.0.1', port))
