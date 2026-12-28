@@ -121,7 +121,7 @@ All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by
 | Session page | `LinksSection` (links agents sent, above the widgets; `ui/terminal/browser-panel.js`), `AdoptPicker` and `MembershipRequests` (`ui/session/membership.js`) |
 | Behaviour | `usePoll(fn, ms, {enabled})`, which stops while folded or hidden, and `LegacyWidget` |
 
-Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list. A `Combobox` option may be `{value, detail}`, where the detail (such as a model's context and price) shows right-aligned, and `foot` adds a line under the list.
+Choosing a picker: use a segmented control (`Seg`) for up to four fixed options, a `Select` for a longer fixed list, and a `Combobox` for an open-ended or searchable list. A `Combobox` option may be `{value, label, detail}`, where the detail (such as a model's context and price) shows right-aligned and the optional label shows in place of the value that is filled in, and `foot` adds a line under the list.
 
 ## Adding a component
 

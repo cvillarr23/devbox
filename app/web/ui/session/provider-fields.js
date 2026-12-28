@@ -52,10 +52,17 @@ function SpendNote({spend, onRetry}) {
   return html`<p class="dx-note" role="status">${spend.message}${spend.level === 'unknown' && html` <${Button} size="sm" aria-label="Retry checking the spending limit" onClick=${onRetry}>Retry<//>`}</p>`;
 }
 
+// What an empty Model field means.
+function placeholder(onPlan, agent, byDefault) {
+  if (onPlan) return agent === 'codex' ? 'a codex model, or the default' : 'opus, sonnet or haiku, or the default';
+  return byDefault ? 'default: Automatic' : 'the provider’s default model';
+}
+
 // The Provider and Model fields of a spawn form. PROVIDERS is the GET /api/providers listing's rows,
 // ENVIRONMENT the environment the session starts in. On a provider the model list loads whenever the
 // provider, agent or environment changes; leaving the form cancels a load still running. A list that
-// can't be read says so under the field, which takes any text, with Retry.
+// can't be read says so under the field, which takes any text, with Retry. So does Automatic when it is
+// wanted and nothing can be picked.
 // A provider with a spending limit says when the limit is close, reached (the start is refused) or unreadable.
 export function ProviderFields({id, agent, environment, providers, provider, model, onProvider, onModel, hint, fetchJson = getJson}) {
   const loader = useMemo(() => P.modelLoader(fetchJson), [fetchJson]);
@@ -69,16 +76,19 @@ export function ProviderFields({id, agent, environment, providers, provider, mod
     return () => loader.cancel();
   }, [provider, agent, environment, again]);
   const options = onPlan ? P.planModels(agent) : P.modelOptions(result);
+  const byDefault = !onPlan && P.autoByDefault(provider, providers);
   const note = P.modelNote(result);
+  const listError = result && result.error ? note : '';
+  const error = listError || (onPlan ? '' : P.autoProblem(result, model, byDefault));
   const [spend, checkSpend] = useSpend(!onPlan && P.hasLimit(provider, providers) ? provider : '', environment, fetchJson);
   const overLimit = !!spend && spend.level === 'reached';
   const loading = !onPlan && !result;
   return html`<${Field} id=${id + '-provider'} label="Provider" hint=${hint} error=${overLimit ? spend.message : ''}>
       <${Select} id=${id + '-provider'} value=${provider || P.PLAN} options=${P.providerOptions(agent, providers)} onChange=${onProvider}/><//>
     <${SpendNote} spend=${overLimit ? null : spend} onRetry=${checkSpend}/>
-    <${Field} id=${id + '-model'} label=${onPlan ? 'Model (optional)' : 'Model'} error=${result && result.error ? note : ''}
-      hint=${loading ? 'Reading the model list…' : result && result.error ? '' : note}>
+    <${Field} id=${id + '-model'} label=${onPlan ? 'Model (optional)' : 'Model'} error=${error}
+      hint=${loading ? 'Reading the model list…' : note}>
       <${Combobox} id=${id + '-model'} value=${model} options=${options} onChange=${onModel} foot=${onPlan ? undefined : foot(result)}
-        placeholder=${onPlan ? (agent === 'codex' ? 'a codex model, or the default' : 'opus, sonnet or haiku, or the default') : 'the provider’s default model'}/><//>
-    ${result && result.error && html`<div><${Button} size="sm" aria-label="Retry reading the model list" onClick=${() => setAgain(again + 1)}>Retry<//></div>`}`;
+        placeholder=${placeholder(onPlan, agent, byDefault)}/><//>
+    ${error && html`<div><${Button} size="sm" aria-label="Retry reading the model list" onClick=${() => setAgain(again + 1)}>Retry<//></div>`}`;
 }

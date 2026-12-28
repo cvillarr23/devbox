@@ -29,10 +29,34 @@ function modelDetail(model, billing) {
   return parts.join(' · ');
 }
 
-// The Model field's suggestions from a model-list RESULT: [{value, detail}].
+// The model name that asks devbox to pick a low-cost model when the session starts.
+const AUTO = 'auto';
+
+// The estimated cost of a typical small ticket.
+const ticketCost = (n) => (n > 0 && n < 0.01 ? '<$0.01' : price(n));
+
+// The Automatic suggestion with what it picks now, for a provider devbox can pick a model on (RESULT.auto).
+function autoOption(result) {
+  if (!result.auto) return [];
+  const pick = (result.auto.candidates || []).find((c) => c.pick);
+  return [{value: AUTO, label: 'Automatic', detail: pick ? `now ${pick.id} · ${ticketCost(pick.cost)}` : 'no model fits now'}];
+}
+
+// The Model field's suggestions from a model-list RESULT: [{value, label?, detail}], Automatic first.
 function modelOptions(result) {
   if (!result || !Array.isArray(result.models)) return [];
-  return result.models.map((m) => ({value: m.id, detail: modelDetail(m, result.billing)}));
+  return [...autoOption(result), ...result.models.map((m) => ({value: m.id, detail: modelDetail(m, result.billing)}))];
+}
+
+// Whether sessions on PROVIDER that name no model get a picked one, as Settings says.
+const autoByDefault = (provider, providers) => (providers || []).some((p) => p.id === provider && !!p.config && p.config.model === AUTO);
+
+// Why a session with MODEL typed in the field would be refused: Automatic is asked for, or is the default
+// (BYDEFAULT) of an empty field, and nothing can be picked now. '' otherwise.
+function autoProblem(result, model, byDefault) {
+  const typed = String(model || '').trim();
+  const wanted = typed === AUTO || (!typed && byDefault);
+  return wanted && result && result.auto && !result.auto.pick ? 'Automatic can’t pick a model: ' + result.auto.reason : '';
 }
 
 // The Model field's suggestions on the plan: Claude's aliases; Codex takes its own model names as typed.
@@ -115,5 +139,5 @@ const spendLoader = (fetchJson) => newestLoader(fetchJson,
 // Whether PROVIDER has a spending limit in the listing, so its spend is only asked for when there is one.
 const hasLimit = (provider, providers) => (providers || []).some((p) => p.id === provider && !!(p.config && p.config.limit_usd));
 
-export {PLAN, AGENTS, providerOptions, defaultProvider, modelDetail, modelOptions, planModels, effortShown, effortOptions, sessionSubtitle,
+export {PLAN, AUTO, AGENTS, providerOptions, defaultProvider, tokens, ticketCost, modelDetail, modelOptions, autoByDefault, autoProblem, planModels, effortShown, effortOptions, sessionSubtitle,
   sessionRequest, modelNote, modelLoader, spendLoader, hasLimit};
