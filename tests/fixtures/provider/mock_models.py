@@ -5,7 +5,8 @@ The replies keep the fields devbox reads from each source, trimmed from the live
 through its batch API). `requests` logs every path asked for; `fail` makes every reply a 500. With `key` set,
 a GET without it as a bearer token gets `refusal`; `bearers` logs the Authorization header of each request.
 With `redirect` set, a GET is answered with a redirect there. OpenRouter's /api/v1/models/user, the models an
-account can use, wants a bearer token and lists the whole public list, or only the ids in `account`.
+account can use, wants a bearer token and lists the whole public list, or only the ids in `account`. Like the
+real one, its rows have no `benchmarks`.
 """
 import json
 import threading
@@ -91,6 +92,10 @@ class MockModels:
         self.server.server_close()
 
 
+def _without_benchmarks(model):
+    return {field: value for field, value in model.items() if field != 'benchmarks'}
+
+
 def _handler(mock):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -115,7 +120,8 @@ def _handler(mock):
             if not self.headers.get('Authorization'):
                 return self._json({'error': 'unauthorized'}, 401)
             listed = ROUTES['/api/v1/models']['data']
-            self._json({'data': [m for m in listed if mock.account is None or m['id'] in mock.account]}, 200)
+            usable = [m for m in listed if mock.account is None or m['id'] in mock.account]
+            self._json({'data': [_without_benchmarks(m) for m in usable]}, 200)
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
