@@ -26,7 +26,7 @@ from devbox.messaging import messages
 
 `app/` stays the only `sys.path` entry, as it is today. A single top-level name avoids shadowing installed packages: top-level `mcp`, `runtime` or `settings` packages could collide with PyPI names.
 
-Module names stay the same during the moves. Any renames (for example `devbox_store` → `store.sessions`) are a separate follow-up, so a move PR shows up as a pure rename in `git log --follow`.
+Module names stay the same as in the flat layout, so a move shows up as a pure rename in `git log --follow`. Renaming them afterwards (for example `devbox_store` → `store.sessions`) was considered and declined: it only improves a name, `devbox_store` alone is imported by about a hundred files, and a helper process started before an upgrade could load a module under both names.
 
 ### Packages
 
@@ -42,7 +42,7 @@ Module names stay the same during the moves. Any renames (for example `devbox_st
 | `runtime` | Running sessions: start, spawn, kill, the status hub, attention, notifications, the browser and the clipboard | `runtime` `spawn` `status_hub` `attention` `notify` `browser` `clipboard` |
 | `remote` | The helper that runs sessions on an SSH target, and its installer | `remote` (`remote_install` stays at `app/`, see Launchers) |
 | `gateway` | The HTTP and WebSocket server and access auth | `server` `access_auth` (`report` moved to `install`, so the helper bundle can carry it; `redact` moved to `devbox/redact.py`, beside `paths.py`, so the hook side can use it) |
-| `cli` | Process entry points: the `devbox` CLI, the MCP server, the ttyd terminal entry, the agent status hook and notes | `cli` `mcp_server` `terminal` `devbox_status` `devbox_notes` (from the hyphenated `app/devbox-status` and `app/devbox-notes`, which stay as launchers) |
+| `cli` | Process entry points: the `devbox` CLI, the MCP server, the ttyd terminal entry, and the agent status hook | `cli` `mcp_server` `terminal` `devbox_status` (from the hyphenated `app/devbox-status`, which stays as a launcher) |
 
 Three modules moved to a different package than the first sketch suggested, because each one removes a package cycle:
 
@@ -79,13 +79,13 @@ The one remaining cycle is `store` ⇄ `agents`:
 
 `devbox_store` ⇄ `codex_daemon` is already a module-level cycle today, and it works because neither uses the other at import time. The package `__init__.py` files stay empty, so the move adds no new import-time work. Breaking the cycle, for example by moving the agent description out of `devbox_store`, is a follow-up and not part of a move.
 
-`app/devbox-notes` is a standalone script that no wrapper runs: `bin/devbox-notes` and the native wrappers go through `cli.py devbox-notes`. `tests/unit/cli/test_devbox_notes.py` and `tests/unit/agents/test_current_session.py` do run it, so it keeps a launcher like `devbox-status`. Whether to retire it in favour of `cli.py devbox-notes` is a follow-up.
+`devbox-notes` is a command of `cli.py`, which `bin/devbox-notes` and the native wrappers run. The standalone `app/devbox-notes` script that no wrapper ran is gone.
 
-`terminal.py` imports `remote` without using it. The move keeps that import, and removing it is a follow-up.
+`terminal.py` no longer imports `remote`, which it never used.
 
 ### Launchers: paths that must not move
 
-Some paths outside the image name files in `app/` directly: users' agent settings, launchd plists, wrapper scripts and older installers. Each of those paths keeps a small launcher at `app/` (and at the root of the remote helper bundle). The launcher puts `app/` on `sys.path` and runs the module with `runpy.run_module('devbox.<pkg>.<module>', run_name='__main__')`. That runs each module's existing `if __name__ == '__main__'` block unchanged: `asyncio.run(main())` in `server`, `serve()` on stdio in `mcp_server`, `sys.exit(main())` in `native_install`. Hyphenated scripts can't be imported, so their code moves to an underscore name (`devbox/cli/devbox_status.py`, `devbox/cli/devbox_notes.py`) and the hyphenated launcher stays at `app/`:
+Some paths outside the image name files in `app/` directly: users' agent settings, launchd plists, wrapper scripts and older installers. Each of those paths keeps a small launcher at `app/` (and at the root of the remote helper bundle). The launcher puts `app/` on `sys.path` and runs the module with `runpy.run_module('devbox.<pkg>.<module>', run_name='__main__')`. That runs each module's existing `if __name__ == '__main__'` block unchanged: `asyncio.run(main())` in `server`, `serve()` on stdio in `mcp_server`, `sys.exit(main())` in `native_install`. A hyphenated script can't be imported, so its code moves to an underscore name (`devbox/cli/devbox_status.py`) and the hyphenated launcher stays at `app/`:
 
 | Launcher | Pinned by |
 |---|---|
@@ -93,7 +93,6 @@ Some paths outside the image name files in `app/` directly: users' agent setting
 | `app/cli.py` | `bin/devbox`, `bin/devbox-msg`, `bin/devbox-notes`, `bin/devbox-session`, the native wrappers (`native_install.CLIS`), the remote helper's `bin/` wrappers written by `remote_install.py`, `scripts/check_skills.py` |
 | `app/mcp_server.py` | `bin/devbox-mcp`, and the MCP entries in `~/.claude.json` and `~/.codex/config.toml`, which run `agent-entry mcp_server.py` |
 | `app/devbox-status` | the agent hooks in users' settings, which run `agent-entry devbox-status` or `<root>/devbox-status`, `diagnostics`, `bootstrap.default_install`, `tests/smoke/worker_smoke.py` |
-| `app/devbox-notes` | `tests/unit/cli/test_devbox_notes.py`, `tests/unit/agents/test_current_session.py` |
 | `app/terminal.py` | `runtime` starts ttyd with it for every session terminal |
 | `app/remote.py` | `environments.helper_command`, which runs `$HOME/.local/share/devbox/remote.py` on the target, including the version check that decides whether to reinstall the helper |
 | `app/native_install.py` | `scripts/install-macos.sh` (`[ -f "$dest/app/native_install.py" ]`, `current/app/native_install.py install|uninstall`), including older copies of the script |
@@ -126,7 +125,6 @@ The `cli.py` launcher also re-exports its module, because `mcp_server` imports `
   - `tests/mac_target_smoke.py`, `tests/msg_check.py` and the other smoke scripts run directly, not under pytest, so `conftest.py` doesn't apply to them. Each keeps its own `sys.path` insert or `app` path, adjusted for the extra directory level (`parents[2]`) when it moves to `tests/smoke/`.
   - `tests/test_check_skills.py` and `scripts/check_skills.py` read `app/cli.py` and `app/mcp_server.py`, and switch to the module paths.
   - `app/tests/test_clipboard.py` runs `app/clipboard.py` as a script, and `app/tests/test_terminal.py` runs `runtime.ROOT / 'terminal.py'`. Neither file keeps a launcher, so both tests switch to `python -m devbox.runtime.clipboard` and `python -m devbox.cli.terminal`, in the PR that moves the module.
-  - `app/tests/test_devbox_notes.py` and `app/tests/test_current_session.py` run `app/devbox-notes` through its launcher.
   - The JS tests read `app/web/...` files by relative path.
 - **Docs and skills**: `README.md` (test commands, `app/web/vendor/driftty`, `app/build-driftty.sh`), `docs/design/ui.md`, `docs/guide/usage.md`, `docs/install/mac-target.md` and the `devbox-journal` skill's `node --test app/tests/*.test.cjs` example.
 

@@ -1538,7 +1538,7 @@ def main():
         return
     elif command == 'devbox-notes':
         parser.add_argument('--session')
-        parser.add_argument('action', choices=('cat', 'append', 'write', 'path'))
+        parser.add_argument('action', choices=('cat', 'append', 'write', 'path', 'handoff'))
         parser.add_argument('text', nargs='?')
         args = parser.parse_args(sys.argv[2:])
         name_command('notes', args)
@@ -1553,6 +1553,9 @@ def main():
         result = notes_command(args.session, args.action, content)
         if args.action == 'cat':
             print(result['content'], end='')
+            return
+        if args.action == 'handoff':
+            print(result['handoff'])
             return
     else:
         sub = parser.add_subparsers(dest='command', required=True)

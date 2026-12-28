@@ -16,7 +16,7 @@ from devbox.agents import current_session
 class CurrentSessionTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.env = {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.tmp.name}
+        self.env = {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.tmp.name, "HOME": self.tmp.name}
         self.patch = patch.dict(os.environ, self.env, clear=True)
         self.patch.start()
 
@@ -92,9 +92,9 @@ class CurrentSessionTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / "cli.py"), "devbox-session", "--json"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["session"], "core-131")
-        append = subprocess.run([sys.executable, str(ROOT / "devbox-notes"), "append", "detected"], capture_output=True, text=True)
-        self.assertEqual(append.returncode, 0, append.stderr)
-        self.assertEqual((Path(self.tmp.name) / "sessions/core-131/notes.md").read_text(), "detected\n")
+        notes = subprocess.run([sys.executable, str(ROOT / "cli.py"), "devbox-notes", "path"], capture_output=True, text=True)
+        self.assertEqual(notes.returncode, 0, notes.stderr)
+        self.assertEqual(notes.stdout.strip(), str(Path(self.tmp.name) / "sessions/core-131/notes.md"))
 
     def test_status_show_shares_detection(self):
         self.entry("core-131")
@@ -103,7 +103,7 @@ class CurrentSessionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_failed_detection_does_not_create_notes(self):
-        result = subprocess.run([sys.executable, str(ROOT / "devbox-notes"), "append", "wrong place"], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, str(ROOT / "cli.py"), "devbox-notes", "append", "wrong place"], capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((Path(self.tmp.name) / "sessions").exists())
 

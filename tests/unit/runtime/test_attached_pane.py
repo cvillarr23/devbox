@@ -104,7 +104,7 @@ class CliRoutingTest(unittest.TestCase):
                   {"ZELLIJ_SESSION_NAME": "devbox", "ZELLIJ_PANE_ID": "0"})
         # The job itself was launched from fantasy-pm.
         self.env = {"PATH": os.environ["PATH"], "DEVBOX_STATE_DIR": self.state,
-                    "DEVBOX_PROC_ROOT": self.proc,
+                    "DEVBOX_PROC_ROOT": self.proc, "HOME": self.tmp.name,  # not this machine's remote helper
                     "ZELLIJ_SESSION_NAME": "fantasy-pm", "ZELLIJ_PANE_ID": "0"}
 
     def tearDown(self):
@@ -129,20 +129,21 @@ class CliRoutingTest(unittest.TestCase):
                      stdin=json.dumps({"hook_event_name": "Stop", "session_id": "unrelated-codex-id"}))
         self.assertTrue(os.path.exists(self.agents_file("fantasy-pm")))
 
+    def notes_session(self, *args, env=None):
+        """The session whose notes `devbox-notes` picks: `path` is answered without a gateway."""
+        r = self.run_cli("cli.py", "devbox-notes", *args, "path", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return os.path.basename(os.path.dirname(r.stdout.strip()))
+
     def test_notes_follow_attach_client(self):
-        env = dict(self.env, CLAUDE_CODE_SESSION_ID=SID)
-        self.run_cli("devbox-notes", "append", "hi", env=env)
-        self.assertEqual(self.run_cli("devbox-notes", "--session", "devbox", "cat").stdout, "hi\n")
-        self.assertEqual(self.run_cli("devbox-notes", "cat", env=env).stdout, "hi\n")
+        self.assertEqual(self.notes_session(env=dict(self.env, CLAUDE_CODE_SESSION_ID=SID)), "devbox")
 
     def test_notes_session_flag_still_wins(self):
         env = dict(self.env, CLAUDE_CODE_SESSION_ID=SID)
-        self.run_cli("devbox-notes", "--session", "fantasy-1", "append", "x", env=env)
-        self.assertEqual(self.run_cli("devbox-notes", "--session", "fantasy-1", "cat").stdout, "x\n")
+        self.assertEqual(self.notes_session("--session", "fantasy-1", env=env), "fantasy-1")
 
     def test_notes_without_attach_use_zellij_env(self):
-        self.run_cli("devbox-notes", "append", "y")
-        self.assertEqual(self.run_cli("devbox-notes", "--session", "fantasy-pm", "cat").stdout, "y\n")
+        self.assertEqual(self.notes_session(), "fantasy-pm")
 
 
 if __name__ == "__main__":
