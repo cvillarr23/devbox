@@ -3,7 +3,8 @@ import {html} from '../base/html.js';
 import {Section} from '../containers/section.js';
 import {SettingsShell, CategoryNav, ServiceList, ServiceRow} from '../containers/settings-shell.js';
 import {SortableList, preview} from '../containers/sortable.js';
-import {Field, Input, Switch} from '../base/fields.js';
+import {Field, Input, Seg, Switch} from '../base/fields.js';
+import {List, Row} from '../containers/list.js';
 import {Button} from '../base/button.js';
 import {Badge} from '../base/badge.js';
 
@@ -39,9 +40,18 @@ const services = (open) => html`<${ServiceList} title="Connected services">
   <${ServiceRow} id="vault" name="Vault / OpenBao" icon="plug" status=${{text: 'Not set', tone: ''}} summary="Dashboard login and secrets"><p class="dx-note">No address set.</p><//>
   <${ServiceRow} id="peers" name="Peers" icon="globe" status=${{text: 'Coming soon', tone: ''}} summary="Pairing with other devbox gateways"/><//>`;
 
+const formOpen = () => html`<${ServiceList} title="Connected services">
+  <${ServiceRow} id="providers" name="Model providers" icon="bot" summary="Named model endpoints" open>
+    <p class="dx-note">Model services a session can use.</p>
+    <${List}><${Row} title="Example provider" meta="built in"/><//>
+    <form><${Field} id="fx-prov-id" label="Id" hint="Lowercase letters and digits"><${Input} id="fx-prov-id" value="example"/><//>
+      <${Field} id="fx-prov-mode" label="Key"><${Seg} id="fx-prov-mode" label="Key" options=${['Reference', 'No key']} value="Reference"/><//>
+      <div class="dx-actions"><${Button} variant="primary" type="submit">Save<//><${Button}>Cancel<//></div></form><//><//>`;
+
 export const serviceList = {name: 'Service list', note: 'One row per agent CLI or outside service: status and summary on the row, its settings when opened; a row with nothing to set is not a button', states: {
   closed: () => services(''),
   'one open': () => services('jira'),
+  'a form open': formOpen,
 }};
 
 const WIDGETS = [{id: 'needs', name: 'Needs me'}, {id: 'activity', name: 'Activity'}, {id: 'todo', name: 'Agent todo'}, {id: 'notes', name: 'Notes'}, {id: 'ports', name: 'Ports'}, {id: 'acme-deploys', name: 'Deploys'}];
