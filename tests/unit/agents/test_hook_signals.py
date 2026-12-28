@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.agents import hook_signals  # noqa: E402
+from devbox import hook_signals  # noqa: E402
 from devbox.agents import agent_state  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "hooks"

@@ -30,7 +30,7 @@ from devbox.messaging import adapters, hook_context, messages  # noqa: E402
 from devbox.widgets import todo  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
-from devbox.agents import hook_signals  # noqa: E402
+from devbox import hook_signals  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}

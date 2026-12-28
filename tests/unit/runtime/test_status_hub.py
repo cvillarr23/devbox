@@ -975,7 +975,7 @@ def test_archive_stamps_the_bundle_hash():
 
 @pytest.mark.asyncio
 async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, prompts, monkeypatch):
-    from devbox.agents import usage
+    from devbox import usage
     levels = {'child': None, 'loose': 'high'}
     add(rt, 'pm')
     add(rt, 'child', parent='pm:0')
@@ -1002,7 +1002,7 @@ async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, p
 
 @pytest.mark.asyncio
 async def test_only_a_pm_child_is_named_for_context_high(rt, prompts, monkeypatch):
-    from devbox.agents import usage
+    from devbox import usage
     levels = {'worker': None, 'sub-pm': None}
     add(rt, 'pm')
     add(rt, 'worker', parent='pm:0')
@@ -1288,7 +1288,7 @@ async def test_ticks_are_timed_and_a_failed_one_is_counted(rt, monkeypatch, caps
 @pytest.mark.asyncio
 async def test_the_hub_keeps_each_sessions_sidecar_on_its_worker_thread(rt, monkeypatch):
     import threading
-    from devbox.agents import usage
+    from devbox import usage
     from devbox.store import stats
     totals = {'input': 100, 'output': 10, 'read': 0, 'write_5m': 0, 'write_1h': 0}
     add(rt, 'one')
@@ -1419,7 +1419,7 @@ async def test_a_child_with_only_a_run_watch_holds_and_is_not_stalled(rt):
 
 @pytest.mark.asyncio
 async def test_a_provider_session_shows_its_provider_and_a_chip_priced_by_its_model_list(rt, monkeypatch):
-    from devbox.agents import usage
+    from devbox import usage
     from devbox.runtime import provider_models
     totals = {'input': 1000, 'output': 1000, 'read': 0, 'write_5m': 0, 'write_1h': 0}
     add(rt, 'cheap')

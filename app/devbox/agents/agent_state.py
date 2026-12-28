@@ -12,7 +12,7 @@ import traceback
 
 from devbox.agents import agent_process
 from devbox.agents import codex_daemon
-from devbox.agents import hook_signals
+from devbox import hook_signals
 from devbox.agents import proc_info
 from devbox.agents import prompt_templates
 from devbox.store import devbox_store as store

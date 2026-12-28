@@ -16,7 +16,7 @@ Persistent state and configuration:
 - `telemetry_catalog`: every telemetry event and field a gateway may push, with its type, and `validate`/`validate_row`. Standard library only; it writes `telemetry-ingest/catalog.json` and the tables in `docs/guide/telemetry.md`.
 - `migrate_sessions`: moving sessions between environments.
 
-**May import:** `devbox.agents` only, and nothing above (see [the package README](../README.md)). `devbox_store` uses `agents` to describe a session's agent, and several `agents` modules read the store. That cycle is known, and breaking it is a follow-up. Keep both packages' `__init__.py` empty so neither side runs code at import time.
+**May import:** only the shared modules directly in `devbox/`, and no package (see [the package README](../README.md)). What a session's agent is doing is read and written by `agents.agent_state`, on top of this package.
 
 **Remote helper bundle:** `devbox_store`, `events`, `work_items`, `user_config`, `settings_registry` and `providers` ship to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 

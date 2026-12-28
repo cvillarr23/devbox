@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.agents import hook_signals, usage  # noqa: E402
+from devbox import hook_signals, usage  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import history  # noqa: E402
 from devbox.store import stats  # noqa: E402

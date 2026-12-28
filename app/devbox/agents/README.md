@@ -2,6 +2,7 @@
 
 What devbox knows about Claude Code and Codex running in a session's panes:
 
+- `agent_state`: what each pane's hooks report, pending prompts, the spawn and resume records, and a session's status.
 - `agent_process`, `proc_info`: finding agent processes (`/proc` on Linux, `sysctl`/`libproc` on macOS).
 - `listen_ports`: the TCP ports each session's processes listen on (Linux only).
 - `codex_daemon`: Codex thread status from the local app-server socket.
@@ -10,10 +11,8 @@ What devbox knows about Claude Code and Codex running in a session's panes:
 - `current_session`: which devbox session a process belongs to.
 - `git_status`: the branch, uncommitted work, stashes and worktrees of one checkout, for the Git widget.
 - `session_details`: a session's processes and agent details for the dashboard.
-- `usage`: token usage and the cost estimate.
-- `hook_signals`: progress and graph signals from hook payloads (subagents, compactions, tool failures, commits and PRs, todo counts, the last message) and the harness version.
 
-**May import:** `devbox.store` and the dependency-free `devbox.redact` only, and nothing above (see [the package README](../README.md)). This is the `store` ⇄ `agents` cycle described in the store README.
+**May import:** `devbox.store` and the shared modules directly in `devbox/`, and nothing above (see [the package README](../README.md)).
 
 **Remote helper bundle:** every module ships to SSH targets (`bootstrap.BUNDLE_APP_FILES`). Keep them free of imports that aren't bundled.
 

@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'app'))
-from devbox.agents import usage  # noqa: E402
+from devbox import usage  # noqa: E402
 from devbox.install import bootstrap  # noqa: E402
 from devbox.runtime import spawn  # noqa: E402
 from devbox.store import stats  # noqa: E402

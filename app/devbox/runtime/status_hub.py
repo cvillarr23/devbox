@@ -29,7 +29,7 @@ from devbox.store import stats
 from devbox.store import telemetry_catalog as catalog
 from devbox.messaging import message_router
 from devbox.messaging import messages
-from devbox.agents import usage
+from devbox import usage
 from devbox.runtime import attention
 from devbox.runtime import provider_models
 from devbox.runtime import stalls

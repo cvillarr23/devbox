@@ -14,7 +14,7 @@ import os
 import time
 
 from devbox.widgets import journal, widgets
-from devbox.agents import usage
+from devbox import usage
 from devbox.agents import agent_state
 from devbox.store import devbox_store as store, settings_registry, user_config
 

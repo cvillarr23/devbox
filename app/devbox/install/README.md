@@ -7,7 +7,7 @@ Putting devbox into a home directory and keeping it current:
 - `home_setup`: `devbox-setup-home`, first-run setup of a fresh home (dotfiles, MCP, plugin).
 - `diagnostics`: `devbox doctor` and the helper's `doctor` report.
 - `report`: `devbox report` and the dashboard's bug reports, scrubbed with `devbox.redact`.
-- `release`: the release version and the helper protocol and features.
+- `release`: the helper protocol and features, and the installed bundle's hash. The version itself is `devbox.version`, re-exported here.
 - `release_gate`: the Kubernetes release gate's snapshot and check Jobs.
 - `updates`: checking for and applying new releases.
 

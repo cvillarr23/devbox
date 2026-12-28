@@ -372,8 +372,8 @@ def _by_version(sources):
 
 
 def _own_version():
-    from devbox.install import release
-    return release.version() or "unknown"
+    from devbox.version import version
+    return version() or "unknown"
 
 
 def _stored_rows(name, days):

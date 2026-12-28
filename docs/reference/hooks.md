@@ -2,7 +2,7 @@
 
 devbox learns what an agent is doing from its hooks. Claude Code and Codex run a command on each lifecycle event and pass it a JSON payload on stdin. This page lists every event each harness offers at the pinned versions, which ones devbox registers, what the payload carries and what devbox does with it.
 
-The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.358 and Codex 0.180. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `devbox_store` and against the recorded fixtures.
+The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.358 and Codex 0.180. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `agents.agent_state` and against the recorded fixtures.
 
 ## How hooks are registered
 
@@ -126,7 +126,7 @@ The pane files are removed on `SessionEnd`, or when the agent process is gone.
 
 ### Signals
 
-`<pane>.signals.json` holds summaries for progress and graph views (`devbox.agents.hook_signals`). Every string is scrubbed with `devbox.redact` (tokens, keys, email addresses, home directories, non-GitHub hosts) and cut to 200 bytes, and every list is capped, so the file stays small however long the session runs. A new agent conversation (`session_id`) starts it again.
+`<pane>.signals.json` holds summaries for progress and graph views (`devbox.hook_signals`). Every string is scrubbed with `devbox.redact` (tokens, keys, email addresses, home directories, non-GitHub hosts) and cut to 200 bytes, and every list is capped, so the file stays small however long the session runs. A new agent conversation (`session_id`) starts it again.
 
 | Field | From | Content |
 |---|---|---|

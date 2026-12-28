@@ -19,7 +19,7 @@ from devbox.store import pane_layouts
 from devbox.store import work_items
 from devbox.agents import pane_input
 from devbox.agents import prompt_templates
-from devbox.agents import usage
+from devbox import usage
 from devbox.messaging import messages
 from devbox.secrets import key_ref
 from devbox.secrets import secrets_config

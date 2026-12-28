@@ -12,7 +12,7 @@ SPEC = importlib.util.spec_from_file_location(
 comms_cost = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(comms_cost)
 
-from devbox.agents.usage import PRICES
+from devbox.usage import PRICES
 
 MODEL = 'claude-opus-5-5'
 SKILL_TEXT = 'Base directory for this skill: /x/skills/devbox-comms\n' + 'comms rules ' * 40

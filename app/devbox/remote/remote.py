@@ -25,7 +25,7 @@ from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.runtime import spawn as child_session
 from devbox.messaging import messages
-from devbox.agents import usage
+from devbox import usage
 from devbox.store import counter_spool
 from devbox.store import pane_layouts
 
