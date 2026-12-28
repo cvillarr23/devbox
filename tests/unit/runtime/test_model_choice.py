@@ -12,9 +12,10 @@ import mock_models  # noqa: E402
 from mock_models import rated  # noqa: E402
 
 
-def choose(*entries, **config):
+def choose(*entries, account=None, **config):
+    """The choice for an account that can use every one of ENTRIES, or what ACCOUNT says."""
     listed = {'models': model_sources.openrouter({'data': list(entries)})}
-    return model_choice.choose(listed, {'models': 'openrouter', **config})
+    return model_choice.choose(listed, {'models': 'openrouter', **config}, account or {'ids': [m['id'] for m in entries]})
 
 
 def ids(choice):
@@ -76,10 +77,25 @@ def test_a_dearer_model_with_the_same_score_is_never_worth_it():
     ({'models': model_sources.openrouter({'data': [rated('m', 50)]})}, {'auto_max_cost': 0.05}, r'at most \$0.05 a ticket and scores at least 45'),
     ({'models': model_sources.openrouter({'data': [rated('m', 50)]})}, {'models': 'generic'}, 'no prices and scores')])
 def test_no_pick_says_why(listed, config, reason):
-    choice = model_choice.choose(listed, {'models': 'openrouter', **config})
+    choice = model_choice.choose(listed, {'models': 'openrouter', **config}, {})
     assert (choice['pick'], choice['candidates']) == (None, [])
     pytest.raises(ValueError, _raise, choice['reason']).match(reason)
 
 
 def _raise(text):
     raise ValueError(text)
+
+
+def test_a_better_model_the_account_cannot_use_is_never_a_candidate():
+    models = mock_models.OPENROUTER_RATED['data']
+    choice = choose(*models, account={'ids': ['acme/small', 'acme/same']})
+    assert (choice['pick'], ids(choice)) == ('acme/small', ['acme/small', 'acme/same'])
+
+
+@pytest.mark.parametrize('account,limits,reason', [
+    ({'error': 'HTTP 401'}, {}, 'could not read which models its account can use: HTTP 401'),
+    ({'ids': []}, {}, "its account can't use any model within the limits"),
+    ({'error': 'HTTP 401'}, {'auto_min_score': 99}, 'scores at least 99')])
+def test_without_a_usable_model_the_reason_is_the_one_to_fix(account, limits, reason):
+    choice = choose(*mock_models.OPENROUTER_RATED['data'], account=account, **limits)
+    assert choice['pick'] is None and choice['candidates'] == [] and reason in choice['reason']

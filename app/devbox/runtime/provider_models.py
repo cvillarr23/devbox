@@ -5,7 +5,7 @@ for the compaction window, and the usage chip its window and prices. Only models
 listed, each with {id, context, price_in, price_out, price_read, protocol}: prices are USD per million
 tokens, None when the source has none, and `protocol` is how the provider serves the model (`responses`
 for Codex, anything else for Claude Code). The sources devbox knows by name list their models without a
-key, and none is sent to them. A `generic` URL that answers 401 or 403 is asked once more with the
+key, and none is sent to them here (account_models asks OpenRouter with one). A `generic` URL that answers 401 or 403 is asked once more with the
 provider's key, which is never cached, logged or returned. A provider on a remote target's localhost is read by
 that target's helper (a Target) and cached for it alone. Gateway only; model_sources holds what the helper shares.
 See docs/reference/providers.md.

@@ -194,6 +194,7 @@ The model goes to Claude Code through the environment, never as a `--model` flag
 
 It needs a list with prices and benchmark scores, so for now `models = "openrouter"`. The candidates are the listed models that:
 
+- your account can use. OpenRouter's public list has models that an account's provider, privacy or guardrail settings exclude, and every request to one fails. So the gateway asks `https://<host>/api/v1/models/user` with the provider's key, and keeps the answer for ten minutes.
 - have a score of at least `auto_min_score`. The score is one public benchmark, [Artificial Analysis](https://artificialanalysis.ai)'s coding-agent index, as OpenRouter lists it. It doesn't say how a model does on your work.
 - cost at most `auto_max_cost` for a typical small ticket: 500k tokens of new input, 4.5M of cached input and 40k of output. Without a cache price, cached input pays the full price. This is an estimate, not a cap on what a session spends: set a [spending limit](#spending-limit) for that.
 - have a price, and aren't a `~` alias, a `:free`, `:batch` or `:tee` variant, or a router
@@ -205,7 +206,8 @@ From the cheapest candidate up, devbox keeps a model only when it scores at leas
 `devbox models [--provider ID] [--environment NAME] [--json]` lists the candidates, with `*` on the one picked now. The MCP tool `provider_models` returns the same. Run them inside a session. Without `--provider` they use the environment's default provider if devbox can pick on it, else the only provider it can pick on.
 
 - The limits are the gateway's, also for a session on a remote environment, and are read at each pick. A changed limit counts for the next session.
-- If no model fits or the list can't be read, the session is refused with the reason before anything is created. It never starts on the Claude plan instead.
+- If no model fits, or the model list or the account's list can't be read, the session is refused with the reason before anything is created. It never starts on the Claude plan instead.
+- The key goes only to the provider's own host, with no redirect followed, and isn't cached, logged or returned. A `bao:` key whose login lives on a remote environment is read, and the request made, by that environment's helper. It needs the `provider-account-models` feature (`devbox env bootstrap`). A provider on a remote environment's `localhost` can't be asked, so `auto` is refused there.
 - A model you name is always used, also one in `auto_never`.
 - Without a `small_model`, background work runs on the picked model too.
 - The pick doesn't look at the context. A small one gives the [compaction](#compaction) warning.
@@ -281,7 +283,7 @@ Without a limit devbox asks for no spend at all.
 
 ### Model lists
 
-The New session and New child forms fill their Model field from the provider's model list. `models` names where it comes from. The first three list their models without a key, and devbox sends them none:
+The New session and New child forms fill their Model field from the provider's model list. `models` names where it comes from. The first three list their models without a key, and devbox sends them none for it. The [automatic model](#automatic-model) makes a request of its own, with the key:
 
 | `models` | Read from | Listed |
 | --- | --- | --- |
@@ -379,7 +381,7 @@ These are the interfaces that model lists, spawning and the session picker build
 
 `devbox.runtime.model_choice` (gateway only):
 
-- `choose(listed, config)`: `{pick, candidates: [{id, cost, score, context, worth, pick}], limits, score_source, reason?}`, the [automatic model](#automatic-model) for a `list_models` answer and a Settings entry. It reads nothing itself. `Runtime.model_choice(id, config, environment)` reads the list first.
+- `choose(listed, config, account)`: `{pick, candidates: [{id, cost, score, context, worth, pick}], limits, score_source, reason?}`, the [automatic model](#automatic-model) for a `list_models` answer, a Settings entry and an `account_models.usable` answer. It reads nothing itself. `Runtime.model_choice(id, config, environment)` reads both lists first.
 
 `devbox.runtime.model_sources` (standard library only, part of the helper bundle): each source's parser and URL, and `fetch(source, base_url, key=None)`, the `provider-models` helper operation.
 
@@ -387,6 +389,10 @@ These are the interfaces that model lists, spawning and the session picker build
 
 - `async status(id, config, helper=None)`: the spend against the [limit](#spending-limit), cached for a minute. `Runtime.provider_spend(id, config, environment)` calls it, and returns `None` without a limit.
 - `message(id, config, spend)`: what a spawn says about it, or `''`.
+
+`devbox.runtime.account_models` (gateway only):
+
+- `async usable(id, config, helper=None)`: `{ids}` of the models the provider's account can use, cached for ten minutes, or `{error}`. `Runtime.model_choice(id, config, environment)` calls it and picks from them.
 
 `devbox.runtime.spend_sources` (standard library only, part of the helper bundle): the reply's parser, the UTC windows, and `fetch(base_url, key)`, the `provider-spend` helper operation.
 

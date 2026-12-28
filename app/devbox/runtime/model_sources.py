@@ -46,6 +46,11 @@ def openrouter_url(base):
     return '%s://%s/api/v1/models' % (parts.scheme, parts.netloc)
 
 
+def account_url(base):
+    """OpenRouter's list of the models the key's account can use."""
+    return openrouter_url(base) + '/user'
+
+
 def opencode_url(base):
     return (base[:-len('/anthropic')] if base.endswith('/anthropic') else base) + '/v1/models'
 
@@ -76,6 +81,18 @@ def fetch(source, base, key=None, timeout=TIMEOUT):
     return {'models': models}
 
 
+def fetch_account(base, key, timeout=TIMEOUT):
+    """The `provider-account-models` helper operation: {ids} of the models KEY's account can use, or {error}. No error
+    holds the key or a reply's text."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        return {'ids': account_ids(_get_json(account_url(base), time.monotonic() + timeout, key, opener=opener))}
+    except urllib.error.HTTPError as exc:
+        return {'error': "HTTP %d with the provider's key" % exc.code}
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        return {'error': 'could not read %s (%s)' % (urlsplit(base).netloc, _kind(exc))}
+
+
 def _kind(exc):
     reason = getattr(exc, 'reason', None)
     return type(reason if isinstance(reason, BaseException) else exc).__name__
@@ -88,9 +105,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _get_json(url, deadline, key=None, body=None):
-    # No proxy: the target's http_proxy must not take a request for its own localhost.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+def _get_json(url, deadline, key=None, body=None, opener=None):
+    # No proxy by default: the target's http_proxy must not take a request for its own localhost.
+    opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
     headers = {'Authorization': 'Bearer ' + key} if key else {}
     if body is not None:
         headers['Content-Type'] = 'application/json'
@@ -172,6 +189,11 @@ def openrouter(reply):
                             _per_million(pricing.get('input_cache_read'), 1e6),
                             score=_coding_score(m), expires=_date(m.get('expiration_date'))))
     return found
+
+
+def account_ids(reply):
+    """The ids in OpenRouter /api/v1/models/user."""
+    return [m['id'] for m in _items(reply)]
 
 
 def _coding_score(model):

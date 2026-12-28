@@ -55,7 +55,6 @@ from devbox.store import stats_export
 from devbox.store import stats_pairing
 from devbox.store import push_body, telemetry_catalog
 from devbox.runtime import spawn as child_session
-from devbox.runtime import model_choice
 from devbox.runtime import provider_models
 from devbox.runtime import provider_spend
 from devbox.runtime import stats_push as pusher  # server.stats_push is the collector's route
@@ -2000,19 +1999,19 @@ async def provider_models_view(request):
     that AGENT can run, cached for ten minutes. A list that can't be read is an answer with `error` and
     `free_text`, so the form keeps a free-text Model field and offers Retry. A provider on a loopback URL is
     read by the helper of a remote ENVIRONMENT: its sessions don't share the gateway's localhost. For Claude
-    Code on a provider devbox can pick a model on, `auto` is what `--model auto` picks now (model_choice.choose)."""
+    Code on a provider devbox can pick a model on, `auto` is what `--model auto` picks now (Runtime.model_choice)."""
     _dashboard_only(request)
     rt, ident = request.app['runtime'], request.match_info['id']
     config = providers.load().get(ident)
     if config is None:
         raise web.HTTPNotFound(text='Unknown provider %s' % ident)
     target = rt.model_target(config, request.query.get('environment'))
-    result = await provider_models.list_models(ident, login_remote=rt.login_remote(), target=target)
     agent = request.query.get('agent') or 'claude'
-    answer = provider_models.for_agent(result, agent)
-    if agent == 'claude' and providers.can_choose(config):
-        answer['auto'] = model_choice.choose(answer, config)
-    return web.json_response(answer)
+    listing = provider_models.list_models(ident, login_remote=rt.login_remote(), target=target)
+    if agent != 'claude' or not providers.can_choose(config):
+        return web.json_response(provider_models.for_agent(await listing, agent))
+    result, auto = await asyncio.gather(listing, rt.model_choice(ident, config, request.query.get('environment')))
+    return web.json_response({**provider_models.for_agent(result, agent), 'auto': auto})
 
 
 async def provider_spend_view(request):

@@ -450,9 +450,11 @@ async def test_the_model_list_says_what_auto_picks_for_claude_on_openrouter_only
     import mock_models
     monkeypatch.setitem(mock_models.ROUTES, '/api/v1/models', mock_models.OPENROUTER_RATED)
     client, _ = dashboard
-    body = {'anthropic_url': models.url + '/api', 'key': 'none', 'models': 'openrouter', 'auto_max_cost': 0.15}
+    monkeypatch.setenv('TEST_MODELS_KEY', LIST_KEY)
+    body = {'anthropic_url': models.url + '/api', 'key': 'env:TEST_MODELS_KEY', 'models': 'openrouter', 'auto_max_cost': 0.15}
     assert (await put(client, 'or', body, create=True)).status == 200
     data = await (await client.get('/api/providers/or/models')).json()
+    assert 'SECRET' not in str(data)
     assert data['auto']['pick'] == 'acme/small' and [c['id'] for c in data['auto']['candidates']] == ['acme/small', 'acme/same']
     assert 'auto' not in await (await client.get('/api/providers/or/models?agent=codex')).json()
     assert 'auto' not in await (await client.get('/api/providers/opencode/models')).json()

@@ -277,6 +277,13 @@ def _provider_spend(request):
     return spend_sources.fetch(request['base_url'], _referenced_key(request))
 
 
+def _provider_account_models(request):
+    """The `provider-account-models` operation: the models the account of the key at the request's reference can use.
+    The key is read here, where its login lives, and never echoed back."""
+    from devbox.runtime import model_sources
+    return model_sources.fetch_account(request['base_url'], _referenced_key(request))
+
+
 def _referenced_key(request):
     """The key at REQUEST's reference, read with the OpenBao or Vault login the gateway names, which lives here."""
     from devbox.secrets import key_ref
@@ -389,6 +396,8 @@ def rpc(request):
         return _provider_models(request)
     if op == 'provider-spend':
         return _provider_spend(request)
+    if op == 'provider-account-models':
+        return _provider_account_models(request)
     if op == 'provider-key':  # a provider key checked or saved with this home's OpenBao login; never echoed back
         from devbox.secrets import key_ref
         return key_ref.operation(request)

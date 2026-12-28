@@ -544,9 +544,11 @@ async def test_no_spend_is_asked_for_on_the_plan_or_without_a_limit(rt, monkeypa
 @pytest.fixture
 def mock(home, monkeypatch):
     """OpenRouter's list with scored models, where acme/better is the pick, on provider `or`."""
-    from devbox.runtime import provider_models
+    from devbox.runtime import account_models, provider_models
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'fixtures/provider'))
     import mock_models
+    monkeypatch.setattr(account_models, '_cache', {})
+    monkeypatch.setattr(account_models, '_inflight', {})
     monkeypatch.setattr(provider_models, '_cache', {})
     monkeypatch.setattr(provider_models, '_inflight', {})
     monkeypatch.setitem(mock_models.ROUTES, '/api/v1/models', mock_models.OPENROUTER_RATED)
@@ -569,6 +571,13 @@ async def test_auto_starts_on_the_picked_model_and_records_its_real_id(rt, mock)
     assert rt.started[-1][1]['model'] == 'acme/better'
     await succeed(rt, 'pm', {'model': 'auto'})
     assert (rt.started[-1][1]['model'], rt.started[-1][1]['small_model']) == ('acme/small', 'acme/small')
+
+
+@pytest.mark.asyncio
+async def test_auto_skips_a_better_model_that_the_account_cannot_use(rt, mock):
+    mock.account = ['acme/small', 'acme/same']
+    result, _, _ = await spawned(rt, provider='or', model='auto')
+    assert result['model'] == 'acme/small'
 
 
 @pytest.mark.asyncio

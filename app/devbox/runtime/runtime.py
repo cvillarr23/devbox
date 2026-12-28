@@ -37,6 +37,7 @@ from devbox.runtime import git_info
 from devbox.messaging import hook_context
 from devbox.messaging import message_router
 from devbox.messaging import messages
+from devbox.runtime import account_models
 from devbox.runtime import attention
 from devbox.runtime import auto_actions
 from devbox.runtime import notify
@@ -1377,11 +1378,19 @@ class Runtime:
     async def model_choice(self, ident, config, environment):
         """What `--model auto` picks now on provider IDENT (Settings entry CONFIG) for ENVIRONMENT, and the candidates
         (model_choice.choose)."""
-        listed = {'models': []}
-        if providers.can_choose(config):
-            listed = await provider_models.list_models(ident, login_remote=self.login_remote(),
-                                                       target=self.model_target(config, environment))
-        return model_choice.choose(listed, config)
+        if not providers.can_choose(config):
+            return model_choice.choose({'models': []}, config, {})
+        listed, account = await asyncio.gather(
+            provider_models.list_models(ident, login_remote=self.login_remote(), target=self.model_target(config, environment)),
+            self._account_models(ident, config, environment))
+        return model_choice.choose(listed, config, account)
+
+    async def _account_models(self, ident, config, environment):
+        """The models provider IDENT's account can use (account_models.usable). As for its spend, the key must not go to
+        the gateway's own localhost when the provider is on a remote environment's."""
+        if self.model_target(config, environment):
+            return {'error': "its URL is on %s's localhost" % environment}
+        return await account_models.usable(ident, config, self._key_helper(config, 'provider-account-models'))
 
     async def model_candidates(self, name, args):
         """The `models` operation: model_choice for the provider ARGS name, or the one session NAME would get."""
@@ -1425,21 +1434,21 @@ class Runtime:
             return None
         if self.model_target(config, environment):
             return provider_spend.unreadable(config, "its URL is on %s's localhost" % environment)
-        return await provider_spend.status(ident, config, self._spend_helper(config))
+        return await provider_spend.status(ident, config, self._key_helper(config, 'provider-spend'))
 
-    def _spend_helper(self, config):
-        """The provider_spend.Helper that reads the spend of a bao: key whose login lives on a remote environment;
-        None when the gateway can read the key itself."""
+    def _key_helper(self, config, operation):
+        """The provider_spend.Helper that runs OPERATION with a bao: key whose login lives on a remote environment;
+        None when the gateway can read the key itself. The operation's helper feature has the same name."""
         environment = self.login_remote()
         if not environment or not (config.get('key') or '').startswith('bao:'):
             return None
 
         async def ask(request, timeout):
             async with self._target_helper(environment, shared=False) as remote:
-                if 'provider-spend' not in remote.features:
+                if operation not in remote.features:
                     raise HelperTooOld('the helper on %s cannot read it; update the target helper '
                                        '(devbox env bootstrap %s)' % (environment, environment))
-                return await remote.call({'operation': 'provider-spend', 'bao': _bao_settings(), **request}, timeout=timeout)
+                return await remote.call({'operation': operation, 'bao': _bao_settings(), **request}, timeout=timeout)
         return provider_spend.Helper(environment, ask)
 
     # Seconds a spawn waits for the provider's model list; past that it compacts by the Settings context alone.

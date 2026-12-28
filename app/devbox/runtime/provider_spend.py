@@ -138,10 +138,10 @@ async def _ask_provider(config):
     if config.get('key') == 'none':
         raise ValueError('the provider has no key to ask with')
     key = await asyncio.to_thread(spawn.provider_key, {'key_ref': config.get('key') or ''})
-    return spend_sources.parse(await _get_with_key(spend_sources.key_url(base_url(config)), key))
+    return spend_sources.parse(await get_with_key(spend_sources.key_url(base_url(config)), key))
 
 
-async def _get_with_key(url, key):
+async def get_with_key(url, key):
     """The JSON at URL asked with KEY, following no redirect. The errors are replaced, not passed on: aiohttp's carry
     the request's headers, and a header it can't encode is quoted in the message."""
     try:

@@ -11,6 +11,7 @@ Running sessions:
 - `provider_models`: a provider's model list (tool-capable models, their context and prices), fetched without a key and cached for ten minutes per provider and remote target. Gateway only.
 - `model_choice`: which model `--model auto` starts a session on, picked from that list within the provider's limits. Pure. Gateway only.
 - `model_sources`: each model-list source's parser and URL, and the helper's read of a list on a remote target's localhost. Standard library only; in the helper bundle.
+- `account_models`: the models a provider's account can use, asked with its key and cached for ten minutes. Gateway only.
 - `provider_spend`: what a provider's key has spent of the limit set in Settings, cached for a minute, and what a spawn says about it. Gateway only.
 - `spend_sources`: the spend reply's parser, the UTC windows, and the helper's read of the spend for a key whose login is on a remote target. Standard library only; in the helper bundle.
 - `spend_watch`: tells running sessions and their PMs, once per period, that their provider's spending limit is reached. Gateway only.
@@ -25,6 +26,6 @@ Running sessions:
 
 **Remote helper bundle:** `spawn`, `clipboard` and `uploads` ship to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep their imports bundled.
 
-**Tests:** `tests/unit/runtime/`: `test_attached_pane.py`, `test_attention.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_git_info.py`, `test_membership.py`, `test_model_choice.py`, `test_notify.py`, `test_provider_models.py`, `test_provider_sessions.py`, `test_provider_spend.py`, `test_spend_watch.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_uploads.py`, `test_wait.py`, `test_child_watches.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
+**Tests:** `tests/unit/runtime/`: `test_account_models.py`, `test_attached_pane.py`, `test_attention.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_git_info.py`, `test_membership.py`, `test_model_choice.py`, `test_notify.py`, `test_provider_models.py`, `test_provider_sessions.py`, `test_provider_spend.py`, `test_spend_watch.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_uploads.py`, `test_wait.py`, `test_child_watches.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
 
 **Docs:** [Configuration: spawning child sessions](../../../docs/guide/pm-workspace.md#spawning-child-sessions), [Runtime profiles](../../../docs/reference/configuration.md#runtime-profiles), [Push notifications](../../../docs/guide/notifications.md#push-notifications), [Host Chrome](../../../docs/install/host-chrome.md), [Design: session runtime](../../../docs/design/session-runtime.md), [Design: attention](../../../docs/design/attention.md).

@@ -4,7 +4,8 @@ The replies keep the fields devbox reads from each source, trimmed from the live
 2026-12-25, plus entries each filter must drop (no tools, an embedding, a model OpenRouter serves only
 through its batch API). `requests` logs every path asked for; `fail` makes every reply a 500. With `key` set,
 a GET without it as a bearer token gets `refusal`; `bearers` logs the Authorization header of each request.
-With `redirect` set, a GET is answered with a redirect there.
+With `redirect` set, a GET is answered with a redirect there. OpenRouter's /api/v1/models/user, the models an
+account can use, wants a bearer token and lists the whole public list, or only the ids in `account`.
 """
 import json
 import threading
@@ -77,7 +78,7 @@ class MockModels:
     def __init__(self):
         self.requests, self.fail = [], False
         self.key, self.refusal, self.bearers = None, 401, []
-        self.redirect = None
+        self.redirect = self.account = None
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(self))
         self.url = 'http://127.0.0.1:%d' % self.server.server_address[1]
 
@@ -105,8 +106,16 @@ def _handler(mock):
                 return self.end_headers()
             if mock.key and self.headers.get('Authorization') != 'Bearer ' + mock.key:
                 return self._json({'error': 'unauthorized'}, mock.refusal)
+            if self.path == '/api/v1/models/user':
+                return self._account_models()
             reply = ROUTES.get(self.path.partition('?')[0])
             self._json(reply, 200 if reply else 404)
+
+        def _account_models(self):
+            if not self.headers.get('Authorization'):
+                return self._json({'error': 'unauthorized'}, 401)
+            listed = ROUTES['/api/v1/models']['data']
+            self._json({'data': [m for m in listed if mock.account is None or m['id'] in mock.account]}, 200)
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
