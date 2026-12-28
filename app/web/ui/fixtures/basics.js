@@ -46,6 +46,8 @@ export const progress = {name: 'Progress', note: 'Agent todo progress on cards, 
   complete: () => html`<${Progress} done=${5} total=${5}/>`,
   empty: () => html`<${Progress} done=${0} total=${0}/>`,
   'thin, no label': () => html`<${Progress} done=${5} total=${6} thin label=${false}/>`,
+  'near a limit': () => html`<${Progress} done=${12.4} total=${15} label=${false} tone="waiting" name="Spending limit" text="$12.40 of $15.00 this month"/>`,
+  'at a limit': () => html`<${Progress} done=${15} total=${15} label=${false} tone="bad" name="Spending limit" text="$15.20 of $15.00 this month"/>`,
 }};
 
 export const icons = {name: 'Icons', note: 'Lucide paths, decorative; the control carries the label', states: {

@@ -41,6 +41,7 @@ from devbox.runtime import attention
 from devbox.runtime import auto_actions
 from devbox.runtime import notify
 from devbox.runtime import provider_models
+from devbox.runtime import provider_spend
 from devbox.install import release
 from devbox.store import settings_registry
 from devbox.ci import pr_watcher
@@ -1295,8 +1296,11 @@ class Runtime:
         environment = args.get('environment') or self._default_environment(parent)
         provider = provider or self._spawn_provider(args, environment)
         spec = child_session.plan(args, provider)
+        spend_warning = ''
         if provider:
-            provider = await self._with_model_context(provider, spec['model'], environment)
+            provider, spend_warning = await asyncio.gather(
+                self._with_model_context(provider, spec['model'], environment),
+                self._check_spending_limit(provider, environment, refuse=check_limit))
         spec['autocompact'] = child_session.provider_window(child_session.autocompact_for(spec['workflow']), provider)
         link = self._parent_link(parent, args.get('pane'))
         if check_limit:
@@ -1335,7 +1339,7 @@ class Runtime:
                   'cwd': self.sessions[name]['cwd'], 'environment': spec['environment'],
                   **({'provider': spec['provider'], 'model': spec['model']} if provider else {})}
         warnings = child_session.provider_warnings(args, provider, spec['autocompact'])
-        warnings += [w for w in [await self._agent_warning(name, spec)] if w]
+        warnings += [w for w in [spend_warning, await self._agent_warning(name, spec)] if w]
         return {**result, 'warning': '; '.join(warnings)} if warnings else result
 
     def _spawn_provider(self, args, environment):
@@ -1350,6 +1354,42 @@ class Runtime:
             return None
         ident = named or (self.targets.get(environment) or {}).get('default_provider')
         return child_session.registry_provider(ident) if ident else None
+
+    async def _check_spending_limit(self, provider, environment, refuse):
+        """The warning a spawn on PROVIDER carries about its spending limit, '' for none. A ValueError once the limit
+        is reached, unless REFUSE is false: a successor carries on work in progress. Never a hard cap: spawns made
+        together can all pass, and a running session can go past it."""
+        ident = provider['provider']
+        config = providers.load().get(ident) or {}
+        spend = await self.provider_spend(ident, config, environment)
+        if spend and spend['level'] == 'reached' and refuse:
+            raise ValueError(provider_spend.message(ident, config, spend))
+        return provider_spend.message(ident, config, spend)
+
+    async def provider_spend(self, ident, config, environment=None):
+        """What provider IDENT (Settings entry CONFIG) has spent of its limit (provider_spend.status), or None
+        without a limit. ENVIRONMENT is where the session starts: a provider on a remote one's localhost isn't
+        reachable from here, and its key must not go to the gateway's own localhost."""
+        if not provider_spend.limited(config):
+            return None
+        if self.model_target(config, environment):
+            return provider_spend.unreadable(config, "its URL is on %s's localhost" % environment)
+        return await provider_spend.status(ident, config, self._spend_helper(config))
+
+    def _spend_helper(self, config):
+        """The provider_spend.Helper that reads the spend of a bao: key whose login lives on a remote environment;
+        None when the gateway can read the key itself."""
+        environment = self.login_remote()
+        if not environment or not (config.get('key') or '').startswith('bao:'):
+            return None
+
+        async def ask(request, timeout):
+            async with self._target_helper(environment, shared=False) as remote:
+                if 'provider-spend' not in remote.features:
+                    raise HelperTooOld('the helper on %s cannot read it; update the target helper '
+                                       '(devbox env bootstrap %s)' % (environment, environment))
+                return await remote.call({'operation': 'provider-spend', 'bao': _bao_settings(), **request}, timeout=timeout)
+        return provider_spend.Helper(environment, ask)
 
     # Seconds a spawn waits for the provider's model list; past that it compacts by the Settings context alone.
     MODEL_CONTEXT_TIMEOUT = 5

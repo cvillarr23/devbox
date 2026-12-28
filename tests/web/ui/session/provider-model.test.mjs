@@ -100,3 +100,24 @@ test('a network failure answers with an error and free text, and the next load r
   assert.deepEqual((await loader.load('ogo', 'claude', 'local')).models, [{id: 'a'}]);
   assert.equal(P.modelNote({models: [], free_text: true, reason: 'on the target'}), 'on the target');
 });
+
+test('the spend is asked for only with a limit, for the environment, and a late answer is dropped', async () => {
+  assert.equal(P.hasLimit('or', [{id: 'or', config: {limit_usd: 15}}]), true);
+  assert.equal(P.hasLimit('or', [{id: 'or', config: {}}, {id: 'x', config: {limit_usd: 1}}]), false);
+  const replies = [deferred(), deferred()];
+  const urls = [];
+  const loader = P.spendLoader((url) => { urls.push(url); return replies[urls.length - 1].promise; });
+  const first = loader.load('or', 'local');
+  const second = loader.load('or', 'box');
+  replies[1].resolve({level: 'ok', message: ''});
+  replies[0].resolve({level: 'reached', message: 'old'});
+  assert.equal(await first, undefined);
+  assert.equal((await second).level, 'ok');
+  assert.deepEqual(urls, ['/api/providers/or/spend?environment=local', '/api/providers/or/spend?environment=box']);
+});
+
+test('a spend that cannot be fetched is unknown with the reason, not a refusal', async () => {
+  const failed = await P.spendLoader(async () => { throw new Error('Failed to fetch'); }).load('or', 'local');
+  assert.equal(failed.level, 'unknown');
+  assert.match(failed.message, /Could not check the spending limit \(Failed to fetch\)/);
+});

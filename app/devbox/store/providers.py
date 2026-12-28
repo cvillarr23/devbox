@@ -9,6 +9,7 @@ personal_ref(id), PRESETS and ID. See docs/reference/providers.md.
 """
 import hashlib
 import json
+import math
 import re
 import threading
 
@@ -17,11 +18,15 @@ from devbox.store import settings_registry, user_config
 ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 # Not a provider id: `--provider plan` starts a session on the Claude plan, over an environment's default_provider.
 PLAN = 'plan'
-FIELDS = ('label', 'anthropic_url', 'responses_url', 'key', 'models', 'model', 'small_model', 'context')
+FIELDS = ('label', 'anthropic_url', 'responses_url', 'key', 'models', 'model', 'small_model', 'context',
+          'limit_usd', 'limit_period')
 URL_FIELDS = ('anthropic_url', 'responses_url')
 TEXT_FIELDS = ('label', 'model', 'small_model')
 # Where a provider's model list comes from; empty means the Model field is free text.
 SOURCES = ('openrouter', 'opencode', 'ollama', 'generic')
+# The periods a spending limit can cover, and the sources whose spend devbox can read (runtime.spend_sources).
+LIMIT_PERIODS = ('daily', 'weekly', 'monthly')
+LIMIT_SOURCES = ('openrouter',)
 # What Add provider fills in. `env` is the variable name a reference to the gateway's environment usually uses.
 PRESETS = {
     'opencode-go': {'label': 'OpenCode Go', 'anthropic_url': 'https://opencode.ai/inference/go/anthropic',
@@ -111,7 +116,27 @@ def validate(ident, config):
     context = kept.get('context', 1)
     if isinstance(context, bool) or not isinstance(context, int) or context < 1:
         raise ValueError('%s: context is a positive number of tokens' % ident)
+    _check_limit(ident, kept)
     return kept
+
+
+def _check_limit(ident, kept):
+    """A spending limit is an amount and a period together, on a provider whose spend devbox can read."""
+    amount, period = kept.get('limit_usd'), kept.get('limit_period')
+    if amount is None and period is None:
+        return
+    if amount is None or period is None:
+        raise ValueError('%s: a spending limit needs both limit_usd and limit_period' % ident)
+    if not _positive_amount(amount):
+        raise ValueError('%s: limit_usd is an amount in USD above 0' % ident)
+    if period not in LIMIT_PERIODS:
+        raise ValueError('%s: limit_period is one of %s' % (ident, ', '.join(LIMIT_PERIODS)))
+    if kept.get('models') not in LIMIT_SOURCES:
+        raise ValueError('%s: a spending limit needs models = "openrouter", the only spend devbox can read' % ident)
+
+
+def _positive_amount(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
 
 
 def _check_text(ident, name, value):

@@ -6,6 +6,9 @@ export const BUILT_IN = 'Claude plan · Codex login';
 export const MODEL_SOURCES = [{value: '', label: 'Type a model name'}, {value: 'openrouter', label: 'OpenRouter'},
   {value: 'opencode', label: 'OpenCode'}, {value: 'ollama', label: 'Ollama'}, {value: 'generic', label: 'GET /v1/models'}];
 const TEXT = ['label', 'anthropic_url', 'responses_url', 'model', 'small_model'];
+// The sources whose spend devbox can read, so a provider with one can have a spending limit.
+const LIMIT_SOURCES = ['openrouter'];
+export const LIMIT_PERIODS = [{value: 'daily', label: 'Daily'}, {value: 'weekly', label: 'Weekly'}, {value: 'monthly', label: 'Monthly'}];
 const PRESET_ORDER = ['opencode-go', 'opencode', 'openrouter', 'ollama', 'generic'];
 
 // The key badge for a row: [tone, text, detail]. A provider whose entry doesn't validate shows that error instead.
@@ -24,6 +27,29 @@ export function rows(row) {
   const out = [['anthropic_url', c.anthropic_url], ['responses_url', c.responses_url], ['key', c.key || 'not set'],
     ['model', c.model], ['small_model', c.small_model], ['context', c.context && String(c.context)]];
   return out.filter(([, value]) => value);
+}
+
+export const canLimit = (values) => LIMIT_SOURCES.includes(values.models);
+
+const usd = (n) => '$' + n.toFixed(2);
+const THIS = {daily: 'today', weekly: 'this week', monthly: 'this month'};
+// The windows are UTC days, so the reset is shown in UTC too.
+const resetText = (at) => new Date(at * 1000).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'}) + ', 00:00 UTC';
+
+// "$12.40 of $15.00 this month · resets Jan 1, 00:00 UTC" from a GET /api/providers/{id}/spend answer.
+export const spendText = (s) => `${usd(s.spent)} of ${usd(s.limit)} ${THIS[s.period]} · resets ${resetText(s.resets_at)}`;
+
+// The limit set on the key at the provider, in words, or '' without one.
+export function keyLimitText(s) {
+  const k = s.key_limit;
+  if (!k) return '';
+  return `The key's own limit at the provider: ${usd(k.limit)}${k.reset ? ' ' + k.reset : ''}${k.remaining == null ? '' : `, ${usd(k.remaining)} left`}`;
+}
+
+// [tone, text] of the badge for a spend answer, or null while there is nothing to flag.
+export function spendBadge(s) {
+  if (s.level === 'reached') return ['bad', 'Limit reached'];
+  return s.level === 'warn' ? ['waiting', Math.floor(100 * s.spent / s.limit) + '% used'] : null;
 }
 
 // Add provider's choices, in the order the design shows them.
@@ -45,7 +71,8 @@ export function keyModes(secretsAvailable, current, keychain = false) {
 // The editor's starting values for an existing provider, or for a preset when adding.
 export function editorValues(id, config, secretsAvailable, keychain = false) {
   const c = config || {};
-  const values = {id: id || '', models: c.models || '', context: c.context ? String(c.context) : '', ref: '', api_key: ''};
+  const values = {id: id || '', models: c.models || '', context: c.context ? String(c.context) : '', ref: '', api_key: '',
+    limit_usd: c.limit_usd ? String(c.limit_usd) : '', limit_period: c.limit_period || 'monthly'};
   for (const key of TEXT) values[key] = c[key] || '';
   values.mode = c.key === 'none' ? 'No key' : c.key ? 'Keep current' : keyModes(secretsAvailable, '', keychain)[0];
   values.ref = c.key && c.key !== 'none' ? c.key : c.env ? 'env:' + c.env : '';
@@ -73,6 +100,7 @@ export function configFrom(values, current, baseVersion) {
   for (const key of TEXT) if ((values[key] || '').trim()) body[key] = values[key].trim();
   if (values.models) body.models = values.models;
   if ((values.context || '').trim()) body.context = Number(values.context.trim());
+  if (canLimit(values) && values.limit_usd.trim()) Object.assign(body, {limit_usd: Number(values.limit_usd.trim()), limit_period: values.limit_period});
   if (values.mode === 'Keep current' && current) body.key = current;
   if (values.mode === 'Reference') body.key = normalizeRef(values.ref);
   if (values.mode === 'No key') body.key = 'none';
@@ -89,5 +117,8 @@ export function problem(values, adding, taken) {
   if (!values.anthropic_url.trim() && !values.responses_url.trim()) return 'Give at least one URL.';
   if (PASTE_MODES.includes(values.mode) && !values.api_key.trim()) return 'Paste the key, or pick another key option.';
   if (values.context.trim() && !/^[1-9][0-9]*$/.test(values.context.trim())) return 'Context is a whole number of tokens.';
+  if (canLimit(values) && values.limit_usd.trim() && !amount(values.limit_usd)) return 'The spending limit is an amount in USD above 0, such as 15.';
   return '';
 }
+
+const amount = (text) => /^[0-9]*\.?[0-9]+$/.test(text.trim()) && Number(text.trim()) > 0;

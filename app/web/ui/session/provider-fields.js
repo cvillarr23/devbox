@@ -32,10 +32,31 @@ export function useSpawnChoices(fetchJson = getJson) {
   return {envs, providers, error};
 }
 
+// [spend, retry]: PROVIDER's spend against its limit for a session in ENVIRONMENT, null while it loads or with no PROVIDER.
+function useSpend(provider, environment, fetchJson) {
+  const loader = useMemo(() => P.spendLoader(fetchJson), [fetchJson]);
+  const [spend, setSpend] = useState(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    setSpend(null);
+    if (!provider) return undefined;
+    loader.load(provider, environment).then((r) => { if (r !== undefined) setSpend(r); });
+    return () => loader.cancel();
+  }, [provider, environment, again]);
+  return [spend, () => setAgain(again + 1)];
+}
+
+// What a spawn would warn about SPEND, with Retry when it couldn't be read. Nothing under the warning level.
+function SpendNote({spend, onRetry}) {
+  if (!spend || !spend.message) return null;
+  return html`<p class="dx-note" role="status">${spend.message}${spend.level === 'unknown' && html` <${Button} size="sm" aria-label="Retry checking the spending limit" onClick=${onRetry}>Retry<//>`}</p>`;
+}
+
 // The Provider and Model fields of a spawn form. PROVIDERS is the GET /api/providers listing's rows,
 // ENVIRONMENT the environment the session starts in. On a provider the model list loads whenever the
 // provider, agent or environment changes; leaving the form cancels a load still running. A list that
 // can't be read says so under the field, which takes any text, with Retry.
+// A provider with a spending limit says when the limit is close, reached (the start is refused) or unreadable.
 export function ProviderFields({id, agent, environment, providers, provider, model, onProvider, onModel, hint, fetchJson = getJson}) {
   const loader = useMemo(() => P.modelLoader(fetchJson), [fetchJson]);
   const [result, setResult] = useState(null);
@@ -49,9 +70,12 @@ export function ProviderFields({id, agent, environment, providers, provider, mod
   }, [provider, agent, environment, again]);
   const options = onPlan ? P.planModels(agent) : P.modelOptions(result);
   const note = P.modelNote(result);
+  const [spend, checkSpend] = useSpend(!onPlan && P.hasLimit(provider, providers) ? provider : '', environment, fetchJson);
+  const overLimit = !!spend && spend.level === 'reached';
   const loading = !onPlan && !result;
-  return html`<${Field} id=${id + '-provider'} label="Provider" hint=${hint}>
+  return html`<${Field} id=${id + '-provider'} label="Provider" hint=${hint} error=${overLimit ? spend.message : ''}>
       <${Select} id=${id + '-provider'} value=${provider || P.PLAN} options=${P.providerOptions(agent, providers)} onChange=${onProvider}/><//>
+    <${SpendNote} spend=${overLimit ? null : spend} onRetry=${checkSpend}/>
     <${Field} id=${id + '-model'} label=${onPlan ? 'Model (optional)' : 'Model'} error=${result && result.error ? note : ''}
       hint=${loading ? 'Reading the model list…' : result && result.error ? '' : note}>
       <${Combobox} id=${id + '-model'} value=${model} options=${options} onChange=${onModel} foot=${onPlan ? undefined : foot(result)}

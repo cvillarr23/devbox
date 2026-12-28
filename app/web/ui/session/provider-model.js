@@ -1,5 +1,5 @@
-// The Provider and Model fields of the New session and New child forms. Pure, apart from modelLoader,
-// which reads GET /api/providers/{id}/models through the fetchJson it is given.
+// The Provider and Model fields of the New session and New child forms. Pure, apart from modelLoader and
+// spendLoader, which read GET /api/providers/{id}/models and /spend through the fetchJson they are given.
 const PLAN = 'plan';
 const PLAN_MODELS = ['opus', 'sonnet', 'haiku'];
 
@@ -78,29 +78,42 @@ function modelNote(result) {
   return '';
 }
 
-// Loads model lists for the fields. Only the newest load resolves to its result; a superseded one (the
-// provider, agent or environment changed) and a cancelled one resolve to undefined. A network failure
-// resolves to {error}, so the field says so and stays usable as free text, and the next load retries.
-function modelLoader(fetchJson) {
+// Only the newest load resolves to its result; a superseded one (the provider, agent or environment
+// changed) and a cancelled one resolve to undefined. URLFOR makes the request's URL from load's
+// arguments, and FAILED the result of a network failure from its reason, so the next load can retry.
+function newestLoader(fetchJson, urlFor, failed) {
   let ticket = 0;
   let abort = null;
   const cancel = () => { ticket += 1; if (abort) abort.abort(); abort = null; };
-  const load = async (provider, agent, environment) => {
+  const load = async (...args) => {
     cancel();
     const mine = ticket;
     abort = typeof AbortController === 'function' ? new AbortController() : null;
-    const url = '/api/providers/' + encodeURIComponent(provider) + '/models?agent=' + encodeURIComponent(agent) +
-      '&environment=' + encodeURIComponent(environment || '');
     let result;
     try {
-      result = await fetchJson(url, abort ? {signal: abort.signal} : undefined);
+      result = await fetchJson(urlFor(...args), abort ? {signal: abort.signal} : undefined);
     } catch (e) {
-      result = {models: [], free_text: true, error: 'Could not read the model list (' + ((e && e.message) || 'network error') + ').'};
+      result = failed((e && e.message) || 'network error');
     }
     return mine === ticket ? result : undefined;
   };
   return {load, cancel};
 }
 
+const providerUrl = (provider, what) => '/api/providers/' + encodeURIComponent(provider) + '/' + what;
+
+// load(provider, agent, environment): the Model field's list. After a failure the field takes free text.
+const modelLoader = (fetchJson) => newestLoader(fetchJson,
+  (provider, agent, environment) => providerUrl(provider, 'models?agent=' + encodeURIComponent(agent) + '&environment=' + encodeURIComponent(environment || '')),
+  (reason) => ({models: [], free_text: true, error: 'Could not read the model list (' + reason + ').'}));
+
+// load(provider, environment): what the provider's key has spent of its spending limit.
+const spendLoader = (fetchJson) => newestLoader(fetchJson,
+  (provider, environment) => providerUrl(provider, 'spend?environment=' + encodeURIComponent(environment || '')),
+  (reason) => ({level: 'unknown', error: reason, message: 'Could not check the spending limit (' + reason + ').'}));
+
+// Whether PROVIDER has a spending limit in the listing, so its spend is only asked for when there is one.
+const hasLimit = (provider, providers) => (providers || []).some((p) => p.id === provider && !!(p.config && p.config.limit_usd));
+
 export {PLAN, AGENTS, providerOptions, defaultProvider, modelDetail, modelOptions, planModels, effortShown, effortOptions, sessionSubtitle,
-  sessionRequest, modelNote, modelLoader};
+  sessionRequest, modelNote, modelLoader, spendLoader, hasLimit};

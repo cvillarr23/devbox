@@ -44,7 +44,11 @@ OLLAMA_SHOW = {
 }
 GENERIC = {'object': 'list', 'data': [{'id': 'local-model'}, {'id': 'other-model'}]}
 
-ROUTES = {'/api/v1/models': OPENROUTER, '/inference/v1/models': OPENCODE, '/inference/go/v1/models': OPENCODE_GO,
+# OpenRouter's GET /api/v1/key, the fields devbox reads
+KEY = {'data': {'label': 'mock', 'usage': 40, 'usage_daily': 1.5, 'usage_weekly': 6, 'usage_monthly': 12.4,
+                'limit': None, 'limit_reset': None, 'limit_remaining': None}}
+
+ROUTES = {'/api/v1/key': KEY, '/api/v1/models': OPENROUTER, '/inference/v1/models': OPENCODE, '/inference/go/v1/models': OPENCODE_GO,
           '/api/tags': OLLAMA_TAGS, '/v1/models': GENERIC}
 
 

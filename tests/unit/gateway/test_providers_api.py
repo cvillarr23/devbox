@@ -443,3 +443,31 @@ async def test_the_model_list_never_reads_a_key_whose_login_is_remote(workers, m
     data = await (await client.get('/api/providers/locked/models')).json()
     assert data['free_text'] is True and 'its login is on workers' in data['error']
     assert models.bearers == [None]
+
+
+# The spending limit
+
+@pytest.mark.asyncio
+async def test_the_spend_view_answers_with_the_level_and_message_and_never_the_key(dashboard, models, monkeypatch, capfd, caplog):
+    from devbox.runtime import provider_spend
+    monkeypatch.setattr(provider_spend, '_cache', {})
+    client, _ = dashboard
+    caplog.set_level('DEBUG')
+    monkeypatch.setenv('TEST_MODELS_KEY', LIST_KEY)
+    models.key = LIST_KEY
+    body = {'anthropic_url': models.url + '/api', 'key': 'env:TEST_MODELS_KEY', 'models': 'openrouter'}
+    assert (await put(client, 'or', body, create=True)).status == 200
+    assert await (await client.get('/api/providers/or/spend')).json() == {'limit': None}
+    assert models.requests == []
+    assert (await put(client, 'or', {**body, 'limit_usd': 15, 'limit_period': 'monthly'})).status == 200
+    data = await (await client.get('/api/providers/or/spend')).json()
+    assert (data['level'], data['spent'], data['limit']) == ('warn', 12.4, 15) and '$12.40 of $15.00' in data['message']
+    provider_spend._cache.clear()
+    models.fail = True
+    response = await client.get('/api/providers/or/spend')
+    text = await response.text()
+    assert response.status == 200 and (await response.json())['level'] == 'unknown'
+    output = capfd.readouterr()
+    assert 'SECRET' not in text + str(data) + output.out + output.err + caplog.text
+    assert (await client.get('/api/providers/nope/spend')).status == 404
+    assert (await put(client, 'or', {**body, 'limit_usd': 15})).status == 400

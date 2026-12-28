@@ -23,6 +23,8 @@ models = "openrouter"                         # where the model list comes from
 model = "z-ai/glm-5"                          # the model sessions start with
 small_model = ""                              # quick background work; default: model
 context = 200000                              # context window in tokens; default: the agent's own
+limit_usd = 15                                # spending limit in USD; default: none
+limit_period = "monthly"                      # daily, weekly or monthly
 ```
 
 | Field | Rules |
@@ -33,6 +35,7 @@ context = 200000                              # context window in tokens; defaul
 | `models` | One of `openrouter`, `opencode`, `ollama` or `generic` (`GET /v1/models`). Leave it empty to type model names. |
 | `label`, `model`, `small_model` | One line, up to 200 characters. |
 | `context` | A positive whole number. |
+| `limit_usd`, `limit_period` | A [spending limit](#spending-limit): an amount above 0, and `daily`, `weekly` or `monthly`. Both or neither, and only with `models = "openrouter"`. |
 
 Blank values and unknown keys are dropped. A `local.toml` entry replaces the `config.toml` entry with the same id as a whole, the same way a dashboard environment replaces a file entry. Removing the `local.toml` entry brings the `config.toml` entry back. An entry that doesn't validate is listed on the Settings page with its error, and `load()` and `get()` skip it.
 
@@ -168,6 +171,7 @@ The spawn is refused, and no session is made, when:
 - the provider has no `anthropic_url`
 - it has no `model` and the spawn passes no `--model`
 - the model id isn't valid
+- its [spending limit](#spending-limit) is reached
 - the key can't be read
 
 The error is the one from the failure table above, naming the reference. A `bao:` key is read with the dashboard's OpenBao or Vault login, so it works for a session in the environment that login lives in, and is refused for a session anywhere else. A remote environment whose helper is too old is refused too (see [Remote environments](#remote-environments)).
@@ -219,6 +223,31 @@ A session's tree node and session entry carry `provider: {id, label, model, bill
 | `none` | `ollama`, `generic`, no `models` | none: tokens only |
 
 A provider session is never priced as a Claude model, even when its model id names one. Until its provider's list is cached, the chip shows no window and no cost. The status hub then reads the list in the background, two providers at a time and 15 seconds each at most. A provider whose list can't be read is asked again after a minute, then after twice the previous wait, up to 15 minutes.
+
+### Spending limit
+
+A provider with `models = "openrouter"` can have a spending limit per day, week or month. devbox checks it when a session starts:
+
+| Spent | A new session |
+| --- | --- |
+| under 80% | starts |
+| 80% to under 100% | starts, with a warning that has the amounts and the reset time |
+| 100% or more | is refused before anything is created. It never falls back to another provider: raise the limit, or name another provider or `plan`. |
+| can't be read | starts, with a warning that gives the reason |
+
+The check covers every way to start a session: the dashboard, `devbox spawn`, the MCP tool and the API. A successor (`devbox succeed`) is never refused for the limit; it starts with the warning. Resuming, reconnecting or restarting a session checks nothing.
+
+**It is not a hard cap.** A running session isn't stopped, and sessions started at the same moment can all pass just under the limit. For a hard cap, set a limit on the key at OpenRouter as well. Settings shows that limit under the bar.
+
+The spend comes from OpenRouter (`https://<host>/api/v1/key`, asked with the provider's own key):
+
+- It counts everything the key was used for, also outside devbox. Use a key of its own for devbox to count only devbox.
+- Spend through your own provider keys at OpenRouter (BYOK) is not counted.
+- Days start at 00:00 UTC, weeks on Monday and months on the 1st.
+- A reading is kept for a minute, and never past a reset. A changed limit counts at once.
+- A `bao:` key whose login lives on a remote environment is read, and the request made, by that environment's helper. It needs the `provider-spend` feature (`devbox env bootstrap`).
+
+Without a limit devbox asks for no spend at all.
 
 ### Model lists
 
@@ -301,7 +330,7 @@ These are the interfaces that model lists, spawning and the session picker build
 - `get(id) -> config | None`: one provider with defaults filled in (`label` falls back to the id, `small_model` to `model`).
 - `parse_ref(ref) -> ('bao', path, field) | ('env', var) | ('keychain', service) | ('none',) | None`: `None` means no key yet. Anything else raises a `ValueError` that doesn't contain the value.
 - `personal_ref(id)`: the reference a pasted key is saved under. `keychain_service(id)`: the Keychain service it is saved as.
-- `PRESETS`, `ID`, `SOURCES`, `FIELDS`.
+- `PRESETS`, `ID`, `SOURCES`, `FIELDS`, `LIMIT_PERIODS`, `LIMIT_SOURCES`.
 - `describe()`, `save(id, config, base_version=None)`, `remove(id, base_version=None)`, `validate(id, config)` and `Conflict`, used by the Settings routes.
 
 `devbox.secrets.key_ref` (standard library only, part of the helper bundle, runs on Python 3.10):
@@ -320,6 +349,13 @@ These are the interfaces that model lists, spawning and the session picker build
 
 `devbox.runtime.model_sources` (standard library only, part of the helper bundle): each source's parser and URL, and `fetch(source, base_url, key=None)`, the `provider-models` helper operation.
 
+`devbox.runtime.provider_spend` (gateway only):
+
+- `async status(id, config, helper=None)`: the spend against the [limit](#spending-limit), cached for a minute. `Runtime.provider_spend(id, config, environment)` calls it, and returns `None` without a limit.
+- `message(id, config, spend)`: what a spawn says about it, or `''`.
+
+`devbox.runtime.spend_sources` (standard library only, part of the helper bundle): the reply's parser, the UTC windows, and `fetch(base_url, key)`, the `provider-spend` helper operation.
+
 Code that runs a session with a provider resolves the key at spawn time and passes it only in the agent's process environment. It must not write the key into session metadata or an env dump.
 
 ### HTTP
@@ -329,6 +365,7 @@ Code that runs a session with a provider resolves the key at spawn time and pass
 | `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label, keychain}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
 | `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to the personal path and replaced by its reference). With `api_key_store: "keychain"` it goes to the Keychain instead; refused off macOS. `?create=1` returns 409 if the id exists. Returns the listing. |
 | `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol}], billing, source, free_text, reason?, error?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, or it couldn't be read (`error`). `reason` says why a provider has no list. 404 for an unknown id. |
+| `GET /api/providers/{id}/spend?environment=` | dashboard | `{limit, period, resets_at, level, spent, key_limit, message, error?}`, or `{limit: null}` without a [limit](#spending-limit). `level` is `ok`, `warn`, `reached` or `unknown` (`error` says why). Amounts are USD and `resets_at` is epoch seconds. `key_limit` is `{limit, remaining, reset}` for a limit set on the key at the provider, or `null`. `message` is what a session started in `environment` would be told. 404 for an unknown id. |
 | `DELETE /api/providers/{id}?base_version=` | dashboard user action | Removes a `local.toml` entry. Refused for a `config.toml`-only entry or one an environment names. Returns the listing. |
 
 `version` is a hash of the merged `[providers]` tables. A write whose `base_version` is stale gets 409 with the current listing. The order of a save with a pasted key is: validate, check the version, write the key, save the reference. If the last step fails, the 503 error says the key was saved to your path and the provider was not.
