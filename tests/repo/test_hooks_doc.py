@@ -7,7 +7,7 @@ import pytest
 
 from devbox.install.bootstrap import install_hooks
 from devbox.messaging import adapters
-from devbox.store import devbox_store
+from devbox.agents import agent_state
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / 'docs/reference/hooks.md'
@@ -86,7 +86,7 @@ def test_codex_column_matches_the_binarys_schemas():
 
 def test_every_event_devbox_handles_or_has_recorded_is_listed():
     listed = set(_event_table())
-    assert set(devbox_store._EVENT_STATES) <= listed
+    assert set(agent_state._EVENT_STATES) <= listed
     assert _fixture_events() <= listed
 
 

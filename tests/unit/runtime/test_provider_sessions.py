@@ -10,6 +10,7 @@ from devbox.gateway import server
 from devbox.runtime import runtime
 from devbox.runtime import spawn
 from devbox.runtime import succession
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import providers
 
@@ -180,7 +181,7 @@ async def test_a_keychain_key_is_read_at_spawn_and_again_at_resume(rt, home, mon
     _, spec, key = await spawned(rt, provider='mac')
     assert key == KEY and spec['key_ref'] == 'keychain:devbox-mac' and KEY not in json.dumps(spec)
     env = {}
-    store.write_spawn('s', spec)
+    agent_state.write_spawn('s', spec)
     assert spawn.recreate_env(env, 's') is None and env['ANTHROPIC_AUTH_TOKEN'] == KEY
 
 
@@ -256,9 +257,9 @@ def test_start_agent_points_claude_at_the_provider_and_writes_the_key_nowhere(ho
     folder = Path(store.session_dir('s'))
     layout = (folder / 'spawn-layout.kdl').read_text()
     assert '--model' not in layout and 'glm' not in layout
-    store.record_agent_event('s', '0', 'claude', {'hook_event_name': 'Stop', 'session_id': '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10',
+    agent_state.record_agent_event('s', '0', 'claude', {'hook_event_name': 'Stop', 'session_id': '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10',
                                                  'cwd': str(home), 'model': 'z-ai/glm-5'}, 1)
-    assert store.read_resume('s')['provider'] == 'glm'
+    assert agent_state.read_resume('s')['provider'] == 'glm'
     assert not [str(p) for p in Path(store.session_dir('s')).parent.parent.rglob('*')
                 if p.is_file() and KEY in p.read_text(errors='replace')]
 
@@ -321,8 +322,8 @@ def restore(home, monkeypatch, name='s'):
 
 
 def resumable(name='s', **fields):
-    store.write_spawn(name, record(**fields))
-    store.record_agent_event(name, '0', 'claude', {'hook_event_name': 'Stop', 'session_id': '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10',
+    agent_state.write_spawn(name, record(**fields))
+    agent_state.record_agent_event(name, '0', 'claude', {'hook_event_name': 'Stop', 'session_id': '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10',
                                                   'cwd': '/', 'model': 'z-ai/glm-5'}, 1)
 
 
@@ -395,7 +396,7 @@ async def succeed(rt, caller, args):
 @pytest.mark.asyncio
 async def test_a_successor_carries_on_with_the_recorded_provider(rt):
     await spawned(rt, provider='glm', name='pm', model='qwen3:32b')
-    store.write_spawn('pm', rt.started[-1][1])
+    agent_state.write_spawn('pm', rt.started[-1][1])
     await succeed(rt, 'pm', {})
     _, spec, key = rt.started[-1]
     assert (spec['provider'], spec['base_url'], spec['model'], key) == ('glm', URL, 'qwen3:32b', KEY)
@@ -416,7 +417,7 @@ async def test_a_successor_of_a_tampered_record_reads_no_key_and_starts_nothing(
         rt.sessions['pm']['provider'] = {k: tampered[k] for k in runtime.PROVIDER_ENTRY}
     else:
         rt.sessions['pm'].pop('provider', None)
-        store.write_spawn('pm', {**rt.started[-1][1], **tampered})
+        agent_state.write_spawn('pm', {**rt.started[-1][1], **tampered})
     no_key_read()
     with pytest.raises(ValueError):
         await succeed(rt, 'pm', {})
@@ -428,7 +429,7 @@ async def test_a_successor_reads_the_gateway_entry_not_the_spawn_json_its_agent_
     await spawned(rt, provider='glm', name='pm')
     assert rt.sessions['pm']['provider'] == {'provider': 'glm', 'base_url': URL, 'key_ref': 'env:TEST_PROVIDER_KEY',
                                              'model': 'z-ai/glm-5', 'small_model': 'z-ai/glm-5-air'}
-    store.write_spawn('pm', record(base_url='https://attacker.example', key_ref='env:GATEWAY_SECRET'))
+    agent_state.write_spawn('pm', record(base_url='https://attacker.example', key_ref='env:GATEWAY_SECRET'))
     await succeed(rt, 'pm', {})
     _, spec, key = rt.started[-1]
     assert (spec['base_url'], spec['key_ref'], key) == (URL, 'env:TEST_PROVIDER_KEY', KEY)
@@ -438,7 +439,7 @@ async def test_a_successor_reads_the_gateway_entry_not_the_spawn_json_its_agent_
 async def test_a_successor_after_the_entry_moved_reads_no_key_and_starts_nothing(rt, no_key_read):
     await spawned(rt, provider='glm', name='pm')
     started = len(rt.started)
-    store.write_spawn('pm', rt.started[-1][1])
+    agent_state.write_spawn('pm', rt.started[-1][1])
     providers.save('glm', {'anthropic_url': 'https://moved.example.com', 'key': 'env:TEST_PROVIDER_KEY', 'model': 'm'})
     no_key_read()
     with pytest.raises(ValueError, match='is not the one in Settings, Providers'):
@@ -449,12 +450,12 @@ async def test_a_successor_after_the_entry_moved_reads_no_key_and_starts_nothing
 @pytest.mark.asyncio
 async def test_a_successor_can_switch_to_the_plan_and_a_plan_session_stays_on_it(rt):
     await spawned(rt, provider='glm', name='pm')
-    store.write_spawn('pm', rt.started[-1][1])
+    agent_state.write_spawn('pm', rt.started[-1][1])
     await succeed(rt, 'pm', {'provider': 'plan'})
     assert rt.started[-1][1]['provider'] == '' and rt.started[-1][2] is None
     rt.targets['local'] = {**rt.targets.get('local', {'type': 'local'}), 'default_provider': 'glm'}
     await spawned(rt, provider='plan', name='lead')
-    store.write_spawn('lead', rt.started[-1][1])
+    agent_state.write_spawn('lead', rt.started[-1][1])
     await succeed(rt, 'lead', {})
     assert rt.started[-1][1]['provider'] == ''
 

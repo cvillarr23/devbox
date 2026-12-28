@@ -14,6 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
@@ -477,7 +478,7 @@ class Runtime:
             self.save()
             store.ensure_uid(name, create=True)  # before any agent runs: hooks never make the session folder
             if config['type'] == 'local' and panes:
-                store.write_panes(name, panes)
+                agent_state.write_panes(name, panes)
             command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-i', '127.0.0.1', '-p', str(port),
                        '-b', f'/s/{port - 7690}', *ttyd_client_options(), sys.executable, str(ROOT / 'terminal.py'), name]
             try:
@@ -1072,7 +1073,7 @@ class Runtime:
             # The hub's copy from the last tick; computed here before a session's first tick,
             # or when the hub has not ticked for a while.
             cached = self.hub.status(name) if self.hub.fresh else None
-            result = cached or {**store.session_status(name), 'unread': messages.unread_count(name)}
+            result = cached or {**agent_state.session_status(name), 'unread': messages.unread_count(name)}
         else:
             result = self.remote_states.get(name, {'state': 'unavailable', 'agents': []})
             result = {**result, 'unread': result.get('unread', 0) + message_router.queued_count(name)}
@@ -1274,7 +1275,7 @@ class Runtime:
     async def ack_done(self, name):
         """Mark every pane's done as handled, so the session reads as idle."""
         if self.sessions[name]['target']['type'] == 'local':
-            store.ack_done(name)
+            agent_state.ack_done(name)
             self.hub.forget(name)
         elif name in self.remotes:
             await self.remotes[name].call({'operation': 'ack', 'session': name})

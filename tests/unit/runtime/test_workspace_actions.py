@@ -8,6 +8,7 @@ import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.runtime import runtime
@@ -161,7 +162,7 @@ async def test_message_route_sends_as_user_and_audits(client, monkeypatch):
     rt.sessions['c2'] = {**rt.sessions['pm'], 'name': 'c2'}
     store.update_meta('c1', {'parent': 'pm'})
     store.update_meta('c2', {'parent': 'pm'})
-    monkeypatch.setattr(store, 'session_status', lambda n: {'state': 'idle', 'agents': []})
+    monkeypatch.setattr(agent_state, 'session_status', lambda n: {'state': 'idle', 'agents': []})
     body = {'to': 'children', 'kind': 'review', 'body': 'hello all'}
     denied = await http.post('/api/sessions/pm/messages', json=body)
     assert denied.status == 403

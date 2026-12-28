@@ -20,6 +20,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import agent_state  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import events  # noqa: E402
 from devbox.cli import mcp_server  # noqa: E402
@@ -73,13 +74,13 @@ def state(tmp_path, monkeypatch):
 
 
 def permission(name="s1", pane="0"):
-    return store.write_prompt(name, pane, "claude", "permission",
+    return agent_state.write_prompt(name, pane, "claude", "permission",
                               permission={"tool": "Bash", "summary": "Create probe-file.txt",
                                           "input": {"command": "touch probe-file.txt"}})
 
 
 def idle_agent(name="s1", pane="0"):
-    store.record_agent_event(name, pane, "claude", {"hook_event_name": "Stop", "session_id": "x"}, ME)
+    agent_state.record_agent_event(name, pane, "claude", {"hook_event_name": "Stop", "session_id": "x"}, ME)
 
 
 def answer(term, prompt_id, given, name="s1"):
@@ -93,7 +94,7 @@ def test_permission_is_answered_with_the_digit_on_screen_and_left_for_the_hook()
     term = FakeTerm("permission-bash")
     assert answer(term, record["id"], {"choice": "yes"}) == {"result": "delivered", "prompt_type": "permission"}
     assert term.keys == ["1"]
-    after = store.read_prompt("s1", "0")
+    after = agent_state.read_prompt("s1", "0")
     assert after["id"] == record["id"] and after["status"] == "answering"
 
 
@@ -101,12 +102,12 @@ def test_plain_no_clears_the_record_itself():
     record = permission()
     term = FakeTerm("permission-bash")
     assert answer(term, record["id"], {"choice": "no"})["result"] == "delivered"
-    assert term.keys == ["4"] and store.read_prompt("s1", "0") is None
+    assert term.keys == ["4"] and agent_state.read_prompt("s1", "0") is None
 
 
 def test_stale_id_is_refused_without_typing():
     old = permission()
-    store.clear_prompt("s1", "0")
+    agent_state.clear_prompt("s1", "0")
     current = permission()  # answered in the terminal; a new dialog came up
     term = FakeTerm("permission-bash")
     result = answer(term, old["id"], {"choice": "yes"})
@@ -130,14 +131,14 @@ def test_mismatched_screen_is_refused_without_typing_and_the_claim_released():
 
 def test_a_dialog_that_moves_on_part_way_gets_nothing_more():
     """Plan feedback is a digit, the text, then Enter; the screen is checked before each."""
-    record = store.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
+    record = agent_state.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
     term = FakeTerm("plan", moves={("plan", "3"): "idle"})  # the agent went on after the digit
     result = answer(term, record["id"], {"choice": "feedback", "text": "use cat"})
     assert result["result"] == "stale" and term.keys == ["3"]
 
 
 def test_plan_feedback_types_digit_text_and_enter():
-    record = store.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
+    record = agent_state.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
     term = FakeTerm("plan", moves={("plan", "3"): "plan-feedback"})
     assert answer(term, record["id"], {"choice": "feedback", "text": "use cat"})["result"] == "delivered"
     assert term.keys == ["3", "use cat", "ENTER"]
@@ -146,7 +147,7 @@ def test_plan_feedback_types_digit_text_and_enter():
 def test_multi_question_walks_the_tabs_and_submits_after_the_review():
     request = next(json.loads(line) for line in (SCREENS.parent / "question-multi.jsonl").read_text().splitlines()
                    if json.loads(line)["hook_event_name"] == "PermissionRequest")
-    record = store.write_prompt("s1", "0", "claude", "question", question={"questions": request["tool_input"]["questions"]})
+    record = agent_state.write_prompt("s1", "0", "claude", "question", question={"questions": request["tool_input"]["questions"]})
     term = FakeTerm("question-multi-tab1", moves={
         ("question-multi-tab1", "1"): "question-multi-tab1-checked",
         ("question-multi-tab1-checked", "TAB"): "question-multi-tab2",
@@ -173,14 +174,14 @@ def test_unreadable_pane_fails_without_typing():
     record = permission()
     term = FakeTerm(None)
     assert answer(term, record["id"], {"choice": "yes"})["result"] == "failed"
-    assert term.keys == [] and store.read_prompt("s1", "0")["status"] == "pending"
+    assert term.keys == [] and agent_state.read_prompt("s1", "0")["status"] == "pending"
 
 
 def test_bad_answer_is_rejected_and_leaves_the_prompt_pending():
     record = permission()
     with pytest.raises(ValueError):
         answer(FakeTerm("permission-bash"), record["id"], {"choice": "launch"})
-    assert store.read_prompt("s1", "0")["status"] == "pending"
+    assert agent_state.read_prompt("s1", "0")["status"] == "pending"
 
 
 def test_second_concurrent_answer_is_busy_and_types_nothing():
@@ -209,16 +210,16 @@ def test_second_concurrent_answer_is_busy_and_types_nothing():
 
 def test_claim_lease_lapses_back_to_pending():
     record = permission()
-    state, _ = store.claim_prompt("s1", "0", record["id"], lease=-1)
+    state, _ = agent_state.claim_prompt("s1", "0", record["id"], lease=-1)
     assert state == "claimed"
-    assert store.read_prompt("s1", "0")["status"] == "pending"
-    assert store.claim_prompt("s1", "0", record["id"])[0] == "claimed"
-    assert store.claim_prompt("s1", "0", record["id"])[0] == "busy"
+    assert agent_state.read_prompt("s1", "0")["status"] == "pending"
+    assert agent_state.claim_prompt("s1", "0", record["id"])[0] == "claimed"
+    assert agent_state.claim_prompt("s1", "0", record["id"])[0] == "busy"
 
 
 def test_nudge_never_lands_between_a_digit_and_its_enter(monkeypatch):
     """Answer and nudge type under the same lock: the nudge's line comes after the whole answer."""
-    record = store.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
+    record = agent_state.write_prompt("s1", "0", "claude", "plan", plan={"text": "…"})
     log, started = [], threading.Event()
 
     def slow(key):
@@ -284,7 +285,7 @@ def test_answer_and_nudge_wait_while_the_user_types(monkeypatch):
     store.take_typing("s1", "tab-a")
     term = FakeTerm("permission-bash")
     assert answer(term, record["id"], {"choice": "yes"}) == {"result": "busy", "reason": "user typing"}
-    assert term.keys == [] and store.read_prompt("s1", "0")["status"] == "pending"
+    assert term.keys == [] and agent_state.read_prompt("s1", "0")["status"] == "pending"
     monkeypatch.setattr(pane_input, "attached", term.attach)
     assert pane_input.type_line("s1", "0", "hi") is False and term.keys == []
     messages.deliver("s1", {"session": "pm", "pane": None}, None, "blocker", "look", urgent=True)
@@ -313,7 +314,7 @@ def test_input_is_refused_when_a_dialog_shows_or_the_agent_is_busy():
     idle_agent()
     term = FakeTerm("permission-bash")  # idle by the hooks, but a dialog is up
     assert prompt_answer.input_line("s1", "0", "hi", attach=term.attach, sleep=lambda s: None)["result"] == "stale"
-    store.record_agent_event("s1", "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
+    agent_state.record_agent_event("s1", "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
     assert prompt_answer.input_line("s1", "0", "hi", attach=term.attach, sleep=lambda s: None)["result"] == "stale"
     assert term.keys == []
 
@@ -324,7 +325,7 @@ def test_forged_record_on_a_remote_target_is_never_typed_into(monkeypatch):
     """On a target an agent can write any pane's record; with no matching dialog on screen
     the helper's answer types nothing."""
     idle_agent()
-    forged = store.write_prompt("s1", "0", "claude", "permission", permission={"tool": "Bash"})
+    forged = agent_state.write_prompt("s1", "0", "claude", "permission", permission={"tool": "Bash"})
     term = FakeTerm("idle")
     monkeypatch.setattr(pane_input, "attached", term.attach)
     monkeypatch.setattr(prompt_answer.time, "sleep", lambda s: None)
@@ -453,10 +454,10 @@ async def test_stale_answer_is_409_with_the_current_prompt_and_audited(dashboard
 async def test_busy_answer_is_423_and_audited(dashboard):
     client, _, _ = dashboard
     record = permission()
-    store.claim_prompt("s1", "0", record["id"])
+    agent_state.claim_prompt("s1", "0", record["id"])
     r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes"})
     assert r.status == 423 and (await r.json())["error"] == "busy"
-    store.release_claim("s1", "0", record["id"])
+    agent_state.release_claim("s1", "0", record["id"])
     store.take_typing("s1", "tab-a")
     r = await post(client, "/api/sessions/s1/prompts/%s/answer" % record["id"], {"choice": "yes"})
     assert r.status == 423 and await r.json() == {"error": "busy", "reason": "user typing"}
@@ -505,7 +506,7 @@ async def test_user_action_routes_are_refused_on_the_unix_socket(dashboard):
                 assert r.status == 403
     finally:
         await site.stop()
-    assert client.term.keys == [] and store.read_prompt("s1", "0")["status"] == "pending"
+    assert client.term.keys == [] and agent_state.read_prompt("s1", "0")["status"] == "pending"
 
 
 @pytest.mark.asyncio

@@ -14,15 +14,8 @@ import os
 import re
 import tempfile
 import time
-import traceback
 import urllib.parse
 import uuid
-from devbox.agents import agent_process
-from devbox.agents import codex_daemon
-from devbox.agents import hook_signals
-from devbox.agents import proc_info
-from devbox.agents import prompt_templates
-from devbox.store import pane_layouts
 from devbox.store import work_items
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -168,6 +161,10 @@ def _read(path):
 
 def _version(content):
     return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+
+def _text(value):
+    return value if isinstance(value, str) else ""
 
 
 def _load(path, default):

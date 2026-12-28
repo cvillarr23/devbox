@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 from devbox.agents import agent_process
 from devbox.agents import git_status
 from devbox.agents import listen_ports
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.runtime import spawn as child_session
 from devbox.messaging import messages
@@ -142,7 +143,7 @@ def _session_state(name, discovered, listening):
     Runs every second, so it only reads what hooks already wrote, never runs git or any
     other process. `branch` is new with the `branch` feature and `ports` with `ports`; an older
     gateway ignores them."""
-    status = store.session_status(name, discovered)
+    status = agent_state.session_status(name, discovered)
     state = {**status, 'unread': messages.unread_count(name), 'branch': store.session_branch(status)}
     summary = usage.for_status(status)
     if summary:  # new with the `usage` feature; absent until a Claude agent has replied
@@ -161,7 +162,7 @@ def git_state(name, cwd):
     if not store.valid_name(name):
         raise ValueError('Invalid session name')
     try:
-        return git_status.read_session(store.session_status(name, create=False), cwd)
+        return git_status.read_session(agent_state.session_status(name, create=False), cwd)
     except git_status.GitError as exc:
         return {'error': str(exc)}
 
@@ -327,7 +328,7 @@ def rpc(request):
     if op == 'panes':  # the layout the gateway gives this session, kept for whatever creates it here
         if not store.valid_name(request['session']):
             raise ValueError('Invalid session')
-        store.write_panes(request['session'], pane_layouts.parse_spec(request['panes']))
+        agent_state.write_panes(request['session'], pane_layouts.parse_spec(request['panes']))
         return {'ok': True}
     if op == 'ensure-session':
         # Recreate the session's zellij detached, resuming its agent as local restore does; a live one is kept.
@@ -358,7 +359,7 @@ def rpc(request):
         hook_context.write_mirror(request['session'], request['mirror'])
         return {'ok': True}
     if op == 'ack':
-        store.ack_done(request['session'])
+        agent_state.ack_done(request['session'])
         return {'ok': True}
     if op == 'upload':  # a chunk of a file the user uploads into the session's working directory
         from devbox.runtime import uploads

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.agents import agent_process
-from devbox.store import devbox_store as store
+from devbox.agents import agent_state
 
 
 class ProcessTest(unittest.TestCase):
@@ -37,7 +37,7 @@ class ProcessTest(unittest.TestCase):
 
     def test_codex_presence_without_hook(self):
         self.process(123)
-        status = store.session_status('work')
+        status = agent_state.session_status('work')
         self.assertEqual(status['state'], 'unavailable')
         self.assertEqual(status['agents'][0]['agent'], 'codex')
         self.assertEqual(status['agents'][0]['pane'], '0')
@@ -64,16 +64,16 @@ class ProcessTest(unittest.TestCase):
 
     def test_reused_pid_does_not_keep_stale_working_status(self):
         self.process(os.getpid(), start=100)
-        store.record_agent_event('work', '0', 'codex', {'hook_event_name': 'UserPromptSubmit'}, os.getpid())
+        agent_state.record_agent_event('work', '0', 'codex', {'hook_event_name': 'UserPromptSubmit'}, os.getpid())
         path = self.root / 'proc' / str(os.getpid()) / 'stat'
         path.write_text(path.read_text().replace('100', '200'))
-        status = store.session_status('work')
+        status = agent_state.session_status('work')
         self.assertEqual(status['state'], 'unavailable')
         self.assertEqual(status['agents'][0]['pid_start'], 200)
 
     def test_invalid_pid_cannot_mark_an_agent_alive(self):
-        self.assertFalse(store._pid_alive(0))
-        self.assertFalse(store._pid_alive(-1))
+        self.assertFalse(agent_state._pid_alive(0))
+        self.assertFalse(agent_state._pid_alive(-1))
 
 class DaemonStatusTest(ProcessTest):
     def test_daemon_working_waiting_completion_ack(self):
@@ -81,40 +81,40 @@ class DaemonStatusTest(ProcessTest):
         self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
         thread = {'id': 'thread-1', 'cwd': '/workspace', 'status': {'type': 'active', 'activeFlags': []}, 'updatedAt': 1}
         with patch.object(codex_daemon, 'threads', return_value=[thread]):
-            self.assertEqual(store.session_status('work')['state'], 'working')
+            self.assertEqual(agent_state.session_status('work')['state'], 'working')
             thread['status']['activeFlags'] = ['waitingOnApproval']
-            self.assertEqual(store.session_status('work')['state'], 'waiting')
+            self.assertEqual(agent_state.session_status('work')['state'], 'waiting')
             thread['status'] = {'type': 'idle'}
-            self.assertEqual(store.session_status('work')['state'], 'done')
-            store.ack_done('work')
-            self.assertEqual(store.session_status('work')['state'], 'idle')
+            self.assertEqual(agent_state.session_status('work')['state'], 'done')
+            agent_state.ack_done('work')
+            self.assertEqual(agent_state.session_status('work')['state'], 'idle')
             thread['status'] = {'type': 'active', 'activeFlags': []}
-            self.assertEqual(store.session_status('work')['state'], 'working')
+            self.assertEqual(agent_state.session_status('work')['state'], 'working')
 
     def test_daemon_waiting_writes_a_typed_prompt_until_it_resolves(self):
         from devbox.agents import codex_daemon
         self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
         thread = {'id': 'thread-1', 'cwd': '/workspace', 'status': {'type': 'active', 'activeFlags': ['waitingOnApproval']}}
         with patch.object(codex_daemon, 'threads', return_value=[thread]):
-            prompt = store.session_status('work')['agents'][0]['prompt']
+            prompt = agent_state.session_status('work')['agents'][0]['prompt']
             self.assertEqual((prompt['type'], prompt['source'], prompt['agent_session_id']), ('permission', 'daemon', 'thread-1'))
-            self.assertEqual(store.session_status('work')['agents'][0]['prompt'], prompt)  # written once
+            self.assertEqual(agent_state.session_status('work')['agents'][0]['prompt'], prompt)  # written once
             thread['status']['activeFlags'] = ['waitingOnUserInput']
-            self.assertEqual(store.session_status('work')['agents'][0]['prompt'], prompt)  # still pending
+            self.assertEqual(agent_state.session_status('work')['agents'][0]['prompt'], prompt)  # still pending
             thread['status']['activeFlags'] = []
-            self.assertNotIn('prompt', store.session_status('work')['agents'][0])
+            self.assertNotIn('prompt', agent_state.session_status('work')['agents'][0])
             thread['status']['activeFlags'] = ['waitingOnUserInput']
-            prompt = store.session_status('work')['agents'][0]['prompt']
+            prompt = agent_state.session_status('work')['agents'][0]['prompt']
             self.assertEqual((prompt['type'], prompt['id']), ('input', '0-2'))
 
     def test_daemon_leaves_hook_prompts_alone(self):
         from devbox.agents import codex_daemon
         self.process(os.getpid(), argv=['codex', 'resume', 'thread-1'])
-        store.record_agent_event('work', '0', 'codex', {'hook_event_name': 'PermissionRequest', 'tool_name': 'Bash',
+        agent_state.record_agent_event('work', '0', 'codex', {'hook_event_name': 'PermissionRequest', 'tool_name': 'Bash',
                                                         'tool_input': {'command': 'ls'}}, os.getpid())
         thread = {'id': 'thread-1', 'cwd': '/workspace', 'status': {'type': 'active', 'activeFlags': []}}
         with patch.object(codex_daemon, 'threads', return_value=[thread]):
-            prompt = store.session_status('work')['agents'][0]['prompt']
+            prompt = agent_state.session_status('work')['agents'][0]['prompt']
         self.assertEqual((prompt['source'], prompt['permission']['input']), ('hook', {'command': 'ls'}))
 
     def test_ambiguous_daemon_threads_keep_status_unavailable(self):
@@ -122,7 +122,7 @@ class DaemonStatusTest(ProcessTest):
         self.process(os.getpid())
         threads = [{'id': name, 'cwd': '/workspace', 'status': {'type': 'active'}} for name in ('a', 'b')]
         with patch.object(codex_daemon, 'threads', return_value=threads):
-            self.assertEqual(store.session_status('work')['state'], 'unavailable')
+            self.assertEqual(agent_state.session_status('work')['state'], 'unavailable')
 
 class FreshThreadTest(unittest.TestCase):
     def test_fresh_terminal_excludes_stale_loaded_threads(self):

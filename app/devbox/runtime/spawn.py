@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from devbox.install import bootstrap
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import pane_layouts
 from devbox.store import work_items
@@ -74,7 +75,7 @@ def plan(args, provider=None):
 def _provider_fields(provider, model):
     """What spawn.json records of the provider: id, URL and key reference, never the key."""
     if not provider:
-        return {key: "" for key in store.PROVIDER_KEYS}
+        return {key: "" for key in agent_state.PROVIDER_KEYS}
     return {"provider": provider["provider"], "base_url": provider["base_url"], "key_ref": provider["key_ref"],
             "small_model": provider["small_model"] or model}
 
@@ -587,7 +588,7 @@ def recreate_env(env, name, given=None):
     """Prepare ENV for recreating NAME from its resume layout: its compaction window, no prompt suggestion and, for a
     provider session, the provider with its key read again (see _recreate_provider). Returns why it can't, so the
     caller starts no agent rather than one on the plan."""
-    spawned = store.read_spawn(name)
+    spawned = agent_state.read_spawn(name)
     autocompact_env(env, spawned)
     suggestion_env(env, spawned)
     try:
@@ -722,9 +723,9 @@ def _reconnect_layout(name, default_layout, failure=None):
     """The layout NAME was created with, its main pane resuming the last conversation if there is one;
     DEFAULT_LAYOUT when there is neither. With FAILURE (recreate_env's reason), the main pane shows it and starts
     no agent."""
-    resume = store.read_resume(name)
+    resume = agent_state.read_resume(name)
     script = _failure_script(failure) if failure else resume_script(resume) if resume else None
-    panes = store.read_panes(name)
+    panes = agent_state.read_panes(name)
     if not script and not panes:
         return default_layout
     cwd = (resume or {}).get("cwd")
@@ -796,10 +797,10 @@ def start_agent(name, cwd, spec, prompt, key=None):
     folder.mkdir(parents=True, exist_ok=True)
     prompt_file = folder / "prompt.md"
     prompt_file.write_text(prompt)
-    store.write_spawn(name, spec)
+    agent_state.write_spawn(name, spec)
     layout_file = folder / "spawn-layout.kdl"
     model = "" if spec.get("provider") else spec["model"]  # a provider's model goes in the environment
-    layout_file.write_text(layout(cwd, agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact")), store.read_panes(name)))
+    layout_file.write_text(layout(cwd, agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact")), agent_state.read_panes(name)))
     env = {**gateway_env(), "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
@@ -835,13 +836,13 @@ def _watch_trust(name, cwd, sleep=time.sleep, clock=time.monotonic):
     start = clock()
     sleep(TRUST_AFTER)
     while clock() - start < TRUST_UNTIL:
-        if store.reported_panes(name) or store.read_prompt(name, AGENT_PANE) or name not in live_sessions():
+        if agent_state.reported_panes(name) or agent_state.read_prompt(name, AGENT_PANE) or name not in live_sessions():
             return
         screen = pane_input.dump_screen(name, AGENT_PANE)
         if screen and prompt_templates.signature_matches("claude", "trust", screen):
-            if not store.reported_panes(name):
+            if not agent_state.reported_panes(name):
                 with contextlib.suppress(FileNotFoundError):
-                    store.write_prompt(name, AGENT_PANE, "claude", "trust", create=False, source="screen", trust={"path": cwd})
+                    agent_state.write_prompt(name, AGENT_PANE, "claude", "trust", create=False, source="screen", trust={"path": cwd})
             return
         sleep(TRUST_EVERY)
 

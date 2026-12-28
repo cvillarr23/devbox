@@ -9,6 +9,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.store import message_edges
@@ -31,7 +32,7 @@ def rt(tmp_path, monkeypatch):
     for name in ("pm", "c1", "c2", "solo", "multi", "remote"):
         r.sessions[name] = session(name, "ssh" if name == "remote" else "local")
     agents = {"pm": ["2", "5"], "c1": ["0"], "c2": ["0"], "solo": ["4"], "multi": ["3", "7"]}
-    monkeypatch.setattr(store, "session_status", lambda n: {"state": "idle", "agents": [
+    monkeypatch.setattr(agent_state, "session_status", lambda n: {"state": "idle", "agents": [
         {"pane": p, "agent": "claude", "state": "idle"} for p in agents.get(n, [])]})
     return r
 
@@ -248,7 +249,7 @@ async def test_msg_config_sets_shows_and_resets_a_session_setting(rt):
 async def test_three_agent_session_pane_and_parent_pane_isolation(rt, monkeypatch):
     """#58: a pm session with three agent panes; SESSION:PANE reaches only that pane, bare SESSION is refused,
     and a child linked to one pane writes to and is addressed by that pane only."""
-    monkeypatch.setattr(store, "session_status", lambda n: {"state": "idle", "agents": [
+    monkeypatch.setattr(agent_state, "session_status", lambda n: {"state": "idle", "agents": [
         {"pane": p, "agent": "claude", "state": "idle"} for p in (["0", "1", "2"] if n == "pm" else ["0"])]})
     link("c1", "pm:2")
     with pytest.raises(ValueError, match=r"ambiguous: pm has agents in panes 0 \(claude\), 1 \(claude\), 2 \(claude\)"):

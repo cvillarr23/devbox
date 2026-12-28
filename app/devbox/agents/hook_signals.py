@@ -1,7 +1,7 @@
 """Progress and graph signals from hook payloads, for the pane's `<pane>.signals.json`.
 
 Pure: `update` takes the pane's current signals and one payload and returns the new signals, and
-`devbox_store.record_hook_signal` reads and writes the file under the session lock. Ships in the
+`agent_state.record_hook_signal` reads and writes the file under the session lock. Ships in the
 remote helper bundle, so it runs on Python 3.10 and imports only bundled modules.
 
 Signals are summaries, never payloads. Every string kept goes through `redact` and is cut to

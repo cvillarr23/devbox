@@ -7,6 +7,7 @@ from unittest.mock import patch
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.agents import session_details as details
 
@@ -57,13 +58,13 @@ class DetailsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, DEVBOX_STATE_DIR=tmp):
             store.ensure_uid('s1', create=True)
             with patch.object(store.time, 'time', return_value=100):
-                store.record_agent_event('s1','0','claude',{'hook_event_name':'Stop'},os.getpid())
-            store.ack_done('s1')
-            data = details.details('s1',{},store.session_status('s1'),{})
+                agent_state.record_agent_event('s1','0','claude',{'hook_event_name':'Stop'},os.getpid())
+            agent_state.ack_done('s1')
+            data = details.details('s1',{},agent_state.session_status('s1'),{})
             self.assertEqual(data['last_activity_at'],100)
             with patch.object(store.time,'time',return_value=200):
-                store.record_agent_event('s1','0','claude',{'hook_event_name':'SessionEnd'},os.getpid())
-            self.assertEqual(details.details('s1',{},store.session_status('s1'),{})['last_activity_at'],200)
+                agent_state.record_agent_event('s1','0','claude',{'hook_event_name':'SessionEnd'},os.getpid())
+            self.assertEqual(details.details('s1',{},agent_state.session_status('s1'),{})['last_activity_at'],200)
 
     def test_unknown_times_are_not_fabricated(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, DEVBOX_STATE_DIR=tmp):
@@ -77,8 +78,8 @@ class DetailsTest(unittest.TestCase):
             store.ensure_uid('s1', create=True)
             for stamp in [100,200]:
                 with patch.object(store.time,'time',return_value=stamp):
-                    store.record_agent_event('s1','0','codex',{'hook_event_name':'PreToolUse'},os.getpid())
-            agent=store.session_status('s1')['agents'][0]
+                    agent_state.record_agent_event('s1','0','codex',{'hook_event_name':'PreToolUse'},os.getpid())
+            agent=agent_state.session_status('s1')['agents'][0]
             self.assertEqual(agent['since'],100)
             self.assertEqual(agent['updated_at'],200)
 

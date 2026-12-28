@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from devbox.agents import agent_process
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 
 
@@ -23,7 +24,7 @@ def detect(explicit=None):
         return _result(explicit, None, "explicit")
 
     claude_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-    attached = store.attached_pane(claude_id)
+    attached = agent_state.attached_pane(claude_id)
     if attached:
         return _result(*attached, "attached-pane")
     # Set by the remote relay wrappers; managed targets have no devbox Zellij.

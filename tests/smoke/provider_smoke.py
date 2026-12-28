@@ -138,6 +138,7 @@ def session_env(root, cfg, mock_url):
 
 def run(claude, record):
     import mock_anthropic
+    from devbox.agents import agent_state
     from devbox.store import devbox_store as store
     from devbox.messaging import messages
     root = Path(tempfile.mkdtemp(prefix='provider-smoke-'))
@@ -159,8 +160,8 @@ def run(claude, record):
             os.execve(claude, [claude, '--permission-mode', 'default', '--', mock_anthropic.TOOL_MARKER + ': run it'], env)
         _set_size(fd)
         screen, states, shots = Screen(fd), [], {}
-        status = lambda: states.append(store.session_status(SESSION)['state']) or states[-1]
-        wait('the permission prompt card', lambda: status() and store.read_prompt(SESSION, PANE), screen)
+        status = lambda: states.append(agent_state.session_status(SESSION)['state']) or states[-1]
+        wait('the permission prompt card', lambda: status() and agent_state.read_prompt(SESSION, PANE), screen)
         shots['permission'] = screen.text()
         _refuse_dialog(screen)
         messages.deliver(SESSION, {'session': 'pm', 'pane': None}, None, 'update', MESSAGE, urgent=True)  # the Stop hook delivers it

@@ -13,6 +13,7 @@ from devbox.gateway import server
 from devbox.messaging import hook_context, messages
 from devbox.runtime import runtime, spawn
 from devbox.store import counter_spool, events
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.widgets import widgets
 
@@ -67,9 +68,9 @@ def gone(call):
 
 
 @pytest.mark.parametrize('call,result', [
-    (lambda: store.record_agent_event('kid', '0', 'claude', {'hook_event_name': 'SessionEnd'}, 1), None),
-    (lambda: store.record_agent_event('kid', '0', 'claude', {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash'}, 1), None),
-    (lambda: store.record_hook_signal('kid', '0', 'claude', {'hook_event_name': 'PreCompact', 'trigger': 'auto'}), None),
+    (lambda: agent_state.record_agent_event('kid', '0', 'claude', {'hook_event_name': 'SessionEnd'}, 1), None),
+    (lambda: agent_state.record_agent_event('kid', '0', 'claude', {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash'}, 1), None),
+    (lambda: agent_state.record_hook_signal('kid', '0', 'claude', {'hook_event_name': 'PreCompact', 'trigger': 'auto'}), None),
     (lambda: counter_spool.append('kid', 'agent.compact'), None),
     (lambda: hook_context.start_cursor('kid'), None),
     (lambda: hook_context.spawn_seconds('kid'), None),

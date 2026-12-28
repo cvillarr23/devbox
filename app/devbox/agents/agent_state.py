@@ -3,6 +3,7 @@
 Hooks write it, the gateway and the remote helper read it. Paths, locks and atomic writes come from the store.
 """
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -15,6 +16,7 @@ from devbox.agents import hook_signals
 from devbox.agents import proc_info
 from devbox.agents import prompt_templates
 from devbox.store import devbox_store as store
+from devbox.store import pane_layouts
 
 
 # --- agent status: sessions/<name>/agents/<pane>.json ----------------------
@@ -58,7 +60,7 @@ def event_state(payload):
 
 
 def _agents_dir(name):
-    return os.path.join(session_dir(name), "agents")
+    return os.path.join(store.session_dir(name), "agents")
 
 
 def attached_pane(session_id):
@@ -85,7 +87,7 @@ def attached_pane(session_id):
                 continue
             env = proc_info.environ(pid)
             session, pane = env.get("ZELLIJ_SESSION_NAME"), env.get("ZELLIJ_PANE_ID")
-            if not (valid_name(session) and pane and PANE_RE.match(pane)):
+            if not (store.valid_name(session) and pane and PANE_RE.match(pane)):
                 continue
             started = proc_info.start(pid)
             if started is None:
@@ -114,21 +116,21 @@ def reported_panes(name):
 def _drop_elsewhere(agent_session, keep_path):
     """An agent session lives in one pane: remove its entries anywhere else
     (a background job re-attached from a different pane)."""
-    root = sessions_root()
+    root = store.sessions_root()
     try:
         names = os.listdir(root)
     except FileNotFoundError:
         return
     for name in names:
         adir = os.path.join(root, name, "agents")
-        if not valid_name(name) or not os.path.isdir(adir):
+        if not store.valid_name(name) or not os.path.isdir(adir):
             continue
         for f in os.listdir(adir):
             path = os.path.join(adir, f)
             if path == keep_path or not _is_pane_record(f):
                 continue
             try:
-                entry = json.loads(_read(path))
+                entry = json.loads(store._read(path))
             except ValueError:
                 continue
             if entry.get("session_id") == agent_session:
@@ -159,18 +161,18 @@ def record_agent_event(name, pane, agent, payload, pid):
     state = event_state(payload)
     if state is None:
         return
-    with _locked(name, create=False):
+    with store._locked(name, create=False):
         adir = _agents_dir(name)
         path = os.path.join(adir, "%s.json" % pane)
         now = time.time()
-        _atomic_write(os.path.join(session_dir(name), "activity.json"), json.dumps({"at": now}) + "\n")
+        store._atomic_write(os.path.join(store.session_dir(name), "activity.json"), json.dumps({"at": now}) + "\n")
         _ensure_agents_dir(adir)
         _update_prompt_safely(name, str(pane), agent, payload)
         if state == "end":
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
             return
-        prev = json.loads(_read(path) or "{}")
+        prev = json.loads(store._read(path) or "{}")
         same = prev.get("state") == state and prev.get("agent") == agent
         entry = {
             "agent": agent,
@@ -186,7 +188,7 @@ def record_agent_event(name, pane, agent, payload, pid):
             "transcript_path": payload.get("transcript_path", "") if isinstance(payload.get("transcript_path", ""), str) else "",
             "version": _harness_version(prev, agent, payload),
         }
-        _atomic_write(path, json.dumps(entry) + "\n")
+        store._atomic_write(path, json.dumps(entry) + "\n")
         _write_resume(name, entry, payload)
     if entry["session_id"]:
         _drop_elsewhere(entry["session_id"], path)
@@ -198,7 +200,7 @@ def _ensure_agents_dir(adir):
     if not os.path.isdir(adir):
         with contextlib.suppress(FileExistsError):
             os.mkdir(adir)
-        _hand_to_owner(adir)
+        store._hand_to_owner(adir)
 
 
 def _harness_version(prev, agent, payload):
@@ -219,15 +221,15 @@ def record_hook_signal(name, pane, agent, payload):
     if agent not in AGENTS:
         raise ValueError("unknown agent: %r" % (agent,))
     path = _pane_file(name, pane, ".signals.json")
-    with _locked(name, create=False):
+    with store._locked(name, create=False):
         if payload.get("hook_event_name") == "SessionEnd":
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
             return
-        signals = hook_signals.update(_load(path, {}), payload, time.time())
+        signals = hook_signals.update(store._load(path, {}), payload, time.time())
         if signals is not None:
             _ensure_agents_dir(_agents_dir(name))
-            _atomic_write(path, json.dumps(signals) + "\n")
+            store._atomic_write(path, json.dumps(signals) + "\n")
 
 
 # --- pending prompts: sessions/<name>/agents/<pane>.prompt.json -------------
@@ -257,7 +259,7 @@ def _pane_file(name, pane, suffix):
 def read_prompt(name, pane):
     """PANE's pending prompt record, or None. An `answering` claim whose lease ran
     out reads as `pending` again, so a lost answer doesn't hide the prompt."""
-    record = _load(_pane_file(name, pane, ".prompt.json"), {})
+    record = store._load(_pane_file(name, pane, ".prompt.json"), {})
     if not record.get("id"):
         return None
     if record.get("status") == "answering" and record.get("lease_until", 0) < time.time():
@@ -269,10 +271,10 @@ def read_prompt(name, pane):
 def _next_prompt_id(name, pane):
     path = _pane_file(name, pane, ".seq")
     try:
-        seq = int(_read(path).strip() or 0) + 1
+        seq = int(store._read(path).strip() or 0) + 1
     except ValueError:
         seq = 1
-    _atomic_write(path, "%d\n" % seq)
+    store._atomic_write(path, "%d\n" % seq)
     return "%s-%d" % (pane, seq)
 
 
@@ -281,7 +283,7 @@ def _write_prompt_locked(name, pane, agent, kind, fields):
               "agent_session_id": "", "tool_use_id": "", "source": "hook", "status": "pending",
               "template": prompt_templates.TEMPLATES.get(agent, ""),
               "choices": prompt_templates.choices(agent, kind), **fields}
-    _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+    store._atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
     return record
 
 
@@ -290,7 +292,7 @@ def write_prompt(name, pane, agent, kind, create=True, **fields):
     session folder that is gone stays gone: FileNotFoundError."""
     if kind not in PROMPT_TYPES or agent not in AGENTS:
         raise ValueError("invalid prompt %s/%s" % (agent, kind))
-    with _locked(name, create):
+    with store._locked(name, create):
         _ensure_agents_dir(_agents_dir(name))
         return _write_prompt_locked(name, str(pane), agent, kind, fields)
 
@@ -298,13 +300,13 @@ def write_prompt(name, pane, agent, kind, create=True, **fields):
 def clear_prompt(name, pane, prompt_id=None, create=True):
     """Remove PANE's prompt (only if its id is PROMPT_ID, when given); True if removed. With CREATE False a
     session folder that is gone stays gone: FileNotFoundError."""
-    with _locked(name, create):
+    with store._locked(name, create):
         return _clear_prompt_locked(name, str(pane), prompt_id)
 
 
 def _clear_prompt_locked(name, pane, prompt_id=None):
     path = _pane_file(name, pane, ".prompt.json")
-    if prompt_id is not None and _load(path, {}).get("id") != prompt_id:
+    if prompt_id is not None and store._load(path, {}).get("id") != prompt_id:
         return False
     try:
         os.unlink(path)
@@ -323,37 +325,37 @@ def claim_prompt(name, pane, prompt_id, lease=ANSWER_LEASE):
 
     stale: there is no prompt or it has another id (the record is the current one or None).
     busy: another answer holds the claim and its lease hasn't run out."""
-    with _locked(name):
+    with store._locked(name):
         record = read_prompt(name, str(pane))
         if not record or record["id"] != prompt_id:
             return "stale", record
         if record.get("status") == "answering":
             return "busy", record
         record.update(status="answering", lease_until=time.time() + lease)
-        _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+        store._atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
         return "claimed", record
 
 
 def renew_claim(name, pane, prompt_id, lease=ANSWER_LEASE):
     """Extend the claim on PROMPT_ID; False when the record moved on meanwhile."""
-    with _locked(name):
-        record = _load(_pane_file(name, pane, ".prompt.json"), {})
+    with store._locked(name):
+        record = store._load(_pane_file(name, pane, ".prompt.json"), {})
         if record.get("id") != prompt_id or record.get("status") != "answering":
             return False
         record["lease_until"] = time.time() + lease
-        _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+        store._atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
         return True
 
 
 def release_claim(name, pane, prompt_id):
     """Put PROMPT_ID back to pending (an answer that typed nothing, or stopped part way)."""
-    with _locked(name):
-        record = _load(_pane_file(name, pane, ".prompt.json"), {})
+    with store._locked(name):
+        record = store._load(_pane_file(name, pane, ".prompt.json"), {})
         if record.get("id") != prompt_id:
             return False
         record["status"] = "pending"
         record.pop("lease_until", None)
-        _atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
+        store._atomic_write(_pane_file(name, pane, ".prompt.json"), json.dumps(record) + "\n")
         return True
 
 
@@ -492,18 +494,18 @@ def _update_prompt(name, pane, agent, payload):
     """Keep PANE's prompt record in step with one hook event; caller holds the lock."""
     event = payload.get("hook_event_name")
     tools_path = _pane_file(name, pane, ".tool.json")
-    tools = _load(tools_path, [])
-    tool, tool_input = _text(payload.get("tool_name")), payload.get("tool_input")
+    tools = store._load(tools_path, [])
+    tool, tool_input = store._text(payload.get("tool_name")), payload.get("tool_input")
     tool_input = tool_input if isinstance(tool_input, dict) else {}
     if event == "PreToolUse":
-        tools = (tools + [{"id": _text(payload.get("tool_use_id")), "name": tool,
+        tools = (tools + [{"id": store._text(payload.get("tool_use_id")), "name": tool,
                            "sig": _input_sig(tool_input)}])[-_RECENT_TOOLS:]
-        _atomic_write(tools_path, json.dumps(tools) + "\n")
+        store._atomic_write(tools_path, json.dumps(tools) + "\n")
         _clear_prompt_locked(name, pane)
     elif event in ("PostToolUse", "PostToolUseFailure", "PermissionDenied"):
-        done = _text(payload.get("tool_use_id"))
-        _atomic_write(tools_path, json.dumps([t for t in tools if t.get("id") != done]) + "\n")
-        current = _load(_pane_file(name, pane, ".prompt.json"), {})
+        done = store._text(payload.get("tool_use_id"))
+        store._atomic_write(tools_path, json.dumps([t for t in tools if t.get("id") != done]) + "\n")
+        current = store._load(_pane_file(name, pane, ".prompt.json"), {})
         if current and current.get("tool_use_id") in ("", done):
             _clear_prompt_locked(name, pane)
     elif event in _PROMPT_CLEARING:
@@ -512,7 +514,7 @@ def _update_prompt(name, pane, agent, payload):
             os.unlink(tools_path)
     elif event == "PermissionRequest" or (
             event == "Notification" and payload.get("notification_type") == "permission_prompt"):
-        current = _load(_pane_file(name, pane, ".prompt.json"), {})
+        current = store._load(_pane_file(name, pane, ".prompt.json"), {})
         if event == "Notification":
             # A dialog with no PermissionRequest before it: describe the newest tool.
             if current or not tools:
@@ -529,12 +531,8 @@ def _update_prompt(name, pane, agent, payload):
         kind, fields = _prompt_fields(agent, tool, tool_input, payload)
         context = _transcript_context(payload.get("transcript_path"))
         _write_prompt_locked(name, pane, agent, kind, {
-            **fields, "agent_session_id": _text(payload.get("session_id")),
-            "tool_use_id": _text(match.get("id")), **({"context": context} if context else {})})
-
-
-def _text(value):
-    return value if isinstance(value, str) else ""
+            **fields, "agent_session_id": store._text(payload.get("session_id")),
+            "tool_use_id": store._text(match.get("id")), **({"context": context} if context else {})})
 
 
 def _write_resume(name, entry, payload):
@@ -546,15 +544,15 @@ def _write_resume(name, entry, payload):
     """
     if not entry["session_id"]:
         return
-    spawned = json.loads(_read(os.path.join(session_dir(name), "spawn.json")) or "{}")
+    spawned = json.loads(store._read(os.path.join(store.session_dir(name), "spawn.json")) or "{}")
     if spawned.get("agent") and spawned["agent"] != entry["agent"]:
         return
-    _atomic_write(os.path.join(session_dir(name), "resume.json"), json.dumps({
+    store._atomic_write(os.path.join(store.session_dir(name), "resume.json"), json.dumps({
         "agent": entry["agent"], "session_id": entry["session_id"],
-        "model": _text(spawned.get("model")) or _text(payload.get("model")),
-        "effort": _text(spawned.get("effort")), "autocompact": spawned.get("autocompact"),
+        "model": store._text(spawned.get("model")) or store._text(payload.get("model")),
+        "effort": store._text(spawned.get("effort")), "autocompact": spawned.get("autocompact"),
         "permission_mode": _resume_permission_mode(name, entry, payload, spawned),
-        **{k: _text(spawned.get(k)) for k in PROVIDER_KEYS},
+        **{k: store._text(spawned.get(k)) for k in PROVIDER_KEYS},
         "cwd": entry["cwd"], "updated_at": entry["updated_at"]}) + "\n")
 
 
@@ -562,29 +560,29 @@ def _resume_permission_mode(name, entry, payload, spawned):
     """The mode this conversation was last seen in. Not every report names one (the
     SessionStart Claude sends on resume doesn't), so an unnamed mode keeps the
     remembered one, and the mode it was spawned with only counts until then."""
-    return (_text(payload.get("permission_mode"))
+    return (store._text(payload.get("permission_mode"))
             or _remembered_permission_mode(name, entry)
-            or _text(spawned.get("permission_mode")))
+            or store._text(spawned.get("permission_mode")))
 
 
 def _remembered_permission_mode(name, entry):
     """The recorded mode, if the record is for the same conversation as ENTRY."""
     resume = read_resume(name) or {}
     same = (resume.get("agent"), resume.get("session_id")) == (entry["agent"], entry["session_id"])
-    return _text(resume.get("permission_mode")) if same else ""
+    return store._text(resume.get("permission_mode")) if same else ""
 
 
 def write_spawn(name, spec):
     """Record what spawn launched so hooks know which agent is the session's primary one."""
-    with _locked(name):
-        _atomic_write(os.path.join(session_dir(name), "spawn.json"), json.dumps(
+    with store._locked(name):
+        store._atomic_write(os.path.join(store.session_dir(name), "spawn.json"), json.dumps(
             {k: spec.get(k, "") for k in ("agent", "model", "effort", "permission_mode", "autocompact", *PROVIDER_KEYS)}) + "\n")
 
 
 def read_spawn(name):
     """What spawn recorded for the session (see write_spawn); {} for one that was not spawned."""
     try:
-        spawned = json.loads(_read(os.path.join(session_dir(name), "spawn.json")) or "{}")
+        spawned = json.loads(store._read(os.path.join(store.session_dir(name), "spawn.json")) or "{}")
     except ValueError:
         return {}
     return spawned if isinstance(spawned, dict) else {}
@@ -593,14 +591,14 @@ def read_spawn(name):
 def write_panes(name, spec):
     """Record the pane layout the session was created with, so resume and restore rebuild it. Apart from
     spawn.json, whose presence means the session was spawned with an agent."""
-    with _locked(name):
-        _atomic_write(os.path.join(session_dir(name), "panes.json"), json.dumps(spec) + "\n")
+    with store._locked(name):
+        store._atomic_write(os.path.join(store.session_dir(name), "panes.json"), json.dumps(spec) + "\n")
 
 
 def read_panes(name):
     """The layout write_panes recorded, or None for a session without a usable one."""
     try:
-        return pane_layouts.parse_spec(json.loads(_read(os.path.join(session_dir(name), "panes.json")) or "null"))
+        return pane_layouts.parse_spec(json.loads(store._read(os.path.join(store.session_dir(name), "panes.json")) or "null"))
     except ValueError:
         return None
 
@@ -608,10 +606,10 @@ def read_panes(name):
 def read_resume(name):
     """The remembered conversation (dict with a session_id), or None."""
     try:
-        resume = json.loads(_read(os.path.join(session_dir(name), "resume.json")) or "{}")
+        resume = json.loads(store._read(os.path.join(store.session_dir(name), "resume.json")) or "{}")
     except ValueError:
         return None
-    if isinstance(resume, dict) and resume.get("agent") in AGENTS and _text(resume.get("session_id")):
+    if isinstance(resume, dict) and resume.get("agent") in AGENTS and store._text(resume.get("session_id")):
         return resume
     return None
 
@@ -619,7 +617,7 @@ def read_resume(name):
 def _drop_dead_agents(name, files):
     """Remove the pane records FILES, whose agents are gone, with what else was kept for those panes.
     A kill ends the agents just before it archives the folder, so the folder may be gone by now."""
-    with contextlib.suppress(FileNotFoundError), _locked(name, create=False):
+    with contextlib.suppress(FileNotFoundError), store._locked(name, create=False):
         for f in files:
             for stale in (f, *(f[:-len(".json")] + suffix for suffix in (".prompt.json", ".tool.json", ".signals.json"))):
                 with contextlib.suppress(FileNotFoundError):
@@ -640,10 +638,10 @@ def _record_daemon_agent(name, entry, previous, waiting_on, create):
 
 def _save_daemon_agent(name, entry, create):
     """Keep ENTRY, what the Codex daemon says of its pane, as that pane's record."""
-    with _locked(name, create):
+    with store._locked(name, create):
         adir = _agents_dir(name)
         _ensure_agents_dir(adir)
-        _atomic_write(os.path.join(adir, entry["pane"] + ".json"), json.dumps(entry) + "\n")
+        store._atomic_write(os.path.join(adir, entry["pane"] + ".json"), json.dumps(entry) + "\n")
         _write_resume(name, entry, {})
 
 
@@ -662,7 +660,7 @@ def session_status(name, discovered=None, create=True):
     agents, dead = [], []
     for f in files:
         try:
-            entry = json.loads(_read(os.path.join(adir, f)))
+            entry = json.loads(store._read(os.path.join(adir, f)))
         except ValueError:
             continue
         if (not _pid_alive(entry.get("pid", 0)) or
@@ -729,7 +727,7 @@ def _attach_signals(name, agents):
     for agent in agents:
         if not PANE_RE.match(str(agent.get("pane"))):
             continue
-        signals = _load(_pane_file(name, agent["pane"], ".signals.json"), {})
+        signals = store._load(_pane_file(name, agent["pane"], ".signals.json"), {})
         if signals and signals.get("session_id") == agent.get("session_id"):
             agent["signals"] = signals
 
@@ -764,15 +762,15 @@ def ack_done(name):
     adir = _agents_dir(name)
     if not os.path.isdir(adir):
         return
-    with _locked(name):
+    with store._locked(name):
         for f in os.listdir(adir):
             if not _is_pane_record(f):
                 continue
             path = os.path.join(adir, f)
             try:
-                entry = json.loads(_read(path))
+                entry = json.loads(store._read(path))
             except ValueError:
                 continue
             if entry.get("state") == "done" and not entry.get("acked"):
                 entry["acked"] = True
-                _atomic_write(path, json.dumps(entry) + "\n")
+                store._atomic_write(path, json.dumps(entry) + "\n")

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import agent_state
 from devbox.runtime import spawn
 
 LISTING = ('live [Created 2m ago] (current)\n'
@@ -63,7 +64,7 @@ UUID = '0b7f3c52-8a1e-4d2b-9c61-5e4f7a8b9c10'
 def _resume(monkeypatch, tmp_path, **fields):
     from devbox.store import devbox_store as store
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
-    store.write_spawn('stale', {'agent': fields.get('agent', 'claude')})
+    agent_state.write_spawn('stale', {'agent': fields.get('agent', 'claude')})
     resume = {'agent': 'claude', 'session_id': UUID, 'model': 'opus', 'permission_mode': 'plan',
               'cwd': str(tmp_path), 'updated_at': 1, **fields}
     (tmp_path / 'sessions/stale/resume.json').write_text(__import__('json').dumps(resume))
@@ -100,25 +101,24 @@ def test_bad_or_missing_resume_uses_default_layout(monkeypatch, tmp_path):
 
 
 def test_hook_records_resume_for_primary_agent_only(monkeypatch, tmp_path):
-    from devbox.store import devbox_store as store
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
-    store.write_spawn('s', {'agent': 'claude', 'model': 'sonnet'})
+    agent_state.write_spawn('s', {'agent': 'claude', 'model': 'sonnet'})
     event = {'hook_event_name': 'Stop', 'session_id': UUID, 'cwd': '/w', 'permission_mode': 'default'}
-    store.record_agent_event('s', '1', 'codex', event, 1)
-    assert store.read_resume('s') is None
-    store.record_agent_event('s', '1', 'claude', event, 1)
-    assert store.read_resume('s')['model'] == 'sonnet'
-    store.record_agent_event('s', '1', 'claude', {**event, 'hook_event_name': 'SessionEnd'}, 1)
-    assert store.read_resume('s')['session_id'] == UUID
+    agent_state.record_agent_event('s', '1', 'codex', event, 1)
+    assert agent_state.read_resume('s') is None
+    agent_state.record_agent_event('s', '1', 'claude', event, 1)
+    assert agent_state.read_resume('s')['model'] == 'sonnet'
+    agent_state.record_agent_event('s', '1', 'claude', {**event, 'hook_event_name': 'SessionEnd'}, 1)
+    assert agent_state.read_resume('s')['session_id'] == UUID
 
 
 OTHER_UUID = '9c2d4e10-3b7a-4f61-8d25-1a6b9e0c4f73'
 
 
 def _report(store, event, session_id=UUID, **fields):
-    store.record_agent_event('s', '1', 'claude',
+    agent_state.record_agent_event('s', '1', 'claude',
                              {'hook_event_name': event, 'session_id': session_id, 'cwd': '/w', **fields}, 1)
-    return store.read_resume('s')['permission_mode']
+    return agent_state.read_resume('s')['permission_mode']
 
 
 @pytest.fixture
@@ -126,7 +126,7 @@ def state(monkeypatch, tmp_path):
     from devbox.store import devbox_store as store
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
     store.ensure_uid('s', create=True)  # as the gateway does at session start; hooks never make it
-    return store
+    return agent_state
 
 
 def test_report_on_resume_keeps_the_remembered_permission_mode(state):

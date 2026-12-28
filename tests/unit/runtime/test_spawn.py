@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import settings_registry
 from devbox.runtime import runtime
@@ -394,11 +395,11 @@ def test_invalid_effort_rejected(agent, level):
 
 def test_effort_carried_into_resume(monkeypatch, tmp_path):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
-    store.write_spawn('s', {'agent': 'claude', 'effort': 'high'})
+    agent_state.write_spawn('s', {'agent': 'claude', 'effort': 'high'})
     assert json.loads((tmp_path / 'sessions/s/spawn.json').read_text())['effort'] == 'high'
     event = {'hook_event_name': 'Stop', 'session_id': UUID, 'cwd': '/w', 'permission_mode': 'default'}
-    store.record_agent_event('s', '1', 'claude', event, 1)
-    resume = store.read_resume('s')
+    agent_state.record_agent_event('s', '1', 'claude', event, 1)
+    resume = agent_state.read_resume('s')
     assert resume['effort'] == 'high'
     assert '--effort high' in spawn.resume_script(resume)
     codex = spawn.resume_script({'agent': 'codex', 'session_id': UUID, 'effort': 'low'})
@@ -684,7 +685,7 @@ def test_start_agent_gives_claude_its_compaction_window_and_records_it(monkeypat
     spec = {'agent': 'claude', 'model': 'opus', 'permission_mode': 'auto', 'autocompact': 250_000}
     spawn.start_agent('s', str(tmp_path), spec, 'p')
     assert seen['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] == '250000'
-    assert store.read_spawn('s')['autocompact'] == 250_000
+    assert agent_state.read_spawn('s')['autocompact'] == 250_000
     seen.clear()
     spawn.start_agent('t', str(tmp_path), {**spec, 'autocompact': None}, 'p')
     assert 'CLAUDE_CODE_AUTO_COMPACT_WINDOW' not in seen
@@ -694,7 +695,7 @@ def test_restore_session_keeps_the_compaction_window(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.delenv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', raising=False)
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
-    store.write_spawn('s', {'agent': 'claude', 'autocompact': 250_000})
+    agent_state.write_spawn('s', {'agent': 'claude', 'autocompact': 250_000})
     monkeypatch.setattr(spawn, 'live_sessions', lambda: [])
     monkeypatch.setattr(spawn.subprocess, 'run', lambda *a, **k: None)
     monkeypatch.setattr(spawn, '_create_detached', lambda name, cwd, layout_file, env: seen.update(env))
@@ -707,9 +708,9 @@ def test_restore_session_keeps_the_compaction_window(monkeypatch, tmp_path):
 
 def test_resume_json_carries_the_compaction_limit_for_codex(monkeypatch, tmp_path):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path))
-    store.write_spawn('s', {'agent': 'codex', 'autocompact': 250_000})
-    store.record_agent_event('s', '1', 'codex', {'hook_event_name': 'Stop', 'session_id': UUID, 'cwd': '/w'}, 1)
-    assert store.read_resume('s')['autocompact'] == 250_000
+    agent_state.write_spawn('s', {'agent': 'codex', 'autocompact': 250_000})
+    agent_state.record_agent_event('s', '1', 'codex', {'hook_event_name': 'Stop', 'session_id': UUID, 'cwd': '/w'}, 1)
+    assert agent_state.read_resume('s')['autocompact'] == 250_000
 
 
 @pytest.mark.asyncio

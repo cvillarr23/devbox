@@ -7,7 +7,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "app"))
-from devbox.store import devbox_store as store  # noqa: E402
+from devbox.agents import agent_state  # noqa: E402
 
 SID = "0ed0a90c-e81c-424d-ae00-3e89adf4fbeb"
 
@@ -52,12 +52,12 @@ class AttachedPaneTest(unittest.TestCase):
 
     def test_matches_attach_client_by_id_prefix(self):
         self.attach(10, "0ed0a90c", "devbox", "0")
-        self.assertEqual(store.attached_pane(SID), ("devbox", "0"))
+        self.assertEqual(agent_state.attached_pane(SID), ("devbox", "0"))
 
     def test_newest_client_wins(self):
         self.attach(10, "0ed0a90c", "devbox", "0", start=100)
         self.attach(11, SID, "fantasy-1", "4", start=200)
-        self.assertEqual(store.attached_pane(SID), ("fantasy-1", "4"))
+        self.assertEqual(agent_state.attached_pane(SID), ("fantasy-1", "4"))
 
     def test_no_match(self):
         self.attach(10, "deadbeef", "devbox", "0")
@@ -65,30 +65,30 @@ class AttachedPaneTest(unittest.TestCase):
                   {"ZELLIJ_SESSION_NAME": "x", "ZELLIJ_PANE_ID": "1"})
         self.attach(13, "0ed0", "short", "1")  # too short to trust as a prefix
         fake_proc(self.proc, 14, ["/home/developer/.local/bin/claude", "attach", "0ed0a90c"], {})
-        self.assertIsNone(store.attached_pane(SID))
-        self.assertIsNone(store.attached_pane(""))
-        self.assertIsNone(store.attached_pane(None))
+        self.assertIsNone(agent_state.attached_pane(SID))
+        self.assertIsNone(agent_state.attached_pane(""))
+        self.assertIsNone(agent_state.attached_pane(None))
 
     def test_unreadable_entries_skipped(self):
         os.makedirs(os.path.join(self.proc, "99"))  # vanished / no files
         os.makedirs(os.path.join(self.proc, "self"))
         self.attach(10, "0ed0a90c", "devbox", "2")
-        self.assertEqual(store.attached_pane(SID), ("devbox", "2"))
+        self.assertEqual(agent_state.attached_pane(SID), ("devbox", "2"))
 
     def test_moving_panes_drops_old_entry(self):
         me = os.getpid()
-        store.record_agent_event("fantasy-pm", "0", "claude",
+        agent_state.record_agent_event("fantasy-pm", "0", "claude",
                                  {"hook_event_name": "UserPromptSubmit", "session_id": SID}, me)
-        store.record_agent_event("devbox", "0", "claude",
+        agent_state.record_agent_event("devbox", "0", "claude",
                                  {"hook_event_name": "PreToolUse", "session_id": SID}, me)
-        self.assertEqual(store.session_status("fantasy-pm")["agents"], [])
-        self.assertEqual(store.session_status("devbox")["agents"][0]["state"], "working")
+        self.assertEqual(agent_state.session_status("fantasy-pm")["agents"], [])
+        self.assertEqual(agent_state.session_status("devbox")["agents"][0]["state"], "working")
         # A different agent session in another pane is left alone.
-        store.record_agent_event("fantasy-pm", "1", "codex",
+        agent_state.record_agent_event("fantasy-pm", "1", "codex",
                                  {"hook_event_name": "Stop", "session_id": "other"}, me)
-        store.record_agent_event("devbox", "0", "claude",
+        agent_state.record_agent_event("devbox", "0", "claude",
                                  {"hook_event_name": "Stop", "session_id": SID}, me)
-        self.assertEqual(len(store.session_status("fantasy-pm")["agents"]), 1)
+        self.assertEqual(len(agent_state.session_status("fantasy-pm")["agents"]), 1)
 
 
 class CliRoutingTest(unittest.TestCase):

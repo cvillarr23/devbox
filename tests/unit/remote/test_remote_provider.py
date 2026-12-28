@@ -13,7 +13,7 @@ from test_remote_state import _Connectable, _done, pods  # noqa: F401,E402  (pod
 from devbox.install import release  # noqa: E402
 from devbox.runtime import runtime, spawn, succession  # noqa: E402
 from devbox.secrets import key_ref, secrets_config  # noqa: E402
-from devbox.store import devbox_store as store  # noqa: E402
+from devbox.agents import agent_state  # noqa: E402
 from devbox.store import providers  # noqa: E402
 
 KEY = 'sk-test-provider-key-0123456789'
@@ -80,7 +80,7 @@ async def spawn_far(rt, name='w'):
 
 def resumable_on_workers(target, name, **spawned):
     """The workers' record of NAME, which its agent can write, with a conversation to resume."""
-    on_workers(target, store.write_spawn, name, {'agent': 'claude', 'model': 'z-ai/glm-5', **spawned})
+    on_workers(target, agent_state.write_spawn, name, {'agent': 'claude', 'model': 'z-ai/glm-5', **spawned})
     folder = Path(target.workers_dir) / 'sessions' / name
     (folder / 'resume.json').write_text(json.dumps({'agent': 'claude', 'session_id': SID, 'cwd': '/', 'model': '',
                                                     'permission_mode': '', **spawned}))
@@ -214,7 +214,7 @@ async def test_ensure_session_after_the_entry_moved_reads_no_key_and_starts_no_a
 def test_a_remote_successor_reads_only_the_gateway_entry(far):
     rt, target = far
     rt.sessions['child']['target'] = {'type': 'ssh', 'host': 'far.example.com'}
-    store.write_spawn('child', {'agent': 'claude', **ENTRY})  # a gateway-side file a remote session never has
+    agent_state.write_spawn('child', {'agent': 'claude', **ENTRY})  # a gateway-side file a remote session never has
     assert succession._recorded_provider(rt, 'child') is None
     rt.sessions['child']['provider'] = ENTRY
     assert succession._recorded_provider(rt, 'child')['base_url'] == URL

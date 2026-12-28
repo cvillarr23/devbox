@@ -19,6 +19,7 @@ from pathlib import Path
 from devbox.agents import agent_process
 from devbox.agents import listen_ports
 from devbox.ci import ci_waits
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import counter_spool
 from devbox.store import events
@@ -209,7 +210,7 @@ class StatusHub:
         for name, entry in entries.items():
             try:
                 if entry['local']:
-                    status = store.session_status(name, discovered, create=False)
+                    status = agent_state.session_status(name, discovered, create=False)
                     status = {**status, 'unread': messages.unread_count(name),
                               'branch': store.session_branch(status, entry['cwd']),
                               'ports': _session_ports(listening, name)}
@@ -740,7 +741,7 @@ def _newest_agent(status):
 
 def _launch_models(name):
     """The model the session's agent was launched with, as the hooks recorded it (it carries [1m] for the extended window)."""
-    return ((store.read_resume(name) or {}).get('model') or '',)
+    return ((agent_state.read_resume(name) or {}).get('model') or '',)
 
 
 async def _warmed(ident, login_remote, target):

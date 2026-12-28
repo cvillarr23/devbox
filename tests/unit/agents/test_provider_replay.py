@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.messaging import messages  # noqa: E402
-from devbox.store import devbox_store as store  # noqa: E402
+from devbox.agents import agent_state  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 RECORDED = ROOT / 'tests/fixtures/hooks/claude-2.1.358-provider'
@@ -46,8 +46,8 @@ def test_the_turn_goes_working_then_waiting_on_the_card_then_done_with_the_messa
         if event == 'PostToolUse':  # the message was queued while the dialog was open
             messages.deliver('s1', {'session': 'pm', 'pane': None}, None, 'update', 'MOCK_MESSAGE from the PM', urgent=True)
         outputs.setdefault(event, hook(payload))
-        card = card or store.read_prompt('s1', '0')
-        states.append(store.session_status('s1')['state'])
+        card = card or agent_state.read_prompt('s1', '0')
+        states.append(agent_state.session_status('s1')['state'])
     assert states == ['idle', 'working', 'working', 'waiting', 'working', 'done', 'done']
     assert card['type'] == 'permission' and card['permission']['input']['command'] == 'touch mock-tool-ran'
     assert outputs['Stop']['decision'] == 'block' and 'MOCK_MESSAGE from the PM' in outputs['Stop']['reason']
@@ -57,7 +57,7 @@ def test_the_turn_goes_working_then_waiting_on_the_card_then_done_with_the_messa
 def test_the_resume_record_names_the_provider_model(hook, tmp_path):
     for payload in lines('payloads.jsonl'):
         hook(payload)
-    resume = store.read_resume('s1')
+    resume = agent_state.read_resume('s1')
     assert resume['model'] == MODEL and resume['session_id'] == lines('payloads.jsonl')[0]['session_id']
 
 
