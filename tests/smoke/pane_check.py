@@ -109,7 +109,7 @@ def wait(what, condition, timeout=30):
 
 def main(root, scroll_region=False):
     sys.path.insert(0, str(APP))
-    from devbox.agents import pane_input
+    from devbox.agents import agent_state, pane_input
     from devbox.remote import remote
     from devbox.runtime import spawn
     from devbox.store import devbox_store as store
@@ -163,7 +163,7 @@ def main(root, scroll_region=False):
         screen('0', 'Trust this folder?')
         print('spawn and screen read: passed')
 
-        record = store.write_prompt(NAME, '0', 'claude', 'trust', source='screen', trust={'path': work})
+        record = agent_state.write_prompt(NAME, '0', 'claude', 'trust', source='screen', trust={'path': work})
         unattended()
         result = ask('answer', prompt_id=record['id'], answer={'choice': 'trust'})
         assert result['result'] == 'delivered', result
