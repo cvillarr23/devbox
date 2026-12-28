@@ -42,6 +42,7 @@ from devbox.runtime import auto_actions
 from devbox.runtime import notify
 from devbox.runtime import provider_models
 from devbox.runtime import provider_spend
+from devbox.runtime import spend_watch
 from devbox.install import release
 from devbox.store import settings_registry
 from devbox.ci import pr_watcher
@@ -408,6 +409,7 @@ class Runtime:
         self.browser = Browser()
         self._ci_wait_task = None
         self._watch_task = None
+        self._spend_task = None
         self.pr_events = pr_events.PrEvents()
         self._release_task = None
         self.hub = status_hub.StatusHub(self)
@@ -473,7 +475,7 @@ class Runtime:
                 raise ValueError('Session capacity reached')
             entry = {'name': name, 'environment': target, 'cwd': cwd, 'port': port,
                      'target': config, 'connection': 'starting', 'started_at': time.time(),
-                     **({'provider': old['provider']} if old and old.get('provider') else {}),
+                     **{k: old[k] for k in ('provider', spend_watch.TOLD) if old and old.get(k)},
                      **({'panes': panes} if panes else {})}
             self.sessions[name] = entry
             self.save()
@@ -2127,6 +2129,8 @@ class Runtime:
                     await self.auto_actions.cycle(self)
             if ticks % watches.CYCLE_TICKS == 0 and self._watch_idle():
                 self._watch_task = asyncio.ensure_future(self._watch_cycle())
+            if ticks % spend_watch.CYCLE_TICKS == 0 and (self._spend_task is None or self._spend_task.done()):
+                self._spend_task = asyncio.ensure_future(self._spend_cycle())
             if ticks % pr_watcher.WAIT_TICKS == 0:
                 with contextlib.suppress(Exception):
                     self.pr_events.sync(pr_watcher.push_refs())
@@ -2157,6 +2161,13 @@ class Runtime:
         up the sessions."""
         with contextlib.suppress(Exception):
             await asyncio.wait_for(watches.cycle(self), watches.BUDGET)
+
+    async def _spend_cycle(self):
+        """One pass over the providers' spending limits, off the poll loop so a slow provider never holds up the sessions."""
+        try:
+            await asyncio.wait_for(spend_watch.cycle(self), spend_watch.BUDGET)
+        except Exception as exc:  # the next pass tries again
+            print('Spending limits: %s' % (exc or type(exc).__name__), flush=True)
 
     def note_child_message(self, sender, recipient, kind, body):
         """The message router's report of a message SENDER sent: it may end a watch of SENDER (watches)."""

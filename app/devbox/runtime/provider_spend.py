@@ -66,12 +66,20 @@ def message(ident, config, spend):
     label, period = config.get('label') or ident, spend['period']
     if spend['level'] == 'unknown':
         return 'Could not check the %s spending limit of %s: %s' % (period, label, spend['error'])
-    used = '$%.2f of $%.2f spent' % (spend['spent'], spend['limit'])
-    resets = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(spend['resets_at']))
     if spend['level'] == 'warn':
-        return '%s is close to its %s spending limit: %s, resets %s' % (label, period, used, resets)
-    return ('%s has reached its %s spending limit: %s, resets %s. Raise the limit in Settings, Providers, or start on '
-            'another provider or the Claude plan (provider "plan")' % (label, period, used, resets))
+        return '%s is close to its %s spending limit: %s' % (label, period, _figures(spend))
+    return (reached(ident, config, spend) + '. Raise the limit in Settings, Providers, or start on another provider or '
+            'the Claude plan (provider "plan")')
+
+
+def reached(ident, config, spend):
+    """That provider IDENT has reached its limit, with the figures."""
+    return '%s has reached its %s spending limit: %s' % (config.get('label') or ident, spend['period'], _figures(spend))
+
+
+def _figures(spend):
+    resets = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(spend['resets_at']))
+    return '$%.2f of $%.2f spent, resets %s' % (spend['spent'], spend['limit'], resets)
 
 
 def _limit(config):

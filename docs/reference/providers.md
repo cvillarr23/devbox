@@ -237,6 +237,8 @@ A provider with `models = "openrouter"` can have a spending limit per day, week 
 
 The check covers every way to start a session: the dashboard, `devbox spawn`, the MCP tool and the API. A successor (`devbox succeed`) is never refused for the limit; it starts with the warning. Resuming, reconnecting or restarting a session checks nothing.
 
+When a running session's provider reaches its limit, devbox tells the session and its PM, once per period. It looks every five minutes. The session's message is quiet, because waking it would spend more. The PM's message is urgent and names its sessions on that provider, or quiet when the PM runs on it too. A raised limit that is reached again is told again.
+
 **It is not a hard cap.** A running session isn't stopped, and sessions started at the same moment can all pass just under the limit. For a hard cap, set a limit on the key at OpenRouter as well. Settings shows that limit under the bar.
 
 The spend comes from OpenRouter (`https://<host>/api/v1/key`, asked with the provider's own key):
