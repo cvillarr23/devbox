@@ -15,7 +15,7 @@ from devbox.cli import mcp_server  # noqa: E402
 
 TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_succeed', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done', 'todo_add', 'todo_list', 'todo_start', 'todo_done', 'todo_block', 'todo_complete', 'board_show', 'board_order', 'board_dep',
-         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait', 'session_watch', 'session_attention'}
+         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait', 'session_watch', 'session_attention', 'provider_models'}
 
 
 class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -206,6 +206,11 @@ def test_spawn_and_succeed_take_a_provider(tmp_path):
     assert 'provider' in tools['session_spawn']['inputSchema']['properties']
     assert 'provider' in tools['session_succeed']['inputSchema']['properties']
     assert 'provider' in mcp_server.SPAWN_FIELDS
+
+
+def test_provider_models_asks_for_the_callers_candidates(tmp_path, control):
+    reply, = run_server([call(1, 'provider_models', provider='or')], tmp_path, socket=control.server_address)
+    assert not reply['result']['isError'] and control.requests == [('/api/sessions/s1/models', {'provider': 'or'})]
 
 
 def test_session_kill_sends_restricted_request(tmp_path, control):

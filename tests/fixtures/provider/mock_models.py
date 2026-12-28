@@ -4,7 +4,9 @@ The replies keep the fields devbox reads from each source, trimmed from the live
 2026-12-25, plus entries each filter must drop (no tools, an embedding, a model OpenRouter serves only
 through its batch API). `requests` logs every path asked for; `fail` makes every reply a 500. With `key` set,
 a GET without it as a bearer token gets `refusal`; `bearers` logs the Authorization header of each request.
-With `redirect` set, a GET is answered with a redirect there.
+With `redirect` set, a GET is answered with a redirect there. OpenRouter's /api/v1/models/user, the models an
+account can use, wants a bearer token and lists the whole public list, or only the ids in `account`. Like the
+real one, its rows have no `benchmarks`.
 """
 import json
 import threading
@@ -21,6 +23,25 @@ OPENROUTER = {'data': [
     {'id': 'acme/batch-only', 'context_length': 32000, 'supported_parameters': ['tools'],
      'pricing': {'prompt': '0.000001', 'completion': '0.000001'}, 'endpoints': ['/api/v1/batches']},
 ]}
+
+
+def rated(ident, score, price=(0.1, 0.4, 0.01), context=200000, **fields):
+    """An OpenRouter entry with a coding-agent SCORE. PRICE is input, output and cache read in USD per million
+    tokens; None for the last leaves it out."""
+    pricing = {'prompt': str(price[0] / 1e6), 'completion': str(price[1] / 1e6)}
+    if price[2] is not None:
+        pricing['input_cache_read'] = str(price[2] / 1e6)
+    return {'id': ident, 'context_length': context, 'supported_parameters': ['tools'], 'pricing': pricing,
+            'endpoints': ['/api/v1/messages'], 'expiration_date': None,
+            'benchmarks': {'artificial_analysis': {'coding_agent_index': score}}, **fields}
+
+
+# What `--model auto` picks from: acme/better is the pick, and each of the last seven is left out by one filter.
+OPENROUTER_RATED = {'data': [
+    rated('acme/small', 46), rated('acme/same', 47, (0.12, 0.4, 0.012)), rated('acme/better', 52, (0.2, 0.8, 0.02)),
+    rated('acme/no-tools', 60, supported_parameters=['temperature']), rated('acme/batch', 60, endpoints=['/api/v1/batches']),
+    rated('acme/unrated', None), rated('~acme/latest', 60), rated('acme/better:free', 60, (0, 0, 0)),
+    rated('acme/router', 60, (-1, -1, None)), rated('anthropic/claude-haiku-5.5', 60), *OPENROUTER['data']]}
 
 
 def _opencode(ident, api, kind='chat', tools=True, context=1000000, price=(1.4, 4.4)):
@@ -58,7 +79,7 @@ class MockModels:
     def __init__(self):
         self.requests, self.fail = [], False
         self.key, self.refusal, self.bearers = None, 401, []
-        self.redirect = None
+        self.redirect = self.account = None
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(self))
         self.url = 'http://127.0.0.1:%d' % self.server.server_address[1]
 
@@ -69,6 +90,10 @@ class MockModels:
     def __exit__(self, *exc):
         self.server.shutdown()
         self.server.server_close()
+
+
+def _without_benchmarks(model):
+    return {field: value for field, value in model.items() if field != 'benchmarks'}
 
 
 def _handler(mock):
@@ -86,8 +111,17 @@ def _handler(mock):
                 return self.end_headers()
             if mock.key and self.headers.get('Authorization') != 'Bearer ' + mock.key:
                 return self._json({'error': 'unauthorized'}, mock.refusal)
+            if self.path == '/api/v1/models/user':
+                return self._account_models()
             reply = ROUTES.get(self.path.partition('?')[0])
             self._json(reply, 200 if reply else 404)
+
+        def _account_models(self):
+            if not self.headers.get('Authorization'):
+                return self._json({'error': 'unauthorized'}, 401)
+            listed = ROUTES['/api/v1/models']['data']
+            usable = [m for m in listed if mock.account is None or m['id'] in mock.account]
+            self._json({'data': [_without_benchmarks(m) for m in usable]}, 200)
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')

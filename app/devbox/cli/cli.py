@@ -908,11 +908,47 @@ def run_spawn(args):
     result = spawn_session(spawn_request(args))
     if result.get('warning'):
         print('devbox: warning: ' + result['warning'], file=sys.stderr)
+    if result.get('provider'):  # on stderr: scripts read the name and URL from stdout
+        print('devbox: model: %s on %s' % (result['model'], result['provider']), file=sys.stderr)
     if args.json:
         print(json.dumps(result, indent=2))
     else:
         print(result['name'])
         print(result['url'])
+
+
+def list_models(provider=None, environment=None):
+    """The models `--model auto` picks from, and the one it picks now, as the gateway's Settings say."""
+    asked = {'provider': provider, 'environment': environment}
+    return invoke(current_session()['session'], 'models', {k: v for k, v in asked.items() if v})
+
+
+def run_models(args):
+    """`devbox models`: the candidates cheapest first, * on the pick; exits 1 when `--model auto` would be refused."""
+    result = list_models(args.provider, args.environment)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif result['pick']:
+        _print_candidates(result)
+    if not result['pick']:
+        print('devbox: no model to pick on %s: %s' % (result['provider'], result['reason']), file=sys.stderr)
+        sys.exit(1)
+
+
+def _print_candidates(result):
+    print('  %-44s %8s %6s %8s' % ('MODEL', '$/TICKET', 'SCORE', 'CONTEXT'))
+    for model in result['candidates']:
+        context = _tokens(model['context']) if model['context'] else '-'
+        print('%s %-44s %8.2f %6g %8s' % ('*' if model['pick'] else ' ', model['id'], model['cost'], model['score'], context))
+    print('* is what --model auto picks on %s now. $/ticket is an estimate; score is %s.'
+          % (result['provider'], result['score_source']))
+
+
+def models_parser(sub):
+    models = sub.add_parser('models', help='list the low-cost models --model auto picks from, and the one it picks now')
+    models.add_argument('--provider', metavar='ID', help="a provider id; default: the environment's, else the only one devbox can pick on")
+    models.add_argument('--environment', metavar='NAME', help="where the session would start; default: a child's")
+    models.add_argument('--json', action='store_true')
 
 
 SUCCEED_FIELDS = ('name', 'agent', 'provider', 'model', 'effort', 'permission_mode', 'notes', 'timeout')
@@ -971,7 +1007,7 @@ def succeed_parser(sub):
     succeed.add_argument('--name', help='the successor\'s name; default: this name with the next -N')
     succeed.add_argument('--agent', choices=('claude', 'codex'), help="default: this session's agent")
     succeed.add_argument('--provider', metavar='ID|plan', help="a provider id, or plan for the Claude plan; default: this session's")
-    succeed.add_argument('--model', help='claude on the plan: opus|sonnet|haiku; on a provider: any of its model ids')
+    succeed.add_argument('--model', help='claude on the plan: opus|sonnet|haiku; on a provider: any of its model ids, or auto for a low-cost one')
     succeed.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh')
     succeed.add_argument('--permission-mode', choices=('plan', 'auto'), help='claude; default: auto')
     succeed.add_argument('--prompt-file', metavar='FILE|-', help='notes for the successor, added to its hand-off document')
@@ -1610,7 +1646,7 @@ def main():
         where.add_argument('--worktree', metavar='BRANCH', help='create a git worktree for BRANCH from the current repo')
         spawn.add_argument('--agent', choices=('claude', 'codex'))
         spawn.add_argument('--provider', metavar='ID|plan', help="a provider id from Settings, Providers, or plan for the Claude plan; default: the environment's default_provider, else the plan")
-        spawn.add_argument('--model', help="claude on the plan: opus|sonnet|haiku; on a provider: any of its model ids (default: the provider's)")
+        spawn.add_argument('--model', help="claude on the plan: opus|sonnet|haiku; on a provider: any of its model ids, or auto for a low-cost one, see devbox models (default: the provider's)")
         spawn.add_argument('--effort', metavar='LEVEL', help='claude: low|medium|high|xhigh|max; codex: minimal|low|medium|high|xhigh; not passed on a provider')
         spawn.add_argument('--permission-mode', choices=('plan', 'auto'), help='claude; default: auto')
         spawn.add_argument('--prompt', metavar='TEXT|-', help='initial prompt; - reads stdin')
@@ -1655,6 +1691,7 @@ def main():
         journal_parser(sub)
         handoff_parser(sub)
         succeed_parser(sub)
+        models_parser(sub)
         board_parser(sub)
         session_parser(sub)
         attention_parser(sub)
@@ -1678,6 +1715,8 @@ def main():
             return run_stats(args)
         if args.command == 'spawn':
             return run_spawn(args)
+        if args.command == 'models':
+            return run_models(args)
         if args.command == 'kill':
             return run_kill(args)
         if args.command == 'widget':

@@ -614,6 +614,7 @@
             "env.bootstrap",
             "forward",
             "spawn",
+            "models",
             "kill",
             "adopt",
             "detach",
@@ -644,7 +645,7 @@
       },
       "kind": "counter",
       "purpose": "devbox CLI commands that reached the gateway, by command and result.",
-      "v": 1,
+      "v": 2,
       "value": {
         "max": 1000000000,
         "min": 0,
@@ -984,13 +985,14 @@
             "session_prompt_answer",
             "ci_wait",
             "session_watch",
+            "provider_models",
             "other"
           ]
         }
       },
       "kind": "counter",
       "purpose": "MCP tool calls that reached the gateway, by tool and result.",
-      "v": 1,
+      "v": 2,
       "value": {
         "max": 1000000000,
         "min": 0,

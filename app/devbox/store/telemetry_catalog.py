@@ -214,7 +214,7 @@ CLI_COMMANDS = ("todo.add", "todo.start", "todo.done", "todo.block", "todo.compl
                 "widget.get", "widget.set", "widget.patch", "succeed", "session.set", "wait-ci", "watch.child",
                 "watch.pr", "watch.run", "watch.list", "watch.cancel", "attention.dismiss", "attention.snooze", "attention.seen", "attention.unseen",
                 "attention.workflow", "doctor", "report", "stats",
-                "telemetry.on", "telemetry.off", "telemetry.status", "update", "env.list", "env.bootstrap", "forward", "spawn",
+                "telemetry.on", "telemetry.off", "telemetry.status", "update", "env.list", "env.bootstrap", "forward", "spawn", "models",
                 "kill", "adopt", "detach",
                 "events", "prompts", "wait", "msg.send", "msg.config", "msg.inbox", "msg.ack", "msg.who",
                 "notes.cat", "notes.append", "notes.write", "open", "other")
@@ -224,7 +224,7 @@ MCP_TOOLS = ("notes_read", "notes_append", "open_url", "msg_send", "msg_inbox", 
              "needs_add", "needs_list", "needs_done", "todo_add", "todo_list", "todo_start", "todo_done", "todo_block",
              "todo_complete", "board_show", "board_order", "board_dep", "journal_add", "journal_list", "journal_import",
              "handoff_write", "handoff_show", "session_prompts", "session_prompt_answer", "ci_wait", "session_watch",
-             "other")
+             "provider_models", "other")
 # Why a row or event was not counted or sent: the local counters' own reasons, the scrubber's, then the pusher's.
 DROP_REASONS = ("cap", "unknown_event", "bad_field", "late", "bad_request", "secret", "long_run", "email", "url", "ip",
                 "path", "hostname", "identity", "push_rejected", "push_invalid", "too_old")
@@ -280,9 +280,9 @@ EVENTS = {e.name: e for e in (
     _counter("telemetry.dropped", "Events or rows that were not counted or sent, by reason.", v=2,
              reason=Field(Enum(DROP_REASONS))),
     _counter("ui.feature", "Dashboard features used, counted by the page.", feature=Field(Enum(UI_FEATURES)), v=4),
-    _counter("cli.command", "devbox CLI commands that reached the gateway, by command and result.",
+    _counter("cli.command", "devbox CLI commands that reached the gateway, by command and result.", v=2,
              command=Field(Enum(CLI_COMMANDS)), result=Field(Enum(RESULTS))),
-    _counter("mcp.tool", "MCP tool calls that reached the gateway, by tool and result.",
+    _counter("mcp.tool", "MCP tool calls that reached the gateway, by tool and result.", v=2,
              tool=Field(Enum(MCP_TOOLS)), result=Field(Enum(RESULTS))),
     _counter("error.status_tick", "Status-hub ticks that failed."),
     _counter("error.exception", "Uncaught exceptions, by source, built-in type and code location.", v=2,
