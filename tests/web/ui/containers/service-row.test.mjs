@@ -29,3 +29,10 @@ test('rows in a service row\'s list are not indented a second time', () => {
 test('a segmented control draws its focus ring inside the box that clips it', () => {
   assert.equal(declared('.dx-seg button:focus-visible')['outline-offset'], '-2px');
 });
+
+test('the row styles its own name, summary and chevron, never a small button in its body', () => {
+  const selectors = [...CSS.matchAll(/([^{}]+)\{/g)].flatMap(([, list]) => list.split(',').map((s) => s.trim()));
+  const loose = selectors.filter((s) => /^\.dx-service(\.open)? \.(tx|nm|sm|tw)$/.test(s));
+  assert.deepEqual(loose, []);
+  assert.equal(declared('.dx-service > .sh .sm').color, 'var(--muted)');
+});

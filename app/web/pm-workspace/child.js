@@ -1,7 +1,7 @@
 // The child pane: the child's header, its prompt cards and links, a scratch shell's view, and the
 // New child form, drawn with the components into the pane's boxes.
 import {html, render, useState, useEffect, useRef, Badge, Button, CiWaitBadge, Empty, Field, Input, Select, Textarea, StateDot, LifecycleStrip, ProviderFields, useSpawnChoices, registry} from 'devbox/ui';
-import {defaultProvider} from '../ui/session/provider-model.js';
+import {withField, onceLoaded} from '../ui/session/provider-model.js';
 import {cardPr} from '../ui/session/home-model.js';
 import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
 import {post} from './dom.js';
@@ -145,7 +145,7 @@ function NewChild() {
   const [busy, setBusy] = useState(false);
   const alertBox = useRef(null);
   useEffect(() => { if (error && alertBox.current) alertBox.current.focus(); }, [error]);  // the submit button keeps focus otherwise
-  useEffect(() => { if (envs) setF((g) => ({...g, provider: defaultProvider(g.agent, env, providers), model: ''})); }, [envs, providers]);
+  useEffect(() => { if (envs) setF((g) => onceLoaded(g, env, providers)); }, [envs, providers]);
   const set = (k) => (v) => setF(childForm(f, k, v, env, providers));
   const submit = async (e) => {
     e.preventDefault();
@@ -174,13 +174,10 @@ function NewChild() {
     ${(error || loadError) && html`<div role="alert" tabIndex="-1" ref=${alertBox}><${Empty} err title=${error || loadError}/></div>`}</form>`;
 }
 
-// The form after field K is set to V. A new agent picks the environment's default provider for it again
-// and drops a permission mode Codex has none of; a new agent or provider clears the model.
+// The form after field K is set to V. Another agent than Claude also drops the permission mode, which Codex has none of.
 function childForm(f, k, v, env, providers) {
-  const next = {...f, [k]: v};
-  if (k === 'agent') Object.assign(next, {provider: defaultProvider(v, env, providers), model: '', ...(v !== 'claude' ? {permission_mode: ''} : {})});
-  if (k === 'provider') next.model = '';
-  return next;
+  const next = withField(f, k, v, env, providers);
+  return k === 'agent' && v !== 'claude' ? {...next, permission_mode: ''} : next;
 }
 
 // --- links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session ---

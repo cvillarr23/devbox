@@ -17,6 +17,25 @@ function defaultProvider(agent, env, providers) {
   return named && providerOptions(agent, providers).some((o) => o.value === named) ? named : PLAN;
 }
 
+// Form F on the default provider of ENV for its agent, with no model or effort.
+const withDefault = (f, env, providers) => ({...f, provider: defaultProvider(f.agent, env, providers), model: '', effort: '', picked: false});
+
+// Form F after its field KEY is set to VALUE. Another agent or environment starts from the default provider of
+// ENV again, and another provider clears the model and effort. `picked` marks a choice the user made on the provider.
+function withField(f, key, value, env, providers) {
+  const next = {...f, [key]: value};
+  if (key === 'agent' || key === 'environment') return withDefault(next, env, providers);
+  if (key === 'provider') return {...next, model: '', effort: '', picked: true};
+  return key === 'model' || key === 'effort' ? {...next, picked: true} : next;
+}
+
+// Form F once the environments or the providers have loaded: what the user picked meanwhile stays if the agent
+// can use it, else the default provider of ENV applies.
+function onceLoaded(f, env, providers) {
+  const usable = providerOptions(f.agent, providers).some((o) => o.value === f.provider);
+  return f.picked && usable ? f : withDefault(f, env, providers);
+}
+
 const tokens = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : Math.round(n / 1e3) + 'k');
 const price = (n) => '$' + n.toFixed(2);
 const priceLabel = (m) => (m.price_in === 0 && m.price_out === 0 ? 'free' : price(m.price_in) + '/' + price(m.price_out));
@@ -139,5 +158,5 @@ const spendLoader = (fetchJson) => newestLoader(fetchJson,
 // Whether PROVIDER has a spending limit in the listing, so its spend is only asked for when there is one.
 const hasLimit = (provider, providers) => (providers || []).some((p) => p.id === provider && !!(p.config && p.config.limit_usd));
 
-export {PLAN, AUTO, AGENTS, providerOptions, defaultProvider, tokens, ticketCost, modelDetail, modelOptions, autoByDefault, autoProblem, planModels, effortShown, effortOptions, sessionSubtitle,
+export {PLAN, AUTO, AGENTS, providerOptions, defaultProvider, withField, onceLoaded, tokens, ticketCost, modelDetail, modelOptions, autoByDefault, autoProblem, planModels, effortShown, effortOptions, sessionSubtitle,
   sessionRequest, modelNote, modelLoader, spendLoader, hasLimit};

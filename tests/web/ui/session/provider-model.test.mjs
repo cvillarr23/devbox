@@ -23,6 +23,25 @@ test('the environment default is preselected when the agent can use it', () => {
   assert.equal(P.defaultProvider('claude', undefined, PROVIDERS), 'plan');
 });
 
+test('a pick made while the lists load stays when the agent can use it; without one the default applies', () => {
+  const env = {name: 'local', config: {default_provider: 'ogo'}};
+  const start = {agent: 'claude', provider: 'plan', model: ''};
+  const onPlan = P.withField(start, 'model', 'opus', undefined, []);
+  assert.deepEqual([P.onceLoaded(onPlan, env, PROVIDERS).provider, P.onceLoaded(onPlan, env, PROVIDERS).model], ['plan', 'opus']);
+  assert.equal(P.onceLoaded(P.withField(start, 'provider', 'gone', undefined, []), env, PROVIDERS).provider, 'ogo');
+  assert.equal(P.onceLoaded(start, env, PROVIDERS).provider, 'ogo');
+});
+
+test('another agent or environment starts from the default provider again; another provider clears the model', () => {
+  const env = {name: 'local', config: {default_provider: 'ogo'}};
+  const f = {agent: 'claude', provider: 'plan', model: 'opus', effort: 'high', picked: true, name: 'web'};
+  assert.deepEqual(P.withField(f, 'environment', 'local', env, PROVIDERS),
+    {...f, environment: 'local', provider: 'ogo', model: '', effort: '', picked: false});
+  assert.equal(P.withField(f, 'agent', 'codex', env, PROVIDERS).provider, 'plan');
+  assert.deepEqual(P.withField(f, 'provider', 'ogo', env, PROVIDERS), {...f, provider: 'ogo', model: '', effort: ''});
+  assert.deepEqual(P.withField(f, 'name', 'api', env, PROVIDERS), {...f, name: 'api'});
+});
+
 test('model rows show context, and prices only where the provider bills per token', () => {
   const m = {id: 'glm-5.3', context: 1000000, price_in: 1.4, price_out: 4.4};
   assert.deepEqual(P.modelOptions({models: [m], billing: 'per_token'}), [{value: 'glm-5.3', detail: '1M · $1.40/$4.40'}]);

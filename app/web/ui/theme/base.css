@@ -505,11 +505,11 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-service > button.sh { cursor: pointer }
 .dx-service > div.sh { grid-template-columns: var(--icon) minmax(0, 1fr) auto }
 .dx-service > .sh > svg { color: var(--muted) }
-.dx-service .tx { display: grid; min-width: 0 }
-.dx-service .nm { font-weight: 600 }
-.dx-service .sm { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere }
-.dx-service .tw { color: var(--muted); display: grid; place-items: center; transform: rotate(-90deg); transition: transform var(--dur-2) var(--ease) }
-.dx-service.open .tw { transform: none }
+.dx-service > .sh .tx { display: grid; min-width: 0 }
+.dx-service > .sh .nm { font-weight: 600 }
+.dx-service > .sh .sm { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere }
+.dx-service > .sh .tw { color: var(--muted); display: grid; place-items: center; transform: rotate(-90deg); transition: transform var(--dur-2) var(--ease) }
+.dx-service.open > .sh .tw { transform: none }
 .dx-service > .sb { border-top: 1px solid var(--line-soft); background: var(--bg) }
 .dx-sortable ol { list-style: none; margin: 0; padding: 0 }
 .dx-sortable li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--s-3); align-items: center; padding: var(--s-2) var(--pad-x); border-top: 1px solid var(--line-soft); background: var(--surface) }
