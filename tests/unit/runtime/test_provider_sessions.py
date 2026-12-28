@@ -507,3 +507,32 @@ async def test_an_unreadable_model_list_keeps_the_settings_context(rt, monkeypat
     monkeypatch.setattr(provider_models, 'context_of', listed)
     result, spec, _ = await spawned(rt, provider='bare')
     assert spec['autocompact'] == 120_000 and 'sets no context' not in result.get('warning', '')
+
+
+# The spending limit
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('level,refused', [('ok', False), ('warn', False), ('unknown', False), ('reached', True)])
+async def test_a_spawn_is_refused_only_once_the_limit_is_reached(rt, monkeypatch, level, refused):
+    async def status(ident, config, helper=None):
+        return {'limit': 15, 'period': 'monthly', 'resets_at': 1798761600, 'level': level, 'spent': 15.2,
+                'key_limit': None, 'error': 'HTTP 500'}
+    monkeypatch.setattr(runtime.provider_spend, 'status', status)
+    providers.save('glm', {'anthropic_url': URL, 'key': 'env:TEST_PROVIDER_KEY', 'model': 'z-ai/glm-5', 'context': 200_000,
+                           'models': 'openrouter', 'limit_usd': 15, 'limit_period': 'monthly'})
+    if refused:
+        with pytest.raises(ValueError, match=r'\$15.20 of \$15.00 spent, resets 2027-01-01 00:00 UTC'):
+            await rt.spawn(None, {'prompt': 'go', 'provider': 'glm'})
+        assert not rt.sessions and not rt.started
+        assert 'has reached' in (await rt.spawn(None, {'prompt': 'go', 'provider': 'glm'}, check_limit=False))['warning']
+    else:
+        assert ('spending limit' in (await rt.spawn(None, {'prompt': 'go', 'provider': 'glm'})).get('warning', '')) == (level != 'ok')
+
+
+@pytest.mark.asyncio
+async def test_no_spend_is_asked_for_on_the_plan_or_without_a_limit(rt, monkeypatch):
+    async def status(*args, **kwargs):
+        raise AssertionError('asked for the spend')
+    monkeypatch.setattr(runtime.provider_spend, 'status', status)
+    await spawned(rt, provider='glm')
+    await spawned(rt, provider='plan')

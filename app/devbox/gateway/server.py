@@ -56,6 +56,7 @@ from devbox.store import stats_pairing
 from devbox.store import push_body, telemetry_catalog
 from devbox.runtime import spawn as child_session
 from devbox.runtime import provider_models
+from devbox.runtime import provider_spend
 from devbox.runtime import stats_push as pusher  # server.stats_push is the collector's route
 from devbox.runtime import status_hub
 from devbox.runtime import uploads
@@ -2008,6 +2009,21 @@ async def provider_models_view(request):
     return web.json_response(provider_models.for_agent(result, request.query.get('agent') or 'claude'))
 
 
+async def provider_spend_view(request):
+    """GET /api/providers/{id}/spend?environment=NAME: what the provider's key has spent of the limit set in
+    Settings, with the `message` a spawn there would give; {limit: null} without a limit. Spend that can't be read
+    is an answer with `error`. Dashboard only: the key may be read with the user's OpenBao login."""
+    _dashboard_only(request)
+    ident = request.match_info['id']
+    config = providers.load().get(ident)
+    if config is None:
+        raise web.HTTPNotFound(text='Unknown provider %s' % ident)
+    spend = await request.app['runtime'].provider_spend(ident, config, request.query.get('environment'))
+    if spend is None:
+        return web.json_response({'limit': None})
+    return web.json_response({**spend, 'message': provider_spend.message(ident, config, spend)})
+
+
 async def edit_provider(request):
     """PUT /api/providers/{id}: add or replace a provider in local.toml. A pasted `api_key` is saved
     to the user's own OpenBao or Vault path first, or with `api_key_store: keychain` to the Mac's Keychain,
@@ -2567,6 +2583,7 @@ def create_app(runtime=None):
     app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
     app.router.add_get('/api/providers', providers_view)
     app.router.add_get('/api/providers/{id}/models', provider_models_view)
+    app.router.add_get('/api/providers/{id}/spend', provider_spend_view)
     app.router.add_route('PUT', '/api/providers/{id}', edit_provider)
     app.router.add_route('DELETE', '/api/providers/{id}', edit_provider)
     app.router.add_get('/api/doctor', doctor)

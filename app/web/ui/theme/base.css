@@ -53,6 +53,8 @@ a.dx-btn { text-decoration: none }
 .dx-progress .fill { height: 100%; background: var(--accent); transition: width var(--dur-2) var(--ease) }
 .dx-progress .fill.blocked { background: var(--bad) }
 .dx-progress.done .fill { background: var(--done) }
+.dx-progress.waiting .fill { background: var(--waiting) }
+.dx-progress.bad .fill { background: var(--bad) }
 .dx-progress .lbl { font: 500 var(--fs-xs)/1 var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums }
 .dx-progress.thin .track { height: 4px }
 

@@ -32,7 +32,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   take-unread: the `take-unread` operation returns a session's unread messages a page at a time and marks them read
 #   provider-models: the `provider-models` operation reads a provider's model list on the target's localhost
 #   upload:  the `upload` operation writes a chunk of a file the user uploads into the session's working directory, `upload-cancel` drops an unfinished one
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models', 'upload')
+#   provider-spend: the `provider-spend` operation reads what a provider's key has spent, with the key at a `bao:` reference only this home can read
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models', 'upload', 'provider-spend')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

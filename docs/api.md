@@ -519,6 +519,7 @@ The desktop app does not need these; `server.py` has the details.
 | `DELETE /api/environments/{name}` | remove an environment |
 | `GET /api/providers` | model providers |
 | `GET /api/providers/{id}/models` | a provider's models |
+| `GET /api/providers/{id}/spend` | what a provider's key has spent of its spending limit |
 | `PUT /api/providers/{id}` | add or replace a provider |
 | `DELETE /api/providers/{id}` | remove a provider |
 | `GET /api/doctor` | the gateway's `devbox doctor` |

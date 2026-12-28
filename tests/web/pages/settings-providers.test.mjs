@@ -78,3 +78,34 @@ test('badges say whether the key resolves, and rows never need the key', () => {
   const row = {config: {anthropic_url: 'https://openrouter.ai/api', key: 'env:OPENROUTER_API_KEY', model: 'm', context: 1000}};
   assert.deepEqual(M.rows(row), [['anthropic_url', 'https://openrouter.ai/api'], ['key', 'env:OPENROUTER_API_KEY'], ['model', 'm'], ['context', '1000']]);
 });
+
+const SPEND = {limit: 15, period: 'monthly', resets_at: Date.UTC(2027, 0, 1) / 1000, level: 'warn', spent: 12.4, key_limit: null};
+
+test('a spending limit is saved as an amount and a period, only for a provider whose spend can be read', () => {
+  const v = {...M.fromPreset('openrouter', PRESETS, true), api_key: 'k'};
+  assert.equal(v.limit_period, 'monthly');
+  assert.equal('limit_period' in M.configFrom(v, '', 'v1'), false);
+  const body = M.configFrom({...v, limit_usd: ' 7.50 ', limit_period: 'weekly'}, '', 'v1');
+  assert.deepEqual([body.limit_usd, body.limit_period], [7.5, 'weekly']);
+  const other = M.configFrom({...v, limit_usd: '15', models: 'generic'}, '', 'v1');
+  assert.equal('limit_usd' in other || 'limit_period' in other, false);
+  assert.deepEqual([M.canLimit(v), M.canLimit({models: 'ollama'})], [true, false]);
+});
+
+test('editing keeps the saved limit, and a bad amount is refused only where the field shows', () => {
+  const v = M.editorValues('or', {anthropic_url: 'https://openrouter.ai/api', models: 'openrouter', key: 'env:X', limit_usd: 15, limit_period: 'daily'}, false);
+  assert.deepEqual([v.limit_usd, v.limit_period], ['15', 'daily']);
+  assert.equal(M.problem(v, false, []), '');
+  for (const bad of ['0', '-3', '$15', '1e3', 'ten', '.']) assert.match(M.problem({...v, limit_usd: bad}, false, []), /spending limit/, bad);
+  assert.equal(M.problem({...v, limit_usd: 'ten', models: 'ollama'}, false, []), '');
+});
+
+test('the spend reads as amounts, period and the UTC reset, with a badge from the warning level', () => {
+  assert.equal(M.spendText(SPEND), '$12.40 of $15.00 this month · resets Jan 1, 00:00 UTC');
+  assert.deepEqual(M.spendBadge(SPEND), ['waiting', '82% used']);
+  assert.deepEqual(M.spendBadge({...SPEND, level: 'reached'}), ['bad', 'Limit reached']);
+  assert.equal(M.spendBadge({...SPEND, level: 'ok'}), null);
+  assert.equal(M.keyLimitText(SPEND), '');
+  assert.equal(M.keyLimitText({key_limit: {limit: 20, remaining: 7.6, reset: 'monthly'}}), "The key's own limit at the provider: $20.00 monthly, $7.60 left");
+  assert.equal(M.keyLimitText({key_limit: {limit: 20, remaining: null, reset: null}}), "The key's own limit at the provider: $20.00");
+});

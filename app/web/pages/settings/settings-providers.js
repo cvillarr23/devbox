@@ -1,12 +1,37 @@
 // Settings > Providers: named model providers a session can use instead of the Claude plan or Codex login.
 // The page sees key references and whether they resolve, never a key; a pasted key goes to the server
 // once and comes back as a reference. Text from the server goes through htm, which escapes it.
-import {html, useState, useEffect, useRef, Button, Badge, Field, Input, Select, Seg, List, Row, Empty} from 'devbox/ui';
+import {html, useState, useEffect, useMemo, useRef, Button, Badge, Field, Input, Select, Seg, List, Row, Empty, Progress} from 'devbox/ui';
 import {api} from './settings-api.js';
 import {Confirm, Pairs, Status} from './settings-sections.js';
-import {BUILT_IN, MODEL_SOURCES, keyBadge, rows, presetOptions, keyModes, PASTE_MODES, editorValues, fromPreset, configFrom, problem} from './settings-providers-model.js';
+import {spendLoader} from '../../ui/session/provider-model.js';
+import {BUILT_IN, MODEL_SOURCES, LIMIT_PERIODS, canLimit, spendText, keyLimitText, spendBadge, keyBadge, rows, presetOptions, keyModes, PASTE_MODES, editorValues, fromPreset, configFrom, problem} from './settings-providers-model.js';
 
 const RELOADED = 'Providers changed in another tab or file since this page loaded. The list is reloaded; check it and try again.';
+
+// A provider's spend against its limit. It is read apart from the listing, so a slow provider holds nothing
+// up, and again whenever the listing is; an answer to an earlier read is dropped.
+function Spend({row}) {
+  const loader = useMemo(() => spendLoader((path) => api(path)), []);
+  const [spend, setSpend] = useState(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    setSpend(null);
+    loader.load(row.id).then((s) => { if (s !== undefined) setSpend(s); });
+    return () => loader.cancel();
+  }, [row, again]);
+  if (!spend) return html`<div class="dx-note" role="status">Reading the spend…</div>`;
+  if (spend.level === 'unknown') return html`<div class="dx-actions"><span class="dx-note err" role="status">${spend.message}</span><${Button} size="sm" aria-label=${`Retry reading the spend of ${row.id}`} onClick=${() => setAgain(again + 1)}>Retry<//></div>`;
+  return typeof spend.spent === 'number' ? html`<${SpendBar} spend=${spend} name=${`Spending limit of ${row.id}`}/>` : null;
+}
+
+function SpendBar({spend, name}) {
+  const badge = spendBadge(spend);
+  const ownLimit = keyLimitText(spend);
+  return html`<div><${Progress} done=${Math.min(spend.spent, spend.limit)} total=${spend.limit} label=${false} tone=${badge && badge[0]} name=${name} text=${spendText(spend)}/>
+    <p class="dx-note">${spendText(spend)}${badge && html` <${Badge} tone=${badge[0]}>${badge[1]}<//>`}</p>
+    ${ownLimit && html`<p class="dx-note">${ownLimit}</p>`}</div>`;
+}
 
 function ProviderItem({row, onEdit, onRemove}) {
   const [asking, setAsking] = useState(false);
@@ -16,6 +41,7 @@ function ProviderItem({row, onEdit, onRemove}) {
     meta=${html`<${Badge} tone=${tone}>${text}<//> <${Badge}>${row.id}<//> <${Badge} tone=${dashboard ? 'accent' : ''}>${row.source}<//>${row.shadows && html` <${Badge}>replaces the file's entry<//>`}`}/>
     ${detail && html`<div class=${'dx-note' + (tone === 'bad' ? ' err' : '')}>${detail}</div>`}
     <${Pairs} pairs=${rows(row)}/>
+    ${!row.error && row.config && row.config.limit_usd && html`<${Spend} row=${row}/>`}
     <div class="dx-actions"><${Button} size="sm" onClick=${() => onEdit(row)}>${dashboard ? 'Edit' : 'Copy to edit'}<//>
       ${dashboard && html`<${Button} size="sm" variant="danger" onClick=${() => setAsking(true)}>Remove<//>`}</div>
     ${asking && html`<${Confirm} title=${'Remove ' + row.id + '?'} confirm="Remove" danger onYes=${() => { setAsking(false); onRemove(row); }} onNo=${() => setAsking(false)}>${row.shadows ? "The entry in config.toml takes its place again." : 'Sessions can no longer pick it. A saved key stays where it was saved.'}<//>`}</div>`;
@@ -37,6 +63,14 @@ function KeyFields({values, set, modes, current, secrets}) {
     ${values.mode === 'Reference' && html`<${Field} id="prov-ref" label="Key reference" hint=${`env:VAR from the gateway's environment (a bare VAR works too), bao:path#field${forms}`}>
       <${Input} id="prov-ref" autocomplete="off" spellcheck="false" value=${values.ref} placeholder="env:OPENROUTER_API_KEY" onInput=${set('ref')}/><//>`}
     ${values.mode === 'No key' && html`<p class="dx-note">For a server that takes no key, such as Ollama on your own machine.</p>`}`;
+}
+
+// Shown only for a provider whose spend devbox can read.
+function LimitFields({values, set}) {
+  return html`<h4 class="lbl">Spending limit</h4>
+    <p class="dx-note">Checked when a session starts: from 80% it warns, and at the limit new sessions are refused. A running session is not stopped, so also set a limit on the key at the provider.</p>
+    <${Field} id="prov-limit_usd" label="Amount (USD)" hint="Counts everything the key is used for; empty means no limit"><${Input} id="prov-limit_usd" inputmode="decimal" autocomplete="off" value=${values.limit_usd} placeholder="15" onInput=${set('limit_usd')}/><//>
+    <${Field} id="prov-limit_period" label="Period" hint="Resets at 00:00 UTC, a weekly limit on Monday"><${Select} id="prov-limit_period" value=${values.limit_period} options=${LIMIT_PERIODS} onChange=${set('limit_period')}/><//>`;
 }
 
 // The add/edit form. ROW is the provider being edited; PRESET is the one Add starts from.
@@ -69,6 +103,7 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
     ${text('model', 'Model', 'The model sessions start with')}
     ${text('small_model', 'Small model', 'For quick background work; empty uses Model')}
     ${text('context', 'Context window', 'Tokens; empty leaves it to the agent')}
+    ${canLimit(values) && html`<${LimitFields} values=${values} set=${set}/>`}
     <div class="dx-actions"><${Button} variant="primary" type="submit" loading=${busy}>Save<//><${Button} onClick=${onCancel}>Cancel<//></div><${Status} status=${status}/></form>`;
 }
 
