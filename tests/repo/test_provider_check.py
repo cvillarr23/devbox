@@ -174,6 +174,9 @@ def test_missing_url_or_model_exits_cleanly(home):
     with pytest.raises(SystemExit, match='no default model'):
         provider_check.resolve_provider('nomodel', 'codex')
     assert provider_check.resolve_provider('nomodel', 'codex', 'm')[0]['model'] == 'm'
+    providers.save('auto', {'anthropic_url': 'http://claude.invalid', 'models': 'openrouter', 'model': 'auto'})
+    with pytest.raises(SystemExit, match='no default model'):
+        provider_check.resolve_provider('auto', 'claude')
     with pytest.raises(SystemExit, match='no provider'):
         provider_check.resolve_provider('absent', 'claude')
 

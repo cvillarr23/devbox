@@ -450,3 +450,40 @@ def test_spawn_and_succeed_send_the_provider(monkeypatch, capsys):
     seen, _ = run_succeed_cli(monkeypatch, capsys, '--provider', 'plan', status={'id': 'status', 'goal': 'g', 'state': '', 'next': ''})
     [(_, _, request)] = [s for s in seen if s[1] == 'succeed']
     assert request['provider'] == 'plan'
+
+
+CANDIDATES = {'provider': 'or', 'environment': 'local', 'pick': 'acme/better', 'limits': {}, 'score_source': 'a public benchmark',
+              'candidates': [{'id': 'acme/small', 'cost': 0.111, 'score': 46, 'context': None, 'worth': True, 'pick': False},
+                             {'id': 'acme/better', 'cost': 0.222, 'score': 52.5, 'context': 200000, 'worth': True, 'pick': True}]}
+
+
+def run_models_cli(monkeypatch, result, *argv):
+    sent = []
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 'pm'})
+    monkeypatch.setattr(cli, 'invoke', lambda session, op, data: sent.append((session, op, data)) or result)
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'models', *argv])
+    cli.main()
+    return sent
+
+
+def test_models_lists_the_candidates_and_marks_the_pick(monkeypatch, capsys):
+    assert run_models_cli(monkeypatch, CANDIDATES, '--provider', 'or') == [('pm', 'models', {'provider': 'or'})]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split() == ['acme/small', '0.11', '46', '-'] and lines[2].split() == ['*', 'acme/better', '0.22', '52.5', '200.0k']
+    assert 'a public benchmark' in lines[3]
+    run_models_cli(monkeypatch, CANDIDATES, '--json')
+    assert json.loads(capsys.readouterr().out) == CANDIDATES
+
+
+def test_models_without_a_pick_says_why_and_exits_1(monkeypatch, capsys):
+    with pytest.raises(SystemExit) as stop:
+        run_models_cli(monkeypatch, {**CANDIDATES, 'pick': None, 'candidates': [], 'reason': 'timed out'})
+    out, err = capsys.readouterr()
+    assert (stop.value.code, out) == (1, '') and 'timed out' in err
+
+
+def test_spawn_names_the_provider_model_on_stderr(monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'spawn_session', lambda data: {'name': 'kid', 'url': 'u', 'provider': 'or', 'model': 'acme/better'})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'spawn', '--provider', 'or', '--model', 'auto', '--prompt', 'go'])
+    cli.main()
+    assert capsys.readouterr() == ('kid\nu\n', 'devbox: model: acme/better on or\n')

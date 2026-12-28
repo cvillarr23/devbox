@@ -127,7 +127,8 @@ A session entry holds:
 `environment`, `cwd`, `model`, `effort`, `permission_mode`, `provider`, `prompt`, `issue`, `workflow`, `auto_nudge`,
 `auto_approve_plans` and `parent`, all optional. It answers
 `{"name", "url", "parent", "cwd", "environment", "provider"?, "model"?, "warning"?}`. With `parent` (a session name)
-it is **dashboard**, starts a child and is audited; an unknown parent is 400.
+it is **dashboard**, starts a child and is audited; an unknown parent is 400. `model: "auto"` on a provider
+[picks a low-cost model](reference/providers.md#automatic-model), and the reply's `model` is the one picked.
 
 `POST /api/sessions/{name}/reconnect` with `{"force"?}` answers the entry. It is 400 when the session is already
 connected (without `force`), or when its environment now points elsewhere.
@@ -301,6 +302,7 @@ These are what the `devbox` CLI does for the session `{name}`. Each is a `POST` 
 | `POST /api/sessions/{name}/auth-register` | `port`?, `url`? | `{"ok": true}` |
 | `POST /api/sessions/{name}/doctor` | none | the doctor report, the session's status, `session`, `environment`, `github` |
 | `POST /api/sessions/{name}/spawn` | as `POST /api/spawn`, plus `worktree`, `pane` | the spawn result; `{name}` is the parent |
+| `POST /api/sessions/{name}/models` | `provider`?, `environment`? | `{"provider", "environment", "pick", "candidates", "limits", "score_source", "reason"?}`: what `model: "auto"` [picks now](reference/providers.md#automatic-model) |
 | `POST /api/sessions/{name}/kill` | `names`, `children`?, `self`?, `dry_run`?, `delay`? | `{"ended": [...]}` or `{"would_end": [...]}` |
 | `POST /api/sessions/{name}/wait` | `names`, `state` (`done`, `idle`, `waiting`, `working`, `ended`), `timeout`? (at most 20 s), `continuing`? | `{"reached", "states", "unknown"}` |
 | `POST /api/sessions/{name}/msg-send` | `to`, `kind`, `body`, `urgency`?, `from_pane`? | `{"delivered": [...]}`, sent as the session |

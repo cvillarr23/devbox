@@ -40,6 +40,7 @@ from devbox.messaging import messages
 from devbox.runtime import attention
 from devbox.runtime import auto_actions
 from devbox.runtime import notify
+from devbox.runtime import model_choice
 from devbox.runtime import provider_models
 from devbox.runtime import provider_spend
 from devbox.runtime import spend_watch
@@ -358,7 +359,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention')
+                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention', 'models')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -1297,6 +1298,7 @@ class Runtime:
         requested = time.time()
         environment = args.get('environment') or self._default_environment(parent)
         provider = provider or self._spawn_provider(args, environment)
+        args, provider = await self._with_picked_model(args, provider, environment)
         spec = child_session.plan(args, provider)
         spend_warning = ''
         if provider:
@@ -1356,6 +1358,53 @@ class Runtime:
             return None
         ident = named or (self.targets.get(environment) or {}).get('default_provider')
         return child_session.registry_provider(ident) if ident else None
+
+    async def _with_picked_model(self, args, provider, environment):
+        """ARGS and PROVIDER with a real model id in place of `auto`, the one asked for or the provider's default, so
+        everything after this sees an ordinary model. A ValueError when none can be picked: never the Claude plan
+        instead. Without a small_model in Settings, the small model follows the pick."""
+        if (args.get('model') or (provider or {}).get('model')) != providers.AUTO:
+            return args, provider
+        if not provider:
+            raise ValueError('--model auto needs a model provider; pass --provider')
+        ident = provider['provider']
+        config = providers.load().get(ident) or {}
+        choice = await self.model_choice(ident, config, environment)
+        if not choice['pick']:
+            raise ValueError('Could not pick a model on provider %s: %s' % (ident, choice['reason']))
+        return {**args, 'model': choice['pick']}, {**provider, 'small_model': config.get('small_model') or ''}
+
+    async def model_choice(self, ident, config, environment):
+        """What `--model auto` picks now on provider IDENT (Settings entry CONFIG) for ENVIRONMENT, and the candidates
+        (model_choice.choose)."""
+        listed = {'models': []}
+        if providers.can_choose(config):
+            listed = await provider_models.list_models(ident, login_remote=self.login_remote(),
+                                                       target=self.model_target(config, environment))
+        return model_choice.choose(listed, config)
+
+    async def model_candidates(self, name, args):
+        """The `models` operation: model_choice for the provider ARGS name, or the one session NAME would get."""
+        environment = args.get('environment') or self._default_environment(name)
+        if environment not in self.targets:
+            raise ValueError('Unknown environment %s' % environment)
+        ident = args.get('provider') or self._choosing_provider(environment)
+        config = providers.load().get(ident)
+        if config is None:
+            raise ValueError('Unknown provider %s; add it in Settings, Providers' % ident)
+        return {'provider': ident, 'environment': environment, **await self.model_choice(ident, config, environment)}
+
+    def _choosing_provider(self, environment):
+        """The provider to list models of when none is named: ENVIRONMENT's default if devbox can pick on it, else the
+        only one it can pick on."""
+        able = sorted(ident for ident, config in providers.load().items() if providers.can_choose(config))
+        default = self.targets[environment].get('default_provider')
+        if default in able:
+            return default
+        if len(able) == 1:
+            return able[0]
+        raise ValueError('Pass --provider, one of: %s' % ', '.join(able) if able
+                         else 'No provider has a model list with prices and scores; add OpenRouter in Settings, Providers')
 
     async def _check_spending_limit(self, provider, environment, refuse):
         """The warning a spawn on PROVIDER carries about its spending limit, '' for none. A ValueError once the limit
@@ -1586,6 +1635,8 @@ class Runtime:
             return {'ok': True}
         if operation == 'spawn':
             return await self.spawn(name, args)
+        if operation == 'models':
+            return await self.model_candidates(name, args)
         if operation == 'kill':
             return await self.kill_sessions(name, args, restricted)
         if operation == 'wait':

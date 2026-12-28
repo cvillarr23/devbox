@@ -138,3 +138,27 @@ def test_validate_drops_blanks_and_unknown_fields():
     assert providers.validate('x', {'anthropic_url': 'https://a.example.com/', 'responses_url': '', 'key': '',
                                     'api_key': 'sk-pasted', 'extra': 1, 'context': 128000}) == {
         'anthropic_url': 'https://a.example.com', 'context': 128000}
+
+
+def openrouter(**fields):
+    return providers.validate('or', preset('openrouter', **fields))
+
+
+def test_the_automatic_choice_keeps_what_was_set_and_drops_the_defaults():
+    limits = {'auto_max_cost': 0.3, 'auto_min_score': 0, 'auto_min_gain': 0, 'auto_never': ['acme/x'], 'auto_claude': True}
+    kept = openrouter(model='auto', **limits)
+    assert {k: kept[k] for k in limits} == limits and kept['model'] == 'auto'
+    assert not set(openrouter(auto_never=[], auto_claude=False, auto_max_cost=None)) & set(providers.AUTO_FIELDS)
+    providers.save('or', preset('openrouter', model='auto', **limits))
+    assert providers.load()['or'] == kept
+
+
+@pytest.mark.parametrize('fields,error', [
+    ({'auto_max_cost': 0}, 'auto_max_cost'), ({'auto_max_cost': '1'}, 'auto_max_cost'), ({'auto_min_score': -1}, 'auto_min_score'),
+    ({'auto_min_gain': True}, 'auto_min_gain'), ({'auto_never': 'acme/x'}, 'auto_never'), ({'auto_never': ['a b']}, 'auto_never'),
+    ({'auto_claude': 1}, 'auto_claude'), ({'small_model': 'auto'}, 'small_model'),
+    ({'models': 'generic', 'model': 'auto'}, 'needs models = "openrouter"'),
+    ({'models': 'generic', 'auto_min_score': 50}, 'needs models = "openrouter"')])
+def test_a_wrong_automatic_choice_is_refused(fields, error):
+    with pytest.raises(ValueError, match=error):
+        openrouter(**fields)

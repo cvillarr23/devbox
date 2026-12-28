@@ -25,6 +25,11 @@ small_model = ""                              # quick background work; default: 
 context = 200000                              # context window in tokens; default: the agent's own
 limit_usd = 15                                # spending limit in USD; default: none
 limit_period = "monthly"                      # daily, weekly or monthly
+auto_max_cost = 0.5                           # automatic model: highest cost per ticket in USD
+auto_min_score = 45                           # lowest benchmark score
+auto_min_gain = 3                             # points a dearer model must score above a cheaper one
+auto_never = []                               # model ids never to pick
+auto_claude = false                           # whether Claude models can be picked
 ```
 
 | Field | Rules |
@@ -33,9 +38,10 @@ limit_period = "monthly"                      # daily, weekly or monthly
 | `anthropic_url`, `responses_url` | `http` or `https` URLs, checked like the URL settings. At least one is required. A provider without `anthropic_url` can't run Claude Code, and one without `responses_url` can't run Codex. |
 | `key` | A reference (below). Empty means no key yet. Such a provider is listed with a **No key** badge. |
 | `models` | One of `openrouter`, `opencode`, `ollama` or `generic` (`GET /v1/models`). Leave it empty to type model names. |
-| `label`, `model`, `small_model` | One line, up to 200 characters. |
+| `label`, `model`, `small_model` | One line, up to 200 characters. `model = "auto"` makes the [automatic model](#automatic-model) the default. `small_model` is always a model id. |
 | `context` | A positive whole number. |
 | `limit_usd`, `limit_period` | A [spending limit](#spending-limit): an amount above 0, and `daily`, `weekly` or `monthly`. Both or neither, and only with `models = "openrouter"`. |
+| `auto_max_cost`, `auto_min_score`, `auto_min_gain`, `auto_never`, `auto_claude` | What the [automatic model](#automatic-model) is picked from: an amount above 0, two numbers of points from 0, a list of model ids, and `true` or `false`. The values above are the defaults. Only with `models = "openrouter"`. |
 
 Blank values and unknown keys are dropped. A `local.toml` entry replaces the `config.toml` entry with the same id as a whole, the same way a dashboard environment replaces a file entry. Removing the `local.toml` entry brings the `config.toml` entry back. An entry that doesn't validate is listed on the Settings page with its error, and `load()` and `get()` skip it.
 
@@ -178,9 +184,31 @@ The error is the one from the failure table above, naming the reference. A `bao:
 
 ### Models and effort
 
-On a provider, `--model` is any of the provider's model ids, such as `z-ai/glm-5` or `qwen3:32b`. That is 1 to 128 letters, digits and `._:/@+-`, starting with a letter or digit. The `opus|sonnet|haiku` aliases are for the plan. Without `--model` the session runs the provider's `model`.
+On a provider, `--model` is any of the provider's model ids, such as `z-ai/glm-5` or `qwen3:32b`. That is 1 to 128 letters, digits and `._:/@+-`, starting with a letter or digit. The `opus|sonnet|haiku` aliases are for the plan. Without `--model` the session runs the provider's `model`. `--model auto` picks one, as below.
 
 The model goes to Claude Code through the environment, never as a `--model` flag. `--effort` isn't passed, since a provider model may not support it, and the spawn's `warning` says so.
+
+### Automatic model
+
+`--model auto` starts the session on a low-cost model from the provider's [model list](#model-lists). It works wherever a session starts: `devbox spawn`, `devbox succeed`, the MCP tools and the API. With `model = "auto"` a provider does it for every session that names no model. The gateway picks when the session starts and records the real model id, so a resume or a successor keeps that model. The spawn's reply names it, and `devbox spawn` prints it on stderr.
+
+It needs a list with prices and benchmark scores, so for now `models = "openrouter"`. The candidates are the listed models that:
+
+- have a score of at least `auto_min_score`. The score is one public benchmark, [Artificial Analysis](https://artificialanalysis.ai)'s coding-agent index, as OpenRouter lists it. It doesn't say how a model does on your work.
+- cost at most `auto_max_cost` for a typical small ticket: 500k tokens of new input, 4.5M of cached input and 40k of output. Without a cache price, cached input pays the full price. This is an estimate, not a cap on what a session spends: set a [spending limit](#spending-limit) for that.
+- have a price, and aren't a `~` alias, a `:free`, `:batch` or `:tee` variant, or a router
+- aren't in `auto_never`, and aren't Claude models unless `auto_claude` is on
+- don't expire within 7 days
+
+From the cheapest candidate up, devbox keeps a model only when it scores at least `auto_min_gain` points above the last one kept, and picks the last one kept.
+
+`devbox models [--provider ID] [--environment NAME] [--json]` lists the candidates, with `*` on the one picked now. The MCP tool `provider_models` returns the same. Run them inside a session. Without `--provider` they use the environment's default provider if devbox can pick on it, else the only provider it can pick on.
+
+- The limits are the gateway's, also for a session on a remote environment, and are read at each pick. A changed limit counts for the next session.
+- If no model fits or the list can't be read, the session is refused with the reason before anything is created. It never starts on the Claude plan instead.
+- A model you name is always used, also one in `auto_never`.
+- Without a `small_model`, background work runs on the picked model too.
+- The pick doesn't look at the context. A small one gives the [compaction](#compaction) warning.
 
 ### The session's environment
 
@@ -318,7 +346,7 @@ Scenarios:
 
 The report lists each step as `pass` or `FAIL`, then turns, input and output tokens, cost and wall time. The first step, `provider answers`, sends one small request, so a wrong URL, key or model fails there before any agent starts. The exit status is 1 when any step fails. A step that fails in `comms` names what the model got wrong: `reads both messages` (hooks or the inbox tool went unused), `replies with the code word` (it did not read, or did not answer), `spawns a child on the named provider and model` (it ignored or changed the names). The token count of a Claude session includes cache reads and writes.
 
-With `--agent codex` the script builds the `-c model_provider` and `-c model_providers.<id>.*` flags itself (`wire_api="responses"`), so a provider can be tried on Codex before devbox spawns Codex on one. Codex uses the provider's `responses_url` (Claude uses `anthropic_url`), and the first step probes `<responses_url>/responses`. A provider without the URL the agent needs, or without a model when `--model` is not given, exits with a message.
+With `--agent codex` the script builds the `-c model_provider` and `-c model_providers.<id>.*` flags itself (`wire_api="responses"`), so a provider can be tried on Codex before devbox spawns Codex on one. Codex uses the provider's `responses_url` (Claude uses `anthropic_url`), and the first step probes `<responses_url>/responses`. A provider without the URL the agent needs, or without a fixed model when `--model` is not given, exits with a message.
 
 ## API
 
@@ -332,7 +360,7 @@ These are the interfaces that model lists, spawning and the session picker build
 - `get(id) -> config | None`: one provider with defaults filled in (`label` falls back to the id, `small_model` to `model`).
 - `parse_ref(ref) -> ('bao', path, field) | ('env', var) | ('keychain', service) | ('none',) | None`: `None` means no key yet. Anything else raises a `ValueError` that doesn't contain the value.
 - `personal_ref(id)`: the reference a pasted key is saved under. `keychain_service(id)`: the Keychain service it is saved as.
-- `PRESETS`, `ID`, `SOURCES`, `FIELDS`, `LIMIT_PERIODS`, `LIMIT_SOURCES`.
+- `PRESETS`, `ID`, `SOURCES`, `FIELDS`, `LIMIT_PERIODS`, `LIMIT_SOURCES`, `AUTO`, `AUTO_SOURCES`, `AUTO_FIELDS`, and `can_choose(config)`: whether devbox can pick a model on a provider.
 - `describe()`, `save(id, config, base_version=None)`, `remove(id, base_version=None)`, `validate(id, config)` and `Conflict`, used by the Settings routes.
 
 `devbox.secrets.key_ref` (standard library only, part of the helper bundle, runs on Python 3.10):
@@ -348,6 +376,10 @@ These are the interfaces that model lists, spawning and the session picker build
 - `async list_models(id, timeout=10, login_remote=None, target=None)`: the [model list](#model-lists), cached. Raises `KeyError` for an unknown id. `target` is what `Runtime.model_target(config, environment)` returns for a list on a remote target.
 - `cached(id, config, model, target=None)`: the cached entry for one model, plus `billing`, or `None`. It never fetches.
 - `for_agent(result, agent)`, `billing(config)`, `loopback(config)`.
+
+`devbox.runtime.model_choice` (gateway only):
+
+- `choose(listed, config)`: `{pick, candidates: [{id, cost, score, context, worth, pick}], limits, score_source, reason?}`, the [automatic model](#automatic-model) for a `list_models` answer and a Settings entry. It reads nothing itself. `Runtime.model_choice(id, config, environment)` reads the list first.
 
 `devbox.runtime.model_sources` (standard library only, part of the helper bundle): each source's parser and URL, and `fetch(source, base_url, key=None)`, the `provider-models` helper operation.
 
@@ -366,7 +398,7 @@ Code that runs a session with a provider resolves the key at spawn time and pass
 | --- | --- | --- |
 | `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label, keychain}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
 | `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to the personal path and replaced by its reference). With `api_key_store: "keychain"` it goes to the Keychain instead; refused off macOS. `?create=1` returns 409 if the id exists. Returns the listing. |
-| `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol}], billing, source, free_text, reason?, error?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, or it couldn't be read (`error`). `reason` says why a provider has no list. 404 for an unknown id. |
+| `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol, score, expires}], billing, source, free_text, reason?, error?, auto?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, or it couldn't be read (`error`). `reason` says why a provider has no list. `auto` is what the [automatic model](#automatic-model) would be now (`model_choice.choose`), for Claude Code on a provider devbox can pick on. 404 for an unknown id. |
 | `GET /api/providers/{id}/spend?environment=` | dashboard | `{limit, period, resets_at, level, spent, key_limit, message, error?}`, or `{limit: null}` without a [limit](#spending-limit). `level` is `ok`, `warn`, `reached` or `unknown` (`error` says why). Amounts are USD and `resets_at` is epoch seconds. `key_limit` is `{limit, remaining, reset}` for a limit set on the key at the provider, or `null`. `message` is what a session started in `environment` would be told. 404 for an unknown id. |
 | `DELETE /api/providers/{id}?base_version=` | dashboard user action | Removes a `local.toml` entry. Refused for a `config.toml`-only entry or one an environment names. Returns the listing. |
 

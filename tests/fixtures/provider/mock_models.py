@@ -23,6 +23,25 @@ OPENROUTER = {'data': [
 ]}
 
 
+def rated(ident, score, price=(0.1, 0.4, 0.01), context=200000, **fields):
+    """An OpenRouter entry with a coding-agent SCORE. PRICE is input, output and cache read in USD per million
+    tokens; None for the last leaves it out."""
+    pricing = {'prompt': str(price[0] / 1e6), 'completion': str(price[1] / 1e6)}
+    if price[2] is not None:
+        pricing['input_cache_read'] = str(price[2] / 1e6)
+    return {'id': ident, 'context_length': context, 'supported_parameters': ['tools'], 'pricing': pricing,
+            'endpoints': ['/api/v1/messages'], 'expiration_date': None,
+            'benchmarks': {'artificial_analysis': {'coding_agent_index': score}}, **fields}
+
+
+# What `--model auto` picks from: acme/better is the pick, and each of the last seven is left out by one filter.
+OPENROUTER_RATED = {'data': [
+    rated('acme/small', 46), rated('acme/same', 47, (0.12, 0.4, 0.012)), rated('acme/better', 52, (0.2, 0.8, 0.02)),
+    rated('acme/no-tools', 60, supported_parameters=['temperature']), rated('acme/batch', 60, endpoints=['/api/v1/batches']),
+    rated('acme/unrated', None), rated('~acme/latest', 60), rated('acme/better:free', 60, (0, 0, 0)),
+    rated('acme/router', 60, (-1, -1, None)), rated('anthropic/claude-haiku-5.5', 60), *OPENROUTER['data']]}
+
+
 def _opencode(ident, api, kind='chat', tools=True, context=1000000, price=(1.4, 4.4)):
     return {'id': ident, 'type': kind, 'capabilities': {'tools': {'supported': tools}}, 'limit': {'context': context},
             'cost': {'text': {'input': {'price': price[0], 'cache': {'read': 0.14}}, 'output': {'price': price[1]}}},

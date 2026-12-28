@@ -1,6 +1,7 @@
 """Claude Code sessions on a model provider (#639): which provider a spawn picks, the pane environment, the
 session record, resume, and succession."""
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -536,3 +537,111 @@ async def test_no_spend_is_asked_for_on_the_plan_or_without_a_limit(rt, monkeypa
     monkeypatch.setattr(runtime.provider_spend, 'status', status)
     await spawned(rt, provider='glm')
     await spawned(rt, provider='plan')
+
+
+# --model auto
+
+@pytest.fixture
+def mock(home, monkeypatch):
+    """OpenRouter's list with scored models, where acme/better is the pick, on provider `or`."""
+    from devbox.runtime import provider_models
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'fixtures/provider'))
+    import mock_models
+    monkeypatch.setattr(provider_models, '_cache', {})
+    monkeypatch.setattr(provider_models, '_inflight', {})
+    monkeypatch.setitem(mock_models.ROUTES, '/api/v1/models', mock_models.OPENROUTER_RATED)
+    with mock_models.MockModels() as server:
+        save_auto(server)
+        yield server
+
+
+def save_auto(mock, **fields):
+    providers.save('or', {'anthropic_url': mock.url + '/api', 'key': 'env:TEST_PROVIDER_KEY', 'models': 'openrouter', **fields})
+
+
+@pytest.mark.asyncio
+async def test_auto_starts_on_the_picked_model_and_records_its_real_id(rt, mock):
+    result, spec, _ = await spawned(rt, provider='or', model='auto', name='pm')
+    assert (result['model'], spec['model'], spec['small_model']) == ('acme/better',) * 3
+    assert spec['autocompact'] == 200_000 and rt.sessions['pm']['provider']['model'] == 'acme/better'
+    save_auto(mock, auto_never=['acme/better'])
+    await succeed(rt, 'pm', {})
+    assert rt.started[-1][1]['model'] == 'acme/better'
+    await succeed(rt, 'pm', {'model': 'auto'})
+    assert (rt.started[-1][1]['model'], rt.started[-1][1]['small_model']) == ('acme/small', 'acme/small')
+
+
+@pytest.mark.asyncio
+async def test_auto_as_the_providers_default_and_a_named_model_over_it(rt, mock):
+    save_auto(mock, model='auto', small_model='acme/tiny', auto_never=['acme/same'])
+    _, spec, _ = await spawned(rt, provider='or')
+    assert (spec['model'], spec['small_model']) == ('acme/better', 'acme/tiny')
+    _, spec, _ = await spawned(rt, provider='or', model='acme/same')
+    assert spec['model'] == 'acme/same'
+
+
+@pytest.mark.asyncio
+async def test_a_changed_limit_counts_for_the_next_spawn_without_reading_the_list_again(rt, mock):
+    await spawned(rt, provider='or', model='auto')
+    save_auto(mock, auto_max_cost=0.15)
+    _, spec, _ = await spawned(rt, provider='or', model='auto')
+    assert spec['model'] == 'acme/small' and mock.requests.count('/api/v1/models') == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fail,limits,reason', [(True, {}, 'Could not read the model list: HTTP 500'),
+                                                (False, {'auto_min_score': 99}, 'scores at least 99')])
+async def test_auto_without_a_pick_creates_nothing_and_never_uses_the_plan(rt, mock, monkeypatch, fail, limits, reason):
+    async def no_folder(*_):
+        raise AssertionError('made a folder')
+    monkeypatch.setattr(rt, '_spawn_cwd', no_folder)
+    save_auto(mock, **limits)
+    mock.fail = fail
+    with pytest.raises(ValueError, match='Could not pick a model on provider or: .*' + reason):
+        await rt.spawn(None, {'prompt': 'go', 'provider': 'or', 'model': 'auto', 'worktree': 'feat/x'})
+    assert rt.sessions == {} and rt.started == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('args', [{}, {'agent': 'codex'}, {'provider': 'plan'}])
+async def test_auto_off_a_provider_is_refused(rt, args):
+    with pytest.raises(ValueError, match='needs a model provider'):
+        await rt.spawn(None, {'prompt': 'go', 'model': 'auto', **args})
+
+
+@pytest.mark.asyncio
+async def test_auto_on_a_provider_without_scores_is_refused(rt):
+    with pytest.raises(ValueError, match='no prices and scores'):
+        await rt.spawn(None, {'prompt': 'go', 'model': 'auto', 'provider': 'glm'})
+
+
+@pytest.mark.asyncio
+async def test_a_pm_on_a_remote_target_gets_the_gateways_pick(rt, mock, monkeypatch):
+    from devbox.runtime import provider_models
+    monkeypatch.setattr(provider_models, 'loopback', lambda config: False)  # the mock list stands for a public one
+    rt.targets['build'] = {'type': 'ssh', 'host': 'build.example.com', 'default_provider': 'or'}
+    on_a_remote(rt, monkeypatch)
+    await spawned(rt, provider='plan', name='pm', environment='build')
+    save_auto(mock, auto_max_cost=0.15)
+    listed = await rt.operation('pm', 'models', {})
+    assert (listed['provider'], listed['environment'], listed['pick']) == ('or', 'build', 'acme/small')
+    assert listed['limits']['max_cost'] == 0.15 and 'TEST_PROVIDER_KEY' not in json.dumps(listed)
+    result = await rt.operation('pm', 'spawn', {'prompt': 'go', 'model': 'auto'})
+    assert (result['model'], rt.started[-1][1]['model']) == ('acme/small', 'acme/small')
+
+
+@pytest.mark.asyncio
+async def test_the_candidates_name_a_provider_when_it_is_not_clear_which(rt, mock):
+    await spawned(rt, name='pm')
+    assert (await rt.operation('pm', 'models', {}))['provider'] == 'or'
+    providers.save('or2', {**providers.load()['or'], 'label': 'Second'})
+    with pytest.raises(ValueError, match='one of: or, or2'):
+        await rt.operation('pm', 'models', {})
+    assert (await rt.operation('pm', 'models', {'provider': 'glm'}))['reason']
+    for args, error in (({'provider': 'nope'}, 'Unknown provider'), ({'environment': 'nope'}, 'Unknown environment')):
+        with pytest.raises(ValueError, match=error):
+            await rt.operation('pm', 'models', args)
+    providers.remove('or')
+    providers.remove('or2')
+    with pytest.raises(ValueError, match='add OpenRouter'):
+        await rt.operation('pm', 'models', {})

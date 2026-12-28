@@ -126,7 +126,7 @@ def resolve_provider(provider_id, agent, model=None):
     if not config.get(field):
         raise SystemExit("provider_check: provider %s has no %s, which --agent %s needs" % (provider_id, field, agent))
     model = model or config.get("model")
-    if not model:
+    if model in (None, "", providers.AUTO):
         raise SystemExit("provider_check: provider %s has no default model; give --model" % provider_id)
     entry = {"provider": provider_id, "base_url": config[field], "key_ref": config.get("key") or "",
              "model": model, "small_model": config.get("small_model") or model, "context": config.get("context")}

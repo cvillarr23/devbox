@@ -19,7 +19,7 @@ ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 # Not a provider id: `--provider plan` starts a session on the Claude plan, over an environment's default_provider.
 PLAN = 'plan'
 FIELDS = ('label', 'anthropic_url', 'responses_url', 'key', 'models', 'model', 'small_model', 'context',
-          'limit_usd', 'limit_period')
+          'limit_usd', 'limit_period', 'auto_max_cost', 'auto_min_score', 'auto_min_gain', 'auto_never', 'auto_claude')
 URL_FIELDS = ('anthropic_url', 'responses_url')
 TEXT_FIELDS = ('label', 'model', 'small_model')
 # Where a provider's model list comes from; empty means the Model field is free text.
@@ -27,6 +27,11 @@ SOURCES = ('openrouter', 'opencode', 'ollama', 'generic')
 # The periods a spending limit can cover, and the sources whose spend devbox can read (runtime.spend_sources).
 LIMIT_PERIODS = ('daily', 'weekly', 'monthly')
 LIMIT_SOURCES = ('openrouter',)
+# `--model auto`, or as a provider's model: devbox picks a low-cost model when a session starts
+# (runtime.model_choice). Only for sources whose list has prices and benchmark scores.
+AUTO = 'auto'
+AUTO_SOURCES = ('openrouter',)
+AUTO_FIELDS = ('auto_max_cost', 'auto_min_score', 'auto_min_gain', 'auto_never', 'auto_claude')
 # What Add provider fills in. `env` is the variable name a reference to the gateway's environment usually uses.
 PRESETS = {
     'opencode-go': {'label': 'OpenCode Go', 'anthropic_url': 'https://opencode.ai/inference/go/anthropic',
@@ -48,6 +53,7 @@ REF_FORMS = 'bao:<path>#<field>, env:<VAR>, keychain:<service> or none'
 _ENV_VAR = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,127}')
 _PATH_PART = re.compile(r'[A-Za-z0-9_.-]{1,128}')
 _FIELD = re.compile(r'[A-Za-z0-9_.-]{1,128}')
+_MODEL_ID = re.compile(r'[^\s,]{1,200}')
 _writing = threading.Lock()  # a version check and its write, one at a time
 
 
@@ -117,7 +123,7 @@ def validate(ident, config):
     if isinstance(context, bool) or not isinstance(context, int) or context < 1:
         raise ValueError('%s: context is a positive number of tokens' % ident)
     _check_limit(ident, kept)
-    return kept
+    return _checked_choice(ident, kept)
 
 
 def _check_limit(ident, kept):
@@ -135,8 +141,46 @@ def _check_limit(ident, kept):
         raise ValueError('%s: a spending limit needs models = "openrouter", the only spend devbox can read' % ident)
 
 
+def _checked_choice(ident, kept):
+    """KEPT with its automatic model choice checked, and an empty auto_never or a false auto_claude (the
+    defaults) dropped."""
+    if kept.get('small_model') == AUTO:
+        raise ValueError('%s: small_model is a model id; leave it empty to follow the picked model' % ident)
+    _check_choice_limits(ident, kept)
+    kept = {name: value for name, value in kept.items() if name not in AUTO_FIELDS or not (value is False or value == [])}
+    if (kept.get('model') == AUTO or any(name in kept for name in AUTO_FIELDS)) and not can_choose(kept):
+        raise ValueError('%s: an automatic model needs models = "openrouter", the only list with prices and scores' % ident)
+    return kept
+
+
+def _check_choice_limits(ident, kept):
+    if not _positive_amount(kept.get('auto_max_cost', 1)):
+        raise ValueError('%s: auto_max_cost is an amount in USD above 0' % ident)
+    for name in ('auto_min_score', 'auto_min_gain'):
+        value = kept.get(name, 0)
+        if not _is_number(value) or value < 0:
+            raise ValueError('%s: %s is a number of points, 0 or more' % (ident, name))
+    if not _is_model_ids(kept.get('auto_never', [])):
+        raise ValueError('%s: auto_never is a list of model ids' % ident)
+    if not isinstance(kept.get('auto_claude', False), bool):
+        raise ValueError('%s: auto_claude is true or false' % ident)
+
+
+def _is_model_ids(value):
+    return isinstance(value, list) and all(isinstance(m, str) and _MODEL_ID.fullmatch(m) for m in value)
+
+
+def can_choose(config):
+    """Whether devbox can pick a model on the provider with entry CONFIG."""
+    return config.get('models') in AUTO_SOURCES
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _positive_amount(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+    return _is_number(value) and value > 0
 
 
 def _check_text(ident, name, value):

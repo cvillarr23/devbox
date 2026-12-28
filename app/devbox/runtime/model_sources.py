@@ -133,9 +133,10 @@ READERS = {'openrouter': _read_openrouter, 'opencode': _read_opencode, 'ollama':
 
 # --- parsers: one per source, each from the reply's JSON to model entries ----------------------------
 
-def _entry(ident, context=None, price_in=None, price_out=None, price_read=None, protocol='messages'):
+def _entry(ident, context=None, price_in=None, price_out=None, price_read=None, protocol='messages',
+           score=None, expires=None):
     return {'id': ident, 'context': context, 'price_in': price_in, 'price_out': price_out, 'price_read': price_read,
-            'protocol': protocol}
+            'protocol': protocol, 'score': score, 'expires': expires}
 
 
 def _items(reply):
@@ -168,8 +169,22 @@ def openrouter(reply):
         pricing = m.get('pricing') if isinstance(m.get('pricing'), dict) else {}
         found.append(_entry(m['id'], _count(m.get('context_length')), _per_million(pricing.get('prompt'), 1e6),
                             _per_million(pricing.get('completion'), 1e6),
-                            _per_million(pricing.get('input_cache_read'), 1e6)))
+                            _per_million(pricing.get('input_cache_read'), 1e6),
+                            score=_coding_score(m), expires=_date(m.get('expiration_date'))))
     return found
+
+
+def _coding_score(model):
+    """Artificial Analysis's coding-agent index, as OpenRouter lists it, or None."""
+    benchmarks = model.get('benchmarks') if isinstance(model.get('benchmarks'), dict) else {}
+    analysis = benchmarks.get('artificial_analysis')
+    score = analysis.get('coding_agent_index') if isinstance(analysis, dict) else None
+    return score if isinstance(score, (int, float)) and not isinstance(score, bool) else None
+
+
+def _date(value):
+    """The YYYY-MM-DD a date or timestamp text starts with, or None."""
+    return value[:10] if isinstance(value, str) and value else None
 
 
 def _openrouter_messages(model):

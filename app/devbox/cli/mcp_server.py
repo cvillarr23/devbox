@@ -92,6 +92,11 @@ def session_spawn(args):
     return cli.spawn_session({**data, 'origin_cwd': os.getcwd()})
 
 
+def provider_models(args):
+    from devbox.cli import cli
+    return cli.list_models(args.get('provider'), args.get('environment'))
+
+
 def session_succeed(args):
     from devbox.cli import cli
     data = {k: args.get(k) for k in (*cli.SUCCEED_FIELDS, 'goal', 'state', 'next')}
@@ -347,8 +352,8 @@ def _tools():
                   'agent': _string('Agent to run', enum=['claude', 'codex']),
                   'provider': _string("Model provider id from Settings, Providers, or plan for the Claude plan; default: the "
                                       "environment's default_provider, else the plan. claude only"),
-                  'model': _string("Model name; claude on the plan: opus, sonnet or haiku; on a provider: any of its model ids "
-                                   "(default: the provider's)"),
+                  'model': _string("Model name; claude on the plan: opus, sonnet or haiku; on a provider: any of its model ids, "
+                                   "or auto for a low-cost one, see provider_models (default: the provider's)"),
                   'effort': _string('Reasoning effort; claude: low, medium, high, xhigh, max; codex: minimal, low, medium, high, xhigh',
                                     enum=['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
                   'permission_mode': _string('Claude permission mode', enum=['plan', 'auto']),
@@ -356,6 +361,11 @@ def _tools():
                   'workflow': _string('The workflow whose steps the session shows; default: inferred',
                                       enum=['ticket', 'spike', 'pm', 'none']),
                   'auto_nudge': _AUTO_NUDGE, 'auto_approve_plans': _AUTO_APPROVE}), session_spawn),
+        ('provider_models', 'List the low-cost models that model "auto" picks from on a provider, cheapest first, with the '
+                            'estimated USD per ticket, a public benchmark score and the context. `pick` is the one it '
+                            'picks now; without one, `reason` says why.',
+         _schema({'provider': _string("Model provider id; default: the environment's, else the only one devbox can pick on"),
+                  'environment': _string('Environment the session would start in')}), provider_models),
         ('session_succeed', 'Hand this session over to a new session that takes its children, then end this one: '
                             'the successor starts beside it (same parent, environment and directory) with a hand-off '
                             'document, the children move to it, and this session ends once the successor has started '
@@ -363,7 +373,7 @@ def _tools():
          _schema({'name': _string("The successor's name; default: this name with the next -N"),
                   'agent': _string("Agent to run; default: this session's", enum=['claude', 'codex']),
                   'provider': _string("Model provider id, or plan for the Claude plan; default: this session's"),
-                  'model': _string('Model name'),
+                  'model': _string("Model name; on a provider, auto picks a low-cost one again; default there: this session's"),
                   'effort': _string('Reasoning effort; claude: low, medium, high, xhigh, max; codex: minimal, low, medium, high, xhigh',
                                     enum=['minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
                   'permission_mode': _string('Claude permission mode', enum=['plan', 'auto']),

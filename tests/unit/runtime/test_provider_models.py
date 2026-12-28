@@ -53,8 +53,19 @@ async def test_openrouter_lists_tool_models_on_its_messages_endpoint_priced_per_
     assert ids(result) == ['z-ai/glm-5.3', 'z-ai/glm-5.3:free']
     assert (result['models'][1]['price_in'], result['models'][1]['price_out']) == (0, 0)
     assert result['models'][0] == {'id': 'z-ai/glm-5.3', 'context': 1000000, 'price_in': 1.4, 'price_out': 4.4,
-                                   'price_read': 0.14, 'protocol': 'messages'}
+                                   'price_read': 0.14, 'protocol': 'messages', 'score': None, 'expires': None}
     assert (result['billing'], result['source'], result['free_text']) == ('per_token', 'openrouter', False)
+
+
+@pytest.mark.parametrize('benchmarks,expiry,score,expires', [
+    ({'artificial_analysis': {'coding_agent_index': 51.5}}, '2027-01-31', 51.5, '2027-01-31'),
+    ({'artificial_analysis': {'coding_agent_index': 40}}, '2027-01-31T10:00:00Z', 40, '2027-01-31'),
+    ({'artificial_analysis': None}, None, None, None), ('odd', 5, None, None),
+    ({'artificial_analysis': {'coding_agent_index': 'high'}}, '', None, None)])
+def test_openrouter_reads_the_coding_score_and_the_last_day(benchmarks, expiry, score, expires):
+    from devbox.runtime import model_sources
+    entry, = model_sources.openrouter({'data': [mock_models.rated('m', 1, benchmarks=benchmarks, expiration_date=expiry)]})
+    assert (entry['score'], entry['expires']) == (score, expires)
 
 
 @pytest.mark.asyncio
@@ -81,7 +92,7 @@ async def test_opencode_go_is_a_subscription(mock):
 async def test_ollama_reads_each_model_and_keeps_those_with_tools(mock):
     result = await provider_models.list_models('ollama')
     assert result['models'] == [{'id': 'qwen3-coder:30b', 'context': 262144, 'price_in': None, 'price_out': None,
-                                 'price_read': None, 'protocol': 'messages'}]
+                                 'price_read': None, 'protocol': 'messages', 'score': None, 'expires': None}]
     assert result['billing'] == 'none'
     assert sorted(r for r in mock.requests if r.startswith('/api/show')) == ['/api/show llava:7b', '/api/show qwen3-coder:30b']
 
