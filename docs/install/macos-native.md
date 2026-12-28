@@ -130,7 +130,7 @@ Uninstall removes the LaunchAgent, the CLI links and devbox's entries in your ag
 - **No Browser panel.** devbox's own Chrome needs Xvfb and noVNC, so the dashboard hides the button. `devbox-open`, `BROWSER` and auth-relay logins open links in your default Mac browser.
 - **Claude in Chrome** uses the Chrome on your Mac.
 - **No seccomp or AppArmor.** The container's confinement does not apply. Sessions run as you, with your files. Codex confines its own commands with Seatbelt. `devbox doctor` reports `sandbox: seatbelt`.
-- **Homebrew's zellij and ttyd** replace the image's pinned builds. Agent CLIs update themselves as usual; devbox does not pin them.
+- **Homebrew's zellij and ttyd** replace the image's pinned builds. Agent CLIs update themselves as usual; devbox does not pin them. An upgrade from a Zellij older than 0.44 to 0.44 or later hides the running sessions: the new `zellij` can't see them, so devbox takes them for ended and starts a second copy of each. End the sessions in devbox first, then upgrade, then reconnect them. Check with `zellij --version`. Between 0.44 and 0.46.2 running sessions stay visible.
 - **No helper relay.** The CLIs set `DEVBOX_NATIVE=1`. If the gateway is stopped they say so, even when the Mac also has an SSH helper in `~/.local/share/devbox` for a Docker gateway.
 - **No shell setup.** devbox does not touch `~/.zshrc` or `~/.zshenv`; sessions use your shell.
 - **No listening ports.** The tree node's `ports` is `null`; the scan reads Linux `/proc`.

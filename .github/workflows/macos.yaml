@@ -46,6 +46,7 @@ jobs:
         env:
           TMPDIR: /tmp  # the default /var/folders/... path overflows macOS's 104-byte AF_UNIX limit
       - run: node --test 'tests/web/**/*.test.{cjs,mjs}'
+      - run: python tests/smoke/pane_check.py
       - name: Let the runner SSH to itself, as the gateway reaches a Mac target
         run: |
           sudo systemsetup -setremotelogin on || sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist

@@ -9,7 +9,7 @@ This document designs a workspace inside the PM's own page. From there the user 
 
 The design covers both desktop and phone.
 
-Claims about agent hook payloads and terminal behaviour are marked **verified** (observed on Claude Code 2.1.289, Codex CLI 0.160 and Zellij 0.41.2, as noted) or **unverified** (taken from documentation or inferred, and to be checked by the implementing ticket).
+Claims about agent hook payloads and terminal behaviour are marked **verified** (observed on Claude Code 2.1.289, Codex CLI 0.160, and Zellij 0.41.2 and 0.46.2, as noted) or **unverified** (taken from documentation or inferred, and to be checked by the implementing ticket).
 
 ## Contents
 
@@ -189,7 +189,7 @@ On a phone the rail becomes a bottom tab bar with five tabs: Needs me (prompts a
 
 **Why kept terminals, read-only until clicked:** every embedded terminal is another ttyd WebSocket and another Zellij client attached to the child. Children are mostly viewed from the PM tab, and the first version paid for its single client with a cold load (page, attach, redraw) on every switch and on every click into the terminal. Now the page keeps one writable connection per child, up to 8, so the cost is up to 8 idle clients per PM tab in exchange for switches with no reload. Read-only means a stray keypress in the PM tab can't reach a child. That is enforced in the page (`inert` plus a click overlay), not by a second read-only ttyd. On a phone the terminal stays behind the `>_` tab, since there is no room for it beside a card.
 
-**Sizing.** Zellij sizes a session to its smallest attached client. The kept frames all sit in one box of the same size, so they agree with each other. A hidden frame keeps its last size: frames are laid over the terminal slot and hidden with `visibility`, never `display:none`, because a terminal that loads or resizes with no layout box would report a small size and shrink the child. A client of a different size still shrinks the child for everyone, so a terminal nobody is looking at goes once someone else shows that session:
+**Sizing.** Zellij sizes a session to its smallest attached client (verified on 0.41.2 and 0.46.2). The kept frames all sit in one box of the same size, so they agree with each other. A hidden frame keeps its last size: frames are laid over the terminal slot and hidden with `visibility`, never `display:none`, because a terminal that loads or resizes with no layout box would report a small size and shrink the child. A client of a different size still shrinks the child for everyone, so a terminal nobody is looking at goes once someone else shows that session:
 
 - Each page tells the gateway which sessions it is showing (`ui/terminal/terminal-viewer.js`, [Terminal viewers](../api.md#terminal-viewers)). Showing means that the page is visible and that terminal is on screen, so the frames loaded ahead count as hidden, as does everything on a hidden page.
 - The gateway closes a hidden terminal as soon as another viewer shows its session. It may connect again in the background once nobody else has shown the session for 5 minutes. A phone or tablet connects again only when it is shown. With no other viewer nothing is closed, so coming back to a page needs no reconnect.
@@ -474,7 +474,7 @@ A stale answer can't reach a later prompt:
 - The screen check rejects the window where the record is current but the screen already moved on, because the hook for the next state hasn't run yet.
 - The digits are single keystrokes, and a wrong screen is never typed into.
 
-**Zellij limits (verified on 0.41.2):** `write-chars`, `write` and `dump-screen` act only on the focused pane of an attached client. Neither has a pane-id option. The delivery therefore moves focus to the target pane, as the nudge already does. A user who is watching that child's terminal sees focus jump to the agent pane. That is acceptable for an answer they just gave. Pane-targeted actions in newer Zellij releases would remove the focus step (**unverified**; check before upgrading).
+**Zellij limits (verified on 0.41.2 and 0.46.2):** without a pane id, `write-chars`, `write` and `dump-screen` act only on the focused pane of one attached client: a fixed one on 0.41.2, the last one to press a key on 0.46.2. 0.41.2 has no pane-id option. The delivery therefore moves focus to the target pane, as the nudge already does, and makes sure that the client Zellij acts through is the one that moved. A user who is watching that child's terminal sees focus jump to the agent pane. That is acceptable for an answer they just gave. The image's 0.46.2 has `--pane-id` on these actions, which would remove the focus step (**unverified**). devbox doesn't use it yet, because a remote target may still run an older Zellij. `dump-screen` takes its file as `--path` from 0.44 and as a plain argument before that, so the delivery checks the version on the target.
 
 ### Rejected alternatives
 
@@ -685,7 +685,7 @@ Only an explicit item (`devbox spawn --issue`, adopt, the UI) is stored in `meta
 ## 15. Risks and open questions
 
 - **Dialog drift.** Agent updates change dialog text and option order. The screen check turns drift into a refused answer instead of a wrong one. The templates live in one module with recorded fixtures per version, and CI checks the pinned versions.
-- **Focus jumps.** Delivery moves the focused pane in the target session (a Zellij 0.41 limit). Revisit with a Zellij upgrade.
+- **Focus jumps.** Delivery moves the focused pane in the target session (section 6). `--pane-id` in Zellij 0.44 and later could end this for targets that have it.
 - **Embedded terminal sizing.** The kept terminal frames are Zellij clients. A full view in a smaller window, or a phone showing the terminal, shrinks the child for every viewer while it is shown (section 3). Hidden pages and dead sockets no longer hold a client. A per-client size would need Zellij support.
 - **Gateway-local agents** can act as the user while the token is readable (section 7). `DEVBOX_USER_ACTIONS=access-only` is the mitigation, and separate runtimes are the real fix.
 - **Hook decisions** may become attractive if the terminal turns out to show the dialog while a `PermissionRequest` hook is still running. That would allow structured answers with no keystrokes. Measure before relying on it.
