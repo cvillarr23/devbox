@@ -69,7 +69,7 @@ graph TD
 
 ## Launchers
 
-Hooks in users' agent settings, MCP entries, launchd, wrapper scripts, ttyd and older installers run files in `app/` by path. Each of those paths is a small launcher that runs its module from the package: `server.py`, `cli.py`, `mcp_server.py`, `terminal.py`, `devbox-status`, `devbox-notes`, `remote.py`, `bootstrap.py`, `native_install.py` and `release_gate.py`. `remote_install.py` is a self-contained program that the gateway sends to a target. See [Layout: launchers](layout.md#launchers-paths-that-must-not-move).
+Hooks in users' agent settings, MCP entries, launchd, wrapper scripts, ttyd and older installers run files in `app/` by path. Each of those paths is a small launcher that runs its module from the package: `server.py`, `cli.py`, `mcp_server.py`, `terminal.py`, `devbox-status`, `remote.py`, `bootstrap.py`, `native_install.py` and `release_gate.py`. `remote_install.py` is a self-contained program that the gateway sends to a target. See [Layout: launchers](layout.md#launchers-paths-that-must-not-move).
 
 ## The remote helper bundle
 

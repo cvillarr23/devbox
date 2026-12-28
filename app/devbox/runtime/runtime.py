@@ -1580,6 +1580,8 @@ class Runtime:
             if action == 'cat':
                 content, version = store.read_notes(name)
                 return {'content': content, 'version': version}
+            if action == 'handoff':
+                return {'handoff': store.read_meta(name)['handoff']}
             if action == 'append':
                 store.append_notes(name, args['content'])
             elif action == 'write':

@@ -4,7 +4,6 @@ import os
 import sys
 from pathlib import Path
 from devbox.store import environments
-from devbox.remote import remote
 from devbox.runtime import spawn
 
 entry = json.loads((Path(os.environ['DEVBOX_STATE_DIR']) / 'runtime.json').read_text())[sys.argv[1]]
