@@ -2,6 +2,8 @@
 // The section itself is in settings-providers.js. A key never reaches the page: rows carry only the
 // reference and whether it resolves.
 
+import {tokens, ticketCost} from '../../ui/session/provider-model.js';
+
 export const BUILT_IN = 'Claude plan · Codex login';
 export const MODEL_SOURCES = [{value: '', label: 'Type a model name'}, {value: 'openrouter', label: 'OpenRouter'},
   {value: 'opencode', label: 'OpenCode'}, {value: 'ollama', label: 'Ollama'}, {value: 'generic', label: 'GET /v1/models'}];
@@ -9,6 +11,13 @@ const TEXT = ['label', 'anthropic_url', 'responses_url', 'model', 'small_model']
 // The sources whose spend devbox can read, so a provider with one can have a spending limit.
 const LIMIT_SOURCES = ['openrouter'];
 export const LIMIT_PERIODS = [{value: 'daily', label: 'Daily'}, {value: 'weekly', label: 'Weekly'}, {value: 'monthly', label: 'Monthly'}];
+// The sources whose list has prices and scores, so devbox can pick a model on a provider with one.
+const CHOICE_SOURCES = ['openrouter'];
+export const AUTOMATIC = 'Automatic';
+export const MODEL_CHOICES = ['Fixed model', AUTOMATIC];
+export const CLAUDE_CHOICES = ['Leave out', 'Include'];
+// What an empty limit means: the defaults of devbox.runtime.model_choice.
+export const LIMIT_DEFAULTS = {auto_max_cost: '0.5', auto_min_score: '45', auto_min_gain: '3'};
 const PRESET_ORDER = ['opencode-go', 'opencode', 'openrouter', 'ollama', 'generic'];
 
 // The key badge for a row: [tone, text, detail]. A provider whose entry doesn't validate shows that error instead.
@@ -25,11 +34,16 @@ export function keyBadge(row) {
 export function rows(row) {
   const c = row.config || {};
   const out = [['anthropic_url', c.anthropic_url], ['responses_url', c.responses_url], ['key', c.key || 'not set'],
-    ['model', c.model], ['small_model', c.small_model], ['context', c.context && String(c.context)]];
+    ['model', c.model === 'auto' ? AUTOMATIC : c.model], ['small_model', c.small_model], ['context', c.context && String(c.context)]];
   return out.filter(([, value]) => value);
 }
 
 export const canLimit = (values) => LIMIT_SOURCES.includes(values.models);
+export const canChoose = (values) => CHOICE_SOURCES.includes(values.models);
+export const isAutomatic = (values) => canChoose(values) && values.choice === AUTOMATIC;
+
+// "$0.06 a ticket · score 51 · 4.2M context" for one of the models that fit.
+export const candidateText = (c) => [`${ticketCost(c.cost)} a ticket`, `score ${c.score}`, c.context && `${tokens(c.context)} context`].filter(Boolean).join(' · ');
 
 const usd = (n) => '$' + n.toFixed(2);
 const THIS = {daily: 'today', weekly: 'this week', monthly: 'this month'};
@@ -74,10 +88,32 @@ export function editorValues(id, config, secretsAvailable, keychain = false) {
   const values = {id: id || '', models: c.models || '', context: c.context ? String(c.context) : '', ref: '', api_key: '',
     limit_usd: c.limit_usd ? String(c.limit_usd) : '', limit_period: c.limit_period || 'monthly'};
   for (const key of TEXT) values[key] = c[key] || '';
+  Object.assign(values, choiceValues(c));
   values.mode = c.key === 'none' ? 'No key' : c.key ? 'Keep current' : keyModes(secretsAvailable, '', keychain)[0];
   values.ref = c.key && c.key !== 'none' ? c.key : c.env ? 'env:' + c.env : '';
   return values;
 }
+
+// The editor's Model choice values: an empty limit follows the default.
+function choiceValues(c) {
+  const automatic = c.model === 'auto';
+  const values = {choice: automatic ? AUTOMATIC : MODEL_CHOICES[0], auto_never: (c.auto_never || []).join(', '), auto_claude: CLAUDE_CHOICES[c.auto_claude ? 1 : 0]};
+  for (const key of Object.keys(LIMIT_DEFAULTS)) values[key] = c[key] == null ? '' : String(c[key]);
+  return automatic ? {...values, model: ''} : values;
+}
+
+// The body's Model choice fields, for a provider devbox can pick on. Automatic takes the fixed model's place.
+function choiceConfig(values) {
+  const out = {};
+  for (const key of Object.keys(LIMIT_DEFAULTS)) if (values[key].trim()) out[key] = Number(values[key].trim());
+  const never = modelIds(values.auto_never);
+  if (never.length) out.auto_never = never;
+  if (values.auto_claude === CLAUDE_CHOICES[1]) out.auto_claude = true;
+  if (isAutomatic(values)) out.model = 'auto';
+  return out;
+}
+
+const modelIds = (text) => text.split(/[\s,]+/).filter(Boolean);
 
 // What a preset starts the editor with when adding.
 export function fromPreset(id, presets, secretsAvailable, taken = [], keychain = false) {
@@ -101,6 +137,7 @@ export function configFrom(values, current, baseVersion) {
   if (values.models) body.models = values.models;
   if ((values.context || '').trim()) body.context = Number(values.context.trim());
   if (canLimit(values) && values.limit_usd.trim()) Object.assign(body, {limit_usd: Number(values.limit_usd.trim()), limit_period: values.limit_period});
+  if (canChoose(values)) Object.assign(body, choiceConfig(values));
   if (values.mode === 'Keep current' && current) body.key = current;
   if (values.mode === 'Reference') body.key = normalizeRef(values.ref);
   if (values.mode === 'No key') body.key = 'none';
@@ -118,7 +155,16 @@ export function problem(values, adding, taken) {
   if (PASTE_MODES.includes(values.mode) && !values.api_key.trim()) return 'Paste the key, or pick another key option.';
   if (values.context.trim() && !/^[1-9][0-9]*$/.test(values.context.trim())) return 'Context is a whole number of tokens.';
   if (canLimit(values) && values.limit_usd.trim() && !amount(values.limit_usd)) return 'The spending limit is an amount in USD above 0, such as 15.';
+  return canChoose(values) ? choiceProblem(values) : '';
+}
+
+function choiceProblem(values) {
+  const {auto_max_cost: cost, auto_min_score: score, auto_min_gain: gain} = values;
+  if (cost.trim() && !amount(cost)) return 'The highest cost per ticket is an amount in USD above 0, such as 0.50.';
+  if (score.trim() && !points(score)) return 'The lowest score is a number, 0 or more.';
+  if (gain.trim() && !points(gain)) return 'How much better a dearer model must be is a number of points, 0 or more.';
   return '';
 }
 
+const points = (text) => /^[0-9]*\.?[0-9]+$/.test(text.trim());
 const amount = (text) => /^[0-9]*\.?[0-9]+$/.test(text.trim()) && Number(text.trim()) > 0;

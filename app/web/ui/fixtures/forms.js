@@ -30,6 +30,7 @@ export const select = {name: 'Select and combobox', note: 'Segmented for up to f
   'combobox, closed': () => html`<${Field} id="fx-cb0" label="Model"><${Combobox} id="fx-cb0" value="qwen/qwen3-coder" options=${MODELS}/><//>`,
   'combobox, typing': () => html`<div class="cat-tall"><${Field} id="fx-cb1" label="Model" hint="Type to search, or enter any model id."><${Combobox} id="fx-cb1" value="co" options=${MODELS} defaultOpen/><//></div>`,
   'combobox, details': () => html`<div class="cat-tall"><${Field} id="fx-cb3" label="Model"><${Combobox} id="fx-cb3" value="" options=${MODEL_ROWS} defaultOpen foot="Tool-capable models only · per 1M tokens in/out"/><//></div>`,
+  'combobox, labelled option': () => html`<div class="cat-tall"><${Field} id="fx-cb4" label="Model"><${Combobox} id="fx-cb4" value="" options=${[{value: 'auto', label: 'Automatic', detail: 'now z-ai/glm-5 · $0.06'}, ...MODEL_ROWS]} defaultOpen/><//></div>`,
   'combobox, no match': () => html`<div class="cat-tall short"><${Field} id="fx-cb2" label="Model"><${Combobox} id="fx-cb2" value="my-finetune-v2" options=${MODELS} defaultOpen/><//></div>`,
 }};
 

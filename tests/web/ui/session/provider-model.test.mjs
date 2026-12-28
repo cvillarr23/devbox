@@ -121,3 +121,31 @@ test('a spend that cannot be fetched is unknown with the reason, not a refusal',
   assert.equal(failed.level, 'unknown');
   assert.match(failed.message, /Could not check the spending limit \(Failed to fetch\)/);
 });
+
+const RATED = {models: [{id: 'acme/small'}], billing: 'per_token',
+  auto: {pick: 'acme/better', candidates: [{id: 'acme/small', cost: 0.05, pick: false}, {id: 'acme/better', cost: 0.0575, pick: true}]}};
+const NONE_FIT = {models: [{id: 'acme/small'}], auto: {pick: null, candidates: [], reason: 'no model costs at most $0.01 a ticket'}};
+
+test('Automatic comes first with what it picks now, only where devbox can pick', () => {
+  assert.deepEqual(P.modelOptions(RATED).map((o) => o.value), ['auto', 'acme/small']);
+  assert.deepEqual(P.modelOptions(RATED)[0], {value: 'auto', label: 'Automatic', detail: 'now acme/better · $0.06'});
+  assert.equal(P.modelOptions(NONE_FIT)[0].detail, 'no model fits now');
+  assert.deepEqual(P.modelOptions({models: [{id: 'm'}]}).map((o) => o.value), ['m']);
+  assert.equal(P.ticketCost(0.004), '<$0.01');
+});
+
+test('the field says why Automatic cannot pick, only when it would be used', () => {
+  assert.match(P.autoProblem(NONE_FIT, ' auto ', false), /can’t pick a model: no model costs/);
+  assert.match(P.autoProblem(NONE_FIT, '', true), /can’t pick/);
+  assert.equal(P.autoProblem(NONE_FIT, '', false), '');
+  assert.equal(P.autoProblem(NONE_FIT, 'acme/small', true), '');
+  assert.equal(P.autoProblem(RATED, 'auto', true), '');
+  assert.equal(P.autoProblem(null, 'auto', true), '');
+  assert.equal(P.autoByDefault('or', [{id: 'or', config: {model: 'auto'}}]), true);
+  assert.equal(P.autoByDefault('or', [{id: 'or', config: {model: 'm'}}, {id: 'x', config: {model: 'auto'}}]), false);
+});
+
+test('Automatic is sent as auto', () => {
+  const f = {name: 'web', environment: 'local', agent: 'claude', provider: 'or', model: 'auto', effort: '', cwd: ''};
+  assert.equal(P.sessionRequest(f).body.model, 'auto');
+});

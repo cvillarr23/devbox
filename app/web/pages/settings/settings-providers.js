@@ -4,8 +4,8 @@
 import {html, useState, useEffect, useMemo, useRef, Button, Badge, Field, Input, Select, Seg, List, Row, Empty, Progress} from 'devbox/ui';
 import {api} from './settings-api.js';
 import {Confirm, Pairs, Status} from './settings-sections.js';
-import {spendLoader} from '../../ui/session/provider-model.js';
-import {BUILT_IN, MODEL_SOURCES, LIMIT_PERIODS, canLimit, spendText, keyLimitText, spendBadge, keyBadge, rows, presetOptions, keyModes, PASTE_MODES, editorValues, fromPreset, configFrom, problem} from './settings-providers-model.js';
+import {modelLoader, spendLoader} from '../../ui/session/provider-model.js';
+import {BUILT_IN, MODEL_SOURCES, LIMIT_PERIODS, MODEL_CHOICES, CLAUDE_CHOICES, LIMIT_DEFAULTS, canLimit, canChoose, isAutomatic, candidateText, spendText, keyLimitText, spendBadge, keyBadge, rows, presetOptions, keyModes, PASTE_MODES, editorValues, fromPreset, configFrom, problem} from './settings-providers-model.js';
 
 const RELOADED = 'Providers changed in another tab or file since this page loaded. The list is reloaded; check it and try again.';
 
@@ -33,8 +33,28 @@ function SpendBar({spend, name}) {
     ${ownLimit && html`<p class="dx-note">${ownLimit}</p>`}</div>`;
 }
 
+// The models Automatic picks from with the saved limits, read when opened and again after a save. An answer to
+// an earlier read is dropped.
+function ModelsThatFit({row}) {
+  const loader = useMemo(() => modelLoader((path) => api(path)), []);
+  const [result, setResult] = useState(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    setResult(null);
+    loader.load(row.id, 'claude', '').then((r) => { if (r !== undefined) setResult(r); });
+    return () => loader.cancel();
+  }, [row, again]);
+  if (!result) return html`<div class="dx-note" role="status">Reading the models…</div>`;
+  const auto = result.auto || {candidates: [], reason: result.error || 'the gateway sent no choice'};
+  if (!auto.candidates.length) return html`<div class="dx-actions"><span class="dx-note err" role="status">No model to pick: ${auto.reason}</span><${Button} size="sm" aria-label=${`Retry reading the models of ${row.id}`} onClick=${() => setAgain(again + 1)}>Retry<//></div>`;
+  return html`<${List}>${auto.candidates.map((c) => html`<${Row} key=${c.id} title=${c.id} meta=${html`<span>${candidateText(c)}</span>${c.pick && html` <${Badge} tone="done">Picked now<//>`}`}/>`)}<//>
+    <p class="dx-note">With the saved limits, cheapest first. The cost is an estimate for a typical small ticket. The score is ${auto.score_source}: one public benchmark, not a measure of your work.</p>`;
+}
+
 function ProviderItem({row, onEdit, onRemove}) {
   const [asking, setAsking] = useState(false);
+  const [showModels, setShowModels] = useState(false);
+  const choosable = !row.error && canChoose(row.config || {});
   const [tone, text, detail] = keyBadge(row);
   const dashboard = row.source === 'dashboard';
   return html`<div data-provider=${row.id}><${Row} title=${(row.config || {}).label || row.id}
@@ -42,7 +62,9 @@ function ProviderItem({row, onEdit, onRemove}) {
     ${detail && html`<div class=${'dx-note' + (tone === 'bad' ? ' err' : '')}>${detail}</div>`}
     <${Pairs} pairs=${rows(row)}/>
     ${!row.error && row.config && row.config.limit_usd && html`<${Spend} row=${row}/>`}
+    ${choosable && showModels && html`<${ModelsThatFit} row=${row}/>`}
     <div class="dx-actions"><${Button} size="sm" onClick=${() => onEdit(row)}>${dashboard ? 'Edit' : 'Copy to edit'}<//>
+      ${choosable && html`<${Button} size="sm" aria-expanded=${String(showModels)} aria-label=${`Models that fit on ${row.id}`} onClick=${() => setShowModels(!showModels)}>${showModels ? 'Hide models' : 'Models that fit'}<//>`}
       ${dashboard && html`<${Button} size="sm" variant="danger" onClick=${() => setAsking(true)}>Remove<//>`}</div>
     ${asking && html`<${Confirm} title=${'Remove ' + row.id + '?'} confirm="Remove" danger onYes=${() => { setAsking(false); onRemove(row); }} onNo=${() => setAsking(false)}>${row.shadows ? "The entry in config.toml takes its place again." : 'Sessions can no longer pick it. A saved key stays where it was saved.'}<//>`}</div>`;
 }
@@ -73,6 +95,21 @@ function LimitFields({values, set}) {
     <${Field} id="prov-limit_period" label="Period" hint="Resets at 00:00 UTC, a weekly limit on Monday"><${Select} id="prov-limit_period" value=${values.limit_period} options=${LIMIT_PERIODS} onChange=${set('limit_period')}/><//>`;
 }
 
+// How a session gets its model, only for a provider devbox can pick on. The limits also count with a fixed
+// model, for a session started with --model auto.
+function ChoiceFields({values, set, text}) {
+  const limit = (key, label, hint) => html`<${Field} id=${'prov-' + key} label=${label} hint=${hint}><${Input} id=${'prov-' + key} inputmode="decimal" autocomplete="off" value=${values[key]} placeholder=${LIMIT_DEFAULTS[key]} onInput=${set(key)}/><//>`;
+  return html`<h4 class="lbl">Model choice</h4>
+    <${Field} id="prov-choice" label="Sessions start with" hint=${isAutomatic(values) ? 'devbox picks a low-cost model within the limits below when a session starts' : ''}><${Seg} id="prov-choice" label="Sessions start with" options=${MODEL_CHOICES} value=${values.choice} onChange=${set('choice')}/><//>
+    ${!isAutomatic(values) && text('model', 'Model', 'The model sessions start with')}
+    <p class="dx-note">The limits below apply whenever devbox picks: with Automatic here, or for a session started with the model auto.</p>
+    ${limit('auto_max_cost', 'Highest cost per ticket (USD)', 'An estimate for a typical small ticket, not a cap on what a session spends')}
+    ${limit('auto_min_score', 'Lowest score', 'Coding-agent benchmark score')}
+    ${limit('auto_min_gain', 'How much better a dearer model must be', 'Points above the cheaper one')}
+    <${Field} id="prov-auto_never" label="Never use" hint="Model ids, separated by commas"><${Input} id="prov-auto_never" autocomplete="off" spellcheck="false" value=${values.auto_never} onInput=${set('auto_never')}/><//>
+    <${Field} id="prov-auto_claude" label="Claude models" hint="Your Claude plan already covers them"><${Seg} id="prov-auto_claude" label="Claude models" options=${CLAUDE_CHOICES} value=${values.auto_claude} onChange=${set('auto_claude')}/><//>`;
+}
+
 // The add/edit form. ROW is the provider being edited; PRESET is the one Add starts from.
 function ProviderEditor({row, preset, listing, onSave, onCancel}) {
   const adding = !row;
@@ -100,8 +137,8 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
     ${text('responses_url', 'Codex URL', 'OpenAI Responses API base URL; empty if Codex cannot use this provider')}
     <${KeyFields} values=${values} set=${set} modes=${keyModes(listing.secrets.available, current, listing.secrets.keychain)} current=${current} secrets=${listing.secrets}/>
     <${Field} id="prov-models" label="Model list"><${Select} id="prov-models" value=${values.models} options=${MODEL_SOURCES} onChange=${set('models')}/><//>
-    ${text('model', 'Model', 'The model sessions start with')}
-    ${text('small_model', 'Small model', 'For quick background work; empty uses Model')}
+    ${canChoose(values) ? html`<${ChoiceFields} values=${values} set=${set} text=${text}/>` : text('model', 'Model', 'The model sessions start with')}
+    ${text('small_model', 'Small model', `For quick background work; empty uses ${isAutomatic(values) ? 'the picked model' : 'Model'}`)}
     ${text('context', 'Context window', 'Tokens; empty leaves it to the agent')}
     ${canLimit(values) && html`<${LimitFields} values=${values} set=${set}/>`}
     <div class="dx-actions"><${Button} variant="primary" type="submit" loading=${busy}>Save<//><${Button} onClick=${onCancel}>Cancel<//></div><${Status} status=${status}/></form>`;

@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {WEB} from '../ui/_load.mjs';
 
@@ -108,4 +109,47 @@ test('the spend reads as amounts, period and the UTC reset, with a badge from th
   assert.equal(M.keyLimitText(SPEND), '');
   assert.equal(M.keyLimitText({key_limit: {limit: 20, remaining: 7.6, reset: 'monthly'}}), "The key's own limit at the provider: $20.00 monthly, $7.60 left");
   assert.equal(M.keyLimitText({key_limit: {limit: 20, remaining: null, reset: null}}), "The key's own limit at the provider: $20.00");
+});
+
+const OR = {anthropic_url: 'https://openrouter.ai/api', models: 'openrouter', key: 'env:X'};
+
+test('Automatic replaces the fixed model, and empty limits are left to the defaults', () => {
+  const fixed = M.editorValues('or', {...OR, model: 'z-ai/glm-5'}, false);
+  assert.deepEqual([fixed.choice, fixed.model, M.isAutomatic(fixed)], ['Fixed model', 'z-ai/glm-5', false]);
+  const body = M.configFrom({...fixed, choice: 'Automatic'}, 'env:X', 'v1');
+  assert.equal(body.model, 'auto');
+  assert.deepEqual(Object.keys(body).filter((k) => k.startsWith('auto_')), []);
+  const back = M.editorValues('or', {...OR, model: 'auto'}, false);
+  assert.deepEqual([back.choice, back.model], ['Automatic', '']);
+  assert.equal('model' in M.configFrom({...back, choice: 'Fixed model'}, 'env:X', 'v1'), false);
+  assert.deepEqual(M.rows({config: {model: 'auto'}}).find(([k]) => k === 'model'), ['model', 'Automatic']);
+});
+
+test('the limits survive an edit with either choice, and go when the source has no scores', () => {
+  const saved = {auto_max_cost: 0.25, auto_min_score: 0, auto_min_gain: 5, auto_never: ['acme/a', 'acme/b'], auto_claude: true};
+  const v = M.editorValues('or', {...OR, model: 'm', ...saved}, false);
+  assert.deepEqual([v.auto_min_score, v.auto_never, v.auto_claude], ['0', 'acme/a, acme/b', 'Include']);
+  const {base_version, key, anthropic_url, models, model, ...limits} = M.configFrom(v, 'env:X', 'v1');
+  assert.deepEqual(limits, saved);
+  const moved = M.configFrom({...v, choice: 'Automatic', model: '', models: 'generic'}, 'env:X', 'v1');
+  assert.deepEqual(Object.keys(moved).filter((k) => k.startsWith('auto_') || k === 'model'), []);
+});
+
+test('a bad limit is named, only where the fields show', () => {
+  const v = M.editorValues('or', OR, false);
+  assert.equal(M.problem(v, false, []), '');
+  assert.match(M.problem({...v, auto_max_cost: '0'}, false, []), /highest cost/);
+  assert.match(M.problem({...v, auto_min_score: '-1'}, false, []), /lowest score/);
+  assert.match(M.problem({...v, auto_min_gain: 'x'}, false, []), /How much better/);
+  assert.equal(M.problem({...v, auto_max_cost: 'x', models: 'ollama'}, false, []), '');
+});
+
+test('the placeholders are the defaults the gateway picks with', () => {
+  const source = readFileSync(new URL('../../../app/devbox/runtime/model_choice.py', import.meta.url), 'utf8');
+  for (const [key, value] of Object.entries(M.LIMIT_DEFAULTS)) assert.ok(source.includes(`'${key.slice(5)}': ${value},`), key);
+});
+
+test('a candidate reads as cost, score and context', () => {
+  assert.equal(M.candidateText({id: 'm', cost: 0.0575, score: 51, context: 4194304}), '$0.06 a ticket · score 51 · 4.2M context');
+  assert.equal(M.candidateText({id: 'm', cost: 0.5, score: 45.5, context: null}), '$0.50 a ticket · score 45.5');
 });

@@ -205,6 +205,14 @@ From the cheapest candidate up, devbox keeps a model only when it scores at leas
 
 `devbox models [--provider ID] [--environment NAME] [--json]` lists the candidates, with `*` on the one picked now. The MCP tool `provider_models` returns the same. Run them inside a session. Without `--provider` they use the environment's default provider if devbox can pick on it, else the only provider it can pick on.
 
+In the dashboard, on an OpenRouter provider:
+
+- **Settings > Providers > Edit** has a **Model choice** part: **Sessions start with** (**Fixed model** or **Automatic**, which replaces the fixed model) and the limits. An empty limit follows the default. The limits also count with a fixed model, for a session started with `auto`.
+- **Models that fit** on the provider's row lists the candidates with the saved limits and marks the one picked now.
+- In **New session** and **New child**, the first model suggestion is **Automatic**, with the model it would pick now. If nothing can be picked, the field says why.
+
+How it behaves:
+
 - The limits are the gateway's, also for a session on a remote environment, and are read at each pick. A changed limit counts for the next session.
 - If no model fits, or the model list or the account's list can't be read, the session is refused with the reason before anything is created. It never starts on the Claude plan instead.
 - The key goes only to the provider's own host, with no redirect followed, and isn't cached, logged or returned. A `bao:` key whose login lives on a remote environment is read, and the request made, by that environment's helper. It needs the `provider-account-models` feature (`devbox env bootstrap`). A provider on a remote environment's `localhost` can't be asked, so `auto` is refused there.

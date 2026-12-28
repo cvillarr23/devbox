@@ -446,6 +446,9 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-listbox .dt .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .dx-listbox .dt small { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums }
 .dx-listbox .hi small { color: inherit }
+.dx-listbox .lb { flex-wrap: wrap }
+.dx-listbox .lb .v { flex: none }
+.dx-listbox .lb small { flex: 0 1 auto; margin-left: auto; overflow-wrap: anywhere }
 .dx-listbox .ft { padding: 6px 10px 3px; margin-top: 3px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-xs) }
 
 /* Page body and form helpers shared by pages built from fields (Settings). */
