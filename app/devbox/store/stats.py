@@ -25,7 +25,7 @@ import os
 import threading
 import time
 
-from devbox.agents import hook_signals, usage
+from devbox import hook_signals, usage
 from devbox.store import devbox_store as store
 from devbox.store import history, settings_registry, telemetry_catalog, telemetry_scrub, user_config
 

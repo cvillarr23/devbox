@@ -55,7 +55,7 @@ class CurrentSessionTest(unittest.TestCase):
 
     def test_attached_claude_session_precedes_launch_environment(self):
         os.environ.update(CLAUDE_CODE_SESSION_ID="claude-1", ZELLIJ_SESSION_NAME="launch")
-        with patch.object(current_session.store, "attached_pane", return_value=("attached", "7")):
+        with patch.object(current_session.agent_state, "attached_pane", return_value=("attached", "7")):
             self.assertEqual(current_session.detect()["session"], "attached")
 
     def test_exact_codex_thread_maps_to_registered_pane(self):

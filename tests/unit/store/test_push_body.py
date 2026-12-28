@@ -98,7 +98,7 @@ def test_a_row_the_scrubber_refuses_is_withheld(monkeypatch):
 
 
 def test_a_bad_install_still_fails(monkeypatch):
-    monkeypatch.setattr(push_body.release, 'version', lambda: 'unknown')
+    monkeypatch.setattr(push_body, 'version', lambda: 'unknown')
     with pytest.raises(telemetry_catalog.CatalogError):
         push_body.next_push(now=NOW)
 

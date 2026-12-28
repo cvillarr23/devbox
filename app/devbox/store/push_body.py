@@ -10,7 +10,7 @@ import platform
 import sys
 import time
 
-from devbox.install import release
+from devbox.version import version
 from devbox.store import devbox_store as store
 from devbox.store import environments, stats, telemetry_catalog, telemetry_scrub
 
@@ -95,7 +95,7 @@ def _sort_row(body, row):
 
 def _install():
     return telemetry_catalog.validate_install({
-        "devbox_version": release.version(), "deploy": _deploy(), "platform": _platform(), "arch": _arch(),
+        "devbox_version": version(), "deploy": _deploy(), "platform": _platform(), "arch": _arch(),
         "env_types": _env_types()})
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from devbox.store import devbox_store as store
+from devbox.agents import agent_state
 from devbox.store import pane_layouts
 from devbox.store import settings_registry
 
@@ -81,8 +81,8 @@ def test_a_hand_edited_invalid_value_falls_back_to_the_defaults(home):
 
 
 def test_the_record_round_trips_and_a_bad_or_missing_one_is_none(home, tmp_path):
-    assert store.read_panes('a') is None
-    store.write_panes('a', LOGS)
-    assert store.read_panes('a') == LOGS
+    assert agent_state.read_panes('a') is None
+    agent_state.write_panes('a', LOGS)
+    assert agent_state.read_panes('a') == LOGS
     (tmp_path / 'state/sessions/a/panes.json').write_text('{"side": "nope"}')
-    assert store.read_panes('a') is None
+    assert agent_state.read_panes('a') is None

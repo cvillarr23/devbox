@@ -18,6 +18,7 @@ from devbox.cli import mcp_server
 from devbox.runtime import attention
 from devbox.runtime import runtime
 from devbox.runtime import spawn
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.gateway import server
 
@@ -50,7 +51,7 @@ async def _json(response, status=200):
 
 
 def done(name):
-    store.record_agent_event(name, '0', 'claude', {'hook_event_name': 'Stop'}, os.getpid())
+    agent_state.record_agent_event(name, '0', 'claude', {'hook_event_name': 'Stop'}, os.getpid())
 
 
 async def ticked(rt):

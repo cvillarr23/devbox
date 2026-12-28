@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
-from devbox.agents import hook_signals  # noqa: E402
-from devbox.store import devbox_store as store  # noqa: E402
+from devbox import hook_signals  # noqa: E402
+from devbox.agents import agent_state  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "hooks"
 ME = os.getpid()
@@ -280,28 +280,28 @@ def signals_file(state, pane="0"):
 
 
 def test_store_writes_and_drops_the_signals_file(state):
-    store.record_hook_signal("s1", "0", "claude", event("PreCompact", trigger="auto"))
+    agent_state.record_hook_signal("s1", "0", "claude", event("PreCompact", trigger="auto"))
     assert json.loads(signals_file(state).read_text())["compact"]["count"] == 1
-    store.record_hook_signal("s1", "0", "claude", event("UserPromptSubmit"))
+    agent_state.record_hook_signal("s1", "0", "claude", event("UserPromptSubmit"))
     assert json.loads(signals_file(state).read_text())["compact"]["count"] == 1
-    store.record_hook_signal("s1", "0", "claude", event("SessionEnd", reason="other"))
+    agent_state.record_hook_signal("s1", "0", "claude", event("SessionEnd", reason="other"))
     assert not signals_file(state).exists()
 
 
 def test_a_dead_agents_signals_go_with_its_pane_record(state, monkeypatch):
-    store.record_agent_event("s1", "0", "claude", event("SessionStart", source="startup"), ME)
-    store.record_hook_signal("s1", "0", "claude", event("PreCompact", trigger="auto"))
-    monkeypatch.setattr(store, "_pid_alive", lambda pid: False)
-    assert store.session_status("s1", [])["agents"] == []
+    agent_state.record_agent_event("s1", "0", "claude", event("SessionStart", source="startup"), ME)
+    agent_state.record_hook_signal("s1", "0", "claude", event("PreCompact", trigger="auto"))
+    monkeypatch.setattr(agent_state, "_pid_alive", lambda pid: False)
+    assert agent_state.session_status("s1", [])["agents"] == []
     assert not signals_file(state).exists()
 
 
 def test_pane_record_carries_the_version_read_once_per_conversation(state, monkeypatch):
     transcript = str(FIXTURES / "claude-2.1.358/transcript-question.jsonl")
-    store.record_agent_event("s1", "0", "claude", event("SessionStart", transcript_path=transcript), ME)
+    agent_state.record_agent_event("s1", "0", "claude", event("SessionStart", transcript_path=transcript), ME)
     monkeypatch.setattr(hook_signals, "harness_version", lambda *a: pytest.fail("read again"))
-    store.record_agent_event("s1", "0", "claude", event("UserPromptSubmit", transcript_path=transcript), ME)
-    assert store.session_status("s1", [])["agents"][0]["version"] == "2.1.358"
+    agent_state.record_agent_event("s1", "0", "claude", event("UserPromptSubmit", transcript_path=transcript), ME)
+    assert agent_state.session_status("s1", [])["agents"][0]["version"] == "2.1.358"
 
 
 def test_the_helper_bundle_alone_records_signals(tmp_path):

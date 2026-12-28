@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.install import release  # noqa: E402
-from devbox.agents import usage  # noqa: E402
+from devbox import usage  # noqa: E402
 
 FIXTURE = Path(__file__).resolve().parents[2] / 'fixtures/usage/transcript.jsonl'
 
@@ -169,7 +169,7 @@ def test_transcript_path_and_status(tmp_path):
 def test_feature_announced_and_bundled():
     from devbox.install import bootstrap
     assert 'usage' in release.FEATURES
-    assert 'devbox/agents/usage.py' in bootstrap.BUNDLE_APP_FILES
+    assert 'devbox/usage.py' in bootstrap.BUNDLE_APP_FILES
 
 
 def test_context_level_thresholds_are_absolute_tokens():

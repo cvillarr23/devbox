@@ -4,7 +4,7 @@
 Reads Claude Code transcripts (~/.claude/projects/*/*.jsonl), classifies each session as a PM
 (it spawned a child) or a worker (its first prompt is a devbox spawn prompt), and attributes the
 cost of every API call in API-equivalent USD, priced per model with devbox's own table
-(`devbox.agents.usage.PRICES`: cache writes at 1.25x input for the 5-minute TTL and 2x for the
+(`devbox.usage.PRICES`: cache writes at 1.25x input for the 5-minute TTL and 2x for the
 1-hour TTL, reads at the model's read price). List prices are a proxy for the usage-limit weight.
 
 Buckets:
@@ -29,7 +29,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
-from devbox.agents import usage as prices  # noqa: E402
+from devbox import usage as prices  # noqa: E402
 
 CHARS_PER_TOKEN = 3.8
 DEFAULT_MODEL = "opus-5-5"

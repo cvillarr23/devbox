@@ -11,7 +11,7 @@ import threading
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from devbox.agents import usage
+from devbox import usage
 from devbox.store import pane_layouts, themes, user_config
 
 # Same kinds as messages.URGENT; test_settings_registry keeps the two in step.

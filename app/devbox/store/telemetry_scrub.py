@@ -11,7 +11,7 @@ from bisect import bisect_left
 from collections import namedtuple
 
 from devbox import redact
-from devbox.agents import usage
+from devbox import usage
 from devbox.store import counter_spool
 from devbox.store import telemetry_catalog as catalog
 

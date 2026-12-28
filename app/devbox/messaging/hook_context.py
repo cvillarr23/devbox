@@ -14,7 +14,8 @@ import os
 import time
 
 from devbox.widgets import journal, widgets
-from devbox.agents import usage
+from devbox import usage
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store, settings_registry, user_config
 
 START_BUDGET = 1200
@@ -101,7 +102,7 @@ def mirror_for(name):
     status = journal.status_item(widgets.read(name, "status")["items"]) or {}
     return {
         "uid": store.read_meta(name).get("uid") or "",
-        "model": (store.read_resume(name) or {}).get("model") or "",
+        "model": (agent_state.read_resume(name) or {}).get("model") or "",
         "is_pm": bool(store.children(name)),
         "settings": {**{k: _setting_local(k) for k in SETTING_DEFAULTS}, **_context_levels_local()},
         "status": {k: str(status.get(k) or "") for k in journal.STATUS_FIELDS},
@@ -143,7 +144,7 @@ def _is_pm(name):
 def _launch_model(name):
     """The model NAME's agent was launched with, as recorded for resume: the session's own, or the mirror's on a remote target."""
     mirror = _mirror(name)
-    return (mirror.get("model") if mirror else (store.read_resume(name) or {}).get("model")) or ""
+    return (mirror.get("model") if mirror else (agent_state.read_resume(name) or {}).get("model")) or ""
 
 
 def _need(item, name):

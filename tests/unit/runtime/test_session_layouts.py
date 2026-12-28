@@ -8,6 +8,7 @@ import pytest
 from devbox.runtime import runtime
 from devbox.runtime import spawn
 from devbox.runtime import succession
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import pane_layouts
 from devbox.store import settings_registry
@@ -162,7 +163,7 @@ async def test_an_existing_session_keeps_the_default_layout_file(rt, zellij, hom
                           'target': {'type': 'local'}, 'cwd': str(home)}
     settings_registry.update({'sessions.layouts': {'manual': 'one'}})
     await rt.ensure('old', 'local', str(home))
-    assert store.read_panes('old') is None
+    assert agent_state.read_panes('old') is None
     assert spawn.terminal_command('old', '/layout.kdl')[-3] == '/layout.kdl'
 
 

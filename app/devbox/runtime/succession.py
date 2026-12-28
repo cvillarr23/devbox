@@ -11,6 +11,7 @@ import asyncio
 import re
 import time
 
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import providers
 from devbox.widgets import journal
@@ -92,7 +93,7 @@ def _recorded_provider(rt, caller):
     """The provider CALLER was spawned on, once its record matches the Settings entry (see provider_of); None for
     the plan. The gateway's entry has it; a local session from before the entry kept it has only its spawn.json."""
     entry = rt.sessions[caller]
-    recorded = entry.get('provider') or (store.read_spawn(caller) if entry['target']['type'] == 'local' else {})
+    recorded = entry.get('provider') or (agent_state.read_spawn(caller) if entry['target']['type'] == 'local' else {})
     return child_session.provider_of(recorded)
 
 

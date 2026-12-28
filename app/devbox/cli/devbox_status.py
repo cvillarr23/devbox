@@ -23,13 +23,14 @@ import sys
 import traceback
 
 from devbox.store import counter_spool  # noqa: E402
+from devbox.agents import agent_state  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import counter_spool  # noqa: E402
 from devbox.messaging import adapters, hook_context, messages  # noqa: E402
 from devbox.widgets import todo  # noqa: E402
 from devbox.agents import agent_process  # noqa: E402
 from devbox.agents import proc_info  # noqa: E402
-from devbox.agents import hook_signals  # noqa: E402
+from devbox import hook_signals  # noqa: E402
 from devbox.agents.current_session import detect, SessionDetectionError  # noqa: E402
 
 SHELLS = {"sh", "bash", "dash", "zsh", "fish"}
@@ -71,7 +72,7 @@ def cmd_hook(agent):
         return
     # A background job reports to the pane it's attached from (`claude
     # attach <id>`), not the one it happened to be launched in.
-    target = store.attached_pane(payload.get("session_id")) if agent == "claude" else None
+    target = agent_state.attached_pane(payload.get("session_id")) if agent == "claude" else None
     session, pane = target or (os.environ.get("ZELLIJ_SESSION_NAME"), os.environ.get("ZELLIJ_PANE_ID"))
     process = agent_process.locate(agent, payload, session, pane)
     if process and _foreign_claude(agent, process, session):
@@ -80,7 +81,7 @@ def cmd_hook(agent):
         session, pane = process["session"], process["pane"]
     if not session or not pane or not store.valid_name(session):
         return
-    store.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
+    agent_state.record_agent_event(session, pane, agent, payload, process["pid"] if process else agent_pid())
     _record_signals(agent, payload, session, pane)
     _record_spawn_time(agent, payload, session)
     _count_telemetry(payload, session)
@@ -92,7 +93,7 @@ def _record_signals(agent, payload, session, pane):
     """Progress signals (hook_signals). Extra: a failure never costs the pane its state update or the
     message delivery."""
     try:
-        store.record_hook_signal(session, pane, agent, payload)
+        agent_state.record_hook_signal(session, pane, agent, payload)
     except Exception as exc:
         counter_spool.append_exception(session, "hook", exc)
         if os.environ.get("DEVBOX_STATUS_DEBUG"):
@@ -265,7 +266,7 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     hp = sub.add_parser("hook")
-    hp.add_argument("--agent", required=True, choices=store.AGENTS)
+    hp.add_argument("--agent", required=True, choices=agent_state.AGENTS)
     sp = sub.add_parser("show")
     sp.add_argument("--session", help="session name (default: automatic detection)")
     args = p.parse_args()
@@ -275,7 +276,7 @@ def main():
             session = detect(args.session)["session"]
         except SessionDetectionError as exc:
             p.error(str(exc))
-        print(json.dumps(store.session_status(session), indent=2))
+        print(json.dumps(agent_state.session_status(session), indent=2))
         return
     try:
         cmd_hook(args.agent)

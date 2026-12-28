@@ -11,6 +11,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
+from devbox.agents import agent_state  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import events  # noqa: E402
 from devbox.messaging import messages  # noqa: E402
@@ -55,11 +56,11 @@ def allow(monkeypatch, on=True):
 
 async def pending(rt, name, kind="plan"):
     """A pending prompt of KIND in NAME's pane 0, as the hub sees it."""
-    store.record_agent_event(name, "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
+    agent_state.record_agent_event(name, "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
     if kind == "plan":
-        record = store.write_prompt(name, "0", "claude", "plan", plan={"text": "Step 1: fix it", "path": ""})
+        record = agent_state.write_prompt(name, "0", "claude", "plan", plan={"text": "Step 1: fix it", "path": ""})
     else:
-        record = store.write_prompt(name, "0", "claude", "permission",
+        record = agent_state.write_prompt(name, "0", "claude", "permission",
                                     permission={"tool": "Bash", "summary": "x", "input": {"command": "ls"}})
     await rt.hub.tick()
     return record
@@ -76,7 +77,7 @@ async def test_refused_while_the_setting_is_off(rt, term):
         await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes_auto"})
     assert term.keys == [] and answers("child") == []
     assert answers("pm")[0]["result"].startswith("refused:")
-    assert store.read_prompt("child", "0")["status"] == "pending"
+    assert agent_state.read_prompt("child", "0")["status"] == "pending"
     with pytest.raises(runtime.Refused, match="pm.approve_child_plans"):  # a malformed id is refused the same way
         await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": "bad", "choice": "yes_auto"})
 
@@ -131,7 +132,7 @@ async def test_permission_prompts_and_other_choices_stay_the_users(rt, term, mon
     record = await pending(rt, "child", "permission")
     with pytest.raises(runtime.Refused, match="Only plan prompts"):
         await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes_auto"})
-    store.clear_prompt("child", "0", record["id"])
+    agent_state.clear_prompt("child", "0", record["id"])
     record = await pending(rt, "child")
     with pytest.raises(runtime.Refused, match="Only plan prompts"):
         await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes"})
@@ -198,9 +199,9 @@ async def test_a_user_typing_lease_makes_it_busy_even_for_a_helper_without_typin
 @pytest.mark.asyncio
 async def test_a_long_plan_is_journaled_whole_across_entries(rt, term, monkeypatch):
     allow(monkeypatch)
-    store.record_agent_event("child", "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
+    agent_state.record_agent_event("child", "0", "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "x"}, ME)
     plan = "".join("line %05d\n" % i for i in range(1500))  # 16500 characters
-    record = store.write_prompt("child", "0", "claude", "plan", plan={"text": plan, "path": ""})
+    record = agent_state.write_prompt("child", "0", "claude", "plan", plan={"text": plan, "path": ""})
     await rt.hub.tick()
     await rt.operation("pm", "prompt-answer", {"child": "child", "prompt_id": record["id"], "choice": "yes_manual"})
     items = widgets.read("child", "journal", "plan")["items"]

@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.agents import agent_process
 from devbox.agents import listen_ports
 from devbox.ci import ci_waits
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.store import events
 from devbox.messaging import messages
@@ -68,7 +69,7 @@ def add(rt, name, parent='', kind='local', cwd='/'):
 def event(rt, name, hook, pane='0', **extra):
     """A hook of NAME's agent, in the folder the gateway made when the session started."""
     Path(store.session_dir(name)).mkdir(parents=True, exist_ok=True)
-    store.record_agent_event(name, pane, 'claude', {'hook_event_name': hook, **extra}, ME)
+    agent_state.record_agent_event(name, pane, 'claude', {'hook_event_name': hook, **extra}, ME)
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ def prompts(monkeypatch):
     """Pending prompt records by (session, pane), attached the way prompt capture attaches them:
     as `agents[i].prompt` in session_status (on the gateway and on the helper alike)."""
     records = {}
-    real = store.session_status
+    real = agent_state.session_status
 
     def session_status(name, discovered=None, create=True):
         status = real(name, discovered)
@@ -84,7 +85,7 @@ def prompts(monkeypatch):
             if (name, agent['pane']) in records:
                 agent['prompt'] = records[name, agent['pane']]
         return status
-    monkeypatch.setattr(store, 'session_status', session_status)
+    monkeypatch.setattr(agent_state, 'session_status', session_status)
     return records
 
 
@@ -974,7 +975,7 @@ def test_archive_stamps_the_bundle_hash():
 
 @pytest.mark.asyncio
 async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, prompts, monkeypatch):
-    from devbox.agents import usage
+    from devbox import usage
     levels = {'child': None, 'loose': 'high'}
     add(rt, 'pm')
     add(rt, 'child', parent='pm:0')
@@ -984,7 +985,7 @@ async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, p
     event(rt, 'loose', 'UserPromptSubmit')
     monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {'level': levels[status['name']], 'pct': 85, 'context': 1}
                         if status.get('name') in levels else None)
-    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered, create: {'name': name, 'state': 'idle', 'agents': []})
+    monkeypatch.setattr(status_hub.agent_state, 'session_status', lambda name, discovered, create: {'name': name, 'state': 'idle', 'agents': []})
     await rt.hub.tick()
     assert events.read('pm', 'context_high') == []  # the first tick only seeds
     levels['child'] = 'high'
@@ -1001,7 +1002,7 @@ async def test_a_child_crossing_context_high_is_logged_once_for_the_parent(rt, p
 
 @pytest.mark.asyncio
 async def test_only_a_pm_child_is_named_for_context_high(rt, prompts, monkeypatch):
-    from devbox.agents import usage
+    from devbox import usage
     levels = {'worker': None, 'sub-pm': None}
     add(rt, 'pm')
     add(rt, 'worker', parent='pm:0')
@@ -1009,7 +1010,7 @@ async def test_only_a_pm_child_is_named_for_context_high(rt, prompts, monkeypatc
     add(rt, 'leaf', parent='sub-pm:0')
     monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {'level': levels[status['name']], 'pct': 90, 'context': 1}
                         if status.get('name') in levels else None)
-    monkeypatch.setattr(status_hub.store, 'session_status', lambda name, discovered, create: {'name': name, 'state': 'idle', 'agents': []})
+    monkeypatch.setattr(status_hub.agent_state, 'session_status', lambda name, discovered, create: {'name': name, 'state': 'idle', 'agents': []})
     await rt.hub.tick()
     levels.update(worker='high', **{'sub-pm': 'high'})
     await rt.hub.tick()
@@ -1046,7 +1047,7 @@ async def test_a_child_stuck_in_an_uninterruptible_wait_is_flagged_and_reported(
 
 
 def signal(name, hook, pane='0', **extra):
-    store.record_hook_signal(name, pane, 'claude', {'hook_event_name': hook, 'session_id': 'c1', **extra})
+    agent_state.record_hook_signal(name, pane, 'claude', {'hook_event_name': hook, 'session_id': 'c1', **extra})
 
 
 def logged(name):
@@ -1287,12 +1288,12 @@ async def test_ticks_are_timed_and_a_failed_one_is_counted(rt, monkeypatch, caps
 @pytest.mark.asyncio
 async def test_the_hub_keeps_each_sessions_sidecar_on_its_worker_thread(rt, monkeypatch):
     import threading
-    from devbox.agents import usage
+    from devbox import usage
     from devbox.store import stats
     totals = {'input': 100, 'output': 10, 'read': 0, 'write_5m': 0, 'write_1h': 0}
     add(rt, 'one')
     store.update_meta('one', {'title': 't'})
-    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+    monkeypatch.setattr(status_hub.agent_state, 'session_status', _usage_status)
     monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {
         'model': 'claude-opus-5-5', 'totals': totals, 'models': {'claude-opus-5-5': {'totals': totals, 'cost': 0.1}}})
     writes, real = [], stats.record
@@ -1314,7 +1315,7 @@ async def test_a_failed_sidecar_write_does_not_fail_the_tick(rt, monkeypatch, ca
     from devbox.store import stats
     add(rt, 'one')
     store.update_meta('one', {'title': 't'})
-    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+    monkeypatch.setattr(status_hub.agent_state, 'session_status', _usage_status)
 
     def broken(*args, **kwargs):
         raise OSError('disk full')
@@ -1418,7 +1419,7 @@ async def test_a_child_with_only_a_run_watch_holds_and_is_not_stalled(rt):
 
 @pytest.mark.asyncio
 async def test_a_provider_session_shows_its_provider_and_a_chip_priced_by_its_model_list(rt, monkeypatch):
-    from devbox.agents import usage
+    from devbox import usage
     from devbox.runtime import provider_models
     totals = {'input': 1000, 'output': 1000, 'read': 0, 'write_5m': 0, 'write_1h': 0}
     add(rt, 'cheap')
@@ -1426,8 +1427,8 @@ async def test_a_provider_session_shows_its_provider_and_a_chip_priced_by_its_mo
     add(rt, 'far', kind='ssh')
     rt.sessions['cheap']['provider'] = _provider_record('ogo', 'glm-5.3')
     rt.sessions['far']['provider'] = _provider_record('ogo', 'glm-5.3')
-    store.write_spawn('plan', {'agent': 'claude', 'model': 'sonnet', 'provider': 'ogo'})  # the agent can write this
-    monkeypatch.setattr(status_hub.store, 'session_status', _usage_status)
+    agent_state.write_spawn('plan', {'agent': 'claude', 'model': 'sonnet', 'provider': 'ogo'})  # the agent can write this
+    monkeypatch.setattr(status_hub.agent_state, 'session_status', _usage_status)
     monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: {
         'context': 92_000, 'model': 'glm-5.3', 'totals': totals, 'cost': None, 'pct': 46, 'level': None,
         'models': {'glm-5.3': {'totals': totals, 'cost': None}}})
@@ -1551,7 +1552,7 @@ def end_before_lock(monkeypatch, rt, name):
 def dead_agent(rt, name):
     """A record of an agent whose process is gone, as a kill leaves it."""
     event(rt, name, 'Stop')
-    record = Path(store._agents_dir(name), '0.json')
+    record = Path(agent_state._agents_dir(name), '0.json')
     record.write_text(json.dumps({**json.loads(record.read_text()), 'pid': 2 ** 22 + 1}))
 
 
@@ -1561,10 +1562,10 @@ def codex(monkeypatch):
     process = {'agent': 'codex', 'session': 'kid', 'pane': '0', 'pid': ME, 'pid_start': 'x', 'cwd': '/', 'resumed': ''}
     monkeypatch.setattr(agent_process, 'processes', lambda: [process])
     monkeypatch.setattr(agent_process, 'identity', lambda pid: 'x')
-    monkeypatch.setattr(store.codex_daemon, 'threads', lambda: [{'id': 't1'}])
-    monkeypatch.setattr(store.codex_daemon, 'match', lambda *args: {'id': 't1'})
-    monkeypatch.setattr(store.codex_daemon, 'state', lambda thread: 'waiting')
-    monkeypatch.setattr(store.codex_daemon, 'waiting_on', lambda thread: 'permission')
+    monkeypatch.setattr(agent_state.codex_daemon, 'threads', lambda: [{'id': 't1'}])
+    monkeypatch.setattr(agent_state.codex_daemon, 'match', lambda *args: {'id': 't1'})
+    monkeypatch.setattr(agent_state.codex_daemon, 'state', lambda thread: 'waiting')
+    monkeypatch.setattr(agent_state.codex_daemon, 'waiting_on', lambda thread: 'permission')
 
 
 @pytest.mark.asyncio
@@ -1601,8 +1602,8 @@ async def test_a_codex_session_without_hooks_or_a_folder_still_gets_its_daemon_r
     add(rt, 'kid')
     await rt.hub.tick()
     await rt.hub.tick()
-    assert store.read_prompt('kid', '0')['type'] == 'permission'
-    assert Path(store._agents_dir('kid'), '0.json').exists()
+    assert agent_state.read_prompt('kid', '0')['type'] == 'permission'
+    assert Path(agent_state._agents_dir('kid'), '0.json').exists()
 
 
 def test_reading_the_uid_of_a_session_that_ends_meanwhile_gives_none(rt, monkeypatch):

@@ -32,8 +32,8 @@ Module names stay the same as in the flat layout, so a move shows up as a pure r
 
 | Package | Responsibility | Modules |
 |---|---|---|
-| `agents` | Knowledge of Claude and Codex processes and panes: finding agents, the Codex daemon, prompt detection and answers, pane input, usage | `agent_process` `proc_info` `codex_daemon` `pane_input` `prompt_templates` `prompt_answer` `current_session` `session_details` `usage` |
 | `store` | Persistent state and configuration: sessions, user config, the settings registry, environments, work items, the event log, migrations | `devbox_store` `environments` `user_config` `settings_registry` `work_items` `events` `migrate_sessions` |
+| `agents` | Knowledge of Claude and Codex processes and panes: finding agents, the state their hooks report, the Codex daemon, prompt detection and answers, pane input | `agent_state` `agent_process` `proc_info` `codex_daemon` `pane_input` `prompt_templates` `prompt_answer` `current_session` `session_details` |
 | `secrets` | OpenBao/Vault and GitHub logins, tokens, elevation and the loopback OIDC relay | `auth_relay` `bao_login` `gh_login` `gh_targets` `gh_token` `bao_elevate` `vault_token` `ssh_elevated` `secrets_config` |
 | `ci` | The PR watcher and CI waits (round 2, from `messaging`) | `pr_watcher` `ci_waits` |
 | `messaging` | Messages between sessions, routing, hook context | `messages` `message_router` `hook_context` |
@@ -56,28 +56,25 @@ Package-level imports, from an AST scan of every `import` in `app/`:
 
 ```mermaid
 graph TD
-  cli --> gateway & remote & runtime & install & messaging & widgets & secrets & store & agents
-  gateway --> runtime & install & messaging & widgets & secrets & store & agents
-  remote --> runtime & install & messaging & secrets & store & agents
-  runtime --> ci & install & messaging & widgets & secrets & store & agents
+  cli --> remote & runtime & install & messaging & widgets & secrets & agents & store
+  gateway --> runtime & install & ci & messaging & widgets & secrets & agents & store
+  remote --> runtime & install & messaging & secrets & agents & store
+  runtime --> install & ci & messaging & widgets & secrets & agents & store
   install --> messaging & secrets & store
-  ci --> messaging & widgets & store
-  messaging --> widgets & store & agents
+  ci --> messaging & widgets & secrets & store
+  messaging --> widgets & agents & store
   widgets --> store
   secrets --> store
-  store <--> agents
+  agents --> store
 ```
 
 The packages form layers. Each one imports only the packages below it:
 
-`cli` → `gateway` → `remote` → `runtime` → `install` → `ci` → `messaging` → `widgets` → `secrets` → `store` ⇄ `agents`
+`cli` → `gateway` → `remote` → `runtime` → `install` → `ci` → `messaging` → `widgets` → `secrets` → `agents` → `store`
 
-The one remaining cycle is `store` ⇄ `agents`:
+There are no cycles between packages, and `tests/repo/test_layers.py` fails on a new one. The modules directly in `app/devbox/` (`paths`, `redact`, `usage`, `hook_signals`, `version`) sit below every package and import none.
 
-- `devbox_store` imports `agent_process`, `codex_daemon`, `proc_info` and `prompt_templates` to describe a session's agent.
-- `codex_daemon`, `pane_input`, `current_session`, `session_details` and `prompt_answer` import the store.
-
-`devbox_store` ⇄ `codex_daemon` is already a module-level cycle today, and it works because neither uses the other at import time. The package `__init__.py` files stay empty, so the move adds no new import-time work. Breaking the cycle, for example by moving the agent description out of `devbox_store`, is a follow-up and not part of a move.
+The first moves left `store` ⇄ `agents`, because `devbox_store` also described each session's agent. That code is now `agents.agent_state`, which reads the store; `usage` and `hook_signals` moved below both, since the store's statistics and settings use them. `store` also imported `install.release` for the version, which is now `devbox.version`.
 
 `devbox-notes` is a command of `cli.py`, which `bin/devbox-notes` and the native wrappers run. The standalone `app/devbox-notes` script that no wrapper ran is gone.
 

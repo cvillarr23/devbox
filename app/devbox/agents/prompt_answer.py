@@ -4,7 +4,7 @@ Runs where Zellij runs: in the server for local sessions, in the remote
 helper for sessions on a target. Each answer goes through four steps:
 
 1. Claim: the prompt record must have the id the user answered and no other
-   answer may hold it (devbox_store.claim_prompt).
+   answer may hold it (agent_state.claim_prompt).
 2. Look: dump the pane's screen and check it with prompt_templates.resolve.
 3. Type the keys that step resolved to. Look and type repeat for every step,
    so a dialog that moves on part way stops the answer instead of taking keys
@@ -27,6 +27,7 @@ None, "reason"}, {"result": "busy", "reason"} or {"result": "failed",
 """
 import time
 
+from devbox.agents import agent_state
 from devbox.store import devbox_store as store
 from devbox.agents import pane_input
 from devbox.agents import prompt_templates as templates
@@ -43,7 +44,7 @@ class Unreachable(RuntimeError):
 def pane_of(prompt_id):
     """The pane a prompt id ("<pane>-<seq>") belongs to."""
     pane, _, seq = str(prompt_id).rpartition("-")
-    if not store.PANE_RE.match(pane) or not seq.isdigit():
+    if not agent_state.PANE_RE.match(pane) or not seq.isdigit():
         raise ValueError("invalid prompt id: %r" % (prompt_id,))
     return pane
 
@@ -56,7 +57,7 @@ def answer(name, prompt_id, given, attach=None, sleep=time.sleep):
     with store.typing_lock(name):
         if store.typing_held(name):
             return {"result": "busy", "reason": "user typing"}
-        state, record = store.claim_prompt(name, pane, prompt_id)
+        state, record = agent_state.claim_prompt(name, pane, prompt_id)
         if state == "stale":
             return {"result": "stale", "prompt": record, "reason": "prompt changed"}
         kind = record.get("type")
@@ -65,32 +66,32 @@ def answer(name, prompt_id, given, attach=None, sleep=time.sleep):
         try:
             plan = templates.steps(record, given)
         except ValueError:
-            store.release_claim(name, pane, prompt_id)
+            agent_state.release_claim(name, pane, prompt_id)
             raise
         result = _deliver(name, pane, record, plan, attach, sleep)
         if result["result"] != "delivered":
-            store.release_claim(name, pane, prompt_id)
+            agent_state.release_claim(name, pane, prompt_id)
         else:
             choice = templates._choice(record.get("agent"), kind, given.get("choice"))
             if choice and choice.get("resolves_without_hook"):
-                store.clear_prompt(name, pane, prompt_id)  # no hook will report it (Claude's plain No)
+                agent_state.clear_prompt(name, pane, prompt_id)  # no hook will report it (Claude's plain No)
         if result["result"] == "stale":
-            result["prompt"] = store.read_prompt(name, pane)
+            result["prompt"] = agent_state.read_prompt(name, pane)
         return {**result, "prompt_type": kind}
 
 
 def input_line(name, pane, text, attach=None, sleep=time.sleep):
     """Type TEXT as a new line into NAME's idle agent in PANE."""
     pane = str(pane)
-    if not store.PANE_RE.match(pane):
+    if not agent_state.PANE_RE.match(pane):
         raise ValueError("invalid pane id: %r" % (pane,))
     if not isinstance(text, str):
         raise ValueError("text must be a string")
     with store.typing_lock(name):
         if store.typing_held(name):
             return {"result": "busy", "reason": "user typing", "prompt_type": "input"}
-        agents = [a for a in store.session_status(name)["agents"] if a.get("pane") == pane]
-        pending = store.read_prompt(name, pane)
+        agents = [a for a in agent_state.session_status(name)["agents"] if a.get("pane") == pane]
+        pending = agent_state.read_prompt(name, pane)
         if not agents or pending or any(a.get("state") not in ("idle", "done") for a in agents):
             return {"result": "stale", "prompt": pending, "reason": "agent is not idle", "prompt_type": "input"}
         record = {"agent": agents[0].get("agent"), "type": "input"}
@@ -104,7 +105,7 @@ def _deliver(name, pane, record, plan, attach, sleep):
         with (attach or pane_input.attached)(name) as pane_io:
             dialog = None  # the last step that named the dialog on screen
             for i, step in enumerate(plan):
-                if i and prompt_id and not store.renew_claim(name, pane, prompt_id):
+                if i and prompt_id and not agent_state.renew_claim(name, pane, prompt_id):
                     return {"result": "stale", "reason": "prompt resolved during the answer"}
                 if "expect" in step or "expect_text" in step:
                     dialog = step

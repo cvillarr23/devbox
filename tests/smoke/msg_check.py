@@ -34,6 +34,7 @@ from pathlib import Path
 APP = os.environ.get('MSGCHK_APP') or ('/opt/devbox/app' if os.path.isdir('/opt/devbox/app') else str(Path(__file__).resolve().parents[2] / 'app'))
 sys.path.insert(0, APP)
 
+from devbox.agents import agent_state  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.messaging import messages  # noqa: E402
 from devbox.agents import pane_input  # noqa: E402
@@ -137,7 +138,7 @@ def hold_terminal(name):
 
 
 def agents(name):
-    return {a['pane']: a for a in store.session_status(name)['agents']}
+    return {a['pane']: a for a in agent_state.session_status(name)['agents']}
 
 
 def log_of(name, pane):

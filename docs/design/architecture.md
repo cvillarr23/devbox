@@ -38,34 +38,39 @@ All package code is in `app/devbox/`, one subpackage per area. The only Python f
 | [`messaging`](../../app/devbox/messaging/README.md) | Messages between sessions, routing, the agent hook's context |
 | [`widgets`](../../app/devbox/widgets/README.md) | The sidebar widget store and the widgets' operations: needs, todo, journal, board |
 | [`secrets`](../../app/devbox/secrets/README.md) | OpenBao/Vault logins, tokens, elevation, the OIDC relay |
+| [`agents`](../../app/devbox/agents/README.md) | Finding Claude and Codex processes, the state their hooks report, reading and answering their prompts, typing into panes |
 | [`store`](../../app/devbox/store/README.md) | Sessions on disk, user config, the settings registry, environments, work items, the event log |
-| [`agents`](../../app/devbox/agents/README.md) | Finding Claude and Codex processes, reading and answering their prompts, typing into panes, usage |
 
 `app/devbox/paths.py` has `APP_ROOT`, the directory that holds the launchers. Code that needs a file of its own (`web/`, `devbox-status`, the bundle's `layout.kdl`) builds the path from it, not from `__file__`.
 
-`app/devbox/redact.py` strips secrets, email addresses and home directories from text. It imports nothing from devbox, so any package can use it: bug reports and the hook signals that leave a target both go through it.
+The other modules there are shared by packages at different levels:
+
+- `redact.py` strips secrets, email addresses and home directories from text, for bug reports and for the hook signals that leave a target.
+- `usage.py` reads token usage from transcripts and estimates its cost.
+- `hook_signals.py` turns hook payloads into progress signals and the harness version.
+- `version.py` names the devbox release this code belongs to.
 
 ## What may import what
 
 The packages form layers. A package imports only the packages below it:
 
-`cli` → `gateway` → `remote` → `runtime` → `install` → `ci` → `messaging` → `widgets` → `secrets` → `store` ⇄ `agents`
+`cli` → `gateway` → `remote` → `runtime` → `install` → `ci` → `messaging` → `widgets` → `secrets` → `agents` → `store`
 
 ```mermaid
 graph TD
-  cli --> gateway & remote & runtime & install & messaging & widgets & secrets & store & agents
-  gateway --> runtime & install & messaging & widgets & secrets & store & agents
-  remote --> runtime & install & messaging & secrets & store & agents
-  runtime --> ci & install & messaging & widgets & secrets & store & agents
+  cli --> remote & runtime & install & messaging & widgets & secrets & agents & store
+  gateway --> runtime & install & ci & messaging & widgets & secrets & agents & store
+  remote --> runtime & install & messaging & secrets & agents & store
+  runtime --> install & ci & messaging & widgets & secrets & agents & store
   install --> messaging & secrets & store
-  ci --> messaging & widgets & store
-  messaging --> widgets & store & agents
+  ci --> messaging & widgets & secrets & store
+  messaging --> widgets & agents & store
   widgets --> store
   secrets --> store
-  store <--> agents
+  agents --> store
 ```
 
-`store` ⇄ `agents` is the one known cycle: the store describes a session's agent, and several agent modules read the store. Their `__init__.py` files stay empty, so neither side runs code at import time.
+There are no cycles between packages. The modules directly in `app/devbox/` sit below all of them and import no package. `tests/repo/test_layers.py` checks both rules.
 
 ## Launchers
 

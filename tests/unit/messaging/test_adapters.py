@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from devbox.store import devbox_store as store
+from devbox.agents import agent_state
 from devbox.messaging import adapters, messages
 from devbox.runtime import runtime
 import fake_agent
@@ -56,7 +56,7 @@ def rt(tmp_path, monkeypatch, utc):
     for name in ('pm', *AGENTS):
         r.sessions[name] = {'name': name, 'port': 7690, 'connection': 'connected', 'environment': 'local',
                             'target': {'type': 'local'}, 'cwd': '/', 'started_at': 1}
-    monkeypatch.setattr(store, 'session_status', lambda n: {'state': 'idle', 'agents': [
+    monkeypatch.setattr(agent_state, 'session_status', lambda n: {'state': 'idle', 'agents': [
         {'pane': '0', 'agent': AGENTS[n], 'state': 'idle'}] if n in AGENTS else []})
     return r
 
