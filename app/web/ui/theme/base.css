@@ -379,6 +379,8 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-seg { display: inline-flex; flex-wrap: wrap; justify-self: start; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; min-height: var(--ctl-h) }
 .dx-seg button { font: 500 var(--fs-sm) var(--font-sans); border: 0; background: var(--surface); color: var(--muted); padding: 0 var(--s-4); cursor: pointer; flex: 1 0 auto; min-height: calc(var(--ctl-h) - 2px); box-shadow: 0 -1px var(--line) }
 .dx-seg button + button { border-left: 1px solid var(--line) }
+/* Inside: the control's overflow clips a ring drawn outside a button. */
+.dx-seg button:focus-visible { outline-offset: -2px }
 .dx-seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg) }
 /* A locked control keeps its pressed option readable and dims the rest. */
 .dx-seg button:disabled { cursor: default }
@@ -453,9 +455,11 @@ summary.dx-rr-sec { cursor: pointer }
 .dx-checks { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5) }
 .dx-checks label { display: flex; align-items: center; gap: var(--s-2) }
 .dx-out { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: var(--s-3); font: var(--fs-xs)/1.5 var(--font-mono); margin: 0 }
-.dx-page .dx-section .bd > [data-key], .dx-page .dx-section .bd > form, .dx-settings .dx-section .bd > [data-key], .dx-settings .dx-section .bd > form { padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line-soft); display: grid; gap: var(--s-3) }
+.dx-page .dx-section .bd > [data-key], .dx-page .dx-section .bd > form, .dx-settings .dx-section .bd > [data-key], .dx-settings .dx-section .bd > form, .dx-service .sb > form { padding: var(--s-3) var(--pad-x); border-top: 1px solid var(--line-soft); display: grid; gap: var(--s-3) }
 .dx-page .dx-section .bd > .dx-field, .dx-page .dx-section .bd > .dx-note, .dx-page .dx-section .bd > .dx-list, .dx-page .dx-section .bd > .dx-actions, .dx-page .dx-section .bd > div,
 .dx-settings .dx-section .bd > .dx-field, .dx-settings .dx-section .bd > .dx-note, .dx-settings .dx-section .bd > .dx-list, .dx-settings .dx-section .bd > .dx-actions, .dx-settings .dx-section .bd > div, .dx-service .sb > [data-key], .dx-service .sb > div, .dx-service .sb > .dx-note { padding: var(--s-3) var(--pad-x) }
+/* The list around them already has the padding. */
+.dx-service .sb .dx-list .dx-row { padding-inline: 0 }
 
 /* Settings in two panes (ui/containers/settings-shell.js): categories on the left, the picked category's
    cards on the right; on a phone one pane at a time, list then detail. */
