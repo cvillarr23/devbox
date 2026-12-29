@@ -2,11 +2,13 @@ mod clipboard;
 #[cfg(debug_assertions)]
 mod csp_check;
 mod gateways;
+mod settings;
 mod terminal;
 
 use std::path::PathBuf;
 
 use gateways::{Gateways, commands};
+use settings::Settings;
 use tauri::webview::PageLoadEvent;
 use tauri::{App, Manager};
 use terminal::{Terminals, commands as terminals};
@@ -28,6 +30,10 @@ fn main() {
             terminals::terminal_pause,
             terminals::terminal_reconnect,
             terminals::terminal_close,
+            terminals::typing_take,
+            terminals::typing_release,
+            settings::terminal_settings,
+            settings::terminal_settings_save,
             clipboard::clipboard_read,
             clipboard::clipboard_write,
             #[cfg(debug_assertions)]
@@ -41,7 +47,9 @@ fn main() {
             }
         })
         .setup(|app| {
-            app.manage(open_gateways(config_dir(app)?));
+            let config = config_dir(app)?;
+            app.manage(Settings::new(config.join("settings.toml")));
+            app.manage(open_gateways(config));
             Ok(())
         });
     #[cfg(debug_assertions)]

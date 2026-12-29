@@ -1,5 +1,5 @@
 // Lets node load the dashboard's ES modules as the browser does: bare specifiers resolve through
-// app/web/ui/importmap.json.
+// app/web/ui/importmap.json, and /static/ is app/web.
 // Import this first, then import components dynamically, since static imports resolve earlier.
 import {registerHooks} from 'node:module';
 import {readFileSync} from 'node:fs';
@@ -15,6 +15,7 @@ registerHooks({
   resolve(specifier, context, next) {
     if (Object.hasOwn(imports, specifier))
       return {url: fileFor(imports[specifier]), format: 'module', shortCircuit: true};
+    if (specifier.startsWith('/static/')) return {url: fileFor(specifier), format: 'module', shortCircuit: true};
     return next(specifier, context);
   },
   load(url, context, next) {

@@ -2,6 +2,7 @@
 // needs a browser.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import '../ui/_load.mjs';
 
 const load = (name) => import(new URL(`../../../desktop/app/ui/terminal/${name}`, import.meta.url).href);
 const {createFlow} = await load('flow-model.js');
@@ -9,6 +10,7 @@ const {oneAtATime} = await load('one-at-a-time.js');
 const {fitGrid, isOnlyMark, overlayOf} = await load('pane-model.js');
 const {clipboardAction, copiedText} = await load('clipboard-model.js');
 const {connectTerminal} = await load('session-terminal.js');
+const {fontStack, parseFontSize} = await load('settings-model.js');
 
 const bytes = (text) => new TextEncoder().encode(text);
 const settle = () => new Promise((resolve) => setTimeout(resolve));
@@ -187,6 +189,60 @@ test('an older connection’s output can’t lift a pause of the new one', async
     ['pause', 7, 1, true],
     ['pause', 7, 2, true],
   ]);
+});
+
+/** Lets the queue send everything that waits, one call after the other. */
+const drain = async () => {
+  for (let i = 0; i < 10; i++) await settle();
+};
+
+test('keys and sizes keep their order, and the answer to a mode goes alone', async () => {
+  const pane = connect();
+  pane.onState({kind: 'open', connection: 1});
+  pane.onOutput(bytes('$'));
+  pane.terminal.type('first'); // goes out at once
+  pane.terminal.type('a');
+  pane.terminal.type('b');
+  pane.terminal.resize({columns: 90, rows: 24});
+  pane.terminal.resize({columns: 100, rows: 24});
+  pane.terminal.type('c');
+  pane.terminal.modeReady(null);
+  pane.terminal.type('d');
+  await drain();
+  assert.deepEqual(pane.sent, [
+    ['input', 7, 'first'],
+    ['input', 7, 'ab'],
+    ['resize', 7, {columns: 100, rows: 24}],
+    ['input', 7, 'c'],
+    ['input', 7, '\x1b]7075;ready\x07'],
+    ['input', 7, 'd'],
+  ]);
+});
+
+test('back from view-only the size goes out again, though it is the same', async () => {
+  const pane = connect();
+  const size = {columns: 80, rows: 24};
+  pane.onState({kind: 'open', connection: 1});
+  pane.onOutput(bytes('$'));
+  pane.terminal.resize(size);
+  pane.terminal.modeReady(null);
+  pane.terminal.wake();
+  pane.terminal.wake();
+  pane.terminal.modeReady(size);
+  await drain();
+  assert.deepEqual(pane.sent, [
+    ['input', 7, '\x1b]7075;ready\x07'],
+    ['input', 7, '\x1b]7075;wake\x07'],
+    ['resize', 7, size],
+    ['input', 7, '\x1b]7075;ready\x07'],
+  ]);
+});
+
+test('a font size is a whole number in range, and typed fonts can’t break the CSS', () => {
+  assert.equal(parseFontSize('14'), 14);
+  for (const wrong of ['', '1', '41', '13.5', 'big']) assert.equal(parseFontSize(wrong), null, wrong);
+  assert.equal(fontStack('', 'monospace'), 'monospace');
+  assert.equal(fontStack('Fira Code, "Menlo", ', 'monospace'), '"Fira Code", "Menlo", monospace');
 });
 
 test('a closed terminal draws and sends nothing more', async () => {

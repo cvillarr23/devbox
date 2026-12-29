@@ -55,6 +55,9 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 
 - Closing a pane, or the app, only detaches. The session goes on.
 - When the connection drops, the last screen stays, dimmed and without typing, until the new one arrives.
+- An idle terminal can become view-only when the session is used elsewhere. It then shows the session at its own size, scaled to fit, until you type, click or scroll in it.
+- While you type, devbox holds back what it would type into the session itself.
+- The button in the header opens the settings: font, font size and Option as Meta. They apply to every terminal at once, and are in `settings.toml` in the app's configuration folder, as `font_family`, `font_size` and `option_as_meta` in the table `[terminal]`.
 - Copy and paste are Cmd+C and Cmd+V on macOS, and Ctrl+Shift+C and Ctrl+Shift+V on Linux. A program in the terminal can copy text (OSC 52), but it can't read the clipboard.
 
 ## Checks

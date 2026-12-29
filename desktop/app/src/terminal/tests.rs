@@ -316,8 +316,10 @@ async fn output_and_input_pass_through_in_order() {
     for command in sent {
         app.terminals.send(page.pane, command);
     }
-    // The same size again and another connection's pause are left out.
-    for message in ["0ls\r", r#"1{"columns":120,"rows":40}"#, "2", "3"] {
+    // The same size goes out again: the gateway ignores one that comes while the terminal is view-only.
+    // Another connection's pause is left out.
+    let resize = r#"1{"columns":120,"rows":40}"#;
+    for message in ["0ls\r", resize, resize, "2", "3"] {
         assert_eq!(read(&mut socket).await, message);
     }
 }
@@ -367,6 +369,14 @@ async fn a_session_that_is_not_connected_waits_for_the_user() {
     reconnect(&app.gateways, &session("u1")).await.unwrap();
     let asked = soon(server.reconnects.recv()).await.unwrap();
     assert_eq!(asked, "/api/sessions/api/reconnect");
+    release_typing(&app.gateways, &session("u0"), "h")
+        .await
+        .unwrap(); // ended: nothing is asked
+    take_typing(&app.gateways, &session("u1"), "h")
+        .await
+        .unwrap();
+    let asked = soon(server.reconnects.recv()).await.unwrap();
+    assert_eq!(asked, "/api/sessions/api/typing");
     server.send(event("patch", &node("u1", "starting")));
     page.until(State::Starting).await;
     server.send(event("patch", &node("u1", "connected")));

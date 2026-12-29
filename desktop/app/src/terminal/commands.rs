@@ -73,6 +73,27 @@ pub async fn terminal_reconnect(
     super::reconnect(&gateways, &Session { gateway, uid }).await
 }
 
+/// Takes or renews the typing lease of a session. `holder` is an id that the page picks once.
+#[tauri::command]
+pub async fn typing_take(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+    holder: String,
+) -> Result<(), Problem> {
+    super::take_typing(&gateways, &Session { gateway, uid }, &holder).await
+}
+
+#[tauri::command]
+pub async fn typing_release(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+    holder: String,
+) -> Result<(), Problem> {
+    super::release_typing(&gateways, &Session { gateway, uid }, &holder).await
+}
+
 /// Closes a pane. The session goes on.
 #[tauri::command]
 pub async fn terminal_close(terminals: State<'_, Terminals>, pane: u32) -> Result<(), Problem> {

@@ -16,6 +16,23 @@ const setup = () => {
   return {calls, leases};
 };
 
+test('a page with its own transport sends no request, and a failed take is dropped', async () => {
+  const sent = [];
+  const send = async (session, action) => {
+    sent.push([session, action]);
+    return action !== 'take';
+  };
+  const fetch = () => assert.fail('it must not use HTTP');
+  const leases = create({holder: 'tab-1', fetch, send});
+  await leases.event('pm', 'key');
+  await leases.event('pm', 'tick');
+  assert.equal(leases.holding('pm'), false);
+  assert.deepEqual(sent, [
+    ['pm', 'take'],
+    ['pm', 'release'],
+  ]);
+});
+
 test('a key takes the lease on that session and a blur drops it', async () => {
   const {calls, leases} = setup();
   await leases.event('pm', 'key');

@@ -50,7 +50,8 @@ pub fn write(path: &Path, gateways: &[Saved]) -> Result<(), String> {
     replace(path, &text).map_err(|e| e.to_string())
 }
 
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+/// Writes a whole file in one step, and its folder if there is none.
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }

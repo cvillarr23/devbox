@@ -27,6 +27,7 @@ use keychain::{Keychain, SystemKeychain};
 use problem::NEEDED_VERSION;
 
 pub use connection::Listed;
+pub use file::replace;
 pub use problem::Problem;
 
 /// How often an open connection checks its token, and a gateway that is too old is looked at again.
