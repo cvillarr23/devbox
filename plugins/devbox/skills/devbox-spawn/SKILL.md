@@ -20,8 +20,20 @@ Flags: `--name`, `--environment` (default: yours), `--cwd DIR` or `--worktree BR
 
 The parent link is taken from your detected session, never from an argument. Without a detected session the child is top-level. A parent can have a limited number of live children: `DEVBOX_SPAWN_LIMIT`, else `[spawn] limit` in `~/.config/devbox/config.toml` (default 5, `0` = unlimited); past that spawn refuses, so end or reuse a child first.
 
+## Picking a model
+Run `devbox models` once before you spawn. It answers with a pick when a provider with low-cost models is set up. Then take the first row that fits:
+
+| Work | Flags |
+|---|---|
+| Security, secrets, logins, concurrency, releases, design, a change across repos, or a coordinator | `--model opus` |
+| A bug whose cause isn't known, a change across several parts, or an unclear spec | `--model sonnet` |
+| A bug with a known cause, tests, CRUD, a small feature that follows an existing pattern, docs, renames; `devbox models` has a pick | `--provider ID --model auto --permission-mode plan` |
+| The same small work; `devbox models` has no pick | `--model sonnet` |
+
+`ID` is the provider `devbox models` names. When the environment has a `default_provider`, add `--provider plan` to the `opus` and `sonnet` rows, or they run on that provider. Read a low-cost child's plan before it writes code. After one failed fix round, give the work to `--model sonnet`. The code goes to the provider and the model's host, so stay on the plan for a repo where the user doesn't want that.
+
 ## Picking an agent
-- **claude** (default): coordinators (opus) and most workers (sonnet). It follows a long brief and the parent protocol most reliably.
+- **claude** (default): coordinators and most workers. It follows a long brief and the parent protocol most reliably.
 - **claude on a provider** (`--provider ID`): the same harness on a cheaper model, such as GLM or a local Ollama model. Hooks, prompt cards and messages work as on the plan, but how well the model follows a long brief and uses tools is up to the model, so give it well-specified work. Effort isn't passed. A child never inherits your provider: pass `--provider` to put it on one. `--model auto` lets devbox pick a low-cost model within the limits the user set in Settings, Providers; the spawn prints which. `devbox models` (MCP `provider_models`) lists the candidates with an estimated cost per ticket, a public benchmark score and the context, `*` on the one picked now: read it when a ticket needs more than the pick, and name that model instead. When nothing fits, the spawn is refused with the reason: name a model, use `plan`, or ask the user to change the limits. A provider can have a spending limit: near it, or when the spend can't be read, the spawn prints a warning; once it is reached the spawn is refused. Then use another provider or `plan`, or ask the user to raise the limit; don't retry before the reset time in the error.
 - **codex**: a well-specified, self-contained coding piece, a second model's independent take (a review that should not share your blind spots), or when Claude capacity is the constraint. Leave `--model` unset to use the Codex CLI's configured default.
 - Check Codex is usable before relying on it: `devbox doctor` shows `logins.codex`, and spawn prints a warning when a local `codex login status` reports no login. A provider set up with its own API key can work without a login, so the warning never blocks.
@@ -32,7 +44,7 @@ The parent link is taken from your detected session, never from an argument. Wit
 - Don't spawn for small or strictly serial work; doing it yourself is faster than briefing.
 
 ## Briefing a child
-Use a stronger coordinator (opus) with cheaper children (mostly sonnet). A cheap child needs a real spec, because it can't see your context:
+Use a stronger coordinator with cheaper children (see Picking a model). A cheap child needs a real spec, because it can't see your context:
 1. **Objective**: one or two sentences on the outcome, not the steps.
 2. **Files and contracts**: which files it may change, and the interfaces/behaviour it must preserve or provide.
 3. **Acceptance checks**: exact commands that must pass.
