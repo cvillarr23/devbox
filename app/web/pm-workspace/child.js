@@ -182,6 +182,7 @@ export function initShell() {
 // Tells the page's viewer whether the shell is on screen, and loads its terminal when it may connect. A
 // frame with no layout box waits: it would load at a small size.
 export function syncShell() {
+  if (shellLoad && M.frameReplaced(shellLoad.uid, ws.state.nodes[shellShown])) unloadShell();
   const shown =
     !!shellShown && ws.mode === 'child' && ws.selected === shellShown && !!ws.shellFrame.getClientRects().length;
   shellViewer.set(shellShown ? {[shellShown]: shown} : {});
@@ -189,10 +190,10 @@ export function syncShell() {
 }
 
 async function loadShell(name) {
-  const load = (shellLoad = {});
+  const load = (shellLoad = {uid: (ws.state.nodes[name] || {}).uid});
   const res = await fetch('/api/sessions/' + encodeURIComponent(name)).catch(() => null);
   const info = res && res.ok ? await res.json().catch(() => ({})) : {};
-  if (shellLoad === load && info.port) ws.shellFrame.src = shellViewer.url('/s/' + (info.port - 7690) + '/');
+  if (shellLoad === load && info.uid) ws.shellFrame.src = shellViewer.url('/s/' + info.uid + '/');
 }
 
 function unloadShell() {

@@ -10,7 +10,7 @@ import socket
 
 import aiohttp
 
-FIRST = 7690  # the browser's /s/<slot>/ is the session's port - FIRST
+FIRST = 7690  # a session's slot is its port - FIRST
 PORTS = range(FIRST, FIRST + 100)
 RECORDED_PORT_SECONDS = 2
 

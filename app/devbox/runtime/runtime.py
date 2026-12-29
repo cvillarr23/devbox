@@ -405,12 +405,12 @@ class Runtime:
             entry.pop('restore_pending', None)
         with contextlib.suppress(OSError, ValueError):
             store.stamp_legacy_links(self.sessions)  # uids, and parent_uid on links made before they existed
+        self._record_uids()
         self.membership_requests = {}  # id -> pending adoption request; the user alone accepts one
         self.succeeding = set()  # sessions handing over to a successor (succession.succeed) until they end
         self.killing = set()  # sessions whose kill is under way: nothing may reattach them
         self.children = {}
         self.terminal_bases = {}  # session -> the base path its ttyd serves under
-        self.moved_ports = {}  # port -> the uid of the session that moved off it
         self.local_watch = False  # whether the local Zellij has `zellij watch`, asked at each session start
         self.remotes = {}
         self.remote_states = {}
@@ -441,6 +441,18 @@ class Runtime:
         self.auto_actions = auto_actions.AutoActions()
         self.auth_relay = auth_relay.AuthRelay()
         self.save()
+
+    def _record_uids(self):
+        """A terminal address names a session by uid. Entries saved before they held one get it here, so a
+        session that is not restarted yet is still known by its address."""
+        for name, entry in self.sessions.items():
+            with contextlib.suppress(OSError, ValueError):
+                entry['uid'] = store.ensure_uid(name)
+
+    def session_of_uid(self, uid):
+        """(name, entry) of the session with UID, or (None, None) when none has it. No UID names no session,
+        whichever entries lack one."""
+        return next(((n, v) for n, v in self.sessions.items() if uid and v.get('uid') == uid), (None, None))
 
     def save(self):
         store._atomic_write(str(self.path), json.dumps(self.sessions, indent=2))
@@ -496,14 +508,13 @@ class Runtime:
             if recorded:
                 await terminal_ports.wait_free(recorded)
             port = terminal_ports.first_free(recorded, self._ports_of_others(name))
-            entry = {'name': name, 'environment': target, 'cwd': cwd, 'port': port,
+            uid = store.ensure_uid(name, create=True)  # before any agent runs: hooks never make the session folder
+            entry = {'name': name, 'uid': uid, 'environment': target, 'cwd': cwd, 'port': port,
                      'target': config, 'connection': 'starting', 'started_at': time.time(),
                      **{k: old[k] for k in ('provider', spend_watch.TOLD) if old and old.get(k)},
                      **({'panes': panes} if panes else {})}
             self.sessions[name] = entry
             self.save()
-            store.ensure_uid(name, create=True)  # before any agent runs: hooks never make the session folder
-            self._note_move(name, recorded, port)
             if config['type'] == 'local' and panes:
                 agent_state.write_panes(name, panes)
             if config['type'] == 'local':
@@ -520,15 +531,8 @@ class Runtime:
                 raise
 
     def _ports_of_others(self, name):
-        """The ports NAME may not take: those other sessions have on record, and those another session moved
-        off. A page still open on such a port reconnects by itself, and would type into whoever got it."""
-        uid = store.read_meta(name).get('uid')
-        recorded = {v['port'] for n, v in self.sessions.items() if n != name}
-        return recorded | {port for port, owner in self.moved_ports.items() if owner != uid}
-
-    def _note_move(self, name, left, port):
-        if left and left != port:
-            self.moved_ports[left] = store.ensure_uid(name, create=True)
+        """The ports NAME may not take: those other sessions have on record."""
+        return {v['port'] for n, v in self.sessions.items() if n != name}
 
     async def _start_terminal(self, name, entry):
         """Start NAME's ttyd and wait until it answers. Another program can take the port between the check
@@ -537,7 +541,6 @@ class Runtime:
         while not await self._run_ttyd(name, entry['port']):
             tried.add(entry['port'])
             port = terminal_ports.first_free(None, self._ports_of_others(name) | tried)
-            self._note_move(name, entry['port'], port)
             entry['port'] = port
             self.save()
 
@@ -560,7 +563,7 @@ class Runtime:
         raise RuntimeError('Terminal startup timed out')
 
     def terminal_base(self, name):
-        """The path NAME's ttyd serves under, where the gateway sends what arrives at /s/<slot>."""
+        """The path NAME's ttyd serves under, where the gateway sends what arrives at /s/<uid>."""
         return self.terminal_bases.get(name) or '/s/%d' % (self.sessions[name]['port'] - terminal_ports.FIRST)
 
     @staticmethod

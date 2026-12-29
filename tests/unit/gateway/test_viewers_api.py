@@ -12,6 +12,7 @@ from aiohttp.test_utils import TestServer
 
 from devbox.gateway import server
 
+TERMINAL = '/s/%s/ws' % ('e' * 32)  # session one's terminal, as conftest records it
 DESKTOP, PHONE = 'desktop-1', 'phone-001'
 
 
@@ -67,13 +68,13 @@ async def test_showing_a_session_closes_the_hidden_terminal_of_another_viewer(ga
     client, _ = gateway
     desktop, first = await _viewer(client, DESKTOP, one=False)
     assert first == {'terminals': {'one': 'free'}, 'closed': []}
-    hidden = await client.ws_connect('/s/7/ws?viewer=' + DESKTOP)
+    hidden = await client.ws_connect(TERMINAL + '?viewer=' + DESKTOP)
     assert await _echoes(hidden)
     phone, _ = await _viewer(client, PHONE, one=True)
     message = await hidden.receive(timeout=3)
     assert (message.type, message.data) == (aiohttp.WSMsgType.CLOSE, 1000)
     assert await desktop.receive_json(timeout=3) == {'terminals': {'one': 'shown'}, 'closed': ['one']}
-    shown = await client.ws_connect('/s/7/ws?viewer=' + PHONE)
+    shown = await client.ws_connect(TERMINAL + '?viewer=' + PHONE)
     assert await _echoes(shown)
     await phone.send_json({'terminals': {'one': False}})
     assert (await desktop.receive_json(timeout=3))['terminals'] == {'one': 'recent'}
@@ -85,7 +86,7 @@ async def test_a_hidden_open_is_accepted_and_closed_while_another_viewer_shows_i
     monkeypatch.setattr(server, 'REPORT_WAIT', 0.2)
     await _viewer(client, PHONE, one=True)
     desktop, _ = await _viewer(client, DESKTOP, one=False)
-    refused = await client.ws_connect('/s/7/ws?viewer=' + DESKTOP)
+    refused = await client.ws_connect(TERMINAL + '?viewer=' + DESKTOP)
     message = await refused.receive(timeout=3)
     assert (message.type, message.data) == (aiohttp.WSMsgType.CLOSE, 1000)
     assert (await desktop.receive_json(timeout=3))['closed'] == ['one'] and asked == []
@@ -96,7 +97,7 @@ async def test_an_open_that_overtakes_its_pages_report_is_let_through(gateway):
     client, _ = gateway
     await _viewer(client, PHONE, one=True)
     desktop, _ = await _viewer(client, DESKTOP, one=False)
-    opening = asyncio.create_task(client.ws_connect('/s/7/ws?viewer=' + DESKTOP))
+    opening = asyncio.create_task(client.ws_connect(TERMINAL + '?viewer=' + DESKTOP))
     await asyncio.sleep(0.3)
     assert not opening.done()
     await desktop.send_json({'terminals': {'one': True}})
@@ -106,9 +107,9 @@ async def test_an_open_that_overtakes_its_pages_report_is_let_through(gateway):
 @pytest.mark.asyncio
 async def test_the_viewer_id_does_not_reach_ttyd(gateway):
     client, asked = gateway
-    await client.ws_connect('/s/7/ws?viewer=%s&fontSize=14' % DESKTOP)
-    await client.ws_connect('/s/7/ws?viewer=bad')
-    await client.ws_connect('/s/7/ws?arg=watch&arg=x')  # ttyd would pass it to the terminal's command
+    await client.ws_connect(TERMINAL + '?viewer=%s&fontSize=14' % DESKTOP)
+    await client.ws_connect(TERMINAL + '?viewer=bad')
+    await client.ws_connect(TERMINAL + '?arg=watch&arg=x')  # ttyd would pass it to the terminal's command
     assert asked == ['/s/7/ws?fontSize=14', '/s/7/ws', '/s/7/ws']
 
 

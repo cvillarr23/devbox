@@ -443,7 +443,7 @@ def _page_config():
     The mode is None while it is at its default, so boot.js can tell a theme saved before modes (light,
     dark, system) from one paired with a mode set since.
     """
-    config = {'portStart': 7690, 'publicHost': store.public_base_url(), 'tailnetHost': '',
+    config = {'publicHost': store.public_base_url(), 'tailnetHost': '',
               'bao': bool(secrets_config.addr()), 'baoLabel': secrets_config.label()}
     appearance = {key: settings_registry.get('appearance.' + key) for key in ('theme', 'density')}
     mode = settings_registry.resolve('appearance.mode')
@@ -484,22 +484,33 @@ def page(name):
                         content_type='text/html', headers={'Cache-Control': 'no-store'})
 
 
+def _pinned_elsewhere(request, entry):
+    """True when the address was made for another session than ENTRY, the one that has the name now."""
+    uid = request.query.get('uid')
+    return uid is not None and (not entry or entry.get('uid') != uid)
+
+
 async def view(request):
     rt, name = request.app['runtime'], request.match_info['name']
+    mobile = request.path.startswith('/mobile/')
+    if mobile and _pinned_elsewhere(request, rt.sessions.get(name)):
+        return _session_gone_page()
     if name not in rt.sessions:
         heir = store.successor_of(name, rt.sessions) if store.valid_name(name) else None
         if heir:  # the session handed over (devbox succeed): its page is the successor's now
             raise web.HTTPFound(request.path[:-len(name)] + heir)  # names are [A-Za-z0-9_-]: nothing to quote
         raise web.HTTPNotFound()
-    if request.path.startswith('/mobile/'):
-        entry = request.app['runtime'].sessions[request.match_info['name']]
+    if mobile:
+        entry = rt.sessions[name]
+        if 'uid' not in request.query:  # so that a reload of this page stays on this session
+            raise web.HTTPFound(request.rel_url.update_query(uid=entry['uid']))
         try:
             text = (WEB / 'vendor/driftty/index.html').read_text()
         except FileNotFoundError:
             return web.Response(status=503, text='Mobile client is not installed. Select Desktop in the view toolbar.',
                                 headers={'Cache-Control': 'no-store'})
         # Use only the registered backend, never a client-supplied URL.
-        return web.Response(text=text.replace('<head>', f'<head><meta name="devbox-terminal-base" content="/s/{entry["port"]-7690}">', 1),
+        return web.Response(text=text.replace('<head>', f'<head><meta name="devbox-terminal-base" content="/s/{entry["uid"]}">', 1),
                             content_type='text/html', headers={'Cache-Control': 'no-store'})
     return page('view.html')
 
@@ -574,6 +585,9 @@ async def static(request):
         return web.Response(text=path.read_text(), content_type='text/html', headers={'Cache-Control': 'no-cache'})
     return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
 
+
+SESSION_GONE = 'This session has ended or was replaced.'
+TTYD_OUTPUT = b'0'  # the first byte of a ttyd message that the terminal prints
 
 # Seconds between pings to the browser. Each terminal websocket is a zellij client, and zellij sizes the
 # session to its smallest client: a sleeping phone or a dropped network never sends a close, so without
@@ -679,7 +693,7 @@ async def _terminal_page(request, entry, port):
 
 
 def _ttyd_path(request, name):
-    """The path NAME's ttyd knows for this /s/<slot>/ request."""
+    """The path NAME's ttyd knows for this /s/<uid>/ request."""
     return f"{request.app['runtime'].terminal_base(name)}/{request.match_info['path']}"
 
 
@@ -706,8 +720,9 @@ def _viewer_id(request):
 
 
 def _terminal_query(request):
-    """The query ttyd gets: without the viewer, and without `arg`, which ttyd passes to the terminal's command."""
-    return request.rel_url.without_query_params('viewer', 'arg').query_string
+    """The query ttyd gets: without the viewer and the mobile page's `uid`, and without `arg`, which ttyd
+    passes to the terminal's command."""
+    return request.rel_url.without_query_params('viewer', 'uid', 'arg').query_string
 
 
 async def proxy(request):
@@ -723,12 +738,11 @@ async def _proxied(request):
         port, path, query = 6080, '/' + request.match_info['path'], request.query_string
         env_type = session_name = None
     else:
-        slot = int(request.match_info['slot'])
-        if not 0 <= slot < 100:
-            raise web.HTTPNotFound()
-        port = 7690 + slot
-        session_name, entry = next(((n, v) for n, v in rt.sessions.items() if v['port'] == port), (None, None))
-        if not entry or entry['connection'] != 'connected':
+        session_name, entry = rt.session_of_uid(request.match_info.get('uid'))
+        if not entry:
+            return await _session_gone(request)
+        port = entry['port']
+        if entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
         path, query = _ttyd_path(request, session_name), _terminal_query(request)
         env_type = (entry.get('target') or {}).get('type', 'unknown')
@@ -738,8 +752,8 @@ async def _proxied(request):
     if query:
         url += '?' + query
     client = request.app['client']
-    if request.headers.get('Upgrade', '').lower() == 'websocket':
-        protocols = [p.strip() for p in request.headers.get('Sec-WebSocket-Protocol', '').split(',') if p.strip()]
+    if _is_websocket(request):
+        protocols = _websocket_protocols(request)
         if session_name is None:
             return await _relay_websocket(request, client, url, protocols)
         return await _relay_terminal(request, client, url, protocols, env_type, session_name, _viewer_id(request))
@@ -752,6 +766,38 @@ async def _proxied(request):
         headers = {k: v for k, v in upstream.headers.items()
                    if k.lower() in ('content-type', 'cache-control', 'content-encoding', 'vary')}
         return web.Response(body=await upstream.read(), status=upstream.status, headers=headers)
+
+
+async def _session_gone(request):
+    """The answer at a terminal address that names no session, the slot-numbered addresses of older pages among
+    them. It never reaches a ttyd, so a page left open can't attach to whoever has the port now."""
+    if _is_websocket(request):
+        return await _say_session_gone(request)
+    return _session_gone_page()
+
+
+async def _say_session_gone(request):
+    """Print it on the open terminal and close normally, after which a terminal page waits for the user
+    instead of connecting again by itself."""
+    downstream = web.WebSocketResponse(protocols=_websocket_protocols(request))
+    await downstream.prepare(request)
+    await downstream.send_bytes(TTYD_OUTPUT + SESSION_GONE.encode())
+    await downstream.close()
+    return downstream
+
+
+def _session_gone_page():
+    return web.Response(status=410, content_type='text/html', headers={'Cache-Control': 'no-store'}, text=(
+        '<!doctype html><meta name="viewport" content="width=device-width"><title>Devbox</title>'
+        f'<p>{SESSION_GONE}</p><p><a href="/" target="_top">Open the dashboard</a></p>'))
+
+
+def _is_websocket(request):
+    return request.headers.get('Upgrade', '').lower() == 'websocket'
+
+
+def _websocket_protocols(request):
+    return [p.strip() for p in request.headers.get('Sec-WebSocket-Protocol', '').split(',') if p.strip()]
 
 
 def _preview_slots():
@@ -1057,7 +1103,7 @@ def _refuse_agent_widget_write(request):
         raise widgets.AccessDenied("agents write widgets with 'devbox widget' (the widget operation), not this route")
 
 
-FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers', 'view-only-terminals', 'uploads')  # what /api/info lists for every gateway
+FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers', 'view-only-terminals', 'uploads', 'terminal-uid')  # what /api/info lists for every gateway
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
 
 
@@ -2667,7 +2713,8 @@ def create_app(runtime=None):
     app.router.add_get('/static/user-themes/fonts/{name}', user_theme_font)
     app.router.add_get('/static/{path:.*}', static)
     app.router.add_get(auth_relay.CALLBACK_PATH, auth_callback)
-    app.router.add_route('*', '/s/{slot:\\d+}/{path:.*}', proxy)
+    app.router.add_route('*', '/s/{uid:[0-9a-f]{32}}/{path:.*}', proxy)
+    app.router.add_route('*', '/s/{slot:\\d{1,3}}/{path:.*}', proxy)  # pages from before uid addresses
     app.router.add_route('*', '/browser/{path:.*}', proxy)
     app.router.add_get('/api/info', info)
     app.router.add_get('/api/widgets', lambda _: web.json_response(sorted(p.name for p in (WEB / 'widgets').glob('*.js'))))

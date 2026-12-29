@@ -306,7 +306,7 @@ async def test_graceful_shutdown_marks_connected_sessions_for_restore(state):
 @pytest.mark.asyncio
 async def test_gateway_auth_csrf_and_session_notes(state):
     rt = runtime.Runtime()
-    rt.sessions['one'] = {'name': 'one', 'port': 7690, 'connection': 'stopped', 'environment': 'local', 'target': {'type': 'local'}, 'cwd': str(state), 'started_at': 1}
+    rt.sessions['one'] = {'name': 'one', 'uid': 'e' * 32, 'port': 7690, 'connection': 'stopped', 'environment': 'local', 'target': {'type': 'local'}, 'cwd': str(state), 'started_at': 1}
     rt.save()
     app = server.create_app(rt)
     async with TestClient(TestServer(app)) as client:
@@ -323,7 +323,7 @@ async def test_gateway_auth_csrf_and_session_notes(state):
         assert (await client.put('/api/sessions/one/notes', headers=auth, json={'content': 'first', 'base_version': version})).status == 200
         assert (await client.put('/api/sessions/one/notes', headers=auth, json={'content': 'second', 'base_version': version})).status == 409
         assert (await client.get('/static/%2e%2e/server.py', headers=auth)).status == 404
-        assert (await client.get('/s/0/', headers=auth)).status == 503
+        assert (await client.get('/s/%s/' % ('e' * 32), headers=auth)).status == 503
         r = await client.post('/api/sessions/one/open', headers=auth, json={'url': 'https://example.com', 'target': 'local'})
         assert (await r.json())['status'] == 'pending'
         assert (await client.post('/api/sessions/one/open', headers=auth, json={'url': 'javascript:alert(1)', 'target': 'remote'})).status == 400

@@ -123,15 +123,25 @@ async def test_component_catalog_needs_a_login(dashboard):
 @pytest.mark.asyncio
 async def test_mobile_uses_registered_backend(dashboard):
     client, _ = dashboard
-    response = await client.get('/mobile/one?backend=https://example.com')
+    bare = await client.get('/mobile/one?backend=https://example.com', allow_redirects=False)
+    assert bare.status == 302 and bare.headers['Location'].endswith('&uid=' + 'e' * 32)  # so a reload stays put
+    response = await client.get(bare.headers['Location'])
     assert response.status == 200
     assert response.headers['Cache-Control'] == 'no-store'
     assert response.content_type == 'text/html'
     body = await response.text()
-    assert '<meta name="devbox-terminal-base" content="/s/7">' in body
+    assert '<meta name="devbox-terminal-base" content="/s/%s">' % ('e' * 32) in body
     assert 'https://example.com' not in body
     for name in ('unknown', '%3Cscript%3E'):
         assert (await client.get('/mobile/' + name)).status == 404
+
+
+@pytest.mark.asyncio
+async def test_a_reloaded_mobile_page_never_moves_to_another_session(dashboard):
+    client, rt = dashboard
+    for name in ('one', 'gone'):  # the name has another session now, or none
+        reply = await client.get(f'/mobile/{name}?uid=' + 'd' * 32, allow_redirects=False)
+        assert reply.status == 410 and 'This session has ended or was replaced.' in await reply.text()
 
 
 @pytest.mark.asyncio
@@ -175,7 +185,7 @@ async def test_view_offers_reconnect_and_proxy_text_avoids_dashboard(dashboard):
     assert 'id="reconnect-btn"' in body
     assert 'reconnect from the dashboard' not in body
     assert 'autoReconnect' in (await (await client.get('/static/widgets/20-settings.js')).text())
-    response = await client.get('/s/7/')
+    response = await client.get('/s/%s/' % ('e' * 32))
     assert response.status == 503
     text = await response.text()
     assert 'dashboard' not in text

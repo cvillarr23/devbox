@@ -63,9 +63,9 @@ class Api:
                 raise RuntimeError(f'{method} {path}: {result.get("error", response.status)}')
             return result
 
-    async def type(self, port, keys, settle=1.0):
+    async def type(self, uid, keys, settle=1.0):
         """Send keystrokes to the session's terminal over the ttyd WebSocket."""
-        async with self.client.ws_connect(self.base + f'/s/{port - 7690}/ws', protocols=['tty']) as ws:
+        async with self.client.ws_connect(self.base + f'/s/{uid}/ws', protocols=['tty']) as ws:
             await ws.send_str(json.dumps({'AuthToken': '', 'columns': 100, 'rows': 30}))
             await asyncio.sleep(1.5)
             await ws.send_bytes(b'0' + keys)
@@ -91,7 +91,7 @@ async def seed(args, api):
     await api('PUT', f'/api/sessions/{SESSION}/notes', {'content': NOTE + '\n'})
     await api('POST', '/api/browser', {})
     await api('DELETE', '/api/browser')
-    await api.type(entry['port'], REPLAY_COMMAND.encode() + b'\r', settle=3)
+    await api.type(entry['uid'], REPLAY_COMMAND.encode() + b'\r', settle=3)
     assert _marker_count(args) == 1, 'the seeded command did not run'
     # Zellij writes its session cache about once a minute; give it time so an image that
     # still serializes sessions has something to resurrect.
@@ -109,7 +109,7 @@ async def _assert_stopped(api):
     """After replacement the session is listed but has no terminal until an explicit reconnect."""
     entry = next(s for s in await api('GET', '/api/sessions') if s['name'] == SESSION)
     assert entry['connection'] in ('stopped', 'disconnected'), entry['connection']
-    async with api.client.get(api.base + f'/s/{entry["port"] - 7690}/') as response:
+    async with api.client.get(api.base + f'/s/{entry["uid"]}/') as response:
         assert response.status == 503, response.status
     return entry
 
@@ -123,7 +123,7 @@ async def verify(args, api):
     print('Replaced session waits for explicit reconnect: passed')
     await api('POST', f'/api/sessions/{SESSION}/reconnect', {})
     # Enter is what a user presses first in a fresh terminal; it must not start a resurrected command.
-    await api.type(entry['port'], b'\r', settle=3)
+    await api.type(entry['uid'], b'\r', settle=3)
     assert _marker_count(args) == 1, 'a previous shell command ran again after reconnect'
     print('Reconnect starts a new terminal without replaying commands: passed')
     if args.cleanup:

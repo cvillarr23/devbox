@@ -13,7 +13,6 @@ startErrorReports();
 
 // The release-tagged /static/ prefix this script was served under, so its imports share the page's modules.
 const ASSET = new URL('../', import.meta.url).pathname;
-const C = window.DEVBOX_CONFIG;
 const NAME = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
 
 // Android can resize only the visual viewport when its keyboard opens.
@@ -717,7 +716,6 @@ async function watchForChildren() {
   const s = r.data;
   drawSessionMenu(s);
   metaListeners.add((m) => drawSessionMenu({...s, ...m}));
-  const offset = s.port - C.portStart;
   const selector = document.getElementById('client-mode');
   const validModes = ['auto', 'desktop', 'mobile'];
   const queryMode = new URLSearchParams(location.search).get('display');
@@ -727,14 +725,20 @@ async function watchForChildren() {
   const coarse = matchMedia('(pointer: coarse)').matches;
   const width = innerWidth;
   let currentMode;
+  // null for a session with no uid yet: no address names it.
+  function terminalAddress(mode) {
+    if (!s.uid) return null;
+    return mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}?uid=${s.uid}` : `/s/${s.uid}/`;
+  }
   function selectClient() {
     const mode = resolveMode(selector.value, coarse, width);
     if (mode === currentMode) return;
     currentMode = mode;
     window.devboxCurrentMode = mode;
     window.dispatchEvent(new Event('devbox:display'));
-    document.getElementById('client-status').textContent = mode === 'mobile' ? 'Driftty' : 'Standard terminal';
-    ownTerminal.open(mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}` : `/s/${offset}/`);
+    const client = mode === 'mobile' ? 'Driftty' : 'Standard terminal';
+    document.getElementById('client-status').textContent = s.uid ? client : 'Terminal unavailable';
+    ownTerminal.open(terminalAddress(mode));
   }
   reloadTerminal = ownTerminal.reload;
   selector.addEventListener('change', () => {

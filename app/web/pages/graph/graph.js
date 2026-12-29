@@ -52,7 +52,6 @@ import * as H from '../../ui/session/home-model.js';
 import * as S from '../../ui/session/cards-model.js';
 import {mountChrome} from '../../ui/app/attention-feed.js';
 
-const C = window.DEVBOX_CONFIG;
 const QUERY = new URLSearchParams(location.search);
 const ROOT = QUERY.get('root') || '';
 const EPIC = QUERY.get('epic') || '';
@@ -354,12 +353,17 @@ function useGraph(sessions, kinds, deps, messages, collapsed) {
 // Terminal and Open as buttons, then the shared session menu for the rest (hand off, restart, kill).
 function CardActions({entry, entries, refresh, onError}) {
   if (!entry) return null;
-  const terminal = `/s/${entry.port - C.portStart}/`;
+  const terminal = `/s/${entry.uid}/`;
   return html`
-    <a class="dx-btn sm ghost" href=${terminal} target="_blank" rel="noopener">
-      <${Icon} n="terminal" />
-      Terminal
-    </a>
+    ${
+      entry.uid &&
+      html`
+        <a class="dx-btn sm ghost" href=${terminal} target="_blank" rel="noopener">
+          <${Icon} n="terminal" />
+          Terminal
+        </a>
+      `
+    }
     <a class="dx-btn sm" href=${viewUrl(entry.name)} target="_blank" rel="noopener">Open</a>
     <${SessionActions}
       session=${entry}

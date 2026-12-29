@@ -13,9 +13,11 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from devbox.gateway import server
 from devbox.runtime import runtime
+from devbox.store import devbox_store as store
 from devbox.store import settings_registry
 
 FIRST, LAST = 7690, 7789
+ENDED = 'This session has ended or was replaced.'
 
 # Binds -p like ttyd (and exits when it cannot), and answers only under its base path -b.
 FAKE_TTYD = '''#!{python}
@@ -198,7 +200,7 @@ async def test_the_proxy_reaches_only_this_gateways_ttyd(gateway, state):
         entry = await gateway.ensure('a', 'local', str(state))
         app = server.create_app(gateway)
         async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
-            url = '/s/%d/token' % (entry['port'] - FIRST)
+            url = '/s/%s/token' % entry['uid']
             reply = await client.get(url)
             assert reply.status == 200 and str(state) in await reply.text()
             gateway.children['a'].terminate()
@@ -208,20 +210,6 @@ async def test_the_proxy_reaches_only_this_gateways_ttyd(gateway, state):
                 assert (await client.get(url)).status == 404
     finally:
         await gateway.disconnect('a')
-
-
-@pytest.mark.asyncio
-async def test_a_port_a_session_moved_off_is_not_given_to_another(gateway, state):
-    """A page still open on /s/<slot>/ reconnects by itself, and would type into whoever got the slot."""
-    port = lowest_free_port()
-    record(gateway, 'a', port, state)
-    try:
-        with held(port):
-            assert (await gateway.ensure('a', 'local', str(state)))['port'] != port
-        assert (await gateway.ensure('b', 'local', str(state)))['port'] != port
-    finally:
-        await gateway.disconnect('a')
-        await gateway.disconnect('b')
 
 
 @pytest.mark.asyncio
@@ -245,15 +233,65 @@ async def test_the_base_path_stays_out_of_responses_and_saved_state(gateway, sta
     try:
         entry = await gateway.ensure('a', 'local', str(state))
         secret = gateway.terminal_base('a').rpartition('-')[2]
-        slot = entry['port'] - FIRST
+        address = '/s/%s/' % entry['uid']
         async with dashboard(gateway) as client:
-            redirect = await client.get('/s/%d/moved' % slot, allow_redirects=False)
+            redirect = await client.get(address + 'moved', allow_redirects=False)
             assert redirect.status == 502 and 'Location' not in redirect.headers
             with pytest.raises(aiohttp.WSServerHandshakeError) as refused:  # the fake speaks no websocket
-                await client.ws_connect('/s/%d/ws' % slot)
+                await client.ws_connect(address + 'ws')
             assert refused.value.status == 502
             listing = await (await client.get('/api/sessions')).text()
         saved = [path.read_text() for path in (state / 'state').glob('*.json')]
         assert saved and not any(secret in text for text in [listing, caplog.text, *saved])
     finally:
         await gateway.disconnect('a')
+
+
+async def assert_refused(client, address):
+    """ADDRESS reaches no ttyd, and both a fresh load and an open page's reconnect are told why."""
+    reply = await client.get(address + 'token')
+    assert reply.status == 410 and ENDED in await reply.text()
+    async with client.ws_connect(address + 'ws', protocols=['tty']) as ws:
+        assert await ws.receive_bytes(timeout=5) == b'0' + ENDED.encode()
+        assert (await ws.receive(timeout=5)).data == aiohttp.WSCloseCode.OK
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('restarted', [False, True])
+async def test_a_page_of_an_ended_session_never_reaches_the_next_one_on_its_port(gateway, state, restarted):
+    """A page left open reconnects by itself, and would type into whoever got the port."""
+    ended = await gateway.ensure('a', 'local', str(state))
+    ended_uid = store.ensure_uid('a')
+    await gateway.kill('a', end_zellij=False)
+    after = runtime.Runtime() if restarted else gateway
+    try:
+        entry = await after.ensure('a', 'local', str(state))  # the same name, so only the uid differs
+        assert entry['port'] == ended['port']
+        record(after, 'unrecorded', ended['port'], state)  # an entry without a uid answers to no address
+        async with dashboard(after) as client:
+            for address in ('/s/%d/' % (ended['port'] - FIRST), '/s/%s/' % ended_uid):
+                await assert_refused(client, address)
+            reply = await client.get('/s/%s/token' % store.ensure_uid('a'))
+            assert reply.status == 200 and str(state) in await reply.text()
+    finally:
+        await after.disconnect('a')
+
+
+@pytest.mark.asyncio
+async def test_a_session_saved_without_a_uid_gets_one_when_it_is_restored(gateway, state):
+    await gateway.ensure('a', 'local', str(state))
+    await gateway.disconnect('a')
+    del gateway.sessions['a']['uid']
+    entry = await gateway.ensure('a', 'local', str(state))
+    try:
+        assert entry['uid'] == store.ensure_uid('a')
+        assert gateway.session_of_uid(entry['uid']) == ('a', entry)
+    finally:
+        await gateway.disconnect('a')
+
+
+def test_sessions_saved_without_a_uid_are_known_by_it_after_a_restart(gateway, state):
+    record(gateway, 'a', 7695, state)
+    uid = store.ensure_uid('a', create=True)
+    gateway.save()
+    assert runtime.Runtime().session_of_uid(uid)[0] == 'a'

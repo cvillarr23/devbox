@@ -266,7 +266,7 @@ function createTerminalViewer({
           report();
         },
         mayAttach,
-        url: (path) => (supported === false ? path : path + '?viewer=' + id),
+        url: (path) => (supported === false ? path : path + (path.includes('?') ? '&' : '?') + 'viewer=' + id),
       };
     },
     dispose() {

@@ -43,7 +43,7 @@ export function initFrames() {
 }
 
 // --- child terminals ---------------------------------------------------
-// Each child has one writable terminal frame (/s/N/), loaded once and kept connected: the PM's
+// Each child has one writable terminal frame (/s/<uid>/), loaded once and kept connected: the PM's
 // children are loaded ahead (up to M.FRAME_CAP), any other viewed child joins the cache, and
 // the least recently viewed is dropped past the cap. A switch or a click-in never reloads.
 // Only the selected, shown frame is live: a click goes straight into it. Every other frame is
@@ -150,6 +150,7 @@ function placeHost() {
 async function ensureFrame(child) {
   if (frames.has(child)) return frames.get(child);
   const f = {iframe: document.createElement('iframe'), loaded: false};
+  f.uid = (ws.state.nodes[child] || {}).uid; // read before the lookup, so it is never newer than the address
   frames.set(child, f);
   f.iframe.title = 'Terminal: ' + child;
   f.iframe.className = 'ws-frame';
@@ -161,14 +162,14 @@ async function ensureFrame(child) {
   const res = await fetch('/api/sessions/' + encodeURIComponent(child)).catch(() => null);
   const info = res && res.ok ? await res.json().catch(() => ({})) : {};
   if (frames.get(child) !== f) return null; // dropped while the lookup was in flight
-  if (!info.port) {
+  if (!info.uid) {
     f.failed = 'Terminal unavailable: ' + (info.error || (res ? res.status : 'offline')); // retried once it reconnects
     syncFrames();
     return null;
   }
   f.envType = info.env_type;
   rememberEnv(child, info.env_type);
-  f.iframe.src = viewer.url('/s/' + (info.port - 7690) + '/');
+  f.iframe.src = viewer.url('/s/' + info.uid + '/');
   return f;
 }
 
@@ -196,9 +197,16 @@ function unloadFrame(child) {
   if (warming === child) warming = null;
 }
 
+// A child killed and started again under its name is a new session: its old frame shows that the session
+// ended, so it loads again.
+function unloadReplaced() {
+  for (const [name, f] of frames) if (M.frameReplaced(f.uid, ws.state.nodes[name])) unloadFrame(name);
+}
+
 export function syncFrames() {
   if (!ws.ctx || !ws.state || !ws.frameHost) return;
   syncMax();
+  unloadReplaced();
   const pruned = M.framePrune(frameOrder, ws.state);
   frameOrder = pruned.order;
   for (const n of pruned.evicted) dropFrame(n);
