@@ -311,6 +311,15 @@ def test_a_record_from_before_its_key_moved_uses_the_settings_reference(home, mo
             spawn.provider_of(record(key_ref=other))
 
 
+@pytest.mark.parametrize('path', ['', 'secret/devbox/keys'])
+def test_a_record_without_a_key_is_not_on_a_key_saved_since(home, monkeypatch, path):
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER_PATH', path)
+    for key in filter(None, (providers.personal_ref('glm'), providers.own_ref('glm'))):
+        config = {'anthropic_url': URL, 'key': key}
+        assert not spawn._matches_entry({'provider': 'glm', 'base_url': URL, 'key_ref': ''}, config)
+        assert not spawn._matches_entry({'provider': 'glm', 'base_url': URL}, config)
+
+
 def test_a_record_takes_the_url_key_reference_and_context_from_settings(home):
     assert spawn.provider_of(record()) == {'provider': 'glm', 'base_url': URL, 'key_ref': 'env:TEST_PROVIDER_KEY',
                                            'model': 'z-ai/glm-5', 'small_model': 'z-ai/glm-5-air', 'context': 200_000}

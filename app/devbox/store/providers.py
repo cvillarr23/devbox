@@ -117,9 +117,9 @@ def is_own(ref, path=None):
 
 def same_key(ident, one, other):
     """Whether two references name provider IDENT's same key. Moving a key from the personal path to devbox's own
-    changes only where it is kept, so a session started before the move goes on."""
-    one, other = one or '', other or ''
-    return one == other or {one, other} == {personal_ref(ident), own_ref(ident)}
+    changes only where it is kept, so a session started before the move goes on. Without an own path no key can have moved."""
+    one, other, own = one or '', other or '', own_ref(ident)
+    return one == other or (bool(own) and {one, other} == {personal_ref(ident), own})
 
 
 def keychain_service(ident):
