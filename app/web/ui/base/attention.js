@@ -19,7 +19,7 @@ export function AttentionReason({att, todo, prs, now}) {
     : html`<span class="ref">${v.pr.short}</span>`);
   const lead = v.lead && html`<span class="why" aria-hidden="true">${v.lead}</span>`;
   const named = v.label && html`<span class="dx-sr">${v.label}</span>`;
-  return html`<span class=${cx('dx-reason', v.tone)}><span class="dx-sr">${A.LEVEL_LABEL[att.level]}: </span><${Icon} n=${v.icon}/>${named}${lead}${ref}${v.target && html`<span class="ref">${v.target}</span>`}<span class="why">${v.text}</span>${v.age && html`<span class="age">${v.age}</span>`}</span>`;
+  return html`<span class=${cx('dx-reason', v.tone)}><span class="dx-sr">${A.LEVEL_LABEL[att.level]}:${' '}</span><${Icon} n=${v.icon}/>${named}${lead}${ref}${v.target && html`<span class="ref">${v.target}</span>`}<span class="why">${v.text}</span>${v.age && html`<span class="age">${v.age}</span>`}</span>`;
 }
 
 const segStyle = (fill) => (fill == null ? undefined : {'--p': Math.round(fill * 100) + '%'});

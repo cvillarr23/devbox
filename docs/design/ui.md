@@ -132,7 +132,26 @@ Choosing a picker: use a segmented control (`Seg`) for up to four fixed options,
 5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test tests/web/ui/` writes `tests/web/ui/__snapshots__/<group>.html`. Review the diff and commit it.
 6. **Look at it** at `/dev/components` in each theme, at both sizes, and at phone and desktop widths. A PR touching `app/web/` gets the same views as the `ui-catalog-screenshots` artifact (linked from the *UI screenshots* job summary), rendered by `scripts/render_catalog.py`. It is not a merge gate.
 
-Tests run with `node --test 'tests/web/**/*.test.{cjs,mjs}'`, with no npm dependencies and no DOM. `tests/web/ui/_load.mjs` resolves the import map for node. Import it first, then import the components dynamically.
+Tests run with `node --test 'tests/web/**/*.test.{cjs,mjs}'`, with no DOM and no npm dependencies (the formatter's own tests skip without Prettier). `tests/web/ui/_load.mjs` resolves the import map for node. Import it first, then import the components dynamically.
+
+## Code style
+
+Prettier formats the JavaScript and CSS in `app/web/` and `tests/web/`, except vendor files and snapshots. It is a development tool: nothing from npm is shipped, and the dashboard still has no build step.
+
+```sh
+npm ci                                # once: installs the pinned Prettier
+node scripts/format_web.mjs --write   # or --check; add file names to do only those
+```
+
+**Use the script, not Prettier itself or an editor's format-on-save.** htm drops whitespace that contains a line break, but Prettier treats a line break as a space. Breaking a line at `text <b>` would lose the space without a warning. The script compares what each template renders before and after, leaves a file alone when that would change, and names the lines to fix.
+
+What a formatter can't fix:
+
+- **Spaces that show.** Write a space beside a tag or `${…}` as `${' '}` when the line may break there: ``html`Keeps${' '}<code>${name}</code>` ``. Between two `${…}` that need no space, write nothing: `${a}${b}`.
+- **No nested ternaries.** Use `if` with early returns in a small function, or a lookup object. One ternary is fine.
+- **One statement per line.** That includes the body of an `if`, a `try` and an arrow function with braces.
+- **Name a template that goes in an attribute.** Write ``const footer = html`…`;`` first, then `footer=${footer}`. A single short tag, such as an icon, can stay in place.
+- **Split a large component.** Give each part that has its own condition or handlers a small component or function whose name says what it shows. A reader should see the whole of a component's template at once.
 
 ## Overridable components (registry)
 

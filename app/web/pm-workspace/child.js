@@ -171,7 +171,7 @@ function NewChild() {
     <${Field} id="nc-cwd" label="Working directory (optional)"><${Input} id="nc-cwd" value=${f.cwd} onInput=${set('cwd')} placeholder="instead of a worktree"/><//>
     <${Field} id="nc-prompt" label="Prompt"><${Textarea} id="nc-prompt" value=${f.prompt} onInput=${set('prompt')}/><//>
     <div class="ws-actions"><${Button} type="submit" variant="primary" loading=${busy}>Start child<//><${Button} onClick=${() => closeForm(null)}>Cancel<//></div>
-    ${(error || loadError) && html`<div role="alert" tabIndex="-1" ref=${alertBox}><${Empty} err title=${error || loadError}/></div>`}</form>`;
+    ${(error || loadError) && html`<div role="alert" tabindex="-1" ref=${alertBox}><${Empty} err title=${error || loadError}/></div>`}</form>`;
 }
 
 // The form after field K is set to V. Another agent than Claude also drops the permission mode, which Codex has none of.

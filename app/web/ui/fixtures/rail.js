@@ -39,8 +39,7 @@ function RailDemo() {
     <${RailGroup} label="Children" count=${4}>
       ${row(SESSIONS.waiting)}
       ${row(SESSIONS.blocked, {twisty: {open, count: 1, onToggle: () => setOpen(!open)}, lead: html`<${StateDot} state=${open ? 'working' : 'waiting'}/>`})}
-      ${open && row(SESSIONS.done, {depth: 1})}
-      ${row(SESSIONS.working)}<//>
+      ${open && row(SESSIONS.done, {depth: 1})}${row(SESSIONS.working)}<//>
     <${RailGroup} label="Shells"><${RailRow} lead=${html`<${Icon} n="terminal"/>`} title="api-214-sh" menu=${menu} current=${cur === 'sh'} onClick=${pick('sh')}/><//>
     <${RailActions}><${Button} size="sm" icon="plus">Shell<//><${Button} size="sm">Adopt…<//><${Button} size="sm" icon="plus">New child…<//>
       <${Select} value="off" label="Merge policy" options=${[{value: 'off', label: 'Merge: off'}, {value: 'auto-merge', label: 'Merge: GitHub auto-merge'}]}/><//>

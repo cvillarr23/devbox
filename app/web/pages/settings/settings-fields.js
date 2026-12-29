@@ -18,7 +18,7 @@ function Kinds({setting, onSave}) {
     setPicked(new Set(next));
     onSave(next);
   };
-  return html`<div class="dx-checks">${setting.choices.map((kind) => html`<label key=${kind}><${Check} label=${kind} checked=${picked.has(kind)} disabled=${setting.read_only} onChange=${(on) => toggle(kind, on)}/> ${kind}</label>`)}</div>`;
+  return html`<div class="dx-checks">${setting.choices.map((kind) => html`<label key=${kind}><${Check} label=${kind} checked=${picked.has(kind)} disabled=${setting.read_only} onChange=${(on) => toggle(kind, on)}/>${' '}${kind}</label>`)}</div>`;
 }
 
 function Control({setting, onSave}) {
@@ -39,7 +39,7 @@ function Control({setting, onSave}) {
 
 // The title, then the key when the title isn't the key, the source and whether a change waits for a restart.
 function FieldLabel({setting}) {
-  return html`<span class="lbl">${labelOf(setting)}</span>${setting.label && html` <code class="key">${setting.key}</code>`}${' '}<${Badge} tone=${SOURCE_TONE[setting.source] ?? 'accent'}>${setting.source}<//>${setting.apply === 'restart' && html` <${Badge}>needs restart<//>`}`;
+  return html`<span class="lbl">${labelOf(setting)}</span>${setting.label && html`${' '}<code class="key">${setting.key}</code>`}${' '}<${Badge} tone=${SOURCE_TONE[setting.source] ?? 'accent'}>${setting.source}<//>${setting.apply === 'restart' && html`${' '}<${Badge}>needs restart<//>`}`;
 }
 
 const ResetButton = ({setting, onSave}) => !setting.read_only && setting.source === 'local.toml'

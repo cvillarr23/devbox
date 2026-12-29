@@ -144,7 +144,7 @@ function AddInstall({installs, busy, onAdd}) {
 }
 
 function AddedToken({added, onDone}) {
-  return html`<div role="status"><p class="dx-note">Push token for <strong>${added.name}</strong>. It is shown only this once: pair that gateway with it and this gateway's URL.</p>
+  return html`<div role="status"><p class="dx-note">Push token for${' '}<strong>${added.name}</strong>. It is shown only this once: pair that gateway with it and this gateway's URL.</p>
     <${Cmd} text=${added.token} label=${'Copy the push token for ' + added.name}/><div class="dx-actions"><${Button} onClick=${onDone}>Done<//></div></div>`;
 }
 
@@ -153,7 +153,7 @@ function AddedToken({added, onDone}) {
 function ExportBlock({token, current, busy, onCreate, onRevoke, onDone}) {
   if (token) return html`<div role="status"><p class="dx-note">Export token. It is shown only this once: give it to Grafana's datasource as a secret. It can only read these numbers.</p>
     <${Cmd} text=${token} label="Copy the export token"/><div class="dx-actions"><${Button} onClick=${onDone}>Done<//></div></div>`;
-  return html`<p class="dx-note"><strong>Export for Grafana.</strong> ${exportNote(current, Date.now())}</p>
+  return html`<p class="dx-note"><strong>Export for Grafana.</strong>${' '}${exportNote(current, Date.now())}</p>
     <div class="dx-actions">${current
       ? html`<${Button} variant="danger" disabled=${busy} onClick=${onRevoke}>Revoke export token<//>`
       : html`<${Button} disabled=${busy} onClick=${onCreate}>Create export token<//>`}</div>`;
@@ -168,7 +168,7 @@ function ForgetConfirm({asking, onYes, onNo}) {
 
 // The one-time code of a pending GitHub login and where to enter it.
 function DeviceCode({login}) {
-  return html`<div class="dx-actions"><span class="dx-note">Enter this code at <a href=${login.verification_uri} target="_blank" rel="noopener noreferrer">${login.verification_uri}</a></span><${Cmd} text=${login.user_code} label="Copy code"/></div>`;
+  return html`<div class="dx-actions"><span class="dx-note">Enter this code at${' '}<a href=${login.verification_uri} target="_blank" rel="noopener noreferrer">${login.verification_uri}</a></span><${Cmd} text=${login.user_code} label="Copy code"/></div>`;
 }
 
 // Targets that may still hold the login although no environment names them, so Log out cannot reach them.
@@ -304,7 +304,7 @@ function EnvItem({env, files, onEdit, onListing}) {
   const details = envRows(env);
   const dashboard = env.source === 'dashboard';
   return html`<div data-env=${env.name}><${Row} title=${env.name}
-    meta=${html`<${Badge}>${env.type}<//> <${Badge} tone=${dashboard ? 'accent' : ''}>${env.source}<//>${env.default && html` <${Badge}>default<//>`}${env.shadows && html` <${Badge}>replaces the file's entry<//>`}`}/>
+    meta=${html`<${Badge}>${env.type}<//>${' '}<${Badge} tone=${dashboard ? 'accent' : ''}>${env.source}<//>${env.default && html`${' '}<${Badge}>default<//>`}${env.shadows && html`${' '}<${Badge}>replaces the file's entry<//>`}`}/>
     ${details.length > 0 && html`<${Pairs} pairs=${details}/>`}
     ${env.type !== 'local' && !dashboard && html`<div class="dx-note">From ${files.base || 'the environments file'}; edit it there, or Copy to edit to save a replacement in the dashboard's file.</div>`}
     <div class="dx-actions">

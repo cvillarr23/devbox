@@ -1,0 +1,12 @@
+{
+  "name": "devbox-dev-tools",
+  "private": true,
+  "description": "Development tools only. The dashboard has no build step and ships nothing from npm.",
+  "scripts": {
+    "format": "node scripts/format_web.mjs --write",
+    "format:check": "node scripts/format_web.mjs --check"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
+  }
+}

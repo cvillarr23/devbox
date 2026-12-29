@@ -18,7 +18,7 @@ export function ErrorRetry({text, every = 10, onRetry}) {
     return () => clearInterval(t);
   }, []);
   useEffect(() => { if (left <= 0) retry(); }, [left]);
-  return html`<${Empty} err title=${html`<${Icon} n="alert"/> ${text}`} action=${html`<${Button} size="sm" icon="refresh" onClick=${retry}>Retry in ${Math.max(left, 1)}s<//>`}/>`;
+  return html`<${Empty} err title=${html`<${Icon} n="alert"/>${' '}${text}`} action=${html`<${Button} size="sm" icon="refresh" onClick=${retry}>Retry in ${Math.max(left, 1)}s<//>`}/>`;
 }
 
 const WIDTHS = [88, 64, 76, 52];

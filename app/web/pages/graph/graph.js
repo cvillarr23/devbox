@@ -244,7 +244,7 @@ function CardActions({entry, entries, refresh, onError}) {
 // On a phone the needs badge shows only its count, so the crumb keeps room for the page name.
 function Crumb({needing, phone}) {
   return html`<a class="graph-crumb" href="/">Sessions</a><${Icon} n="right"/><b>${ROOT ? ROOT + ' tree' : 'Graph'}</b>
-    ${needing > 0 && html`<${Badge} tone="waiting" icon="flag" title=${needing + ' need you'}>${needing}<span class=${phone ? 'dx-sr' : ''}> need you</span><//>`}`;
+    ${needing > 0 && html`<${Badge} tone="waiting" icon="flag" title=${needing + ' need you'}>${needing}<span class=${phone ? 'dx-sr' : ''}>${' '}need you</span><//>`}`;
 }
 
 /** The sessions matching TEXT plus every ancestor of a match, so a match deeper in a tree keeps its path to the root. */
@@ -285,7 +285,7 @@ function EpicScope() {
   if (!EPIC) return null;
   const all = new URL(location.href);
   all.searchParams.delete('epic');
-  return html`<div class="graph-scope"><${Icon} n="board"/>Epic <span class="mono">${EPIC}</span> only<a class="dx-btn sm ghost" href=${all.pathname + all.search}>Show everything</a></div>`;
+  return html`<div class="graph-scope"><${Icon} n="board"/>Epic${' '}<span class="mono">${EPIC}</span>${' '}only<a class="dx-btn sm ghost" href=${all.pathname + all.search}>Show everything</a></div>`;
 }
 
 function Desktop({clearAll, graph, placed, counts, actions, kinds, setKinds, needsOnly, setNeedsOnly, selected, setSelected, fold, historyChip}) {

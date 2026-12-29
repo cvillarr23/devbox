@@ -17,19 +17,19 @@ const CATEGORIES = [
 ];
 const GROUPS = [{id: 'general', title: 'General'}, {id: 'sessions', title: 'Sessions'}, {id: 'child-sessions', title: 'Child sessions'}];
 
-const label = (title, key, source) => html`<span class="lbl">${title}</span> <code class="key">${key}</code> <${Badge} tone=${source === 'default' ? '' : 'accent'}>${source}<//>`;
+const label = (title, key, source) => html`<span class="lbl">${title}</span>${' '}<code class="key">${key}</code>${' '}<${Badge} tone=${source === 'default' ? '' : 'accent'}>${source}<//>`;
 const general = () => html`<${Section} title="General" heading=${2}>
   <div data-key="general.workspace"><${Field} id="fx-workspace" label=${label('Workspace directory', 'general.workspace', 'default')} hint="Directory a new session starts in when none is given."><${Input} id="fx-workspace" value="/workspace"/><//></div>
   <div data-key="general.login_days"><${Field} id="fx-login" label=${label('Stay signed in for (days)', 'general.login_days', 'local.toml')} hint="Days the dashboard login cookie lasts; 0 until the browser quits."><${Input} id="fx-login" type="number" value="30"/><//></div><//>`;
 const nav = (props) => html`<${CategoryNav} categories=${CATEGORIES} current="general" groups=${GROUPS} ...${props}/>`;
-const note = html`<p class="dx-note">Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>`;
+const note = html`<p class="dx-note">Each value shows where it comes from; changes are saved to${' '}<code>local.toml</code>${' '}on this machine.</p>`;
 
 export const settingsShell = {name: 'Settings shell', note: 'Categories on the left with the picked one\'s cards as jump links, its cards on the right; a phone shows the list, then one category with Back', states: {
   'a category': () => html`<${SettingsShell} detail nav=${nav()} title="General" header=${note}>${general()}<//>`,
   'filter active': () => html`<${SettingsShell} detail nav=${nav({filter: 'days', hits: {general: 1}})} title="Matches for “days”">
     <h2 class="hit-hd">General</h2>${general()}<//>`,
   'restart pending': () => html`<${SettingsShell} detail nav=${nav()} title="General" header=${note}
-    banner=${html`<span>Restart the gateway to apply <code>general.default_environment</code>.</span><${Button} size="sm" variant="danger">Restart gateway<//>`}>${general()}<//>`,
+    banner=${html`<span>Restart the gateway to apply${' '}<code>general.default_environment</code>.</span><${Button} size="sm" variant="danger">Restart gateway<//>`}>${general()}<//>`,
   'phone list (no category picked)': () => html`<${SettingsShell} nav=${nav({current: ''})} title="General">${general()}<//>`,
 }};
 
@@ -59,7 +59,7 @@ const WIDGETS = [{id: 'needs', name: 'Needs me'}, {id: 'activity', name: 'Activi
 
 function Sortable({arrows}) {
   const [items, setItems] = useState(WIDGETS);
-  const row = (item) => html`<div style=${{display: 'flex', gap: '8px', alignItems: 'center'}}><span style=${{flex: 1}}><b>${item.name}</b> <code class="key">${item.id}</code></span>
+  const row = (item) => html`<div style=${{display: 'flex', gap: '8px', alignItems: 'center'}}><span style=${{flex: 1}}><b>${item.name}</b>${' '}<code class="key">${item.id}</code></span>
     ${item.id === 'acme-deploys' && html`<${Badge}>plugin<//>`}<${Switch} label=${'Show ' + item.name} checked=${item.id !== 'notes'}/></div>`;
   return html`<div class="dx-section"><${SortableList} label=${'Widget order' + (arrows ? '' : ' (phone)')} items=${items} arrows=${arrows} onMove=${(from, to) => setItems(preview(items, from, to))} render=${row}/></div>`;
 }

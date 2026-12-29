@@ -185,7 +185,7 @@ function App() {
   const ctx = {about, hidden: settings.data ? settings.data.hidden : {}, save: settings.save, saveAll: settings.saveAll, error: settings.error};
   const nav = html`<${CategoryNav} categories=${categories} current=${route.category || (filtering ? '' : DEFAULT)} groups=${current.cards.map((c) => ({id: c.id, title: c.title}))}
     onGroup=${jump} filter=${filter} onFilter=${setFilter} hits=${hitsByCategory(hits)}/>`;
-  const header = html`<p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to <code>local.toml</code> on this machine.</p>
+  const header = html`<p class="dx-note">Gateway-wide settings. Each value shows where it comes from; changes are saved to${' '}<code>local.toml</code>${' '}on this machine.</p>
     ${settings.error && html`<div role="alert"><${Empty} err title=${settings.error} action=${!settings.data && html`<${Button} size="sm" onClick=${settings.load}>Retry<//>`}/></div>`}`;
   const banner = settings.pending.length > 0 && html`<${RestartBanner} keys=${settings.pending}/>`;
   const body = !settings.data ? !settings.error && html`<${Loading} rows=${5}/>`

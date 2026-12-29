@@ -30,7 +30,7 @@ function UpdateNow({safe}) {
     setStatus(await applyUpdate(extra));
   };
   return html`<div class="update-commands"><${Button} size="sm" variant="primary" onClick=${() => run({})}>Update now<//>
-    <span class="dx-muted">${status.text}${status.retry && html` <${Button} size="sm" onClick=${() => run(status.retry.extra)}>${status.retry.label}<//>`}</span></div>`;
+    <span class="dx-muted">${status.text}${status.retry && html`${' '}<${Button} size="sm" onClick=${() => run(status.retry.extra)}>${status.retry.label}<//>`}</span></div>`;
 }
 
 // d: describe(GET /api/updates), or null for nothing to show.

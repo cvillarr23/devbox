@@ -41,7 +41,7 @@ function onMenuKey(e, root, close, sheet) {
 
 function MenuItem({it, pick, sheet}) {
   if (it === '-') return html`<hr/>`;
-  return html`<button type="button" role="menuitem" tabIndex=${sheet ? 0 : -1} class=${cx(it.danger && 'danger', it.suggested && 'suggested')} onClick=${(e) => { e.stopPropagation(); pick(it.id); }}>
+  return html`<button type="button" role="menuitem" tabindex=${sheet ? 0 : -1} class=${cx(it.danger && 'danger', it.suggested && 'suggested')} onClick=${(e) => { e.stopPropagation(); pick(it.id); }}>
     ${it.icon && html`<${Icon} n=${it.icon}/>`}${it.label}${it.hint && html`<span class="hint">${it.hint}</span>`}</button>`;
 }
 

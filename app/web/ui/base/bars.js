@@ -25,7 +25,7 @@ export function DayBars({label, days, unit = ''}) {
   const top = largest(days);
   const peak = days.find((d) => d.value === top);
   return html`<figure class="dx-daybars">
-    <figcaption>${label}${top > 0 && html` <span class="peak">peak ${peak.display}${unit} on ${peak.label}</span>`}</figcaption>
+    <figcaption>${label}${top > 0 && html`${' '}<span class="peak">peak ${peak.display}${unit} on ${peak.label}</span>`}</figcaption>
     <div class="plot" aria-hidden="true">${days.map((d) => html`<span key=${d.day} class=${d.open ? 'col open' : 'col'} title=${`${d.label}: ${d.display}${unit}${d.open ? ' (still open)' : ''}`}>
       ${d.value > 0 && html`<span class="bar" style=${{height: Math.max(2, share(d.value, top)) + '%'}}></span>`}</span>`)}</div>
     <div class="axis" aria-hidden="true"><span>${days[0].label}</span>${days.length > 1 && html`<span>${days[days.length - 1].label}</span>`}</div>

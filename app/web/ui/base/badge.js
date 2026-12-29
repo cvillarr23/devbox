@@ -25,7 +25,7 @@ export function CiWaitBadge({ciWait, now = Date.now() / 1000}) {
   if (!ciWait || !ciWait.ref) return null;
   const waited = typeof ciWait.since === 'number' ? waitedFor(ciWait.since, now) : '';
   const short = ciWait.ref.split('/').pop();
-  return html`<${Badge} tone="" icon="clock" title=${`Waiting on CI for ${ciWait.ref}${waited ? ' for ' + waited : ''}`}>Waiting on CI · ${short}${waited && html` · ${waited}`}<//>`;
+  return html`<${Badge} tone="" icon="clock" title=${`Waiting on CI for ${ciWait.ref}${waited ? ' for ' + waited : ''}`}>${'Waiting on CI · ' + short}${waited && html`${' '}· ${waited}`}<//>`;
 }
 
 // The default status-badge (registry contract 1): {state: waiting|working|idle|done|ended}. Optional
@@ -84,7 +84,7 @@ const prTitle = (pr) => [`${pr.repo}#${pr.n}`, pr.state, REVIEW[pr.review], pr.c
 // The state is in the text for screen readers, since the badge shows it by colour and icon.
 export function PRBadge({pr}) {
   const tone = pr.state === 'open' && pr.checks === 'fail' ? 'bad' : PR_TONE[pr.state];
-  return html`<${Badge} tone=${tone} icon=${PR_ICON[pr.state] || 'pr'} title=${prTitle(pr)}>${prRef(pr)}<span class="dx-sr"> ${pr.state}${pr.checks === 'fail' ? ', checks failed' : ''}</span>${REVIEW[pr.review] && html`<span class="rv">${REVIEW[pr.review]}</span>`}<//>`;
+  return html`<${Badge} tone=${tone} icon=${PR_ICON[pr.state] || 'pr'} title=${prTitle(pr)}>${prRef(pr)}<span class="dx-sr">${' '}${pr.state}${pr.checks === 'fail' ? ', checks failed' : ''}</span>${REVIEW[pr.review] && html`<span class="rv">${REVIEW[pr.review]}</span>`}<//>`;
 }
 
 // A GitHub issue or Jira key: wi = {kind: github|jira, ref, url?}; title replaces the "GitHub issue" tooltip.
