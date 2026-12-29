@@ -1,4 +1,4 @@
-"""A PM's OK on a child's PR at one head commit, which the `merge-on-pm-ok` policy waits for.
+"""A PM's OK on a child's PR at one head commit and base branch, which the `merge-on-pm-ok` policy waits for.
 
 Kept in its own file, not in the watcher's pr-events.json: a watcher pass rewrites that file whole at its end, which
 would drop an OK given while the pass ran. Only the gateway writes it."""
@@ -12,12 +12,21 @@ def _path():
     return Path(store.state_dir()) / "pr-approvals.json"
 
 
+TEXT_FIELDS = ("ref", "sha", "base", "by", "by_uid", "child", "child_uid")
+
+
+def _whole(record):
+    return (isinstance(record, dict) and all(isinstance(record.get(k), str) and record[k] for k in TEXT_FIELDS)
+            and isinstance(record.get("at"), (int, float)))
+
+
 def _load():
+    """The records by lowercased ref. A file or record that cannot be read whole is no OK: it must never merge."""
     try:
         data = json.loads(_path().read_text())
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    return {key: record for key, record in data.items() if _whole(record)} if isinstance(data, dict) else {}
 
 
 def _save(records):

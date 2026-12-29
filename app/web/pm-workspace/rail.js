@@ -579,7 +579,8 @@ async function loadPolicy() {
 // Whether the user lets devbox do what the policy WANT does; one that merges nothing needs no question.
 function allowed(want) {
   if (!EFFECT[want]) return true;
-  return confirmModal(`Let devbox ${EFFECT[want]} every ready PR of ${ws.ctx.pm}'s children, as you?`);
+  const caveat = want === 'merge-on-pm-ok' ? ' A PR with GitHub auto-merge already on can still merge without it.' : '';
+  return confirmModal(`Let devbox ${EFFECT[want]} every ready PR of ${ws.ctx.pm}'s children, as you?${caveat}`);
 }
 
 // Confirms a policy that merges, then saves it; resolves to the saved policy, or null when it was cancelled or refused.

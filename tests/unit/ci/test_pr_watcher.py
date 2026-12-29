@@ -2186,7 +2186,7 @@ def pm_ok(merges, monkeypatch):
     """A green, merge-ready PR of c1 under the merge-on-pm-ok policy, already seen by the watcher."""
     rt, prs, calls, refuse = merges
     store.update_meta("pm", {"merge_policy": "merge-on-pm-ok"})
-    prs.append(ready_pr(HEAD, viewerDidAuthor=True))
+    prs.append(ready_pr(HEAD, viewerDidAuthor=True, baseRefName="main"))
 
     async def fetch(ref, missing=None):
         return prs[0], None
@@ -2208,7 +2208,7 @@ def test_a_green_pr_waits_for_the_ok_then_merges_that_commit_and_logs_who_gave_i
     rt, prs, calls, _, ref = pm_ok
     cycle(rt)
     assert calls == []
-    assert give(rt, "pm", pr=ref.upper(), sha=HEAD[:7]) == {"pr": ref, "sha": HEAD, "ok": True}
+    assert give(rt, "pm", pr=ref.upper(), sha=HEAD[:7]) == {"pr": ref, "sha": HEAD, "base": "main", "ok": True}
     cycle(rt)
     cycle(rt)
     assert len(calls) == 1 and calls[0][-2:] == ["--match-head-commit", HEAD]
@@ -2301,5 +2301,48 @@ def test_an_ok_does_not_follow_the_child_to_another_pm(pm_ok):
     store.update_meta("c10", {"merge_policy": "merge-on-pm-ok"})
     (Path(store.session_dir("c1")) / "meta.json").write_text(
         json.dumps({**store.read_meta("c1"), "parent": "c10", "parent_uid": ""}))
+    cycle(rt)
+    assert calls == []
+
+
+def test_a_head_with_no_checks_merges_only_once_the_ok_is_old_enough(pm_ok, monkeypatch):
+    rt, prs, calls, _, ref = pm_ok
+    prs[0]["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = None  # just pushed, or a repository without CI
+    give(rt, "pm", pr=ref, sha=HEAD)
+    cycle(rt)
+    assert calls == []
+    later = pr_watcher.time.time() + pr_watcher.NO_CHECKS_GRACE
+    monkeypatch.setattr(pr_watcher.time, "time", lambda: later)
+    cycle(rt)
+    assert [c[-1] for c in calls] == [HEAD]
+
+
+def test_a_retargeted_pr_needs_a_new_ok(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    prs[0]["baseRefName"] = "feat/below"
+    give(rt, "pm", pr=ref, sha=HEAD)
+    prs[0]["baseRefName"] = "main"
+    cycle(rt)
+    assert calls == []
+    give(rt, "pm", pr=ref, sha=HEAD)
+    cycle(rt)
+    assert len(calls) == 1
+
+
+def test_github_auto_merge_already_on_is_told_to_the_pm_once_and_with_the_ok(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    prs[0]["autoMergeRequest"] = {"enabledAt": "2026-01-01T00:00:00Z"}
+    cycle(rt)
+    cycle(rt)
+    assert [result for result, _ in merge_events("pm")] == ["auto_merge_on"]
+    assert "--disable-auto" in give(rt, "pm", pr=ref, sha=HEAD)["warning"]
+
+
+@pytest.mark.parametrize("damage", [
+    "{not json", "[]", "null", '{"%(key)s": "yes"}', '{"%(key)s": {"sha": "%(sha)s"}}'])
+def test_a_damaged_approvals_file_is_no_ok(pm_ok, damage):
+    rt, prs, calls, _, ref = pm_ok
+    give(rt, "pm", pr=ref, sha=HEAD)
+    (Path(store.state_dir()) / "pr-approvals.json").write_text(damage % {"key": ref.lower(), "sha": HEAD})
     cycle(rt)
     assert calls == []

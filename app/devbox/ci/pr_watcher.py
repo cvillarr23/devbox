@@ -36,7 +36,7 @@ COMMIT_FIELDS = """oid statusCheckRollup { state
       ... on CheckRun { name status conclusion detailsUrl completedAt }
       ... on StatusContext { context state targetUrl createdAt } } } }"""
 PR_FIELDS = """
-  number title url body viewerDidAuthor headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
+  number title url body viewerDidAuthor headRefName baseRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
   mergeCommit { oid }
   autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner }
@@ -65,6 +65,9 @@ LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved"
 MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
 OK_POLICY = "merge-on-pm-ok"  # merge_ready, and the PM's OK on the head commit (merge_ok)
 SHA_RE = re.compile(r"^[0-9a-f]{7,64}$")
+# A head just pushed has no checks until CI registers them, which looks the same as a repository without CI. So under
+# OK_POLICY such a head merges only once the OK is this old: the OK was given on the head, so the push is older still.
+NO_CHECKS_GRACE = 5 * 60
 # Lines that never go into a merge message: agent attribution trailers and footers.
 TRAILER_RE = re.compile(r"^\s*(co-authored-by:|claude-session:|🤖 generated with|https://claude\.ai/code/session_)", re.I)
 FAILED = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR", "ACTION_REQUIRED", "STALE"}
@@ -585,7 +588,7 @@ async def _handle(rt, pr, seen, session, fetched=None):
     known = "lifecycle" in seen or (not seen and (_created_since_start(pr) or _merged_since_start(pr)))
     if known and seen.get("lifecycle") != stage:
         _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"], sha=oid,
-             ok=_standing_ok(rt, session, ref, oid) is not None, **{"from": seen.get("lifecycle"), "to": stage})
+             ok=_standing_ok(rt, session, ref, pr) is not None, **{"from": seen.get("lifecycle"), "to": stage})
     head = _finished_head(pr)
     state["finished"] = head or seen.get("finished")
     if known and (first or "finished" in seen) and head and head != seen.get("finished"):
@@ -1155,11 +1158,12 @@ def merge_args(pr):
     return [flag, "--subject", "%s (#%d)" % (pr["title"], pr["number"]), "--body", body]
 
 
-def _standing_ok(rt, session, ref, sha):
-    """The OK that lets devbox merge REF at head SHA, or None. It counts only for that commit, so a push ends it,
-    and only while the PM who gave it is still SESSION's parent and both are the same sessions as then."""
+def _standing_ok(rt, session, ref, pr):
+    """The OK that lets devbox merge PR (REF), or None. It counts only for the head commit and base branch it was
+    given on, so a push or a retarget ends it, and only while the PM who gave it is still SESSION's parent and both
+    are the same sessions as then."""
     record = pr_approvals.get(ref)
-    if not record or record["sha"] != sha:
+    if not record or (record["sha"], record["base"]) != (_head(pr).get("oid"), pr.get("baseRefName")):
         return None
     try:
         parent = _live_parent(rt, session)
@@ -1170,12 +1174,17 @@ def _standing_ok(rt, session, ref, sha):
     return record if (record["child"], record["child_uid"]) == (session, live_uid(rt, session)) else None
 
 
+def _checks_settled(pr, ok):
+    """Whether the head's checks can be taken as they are: it has some, or the OK has outlived NO_CHECKS_GRACE."""
+    return bool(_head(pr).get("statusCheckRollup")) or time.time() - ok["at"] >= NO_CHECKS_GRACE
+
+
 def _merge_due(policy, stage, pr, ok):
     if policy == "auto-merge":
         return stage not in ("draft", "merged", "closed") and not pr.get("autoMergeRequest")
     if policy == "merge-when-ready":
         return stage == "merge_ready"
-    return policy == OK_POLICY and stage == "merge_ready" and ok is not None
+    return policy == OK_POLICY and stage == "merge_ready" and ok is not None and _checks_settled(pr, ok)
 
 
 def _already_tried(record, sha, policy, ok):
@@ -1212,7 +1221,7 @@ async def _apply_policy(rt, pr, state, seen, session):
     record = seen.get("merge")
     policy, stage, sha = merge_policy(rt, session), state["lifecycle"], state["failed"]["sha"]
     ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
-    ok = _standing_ok(rt, session, ref, sha) if policy == OK_POLICY else None
+    ok = _standing_ok(rt, session, ref, pr) if policy == OK_POLICY else None
     if not _merge_due(policy, stage, pr, ok) or _already_tried(record, sha, policy, ok):
         return record
     tried = {"sha": sha, "policy": policy, **({"ok_at": ok["at"]} if ok else {})}
@@ -1227,6 +1236,21 @@ async def _apply_policy(rt, pr, state, seen, session):
     _log(rt, session, "pr_merge", ref=ref, url=pr["url"], policy=policy, result=result,
          summary=_merged_summary(result, ok), **_ok_fields(ok))
     return {**tried, "result": result}
+
+
+def _auto_merge_note(url):
+    return ("has GitHub auto-merge on, so GitHub can merge it without the PM's OK; turn that off with "
+            "`gh pr merge --disable-auto %s`" % url)
+
+
+def _warn_auto_merge(rt, pr, state, seen, session):
+    """Tell the PM, once, of an open PR under OK_POLICY that GitHub may merge by itself."""
+    if merge_policy(rt, session) != OK_POLICY or not pr.get("autoMergeRequest") or state["lifecycle"] in ("merged", "closed"):
+        return
+    if not seen.get("auto_warned"):
+        _log(rt, session, "pr_merge", ref=_canonical(pr), url=pr["url"], policy=OK_POLICY, result="auto_merge_on",
+             summary=_auto_merge_note(pr["url"]))
+    state["auto_warned"] = True
 
 
 # --- the PM's OK ----------------------------------------------------------------
@@ -1285,11 +1309,12 @@ def _check_ok_pr(ref, node, failure, sha):
 
 def _store_ok(rt, caller, child, node):
     ref, sha = _canonical(node), _head(node)["oid"]
-    record = {"ref": ref, "sha": sha, "by": caller, "by_uid": live_uid(rt, caller), "child": child,
+    record = {"ref": ref, "sha": sha, "base": node["baseRefName"], "by": caller, "by_uid": live_uid(rt, caller), "child": child,
               "child_uid": live_uid(rt, child), "at": time.time()}
     pr_approvals.put(record, lambda kept: live_uid(rt, kept["child"]) != "")
     _log(rt, child, "pr_ok", ref=ref, url=node["url"], action="given", by=caller, sha=sha)
-    return {"pr": ref, "sha": sha, "ok": True}
+    warning = {"warning": "%s %s" % (ref, _auto_merge_note(node["url"]))} if node.get("autoMergeRequest") else {}
+    return {"pr": ref, "sha": sha, "base": record["base"], "ok": True, **warning}
 
 
 def _revoke_ok(rt, caller, ref):
@@ -1337,6 +1362,7 @@ async def _cycle(rt):
         handled.add(_key(ref))
         seen = stored.get(ref, {})
         result[ref] = await _handle(rt, pr, seen, session, fetched)
+        _warn_auto_merge(rt, pr, result[ref], seen, session)
         merge = await _apply_policy(rt, pr, result[ref], seen, session)
         if merge:
             result[ref]["merge"] = merge

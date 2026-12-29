@@ -768,7 +768,7 @@ def _event_item(e, child, batch, pm):
     kind = e["type"]
     if kind == "pr_merge":
         text = "%s: %s %s" % (child, e.get("ref"), e.get("summary") or e.get("result"))
-        if e.get("result") == "refused":
+        if e.get("result") in ("refused", "auto_merge_on"):
             return _decision(e, text)
         return _item(e, text, legacy="other" if e.get("result") != "enabled" else None)
     if kind == "child_ended":
