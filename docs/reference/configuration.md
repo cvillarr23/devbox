@@ -37,8 +37,8 @@ Environment variables and settings, mounts, bootstrap, and the network and agent
 | `DEVBOX_SECRETS_OIDC_ROLE` | `admin` | Setting `secrets.oidc_role`. OIDC role for the dashboard login. Older name: `DEVBOX_BAO_ROLE` |
 | `DEVBOX_SECRETS_OIDC_MOUNT` | `oidc` | Setting `secrets.oidc_mount`. Path of the OIDC auth mount (`auth/<mount>`). Older name: `DEVBOX_BAO_MOUNT` |
 | `DEVBOX_BAO_BROKER_URL` | unset | bao-broker API for `devbox bao-elevate`, for example `http://bao-broker-api.bao-broker.svc:8080`. Unset: the command says it isn't configured and does nothing ([Elevated OpenBao access](../guide/secrets.md#elevated-openbao-access-devbox-bao-elevate)) |
-| `DEVBOX_SECRETS_K8S_ROLE` | unset | Setting `secrets.k8s_role`. Kubernetes auth role for the baseline login (`POST /v1/auth/kubernetes/login`). Older name: `DEVBOX_BAO_K8S_ROLE` |
-| `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for that login |
+| `DEVBOX_SECRETS_K8S_ROLE` | unset | Setting `secrets.k8s_role`. Kubernetes auth role for `devbox bao-elevate` and for reading provider keys outside the personal path ([Which login reads a `bao:` key](providers.md#which-login-reads-a-bao-key)). Older name: `DEVBOX_BAO_K8S_ROLE` |
+| `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for those logins |
 | `DEVBOX_SSH_ELEVATED_PATH` | unset | KV v2 path of the privileged SSH key for `devbox ssh-elevated`, for example `secret/devbox-admin/ssh`. Unset: the command needs `--path` ([Privileged SSH](../guide/secrets.md#privileged-ssh-devbox-ssh-elevated)) |
 | `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
 | `DEVBOX_CLAUDE_REMOTE_CONTROL` | `1` | Setting `agents.claude_remote_control`. `0`, `false`, `no` or `off` stops devbox from enabling Claude remote control at startup. Devbox sets `remoteControlAtStartup` in `~/.claude/settings.json` (local home at each start, remote targets at bootstrap) only when the key is absent, so a value you set is kept, and a pre-existing file is backed up to `settings.json.pre-devbox`. A symlinked `settings.json` (for example from a dotfiles installer) is never written through; see [Hooks and bootstrap](#hooks-and-bootstrap) |
@@ -221,7 +221,7 @@ The page has a category list on the left: General, Agents, Attention, Messages, 
 | Secrets namespace | `secrets.namespace` | `DEVBOX_SECRETS_NAMESPACE` | After a gateway restart |
 | OIDC role | `secrets.oidc_role` | `DEVBOX_SECRETS_OIDC_ROLE` or `DEVBOX_BAO_ROLE` | After a gateway restart |
 | OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
-| Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` |
+| Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` or provider key read |
 | Default sidebar layout per level (Settings → Widgets, or a session's layout menu) | `widgets.layout` | none | At once |
 | Panes new sessions start with ([Session layouts](#session-layouts)) | `sessions.layouts` | none | New sessions |
 

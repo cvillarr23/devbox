@@ -1,8 +1,10 @@
 """Provider key references (devbox.store.providers.parse_ref) resolved, checked, and a pasted key
 saved to the user's own OpenBao or Vault path, or to the Keychain on macOS.
 
-`bao:` references are read over HTTP from KV v2 with this home's token (~/.vault-token), the one
-the dashboard's login writes. When that login lives on a remote environment, the gateway runs
+`bao:` references are read over HTTP from KV v2. A personal path ({entity}) is read with this home's
+token (~/.vault-token), the one the dashboard's login writes. Any other path is read with the pod's own
+service account when it has one (service_login), else also with the user's token. A refused read is never
+tried again with the other login. When the logins live on a remote environment, the gateway runs
 operation() there through the helper's `provider-key` operation. That is why this module stays
 free of aiohttp and of anything outside the helper bundle, and runs on Python 3.10.
 
@@ -13,13 +15,15 @@ import os
 import urllib.error
 import urllib.request
 
-from devbox.secrets import keychain, vault_token
+from devbox.secrets import bao_elevate, keychain, service_login, vault_token
 from devbox.store import providers
 
 TIMEOUT = 10
 # What a provider with key `none` (local Ollama) is sent: Claude Code wants a non-empty token.
 NO_KEY = 'devbox-no-key'
 MAX_KEY = 4096
+# The two logins a `bao:` reference can be read with.
+USER, SERVICE = 'user', 'service'
 
 
 class KeyRefError(RuntimeError):
@@ -31,20 +35,67 @@ class KeyMissing(KeyRefError):
 
 
 class Bao:
-    """One OpenBao or Vault server, as this home's token sees it."""
+    """One OpenBao or Vault server, as this home's user login and this pod's service account see it. ROLE is the
+    Kubernetes role to log in with; empty means this machine's own setting."""
 
-    def __init__(self, addr='', namespace='', label='OpenBao'):
+    def __init__(self, addr='', namespace='', label='OpenBao', role=''):
         self.addr, self.namespace, self.label = addr.rstrip('/'), namespace, label
+        self.role = service_login.role_or_own(role)
         self._entity = None
 
-    def call(self, method, path, body=None):
-        """(status, parsed JSON) for /v1/PATH. 4xx and 5xx are returned; no login or no server is a KeyRefError."""
+    def login_for(self, path):
+        """The login PATH is read with: the user's for a personal path, else the service account where there is one."""
+        if providers.ENTITY in path:
+            return USER
+        return SERVICE if service_login.available(self.role) else USER
+
+    def call(self, method, path, body=None, login=USER):
+        """(status, parsed JSON) for /v1/PATH with LOGIN. 4xx and 5xx are returned; no login or no server is a
+        KeyRefError."""
         if not self.addr:
             raise KeyRefError('%s is not configured: set the [secrets] address in Settings' % self.label)
+        if login == SERVICE:
+            return self._call_as_service(method, path, body)
         token = vault_token.read_token()
         if not token:
             raise KeyRefError('not logged in to %s: log in from the dashboard' % self.label)
-        headers = {'X-Vault-Token': token, **({'X-Vault-Namespace': self.namespace} if self.namespace else {})}
+        return self._send(method, path, body, token)
+
+    def _call_as_service(self, method, path, body):
+        """A refused token that was reused may have been revoked, so one new login is tried."""
+        token, reused = self._service_token()
+        status, answer = self._send(method, path, body, token)
+        if status in (401, 403) and reused:
+            token, _ = self._service_token(refused=token)
+            status, answer = self._send(method, path, body, token)
+        return status, answer
+
+    def _service_token(self, refused=None):
+        try:
+            return service_login.token(self.addr, self._namespace_header(), self.role, self.label, refused)
+        except bao_elevate.ElevateError as exc:
+            raise KeyRefError('%s could not log in: %s' % (self._service_name(), exc)) from None
+
+    def _service_name(self):
+        return 'the service account (role %s)' % self.role
+
+    def _namespace_header(self):
+        return {'X-Vault-Namespace': self.namespace} if self.namespace else {}
+
+    def refusal(self, path, login):
+        """The KeyRefError for a 401 or 403 on PATH: which login was refused, and the fix."""
+        if login == SERVICE:
+            return KeyRefError("%s is denied %s: check the role's %s policy" % (self._service_name(), path, self.label))
+        status, _ = self.call('GET', 'auth/token/lookup-self')
+        if status in (401, 403):
+            return self._expired()
+        return KeyRefError('permission denied for %s with your login: check your %s policy' % (path, self.label))
+
+    def _expired(self):
+        return KeyRefError('the %s login has expired: log in again from the dashboard' % self.label)
+
+    def _send(self, method, path, body, token):
+        headers = {'X-Vault-Token': token, **self._namespace_header()}
         data = None if body is None else json.dumps(body).encode()
         if data is not None:
             headers['Content-Type'] = 'application/json'
@@ -62,7 +113,7 @@ class Bao:
         if self._entity is None:
             status, body = self.call('GET', 'auth/token/lookup-self')
             if status in (401, 403):
-                raise KeyRefError('the %s login has expired: log in again from the dashboard' % self.label)
+                raise self._expired()
             if status != 200:
                 raise KeyRefError('%s token lookup failed (%s)' % (self.label, status))
             self._entity = str((body.get('data') or {}).get('entity_id') or '')
@@ -73,11 +124,12 @@ class Bao:
 
     def kv_path(self, path):
         """(mount, path below it) of a KV v2 secret, with {entity} filled in; asked the way the CLIs ask it."""
+        login = self.login_for(path)
         if providers.ENTITY in path:
             path = path.replace(providers.ENTITY, self.entity())
-        status, body = self.call('GET', 'sys/internal/ui/mounts/' + path)
+        status, body = self.call('GET', 'sys/internal/ui/mounts/' + path, login=login)
         if status in (401, 403):
-            raise KeyRefError('permission denied for %s: check your %s policy' % (path, self.label))
+            raise self.refusal(path, login)
         info = body.get('data') or {}
         mount = info.get('path') or ''
         if status != 200 or (info.get('options') or {}).get('version') != '2' or not path.startswith(mount) or not mount:
@@ -132,12 +184,13 @@ def _read_keychain(service):
 
 
 def _read(bao, path, field):
+    login = bao.login_for(path)
     mount, rest = bao.kv_path(path)
-    status, body = bao.call('GET', '%sdata/%s' % (mount, rest))
+    status, body = bao.call('GET', '%sdata/%s' % (mount, rest), login=login)
     if status == 404:
         raise KeyMissing('nothing is stored at %s%s yet' % (mount, rest))
     if status in (401, 403):
-        raise KeyRefError('permission denied reading %s%s: check your %s policy' % (mount, rest, bao.label))
+        raise bao.refusal(mount + rest, login)
     if status != 200:
         raise KeyRefError('reading %s%s failed (%s): %s' % (mount, rest, status, _errors(body)))
     value = ((body.get('data') or {}).get('data') or {}).get(field)
@@ -147,9 +200,18 @@ def _read(bao, path, field):
 
 
 def check(refs, bao=None):
-    """{ref: {'state': found | missing | none | error, 'detail': text}}, for the Settings badges. The keys stay here."""
+    """{ref: {'state': found | missing | none | error, 'detail': text}}, for the Settings badges. A bao: reference
+    also has the `login` it is read with, user or service. The keys stay here."""
     bao = bao or Bao()
-    return {ref: _state(ref, bao) for ref in dict.fromkeys(refs)}
+    return {ref: {**_state(ref, bao), **_login(ref, bao)} for ref in dict.fromkeys(refs)}
+
+
+def _login(ref, bao):
+    try:
+        parsed = providers.parse_ref(ref)
+    except ValueError:
+        return {}
+    return {'login': bao.login_for(parsed[1])} if parsed and parsed[0] == 'bao' else {}
 
 
 def _state(ref, bao):
@@ -194,10 +256,16 @@ def _pasted(key):
     return key.strip()
 
 
+def from_request(settings):
+    """The server a gateway's request names (secrets_config.for_helper)."""
+    return Bao(settings.get('addr') or '', settings.get('namespace') or '', settings.get('label') or 'OpenBao',
+               settings.get('role') or '')
+
+
 def operation(request):
     """The helper's `provider-key` operation, which the gateway also runs in-process when the login is its own:
     `check` the listed references, or `write` a pasted key to the personal path. A key never comes back."""
-    bao = Bao(request.get('addr') or '', request.get('namespace') or '', request.get('label') or 'OpenBao')
+    bao = from_request(request)
     if request.get('action') == 'check':
         return {'keys': check(request['refs'], bao)}
     if request.get('action') == 'write':

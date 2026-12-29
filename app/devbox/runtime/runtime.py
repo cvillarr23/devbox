@@ -201,11 +201,6 @@ class Remote:
 PROVIDER_ENTRY = ('provider', 'base_url', 'key_ref', 'model', 'small_model')
 
 
-def _bao_settings():
-    """The OpenBao or Vault server a helper reads a provider key with, as spawn.helper_bao takes it."""
-    return {'addr': secrets_config.addr(), 'namespace': secrets_config.namespace(), 'label': secrets_config.label()}
-
-
 # The keys that say which host or cluster a target is; path and auto_bootstrap can change without moving it.
 TARGET_IDENTITY = {'ssh': ('host',), 'kubernetes': ('context', 'namespace', 'selector', 'container')}
 
@@ -1461,7 +1456,7 @@ class Runtime:
                 if operation not in remote.features:
                     raise HelperTooOld('the helper on %s cannot read it; update the target helper '
                                        '(devbox env bootstrap %s)' % (environment, environment))
-                return await remote.call({'operation': operation, 'bao': _bao_settings(), **request}, timeout=timeout)
+                return await remote.call({'operation': operation, 'bao': secrets_config.for_helper(), **request}, timeout=timeout)
         return provider_spend.Helper(environment, ask)
 
     # Seconds a spawn waits for the provider's model list; past that it compacts by the Settings context alone.
@@ -1521,7 +1516,7 @@ class Runtime:
             raise HelperTooOld('The helper on %s cannot run sessions on a model provider; update the target helper '
                                '(devbox env bootstrap)' % spec['environment'])
         _require_ref_support(remote, spec)
-        return {'key': key} if key is not None else {'bao': _bao_settings()}
+        return {'key': key} if key is not None else {'bao': secrets_config.for_helper()}
 
     async def _provider_session(self, recorded, environment):
         """What a helper's ensure-session resumes a session on: RECORDED, the provider in the gateway's entry,
@@ -1535,7 +1530,7 @@ class Runtime:
         except ValueError as exc:
             return {'provider': recorded, 'failure': str(exc)}
         record = {k: provider[k] for k in PROVIDER_ENTRY}
-        return {'provider': record, **({'key': key} if key is not None else {'bao': _bao_settings()})}
+        return {'provider': record, **({'key': key} if key is not None else {'bao': secrets_config.for_helper()})}
 
     def _mark_spawn(self, name, requested):
         """Let a local session's first SessionStart time the spawn. A remote helper's hooks don't get the mark."""

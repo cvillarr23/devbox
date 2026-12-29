@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'secrets'))
 from test_remote_state import _Connectable, _done, pods  # noqa: F401,E402  (pods is a fixture)
 from devbox.install import release  # noqa: E402
 from devbox.runtime import runtime, spawn, succession  # noqa: E402
@@ -145,6 +146,35 @@ async def test_a_bao_key_whose_login_lives_on_the_target_is_read_there(far, monk
     assert 'key' not in request and request['bao']['addr'] == 'https://bao.example.com'
     assert reads == [('bao:secret/devbox/llm#api_key', 'https://bao.example.com')]  # once, by the helper
     assert rt.zellij[-1][2]['ANTHROPIC_AUTH_TOKEN'] == KEY
+
+
+@pytest.mark.asyncio
+async def test_a_session_starts_and_resumes_with_the_targets_service_account(far, monkeypatch, tmp_path):
+    """No user login anywhere, over two token lifetimes: the helper reads the key as itself each time."""
+    from devbox.secrets import service_login
+    from test_key_ref import FakeKV, give_identity
+    rt, target = far
+    fake = FakeKV()
+    fake.kv['devbox/llm'] = {'api_key': KEY}
+    now = [1000.0]
+    monkeypatch.setattr(service_login, '_tokens', {})
+    monkeypatch.setattr(service_login, '_now', lambda: now[0])
+    monkeypatch.setattr(key_ref.vault_token, 'read_token', lambda: pytest.fail('read the user login'))
+    monkeypatch.setattr(rt, 'login_remote', lambda: 'far')
+    monkeypatch.setattr(secrets_config, 'addr', lambda env=None: fake.url)
+    give_identity(monkeypatch, tmp_path)
+    providers.save('vaulted', {'anthropic_url': URL, 'key': 'bao:secret/devbox/llm#api_key', 'model': 'm'})
+    try:
+        for name in ('w', 'later'):
+            await rt.spawn(None, {'prompt': 'go', 'provider': 'vaulted', 'environment': 'far', 'name': name})
+            assert rt.zellij[-1][2]['ANTHROPIC_AUTH_TOKEN'] == KEY
+            now[0] += 3601
+        given = await rt._provider_session(rt.sessions['w']['provider'], 'far')
+        env = {}
+        assert spawn.recreate_env(env, 'w', given) is None and env['ANTHROPIC_AUTH_TOKEN'] == KEY
+    finally:
+        fake.shutdown()
+    assert fake.logins == 3 and KEY not in json.dumps([given, target.requests])
 
 
 @pytest.mark.asyncio

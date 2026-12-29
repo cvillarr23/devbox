@@ -342,7 +342,8 @@ SETTINGS = (
             'Path the OIDC auth method is mounted at.', env='DEVBOX_SECRETS_OIDC_MOUNT',
             aliases=('DEVBOX_BAO_MOUNT',), check=parse_auth_name, label='OIDC mount path'),
     Setting('secrets.k8s_role', 'str', '', 'Secrets', 'live',
-            'Kubernetes auth role devbox bao-elevate logs in with (the role bound to devbox\'s service account).',
+            'Kubernetes auth role bound to devbox\'s service account. devbox bao-elevate logs in with it, and devbox '
+            'reads provider keys outside your personal path with it.',
             env='DEVBOX_SECRETS_K8S_ROLE', aliases=('DEVBOX_BAO_K8S_ROLE',), label='Kubernetes role'),
     Setting('sessions.layouts', 'json', {}, 'Sessions', 'live',
             'The panes new sessions start with: a layout each for child, PM and hand-started sessions, and your '

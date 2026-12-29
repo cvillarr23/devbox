@@ -40,6 +40,13 @@ def headers(token=None, env=None):
     return {**({'X-Vault-Token': token} if token else {}), **({'X-Vault-Namespace': space} if space else {})}
 
 
+def for_helper():
+    """The server a remote helper reads provider keys at, and the role it logs in with (empty: the helper's own),
+    as the `bao` of a request and as key_ref.from_request takes them."""
+    return {'addr': addr(), 'namespace': namespace(), 'label': label(),
+            'role': settings_registry.get('secrets.k8s_role').strip()}
+
+
 def elevation_addr(env=None):
     """The address a session's own CLI would use (BAO_ADDR/VAULT_ADDR), else the setting, else the provider default.
 

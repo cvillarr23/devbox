@@ -560,17 +560,15 @@ def provider_warnings(args, provider, window):
 
 
 def provider_key(provider, bao=None):
-    """The key PROVIDER's reference points at, read now with this home's OpenBao or Vault login, or with BAO, the
+    """The key PROVIDER's reference points at, read now with this home's OpenBao or Vault logins, or with BAO, the
     server a gateway names for its helper (see helper_bao). A failure is a key_ref.KeyRefError that names the
     reference, never a key."""
-    bao = bao or key_ref.Bao(secrets_config.addr(), secrets_config.namespace(), secrets_config.label())
-    return key_ref.resolve(provider["key_ref"], bao)
+    return key_ref.resolve(provider["key_ref"], bao or key_ref.from_request(secrets_config.for_helper()))
 
 
 def helper_bao(settings):
     """The OpenBao or Vault server a gateway's request names, as the `provider-key` operation reads it."""
-    settings = settings or {}
-    return key_ref.Bao(settings.get("addr") or "", settings.get("namespace") or "", settings.get("label") or "OpenBao")
+    return key_ref.from_request(settings or {})
 
 
 def provider_env(env, provider, key):

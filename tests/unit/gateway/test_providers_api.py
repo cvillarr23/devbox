@@ -19,7 +19,8 @@ from devbox.remote import remote
 from devbox.runtime import runtime
 from devbox.secrets import keychain
 from devbox.store import providers
-from test_key_ref import ENTITY, KEY, TOKEN, FakeKV
+from devbox.secrets import service_login
+from test_key_ref import ENTITY, JWT, KEY, ROLE, TOKEN, FakeKV
 
 AMBIENT = ('BAO_ADDR', 'VAULT_ADDR', 'VAULT_NAMESPACE', 'BAO_NAMESPACE', 'OPENROUTER_API_KEY')
 PERSONAL = f'users/{ENTITY}/devbox/providers/openrouter'
@@ -45,6 +46,8 @@ def home(tmp_path, monkeypatch, kv):
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
     monkeypatch.setenv('DEVBOX_SOCKET', str(tmp_path / 'ctl.sock'))
     monkeypatch.setenv('DEVBOX_SECRETS_ADDR', kv.url)
+    monkeypatch.setenv('DEVBOX_BAO_JWT_FILE', str(tmp_path / 'no-jwt'))
+    monkeypatch.setattr(service_login, '_tokens', {})
     (tmp_path / 'environments.yaml').write_text('environments:\n  box:\n    type: ssh\n    host: box\n')
     return home
 
@@ -123,7 +126,7 @@ async def test_a_pasted_key_lands_at_the_personal_path_and_only_its_reference_is
     assert kv.kv == {PERSONAL: {'api_key': KEY}}
     row = by_id(await response.json())['openrouter']
     assert row['config']['key'] == providers.personal_ref('openrouter')
-    assert row['key_state'] == {'state': 'found', 'detail': ''}
+    assert row['key_state'] == {'state': 'found', 'detail': '', 'login': 'user'}
     stored = (home / '.config/devbox/local.toml').read_text()
     assert 'bao:secret/users/{entity}/devbox/providers/openrouter#api_key' in stored
     for where in (text, stored, capsys.readouterr().out, await (await client.get('/api/providers')).text()):
@@ -269,17 +272,18 @@ class WorkersHelper:
 
     def __init__(self, home, features=None):
         from devbox.install import release
-        self.home, self.requests = home, []
+        self.home, self.requests, self.env = home, [], {}
         self.features = frozenset(release.FEATURES if features is None else features)
 
     def _rpc(self, request):
         from devbox.remote import remote
-        old = os.environ['HOME']
-        os.environ['HOME'] = str(self.home)
+        old = dict(os.environ)
+        os.environ.update({'HOME': str(self.home), **self.env})
         try:
             return remote.rpc(request)
         finally:
-            os.environ['HOME'] = old
+            os.environ.clear()
+            os.environ.update(old)
 
     async def call(self, request, timeout=15):
         self.requests.append(request)
@@ -314,6 +318,26 @@ async def test_a_remote_login_checks_and_saves_keys_through_the_helper(workers, 
     assert [r['action'] for r in helper.requests] == ['write', 'check']
     assert {r['addr'] for r in helper.requests} == {kv.url}
     assert not (home / '.vault-token').exists()
+
+
+def give_workers_an_identity(helper):
+    """The workers pod's own role and token file, which the gateway knows nothing of; no user login."""
+    (helper.home / '.vault-token').unlink()
+    (helper.home / 'jwt').write_text(JWT)
+    helper.env = {'DEVBOX_BAO_K8S_ROLE': ROLE, 'DEVBOX_BAO_JWT_FILE': str(helper.home / 'jwt')}
+
+
+@pytest.mark.asyncio
+async def test_the_workers_service_account_reads_a_shared_key_without_a_login(workers, kv):
+    client, helper = workers
+    give_workers_an_identity(helper)
+    kv.kv['team/llm'] = {'api_key': KEY}
+    providers.save('team', {'anthropic_url': 'https://a.example.com', 'key': 'bao:secret/team/llm#api_key'})
+    providers.save('mine', {'anthropic_url': 'https://a.example.com', 'key': providers.personal_ref('mine')})
+    rows = by_id(await listing(client))
+    assert rows['team']['key_state'] == {'state': 'found', 'detail': '', 'login': 'service'}
+    assert rows['mine']['key_state']['login'] == 'user' and 'not logged in' in rows['mine']['key_state']['detail']
+    assert helper.requests[0]['role'] == '' and kv.logins == 1
 
 
 @pytest.mark.asyncio
