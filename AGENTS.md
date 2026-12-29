@@ -39,6 +39,7 @@ Read this before you write code, and again before `gh pr ready`. Each item below
   .venv/bin/python -m pytest tests
   node --test 'tests/web/**/*.test.{cjs,mjs}'
   python scripts/check_skills.py
+  node scripts/format_web.mjs --check   # npm ci first; --write formats app/web and tests/web
   ```
 
 - **Regression tests.** A regression test fails on the old code. Tests never touch the real `~/.config/devbox`, the real `DEVBOX_SOCKET` or fixed paths on shared servers.

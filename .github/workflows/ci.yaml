@@ -42,7 +42,8 @@ jobs:
           VAULT_TEST_ADDR: http://localhost:8200
           VAULT_TEST_TOKEN: root
       - run: python scripts/check_skills.py
-      - run: npm ci  # Prettier, for the formatter's tests; the dashboard ships nothing from npm
+      - run: npm ci  # Prettier, a development tool; the dashboard ships nothing from npm
+      - run: node scripts/format_web.mjs --check
       - run: node --test 'tests/web/**/*.test.{cjs,mjs}'
       - run: cp .env.example .env && docker compose config --quiet
       - run: DEVBOX_PROJECTS=/tmp docker compose -f compose.work.yaml config --quiet
