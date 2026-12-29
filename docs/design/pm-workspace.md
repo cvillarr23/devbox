@@ -197,7 +197,16 @@ On a phone the rail becomes a bottom tab bar with five tabs: Needs me (prompts a
 - A phone keeps only the frame it shows and loads none ahead, because every kept frame would hold its child at the phone's width.
 - The gateway pings each terminal websocket every 20 seconds (`TERMINAL_HEARTBEAT`). A browser that stops answering, such as a sleeping phone or a dropped network, is cut off, and ttyd ends its zellij client.
 
-A smaller window that is in use, such as the child's full page in a narrow tab or a phone showing the terminal, still shrinks the child while it is shown.
+A terminal that is shown but not used goes **view-only**, so a narrow window left open doesn't keep the child narrow:
+
+- It needs 5 minutes without a key, click, tap or scroll in that terminal (`viewers.IDLE`), and another viewer that shows the session and used it more recently. The one used last stays normal, so a single viewer never switches.
+- The gateway swaps the ttyd connection behind the browser's open websocket from `zellij attach` to `zellij watch` (`gateway/terminal_relay.py`), which doesn't count towards the size. The frame doesn't reload, so it keeps its focus and click-to-type works as before.
+- The page draws the session's whole grid, scaled down to fit but never below half size. What still doesn't fit is cut off at the top and right, so the prompt stays in view. A "View only" label says so (`ui/terminal/view-only.js`).
+- A key, tap or scroll brings the normal client back. The gateway holds the keys typed meanwhile and sends them in order. A click only wakes it, because its position would be wrong at the new size.
+- With several tabs in a session, a view-only terminal shows the tab of the client that attached first, also when another client was used last (tried with two clients on 0.46.2).
+- It needs Zellij 0.44 or later on the child's target (the helper's `watch` feature). On an older one nothing switches.
+
+A smaller window that is in use, such as the child's full page in a narrow tab or a phone showing the terminal, still shrinks the child until it has been idle.
 
 **Code.** The page is `app/web/pm-workspace/`, ES modules that `view.html` imports. `index.js` holds the stream, the selection and the phone tabs. `rail.js`, `child.js` (header, links, shell view, New child form), `needs.js`, `board.js`, `messages.js` and `prompt-cards.js` each draw one view. `frames.js` and `typing.js` hold the kept terminals and the typing lease. `state.js` holds the state they share. The pure, tested logic stays in `ui/session/workspace-model.js`.
 

@@ -191,7 +191,7 @@ async def test_websocket_on_token_port_upgrades_with_cookie(access):
         await runner.cleanup()
         pytest.skip('no free session port')
     try:
-        app['runtime'].sessions['two'] = {'name': 'two', 'port': 7690 + slot, 'connection': 'connected'}
+        app['runtime'].sessions['two'] = {'name': 'two', 'port': 7690 + slot, 'connection': 'connected', 'target': {'type': 'local'}}
         with pytest.raises(aiohttp.WSServerHandshakeError) as denied:
             await main.ws_connect(f'/s/{slot}/ws', headers=cookie(app))
         assert denied.value.status == 401

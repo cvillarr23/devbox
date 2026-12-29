@@ -309,7 +309,7 @@ async def test_websocket_relays_with_jwt(access):
         await runner.cleanup()
         pytest.skip('port 7699 busy')
     try:
-        app['runtime'].sessions['two'] = {'name': 'two', 'port': 7699, 'connection': 'connected'}
+        app['runtime'].sessions['two'] = {'name': 'two', 'port': 7699, 'connection': 'connected', 'target': {'type': 'local'}}
         async with client.ws_connect('/s/9/ws', headers=headers(jwks.signers[0].token())) as ws:
             await ws.send_str('hi')
             assert (await ws.receive_str()) == 'echo hi'
