@@ -1,6 +1,6 @@
 // The terminals that are open. All stay in the page, and one is on screen.
 import {html, useState} from 'devbox/ui';
-import {keyOf} from '../sessions/sessions.js';
+import {keyOf} from '../sidebar/sidebar-model.js';
 import {TerminalPane} from './pane.js';
 
 const without = (sessions, key) => sessions.filter((session) => keyOf(session) !== key);

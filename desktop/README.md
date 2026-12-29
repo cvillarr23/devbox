@@ -1,6 +1,6 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, lists their sessions and opens a session's terminal; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children) and opens a session's terminal; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|

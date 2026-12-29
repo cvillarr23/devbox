@@ -50,6 +50,16 @@ pub enum Status {
     },
 }
 
+impl Status {
+    /// Whether what is known of the sessions stays old until something changes. A short reconnect doesn't count.
+    pub fn is_stale(&self) -> bool {
+        matches!(
+            self,
+            Self::Offline { .. } | Self::SignInAgain { .. } | Self::TooOld { .. }
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SignInReason {
@@ -78,6 +88,19 @@ struct Live {
     sessions: State,
     /// Whether `sessions` is everything the gateway has now, so that a session that isn't there has ended.
     is_complete: bool,
+    /// When the gateway was last connected, set as the connection is lost.
+    last_seen: Option<f64>,
+}
+
+impl Live {
+    /// Without the event stream nobody tells which sessions end.
+    fn lose(&mut self, status: Status) {
+        if self.status == Status::Connected {
+            self.last_seen = Some(now());
+        }
+        self.status = status;
+        self.is_complete = false;
+    }
 }
 
 /// What a gateway's list says about one session.
@@ -112,19 +135,14 @@ impl Shared {
         self.update(|live| live.status = status);
     }
 
-    /// Without the event stream nobody tells which sessions end.
     fn lose_track(&self, status: Status) {
-        self.update(|live| {
-            live.status = status;
-            live.is_complete = false;
-        });
+        self.update(|live| live.lose(status));
     }
 
     fn sign_in_again(&self, why: SignInReason) {
         self.update(|live| {
-            live.status = Status::SignInAgain { why };
+            live.lose(Status::SignInAgain { why });
             live.client = None;
-            live.is_complete = false;
         });
     }
 }
@@ -151,6 +169,7 @@ impl Connection {
             info: None,
             sessions: State::new(),
             is_complete: false,
+            last_seen: None,
         };
         let shared = Shared {
             live: Arc::new(Mutex::new(live)),
@@ -166,6 +185,10 @@ impl Connection {
 
     pub fn client(&self) -> Option<Gateway> {
         self.shared.read().client.clone()
+    }
+
+    pub fn last_seen(&self) -> Option<f64> {
+        self.shared.read().last_seen
     }
 
     pub fn info(&self) -> Option<Info> {

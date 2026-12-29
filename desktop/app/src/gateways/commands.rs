@@ -5,7 +5,7 @@ use tauri::ipc::Channel;
 
 use super::file::AuthKind;
 use super::problem::Problem;
-use super::{Found, Gateways, NewGateway, Overview, SessionView};
+use super::{Found, GatewaySessions, Gateways, NewGateway, Overview};
 
 /// Sends every gateway now, and again after each change. A page that loads again replaces the one before.
 #[tauri::command]
@@ -21,10 +21,20 @@ pub async fn gateways_watch(
 #[tauri::command]
 pub async fn sessions_watch(
     gateways: State<'_, Gateways>,
-    channel: Channel<Vec<SessionView>>,
+    channel: Channel<Vec<GatewaySessions>>,
 ) -> Result<(), Problem> {
     gateways.watch_sessions(move |sessions| channel.send(sessions).is_ok());
     Ok(())
+}
+
+/// Marks a session as seen, when the user opens it.
+#[tauri::command]
+pub async fn session_ack(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+) -> Result<(), Problem> {
+    gateways.ack(&gateway, &uid).await
 }
 
 /// What is at an address, before anything is added.

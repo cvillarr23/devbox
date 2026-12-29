@@ -12,6 +12,12 @@ body {
 .app-window {
   height: 100%;
 }
+.dx-rr .sbl .sidebar-cut {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .gateway-form {
   display: grid;
   gap: var(--s-4);

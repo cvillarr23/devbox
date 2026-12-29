@@ -29,7 +29,7 @@ const SIGN_IN_REASONS = {
   invalid: ({reason}) => `The saved token can’t be used: ${reason}`,
 };
 
-const clock = (seconds) =>
+export const clock = (seconds) =>
   new Date(seconds * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
 
 const sessionCount = (n) => `${n} session${n === 1 ? '' : 's'}`;
