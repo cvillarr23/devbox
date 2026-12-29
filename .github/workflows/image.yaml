@@ -72,6 +72,7 @@ jobs:
       - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy/kubernetes:/tmp/deployment:ro" devbox-ci:latest kustomize /tmp/deployment | python tests/smoke/manifest_check.py
       - run: docker run --rm --entrypoint kubectl -v "$PWD/deploy:/tmp/deploy:ro" devbox-ci:latest kustomize /tmp/deploy/kubernetes-workers | python tests/smoke/manifest_check.py
       - run: docker run -d --name devbox-ci --cap-drop ALL --security-opt no-new-privileges=true --security-opt seccomp=config/seccomp-docker.json --security-opt apparmor=devbox-workspace --shm-size=1g -p 127.0.0.1:17680:7680 devbox-ci:latest
+      - run: docker exec -i devbox-ci python3 - < tests/smoke/bytecode_check.py
       - run: python tests/smoke/container_smoke.py
       - run: docker exec -i devbox-ci python3 - --scroll-region < tests/smoke/pane_check.py
       - if: always()
