@@ -20,6 +20,8 @@ const LIMIT: Duration = Duration::from_secs(20);
 struct Server {
     port: u16,
     settings: Arc<Mutex<Settings>>,
+    /// The sessions that were marked as seen, by name.
+    seen: Arc<Mutex<Vec<String>>>,
     task: JoinHandle<()>,
 }
 
@@ -41,10 +43,12 @@ impl Server {
             info: INFO,
             has_events: true,
         }));
-        let task = tokio::spawn(accept(listener, settings.clone()));
+        let seen = Arc::new(Mutex::default());
+        let task = tokio::spawn(accept(listener, settings.clone(), seen.clone()));
         Self {
             port,
             settings,
+            seen,
             task,
         }
     }
@@ -74,24 +78,42 @@ impl Drop for Server {
     }
 }
 
-async fn accept(listener: TcpListener, settings: Arc<Mutex<Settings>>) {
+async fn accept(
+    listener: TcpListener,
+    settings: Arc<Mutex<Settings>>,
+    seen: Arc<Mutex<Vec<String>>>,
+) {
     let mut connections = JoinSet::new();
     while let Ok((stream, _)) = listener.accept().await {
-        connections.spawn(answer(stream, settings.clone()));
+        connections.spawn(answer(stream, settings.clone(), seen.clone()));
     }
 }
 
-async fn answer(mut stream: TcpStream, settings: Arc<Mutex<Settings>>) {
+async fn answer(
+    mut stream: TcpStream,
+    settings: Arc<Mutex<Settings>>,
+    seen: Arc<Mutex<Vec<String>>>,
+) {
     let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
+    // A POST's body may arrive along with its head.
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
         if !matches!(stream.read_buf(&mut head).await, Ok(1..)) {
             return;
         }
     }
-    let reply = reply(&String::from_utf8_lossy(&head), &settings.lock().unwrap());
+    let head = String::from_utf8_lossy(&head);
+    note_seen(&head, &seen);
+    let reply = reply(&head, &settings.lock().unwrap());
     let _ = stream.write_all(reply.as_bytes()).await;
     if reply.contains("text/event-stream") {
         std::future::pending::<()>().await;
+    }
+}
+
+fn note_seen(head: &str, seen: &Mutex<Vec<String>>) {
+    let path = head.strip_prefix("POST /api/sessions/");
+    if let Some((name, _)) = path.and_then(|p| p.split_once("/status/ack ")) {
+        seen.lock().unwrap().push(name.to_owned());
     }
 }
 
@@ -106,6 +128,7 @@ fn reply(head: &str, settings: &Settings) -> String {
         "/api/events" if settings.has_events => {
             format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{SNAPSHOT}")
         }
+        path if path.ends_with("/status/ack") => body(200, "{}"),
         _ => body(404, "no"),
     }
 }
@@ -273,17 +296,51 @@ async fn the_page_gets_the_sessions_of_every_gateway() {
     ];
     let both = async {
         loop {
-            let sessions = shown.recv().await.unwrap();
-            if sessions.len() == 2 {
-                return sessions;
+            let shown = shown.recv().await.unwrap();
+            if shown.len() == 2 && shown.iter().all(|g| !g.nodes.is_empty()) {
+                return shown;
             }
         }
     };
-    let sessions = tokio::time::timeout(LIMIT, both).await.unwrap();
-    for (session, id) in sessions.iter().zip(ids) {
-        assert_eq!(session.gateway, id);
-        assert_eq!((session.uid.as_str(), session.name.as_str()), ("u1", "api"));
+    let shown = tokio::time::timeout(LIMIT, both).await.unwrap();
+    for (sessions, id) in shown.iter().zip(ids) {
+        assert_eq!(sessions.gateway, id);
+        assert_eq!((sessions.stale, sessions.last_seen), (false, None));
+        let node = &sessions.nodes[0];
+        assert_eq!((node.uid.as_str(), node.name.as_str()), ("u1", "api"));
     }
+}
+
+#[tokio::test]
+async fn a_gateway_that_goes_away_keeps_its_sessions_and_says_when_it_was_seen() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    connected(&app, &id).await;
+    let mut changes = app.changes();
+    while app.sessions()[0].nodes.is_empty() {
+        changes.changed().await.unwrap();
+    }
+    drop(server);
+    wait(&app, &id, |status| status.is_stale()).await;
+    let sessions = app.sessions().remove(0);
+    assert!(sessions.stale);
+    assert!(sessions.last_seen.is_some());
+    assert_eq!(sessions.nodes[0].uid, "u1");
+}
+
+#[tokio::test]
+async fn opening_a_session_marks_the_one_with_that_uid_as_seen() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    assert_eq!(app.ack(&id, "u1").await, Ok(()));
+    assert_eq!(app.ack(&id, "gone").await, Ok(()));
+    assert_eq!(*server.seen.lock().unwrap(), ["api"]);
 }
 
 #[tokio::test]

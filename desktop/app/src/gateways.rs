@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use devbox_client::{Auth, Error, Gateway, Node, Secret, SignIn, State, model};
+use devbox_client::{Auth, Error, Gateway, Node, Secret, SignIn, State};
 use serde::Serialize;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, spawn_blocking};
@@ -106,17 +106,19 @@ struct View {
     sessions: usize,
 }
 
-/// One session in the page's list, with what opens its terminal.
+/// The sessions of one gateway, for the page's sidebar.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionView {
+pub struct GatewaySessions {
     /// The gateway's id.
     gateway: String,
-    gateway_label: String,
-    uid: String,
-    name: String,
-    title: String,
-    connection: model::Connection,
+    label: String,
+    /// Nothing about these sessions is news: the gateway is out of reach or refuses the app.
+    stale: bool,
+    /// When a gateway that was connected stopped telling about them, in epoch seconds.
+    last_seen: Option<f64>,
+    /// The nodes as the gateway sends them, by name.
+    nodes: Vec<Node>,
 }
 
 /// Asks what is at an address. Nothing secret is sent.
@@ -248,8 +250,17 @@ impl Gateways {
         *self.inner.watcher.lock().unwrap() = Some(watcher);
     }
 
+    /// Marks a session as seen. One that ended meanwhile is left alone.
+    async fn ack(&self, id: &str, uid: &str) -> Result<(), Problem> {
+        let name = self.with_state(id, |state| state.get(uid).map(|node| node.name.clone()));
+        if let (Some(Some(name)), Some(client)) = (name, self.client(id)) {
+            client.ack(&name).await?;
+        }
+        Ok(())
+    }
+
     /// Like [`Self::watch`], for the sessions of every gateway.
-    fn watch_sessions(&self, show: impl Fn(Vec<SessionView>) -> bool + Send + 'static) {
+    fn watch_sessions(&self, show: impl Fn(Vec<GatewaySessions>) -> bool + Send + 'static) {
         let watcher = self.tell_changes(Self::sessions, show);
         *self.inner.session_watcher.lock().unwrap() = Some(watcher);
     }
@@ -277,9 +288,9 @@ impl Gateways {
         Watcher(task)
     }
 
-    /// By gateway, then by name. A session without a uid is left out: its terminal can't be opened.
-    fn sessions(&self) -> Vec<SessionView> {
-        self.entries().iter().flat_map(session_views).collect()
+    /// In the order the gateways were added.
+    fn sessions(&self) -> Vec<GatewaySessions> {
+        self.entries().iter().map(gateway_sessions).collect()
     }
 
     fn overview(&self) -> Overview {
@@ -419,21 +430,25 @@ fn label(typed: &str, base_url: &Url) -> String {
     }
 }
 
-fn session_views(entry: &Entry) -> Vec<SessionView> {
-    let session = |node: &Node| SessionView {
-        gateway: entry.saved.id.clone(),
-        gateway_label: entry.saved.label.clone(),
-        uid: node.uid.clone(),
-        name: node.name.clone(),
-        title: node.title.clone(),
-        connection: node.connection.clone(),
-    };
-    let mut views: Vec<_> = entry.connection.with_sessions(|sessions| {
-        let known = sessions.nodes().filter(|node| !node.uid.is_empty());
-        known.map(session).collect()
-    });
-    views.sort_by(|a, b| a.name.cmp(&b.name));
-    views
+fn gateway_sessions(entry: &Entry) -> GatewaySessions {
+    let Entry {
+        saved, connection, ..
+    } = entry;
+    GatewaySessions {
+        gateway: saved.id.clone(),
+        label: saved.label.clone(),
+        stale: connection.status().is_stale(),
+        last_seen: connection.last_seen(),
+        nodes: connection.with_sessions(known_nodes),
+    }
+}
+
+/// By name. A session without a uid is left out: the app knows a session only by its uid.
+fn known_nodes(sessions: &State) -> Vec<Node> {
+    let known = sessions.nodes().filter(|node| !node.uid.is_empty());
+    let mut nodes: Vec<Node> = known.cloned().collect();
+    nodes.sort_by(|a, b| a.name.cmp(&b.name));
+    nodes
 }
 
 fn view(entry: &Entry) -> View {

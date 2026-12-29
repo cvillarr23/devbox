@@ -5,7 +5,9 @@ import {AddGateway} from './gateways/add-gateway.js';
 import {core} from './gateways/core.js';
 import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
 import {GatewayList} from './gateways/gateway-list.js';
-import {SessionList, keyOf, useSessions} from './sessions/sessions.js';
+import {core as sessions} from './sidebar/core.js';
+import {findSession, keyOf} from './sidebar/sidebar-model.js';
+import {Sidebar, useSessions} from './sidebar/sidebar.js';
 import {TerminalPanes, useTerminals} from './terminal/panes.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
@@ -33,6 +35,20 @@ function useOverview() {
   return overview;
 }
 
+/**
+ * The open terminals, each with what its gateway says of the session now, or what it said when it was opened,
+ * once it has ended. OPENSESSION also marks the session as seen.
+ */
+function useOpened(gateways) {
+  const terminals = useTerminals();
+  const now = (session) => findSession(gateways, session) || session;
+  const openSession = (key) => {
+    terminals.open(findSession(gateways, key));
+    sessions.ack(key).catch((problem) => console.error('The session isn’t marked as seen:', problem));
+  };
+  return {terminals: {...terminals, sessions: terminals.sessions.map(now)}, openSession};
+}
+
 /** The main area until a session is opened. */
 function Welcome({overview, onAdd}) {
   if (!overview || overview.problem) return null;
@@ -55,8 +71,8 @@ function Welcome({overview, onAdd}) {
 function Window() {
   const [width, setWidth] = useState(SIDEBAR.initial);
   const overview = useOverview();
-  const sessions = useSessions();
-  const terminals = useTerminals();
+  const gateways = useSessions();
+  const {terminals, openSession} = useOpened(gateways);
   const {current} = terminals;
   const [dialog, setDialog] = useState(null);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
@@ -68,14 +84,7 @@ function Window() {
   return html`
     <div class="dx-panes app-window" style=${{'--rail-w': `${width}px`}}>
       <nav id="sidebar" class="dx-pane-rail" aria-label="Sessions and gateways">
-        ${
-          sessions.length > 0 &&
-          html`
-            <${RailGroup} label="Sessions" count=${sessions.length}>
-              <${SessionList} sessions=${sessions} openKey=${current && keyOf(current)} onOpen=${terminals.open} />
-            <//>
-          `
-        }
+        <${Sidebar} gateways=${gateways} openKey=${current && keyOf(current)} onOpen=${openSession} />
         <${RailGroup} label="Gateways">
           <${GatewayList} overview=${overview} onOpen=${open} />
         <//>

@@ -20,6 +20,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::gateways_watch,
             commands::sessions_watch,
+            commands::session_ack,
             commands::gateway_probe,
             commands::gateway_add,
             commands::gateway_sign_in,
