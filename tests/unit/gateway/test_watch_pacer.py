@@ -106,3 +106,12 @@ def test_held_output_is_bounded(pacer, monkeypatch):
 def test_an_unfinished_drawing_is_given_up_at_the_end(pacer):
     pacer.feed(BEGIN + rows(b'a'))
     assert pacer.drain() == rows(b'a')
+
+
+def test_a_held_screen_is_never_replaced_by_part_of_one(pacer):
+    screen = rows(b'a', b'b', b'c')
+    parts = [rows(b'd'), rows(b'e', b'f'), rows(b'g', first=3), b'\x1b[2;4Hh']
+    pacer.feed(b''.join(map(drawing, [screen, *parts])))
+    assert pacer.take().startswith(screen)
+    pacer.feed(b''.join(map(drawing, [screen, *parts, rows(b'x', b'y', b'z')])))
+    assert pacer.take() == rows(b'x', b'y', b'z')

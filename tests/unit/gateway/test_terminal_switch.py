@@ -260,7 +260,7 @@ async def test_waking_does_not_wait_for_the_held_screen(setup, monkeypatch):
     await _draw(watch, b'two')
     await asyncio.sleep(0.1)
     await setup.page.type(b'a')
-    assert b'two' not in await setup.page.until(b'attach screen')
+    assert b'two' not in await setup.page.until(b'attach screen')  # the newest screen, not the held one
     await setup.ttyd.connections[2].ws.send_bytes(b'0' + _drawing(b'live'))
     assert b'P=1s' in await setup.page.until(b'live')  # the normal client's output is left as it is
 
@@ -289,3 +289,29 @@ async def test_the_last_screen_of_an_ended_session_is_not_held_back(setup, monke
     await watch.ws.close()
     await setup.page.until(b'last')
 
+
+
+@pytest.mark.asyncio
+async def test_the_last_screen_is_sent_once_the_output_stops(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 0.3)
+    watch = await _watched(setup)
+    for burst in ([b'a', b'b', b'c'], [b'd', b'e']):
+        await _draw(watch, *burst)
+        await setup.page.until(burst[-1] + b'\x1b[2;1H')  # nothing more comes from the watcher
+
+
+def _paced_senders():
+    return [task for task in asyncio.all_tasks() if task.get_coro().__name__ == '_send_paced']
+
+
+@pytest.mark.asyncio
+async def test_closing_the_page_cancels_the_wait_for_the_held_screen(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 30)
+    watch = await _watched(setup)
+    await _draw(watch, b'one')
+    await setup.page.until(b'one')
+    await _draw(watch, b'two')
+    await asyncio.sleep(0.1)
+    assert _paced_senders()
+    await setup.page.ws.close()
+    await _eventually(lambda: not _paced_senders())
