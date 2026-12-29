@@ -16,10 +16,6 @@ import {
   ContextBadge,
   StuckBadge,
   Button,
-  Icon,
-  Menu,
-  Modal,
-  Overlay,
   SessionActions,
   KillDialog,
   LevelHeader,
@@ -77,6 +73,10 @@ const GROUPS = [
   ['repo', 'Repository'],
   ['status', 'Status'],
 ];
+const DIRECTIONS = [
+  ['desc', 'Descending'],
+  ['asc', 'Ascending'],
+];
 
 const asOptions = (pairs) => pairs.map(([value, label]) => ({value, label}));
 
@@ -108,8 +108,8 @@ function usePhone() {
   const query = '(max-width: 700px)';
   const [phone, setPhone] = useState(matchMedia(query).matches);
   useEffect(() => {
-    const m = matchMedia(query),
-      on = () => setPhone(m.matches);
+    const m = matchMedia(query);
+    const on = () => setPhone(m.matches);
     m.addEventListener('change', on);
     return () => m.removeEventListener('change', on);
   }, []);
@@ -140,9 +140,23 @@ function SessionMenu({s, sessions, refresh, report, kill}) {
   `;
 }
 
+// A PM's roll-up, or how many sessions are below any other session.
+function BelowBadge({s, sessions}) {
+  if (s.rollup)
+    return html`
+      <${RollupBadge} rollup=${s.rollup} />
+    `;
+  const kids = S.summary(sessions, s.name);
+  if (!kids.total) return null;
+  return html`
+    <${Badge} title="Direct children, with the state of every session below this one">
+      ${kids.children} ${kids.children === 1 ? 'child' : 'children'}
+    <//>
+  `;
+}
+
 // What the card has no slot for: unread messages, an ended parent, children (a PM's roll-up) and a disconnect.
 function CardNotes({s, sessions}) {
-  const kids = S.summary(sessions, s.name);
   return html`
     ${
       S.parentEnded(sessions, s) &&
@@ -156,18 +170,7 @@ function CardNotes({s, sessions}) {
         <${Badge} icon="message" title="Unread devbox messages (devbox-msg inbox)">${s.unread}<//>
       `
     }
-    ${
-      s.rollup
-        ? html`
-            <${RollupBadge} rollup=${s.rollup} />
-          `
-        : kids.total > 0 &&
-          html`
-            <${Badge} title=${'Direct children, with the state of every session below this one'}>
-              ${kids.children} ${kids.children === 1 ? 'child' : 'children'}
-            <//>
-          `
-    }
+    <${BelowBadge} s=${s} sessions=${sessions} />
     ${
       s.connection !== 'connected' &&
       html`
@@ -211,33 +214,41 @@ function CardActions({s, c, sessions, menu}) {
   `;
 }
 
-function Cards({items, sessions, menu}) {
+function SessionCard({s, sessions, menu}) {
   const Card = registry.get('session-card');
+  const c = H.cardSession(s, sessions);
+  const actions = html`
+    <${CardActions} s=${s} c=${c} sessions=${sessions} menu=${menu} />
+  `;
   return html`
-    <div class="home-grid">
-      ${items.map((s) => {
-        const c = H.cardSession(s, sessions);
-        return html`
-          <div class="home-card" key=${s.name} onClick=${openUnlessControl(s.name)}>
-            <${Card}
-              session=${c}
-              actions=${html`
-                <${CardActions} s=${s} c=${c} sessions=${sessions} menu=${menu} />
-              `}
-            />
-          </div>
-        `;
-      })}
+    <div class="home-card" onClick=${openUnlessControl(s.name)}>
+      <${Card} session=${c} actions=${actions} />
     </div>
   `;
 }
 
-// A PR pill that links to the PR; a tap on it does not also open the session.
-function PRLink({pr}) {
-  const Badge = registry.get('pr-badge');
+function Cards({items, sessions, menu}) {
+  return html`
+    <div class="home-grid">
+      ${items.map(
+        (s) => html`
+          <${SessionCard} key=${s.name} s=${s} sessions=${sessions} menu=${menu} />
+        `,
+      )}
+    </div>
+  `;
+}
+
+// A PR pill, linked to the PR when it has a URL; a tap on the link does not also open the session.
+function PRPill({pr}) {
+  const Pill = registry.get('pr-badge');
+  const pill = html`
+    <${Pill} pr=${pr} />
+  `;
+  if (!pr.url) return pill;
   return html`
     <a class="home-pr" href=${pr.url} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>
-      <${Badge} pr=${pr} />
+      ${pill}
     </a>
   `;
 }
@@ -249,72 +260,85 @@ const openUnlessControl = (name) => (e) => {
     open(viewUrl(name));
 };
 
-// A phone row: the level's dot, the title, then name, work item and the reason (or, for a session with
-// no attention block, the old badges), its notes and PRs. A seen session is dimmed.
+// What a row says about a session with no attention block: open needs, stuck, todo progress and blocked items.
+function OldBadges({c}) {
+  const todo =
+    c.todo &&
+    html`
+      <span class="mono">${c.todo[0]}/${c.todo[1]}</span>
+    `;
+  const blocked =
+    c.blocked &&
+    html`
+      <${Badge} tone="bad" icon="alert">${c.blocked === true ? 1 : c.blocked} blocked<//>
+    `;
+  return html`
+    ${
+      c.needs &&
+      html`
+        <${Badge} tone="waiting" icon="flag">${c.needs}<//>
+      `
+    }
+    <${StuckBadge} stuck=${c.stuck} />
+    ${todo}${blocked}
+  `;
+}
+
+// The row's second line: name, work item, the reason (or the old badges), its notes and PRs.
+function RowMeta({s, c, sessions}) {
+  const Reason = registry.get('attention-reason');
+  const reason = html`
+    <${Reason} att=${A.attentionOf(s)} todo=${c.todo} prs=${c.prs} />
+  `;
+  const badges = html`
+    <${OldBadges} c=${c} />
+  `;
+  return html`
+    <span class="mono">${c.name}</span>
+    ${
+      c.wi &&
+      html`
+        <${WorkItem} wi=${c.wi} />
+      `
+    }
+    ${c.attention ? reason : badges}
+    <${ContextBadge} context=${c.context} />
+    <${CardNotes} s=${s} sessions=${sessions} />
+    ${c.prs.map(
+      (pr) => html`
+        <${PRPill} key=${pr.repo + pr.n} pr=${pr} />
+      `,
+    )}
+  `;
+}
+
+// A phone row: the level's dot, the title and the second line. A seen session is dimmed.
 function SessionRow({s, sessions, menu}) {
   const c = H.cardSession(s, sessions);
   const att = A.attentionOf(s);
-  const Reason = registry.get('attention-reason');
-  const details = c.attention
-    ? html`
-        <${Reason} att=${att} todo=${c.todo} prs=${c.prs} />
-      `
-    : html`
-        ${
-          c.needs &&
-          html`
-            <${Badge} tone="waiting" icon="flag">${c.needs}<//>
-          `
-        }
-        <${StuckBadge} stuck=${c.stuck} />
-        ${
-          c.todo &&
-          html`
-            <span class="mono">${c.todo[0]}/${c.todo[1]}</span>
-          `
-        }${
-          c.blocked &&
-          html`
-            <${Badge} tone="bad" icon="alert">${c.blocked === true ? 1 : c.blocked} blocked<//>
-          `
-        }
-      `;
+  const lead = html`
+    <${Dot} tone=${A.levelTone(att.level) || 'quiet'} pulse=${att.level === 'needs'} />
+    <span class="dx-sr">${A.LEVEL_LABEL[att.level]}</span>
+  `;
+  const title = html`
+    <b>${c.title || c.name}</b>
+  `;
+  const meta = html`
+    <${RowMeta} s=${s} c=${c} sessions=${sessions} />
+  `;
+  const trail = html`
+    <${Time} t=${c.age} />
+    <${PrimaryAction} c=${c} refresh=${menu.refresh} report=${menu.report} />
+    <${SessionMenu} s=${s} sessions=${sessions} ...${menu} />
+  `;
   return html`
     <${Row}
       onClick=${openUnlessControl(s.name)}
       quiet=${!!att.seen_at}
-      lead=${html`
-        <${Dot} tone=${A.levelTone(att.level) || 'quiet'} pulse=${att.level === 'needs'} />
-        <span class="dx-sr">${A.LEVEL_LABEL[att.level]}</span>
-      `}
-      title=${html`
-        <b>${c.title || c.name}</b>
-      `}
-      meta=${html`
-        <span class="mono">${c.name}</span>
-        ${
-          c.wi &&
-          html`
-            <${WorkItem} wi=${c.wi} />
-          `
-        }${details}
-        <${ContextBadge} context=${c.context} />
-        <${CardNotes} s=${s} sessions=${sessions} />
-        ${c.prs.map((pr) =>
-          pr.url
-            ? html`
-                <${PRLink} key=${pr.repo + pr.n} pr=${pr} />
-              `
-            : html`
-                <${registry.get('pr-badge')} key=${pr.repo + pr.n} pr=${pr} />
-              `,
-        )}
-      `}
-      trail=${html`
-        <${Time} t=${c.age} />
-        <${PrimaryAction} c=${c} refresh=${menu.refresh} report=${menu.report} />
-        <${SessionMenu} s=${s} sessions=${sessions} ...${menu} />
-      `}
+      lead=${lead}
+      title=${title}
+      meta=${meta}
+      trail=${trail}
     />
   `;
 }
@@ -331,15 +355,11 @@ function Rows({items, sessions, menu}) {
   `;
 }
 
-function groupTitle(group, how, count, items) {
-  if (how === 'parent')
-    return (
-      (group ? 'Children of ' + group : 'Sessions') +
-      ' · ' +
-      count +
-      (group && S.aggregate(items) ? ' — ' + S.aggregate(items) : '')
-    );
-  return (group || 'Sessions') + ' · ' + count;
+function groupTitle(group, how, items) {
+  if (how !== 'parent') return `${group || 'Sessions'} · ${items.length}`;
+  if (!group) return `Sessions · ${items.length}`;
+  const states = S.aggregate(items);
+  return `Children of ${group} · ${items.length}${states ? ' — ' + states : ''}`;
 }
 
 // One level's group: its header folds it, and a folded group draws no cards. Phones get the cards too,
@@ -359,72 +379,69 @@ function LevelGroup({level, items, sessions, menu, folds}) {
   `;
 }
 
+// Any other group: a section of rows on a phone, else a heading over a grid of cards.
+function PlainGroup({title, phone, ...list}) {
+  if (phone)
+    return html`
+      <${Section} title=${title} heading=${2}><${Rows} ...${list} /><//>
+    `;
+  return html`
+    <section>
+      <h2 class="home-ghead">${title}</h2>
+      <${Cards} ...${list} />
+    </section>
+  `;
+}
+
 function Groups({groups, how, sessions, phone, menu, folds}) {
-  const Body = phone ? Rows : Cards;
-  if (how === 'attention')
-    return groups.map(
-      ([level, items]) => html`
-        <${LevelGroup} key=${level} level=${level} items=${items} sessions=${sessions} menu=${menu} folds=${folds} />
-      `,
-    );
-  return groups.map(([group, items]) => {
-    const title = groupTitle(group, how, items.length, items);
-    return phone
-      ? html`
-          <${Section} key=${group} title=${title} heading=${2}>
-            <${Body} items=${items} sessions=${sessions} menu=${menu} />
-          <//>
-        `
-      : html`
-          <section key=${group}>
-            <h2 class="home-ghead">${title}</h2>
-            <${Body} items=${items} sessions=${sessions} menu=${menu} />
-          </section>
-        `;
-  });
+  const levelGroup = ([level, items]) => html`
+    <${LevelGroup} key=${level} level=${level} items=${items} sessions=${sessions} menu=${menu} folds=${folds} />
+  `;
+  const plainGroup = ([group, items]) => html`
+    <${PlainGroup}
+      key=${group}
+      title=${groupTitle(group, how, items)}
+      phone=${phone}
+      items=${items}
+      sessions=${sessions}
+      menu=${menu}
+    />
+  `;
+  return groups.map(how === 'attention' ? levelGroup : plainGroup);
 }
 
 function arrange(sessions, view) {
   const shown = sessions.filter((s) => H.matches(s, view.filter));
   if (view.group === 'attention') return A.group(shown);
   const groups = S.arrange(shown, view.sort, view.direction, view.group);
-  return view.group === 'parent' && groups.length < 2 ? groups.map(([, items]) => ['', items]) : groups;
+  const oneFamily = view.group === 'parent' && groups.length < 2;
+  return oneFamily ? groups.map(([, items]) => ['', items]) : groups;
+}
+
+// The view after KEY changes to VALUE. A new sort starts in the order that suits it: times newest first.
+function changedView(view, key, value) {
+  const next = {...view, [key]: value};
+  if (key === 'sort') next.direction = ['started_at', 'last_activity_at'].includes(value) ? 'desc' : 'asc';
+  return next;
 }
 
 function ViewControls({view, set}) {
   const change = (key) => (value) => {
-    const next = {...view, [key]: value};
-    if (key === 'sort') next.direction = ['started_at', 'last_activity_at'].includes(value) ? 'desc' : 'asc';
+    const next = changedView(view, key, value);
     for (const k of ['sort', 'direction', 'group']) remember(k, next[k]);
     set(next);
   };
+  const picker = (id, label, pairs) => html`
+    <${Field} key=${id} id=${id} label=${label}>
+      <${Select} id=${id} value=${view[id]} options=${asOptions(pairs)} onChange=${change(id)} />
+    <//>
+  `;
+  const pickers = [picker('group', 'Group by', GROUPS)];
   // By attention level, the oldest attention comes first and the sort does not apply.
-  const sorted = view.group !== 'attention';
+  if (view.group !== 'attention')
+    pickers.unshift(picker('sort', 'Sort by', SORTS), picker('direction', 'Order', DIRECTIONS));
   return html`
-    <div class="home-controls">
-      ${
-        sorted &&
-        html`
-          <${Field} id="sort" label="Sort by">
-            <${Select} id="sort" value=${view.sort} options=${asOptions(SORTS)} onChange=${change('sort')} />
-          <//>
-          <${Field} id="direction" label="Order">
-            <${Select}
-              id="direction"
-              value=${view.direction}
-              options=${asOptions([
-                ['desc', 'Descending'],
-                ['asc', 'Ascending'],
-              ])}
-              onChange=${change('direction')}
-            />
-          <//>
-        `
-      }
-      <${Field} id="group" label="Group by">
-        <${Select} id="group" value=${view.group} options=${asOptions(GROUPS)} onChange=${change('group')} />
-      <//>
-    </div>
+    <div class="home-controls">${pickers}</div>
   `;
 }
 
@@ -432,11 +449,19 @@ function ViewControls({view, set}) {
 function baoText(s) {
   if (s.error) return s.error;
   if (!s.logged_in) return 'Not logged in';
-  return (
-    'Logged in' +
-    (s.display_name ? ' as ' + s.display_name : '') +
-    (s.expires_in ? ', expires in ' + Math.max(1, Math.round(s.expires_in / 60)) + ' min' : '')
-  );
+  const who = s.display_name ? ' as ' + s.display_name : '';
+  const minutes = Math.max(1, Math.round(s.expires_in / 60));
+  return 'Logged in' + who + (s.expires_in ? `, expires in ${minutes} min` : '');
+}
+
+// Point the TAB opened for the sign-in at URL, or this page when the browser blocked the tab.
+function sendTo(tab, url) {
+  if (!tab) {
+    location.href = url;
+    return;
+  }
+  tab.opener = null;
+  tab.location = url;
 }
 
 function BaoLogin() {
@@ -454,10 +479,7 @@ function BaoLogin() {
     setStatus('Starting login…');
     try {
       const d = await post('/api/bao/login');
-      if (tab) {
-        tab.opener = null;
-        tab.location = d.auth_url;
-      } else location.href = d.auth_url;
+      sendTo(tab, d.auth_url);
       setStatus('Finish signing in in the new tab (valid for 5 min).');
     } catch (e) {
       if (tab) tab.close();
@@ -488,7 +510,8 @@ function useFolds() {
 
 function useSessions() {
   const [state, setState] = useState({sessions: null, error: ''});
-  // Every entry point (poll, kill, reconnect, retry) shares one counter, so an older answer never lands after a newer one.
+  // Every entry point (poll, kill, reconnect, retry) shares one counter, so an older answer never lands after a
+  // newer one.
   const latest = useRef(0);
   const refresh = () => {
     const mine = ++latest.current;
@@ -505,101 +528,120 @@ function useSessions() {
   return [state, refresh];
 }
 
-function Body({state, groups, view, phone, menu, refresh, folds}) {
-  if (state.sessions === null)
-    return state.error
-      ? html`
-          <${ErrorRetry} text=${state.error} onRetry=${refresh} />
-        `
-      : html`
-          <${Loading} />
-        `;
+function NoSessions({filter}) {
+  if (filter)
+    return html`
+      <${Empty} big title="No session matches." hint="Try a title, issue or repository." />
+    `;
   return html`
-    ${
-      state.error &&
+    <${Empty} big title="No registered sessions" hint="New session starts one." />
+  `;
+}
+
+function Body({state, view, phone, menu, folds}) {
+  const retry =
+    state.error &&
+    html`
+      <${ErrorRetry} text=${state.error} onRetry=${menu.refresh} />
+    `;
+  if (state.sessions === null)
+    return (
+      retry ||
       html`
-        <${ErrorRetry} text=${state.error} onRetry=${refresh} />
+        <${Loading} />
+      `
+    );
+  const groups = arrange(state.sessions, view);
+  if (!groups.length)
+    return html`
+      ${retry}
+      <${NoSessions} filter=${view.filter} />
+    `;
+  return html`
+    ${retry}
+    <${Groups}
+      groups=${groups}
+      how=${view.group}
+      sessions=${state.sessions}
+      phone=${phone}
+      menu=${menu}
+      folds=${folds}
+    />
+  `;
+}
+
+const keys = (pairs) => pairs.map(([key]) => key);
+
+// The view this browser last used, with no filter.
+const storedView = () => ({
+  filter: '',
+  sort: stored('sort', keys(SORTS), 'last_activity_at'),
+  direction: stored('direction', keys(DIRECTIONS), 'desc'),
+  group: stored('group', keys(GROUPS), 'attention'),
+});
+
+const showView = (name) => {
+  if (name === 'Graph') location.href = '/graph';
+};
+
+function HomeBar({needing, filter, onFilter, onNew}) {
+  const crumb = html`
+    <b>Sessions</b>
+    ${
+      needing > 0 &&
+      html`
+        <${Badge} tone="waiting" icon="flag">${needing} need you<//>
       `
     }
-    ${
-      groups.length
-        ? html`
-            <${Groups}
-              groups=${groups}
-              how=${view.group}
-              sessions=${state.sessions}
-              phone=${phone}
-              menu=${menu}
-              folds=${folds}
-            />
-          `
-        : html`
-            <${Empty}
-              big
-              title=${view.filter ? 'No session matches.' : 'No registered sessions'}
-              hint=${view.filter ? 'Try a title, issue or repository.' : 'New session starts one.'}
-            />
-          `
-    }
   `;
+  return html`
+    <${TopBar} crumb=${crumb}>
+      <span class="tgrp">
+        <${Seg} size="sm" label="View" options=${['List', 'Graph']} value="List" onChange=${showView} />
+        <${Input}
+          id="home-filter"
+          label="Filter sessions"
+          placeholder="Filter by title, issue or repo"
+          value=${filter}
+          onInput=${onFilter}
+        />
+        <${PageActions} onNew=${onNew} />
+      </span>
+    <//>
+  `;
+}
+
+// The line that says how many sessions there are; empty for none, since the page says so itself.
+function countText(sessions) {
+  if (!sessions) return 'Loading sessions…';
+  return sessions.length ? sessions.length + ' sessions' : '';
 }
 
 function Home() {
   const [state, refresh] = useSessions();
   const phone = usePhone();
-  const [view, setView] = useState({
-    filter: '',
-    sort: stored(
-      'sort',
-      SORTS.map((o) => o[0]),
-      'last_activity_at',
-    ),
-    direction: stored('direction', ['asc', 'desc'], 'desc'),
-    group: stored(
-      'group',
-      GROUPS.map((o) => o[0]),
-      'attention',
-    ),
-  });
+  const [view, setView] = useState(storedView);
   const folds = useFolds();
   const [creating, setCreating] = useState(false);
-  const sessions = state.sessions || [];
-  const needing = A.needsCount(sessions);
   const [problem, setProblem] = useState('');
   const [killing, setKilling] = useState(null);
+  const sessions = state.sessions || [];
   const menu = {refresh, report: setProblem, kill: setKilling};
+  const killed = () => {
+    setKilling(null);
+    refresh();
+  };
+  const created = () => {
+    setCreating(false);
+    refresh();
+  };
   return html`
-    <${TopBar}
-      crumb=${html`
-        <b>Sessions</b>
-        ${
-          needing > 0 &&
-          html`
-            <${Badge} tone="waiting" icon="flag">${needing} need you<//>
-          `
-        }
-      `}
-    >
-      <span class="tgrp">
-        <${Seg}
-          size="sm"
-          label="View"
-          options=${['List', 'Graph']}
-          value="List"
-          onChange=${(v) => {
-            if (v === 'Graph') location.href = '/graph';
-          }}
-        />
-        <${Input}
-          id="home-filter"
-          label="Filter sessions"
-          placeholder="Filter by title, issue or repo"
-          value=${view.filter}
-          onInput=${(filter) => setView({...view, filter})}
-        />
-        <${PageActions} onNew=${() => setCreating(true)} />
-      </span>
-    <//>
+    <${HomeBar}
+      needing=${A.needsCount(sessions)}
+      filter=${view.filter}
+      onFilter=${(filter) => setView({...view, filter})}
+      onNew=${() => setCreating(true)}
+    />
     <main class="home">
       ${
         C.bao &&
@@ -614,43 +656,19 @@ function Home() {
           <${Empty} err title=${problem} />
         `
       }
-      <p class="home-count" aria-live="polite">
-        ${state.sessions ? (sessions.length ? sessions.length + ' sessions' : '') : 'Loading sessions…'}
-      </p>
-      <${Body}
-        state=${state}
-        groups=${arrange(sessions, view)}
-        view=${view}
-        phone=${phone}
-        menu=${menu}
-        refresh=${refresh}
-        folds=${folds}
-      />
+      <p class="home-count" aria-live="polite">${countText(state.sessions)}</p>
+      <${Body} state=${state} view=${view} phone=${phone} menu=${menu} folds=${folds} />
     </main>
     ${
       killing &&
       html`
-        <${KillDialog}
-          session=${killing}
-          sessions=${sessions}
-          onClose=${() => setKilling(null)}
-          onKilled=${() => {
-            setKilling(null);
-            refresh();
-          }}
-        />
+        <${KillDialog} session=${killing} sessions=${sessions} onClose=${() => setKilling(null)} onKilled=${killed} />
       `
     }
     ${
       creating &&
       html`
-        <${NewSessionModal}
-          onClose=${() => setCreating(false)}
-          onCreated=${() => {
-            setCreating(false);
-            refresh();
-          }}
-        />
+        <${NewSessionModal} onClose=${() => setCreating(false)} onCreated=${created} />
       `
     }
   `;

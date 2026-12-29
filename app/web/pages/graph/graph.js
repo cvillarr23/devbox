@@ -97,8 +97,8 @@ function usePhone() {
   const query = '(max-width: 700px)';
   const [phone, setPhone] = useState(matchMedia(query).matches);
   useEffect(() => {
-    const m = matchMedia(query),
-      on = () => setPhone(m.matches);
+    const m = matchMedia(query);
+    const on = () => setPhone(m.matches);
     m.addEventListener('change', on);
     return () => m.removeEventListener('change', on);
   }, []);
@@ -113,10 +113,10 @@ function useStream() {
   const [down, setDown] = useState(typeof EventSource === 'undefined');
   useEffect(() => {
     if (typeof EventSource === 'undefined') return undefined;
-    let es = null,
-      timer = null,
-      state = null,
-      stopped = false;
+    let es = null;
+    let timer = null;
+    let state = null;
+    let stopped = false;
     const on = (kind) => (e) => {
       let next;
       try {
@@ -150,6 +150,15 @@ function useStream() {
   return [live, down];
 }
 
+/** The JSON at URL. Throws the gateway's error, or else MESSAGE or the status, when the read failed or VALID turns the
+ * answer down. */
+async function readJson(url, valid, message) {
+  const r = await fetch(url);
+  const data = await r.json().catch(() => null);
+  if (!r.ok || !data || !valid(data)) throw new Error((data && data.error) || message || 'HTTP ' + r.status);
+  return data;
+}
+
 /** /api/sessions, read again when ROSTER (the sessions the stream holds) changes, and every 5 s while
  * the stream is DOWN. */
 function useSessions(rosterKey, down) {
@@ -158,11 +167,9 @@ function useSessions(rosterKey, down) {
   const latest = useRef(0);
   const refresh = () => {
     const mine = ++latest.current;
-    return fetch('/api/sessions')
-      .then(async (r) => {
-        const data = await r.json().catch(() => null);
-        if (!r.ok || !Array.isArray(data)) throw new Error((data && data.error) || 'Unable to load sessions');
-        if (mine === latest.current) setState({sessions: data, error: ''});
+    return readJson('/api/sessions', Array.isArray, 'Unable to load sessions')
+      .then((sessions) => {
+        if (mine === latest.current) setState({sessions, error: ''});
       })
       .catch((e) => {
         if (mine === latest.current) setState((s) => ({...s, error: 'Could not refresh sessions: ' + e.message}));
@@ -174,6 +181,9 @@ function useSessions(rosterKey, down) {
   }, [rosterKey, down]);
   return [state, refresh];
 }
+
+const readBoardDeps = async (name) =>
+  boardDeps(await readJson(`/api/sessions/${encodeURIComponent(name)}/widgets/board`, () => true));
 
 /** The board dependencies of every session in LIST with a board widget, read again when that board's
  * rev changes: [{from, to}] session uids, the read's error, and a retry. Only work managers have a
@@ -193,12 +203,10 @@ function useDeps(list) {
       if (held[name] && held[name].rev === rev) continue;
       const mine = (tickets.current.get(name) || 0) + 1;
       tickets.current.set(name, mine);
-      fetch(`/api/sessions/${encodeURIComponent(name)}/widgets/board`)
-        .then(async (r) => {
-          const data = await r.json().catch(() => null);
-          if (!r.ok || !data) throw new Error((data && data.error) || 'HTTP ' + r.status);
+      readBoardDeps(name)
+        .then((deps) => {
           if (tickets.current.get(name) !== mine) return;
-          setHeld((h) => ({...h, [name]: {rev, deps: boardDeps(data)}}));
+          setHeld((h) => ({...h, [name]: {rev, deps}}));
           setError('');
         })
         .catch((e) => {
@@ -213,14 +221,11 @@ function useDeps(list) {
         .flatMap(([, d]) => d.deps),
     [held, sig],
   );
-  return [
-    deps,
-    error,
-    () => {
-      setHeld({});
-      setAgain((n) => n + 1);
-    },
-  ];
+  const retry = () => {
+    setHeld({});
+    setAgain((n) => n + 1);
+  };
+  return [deps, error, retry];
 }
 
 /** Who messaged whom (GET /api/messages/edges), read only while the Messages layer is ON: again when ROSTER
@@ -235,11 +240,9 @@ function useMessages(on, rosterKey) {
       setState({edges: null, error: ''});
       return Promise.resolve();
     }
-    return fetch('/api/messages/edges')
-      .then(async (r) => {
-        const data = await r.json().catch(() => null);
-        if (!r.ok || !data || !Array.isArray(data.edges)) throw new Error((data && data.error) || 'HTTP ' + r.status);
-        if (mine === ticket.current) setState({edges: data.edges, error: ''});
+    return readJson('/api/messages/edges', (data) => Array.isArray(data.edges))
+      .then(({edges}) => {
+        if (mine === ticket.current) setState({edges, error: ''});
       })
       .catch((e) => {
         if (mine === ticket.current) setState((s) => ({...s, error: 'Could not load messages: ' + e.message}));
@@ -282,10 +285,8 @@ function useHistory(range, rosterKey) {
     }
     const q = new URLSearchParams({range});
     if (EPIC) q.set('epic', EPIC);
-    fetch('/api/history?' + q)
-      .then(async (r) => {
-        const data = await r.json().catch(() => null);
-        if (!r.ok || !data || !Array.isArray(data.epics)) throw new Error((data && data.error) || 'HTTP ' + r.status);
+    readJson('/api/history?' + q, (data) => Array.isArray(data.epics))
+      .then((data) => {
         if (mine === ticket.current) setState({data, error: ''});
       })
       .catch((e) => {
@@ -300,7 +301,8 @@ function useHistory(range, rosterKey) {
 function useFolds(sessions, deps) {
   const [toggled, setToggled] = useState(() => new Map());
   const big = useMemo(() => bigLanes(sessions, {root: ROOT, deps, epic: EPIC}), [sessions, deps]);
-  const collapsed = new Set([...big].filter((r) => (toggled.has(r) ? toggled.get(r) : true)));
+  const isFolded = (r) => (toggled.has(r) ? toggled.get(r) : true);
+  const collapsed = new Set([...big].filter(isFolded));
   const onToggle = (r) => setToggled((m) => new Map(m).set(r, !collapsed.has(r)));
   return {big, collapsed, onToggle};
 }
@@ -311,9 +313,8 @@ const sessionUrl = (s) => (s.ended ? '/history?' + new URLSearchParams({range: '
 /** Where opening node N goes: its session's page, or the issue, epic or PR on GitHub or Jira. */
 function nodeUrl(n) {
   if (n.kind === 'session') return sessionUrl(n.session);
-  return safeUrl(
-    (n.kind === 'wi' && n.wi.url) || (n.kind === 'epic' && n.epic.url) || (n.kind === 'pr' && n.pr.url) || '',
-  );
+  const item = {wi: n.wi, epic: n.epic, pr: n.pr}[n.kind];
+  return safeUrl((item && item.url) || '');
 }
 
 /** The PM workspace this page is embedded in, when it is: same origin, so its API is reachable. */
@@ -390,7 +391,8 @@ function Crumb({needing, phone}) {
   `;
 }
 
-/** The sessions matching TEXT plus every ancestor of a match, so a match deeper in a tree keeps its path to the root. */
+/** The sessions matching TEXT plus every ancestor of a match, so a match deeper in a tree keeps its path to the
+ * root. */
 function matching(list, text) {
   if (!String(text || '').trim()) return list;
   const byName = new Map(list.map((s) => [s.name, s]));
@@ -404,26 +406,23 @@ function matching(list, text) {
 }
 
 function Notices({graph, needsOnly, onNeedsOnly, onClear}) {
-  if (!graph.nodes.length)
-    return html`
-      <${Empty}
-        title="No nodes match these filters."
-        action=${html`
-          <${Button} size="sm" onClick=${onClear}>Clear filters<//>
-        `}
-      />
+  const shown = graph.nodes.length;
+  if (!shown) {
+    const clear = html`
+      <${Button} size="sm" onClick=${onClear}>Clear filters<//>
     `;
-  if (graph.total <= graph.nodes.length) return null;
+    return html`
+      <${Empty} title="No nodes match these filters." action=${clear} />
+    `;
+  }
+  if (graph.total <= shown) return null;
+  const narrow =
+    !needsOnly &&
+    html`
+      <${Button} size="sm" icon="flag" onClick=${() => onNeedsOnly(true)}>Needs me only<//>
+    `;
   return html`
-    <${Empty}
-      title=${`Showing ${graph.nodes.length} of ${graph.total.toLocaleString()} nodes.`}
-      action=${
-        !needsOnly &&
-        html`
-          <${Button} size="sm" icon="flag" onClick=${() => onNeedsOnly(true)}>Needs me only<//>
-        `
-      }
-    />
+    <${Empty} title=${`Showing ${shown} of ${graph.total.toLocaleString()} nodes.`} action=${narrow} />
   `;
 }
 
@@ -461,54 +460,49 @@ function EpicScope() {
   `;
 }
 
-function Desktop({
-  clearAll,
-  graph,
-  placed,
-  counts,
-  actions,
-  kinds,
-  setKinds,
-  needsOnly,
-  setNeedsOnly,
-  selected,
-  setSelected,
-  fold,
-  historyChip,
-}) {
-  const dim = dimmer(graph, needsOnly);
+/** The filters over the graph, the same on a phone, so a type hidden there can be shown again. */
+function Controls({kinds, setKinds, counts, needsOnly, setNeedsOnly, historyChip}) {
+  return html`
+    <${GraphFilters}
+      kinds=${kinds}
+      onKinds=${setKinds}
+      counts=${counts}
+      needsOnly=${needsOnly}
+      onNeedsOnly=${setNeedsOnly}
+      trailing=${historyChip}
+    />
+    <${EpicScope} />
+  `;
+}
+
+/** The canvas, or an empty box in its place when the filters leave no node. */
+function Canvas({graph, placed, selected, setSelected, fold, needsOnly, label}) {
+  if (!graph.nodes.length)
+    return html`
+      <div></div>
+    `;
+  return html`
+    <${GraphCanvas}
+      layout=${placed}
+      selected=${selected}
+      onSelect=${setSelected}
+      onOpen=${openNode}
+      fold=${fold}
+      dim=${dimmer(graph, needsOnly)}
+      label=${label}
+    />
+  `;
+}
+
+/** The graph beside the selection's card. VIEW is what Body reads and holds, as for the phone's views. */
+function Desktop({view}) {
+  const {graph, needsOnly, setNeedsOnly, clearAll, selected, actions} = view;
   return html`
     <div class="graph-desk">
       <div class="graph-main">
-        <div>
-          <${GraphFilters}
-            kinds=${kinds}
-            onKinds=${setKinds}
-            counts=${counts}
-            needsOnly=${needsOnly}
-            onNeedsOnly=${setNeedsOnly}
-            trailing=${historyChip}
-          />
-          <${EpicScope} />
-        </div>
+        <div><${Controls} ...${view} /></div>
         <div><${Notices} graph=${graph} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly} onClear=${clearAll} /></div>
-        ${
-          graph.nodes.length > 0
-            ? html`
-                <${GraphCanvas}
-                  layout=${placed}
-                  selected=${selected}
-                  onSelect=${setSelected}
-                  onOpen=${openNode}
-                  fold=${fold}
-                  dim=${dim}
-                  label=${ROOT ? ROOT + ' tree' : 'Session graph'}
-                />
-              `
-            : html`
-                <div></div>
-              `
-        }
+        <${Canvas} ...${view} label=${ROOT ? ROOT + ' tree' : 'Session graph'} />
       </div>
       <aside class="graph-side" aria-label="Selection">
         <h2>Selected</h2>
@@ -518,72 +512,36 @@ function Desktop({
   `;
 }
 
-// The phone canvas has the same filters as the desktop, so a type hidden there can be shown again here.
-function Phone({
-  clearAll,
-  graph,
-  placed,
-  sessions,
-  counts,
-  actions,
-  kinds,
-  setKinds,
-  needsOnly,
-  setNeedsOnly,
-  selected,
-  setSelected,
-  fold,
-  historyChip,
-}) {
-  const [canvas, setCanvas] = useState(false);
-  if (canvas)
-    return html`
-      <div class="graph-phone canvas">
-        <div>
-          <div class="graph-back">
-            <${Button} size="sm" variant="ghost" icon="list" onClick=${() => setCanvas(false)}>Show as rows<//>
-          </div>
-          <${GraphFilters}
-            kinds=${kinds}
-            onKinds=${setKinds}
-            counts=${counts}
-            needsOnly=${needsOnly}
-            onNeedsOnly=${setNeedsOnly}
-            trailing=${historyChip}
-          />
-          <${EpicScope} />
-          <${Notices} graph=${graph} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly} onClear=${clearAll} />
+function PhoneCanvas({view, onBack}) {
+  const {graph, needsOnly, setNeedsOnly, clearAll, selected, actions} = view;
+  return html`
+    <div class="graph-phone canvas">
+      <div>
+        <div class="graph-back">
+          <${Button} size="sm" variant="ghost" icon="list" onClick=${onBack}>Show as rows<//>
         </div>
-        ${
-          graph.nodes.length > 0
-            ? html`
-                <${GraphCanvas}
-                  layout=${placed}
-                  selected=${selected}
-                  onSelect=${setSelected}
-                  onOpen=${openNode}
-                  fold=${fold}
-                  dim=${dimmer(graph, needsOnly)}
-                />
-              `
-            : html`
-                <div></div>
-              `
-        }
-        ${
-          selected &&
-          html`
-            <div class="graph-pick" role="region" aria-label="Selection">
-              <${GraphDetail} graph=${graph} id=${selected} actions=${actions} />
-            </div>
-          `
-        }
+        <${Controls} ...${view} />
+        <${Notices} graph=${graph} needsOnly=${needsOnly} onNeedsOnly=${setNeedsOnly} onClear=${clearAll} />
       </div>
-    `;
+      <${Canvas} ...${view} />
+      ${
+        selected &&
+        html`
+          <div class="graph-pick" role="region" aria-label="Selection">
+            <${GraphDetail} graph=${graph} id=${selected} actions=${actions} />
+          </div>
+        `
+      }
+    </div>
+  `;
+}
+
+function PhoneRows({view, onCanvas}) {
+  const {graph, historyChip} = view;
   return html`
     <div class="graph-phone">
       <div class="graph-tools">
-        <${Button} size="sm" variant="ghost" icon="graph" onClick=${() => setCanvas(true)}>Open graph<//>
+        <${Button} size="sm" variant="ghost" icon="graph" onClick=${onCanvas}>Open graph<//>
         ${historyChip}
       </div>
       <${EpicScope} />
@@ -592,13 +550,62 @@ function Phone({
   `;
 }
 
+function Phone({view}) {
+  const [canvas, setCanvas] = useState(false);
+  if (canvas)
+    return html`
+      <${PhoneCanvas} view=${view} onBack=${() => setCanvas(false)} />
+    `;
+  return html`
+    <${PhoneRows} view=${view} onCanvas=${() => setCanvas(true)} />
+  `;
+}
+
 /** Ended sessions matching the filter TEXT, by name, title or work item. */
-const endedMatch = (s, text) =>
-  !String(text || '').trim() ||
-  [s.name, s.title, s.key].some((v) =>
-    String(v || '')
+function endedMatch(s, text) {
+  const wanted = String(text || '')
+    .trim()
+    .toLowerCase();
+  const holds = (value) =>
+    String(value || '')
       .toLowerCase()
-      .includes(text.trim().toLowerCase()),
+      .includes(wanted);
+  return !wanted || [s.name, s.title, s.key].some(holds);
+}
+
+/** What the page says in place of the graph while there is no session to draw, or null when there is one. */
+function insteadOfGraph(state, list, refresh) {
+  if (state.sessions === null && state.error)
+    return html`
+      <${ErrorRetry} text=${state.error} onRetry=${refresh} />
+    `;
+  if (state.sessions === null)
+    return html`
+      <${Loading} />
+    `;
+  if (ROOT && !list.some((s) => s.name === ROOT)) {
+    const showAll = html`
+      <a class="dx-btn sm" href="/graph">Show every session</a>
+    `;
+    return html`
+      <${Empty} big title=${`No session named ${ROOT}.`} hint="It may have ended." action=${showAll} />
+    `;
+  }
+  if (!list.length)
+    return html`
+      <${Empty} big title="No registered sessions" hint="New session on the home page starts one." />
+    `;
+  return null;
+}
+
+/** An ErrorRetry per read that failed; READS are [error, retry]. */
+const readErrors = (reads) =>
+  reads.map(
+    ([error, retry]) =>
+      error &&
+      html`
+        <${ErrorRetry} text=${error} onRetry=${retry} />
+      `,
   );
 
 function Body({state, list, refresh, phone, filter, onClearText, rosterKey}) {
@@ -619,35 +626,14 @@ function Body({state, list, refresh, phone, filter, onClearText, rosterKey}) {
   const counts = useMemo(() => kindCounts(sessions, deps, messages.edges), [sessions, deps, messages.edges]);
   const fold = useFolds(sessions, deps);
   const [graph, placed] = useGraph(sessions, kinds, deps, messages.edges, fold.collapsed);
-  if (state.sessions === null)
-    return state.error
-      ? html`
-          <${ErrorRetry} text=${state.error} onRetry=${refresh} />
-        `
-      : html`
-          <${Loading} />
-        `;
-  if (ROOT && !list.some((s) => s.name === ROOT))
+  const instead = insteadOfGraph(state, list, refresh);
+  if (instead) return instead;
+  const actions = (s) => {
+    if (s.ended) return undefined;
     return html`
-      <${Empty}
-        big
-        title=${`No session named ${ROOT}.`}
-        hint="It may have ended."
-        action=${html`
-          <a class="dx-btn sm" href="/graph">Show every session</a>
-        `}
-      />
+      <${CardActions} entry=${entries.get(s.name)} entries=${entries} refresh=${refresh} onError=${setProblem} />
     `;
-  if (!list.length)
-    return html`
-      <${Empty} big title="No registered sessions" hint="New session on the home page starts one." />
-    `;
-  const actions = (s) =>
-    s.ended
-      ? undefined
-      : html`
-          <${CardActions} entry=${entries.get(s.name)} entries=${entries} refresh=${refresh} onError=${setProblem} />
-        `;
+  };
   const clearAll = () => {
     setKinds(KINDS);
     setNeedsOnly(false);
@@ -656,7 +642,7 @@ function Body({state, list, refresh, phone, filter, onClearText, rosterKey}) {
   const historyChip = html`
     <${GraphHistory} range=${range} onRange=${setRange} last=${lastRange} />
   `;
-  const props = {
+  const view = {
     clearAll,
     graph: {...graph, rows: scopedTree(sessions, {root: ROOT, epic: EPIC})},
     placed,
@@ -672,47 +658,24 @@ function Body({state, list, refresh, phone, filter, onClearText, rosterKey}) {
     fold,
     historyChip,
   };
+  const Layout = phone ? Phone : Desktop;
   return html`
     <div class="graph-body">
       <div>
+        ${readErrors([[state.error, refresh]])}
         ${
-          state.error &&
-          html`
-            <${ErrorRetry} text=${state.error} onRetry=${refresh} />
-          `
-        }${
           problem &&
           html`
             <${Empty} err title=${problem} />
           `
         }
-        ${
-          depsError &&
-          html`
-            <${ErrorRetry} text=${depsError} onRetry=${retryDeps} />
-          `
-        }${
-          past.error &&
-          html`
-            <${ErrorRetry} text=${past.error} onRetry=${retryPast} />
-          `
-        }
-        ${
-          messages.error &&
-          html`
-            <${ErrorRetry} text=${messages.error} onRetry=${retryMessages} />
-          `
-        }
+        ${readErrors([
+          [depsError, retryDeps],
+          [past.error, retryPast],
+          [messages.error, retryMessages],
+        ])}
       </div>
-      ${
-        phone
-          ? html`
-              <${Phone} ...${props} />
-            `
-          : html`
-              <${Desktop} ...${props} />
-            `
-      }
+      <${Layout} view=${view} />
     </div>
   `;
 }
@@ -733,54 +696,45 @@ function useLiveSessions() {
 // Who needs you, for the crumb: a session at the needs level, or one with open needs before attention arrives.
 const needsYou = (s) => (s.attention ? s.attention.level === 'needs' : s.status === 'waiting') || s.needs_open > 0;
 
-function Graph() {
-  const [state, list, refresh, rosterKey] = useLiveSessions();
-  const [filter, setFilter] = useState('');
-  const [creating, setCreating] = useState(false);
-  const phone = usePhone();
-  const needing = list.filter(needsYou).length;
-  if (EMBED)
-    return html`
-      <${Body}
-        state=${state}
-        list=${list}
-        refresh=${refresh}
-        rosterKey=${rosterKey}
-        phone=${phone}
-        filter=""
-        onClearText=${() => {}}
-      />
-    `;
+const showView = (name) => {
+  if (name === 'List') location.href = '/';
+};
+
+function GraphBar({needing, phone, filter, onFilter, onNew}) {
+  const crumb = html`
+    <${Crumb} needing=${needing} phone=${phone} />
+  `;
   return html`
-    <${TopBar}
-      crumb=${html`
-        <${Crumb} needing=${needing} phone=${phone} />
-      `}
-    >
+    <${TopBar} crumb=${crumb}>
       <span class="tgrp">
-        <${Seg}
-          size="sm"
-          label="View"
-          options=${['List', 'Graph']}
-          value="Graph"
-          onChange=${(v) => {
-            if (v === 'List') location.href = '/';
-          }}
-        />
+        <${Seg} size="sm" label="View" options=${['List', 'Graph']} value="Graph" onChange=${showView} />
         <${Input}
           id="graph-filter"
           label="Filter sessions"
           placeholder="Filter by title, issue or repo"
           value=${filter}
-          onInput=${setFilter}
+          onInput=${onFilter}
         />
         <a class="dx-btn sm ghost" href="/history">
           <${Icon} n="clock" />
           History
         </a>
-        <${PageActions} onNew=${() => setCreating(true)} />
+        <${PageActions} onNew=${onNew} />
       </span>
     <//>
+  `;
+}
+
+function Graph() {
+  const [state, list, refresh, rosterKey] = useLiveSessions();
+  const [filter, setFilter] = useState('');
+  const [creating, setCreating] = useState(false);
+  const phone = usePhone();
+  const created = () => {
+    setCreating(false);
+    refresh();
+  };
+  const body = html`
     <${Body}
       state=${state}
       list=${list}
@@ -790,16 +744,21 @@ function Graph() {
       filter=${filter}
       onClearText=${() => setFilter('')}
     />
+  `;
+  if (EMBED) return body;
+  return html`
+    <${GraphBar}
+      needing=${list.filter(needsYou).length}
+      phone=${phone}
+      filter=${filter}
+      onFilter=${setFilter}
+      onNew=${() => setCreating(true)}
+    />
+    ${body}
     ${
       creating &&
       html`
-        <${NewSessionModal}
-          onClose=${() => setCreating(false)}
-          onCreated=${() => {
-            setCreating(false);
-            refresh();
-          }}
-        />
+        <${NewSessionModal} onClose=${() => setCreating(false)} onCreated=${created} />
       `
     }
   `;

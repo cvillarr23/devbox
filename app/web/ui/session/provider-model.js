@@ -85,9 +85,8 @@ const autoByDefault = (provider, providers) =>
 function autoProblem(result, model, byDefault) {
   const typed = String(model || '').trim();
   const wanted = typed === AUTO || (!typed && byDefault);
-  return wanted && result && result.auto && !result.auto.pick
-    ? 'Automatic can’t pick a model: ' + result.auto.reason
-    : '';
+  const nothingFits = result && result.auto && !result.auto.pick;
+  return wanted && nothingFits ? 'Automatic can’t pick a model: ' + result.auto.reason : '';
 }
 
 // The Model field's suggestions on the plan: Claude's aliases; Codex takes its own model names as typed.
@@ -111,12 +110,11 @@ const effortOptions = (agent) => [
 const AGENTS = {None: '', Claude: 'claude', Codex: 'codex'};
 
 // What the New session dialog says it does for AGENT ('' for a shell).
-const sessionSubtitle = (agent) =>
-  agent === 'codex'
-    ? 'Starts Codex in a fresh session.'
-    : agent === 'claude'
-      ? 'Starts Claude Code in a fresh session.'
-      : 'Opens a shell in a fresh session.';
+const SUBTITLES = {
+  codex: 'Starts Codex in a fresh session.',
+  claude: 'Starts Claude Code in a fresh session.',
+};
+const sessionSubtitle = (agent) => SUBTITLES[agent] || 'Opens a shell in a fresh session.';
 
 // The request the New session form sends: a shell is POST /api/sessions; an agent is a top-level
 // POST /api/spawn with its provider (`plan` for the plan or Codex login), model and effort.
