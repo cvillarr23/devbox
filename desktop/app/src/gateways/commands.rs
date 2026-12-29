@@ -1,8 +1,11 @@
 //! What the page may ask. A token comes in once, and never goes back out.
 
+use devbox_client::Session;
+use serde_json::Value;
 use tauri::State;
 use tauri::ipc::Channel;
 
+use super::actions::AttentionRequest;
 use super::file::AuthKind;
 use super::problem::Problem;
 use super::{Found, GatewaySessions, Gateways, NewGateway, Overview};
@@ -35,6 +38,52 @@ pub async fn session_ack(
     uid: String,
 ) -> Result<(), Problem> {
     gateways.ack(&gateway, &uid).await
+}
+
+#[tauri::command]
+pub async fn session_reconnect(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+) -> Result<(), Problem> {
+    gateways.reconnect_session(&gateway, &uid).await
+}
+
+/// Ends the session and everything that runs in it.
+#[tauri::command]
+pub async fn session_end(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+) -> Result<(), Problem> {
+    gateways.end_session(&gateway, &uid).await
+}
+
+#[tauri::command]
+pub async fn session_attention(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+    request: AttentionRequest,
+) -> Result<(), Problem> {
+    gateways.set_attention(&gateway, &uid, request).await
+}
+
+#[tauri::command]
+pub async fn session_needs(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+) -> Result<Value, Problem> {
+    gateways.needs_of(&gateway, &uid).await
+}
+
+#[tauri::command]
+pub async fn session_list(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+) -> Result<Vec<Session>, Problem> {
+    gateways.session_list(&gateway).await
 }
 
 /// What is at an address, before anything is added.

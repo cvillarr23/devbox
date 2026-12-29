@@ -18,6 +18,13 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sidebar-error {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 8px 16px;
+  color: var(--bad);
+}
 .gateway-form {
   display: grid;
   gap: var(--s-4);

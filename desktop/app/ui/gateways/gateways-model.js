@@ -11,6 +11,8 @@ const PROBLEMS = {
   'too-old': ({needs}) => `This gateway is too old for the app. Update devbox there to ${needs} or later.`,
   'already-added': ({label}) => `This gateway is in the list already, as ${label}.`,
   removed: () => 'This gateway is not in the list any more.',
+  stale: () => 'This session changed in the meantime.',
+  ended: () => 'This session has ended.',
   file: ({reason}) => `The list of gateways, gateways.toml, can’t be read or saved: ${reason}`,
   'token-left': ({reason}) =>
     `The gateway is removed, but its token is still in the keychain: ${reason}. Delete the “dev.devbox.desktop” item there yourself.`,

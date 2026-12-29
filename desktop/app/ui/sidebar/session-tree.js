@@ -3,6 +3,7 @@ import {html, Badge, Dot, LevelDot, RailGroup, RailRow, RollupBadge, registry} f
 import {reasonView} from '/static/ui/session/attention-model.js';
 import {cardPr} from '/static/ui/session/home-model.js';
 import {clock} from '../gateways/gateways-model.js';
+import {RowMenu} from './actions.js';
 
 /** The pill of the first PR. The app opens no links yet, so it gets no address. */
 function Prs({prs}) {
@@ -95,7 +96,7 @@ function Lead({level, stale}) {
   `;
 }
 
-function SessionRow({row, gateway, current, now, onOpen, onToggle}) {
+function SessionRow({row, gateway, current, now, onOpen, onToggle, onEnd, onError}) {
   const {node, open, childCount} = row;
   const {stale} = gateway;
   const rollup =
@@ -116,6 +117,17 @@ function SessionRow({row, gateway, current, now, onOpen, onToggle}) {
       current=${current}
       ended=${stale}
       twisty=${childCount ? {open, count: childCount, onToggle: () => onToggle(row.key)} : undefined}
+      menu=${
+        !stale &&
+        html`
+          <${RowMenu}
+            node=${node}
+            gateway=${gateway}
+            onEnd=${() => onEnd({gateway: gateway.gateway, uid: node.uid})}
+            onError=${onError}
+          />
+        `
+      }
       meta=${html`
         <${Meta} row=${row} now=${now} />
       `}
@@ -130,7 +142,7 @@ function headOf({label, stale, lastSeen}) {
 }
 
 /** GATEWAY is the core's entry; ROWS is its `rowsOf`; OPENKEY is the `keyOf` the session in the pane. */
-export function GatewayTree({gateway, rows, openKey, now, onOpen, onToggle}) {
+export function GatewayTree({gateway, rows, openKey, now, onOpen, onToggle, onEnd, onError}) {
   return html`
     <${RailGroup} label=${headOf(gateway)} count=${gateway.stale ? undefined : gateway.nodes.length}>
       ${rows.map(
@@ -143,6 +155,8 @@ export function GatewayTree({gateway, rows, openKey, now, onOpen, onToggle}) {
             now=${now}
             onOpen=${onOpen}
             onToggle=${onToggle}
+            onEnd=${onEnd}
+            onError=${onError}
           />
         `,
       )}

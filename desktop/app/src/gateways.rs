@@ -1,6 +1,7 @@
 //! The gateways the user added. This is Tauri managed state: the rest of the app asks it for a gateway's
 //! client and sessions by the gateway's id.
 
+mod actions;
 mod address;
 pub mod commands;
 mod connection;

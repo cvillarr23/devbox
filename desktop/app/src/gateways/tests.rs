@@ -9,6 +9,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 
+use serde_json::json;
+
 use super::connection::SignInReason;
 use super::*;
 
@@ -20,7 +22,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 struct Server {
     port: u16,
     settings: Arc<Mutex<Settings>>,
-    /// The sessions that were marked as seen, by name.
+    /// The requests about sessions, by method and path.
     seen: Arc<Mutex<Vec<String>>>,
     task: JoinHandle<()>,
 }
@@ -110,10 +112,12 @@ async fn answer(
     }
 }
 
+/// Keeps the method and path of each request about a session.
 fn note_seen(head: &str, seen: &Mutex<Vec<String>>) {
-    let path = head.strip_prefix("POST /api/sessions/");
-    if let Some((name, _)) = path.and_then(|p| p.split_once("/status/ack ")) {
-        seen.lock().unwrap().push(name.to_owned());
+    if let Some((request, _)) = head.split_once(" HTTP/")
+        && request.contains(" /api/sessions")
+    {
+        seen.lock().unwrap().push(request.to_owned());
     }
 }
 
@@ -129,6 +133,11 @@ fn reply(head: &str, settings: &Settings) -> String {
             format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{SNAPSHOT}")
         }
         path if path.ends_with("/status/ack") => body(200, "{}"),
+        "/api/sessions" => body(200, "[]"),
+        "/api/sessions/api" if head.starts_with("DELETE ") => body(204, ""),
+        "/api/sessions/api/reconnect" => body(200, "{}"),
+        "/api/sessions/api/attention" => body(409, "{}"),
+        "/api/sessions/api/widgets/needs" => body(200, r#"{"items":[]}"#),
         _ => body(404, "no"),
     }
 }
@@ -340,7 +349,41 @@ async fn opening_a_session_marks_the_one_with_that_uid_as_seen() {
     }
     assert_eq!(app.ack(&id, "u1").await, Ok(()));
     assert_eq!(app.ack(&id, "gone").await, Ok(()));
-    assert_eq!(*server.seen.lock().unwrap(), ["api"]);
+    assert_eq!(
+        *server.seen.lock().unwrap(),
+        ["POST /api/sessions/api/status/ack"]
+    );
+}
+
+#[tokio::test]
+async fn the_sidebar_acts_on_the_session_that_has_the_uid() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    assert_eq!(app.reconnect_session(&id, "u1").await, Ok(()));
+    assert_eq!(app.needs_of(&id, "u1").await.unwrap()["items"], json!([]));
+    assert_eq!(app.session_list(&id).await.map(|all| all.len()), Ok(0));
+    let dismiss = serde_json::from_value(json!({"action": "dismiss", "base_rev": 3})).unwrap();
+    assert_eq!(
+        app.set_attention(&id, "u1", dismiss).await,
+        Err(Problem::Stale)
+    );
+    assert_eq!(app.end_session(&id, "u1").await, Ok(()));
+    assert_eq!(app.end_session(&id, "gone").await, Err(Problem::Ended));
+    assert_eq!(
+        *server.seen.lock().unwrap(),
+        [
+            "POST /api/sessions/api/reconnect",
+            "GET /api/sessions/api/widgets/needs",
+            "GET /api/sessions",
+            "POST /api/sessions/api/attention",
+            "DELETE /api/sessions/api",
+        ]
+    );
 }
 
 #[tokio::test]
