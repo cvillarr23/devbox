@@ -1,3 +1,4 @@
+mod clipboard;
 #[cfg(debug_assertions)]
 mod csp_check;
 mod gateways;
@@ -13,8 +14,10 @@ use terminal::{Terminals, commands as terminals};
 fn main() {
     // Tauri keeps only the last `invoke_handler`, so every command of the app is in this one list.
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commands::gateways_watch,
+            commands::sessions_watch,
             commands::gateway_probe,
             commands::gateway_add,
             commands::gateway_sign_in,
@@ -25,6 +28,8 @@ fn main() {
             terminals::terminal_pause,
             terminals::terminal_reconnect,
             terminals::terminal_close,
+            clipboard::clipboard_read,
+            clipboard::clipboard_write,
             #[cfg(debug_assertions)]
             csp_check::csp_check_report,
         ])

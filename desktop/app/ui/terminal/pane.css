@@ -1,0 +1,56 @@
+.terminal-pane {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.terminal-header {
+  flex: none;
+  display: flex;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.terminal-header > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.terminal-header > span {
+  color: var(--muted);
+}
+.terminal-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  padding: var(--s-2);
+  background: var(--term-bg);
+}
+.terminal-host {
+  height: 100%;
+  overflow: hidden;
+}
+/* The last image stays to read until the new one arrives. */
+.terminal-body.waiting .terminal-host {
+  opacity: 0.45;
+}
+.terminal-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.terminal-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: 90%;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+}

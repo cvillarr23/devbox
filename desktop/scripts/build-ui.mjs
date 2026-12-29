@@ -3,7 +3,7 @@
 // the dashboard's absolute /static/ paths work unchanged. The gateway makes the import map, /themes.css
 // and /page-config.js when it serves a page; here they are made once, at build time. There is no bundler.
 import {cp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
-import {dirname, join, resolve, sep} from 'node:path';
+import {basename, dirname, join, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -14,6 +14,15 @@ const VENDOR = join(ROOT, 'app/web/vendor');
 const THEMES = join(UI, 'theme/themes');
 // dagre is named by the import map; the icons in ui/ are drawn from Lucide, so its licence ships too.
 const VENDORED = ['preact', 'fonts', 'dagre', 'lucide'];
+// xterm.js comes from npm, because only the app draws terminals itself.
+const XTERM = join(ROOT, 'desktop/node_modules/@xterm');
+const XTERM_FILES = [
+  'xterm/lib/xterm.mjs',
+  'xterm/css/xterm.css',
+  'addon-unicode11/lib/addon-unicode11.mjs',
+  'addon-webgl/lib/addon-webgl.mjs',
+];
+const XTERM_PACKAGES = ['xterm', 'addon-unicode11', 'addon-webgl'];
 const IMPORT_MAP_MARKER = '<!--devbox-importmap-->';
 
 async function copyPage(dist) {
@@ -35,6 +44,13 @@ async function copyDashboard(dist) {
   const shipped = (source) => source !== fixtures && !source.startsWith(fixtures + sep);
   await cp(UI, join(dist, 'static/ui'), {recursive: true, filter: shipped});
   for (const name of VENDORED) await cp(join(VENDOR, name), join(dist, 'static/vendor', name), {recursive: true});
+}
+
+/** The files side by side, each package's licence under the package's name. */
+async function copyXterm(dist) {
+  const target = join(dist, 'static/vendor/xterm');
+  for (const file of XTERM_FILES) await cp(join(XTERM, file), join(target, basename(file)));
+  for (const name of XTERM_PACKAGES) await cp(join(XTERM, name, 'LICENSE'), join(target, `LICENSE-${name}`));
 }
 
 async function readThemes() {
@@ -60,6 +76,7 @@ export async function buildUi(dist = DIST) {
   await mkdir(dist, {recursive: true});
   await copyPage(dist);
   await copyDashboard(dist);
+  await copyXterm(dist);
   await writeThemes(dist);
 }
 

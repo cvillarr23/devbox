@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use devbox_client::{Auth, Error, Gateway, Secret, SignIn, State};
+use devbox_client::{Auth, Error, Gateway, Node, Secret, SignIn, State, model};
 use serde::Serialize;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, spawn_blocking};
@@ -47,6 +47,7 @@ struct Inner {
     /// Why `gateways.toml` could not be read. It is never written then, so nothing in it gets lost.
     unreadable: Option<String>,
     watcher: Mutex<Option<Watcher>>,
+    session_watcher: Mutex<Option<Watcher>>,
 }
 
 struct Entry {
@@ -104,6 +105,19 @@ struct View {
     sessions: usize,
 }
 
+/// One session in the page's list, with what opens its terminal.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    /// The gateway's id.
+    gateway: String,
+    gateway_label: String,
+    uid: String,
+    name: String,
+    title: String,
+    connection: model::Connection,
+}
+
 /// Asks what is at an address. Nothing secret is sent.
 pub async fn probe(typed: &str) -> Result<Found, Problem> {
     let address = address::parse(typed)?;
@@ -141,6 +155,7 @@ impl Gateways {
                 entries: Mutex::default(),
                 unreadable,
                 watcher: Mutex::default(),
+                session_watcher: Mutex::default(),
             }),
         };
         for saved in saved {
@@ -228,22 +243,42 @@ impl Gateways {
     /// Gives `show` the gateways now and after every change, until it returns false. Only the last one that
     /// was given here is called.
     fn watch(&self, show: impl Fn(Overview) -> bool + Send + 'static) {
+        let watcher = self.tell_changes(Self::overview, show);
+        *self.inner.watcher.lock().unwrap() = Some(watcher);
+    }
+
+    /// Like [`Self::watch`], for the sessions of every gateway.
+    fn watch_sessions(&self, show: impl Fn(Vec<SessionView>) -> bool + Send + 'static) {
+        let watcher = self.tell_changes(Self::sessions, show);
+        *self.inner.session_watcher.lock().unwrap() = Some(watcher);
+    }
+
+    fn tell_changes<T: Clone + PartialEq + Send + 'static>(
+        &self,
+        read: fn(&Self) -> T,
+        show: impl Fn(T) -> bool + Send + 'static,
+    ) -> Watcher {
         let gateways = self.clone();
         let mut changes = self.changes();
         let task = tokio::spawn(async move {
             let mut shown = None;
             loop {
-                let overview = gateways.overview();
-                if shown.as_ref() != Some(&overview) && !show(overview.clone()) {
+                let now = read(&gateways);
+                if shown.as_ref() != Some(&now) && !show(now.clone()) {
                     return;
                 }
-                shown = Some(overview);
+                shown = Some(now);
                 if changes.changed().await.is_err() {
                     return;
                 }
             }
         });
-        *self.inner.watcher.lock().unwrap() = Some(Watcher(task));
+        Watcher(task)
+    }
+
+    /// By gateway, then by name. A session without a uid is left out: its terminal can't be opened.
+    fn sessions(&self) -> Vec<SessionView> {
+        self.entries().iter().flat_map(session_views).collect()
     }
 
     fn overview(&self) -> Overview {
@@ -381,6 +416,23 @@ fn label(typed: &str, base_url: &Url) -> String {
         "" => address::short_name(base_url),
         label => label.to_owned(),
     }
+}
+
+fn session_views(entry: &Entry) -> Vec<SessionView> {
+    let session = |node: &Node| SessionView {
+        gateway: entry.saved.id.clone(),
+        gateway_label: entry.saved.label.clone(),
+        uid: node.uid.clone(),
+        name: node.name.clone(),
+        title: node.title.clone(),
+        connection: node.connection.clone(),
+    };
+    let mut views: Vec<_> = entry.connection.with_sessions(|sessions| {
+        let known = sessions.nodes().filter(|node| !node.uid.is_empty());
+        known.map(session).collect()
+    });
+    views.sort_by(|a, b| a.name.cmp(&b.name));
+    views
 }
 
 fn view(entry: &Entry) -> View {

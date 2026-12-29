@@ -10,6 +10,8 @@ const TEXT = new Set(['.html', '.js', '.css', '.json']);
 const STATIC_PATH = /(?<![\w\\.])\/static\/[\w./-]*[\w-]/g;
 const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|@import\s+url\(\s*['"]([^'"]+)['"]/g;
 
+const XTERM_LICENCES = ['xterm', 'addon-unicode11', 'addon-webgl'].map((name) => `xterm/LICENSE-${name}`);
+
 let dist;
 
 before(async () => {
@@ -93,6 +95,6 @@ test('themes.css and page-config.js follow themes.json', async () => {
 
 test('leaves the fixtures out and keeps the licences', () => {
   assert.equal(existsSync(join(dist, 'static/ui/fixtures')), false);
-  for (const licence of ['preact/LICENSE', 'fonts/OFL.txt', 'dagre/LICENSE', 'lucide/LICENSE'])
+  for (const licence of ['preact/LICENSE', 'fonts/OFL.txt', 'dagre/LICENSE', 'lucide/LICENSE', ...XTERM_LICENCES])
     assert.equal(existsSync(join(dist, 'static/vendor', licence)), true, licence);
 });

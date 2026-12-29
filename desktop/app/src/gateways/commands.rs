@@ -5,7 +5,7 @@ use tauri::ipc::Channel;
 
 use super::file::AuthKind;
 use super::problem::Problem;
-use super::{Found, Gateways, NewGateway, Overview};
+use super::{Found, Gateways, NewGateway, Overview, SessionView};
 
 /// Sends every gateway now, and again after each change. A page that loads again replaces the one before.
 #[tauri::command]
@@ -14,6 +14,16 @@ pub async fn gateways_watch(
     channel: Channel<Overview>,
 ) -> Result<(), Problem> {
     gateways.watch(move |overview| channel.send(overview).is_ok());
+    Ok(())
+}
+
+/// Sends the sessions of every gateway now, and again after each change.
+#[tauri::command]
+pub async fn sessions_watch(
+    gateways: State<'_, Gateways>,
+    channel: Channel<Vec<SessionView>>,
+) -> Result<(), Problem> {
+    gateways.watch_sessions(move |sessions| channel.send(sessions).is_ok());
     Ok(())
 }
 

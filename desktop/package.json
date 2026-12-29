@@ -1,12 +1,17 @@
 {
   "name": "devbox-desktop",
   "private": true,
-  "description": "The Tauri command line for the desktop app. Nothing from npm ships in the app.",
+  "description": "The desktop app's Tauri command line, and xterm.js, the only thing from npm that ships in the app.",
   "scripts": {
     "build-ui": "node scripts/build-ui.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1"
+  },
+  "dependencies": {
+    "@xterm/addon-unicode11": "0.9.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/xterm": "6.0.0"
   }
 }
