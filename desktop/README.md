@@ -1,10 +1,11 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them and shows how each connection is. It does not open sessions yet; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, lists their sessions and opens a session's terminal; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
 | `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
+| `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
 
@@ -49,6 +50,12 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 - **`http://` to another machine** sends the token unencrypted. The app warns, and goes on.
 - **A changed token** shows as "Sign in again" within about a minute. A new token needs no restart.
 - **An old gateway:** the app needs devbox 0.32.45 or later for the session list, and 0.32.89 or later for terminals. It names the version to update to.
+
+## The terminal
+
+- Closing a pane, or the app, only detaches. The session goes on.
+- When the connection drops, the last screen stays, dimmed and without typing, until the new one arrives.
+- Copy and paste are Cmd+C and Cmd+V on macOS, and Ctrl+Shift+C and Ctrl+Shift+V on Linux. A program in the terminal can copy text (OSC 52), but it can't read the clipboard.
 
 ## Checks
 

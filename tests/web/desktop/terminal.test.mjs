@@ -1,0 +1,203 @@
+// The desktop app's terminal: what it says, sends and refuses. The Rust core has its own tests, and xterm.js
+// needs a browser.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const load = (name) => import(new URL(`../../../desktop/app/ui/terminal/${name}`, import.meta.url).href);
+const {createFlow} = await load('flow-model.js');
+const {oneAtATime} = await load('one-at-a-time.js');
+const {fitGrid, isOnlyMark, overlayOf} = await load('pane-model.js');
+const {clipboardAction, copiedText} = await load('clipboard-model.js');
+const {connectTerminal} = await load('session-terminal.js');
+
+const bytes = (text) => new TextEncoder().encode(text);
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+const BATCH = 100000;
+
+test('output pauses above 10 waiting batches and goes on below 4', () => {
+  const asked = [];
+  const flow = createFlow((paused) => asked.push(paused));
+  assert.equal(flow.count(BATCH - 1), undefined);
+  const drawn = [flow.count(1)];
+  while (drawn.length < 10) drawn.push(flow.count(BATCH));
+  assert.deepEqual(asked, []);
+  drawn.push(flow.count(BATCH));
+  assert.deepEqual(asked, [true]);
+  for (const done of drawn.splice(0, 7)) done();
+  assert.deepEqual(asked, [true]);
+  drawn.pop()();
+  assert.deepEqual(asked, [true, false]);
+});
+
+test('calls never overlap, and what is typed meanwhile goes together', async () => {
+  const sent = [];
+  let finish;
+  const type = oneAtATime(
+    (text) => {
+      sent.push(text);
+      return new Promise((resolve) => (finish = resolve));
+    },
+    (a, b) => a + b,
+  );
+  for (const key of 'abc') type(key);
+  assert.deepEqual(sent, ['a']);
+  finish();
+  await settle();
+  assert.deepEqual(sent, ['a', 'bc']);
+});
+
+test('a refused call does not stop the next ones', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const sent = [];
+  const send = oneAtATime(
+    async (value) => {
+      sent.push(value);
+      throw new Error('refused');
+    },
+    (_, next) => next,
+  );
+  send(1);
+  await settle();
+  send(2);
+  await settle();
+  assert.deepEqual(sent, [1, 2]);
+});
+
+test('a hidden pane has no size', () => {
+  const cell = {width: 8, height: 16};
+  assert.deepEqual(fitGrid({width: 645, height: 330}, cell), {columns: 80, rows: 20});
+  assert.equal(fitGrid({width: 0, height: 0}, cell), null);
+  assert.equal(fitGrid({width: 640, height: 320}, {width: 0, height: 0}), null);
+});
+
+test('the overlay goes only when the terminal is live, and only a disconnected session offers Reconnect', () => {
+  assert.equal(overlayOf({kind: 'open', live: true}, 'Work'), null);
+  assert.equal(overlayOf({kind: 'open', live: false}, 'Work').text, 'Connecting…');
+  assert.equal(overlayOf({kind: 'gateway-away'}, 'Work').text, 'Waiting for Work…');
+  const kinds = [
+    'connecting',
+    'open',
+    'retrying',
+    'gateway-away',
+    'starting',
+    'disconnected',
+    'ended',
+    'removed',
+    'failed',
+  ];
+  assert.deepEqual(
+    kinds.filter((kind) => overlayOf({kind}, 'Work').canReconnect),
+    ['disconnected'],
+  );
+});
+
+test('a terminal that can’t be opened says why', () => {
+  const problem = {kind: 'invalid', reason: 'an empty name'};
+  assert.match(overlayOf({kind: 'failed', problem}, 'Work').text, /can’t be opened\. .*an empty name/);
+  assert.match(overlayOf({kind: 'failed', problem: 'refused'}, 'Work').text, /refused/);
+});
+
+test('the mode mark is not a screen', () => {
+  assert.ok(isOnlyMark(bytes('\x1b]7075;live\x07')));
+  assert.ok(!isOnlyMark(bytes('\x1b]7075;live\x07$ ')));
+  assert.ok(!isOnlyMark(bytes('$ ')));
+});
+
+test('a program can copy text but never read the clipboard', () => {
+  assert.equal(copiedText('c;' + Buffer.from('naïve ✓').toString('base64')), 'naïve ✓');
+  for (const refused of ['c;?', 'c;', 'c;%%%', 'c;/w=='])
+    assert.equal(copiedText(refused), null, `${refused} copies nothing`);
+});
+
+test('Ctrl+Shift+C and V are the clipboard’s, except on macOS', () => {
+  const key = {type: 'keydown', code: 'KeyV', ctrlKey: true, shiftKey: true};
+  assert.equal(clipboardAction(key, false), 'paste');
+  assert.equal(clipboardAction({...key, code: 'KeyC'}, false), 'copy');
+  assert.equal(clipboardAction({...key, shiftKey: false}, false), null, 'Ctrl+V belongs to the program');
+  assert.equal(clipboardAction(key, true), null);
+});
+
+/** A terminal on a fake core and surface. LOG has what reached the surface, SENT what reached the core. */
+function connect() {
+  const log = [];
+  const sent = [];
+  const states = [];
+  const drawing = [];
+  const call =
+    (name) =>
+    async (...args) =>
+      void sent.push([name, ...args]);
+  const made = {log, sent, states, drawing};
+  const core = {
+    open: async (asked, handlers) => {
+      Object.assign(made, handlers, {asked});
+      return 7;
+    },
+    ...Object.fromEntries(['input', 'resize', 'pause', 'close'].map((name) => [name, call(name)])),
+  };
+  const surface = {
+    setTyping: (on) => log.push(on ? 'typing on' : 'typing off'),
+    startAgain: () => log.push('start again'),
+    write: (data, drawn) => {
+      log.push(data.length < 100 ? new TextDecoder().decode(data) : 'much');
+      if (drawn) drawing.push(drawn);
+    },
+  };
+  const session = {gateway: 'one', uid: 'u1'};
+  const size = {columns: 80, rows: 24};
+  made.terminal = connectTerminal({core, surface, session, size, onState: (state) => states.push(state)});
+  return made;
+}
+
+test('the old screen stays, without typing, until the new one arrives', async () => {
+  const pane = connect();
+  assert.deepEqual(pane.asked, {gateway: 'one', uid: 'u1', columns: 80, rows: 24});
+  pane.onState({kind: 'open', connection: 1});
+  pane.onOutput(bytes('first'));
+  pane.log.length = 0;
+
+  pane.onState({kind: 'retrying'});
+  pane.terminal.type('lost');
+  pane.onState({kind: 'open', connection: 2});
+  pane.onOutput(bytes('\x1b]7075;live\x07'));
+  assert.ok(!pane.log.includes('start again'));
+  assert.equal(pane.states.at(-1).live, false);
+
+  pane.onOutput(bytes('second'));
+  assert.deepEqual(pane.log.slice(-3), ['typing on', 'start again', 'second']);
+  assert.equal(pane.states.at(-1).live, true);
+  pane.terminal.type('kept');
+  await settle();
+  assert.deepEqual(pane.sent, [['input', 7, 'kept']]);
+});
+
+test('an older connection’s output can’t lift a pause of the new one', async () => {
+  const pane = connect();
+  const flood = () => {
+    for (let i = 0; i < 11; i++) pane.onOutput(new Uint8Array(BATCH).fill(65));
+  };
+  pane.onState({kind: 'open', connection: 1});
+  flood();
+  await settle();
+  pane.onState({kind: 'open', connection: 2});
+  flood();
+  for (const drawn of pane.drawing.slice(0, 11)) drawn();
+  await settle();
+  assert.deepEqual(pane.sent, [
+    ['pause', 7, 1, true],
+    ['pause', 7, 2, true],
+  ]);
+});
+
+test('a closed terminal draws and sends nothing more', async () => {
+  const pane = connect();
+  pane.onState({kind: 'open', connection: 1});
+  pane.onOutput(bytes('$'));
+  pane.terminal.type('x');
+  pane.terminal.close();
+  const drawn = pane.log.length;
+  pane.onOutput(bytes('late'));
+  await settle();
+  assert.equal(pane.log.length, drawn);
+  assert.deepEqual(pane.sent, [['close', 7]]);
+});

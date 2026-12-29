@@ -1,10 +1,12 @@
-// The app's window: the gateways in the sidebar and an empty main area, built from the dashboard's
-// components. The page never calls a gateway; see desktop/README.md.
-import {html, render, useEffect, useState, Button, Empty, Splitter} from 'devbox/ui';
+// The app's window: the sessions and gateways in the sidebar and one session's terminal in the main area,
+// built from the dashboard's components. The page never calls a gateway; see desktop/README.md.
+import {html, render, useEffect, useState, Button, Empty, RailGroup, Splitter} from 'devbox/ui';
 import {AddGateway} from './gateways/add-gateway.js';
 import {core} from './gateways/core.js';
 import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
 import {GatewayList} from './gateways/gateway-list.js';
+import {SessionList, keyOf, useSessions} from './sessions/sessions.js';
+import {TerminalPane} from './terminal/pane.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
 const STEP = {ArrowLeft: -16, ArrowRight: 16};
@@ -31,12 +33,12 @@ function useOverview() {
   return overview;
 }
 
-/** The main area until sessions open there. */
+/** The main area until a session is opened. */
 function Welcome({overview, onAdd}) {
   if (!overview || overview.problem) return null;
   if (overview.gateways.length)
     return html`
-      <${Empty} big title="Devbox Desktop" hint="Opening sessions is not built yet." />
+      <${Empty} big title="Devbox Desktop" hint="Open a session to see its terminal." />
     `;
   return html`
     <${Empty}
@@ -53,6 +55,8 @@ function Welcome({overview, onAdd}) {
 function Window() {
   const [width, setWidth] = useState(SIDEBAR.initial);
   const overview = useOverview();
+  const sessions = useSessions();
+  const [opened, setOpened] = useState(null);
   const [dialog, setDialog] = useState(null);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
   const onKey = (key) => {
@@ -62,8 +66,18 @@ function Window() {
   };
   return html`
     <div class="dx-panes app-window" style=${{'--rail-w': `${width}px`}}>
-      <nav id="sidebar" class="dx-pane-rail" aria-label="Gateways">
-        <${GatewayList} overview=${overview} onOpen=${open} />
+      <nav id="sidebar" class="dx-pane-rail" aria-label="Sessions and gateways">
+        ${
+          sessions.length > 0 &&
+          html`
+            <${RailGroup} label="Sessions" count=${sessions.length}>
+              <${SessionList} sessions=${sessions} openKey=${opened && keyOf(opened)} onOpen=${setOpened} />
+            <//>
+          `
+        }
+        <${RailGroup} label="Gateways">
+          <${GatewayList} overview=${overview} onOpen=${open} />
+        <//>
       </nav>
       <${Splitter}
         label="Resize sidebar"
@@ -76,7 +90,15 @@ function Window() {
         onReset=${() => setWidth(SIDEBAR.initial)}
       />
       <main class="dx-pane-main">
-        <${Welcome} overview=${overview} onAdd=${() => open('add')} />
+        ${
+          opened
+            ? html`
+                <${TerminalPane} key=${keyOf(opened)} session=${opened} />
+              `
+            : html`
+                <${Welcome} overview=${overview} onAdd=${() => open('add')} />
+              `
+        }
       </main>
       ${
         dialog &&

@@ -261,6 +261,32 @@ async fn the_sessions_and_the_client_of_a_connected_gateway_can_be_read() {
 }
 
 #[tokio::test]
+async fn the_page_gets_the_sessions_of_every_gateway() {
+    let home = Home::new();
+    let (first, second) = (Server::start().await, Server::start().await);
+    let app = home.open();
+    let (sender, mut shown) = tokio::sync::mpsc::unbounded_channel();
+    app.watch_sessions(move |sessions| sender.send(sessions).is_ok());
+    let ids = [
+        app.add(first.with_token(TOKEN)).await.unwrap(),
+        app.add(second.with_token(TOKEN)).await.unwrap(),
+    ];
+    let both = async {
+        loop {
+            let sessions = shown.recv().await.unwrap();
+            if sessions.len() == 2 {
+                return sessions;
+            }
+        }
+    };
+    let sessions = tokio::time::timeout(LIMIT, both).await.unwrap();
+    for (session, id) in sessions.iter().zip(ids) {
+        assert_eq!(session.gateway, id);
+        assert_eq!((session.uid.as_str(), session.name.as_str()), ("u1", "api"));
+    }
+}
+
+#[tokio::test]
 async fn a_wrong_token_adds_nothing() {
     let (home, server) = (Home::new(), Server::start().await);
     let app = home.open();

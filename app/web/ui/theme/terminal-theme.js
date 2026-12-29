@@ -69,7 +69,8 @@ export function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-function currentTheme() {
+/** The xterm theme for the page as it looks now. */
+export function currentTheme() {
   const root = document.documentElement,
     cs = getComputedStyle(root);
   const theme = root.dataset.theme === 'hc' ? 'hc' : 'normal';
@@ -86,12 +87,20 @@ const paint = (frame) =>
 
 const paintAll = () => document.querySelectorAll('iframe').forEach((f) => paint(f));
 
+/** Calls REPAINT after every change of the theme, until the function that it returns is called. */
+export function onThemeChange(repaint) {
+  const observer = new MutationObserver(repaint);
+  observer.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-mode']});
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  dark.addEventListener('change', repaint);
+  return () => {
+    observer.disconnect();
+    dark.removeEventListener('change', repaint);
+  };
+}
+
 function watch() {
-  new MutationObserver(paintAll).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-theme', 'data-mode'],
-  });
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintAll);
+  onThemeChange(paintAll);
   document.addEventListener(
     'load',
     (e) => {
