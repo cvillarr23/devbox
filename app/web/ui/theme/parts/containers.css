@@ -166,12 +166,12 @@
 .dx-card .foot .sp {
   flex: 1;
 }
+.dx-card .foot.prov {
+  min-width: 0; /* a long model id truncates instead of widening the card */
+}
 .dx-card .foot.prov .dx-badge {
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .dx-card .foot.prov span {
   font-variant-numeric: tabular-nums;

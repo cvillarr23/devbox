@@ -56,6 +56,9 @@ test("overlay lays a node's live fields over its entry in the entry's field name
   assert.deepEqual([out.status, out.needs_open, out.blockers, out.pr_list[0].ref], ['waiting', 2, 1, 'acme/web#9']);
   assert.equal(out.work_item_shown.parent.key, 'acme/web#120');
   assert.equal(out.attention.reason, 'pr_ready');
+  const model = {id: 'claude-opus-5-5', via: 'Claude plan'};
+  assert.deepEqual(L.overlay({...entry, model: {id: 'old', via: 'Claude plan'}}, {...node, model}).model, model);
+  assert.equal(L.overlay({...entry, model}, {...node, model: null}).model, null);
   assert.equal(L.overlay(entry, {...node, uid: 'u2'}), entry);
   assert.equal(L.overlay(entry, undefined), entry);
 });

@@ -46,6 +46,7 @@ export function overlay(entry, node) {
     stuck: node.stuck || undefined,
     widget_revs: node.widget_revs || {},
     agents: node.agents || [],
+    model: node.model,
   };
 }
 

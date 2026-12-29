@@ -78,25 +78,27 @@ function notes(session) {
   `;
 }
 
-// A session's usage line: a provider session's provider and model (or "Codex" on its own plan) as a badge,
-// then its usage ("92k / 1M · $0.41").
-function ProviderLine({provider, usage}) {
-  const p = provider || (usage && {label: 'Codex', usage});
-  if (!p) return null;
+// The model a session runs on as one small badge, then a provider or Codex session's usage ("92k / 1M · $0.41").
+function ModelLine({model, usage}) {
+  if (!model && !usage) return null;
   return html`
     <div class="foot prov">
-      <${Badge} title=${'Runs on ' + p.label + (p.model ? ', model ' + p.model : '')}>
-        ${p.label}${p.model && ' · ' + p.model}
-      <//>
       ${
-        p.usage &&
+        model &&
         html`
-          <span>${p.usage}</span>
+          <${Badge} icon="cpu" label=${model.id + ' on ' + model.via}>${model.short}<//>
+        `
+      }${
+        usage &&
+        html`
+          <span>${usage}</span>
         `
       }
     </div>
   `;
 }
+
+const usageOf = (session) => (session.provider ? session.provider.usage : session.usage);
 
 const viewUrl = (name) => safeUrl('/view/' + encodeURIComponent(name));
 
@@ -159,7 +161,7 @@ function AttentionCard({session: s, actions}) {
           <div class="foot"><${ContextBadge} context=${s.context} /></div>
         `
       }
-      <${ProviderLine} provider=${s.provider} usage=${s.usage} />
+      <${ModelLine} model=${s.model} usage=${usageOf(s)} />
       ${
         (s.pm || actions) &&
         html`
@@ -185,7 +187,8 @@ function AttentionCard({session: s, actions}) {
 // Its status badge resolves through the registry, so a status-badge override shows here too.
 // Optional (additive): attention (the node's attention block) and pm (its live PM's name) draw the
 // attention card instead. provider: {label, model, usage?} marks a session on a model provider.
-// usage: "92k / 258k", for a Codex session with no provider.
+// usage: "92k / 258k", for a Codex session with no provider. model: {id, short, via}, the model the
+// session runs on and what serves it, as a badge.
 export function SessionCard({session, actions}) {
   const s = session;
   if (s.attention)
@@ -209,7 +212,7 @@ export function SessionCard({session, actions}) {
         `
       }
       ${notes(s)}
-      <${ProviderLine} provider=${s.provider} usage=${s.usage} />
+      <${ModelLine} model=${s.model} usage=${usageOf(s)} />
       ${
         s.prs &&
         s.prs.length > 0 &&

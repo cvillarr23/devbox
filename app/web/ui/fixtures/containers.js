@@ -101,7 +101,41 @@ export const card = {
     'costly context': () => html`
       <${SessionCard} session=${{...SESSIONS.working, context: {level: 'high', pct: 84, turnCost: 0.16}}} />
     `,
-    'Codex usage': () => html`
+    'plan model': () => html`
+      <${SessionCard}
+        session=${{...SESSIONS.working, model: {id: 'claude-opus-5-5', short: 'Opus 5.5', via: 'Claude plan'}}}
+      />
+    `,
+    'provider model': () => html`
+      <${SessionCard}
+        session=${{
+          ...SESSIONS.working,
+          model: {id: 'z-ai/glm-5.3', short: 'glm-5.3', via: 'OpenRouter'},
+          provider: {label: 'OpenRouter', model: 'z-ai/glm-5.3', usage: '92k / 1M · $0.41'},
+        }}
+      />
+    `,
+    'Codex model and usage': () => html`
+      <${SessionCard}
+        session=${{...SESSIONS.working, usage: '92k / 258k', model: {id: 'gpt-5.5', short: 'gpt-5.5', via: 'Codex plan'}}}
+      />
+    `,
+    'long model id': () => html`
+      <div style=${{maxWidth: '260px'}}>
+        <${SessionCard}
+          session=${{
+            ...SESSIONS.blocked,
+            model: {
+              id: 'meta-llama/llama-3.3-70b-instruct-with-a-very-long-variant-name:free',
+              short: 'llama-3.3-70b-instruct-with-a-very-long-variant-name:free',
+              via: 'OpenRouter',
+            },
+            provider: {label: 'OpenRouter', model: '', usage: '40k / 128k'},
+          }}
+        />
+      </div>
+    `,
+    'unknown model': () => html`
       <${SessionCard} session=${{...SESSIONS.working, usage: '92k / 258k'}} />
     `,
     done: () => html`

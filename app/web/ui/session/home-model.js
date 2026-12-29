@@ -71,6 +71,8 @@ function cardSession(s, sessions, nowMs) {
   if (s.blockers) out.blocked = s.blockers;
   if (s.stuck) out.stuck = {state: s.stuck.state, command: s.stuck.command};
   if (s.usage && s.usage.level) out.context = {level: s.usage.level, pct: s.usage.pct, turnCost: s.usage.turn_cost};
+  const model = cardModel(s.model);
+  if (model) out.model = model;
   if (s.provider) out.provider = cardProvider(s);
   else if (s.usage && s.usage.agent === 'codex') out.usage = amount(s.usage);
   if (s.attention) out.attention = s.attention;
@@ -79,8 +81,38 @@ function cardSession(s, sessions, nowMs) {
   return out;
 }
 
-// A provider session's badge and usage: "OpenCode Go · glm-5.3" and "92k / 1M", with " · $0.41" on a
-// provider that bills per token.
+// The node's {id, via} with the short name its badge shows; undefined when the model is unknown.
+function cardModel(model) {
+  return model && model.id ? {id: model.id, short: shortModel(model.id), via: model.via} : undefined;
+}
+
+const FAMILY = '(opus|sonnet|haiku|fable)';
+const VERSION = '(\\d)(?:[-.](\\d{1,2})(?!\\d))?';
+const CLAUDE_IDS = [
+  // claude-opus-5-5, anthropic/claude-sonnet-4.5
+  {pattern: new RegExp(`claude-${FAMILY}-${VERSION}`), parts: (m) => [m[1], m[2], m[3]]},
+  // claude-3-5-haiku-20241022
+  {pattern: new RegExp(`claude-${VERSION}-${FAMILY}`), parts: (m) => [m[3], m[1], m[2]]},
+  // the launch aliases
+  {pattern: new RegExp(`^${FAMILY}(?:\\[1m\\])?$`), parts: (m) => [m[1]]},
+];
+
+/** "Opus 5.5" for a Claude id, else the last path segment of a provider's ("z-ai/glm-5.3" is "glm-5.3"). */
+function shortModel(id) {
+  for (const {pattern, parts} of CLAUDE_IDS) {
+    const m = pattern.exec(id);
+    if (m) return claudeName(...parts(m));
+  }
+  return id.split('/').pop() || id;
+}
+
+function claudeName(family, major, minor) {
+  const name = family[0].toUpperCase() + family.slice(1);
+  return major ? `${name} ${[major, minor].filter(Boolean).join('.')}` : name;
+}
+
+// A provider session's label, model and usage: "92k / 1M", with " · $0.41" on a provider that bills per
+// token. The card shows the model in its own badge.
 function cardProvider(s) {
   return {label: s.provider.label || s.provider.id, model: s.provider.model || '', usage: amount(s.usage) || undefined};
 }
@@ -99,4 +131,4 @@ function matches(s, text) {
   );
 }
 
-export {cardSession, cardPr, cardWorkItem, matches, age, livePm};
+export {cardSession, cardPr, cardWorkItem, cardModel, matches, age, livePm, shortModel};

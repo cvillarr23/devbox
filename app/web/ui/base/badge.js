@@ -2,16 +2,23 @@ import {html, cx} from './html.js';
 import {Icon} from './icons.js';
 import {safeUrl} from './safe-url.js';
 
-// tone: waiting | accent | done | bad | merged, or none for neutral.
-export function Badge({tone, icon, children, title}) {
+// tone: waiting | accent | done | bad | merged, or none for neutral. label is the badge's tooltip and
+// accessible name, for a badge whose text is a short form of it; that text truncates when out of room.
+export function Badge({tone, icon, children, title, label}) {
   return html`
-    <span class=${cx('dx-badge', tone)} title=${title}>
+    <span class=${cx('dx-badge', tone)} title=${label || title} role=${label && 'img'} aria-label=${label}>
       ${
         icon &&
         html`
           <${Icon} n=${icon} />
         `
-      }${children}
+      }${
+        label
+          ? html`
+              <span class="tx">${children}</span>
+            `
+          : children
+      }
     </span>
   `;
 }
