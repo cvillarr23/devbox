@@ -101,7 +101,7 @@ def _effort(name, priority, nodes, uids, statuses, needs):
             'prompts': sum(len(nodes[s].get('prompts') or ()) for s in sessions),
             'needs_open': sum(1 for i in needs if i['session'] in sessions and i.get('state') == 'open'),
             'todo': node.get('todo'), 'blockers': node.get('blockers', 0), 'prs': _prs(node),
-            'status': _status_fields(statuses.get(name)), 'workers': _workers(name, nodes)}
+            'status': _status_fields(statuses.get(name)), 'model': node.get('model'), 'workers': _workers(name, nodes)}
 
 
 def _without_shells(root, nodes):

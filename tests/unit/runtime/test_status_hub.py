@@ -174,7 +174,7 @@ async def test_tree_nodes_match_the_documented_shape(rt, tmp_path, prompts):
     node = tree['nodes']['child']
     assert set(node) == {'name', 'uid', 'title', 'parent', 'parent_gone', 'depth', 'children', 'environment',
                          'connection', 'state', 'agents', 'prompts', 'unread', 'last_activity_at', 'branch',
-                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'auto_nudge', 'auto_approve_plans', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'provider', 'stuck',
+                         'pr', 'prs', 'work_item', 'todo', 'ended_at', 'kind', 'handoff', 'auto_nudge', 'auto_approve_plans', 'last_remote_open', 'links', 'link_ids', 'typing', 'typing_by', 'usage', 'provider', 'model', 'stuck',
                          'needs_open', 'blockers', 'widget_revs', 'ci_wait', 'waiting_on', 'holding', 'attention', 'rollup', 'ports'}
     assert node['attention'] == {'level': 'needs', 'reason': 'plan', 'ref': '0-3', 'since': 1.0, 'rev': 0, 'workflow': 'pm',
                                  'steps': [{'id': 'children', 'state': 'done', 'n': 1, 'of': 1},
@@ -1723,3 +1723,46 @@ async def test_a_remote_codex_session_is_measured_against_the_window_it_reported
     usage = rt.hub.nodes['far']['usage']
     assert (usage['level'], usage['pct'], usage['window'], usage['agent']) == ('warn', 50, 258_400, 'codex')
     assert 'billing' not in usage
+
+
+def _spending(model, agent='claude'):
+    totals = {'input': 1, 'output': 1, 'read': 0, 'write_5m': 0, 'write_1h': 0}
+    summary = {'context': 100, 'model': model, 'totals': totals, 'cost': None, 'pct': 1, 'level': None,
+               'models': {model: {'totals': totals, 'cost': None}}}
+    return {**summary, 'agent': 'codex', 'window': None} if agent == 'codex' else summary
+
+
+@pytest.mark.asyncio
+async def test_a_node_names_the_model_it_runs_on_now_else_its_launch_model(rt, monkeypatch):
+    from devbox import usage
+    from devbox.runtime import provider_models
+    agents = {'plan': 'claude', 'fresh': 'claude', 'cdx': 'codex', 'ogo': 'claude', 'ended': '', 'shell': '', 'mute': 'claude',
+              'other': 'codex'}
+    spent = {'plan': _spending('claude-opus-5-5'), 'cdx': _spending('gpt-5.5', 'codex')}
+    for name in agents:
+        add(rt, name)
+    rt.sessions['ogo']['provider'] = _provider_record('ogo', 'glm-5.3')
+    for name, launched in (('plan', 'claude-sonnet-5'), ('fresh', 'opus[1m]'), ('ended', 'haiku'), ('other', 'opus')):
+        store.write_launch(name, {'agent': 'claude', 'model': launched})
+    monkeypatch.setattr(status_hub.agent_state, 'session_status', lambda name, *a, **k: {
+        'state': 'idle', 'name': name,
+        'agents': [{'agent': agents[name], 'session_id': name, 'updated_at': 1}] if agents[name] else []})
+    monkeypatch.setattr(usage, 'for_status', lambda status, *a, **k: spent.get(status['name']))
+    monkeypatch.setattr(status_hub.providers, 'load', lambda: {'ogo': {'label': 'OpenCode Go'}})
+    monkeypatch.setattr(provider_models, 'fresh', lambda ident, conf, target=None: True)
+    await rt.hub.tick()
+    models = {name: rt.hub.nodes[name]['model'] for name in agents}
+    assert models == {
+        'plan': {'id': 'claude-opus-5-5', 'via': 'Claude plan'},
+        'fresh': {'id': 'opus[1m]', 'via': 'Claude plan'},
+        'cdx': {'id': 'gpt-5.5', 'via': 'Codex plan'},
+        'ogo': {'id': 'glm-5.3', 'via': 'OpenCode Go'},
+        'ended': {'id': 'haiku', 'via': 'Claude plan'},
+        'shell': None, 'mute': None,
+        'other': None,  # a Claude launch model doesn't name the Codex now running there
+    }
+    spent['plan'] = _spending('claude-fable-5-2')
+    await rt.hub.tick()
+    assert rt.hub.nodes['plan']['model'] == {'id': 'claude-fable-5-2', 'via': 'Claude plan'}
+    from devbox.gateway import server
+    assert server.public_entry(rt, 'plan')['model'] == rt.hub.nodes['plan']['model']

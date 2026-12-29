@@ -156,6 +156,12 @@ a.dx-btn {
   background: var(--bad-soft);
   color: var(--bad);
 }
+.dx-badge .tx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
+}
 .dx-badge .rv {
   font-weight: 400;
 }

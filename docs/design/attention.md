@@ -168,7 +168,7 @@ The setting **`attention.ack_on_view`** ("Clear done when I view it", off by def
 The UI's model is `app/web/ui/session/attention-model.js`; [Dashboard UI](ui.md) has the components.
 
 - **Home** groups sessions by level, the oldest attention first. Idle starts folded.
-- **Session card.** The reason sits on the card's name line, the step track replaces the todo bar, and the footer has the action that fits the reason. The ⋯ menu has the actions above, each only where it applies.
+- **Session card.** The reason sits on the card's name line, the step track replaces the todo bar, and the footer has the action that fits the reason, under one small badge naming the session's model. The ⋯ menu has the actions above, each only where it applies.
 - **PM rail.** Rows sort by level and show the reason. PM rows show `rollup`.
 - **Lifecycle strip.** The session page and the rail's selected row show it, with a line per PR.
 - **Title and favicon.** Every page's title and favicon carry the number of sessions at needs, from the gateway-wide stream that one shared worker holds for every tab.

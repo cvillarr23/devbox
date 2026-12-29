@@ -261,6 +261,7 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "prompts": [/* Prompt records above, one per waiting pane */],
   "unread": 1, "last_activity_at": 1764460100,
   "branch": "feat/invoice-retry",
+  "model": {"id": "claude-opus-5-5", "via": "Claude plan"},  // latest usage, else the launch model; via: the provider's label, "Claude plan" or "Codex plan"; null when unknown or no agent
   "ports": [{"port": 3000, "address": "127.0.0.1", "pid": 4123, "command": "node server.js"}],  // null when unknown, see below
   "usage": {"context": 123456, "ttl": 300, "last_at": "2026-01-01T00:00:00Z"},  // null until a Claude or Codex agent has replied; Codex adds agent and window; see docs/guide/usage.md
   "pr": {"ref": "acme/billing#41", "url": "…", "state": "OPEN", "draft": false,

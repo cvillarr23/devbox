@@ -230,6 +230,7 @@ class StatusHub:
                     status = _with_provider(status, provider, config, target)
                     if _list_wanted(entry, config, provider, target):
                         cold[provider['id'], target.key if target else None] = (provider['id'], target)
+                status = _with_model(name, status, provider)
                 status['typing'] = store.typing_holders(name)  # the lease lives in the gateway's store
                 metas[name] = store.read_meta(name)
                 counts[name] = widgets.counters(name)
@@ -744,6 +745,44 @@ def _launch_models(name):
     return ((agent_state.read_resume(name) or {}).get('model') or '',)
 
 
+def _with_model(name, status, provider):
+    """STATUS with the `model` its cards name; a status with none to name is left as it is, as for `provider`."""
+    model = _shown_model(name, status, provider)
+    return {**status, 'model': model} if model else status
+
+
+def _shown_model(name, status, provider):
+    """{id, via} of the model NAME's agent runs on now (its latest usage), else of the one it was started with,
+    with what serves it. None for a session with no agent or no known model."""
+    now = (status.get('usage') or {}).get('model')
+    running = _running_agent(status)
+    launched = {} if now and running else store.read_launch(store.session_dir(name))
+    agent = running or _agent_kind(launched.get('agent'))
+    model = agent and (now or (provider or {}).get('model') or _launch_model_of(launched, agent))
+    return {'id': str(model), 'via': _served_by(agent, provider)} if model else None
+
+
+def _running_agent(status):
+    """Claude comes first: a Codex it runs as a tool must not name its session."""
+    kinds = {a.get('agent') for a in status.get('agents', [])}
+    return next((kind for kind in ('claude', 'codex') if kind in kinds), '')
+
+
+def _agent_kind(recorded):
+    return recorded if recorded in ('claude', 'codex') else ''
+
+
+def _launch_model_of(launched, agent):
+    """Another agent's launch model says nothing about the one running now."""
+    return launched.get('model') if launched.get('agent') in ('', agent) else ''
+
+
+def _served_by(agent, provider):
+    if provider:
+        return provider['label']
+    return 'Codex plan' if agent == 'codex' else 'Claude plan'
+
+
 async def _warmed(ident, login_remote, target):
     """Whether provider IDENT's model list was read within WARM_TIMEOUT. A failure is logged: the chip goes without
     the model's window and prices until a later ask reads it."""
@@ -860,7 +899,7 @@ def _node(name, entry, status, meta, parent, parent_gone, children, pr, last_ope
             'auto_nudge': bool(meta.get('auto_nudge')), 'auto_approve_plans': bool(meta.get('auto_approve_plans')), 'children': children, 'environment': entry['environment'], 'connection': entry['connection'],
             'state': status.get('state', 'unavailable'), 'stuck': status.get('stuck'), 'agents': agents,
             'prompts': prompts, 'unread': status.get('unread', 0),
-            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'provider': status.get('provider'), 'typing': bool(status.get('typing')),
+            'last_activity_at': max(stamps) if stamps else None, 'branch': status.get('branch') or '', 'usage': usage_chip(status.get('usage')), 'provider': status.get('provider'), 'model': status.get('model'), 'typing': bool(status.get('typing')),
             'typing_by': list(status.get('typing') or []),
             'ports': listen_ports.clean(status.get('ports')),
             'last_remote_open': last_open, 'links': len(link_ids), 'link_ids': list(link_ids),

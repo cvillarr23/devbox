@@ -163,3 +163,48 @@ test('a Codex session on its own plan gets a usage line; a Claude one none, and 
   assert.equal(paid.usage, undefined);
   assert.equal(paid.provider.usage, '92k / 258k · $0.41');
 });
+
+const onModel = (id, via, extra = {}) => M.cardSession(entry({model: {id, via}, ...extra}), [], NOW);
+
+test('a card names the model it runs on, short, with what serves it', () => {
+  assert.deepEqual(onModel('claude-opus-5-5[1m]', 'Claude plan').model, {
+    id: 'claude-opus-5-5[1m]',
+    short: 'Opus 5.5',
+    via: 'Claude plan',
+  });
+  assert.deepEqual(onModel('gpt-5.5', 'Codex plan').model, {id: 'gpt-5.5', short: 'gpt-5.5', via: 'Codex plan'});
+  const provider = {id: 'acme', label: 'Acme', model: 'z-ai/glm-5.3'};
+  const c = onModel('z-ai/glm-5.3', 'Acme', {provider, usage: {context: 92_000, window: 1_000_000}});
+  assert.equal(c.model.short, 'glm-5.3');
+  assert.match(c.provider.usage, /92k/);
+  assert.equal(onModel('claude-sonnet-5', 'Claude plan').model.short, 'Sonnet 5');
+  assert.equal(M.cardSession(entry(), [], NOW).model, undefined);
+  assert.equal(M.cardSession(entry({model: null}), [], NOW).model, undefined);
+});
+
+test('a model id shortens to a Claude name, else to its last path segment', () => {
+  const short = Object.fromEntries(
+    [
+      'opus',
+      'haiku[1m]',
+      'claude-sonnet-4-20250514',
+      'claude-3-5-haiku-20241022',
+      'anthropic/claude-sonnet-4.5',
+      'us.anthropic.claude-opus-4-1-20250805-v1:0',
+      'meta-llama/llama-3.3-70b:free',
+      'qwen3:32b',
+      'trailing/',
+    ].map((id) => [id, M.shortModel(id)]),
+  );
+  assert.deepEqual(short, {
+    opus: 'Opus',
+    'haiku[1m]': 'Haiku',
+    'claude-sonnet-4-20250514': 'Sonnet 4',
+    'claude-3-5-haiku-20241022': 'Haiku 3.5',
+    'anthropic/claude-sonnet-4.5': 'Sonnet 4.5',
+    'us.anthropic.claude-opus-4-1-20250805-v1:0': 'Opus 4.1',
+    'meta-llama/llama-3.3-70b:free': 'llama-3.3-70b:free',
+    'qwen3:32b': 'qwen3:32b',
+    'trailing/': 'trailing/',
+  });
+});

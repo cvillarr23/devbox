@@ -12,6 +12,7 @@ import {Progress} from '../../base/progress.js';
 import {Seg} from '../../base/fields.js';
 import {Empty, ErrorRetry, Loading} from '../../base/states.js';
 import {NeedRow} from '../needs/needs.js';
+import {cardModel} from '../../session/home-model.js';
 import {get} from '../registry.js';
 import {safeUrl} from '../../base/safe-url.js';
 import {
@@ -146,6 +147,7 @@ export function Effort({effort, at, last, phone, disabled, onMove, onOpen}) {
     todo: todo.total ? [todo.done, todo.total] : undefined,
     blocked: effort.blockers || undefined,
     prs: effort.prs.map(prProps).filter(Boolean),
+    model: cardModel(effort.model),
   };
   const status = statusLine(effort.status);
   return html`

@@ -97,6 +97,14 @@ async def test_efforts_are_the_children_by_name_until_ordered_and_shells_are_lef
 
 
 @pytest.mark.asyncio
+async def test_an_effort_carries_its_pm_s_model_for_its_card(rt):
+    model = {'id': 'claude-opus-5-5', 'via': 'Claude plan'}
+    rt.tree = nodes(pm_ui={'model': model})
+    shown = await rt.operation('wm', 'board', {})
+    assert [e['model'] for e in shown['efforts']] == [None, None, model]
+
+
+@pytest.mark.asyncio
 async def test_order_puts_the_named_efforts_first_and_survives_a_new_runtime(rt, monkeypatch, capsys):
     run_cli(monkeypatch, capsys, 'order', 'pm-ui', 'pm-api')
     run_cli(monkeypatch, capsys, 'order', 'pm-docs')

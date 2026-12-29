@@ -558,6 +558,7 @@ const cardProps = (s) => ({
   age: s.age,
   prs: s.prs,
   ciWait: s.ciWait,
+  model: s.model,
 });
 
 function SessionLine({s}) {
