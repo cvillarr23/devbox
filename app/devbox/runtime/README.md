@@ -5,6 +5,7 @@ Running sessions:
 - `runtime`: the gateway's `Runtime`. It starts, adopts, kills and polls sessions on every target, runs ttyd per session and owns `rt.lock`.
 - `terminal_ports`: the loopback ports and base paths of the sessions' ttyd terminals. Gateway only.
 - `spawn`: starting a session's zellij and agent, worktrees, folder trust and the terminal environment. Runs on the gateway and, in the helper bundle, on targets.
+- `attach`: what `cli.terminal` needs to attach a terminal to a Zellij session, and what `spawn` shares with it. Every terminal that opens pays for its imports, so it takes only `devbox.paths`, `devbox.store.user_config` and small standard-library modules. In the helper bundle.
 - `succession`: `devbox succeed`: a session hands over to a fresh successor that takes its children, then ends.
 - `target_archive`: the ended remote sessions whose folder on the target is still to be archived, kept until the target has answered. Gateway only.
 - `git_info`: the Git widget's reads: cached briefly, one per session at a time; a remote one is a helper command of its own. Gateway only.
@@ -25,7 +26,7 @@ Running sessions:
 
 **May import:** `devbox.install`, `devbox.ci`, `devbox.messaging`, `devbox.widgets`, `devbox.secrets`, `devbox.store` and `devbox.agents`, and nothing above (see [the package README](../README.md)). `runtime` starts ttyd with the `app/terminal.py` launcher (`devbox.cli.terminal`).
 
-**Remote helper bundle:** `spawn`, `clipboard` and `uploads` ship to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep their imports bundled.
+**Remote helper bundle:** `spawn`, `attach`, `clipboard` and `uploads` ship to SSH targets (`BUNDLE_APP_FILES` in `devbox/install/bootstrap.py`). Keep their imports bundled.
 
 **Tests:** `tests/unit/runtime/`: `test_account_models.py`, `test_attached_pane.py`, `test_attention.py`, `test_browser_lock.py`, `test_clipboard.py`, `test_git_info.py`, `test_membership.py`, `test_model_choice.py`, `test_notify.py`, `test_provider_models.py`, `test_provider_sessions.py`, `test_provider_spend.py`, `test_spend_watch.py`, `test_runtime.py`, `test_spawn.py`, `test_status_hub.py`, `test_succession.py`, `test_uploads.py`, `test_wait.py`, `test_child_watches.py`, `test_workspace_actions.py`, `test_zellij_reconnect.py`. JS: `tests/web/ui/terminal/browser-clipboard.test.mjs`.
 

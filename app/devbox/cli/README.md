@@ -5,7 +5,7 @@ Process entry points, the top layer:
 - `cli`: the `devbox`, `devbox-msg`, `devbox-notes`, `devbox-open` and `devbox-session` commands. It talks to the gateway's control socket, or queues requests through the remote helper when `DEVBOX_REMOTE` is set or the socket is absent.
 - `mcp_server`: the stdio MCP server. A thin typed layer over `cli`, so every tool calls the same function as the CLI.
 - `devbox_status`: `devbox-status hook`, run from every agent hook. It records agent state and injects hook context.
-- `terminal`: what ttyd runs for each session's terminal. It attaches to a local zellij or to the remote helper over the target's transport.
+- `terminal`: what ttyd runs for each session's terminal. It attaches to a local zellij or to the remote helper over the target's transport. A running local session needs only `runtime.attach`; it imports `runtime.spawn` to create one and `store.environments` for a remote target, inside those branches.
 
 Each one runs through a launcher at `app/` with its old name: `cli.py`, `mcp_server.py`, `devbox-status`, `terminal.py`. Hooks, MCP entries, wrappers and ttyd call them by those names. `app/cli.py` also re-exports `cli` when imported, for MCP servers started before a helper upgrade. See [the layout doc](../../../docs/design/layout.md#launchers-paths-that-must-not-move).
 

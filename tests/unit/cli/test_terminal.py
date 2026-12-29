@@ -125,3 +125,13 @@ def test_watching_needs_zellij_0_44(tmp_path, monkeypatch, said, can):
 def test_watching_without_zellij_is_not_offered(tmp_path, monkeypatch):
     monkeypatch.setenv('PATH', str(tmp_path))
     assert spawn.can_watch() is False
+
+
+def test_attaching_to_a_running_session_imports_neither_the_runtime_nor_its_libraries(tmp_path):
+    """Every terminal that opens pays for these imports before zellij starts."""
+    env = _session(tmp_path, {'type': 'local'}, {
+        'zellij': '[ "$1" = list-sessions ] && { echo "one [Created 1s ago]"; exit 0; }\necho "$@"\n'})
+    done = _run_terminal({**env, 'PYTHONPROFILEIMPORTTIME': '1'})
+    imported = {line.rsplit('|', 1)[-1].strip() for line in done.stderr.splitlines() if line.startswith('import time:')}
+    assert done.stdout.strip().endswith('attach one'), done.stderr
+    assert not imported & {'devbox.runtime.spawn', 'devbox.store.environments', 'asyncio', 'ssl', 'yaml'}

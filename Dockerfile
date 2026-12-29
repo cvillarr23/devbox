@@ -37,6 +37,8 @@ WORKDIR /opt/devbox
 COPY requirements.txt .
 RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 COPY app app
+# Root owns the code, so the devbox user can't cache bytecode: without this every start compiles it again.
+RUN /opt/venv/bin/python -m compileall -q app
 COPY .claude-plugin .claude-plugin
 COPY plugins plugins
 COPY bin bin
