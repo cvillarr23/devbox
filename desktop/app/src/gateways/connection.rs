@@ -4,11 +4,12 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use devbox_client::model;
 use devbox_client::{Auth, Error, Event, Gateway, Info, Secret, State, StreamStatus};
 use serde::Serialize;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, spawn_blocking};
-use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep};
+use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until};
 use url::Url;
 
 use super::file::{AuthKind, Saved};
@@ -18,6 +19,12 @@ use super::problem::{NEEDED_VERSION, Problem};
 /// The first failed attempts are "reconnecting", as when a gateway restarts. From this one it is offline.
 const OFFLINE_FROM: u32 = 3;
 const TERMINAL_FEATURE: &str = "terminal-uid";
+/// How long an empty first list is doubted. A gateway that just started can send one before it knows its
+/// sessions.
+const EMPTY_LIST: Duration = match cfg!(test) {
+    true => Duration::from_millis(200),
+    false => Duration::from_secs(10),
+};
 
 /// How the connection is, for the page.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -69,6 +76,18 @@ struct Live {
     client: Option<Gateway>,
     info: Option<Info>,
     sessions: State,
+    /// Whether `sessions` is everything the gateway has now, so that a session that isn't there has ended.
+    is_complete: bool,
+}
+
+/// What a gateway's list says about one session.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Listed {
+    Here(model::Connection),
+    /// It ended. A uid never comes back.
+    Gone,
+    /// The app doesn't have the whole list now.
+    Unknown,
 }
 
 /// What a connection's task writes and everybody else reads. A new connection gets a new one, so that a task
@@ -93,10 +112,19 @@ impl Shared {
         self.update(|live| live.status = status);
     }
 
+    /// Without the event stream nobody tells which sessions end.
+    fn lose_track(&self, status: Status) {
+        self.update(|live| {
+            live.status = status;
+            live.is_complete = false;
+        });
+    }
+
     fn sign_in_again(&self, why: SignInReason) {
         self.update(|live| {
             live.status = Status::SignInAgain { why };
             live.client = None;
+            live.is_complete = false;
         });
     }
 }
@@ -122,6 +150,7 @@ impl Connection {
             client: None,
             info: None,
             sessions: State::new(),
+            is_complete: false,
         };
         let shared = Shared {
             live: Arc::new(Mutex::new(live)),
@@ -145,6 +174,15 @@ impl Connection {
 
     pub fn with_sessions<T>(&self, read: impl FnOnce(&State) -> T) -> T {
         read(&self.shared.read().sessions)
+    }
+
+    pub fn listed(&self, uid: &str) -> Listed {
+        let live = self.shared.read();
+        match live.sessions.get(uid) {
+            _ if !live.is_complete => Listed::Unknown,
+            Some(node) => Listed::Here(node.connection.clone()),
+            None => Listed::Gone,
+        }
     }
 }
 
@@ -174,7 +212,7 @@ async fn run(saved: Saved, token: Token, check: Duration, shared: Shared) {
             End::Unauthorized => return shared.sign_in_again(SignInReason::Unauthorized),
             End::TooOld => {
                 let needs = NEEDED_VERSION;
-                shared.set_status(Status::TooOld { needs });
+                shared.lose_track(Status::TooOld { needs });
                 sleep(check).await;
             }
         }
@@ -212,6 +250,7 @@ enum End {
 /// Follows the sessions until the gateway refuses.
 async fn follow(client: &Gateway, check: Duration, shared: &Shared) -> End {
     let mut events = client.events();
+    let mut doubt = Doubt::default();
     let mut outage = Outage::default();
     let mut checks = interval_at(Instant::now() + check, check);
     checks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -224,6 +263,11 @@ async fn follow(client: &Gateway, check: Duration, shared: &Shared) -> End {
                 }
                 continue;
             }
+            () = doubt.over() => {
+                doubt = Doubt::default();
+                shared.update(|live| live.is_complete = true);
+                continue;
+            }
         };
         match event {
             Some(Event::Connection(StreamStatus::Connected)) => {
@@ -234,12 +278,53 @@ async fn follow(client: &Gateway, check: Duration, shared: &Shared) -> End {
                 }
             }
             Some(Event::Connection(StreamStatus::Reconnecting { attempt, error })) => {
-                shared.set_status(outage.failed(attempt, error, now()));
+                doubt = Doubt::default();
+                shared.lose_track(outage.failed(attempt, error, now()));
             }
             Some(Event::Connection(StreamStatus::Unauthorized)) => return End::Unauthorized,
             Some(Event::Connection(StreamStatus::MissingFeature)) | None => return End::TooOld,
             Some(Event::Connection(_)) => {}
-            Some(event) => shared.update(|live| live.sessions.apply(&event)),
+            Some(event) => {
+                doubt.hear(&event);
+                shared.update(|live| {
+                    live.sessions.apply(&event);
+                    live.is_complete = !doubt.is_on() && (live.is_complete || is_list(&event));
+                });
+            }
+        }
+    }
+}
+
+fn is_list(event: &Event) -> bool {
+    matches!(event, Event::Snapshot { .. } | Event::Patch { .. })
+}
+
+/// An empty snapshot counts only once no session followed it for [`EMPTY_LIST`].
+#[derive(Default)]
+struct Doubt {
+    until: Option<Instant>,
+}
+
+impl Doubt {
+    fn is_on(&self) -> bool {
+        self.until.is_some()
+    }
+
+    fn hear(&mut self, event: &Event) {
+        match event {
+            Event::Snapshot { nodes, .. } if nodes.is_empty() => {
+                self.until = Some(Instant::now() + EMPTY_LIST);
+            }
+            event if is_list(event) => self.until = None,
+            _ => {}
+        }
+    }
+
+    /// Never comes while there is no doubt.
+    async fn over(&self) {
+        match self.until {
+            Some(until) => sleep_until(until).await,
+            None => std::future::pending().await,
         }
     }
 }

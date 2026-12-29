@@ -7,15 +7,16 @@ use std::time::Duration;
 const HELD: Duration = Duration::from_secs(30);
 const LONGEST: Duration = Duration::from_secs(30);
 
-/// Counts the failed attempts in a row.
+/// Counts the failed attempts in a row. The streams of this crate use it, and so can a caller for its
+/// terminals.
 #[derive(Debug, Default)]
-pub(crate) struct Backoff {
+pub struct Backoff {
     attempt: u32,
 }
 
 impl Backoff {
     /// Counts one more failure, after a connection that held for `held`, and gives its number from 1.
-    pub(crate) fn failed(&mut self, held: Duration) -> u32 {
+    pub fn failed(&mut self, held: Duration) -> u32 {
         if held >= HELD {
             self.attempt = 0;
         }
@@ -25,7 +26,7 @@ impl Backoff {
 
     /// 1, 2, 4 … 30 seconds, less up to a quarter, so that the clients of a gateway that restarts don't all
     /// come back at the same moment.
-    pub(crate) fn delay(&self) -> Duration {
+    pub fn delay(&self) -> Duration {
         let doublings = self.attempt.saturating_sub(1).min(5);
         let full = Duration::from_secs(1 << doublings).min(LONGEST);
         full - (full / 4).mul_f64(random_fraction())

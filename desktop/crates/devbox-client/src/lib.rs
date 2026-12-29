@@ -53,6 +53,7 @@ mod terminal;
 mod testing;
 mod viewers;
 
+pub use backoff::Backoff;
 pub use error::Error;
 pub use events::{Event, Events, StreamStatus};
 pub use gateway::{Auth, Gateway, Secret};

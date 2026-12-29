@@ -810,12 +810,14 @@ name = "devbox-desktop"
 version = "0.1.0"
 dependencies = [
  "devbox-client",
+ "futures-util",
  "keyring",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tokio",
+ "tokio-tungstenite",
  "toml",
  "url",
  "uuid",

@@ -1,11 +1,14 @@
 #[cfg(debug_assertions)]
 mod csp_check;
 mod gateways;
+mod terminal;
 
 use std::path::PathBuf;
 
 use gateways::{Gateways, commands};
+use tauri::webview::PageLoadEvent;
 use tauri::{App, Manager};
+use terminal::{Terminals, commands as terminals};
 
 fn main() {
     // Tauri keeps only the last `invoke_handler`, so every command of the app is in this one list.
@@ -16,9 +19,22 @@ fn main() {
             commands::gateway_add,
             commands::gateway_sign_in,
             commands::gateway_remove,
+            terminals::terminal_open,
+            terminals::terminal_input,
+            terminals::terminal_resize,
+            terminals::terminal_pause,
+            terminals::terminal_reconnect,
+            terminals::terminal_close,
             #[cfg(debug_assertions)]
             csp_check::csp_check_report,
         ])
+        .manage(Terminals::default())
+        // `csp_check` has a hook of its own, which replaces this one: its page opens no terminal.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                webview.state::<Terminals>().close_all();
+            }
+        })
         .setup(|app| {
             app.manage(open_gateways(config_dir(app)?));
             Ok(())
