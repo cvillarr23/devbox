@@ -62,7 +62,7 @@ from devbox.runtime import status_hub
 from devbox.runtime import uploads
 from devbox.gateway import viewers as terminal_viewers
 from devbox.gateway.terminal_relay import MAX_MESSAGE, TerminalRelay
-from devbox.store import themes, work_items
+from devbox.store import stylesheet, themes, work_items
 from devbox.install import updates
 from devbox.widgets import widgets
 from devbox.runtime.runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
@@ -458,7 +458,11 @@ async def page_config(request):
 
 async def themes_css(request):
     """Every theme file in one stylesheet, built-in then custom, so a page paints in its theme with no script."""
-    text, etag = themes.bundle()
+    return _css_response(request, *themes.bundle())
+
+
+def _css_response(request, text, etag):
+    """A stylesheet built per request, which the browser revalidates by its ETag."""
     etag = f'"{etag}"'
     headers = {'Cache-Control': 'no-cache', 'ETag': etag}
     if request.headers.get('If-None-Match') == etag:
@@ -546,6 +550,10 @@ MOVED_STATIC = {name: 'pages/' + name for name in (
 )}
 
 
+# Kept as parts/ by area; served as one file, so a page makes one request for it.
+JOINED_STYLESHEET = 'ui/theme/base.css'
+
+
 async def static(request):
     name = request.match_info['path']
     tag = ''
@@ -555,6 +563,8 @@ async def static(request):
     if name in MOVED_STATIC:
         # Redirect rather than serve: an ES module resolves its relative imports against its own URL.
         raise web.HTTPFound(f'/static/{tag}{MOVED_STATIC[name]}', headers={'Cache-Control': 'no-cache'})
+    if name == JOINED_STYLESHEET:
+        return _css_response(request, *stylesheet.bundle(WEB / name))
     path = (WEB / name).resolve()
     if not path.is_relative_to(WEB) or not path.is_file():
         raise web.HTTPNotFound()

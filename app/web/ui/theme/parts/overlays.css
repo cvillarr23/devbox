@@ -1,0 +1,329 @@
+.dx-modal {
+  background: var(--surface);
+  border-radius: calc(var(--r-panel) + 2px);
+  box-shadow: var(--shadow-2);
+  width: min(460px, 100%);
+  display: grid;
+  overflow: visible;
+}
+.dx-modal > .mh {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-3);
+  align-items: start;
+  padding: var(--s-5) var(--s-5) var(--s-3);
+}
+.dx-modal h4,
+.dx-sheet h4 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  line-height: 1.3;
+}
+.dx-modal .sub {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  margin-top: 4px;
+}
+.dx-modal > .mb {
+  padding: 0 var(--s-5) var(--s-4);
+  display: grid;
+  gap: var(--s-4);
+}
+.dx-modal .boxed {
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  overflow: hidden;
+}
+.dx-modal > .mf {
+  display: flex;
+  gap: var(--s-3);
+  justify-content: flex-end;
+  padding: var(--s-4) var(--s-5);
+  background: var(--surface-2);
+  border-top: 1px solid var(--line-soft);
+}
+.dx-modal > .mf .sp {
+  flex: 1;
+}
+.dx-sheet {
+  max-height: 85dvh;
+  overflow-y: auto;
+  background: var(--surface);
+  width: 100%;
+  border-radius: 16px 16px 0 0;
+  padding: var(--s-3) var(--s-5) var(--s-5);
+  display: grid;
+  gap: var(--s-4);
+  box-shadow: var(--shadow-2);
+}
+.dx-sheet .grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  justify-self: center;
+}
+.dx-sheet .acts {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.dx-md {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+  padding: var(--s-2) var(--pad-x) var(--s-4);
+}
+.dx-md h3,
+.dx-md h4,
+.dx-md h5,
+.dx-md h6 {
+  margin: var(--s-4) 0 var(--s-2);
+  font-size: var(--fs);
+}
+.dx-md p,
+.dx-md ul,
+.dx-md ol {
+  margin: var(--s-2) 0;
+}
+.dx-md ul,
+.dx-md ol {
+  padding-left: 1.2em;
+}
+.dx-md li.task {
+  list-style: none;
+  margin-left: -1.2em;
+  display: flex;
+  gap: var(--gap);
+  align-items: flex-start;
+}
+.dx-md li.task .dx-check {
+  margin-top: 2px;
+}
+.dx-md pre {
+  font: var(--fs-xs)/1.5 var(--font-mono);
+  background: var(--surface-2);
+  border-radius: var(--r-ctl);
+  padding: var(--s-3);
+  overflow-x: auto;
+  margin: var(--s-2) 0;
+}
+.dx-md a {
+  color: var(--accent);
+}
+
+.dx-md hr {
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  margin: var(--s-4) 0;
+}
+.dx-md table {
+  border-collapse: collapse;
+  margin: var(--s-2) 0;
+  display: block;
+  overflow-x: auto;
+}
+.dx-md th,
+.dx-md td {
+  border: 1px solid var(--line-soft);
+  padding: var(--s-2) var(--s-3);
+  text-align: left;
+}
+.dx-md code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--surface-2);
+  padding: 0.05em 0.35em;
+  border-radius: 4px;
+}
+.dx-md pre code {
+  background: none;
+  padding: 0;
+}
+
+/* Overlays: Modal on a scrim (desktop), Sheet from the bottom (phone). */
+.dx-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--scrim);
+  display: grid;
+  place-items: center;
+  padding: var(--s-5);
+}
+.dx-scrim.sheet {
+  place-items: end stretch;
+  padding: 0;
+}
+.dx-modal > .mf {
+  border-radius: 0 0 calc(var(--r-panel) + 2px) calc(var(--r-panel) + 2px);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.dx-menuwrap {
+  position: relative;
+  display: inline-flex;
+}
+.dx-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 220px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  box-shadow: var(--shadow-2);
+  padding: 4px;
+  display: grid;
+  text-align: left;
+}
+.dx-menu button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: var(--fs-sm) var(--font-sans);
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+.dx-menu button:hover,
+.dx-menu button:focus-visible {
+  background: var(--surface-2);
+}
+.dx-menu button .dx-icon {
+  color: var(--muted);
+}
+.dx-menu button.danger,
+.dx-menu button.danger .dx-icon {
+  color: var(--bad);
+}
+.dx-menu button.suggested {
+  background: var(--waiting-soft);
+  color: var(--waiting);
+}
+.dx-menu button.suggested .dx-icon,
+.dx-menu button.suggested .hint {
+  color: var(--waiting);
+}
+.dx-menu .hint {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.dx-menu.inline {
+  position: static;
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.dx-menu hr {
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  margin: 4px 0;
+}
+.dx-combo {
+  position: relative;
+}
+.dx-combo .dx-input {
+  padding-right: 34px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.dx-combo .chev {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+  display: flex;
+}
+.dx-listbox {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 25;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  box-shadow: var(--shadow-2);
+  padding: 4px;
+  max-height: 232px;
+  overflow: auto;
+}
+.dx-listbox [role="option"] {
+  padding: 7px 10px;
+  border-radius: 5px;
+  font: var(--fs-xs) var(--font-mono);
+  cursor: pointer;
+}
+.dx-listbox [role="option"]:hover {
+  background: var(--surface-2);
+}
+.dx-listbox .hi,
+.dx-listbox .hi:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.dx-listbox mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+.dx-listbox .none {
+  padding: 7px 10px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.dx-listbox .dt {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+.dx-listbox .dt .v {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-listbox .dt small {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.dx-listbox .hi small {
+  color: inherit;
+}
+.dx-listbox .lb {
+  flex-wrap: wrap;
+}
+.dx-listbox .lb .v {
+  flex: none;
+}
+.dx-listbox .lb small {
+  flex: 0 1 auto;
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+.dx-listbox .ft {
+  padding: 6px 10px 3px;
+  margin-top: 3px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}

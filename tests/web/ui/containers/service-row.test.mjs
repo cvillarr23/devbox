@@ -1,13 +1,16 @@
-// The body of a ServiceRow has no padding of its own: base.css pads each kind of child. A kind it
+// The body of a ServiceRow has no padding of its own: the stylesheet pads each kind of child. A kind it
 // misses renders against the box's edge.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const CSS = readFileSync(new URL('../../../../app/web/ui/theme/base.css', import.meta.url), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  '',
-);
+const THEME_DIR = new URL('../../../../app/web/ui/theme/', import.meta.url);
+const read = (name) => readFileSync(new URL(name, THEME_DIR), 'utf8');
+// base.css's parts, in its import order: the order the gateway joins them in.
+const CSS = [...read('base.css').matchAll(/^@import url\("([^"]+)"\);$/gm)]
+  .map(([, name]) => read(name))
+  .join('\n')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
 
 // The declarations of every rule that lists exactly SELECTOR, later ones winning.
 function declared(selector) {

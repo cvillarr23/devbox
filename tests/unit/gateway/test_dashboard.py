@@ -1,5 +1,6 @@
 """Host dashboard regressions adapted to the standalone HTTP gateway."""
 import json
+import re
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -392,6 +393,24 @@ def test_csp_cache_stays_bounded():
     for n in range(server._CSP_CACHE_SIZE + 5):
         server._add_csp(web.Response(text=f'<script>run({n})</script>', content_type='text/html'))
     assert len(server._csp_cache) == server._CSP_CACHE_SIZE
+
+
+@pytest.mark.asyncio
+async def test_base_css_is_served_as_one_stylesheet_of_its_parts(dashboard):
+    client, _ = dashboard
+    theme = server.WEB / 'ui/theme'
+    names = re.findall(r'^@import url\("(parts/[\w-]+\.css)"\);$', (theme / 'base.css').read_text(), re.MULTILINE)
+    assert names and sorted(names) == sorted(f'parts/{path.name}' for path in (theme / 'parts').glob('*.css'))
+    joined = '\n'.join((theme / name).read_text() for name in names)
+    # A relative url() would resolve against theme/ in the joined file and theme/parts/ through an @import.
+    assert not re.findall(r'url\(\s*["\']?(?!data:)', joined)
+    for route in ['/static/ui/theme/base.css', f'/static/v-{server.ASSET_TAG}/ui/theme/base.css', '/static/ui/base.css']:
+        response = await client.get(route)
+        assert (response.status, response.content_type) == (200, 'text/css'), route
+        assert response.headers['Cache-Control'] == 'no-cache'
+        assert await response.text() == joined, route
+    again = await client.get('/static/ui/theme/base.css', headers={'If-None-Match': response.headers['ETag']})
+    assert again.status == 304
 
 
 @pytest.mark.asyncio
