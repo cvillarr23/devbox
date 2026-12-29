@@ -1474,25 +1474,40 @@ async def test_cold_model_lists_are_fetched_a_few_at_a_time_and_a_failing_one_ba
     monkeypatch.setattr(provider_models, 'list_models', list_models)
 
     async def tick():
+        """Run a tick and let its asks reach the gate."""
         await rt.hub.tick()
         for _ in range(10):
             await asyncio.sleep(0)
+
+    async def settle():
+        """Wait for the running asks to end. The clock is fixed here, so count loop turns."""
+        for _ in range(100):
+            if not rt.hub._warming:
+                return
+            await asyncio.sleep(0)
+        raise AssertionError('model-list asks did not end')
+
+    async def tick_and_settle():
+        await rt.hub.tick()
+        await settle()
+
     await tick()
     await tick()
     assert asked == ['a', 'b']  # two at a time; a running ask isn't started again
     assert logins == {'far'}
     gate.set()
-    await tick()
+    await settle()
+    await tick_and_settle()
     assert asked == ['a', 'b', 'c']
-    await tick()
+    await tick_and_settle()
     now[0] += status_hub.WARM_EVERY
-    await tick()
+    await tick_and_settle()
     assert asked.count('a') == 2  # asked again after a minute
     now[0] += status_hub.WARM_EVERY
-    await tick()
+    await tick_and_settle()
     assert asked.count('a') == 2  # then waits twice as long
     now[0] += status_hub.WARM_EVERY
-    await tick()
+    await tick_and_settle()
     assert asked.count('a') == 3 and rt.hub.nodes['sa']['provider']['billing'] == 'per_token'
 
 
