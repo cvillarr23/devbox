@@ -162,3 +162,14 @@ def test_the_automatic_choice_keeps_what_was_set_and_drops_the_defaults():
 def test_a_wrong_automatic_choice_is_refused(fields, error):
     with pytest.raises(ValueError, match=error):
         openrouter(**fields)
+
+
+def test_only_a_key_moved_to_devboxs_own_path_is_the_same_key(monkeypatch):
+    mine = providers.personal_ref('p')
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER_PATH', '')
+    assert providers.same_key('p', mine, mine) and providers.same_key('p', None, '')
+    assert not providers.same_key('p', '', mine) and not providers.same_key('p', mine, None)
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER_PATH', 'secret/devbox/keys')
+    own = providers.own_ref('p')
+    assert providers.same_key('p', mine, own) and providers.same_key('p', own, mine)
+    assert not providers.same_key('p', '', mine) and not providers.same_key('p', '', own)

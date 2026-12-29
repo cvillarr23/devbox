@@ -39,6 +39,37 @@ export function keyBadge(row) {
   return ['', 'No key', state.detail];
 }
 
+// What a row says when its key is read with the user's own login, which expires, or ''. A helper from before
+// service account logins doesn't say which login it used.
+export function loginNote(row, label) {
+  if (row.error || (row.key_state || {}).login !== 'user') return '';
+  return `Read with your ${label} login: new sessions can't start on it once that login expires.`;
+}
+
+// Where a pasted key is stored, for the field's hint.
+export function pasteHint(mode, id, {label, provider_path: own}) {
+  if (mode === 'Save to Keychain')
+    return `Saved to this Mac's Keychain as devbox-${id}; devbox keeps only the reference.`;
+  if (own)
+    return `Saved to devbox's own ${label} path ${own}/${id}. It works without your login, and every session on that machine can read it.`;
+  return `Saved to your ${label} path secret/users/<you>/devbox/providers/${id}; devbox keeps only the reference.`;
+}
+
+// Where the page's intro says a pasted key can go on this install.
+export function pastedKeyNote({available, label, keychain, provider_path: own}) {
+  const path = own ? `devbox's own ${label} path` : `your own ${label} path`;
+  const places = [available && path, keychain && "this Mac's Keychain"].filter(Boolean);
+  return places.length ? ` A pasted key goes to ${places.join(' or ')}.` : '';
+}
+
+// The status after a key moved, from the answer's `moved`. A copy that was meant to go but didn't is an error to act on.
+export function movedStatus(id, {ref, old_copy: copy, detail}) {
+  const done = `Moved the key of ${id} to ${ref}.`;
+  if (copy === 'removed') return {text: `${done} Your old copy is deleted.`};
+  if (detail) return {text: `${done} Your old copy was not deleted: ${detail}`, err: true};
+  return {text: `${done} Your old copy is still there.`};
+}
+
 // [label, value] rows describing one provider; pure, for the tests.
 export function rows(row) {
   const c = row.config || {};
