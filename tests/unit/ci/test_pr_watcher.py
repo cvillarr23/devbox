@@ -2346,3 +2346,19 @@ def test_a_damaged_approvals_file_is_no_ok(pm_ok, damage):
     (Path(store.state_dir()) / "pr-approvals.json").write_text(damage % {"key": ref.lower(), "sha": HEAD})
     cycle(rt)
     assert calls == []
+
+
+def test_a_merge_ready_pr_that_is_retargeted_asks_the_pm_again_once(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+
+    def asked():
+        return [e for e in events.read("pm", "pr") if e["to"] == "merge_ready" and not e["ok"]]
+
+    cycle(rt)
+    before = len(asked())
+    assert give(rt, "pm", pr=ref, sha=HEAD)["base"] == "main"
+    prs[0]["baseRefName"] = "release"
+    cycle(rt)
+    cycle(rt)
+    assert calls == [] and len(asked()) == before + 1
+    assert (asked()[-1]["from"], asked()[-1]["sha"]) == ("merge_ready", HEAD)

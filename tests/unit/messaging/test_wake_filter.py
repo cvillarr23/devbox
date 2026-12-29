@@ -172,6 +172,12 @@ def test_merge_ready_waits_for_the_pms_ok_until_one_covers_the_head(pm):
     assert due(T0 + 5000) is None
 
 
+def test_the_item_waiting_for_an_ok_says_when_github_can_merge_without_it(pm):
+    store.update_meta("pm", {"merge_policy": "merge-on-pm-ok"})
+    pr("b", "o/r#2", "merge_ready", T0, sha="a1b2c3d4e5", ok=False, auto_merge=True)
+    assert due(T0 + messages.rollup_after())[0].endswith("waiting for your OK (GitHub auto-merge is on, so it can merge without it)")
+
+
 def test_a_done_the_pm_has_already_read_does_not_wake_it(pm):
     ident = messages.deliver("pm", {"session": "a"}, None, "done", "finished")
     events.append("pm", "child_done", child="a", child_uid="u-a", message_id=ident, at=T0)

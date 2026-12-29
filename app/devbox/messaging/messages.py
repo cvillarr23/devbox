@@ -850,6 +850,8 @@ def _pr_item(ref, e, policy):
     legacy = "other" if to in WAKE_STAGES else None
     if to == "merge_ready" and policy == "merge-on-pm-ok" and not e.get("ok"):
         text += " at %s, waiting for your OK" % str(e.get("sha") or "")[:7]
+        if e.get("auto_merge"):
+            text += " (GitHub auto-merge is on, so it can merge without it)"
         return _item(e, text, "needs", "wait", legacy)
     if to == "merge_ready" and policy == "off":
         return _item(e, text, "needs", "wait", legacy)

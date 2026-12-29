@@ -587,8 +587,8 @@ async def _handle(rt, pr, seen, session, fetched=None):
     # lifecycles were tracked seeds silently too.
     known = "lifecycle" in seen or (not seen and (_created_since_start(pr) or _merged_since_start(pr)))
     if known and seen.get("lifecycle") != stage:
-        _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"], sha=oid,
-             ok=_standing_ok(rt, session, ref, pr) is not None, **{"from": seen.get("lifecycle"), "to": stage})
+        _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"],
+             **_ok_event_fields(rt, session, ref, pr), **{"from": seen.get("lifecycle"), "to": stage})
     head = _finished_head(pr)
     state["finished"] = head or seen.get("finished")
     if known and (first or "finished" in seen) and head and head != seen.get("finished"):
@@ -1253,6 +1253,26 @@ def _warn_auto_merge(rt, pr, state, seen, session):
     state["auto_warned"] = True
 
 
+def _ok_event_fields(rt, session, ref, pr):
+    """What a `pr` event tells the digest about the PM's OK: the head, whether an OK covers it, and whether
+    GitHub could merge without one."""
+    return {"sha": _head(pr).get("oid"), "ok": _standing_ok(rt, session, ref, pr) is not None,
+            "auto_merge": bool(pr.get("autoMergeRequest"))}
+
+
+def _tell_ok_wanted(rt, pr, state, seen, session):
+    """Tell the PM that a PR which stayed merge-ready waits for an OK again: a retarget, a push without CI or a
+    switch to OK_POLICY changes no lifecycle stage, so no other event would say it. Once per head and base."""
+    ref = _canonical(pr)
+    if merge_policy(rt, session) != OK_POLICY or state["lifecycle"] != "merge_ready" or _standing_ok(rt, session, ref, pr):
+        return
+    wanted = [_head(pr).get("oid"), pr.get("baseRefName")]
+    if seen.get("lifecycle") == "merge_ready" and seen.get("ok_wanted") != wanted:  # else _handle logged the change
+        _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"], **_ok_event_fields(rt, session, ref, pr),
+             **{"from": "merge_ready", "to": "merge_ready"})
+    state["ok_wanted"] = wanted
+
+
 # --- the PM's OK ----------------------------------------------------------------
 
 async def merge_ok(rt, caller, args):
@@ -1363,6 +1383,7 @@ async def _cycle(rt):
         seen = stored.get(ref, {})
         result[ref] = await _handle(rt, pr, seen, session, fetched)
         _warn_auto_merge(rt, pr, result[ref], seen, session)
+        _tell_ok_wanted(rt, pr, result[ref], seen, session)
         merge = await _apply_policy(rt, pr, result[ref], seen, session)
         if merge:
             result[ref]["merge"] = merge
