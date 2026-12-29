@@ -80,14 +80,6 @@ class Connection:
         self.target.closed += 1
 
 
-class _Writer:
-    def close(self):
-        pass
-
-    async def wait_closed(self):
-        pass
-
-
 class _Terminal:
     returncode = None
 
@@ -118,12 +110,13 @@ def rt(tmp_path, monkeypatch, target):
     async def process(*command, **kwargs):
         return _Terminal()
 
-    async def open_connection(host, port):
-        return None, _Writer()
+    async def answers(port, base):
+        return True
     monkeypatch.setattr(runtime.environments, 'resolve', resolve)
     monkeypatch.setattr(runtime, 'Remote', lambda config: Connection(target))
     monkeypatch.setattr(runtime.asyncio, 'create_subprocess_exec', process)
-    monkeypatch.setattr(runtime.asyncio, 'open_connection', open_connection)
+    monkeypatch.setattr(runtime.terminal_ports, 'answers', answers)
+    monkeypatch.setattr(runtime.terminal_ports, 'taken', lambda port: False)
     monkeypatch.setattr(remote.subprocess, 'run', target.run)
     return new_gateway()
 

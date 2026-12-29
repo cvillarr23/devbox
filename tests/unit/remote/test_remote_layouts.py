@@ -22,14 +22,6 @@ class _Terminal:
     returncode = None
 
 
-class _Writer:
-    def close(self):
-        pass
-
-    async def wait_closed(self):
-        pass
-
-
 @pytest.fixture
 def far(pods, tmp_path, monkeypatch):
     """A gateway with the real ensure() whose environment far is the fake target; rt.zellij lists what the
@@ -50,12 +42,13 @@ def far(pods, tmp_path, monkeypatch):
     async def process(*command, **kwargs):
         return _Terminal()
 
-    async def connect(host, port):
-        return None, _Writer()
+    async def answers(port, base):
+        return True
     monkeypatch.setattr(runtime.environments, 'resolve', resolve)
     monkeypatch.setattr(runtime, 'Remote', lambda config: target)
     monkeypatch.setattr(runtime.asyncio, 'create_subprocess_exec', process)
-    monkeypatch.setattr(runtime.asyncio, 'open_connection', connect)
+    monkeypatch.setattr(runtime.terminal_ports, 'answers', answers)
+    monkeypatch.setattr(runtime.terminal_ports, 'taken', lambda port: False)
     rt.zellij = []
     monkeypatch.setattr(spawn, 'live_sessions', lambda env=None: [])
     monkeypatch.setattr(spawn.subprocess, 'run', lambda argv, **k: subprocess.CompletedProcess(argv, 0, '', ''))

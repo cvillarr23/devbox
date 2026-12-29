@@ -660,7 +660,8 @@ def _is_terminal_page(request):
 async def _terminal_page(request, entry, port):
     """ttyd's page with the typing lease added: no view page is around it to take the lease."""
     name = next(n for n, v in request.app['runtime'].sessions.items() if v is entry)
-    async with request.app['client'].get(f'http://127.0.0.1:{port}{request.path}', headers={'Accept-Encoding': 'identity'}) as upstream:
+    url = f"http://127.0.0.1:{port}{_ttyd_path(request, name)}"
+    async with request.app['client'].get(url, headers={'Accept-Encoding': 'identity'}) as upstream:
         text = (await upstream.read()).decode('utf-8', 'replace')
         status, content_type = upstream.status, upstream.headers.get('Content-Type', 'text/html')
     base = f'/static/v-{ASSET_TAG}'
@@ -674,6 +675,11 @@ async def _terminal_page(request, entry, port):
                             zlib_executor_size=16384)  # compressed off the event loop: the page is 734 KB
     response.enable_compression()
     return response
+
+
+def _ttyd_path(request, name):
+    """The path NAME's ttyd knows for this /s/<slot>/ request."""
+    return f"{request.app['runtime'].terminal_base(name)}/{request.match_info['path']}"
 
 
 def _viewer_id(request):
@@ -702,7 +708,7 @@ async def proxy(request):
         session_name, entry = next(((n, v) for n, v in rt.sessions.items() if v['port'] == port), (None, None))
         if not entry or entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
-        path, query = request.path, _terminal_query(request)
+        path, query = _ttyd_path(request, session_name), _terminal_query(request)
         env_type = (entry.get('target') or {}).get('type', 'unknown')
         if _is_terminal_page(request):
             return await _terminal_page(request, entry, port)

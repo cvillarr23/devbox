@@ -261,8 +261,9 @@ async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
     from types import SimpleNamespace
     entry = {'port': 7697}
     client = SimpleNamespace(get=lambda url, headers: _FakeUpstream('<html><head><title>t</title></head><body></body></html>'))
-    request = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'document'},
-                              app={'runtime': SimpleNamespace(sessions={'one': entry}), 'client': client})
+    rt = SimpleNamespace(sessions={'one': entry}, terminal_base=lambda name: '/s/7-abc')
+    request = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'document'}, match_info={'path': ''},
+                              app={'runtime': rt, 'client': client})
     assert server._is_terminal_page(request)
     response = await server._terminal_page(request, entry, 7697)
     assert 'ui/terminal/typing-lease.js' in response.text and 'create({holder: ' in response.text and '.watchSelf("one")' in response.text
