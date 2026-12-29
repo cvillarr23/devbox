@@ -59,6 +59,11 @@ jobs:
       # The client's live tests need a gateway: desktop-client.yaml runs them.
       - run: cargo test --locked --workspace --exclude devbox-client
       - run: cargo test --locked -p devbox-client --lib
+      # The runner's login keychain is open. Linux runners have no Secret Service.
+      - name: The macOS Keychain keeps a token
+        if: runner.os == 'macOS'
+        run: cargo test --locked -p devbox-desktop the_system_keychain -- --ignored
+        timeout-minutes: 5
       - run: npx tauri build --debug --no-bundle
       - name: The built app can't reach a remote address
         env:

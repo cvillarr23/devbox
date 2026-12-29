@@ -10,5 +10,16 @@ repository.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+devbox-client = { path = "../crates/devbox-client" }
+# The macOS Keychain, and the Secret Service on Linux.
+keyring = "4"
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.13", features = [] }
+tokio = { version = "1.55.1", features = ["macros", "rt", "sync", "time"] }
+toml = "1"
+url = { version = "2.5.9", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tokio = { version = "1.55.1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }

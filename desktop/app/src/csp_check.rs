@@ -37,7 +37,7 @@ const PROBE: &str = r#"
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Report {
+pub struct Report {
     fetch_refused: bool,
     script_refused: bool,
     /// The window's components drew, so the import map and the module graph work under the policy.
@@ -50,18 +50,22 @@ impl Report {
     }
 }
 
+/// Whether this run is the check.
+pub fn is_on() -> bool {
+    env::var_os(VARIABLE).is_some()
+}
+
+/// The report's command is in the list in `main.rs`, because a Tauri app has only one such list.
 pub fn install<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    if env::var_os(VARIABLE).is_none() {
+    if !is_on() {
         return builder;
     }
     fail_after(TIME_LIMIT);
-    builder
-        .invoke_handler(tauri::generate_handler![csp_check_report])
-        .on_page_load(|webview, payload| {
-            if payload.event() == PageLoadEvent::Finished {
-                webview.eval(PROBE).expect("the probe could not be sent");
-            }
-        })
+    builder.on_page_load(|webview, payload| {
+        if payload.event() == PageLoadEvent::Finished {
+            webview.eval(PROBE).expect("the probe could not be sent");
+        }
+    })
 }
 
 /// A page that never reports must fail the check, not hang it.
@@ -74,7 +78,7 @@ fn fail_after(limit: Duration) {
 }
 
 #[tauri::command]
-fn csp_check_report(report: Report) {
+pub fn csp_check_report(report: Report) {
     println!("CSP check: {report:?}");
     process::exit(i32::from(!report.passed()));
 }
