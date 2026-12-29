@@ -36,6 +36,8 @@ class Element extends Node {
   addEventListener(type, fn) { this.listeners[type] = fn; }
   removeEventListener(type) { delete this.listeners[type]; }
   focus() {}
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
   emit(type) { this.listeners[type].call(this, {type, target: this, preventDefault() {}, stopPropagation() {}}); }
   /** Every element under this one, itself included, that passes TEST. */
   all(test) {

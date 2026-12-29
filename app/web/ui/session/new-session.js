@@ -23,17 +23,15 @@ export function NewSessionModal({onClose, onCreated}) {
   const [form, setForm] = useState({name: '', environment: '', agent: 'claude', provider: P.PLAN, model: '', effort: '', cwd: ''});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const env = (envs || []).find((e) => e.name === form.environment);
-  // Choosing the agent or environment picks that environment's default provider again, and clears the model.
-  const repick = (f) => ({...f, provider: P.defaultProvider(f.agent, (envs || []).find((e) => e.name === f.environment), providers), model: '', effort: ''});
-  const set = (key) => (value) => setForm((f) => (key === 'agent' || key === 'environment' ? repick({...f, [key]: value})
-    : key === 'provider' ? {...f, provider: value, model: '', effort: ''} : {...f, [key]: value}));
+  const envNamed = (name) => (envs || []).find((e) => e.name === name);
+  const env = envNamed(form.environment);
+  const set = (key) => (value) => setForm((f) => P.withField(f, key, value, envNamed(key === 'environment' ? value : f.environment), providers));
   useEffect(() => {
     if (!envs || form.environment) return;
     const first = envs.find((i) => i.default) || envs[0];
-    if (first) setForm((f) => repick({...f, environment: first.name}));
+    if (first) setForm((f) => P.onceLoaded({...f, environment: first.name}, first, providers));
   }, [envs]);
-  useEffect(() => { if (envs && form.environment) setForm(repick); }, [providers]);
+  useEffect(() => { if (envs && form.environment) setForm((f) => P.onceLoaded(f, envNamed(f.environment), providers)); }, [providers]);
   const create = async (e) => {
     e.preventDefault();
     setError('');

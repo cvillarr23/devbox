@@ -44,6 +44,7 @@ const formOpen = () => html`<${ServiceList} title="Connected services">
   <${ServiceRow} id="providers" name="Model providers" icon="bot" summary="Named model endpoints" open>
     <p class="dx-note">Model services a session can use.</p>
     <${List}><${Row} title="Example provider" meta="built in"/><//>
+    <div class="dx-actions"><${Button} size="sm">Edit<//><${Button} size="sm" variant="danger">Remove<//><${Button} size="sm" variant="danger" disabled>Remove<//></div>
     <form><${Field} id="fx-prov-id" label="Id" hint="Lowercase letters and digits"><${Input} id="fx-prov-id" value="example"/><//>
       <${Field} id="fx-prov-mode" label="Key"><${Seg} id="fx-prov-mode" label="Key" options=${['Reference', 'No key']} value="Reference"/><//>
       <div class="dx-actions"><${Button} variant="primary" type="submit">Save<//><${Button}>Cancel<//></div></form><//><//>`;
