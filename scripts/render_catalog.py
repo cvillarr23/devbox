@@ -55,8 +55,8 @@ class CatalogState:
 
 
 SHOOT_CSS = """
-body.cat-shooting .dx-topbar,
-body.cat-shooting .cat-controls,
+body.cat-shooting #catalog > .dx-topbar,
+body.cat-shooting #catalog > .cat-controls,
 body.cat-shooting .cat-group > header,
 body.cat-shooting .cat-group:not(.cat-shoot-group),
 body.cat-shooting .cat-state:not(.cat-shoot-state) { display: none !important; }
@@ -89,12 +89,50 @@ async ([groupIndex, stateIndex]) => {
   window.scrollTo(0, 0);
   // The graph's SVG edge tiles can differ if shot before their first paint after display: none.
   if (state.querySelector('.dx-gcanvas')) await new Promise(requestAnimationFrame);
+
+  const clippedByAncestors = (node, rect) => {
+    let {left, top, right, bottom} = rect;
+    for (let a = node.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      const style = getComputedStyle(a);
+      const clipX = style.overflowX !== 'visible';
+      const clipY = style.overflowY !== 'visible';
+      if (!clipX && !clipY) continue;
+      const box = a.getBoundingClientRect();
+      if (clipX) {
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (clipY) {
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+      if (right <= left || bottom <= top) return null;
+    }
+    return {left, top, right, bottom};
+  };
   const box = state.getBoundingClientRect();
+  const union = {left: box.left, top: box.top, right: box.right, bottom: box.bottom};
+  for (const node of state.querySelectorAll('*')) {
+    if (!node.getClientRects().length) continue;
+    const own = node.getBoundingClientRect();
+    if (own.left >= union.left && own.right <= union.right && own.top >= union.top && own.bottom <= union.bottom)
+      continue;
+    if (getComputedStyle(node).visibility === 'hidden') continue;
+    const rect = clippedByAncestors(node, own);
+    if (!rect) continue;
+    union.left = Math.min(union.left, rect.left);
+    union.top = Math.min(union.top, rect.top);
+    union.right = Math.max(union.right, rect.right);
+    union.bottom = Math.max(union.bottom, rect.bottom);
+  }
   return {
-    rect: {x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height},
+    rect: {
+      x: union.left + scrollX,
+      y: union.top + scrollY,
+      width: union.right - union.left,
+      height: union.bottom - union.top,
+    },
     errors: [...state.querySelectorAll('.cat-err')].map((el) => el.innerText),
-    fixed: [...state.querySelectorAll('*')].some(
-      (node) => node.getClientRects().length && getComputedStyle(node).position === 'fixed'),
   };
 }
 """
@@ -224,13 +262,9 @@ async def _shoot_state(page, out, state, name):
 
 
 async def _capture(page, shot, path):
-    # A phone action sheet is fixed to the viewport, outside the state box, so shoot the viewport.
-    if shot['fixed']:
-        await page.screenshot(path=str(path), animations='disabled', caret='hide')
-    else:
-        # full_page lets clip reach past the viewport for states taller than it.
-        await page.screenshot(
-            path=str(path), clip=shot['rect'], full_page=True, animations='disabled', caret='hide')
+    # full_page lets clip reach past the viewport for states taller than it.
+    await page.screenshot(
+        path=str(path), clip=shot['rect'], full_page=True, animations='disabled', caret='hide')
 
 
 async def _shoot_page(browser, url, out, theme, screen, slots):
@@ -248,6 +282,8 @@ async def _shoot_page(browser, url, out, theme, screen, slots):
             states = await _catalog_states(page)
             named = named_states(states, theme, screen)
             problems = []
+            if not named:
+                problems.append(f'{theme}/{screen}: no .cat-state found')
             for state, name in named:
                 written, found = await _shoot_state(page, out, state, name)
                 shots += int(written)
@@ -332,4 +368,3 @@ def main(argv):
 
 if __name__ == '__main__':
     sys.exit(main(sys.argv))
-

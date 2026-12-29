@@ -39,3 +39,10 @@ def test_summary_shows_counts_and_problems():
     )
     assert '3 shots' in text and '2 shots' in text and '5 shots' in text
     assert 'catalog-menu--open--dark--phone.png: fixture: boom' in text
+
+
+def test_shoot_css_hides_only_the_catalog_page_chrome():
+    css = render_catalog.SHOOT_CSS
+    assert '#catalog > .dx-topbar' in css
+    assert '#catalog > .cat-controls' in css
+    assert '\nbody.cat-shooting .dx-topbar' not in css
