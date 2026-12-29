@@ -571,6 +571,9 @@ The desktop app does not need these; `server.py` has the details.
 | `POST /api/settings/rotate-token` | a new access token |
 | `GET /api/updates` | this release and the newest |
 | `POST /api/updates/apply` | update now |
+| `GET /api/dotfiles` | whether the [dotfiles checkout](guide/dotfiles.md) is up to date, and the last sync; `?refresh=1` fetches first |
+| `POST /api/dotfiles/sync` | dashboard only: fast-forward the checkout and run its installer; 202, then follow the `GET`. The body's `path` is the checkout shown; 409 if it changed or a job is running |
+| `POST /api/dotfiles/install` | dashboard only: run the installer without a pull; same body and answers |
 | `POST /api/report` | a redacted problem report |
 | `GET /api/bao` | OpenBao login state |
 | `POST /api/bao/login` | start an OpenBao login |

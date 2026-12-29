@@ -18,6 +18,7 @@ Start with the [README](../README.md) for what devbox is and the quickstarts.
 - [PM workspace](guide/pm-workspace.md): the PM digest, spawning child sessions, the workspace.
 - [Secrets and logins](guide/secrets.md): OpenBao or Vault, OIDC logins, elevated access, privileged SSH.
 - [Updates](guide/updates.md): checking for and applying releases.
+- [Dotfiles](guide/dotfiles.md): whether this machine's dotfiles are up to date, and syncing them.
 - [Push notifications](guide/notifications.md): ntfy.
 - [Session usage](guide/usage.md): token usage and the cost estimate, and `devbox stats` for usage, cost and reliability over days.
 - [Cheap restarts](guide/cheap-restarts.md): hand-off, then `/clear`.

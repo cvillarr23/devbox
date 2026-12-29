@@ -3,12 +3,14 @@ import argparse
 import os
 import pwd
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
 import time
 
 from devbox.install.bootstrap import ROOT, enable_plugin, ensure_remote_control, install_mcp, install_skills, plugin_base, remote_control_enabled
+from devbox.store import settings_registry
 
 MARKER = '# Managed by devbox home setup\n'
 
@@ -72,7 +74,7 @@ def setup(home, omz=Path('/opt/oh-my-zsh')):
     link_ssh(home, passwd_home())
 
 
-def _resolve_installer(checkout, installer):
+def resolve_installer(checkout, installer):
     """Return the executable to run, failing before any shell file is touched."""
     checkout = Path(checkout).resolve()
     if not checkout.is_dir():
@@ -83,7 +85,7 @@ def _resolve_installer(checkout, installer):
     return checkout, script
 
 
-def _backup_shell_files(home):
+def backup_shell_files(home):
     """Copy user-owned shell files aside, since the installer may replace them."""
     for name in ('.zshrc', '.zshenv'):
         path = home / name
@@ -97,8 +99,30 @@ def _backup_shell_files(home):
 
 def run_installer(checkout, installer, args):
     """Hand off to the checkout's own installer as the current user."""
-    checkout, script = _resolve_installer(checkout, installer)
+    checkout, script = resolve_installer(checkout, installer)
     subprocess.run([str(script), *args], cwd=checkout, check=True)
+
+
+def record_dotfiles(checkout, installer, args, env=None):
+    """Save the checkout in the dotfiles settings, so the dashboard can show whether it is up to date.
+
+    Never inside a session: an agent may be the caller there, and the path is the user's choice, since a sync
+    runs code from it. A different checkout already set stays.
+    """
+    env = os.environ if env is None else env
+    checkout = Path(checkout).resolve()
+    if env.get('DEVBOX_SESSION') or env.get('ZELLIJ_SESSION_NAME'):
+        print(f'To see whether {checkout} is up to date, set it in Settings > System > Dotfiles.')
+        return
+    current = settings_registry.get('dotfiles.path', env)
+    if current and Path(current).expanduser().resolve() != checkout:
+        print(f'Settings > System > Dotfiles keeps following {current}; change it there to follow {checkout}.')
+        return
+    try:
+        settings_registry.update({'dotfiles.path': str(checkout), 'dotfiles.installer': installer or None,
+                                  'dotfiles.installer_args': shlex.join(args) or None}, env)
+    except (OSError, ValueError) as exc:
+        print(f'warning: the dotfiles settings were not saved: {exc}', file=sys.stderr)
 
 
 def main():
@@ -114,12 +138,13 @@ def main():
               'the dotfiles installer installs Roo Coder. It will be removed in the next release.',
               file=sys.stderr)
     if args.dotfiles:
-        _resolve_installer(args.dotfiles, args.dotfiles_installer)
+        resolve_installer(args.dotfiles, args.dotfiles_installer)
     home = Path.home()
     setup(home)
     if args.dotfiles:
-        _backup_shell_files(home)
+        backup_shell_files(home)
         run_installer(args.dotfiles, args.dotfiles_installer, args.dotfiles_arg)
+        record_dotfiles(args.dotfiles, args.dotfiles_installer, args.dotfiles_arg)
 
 
 if __name__ == '__main__':

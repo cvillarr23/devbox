@@ -47,6 +47,7 @@ const REGISTRY = [
   ['Work items', ['jira.base_url']],
   ['Appearance', ['appearance.theme', 'appearance.mode', 'appearance.density']],
   ['Updates', ['updates.mode', 'updates.channel', 'updates.check_every', 'updates.window', 'updates.notify_pms']],
+  ['Dotfiles', ['dotfiles.path', 'dotfiles.installer', 'dotfiles.installer_args']],
   ['Telemetry', ['telemetry.push_every']],
   [
     'Secrets',
@@ -156,7 +157,7 @@ test('an empty fields card is left out; service and custom cards stay', () => {
   );
   assert.deepEqual(
     cats.find((c) => c.id === 'system').cards.map((card) => card.id),
-    ['updates', 'about', 'restart'],
+    ['updates', 'dotfiles', 'about', 'restart'],
   );
 });
 
@@ -197,4 +198,10 @@ test('a registry-backed service reads Configured once its setting has a value', 
   assert.equal(C.fieldsStatus(card).text, 'Not set');
   card.settings[0].value = 'https://acme.atlassian.net';
   assert.equal(C.fieldsStatus(card).text, 'Configured');
+});
+
+test('the dotfiles settings are on their card under System', () => {
+  const system = C.layout(sections(REGISTRY)).find((c) => c.id === 'system');
+  assert.ok(system.cards.some((card) => card.id === 'dotfiles' && card.kind === 'dotfiles'));
+  assert.deepEqual(keysOn([system], 'dotfiles'), ['dotfiles.path', 'dotfiles.installer', 'dotfiles.installer_args']);
 });

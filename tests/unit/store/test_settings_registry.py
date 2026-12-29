@@ -470,3 +470,17 @@ def test_no_visible_setting_writes_the_consent_value(home):
     assert "telemetry.enabled" not in visible and "telemetry.push_every" in visible
     with pytest.raises(ValueError, match="consent"):
         settings_registry.update({"telemetry.enabled": True})
+
+
+@pytest.mark.parametrize("key,good,bad", [
+    ("dotfiles.path", ["", "/srv/dots", "~/dev/dotfiles"], ["dots", "~ada/dots", "../dots"]),
+    ("dotfiles.installer", ["", "install.sh", "scripts/work.sh"], ["/bin/sh", "../run", "a/../../run", "~/run"]),
+    ("dotfiles.installer_args", ["", "--only 'a b'"], ["--only 'a b"]),
+])
+def test_dotfiles_settings_are_checked(key, good, bad):
+    setting = settings_registry.BY_KEY[key]
+    for value in good:
+        assert settings_registry.coerce(setting, value) == value
+    for value in bad:
+        with pytest.raises(ValueError, match=key):
+            settings_registry.coerce(setting, value)

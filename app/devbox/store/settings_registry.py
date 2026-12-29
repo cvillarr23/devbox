@@ -7,6 +7,7 @@ Writes go to local.toml only, never to a tracked config.toml.
 import json
 import os
 import re
+import shlex
 import threading
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -80,6 +81,28 @@ def parse_url(text):
     if text and (parts.scheme not in ('http', 'https') or not parts.hostname):
         raise ValueError('an http(s) URL, or empty')
     return text.rstrip('/')
+
+
+def parse_checkout_path(text):
+    """An absolute path, one in the home directory, or empty."""
+    if text and not text.startswith(('/', '~/')):
+        raise ValueError('an absolute path or one starting with ~/, or empty')
+    return text
+
+
+def parse_installer_path(text):
+    """A path inside a checkout, or empty."""
+    if text.startswith(('/', '~')) or '..' in text.split('/'):
+        raise ValueError('a path inside the checkout, or empty')
+    return text
+
+
+def parse_arguments(text):
+    """Command-line arguments with shell quoting."""
+    try:
+        return shlex.split(text)
+    except ValueError as exc:
+        raise ValueError('arguments with matching quotes (%s)' % exc) from None
 
 
 _AUTH_NAME = re.compile(r'[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*')
@@ -304,6 +327,15 @@ SETTINGS = (
     Setting('appearance.density', 'choice', 'auto', 'Appearance', 'live',
             'Control size for browsers that have not chosen their own: auto is compact with a mouse on a wide '
             'screen and comfortable on touch.', choices=('auto', 'compact', 'comfortable'), label='Density'),
+    Setting('dotfiles.path', 'str', '', 'Dotfiles', 'live',
+            'Your dotfiles checkout on the machine or container the gateway runs on, like ~/dev/dotfiles. '
+            'Empty turns this off.', check=parse_checkout_path, label='Checkout path'),
+    Setting('dotfiles.installer', 'str', 'install.sh', 'Dotfiles', 'live',
+            'The script a sync runs after a pull, relative to the checkout. Empty runs none.',
+            check=parse_installer_path, label='Installer'),
+    Setting('dotfiles.installer_args', 'str', '', 'Dotfiles', 'live',
+            'Arguments for the installer, quoted as in a shell.', check=parse_arguments,
+            label='Installer arguments'),
     Setting('updates.mode', 'choice', 'notify', 'Updates', 'live',
             'Check for new devbox releases and show them (notify), also install them when nothing is running (auto, '
             'native macOS installs only), or never check (off).', env='DEVBOX_UPDATES_MODE',
