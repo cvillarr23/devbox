@@ -17,19 +17,58 @@ const open = (url) => window.open(url, '_blank', 'noopener');
 const AGENT_LABELS = Object.keys(P.AGENTS);
 const agentLabel = (agent) => AGENT_LABELS.find((k) => P.AGENTS[k] === agent);
 
+const createSession = ({path, body}) =>
+  api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+
+const EMPTY_FORM = {name: '', environment: '', agent: 'claude', provider: P.PLAN, model: '', effort: '', cwd: ''};
+const environmentOption = (env) => ({value: env.name, label: `${env.name} (${env.type})`});
+
+function defaultProviderHint(env) {
+  const provider = env && env.config && env.config.default_provider;
+  return provider ? `This environment’s default is ${provider}.` : '';
+}
+
+// What only a session that starts an agent has: its provider, its model and, where it applies, its effort.
+function AgentFields({form, env, providers, set}) {
+  return html`
+    <${ProviderFields}
+      id="new"
+      agent=${form.agent}
+      environment=${form.environment}
+      providers=${providers}
+      provider=${form.provider}
+      model=${form.model}
+      onProvider=${set('provider')}
+      onModel=${set('model')}
+      hint=${defaultProviderHint(env)}
+    />
+    ${
+      P.effortShown(form.agent, form.provider) &&
+      html`
+        <${EffortField} form=${form} set=${set} />
+      `
+    }
+  `;
+}
+
+function EffortField({form, set}) {
+  return html`
+    <${Field} id="new-effort" label="Effort">
+      <${Select}
+        id="new-effort"
+        value=${form.effort}
+        options=${P.effortOptions(form.agent)}
+        onChange=${set('effort')}
+      />
+    <//>
+  `;
+}
+
 // The New session dialog both pages share. It opens a shell, or starts Claude Code or Codex on the
 // plan or a model provider, then opens the new session's view in a tab.
 export function NewSessionModal({onClose, onCreated}) {
   const {envs, providers, error: loadError} = useSpawnChoices();
-  const [form, setForm] = useState({
-    name: '',
-    environment: '',
-    agent: 'claude',
-    provider: P.PLAN,
-    model: '',
-    effort: '',
-    cwd: '',
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const envNamed = (name) => (envs || []).find((e) => e.name === name);
@@ -56,12 +95,8 @@ export function NewSessionModal({onClose, onCreated}) {
     }
     setBusy(true);
     try {
-      const s = await api(request.path, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(request.body),
-      });
-      open(`/view/${encodeURIComponent(s.name)}`);
+      const session = await createSession(request);
+      open(`/view/${encodeURIComponent(session.name)}`);
       onCreated();
     } catch (err) {
       setError(err.message);
@@ -69,18 +104,14 @@ export function NewSessionModal({onClose, onCreated}) {
       setBusy(false);
     }
   };
+  const footer = html`
+    <${Button} variant="ghost" onClick=${onClose}>Cancel<//>
+    <${Button} variant="primary" type="submit" loading=${busy} disabled=${busy}>Create<//>
+  `;
   return html`
     <${Overlay} onClose=${onClose}>
       <form onSubmit=${create}>
-        <${Modal}
-          title="New session"
-          sub=${P.sessionSubtitle(form.agent)}
-          onClose=${onClose}
-          footer=${html`
-            <${Button} variant="ghost" onClick=${onClose}>Cancel<//>
-            <${Button} variant="primary" type="submit" loading=${busy} disabled=${busy}>Create<//>
-          `}
-        >
+        <${Modal} title="New session" sub=${P.sessionSubtitle(form.agent)} onClose=${onClose} footer=${footer}>
           <${Field} id="new-name" label="Name">
             <${Input} id="new-name" value=${form.name} onInput=${set('name')} placeholder="acme-web-fix" />
           <//>
@@ -88,7 +119,7 @@ export function NewSessionModal({onClose, onCreated}) {
             <${Select}
               id="new-environment"
               value=${form.environment}
-              options=${(envs || []).map((e) => ({value: e.name, label: `${e.name} (${e.type})`}))}
+              options=${(envs || []).map(environmentOption)}
               onChange=${set('environment')}
             />
           <//>
@@ -104,31 +135,7 @@ export function NewSessionModal({onClose, onCreated}) {
           ${
             form.agent &&
             html`
-              <${ProviderFields}
-                id="new"
-                agent=${form.agent}
-                environment=${form.environment}
-                providers=${providers}
-                provider=${form.provider}
-                model=${form.model}
-                onProvider=${set('provider')}
-                onModel=${set('model')}
-                hint=${env && env.config && env.config.default_provider ? 'This environment’s default is ' + env.config.default_provider + '.' : ''}
-              />
-            `
-          }
-          ${
-            form.agent &&
-            P.effortShown(form.agent, form.provider) &&
-            html`
-              <${Field} id="new-effort" label="Effort">
-                <${Select}
-                  id="new-effort"
-                  value=${form.effort}
-                  options=${P.effortOptions(form.agent)}
-                  onChange=${set('effort')}
-                />
-              <//>
+              <${AgentFields} form=${form} env=${env} providers=${providers} set=${set} />
             `
           }
           <${Field} id="new-cwd" label="Working directory" hint="Optional, such as /workspace/project">

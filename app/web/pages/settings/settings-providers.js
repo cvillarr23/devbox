@@ -49,6 +49,16 @@ import {
 const RELOADED =
   'Providers changed in another tab or file since this page loaded. The list is reloaded; check it and try again.';
 
+// A read that failed, with a button that tries it again. NAME says what the button retries.
+function ReadFailed({text, name, onRetry}) {
+  return html`
+    <div class="dx-actions">
+      <span class="dx-note err" role="status">${text}</span>
+      <${Button} size="sm" aria-label=${name} onClick=${onRetry}>Retry<//>
+    </div>
+  `;
+}
+
 // A provider's spend against its limit. It is read apart from the listing, so a slow provider holds nothing
 // up, and again whenever the listing is; an answer to an earlier read is dropped.
 function Spend({row}) {
@@ -62,24 +72,21 @@ function Spend({row}) {
     });
     return () => loader.cancel();
   }, [row, again]);
-  if (!spend)
+  if (!spend) {
     return html`
       <div class="dx-note" role="status">Reading the spend…</div>
     `;
-  if (spend.level === 'unknown')
+  }
+  if (spend.level === 'unknown') {
+    const name = `Retry reading the spend of ${row.id}`;
     return html`
-      <div class="dx-actions">
-        <span class="dx-note err" role="status">${spend.message}</span>
-        <${Button} size="sm" aria-label=${`Retry reading the spend of ${row.id}`} onClick=${() => setAgain(again + 1)}>
-          Retry
-        <//>
-      </div>
+      <${ReadFailed} text=${spend.message} name=${name} onRetry=${() => setAgain(again + 1)} />
     `;
-  return typeof spend.spent === 'number'
-    ? html`
-        <${SpendBar} spend=${spend} name=${`Spending limit of ${row.id}`} />
-      `
-    : null;
+  }
+  if (typeof spend.spent !== 'number') return null;
+  return html`
+    <${SpendBar} spend=${spend} name=${`Spending limit of ${row.id}`} />
+  `;
 }
 
 function SpendBar({spend, name}) {
@@ -127,38 +134,24 @@ function ModelsThatFit({row}) {
     });
     return () => loader.cancel();
   }, [row, again]);
-  if (!result)
+  if (!result) {
     return html`
       <div class="dx-note" role="status">Reading the models…</div>
     `;
+  }
   const auto = result.auto || {candidates: [], reason: result.error || 'the gateway sent no choice'};
-  if (!auto.candidates.length)
+  if (!auto.candidates.length) {
+    const text = `No model to pick: ${auto.reason}`;
+    const name = `Retry reading the models of ${row.id}`;
     return html`
-      <div class="dx-actions">
-        <span class="dx-note err" role="status">No model to pick: ${auto.reason}</span>
-        <${Button} size="sm" aria-label=${`Retry reading the models of ${row.id}`} onClick=${() => setAgain(again + 1)}>
-          Retry
-        <//>
-      </div>
+      <${ReadFailed} text=${text} name=${name} onRetry=${() => setAgain(again + 1)} />
     `;
+  }
   return html`
     <${List}>
       ${auto.candidates.map(
         (c) => html`
-          <${Row}
-            key=${c.id}
-            title=${c.id}
-            meta=${html`
-              <span>${candidateText(c)}</span>
-              ${
-                c.pick &&
-                html`
-                  ${' '}
-                  <${Badge} tone="done">Picked now<//>
-                `
-              }
-            `}
-          />
+          <${CandidateRow} key=${c.id} candidate=${c} />
         `,
       )}
     <//>
@@ -169,31 +162,75 @@ function ModelsThatFit({row}) {
   `;
 }
 
+function CandidateRow({candidate}) {
+  const picked = html`
+    ${' '}
+    <${Badge} tone="done">Picked now<//>
+  `;
+  const meta = html`
+    <span>${candidateText(candidate)}</span>
+    ${candidate.pick && picked}
+  `;
+  return html`
+    <${Row} title=${candidate.id} meta=${meta} />
+  `;
+}
+
+const isFromDashboard = (row) => row.source === 'dashboard';
+
+// Whether the key works, the id, and where the entry comes from.
+function ProviderBadges({row, tone, text}) {
+  const replaces = html`
+    ${' '}
+    <${Badge}>replaces the file's entry<//>
+  `;
+  return html`
+    <${Badge} tone=${tone}>${text}<//>
+    ${' '}
+    <${Badge}>${row.id}<//>
+    ${' '}
+    <${Badge} tone=${isFromDashboard(row) ? 'accent' : ''}>${row.source}<//>
+    ${row.shadows && replaces}
+  `;
+}
+
+function ConfirmRemove({row, onYes, onNo}) {
+  const consequence = row.shadows
+    ? 'The entry in config.toml takes its place again.'
+    : 'Sessions can no longer pick it. A saved key stays where it was saved.';
+  return html`
+    <${Confirm} title=${`Remove ${row.id}?`} confirm="Remove" danger onYes=${onYes} onNo=${onNo}>${consequence}<//>
+  `;
+}
+
+// The button that shows and hides the models Automatic picks from.
+function ModelsToggle({row, open, onToggle}) {
+  return html`
+    <${Button} size="sm" aria-expanded=${String(open)} aria-label=${`Models that fit on ${row.id}`} onClick=${onToggle}>
+      ${open ? 'Hide models' : 'Models that fit'}
+    <//>
+  `;
+}
+
 function ProviderItem({row, onEdit, onRemove}) {
   const [asking, setAsking] = useState(false);
   const [showModels, setShowModels] = useState(false);
-  const choosable = !row.error && canChoose(row.config || {});
+  const config = row.config || {};
+  const choosable = !row.error && canChoose(config);
+  const limited = !row.error && config.limit_usd;
+  const dashboard = isFromDashboard(row);
   const [tone, text, detail] = keyBadge(row);
-  const dashboard = row.source === 'dashboard';
+  const badges = html`
+    <${ProviderBadges} row=${row} tone=${tone} text=${text} />
+  `;
+  const toggleModels = () => setShowModels(!showModels);
+  const remove = () => {
+    setAsking(false);
+    onRemove(row);
+  };
   return html`
     <div data-provider=${row.id}>
-      <${Row}
-        title=${(row.config || {}).label || row.id}
-        meta=${html`
-          <${Badge} tone=${tone}>${text}<//>
-          ${' '}
-          <${Badge}>${row.id}<//>
-          ${' '}
-          <${Badge} tone=${dashboard ? 'accent' : ''}>${row.source}<//>
-          ${
-            row.shadows &&
-            html`
-              ${' '}
-              <${Badge}>replaces the file's entry<//>
-            `
-          }
-        `}
-      />
+      <${Row} title=${config.label || row.id} meta=${badges} />
       ${
         detail &&
         html`
@@ -202,9 +239,7 @@ function ProviderItem({row, onEdit, onRemove}) {
       }
       <${Pairs} pairs=${rows(row)} />
       ${
-        !row.error &&
-        row.config &&
-        row.config.limit_usd &&
+        limited &&
         html`
           <${Spend} row=${row} />
         `
@@ -221,14 +256,7 @@ function ProviderItem({row, onEdit, onRemove}) {
         ${
           choosable &&
           html`
-            <${Button}
-              size="sm"
-              aria-expanded=${String(showModels)}
-              aria-label=${`Models that fit on ${row.id}`}
-              onClick=${() => setShowModels(!showModels)}
-            >
-              ${showModels ? 'Hide models' : 'Models that fit'}
-            <//>
+            <${ModelsToggle} row=${row} open=${showModels} onToggle=${toggleModels} />
           `
         }
         ${
@@ -241,18 +269,7 @@ function ProviderItem({row, onEdit, onRemove}) {
       ${
         asking &&
         html`
-          <${Confirm}
-            title=${'Remove ' + row.id + '?'}
-            confirm="Remove"
-            danger
-            onYes=${() => {
-              setAsking(false);
-              onRemove(row);
-            }}
-            onNo=${() => setAsking(false)}
-          >
-            ${row.shadows ? 'The entry in config.toml takes its place again.' : 'Sessions can no longer pick it. A saved key stays where it was saved.'}
-          <//>
+          <${ConfirmRemove} row=${row} onYes=${remove} onNo=${() => setAsking(false)} />
         `
       }
     </div>
@@ -374,6 +391,7 @@ function ChoiceFields({values, set, text}) {
       />
     <//>
   `;
+  const costHint = 'An estimate for a typical small ticket, not a cap on what a session spends';
   return html`
     <h4 class="lbl">Model choice</h4>
     <${Field}
@@ -393,7 +411,7 @@ function ChoiceFields({values, set, text}) {
     <p class="dx-note">
       The limits below apply whenever devbox picks: with Automatic here, or for a session started with the model auto.
     </p>
-    ${limit('auto_max_cost', 'Highest cost per ticket (USD)', 'An estimate for a typical small ticket, not a cap on what a session spends')}
+    ${limit('auto_max_cost', 'Highest cost per ticket (USD)', costHint)}
     ${limit('auto_min_score', 'Lowest score', 'Coding-agent benchmark score')}
     ${limit('auto_min_gain', 'How much better a dearer model must be', 'Points above the cheaper one')}
     <${Field} id="prov-auto_never" label="Never use" hint="Model ids, separated by commas">
@@ -417,16 +435,24 @@ function ChoiceFields({values, set, text}) {
   `;
 }
 
+const URL_HINTS = {
+  anthropic: 'Anthropic Messages API base URL; empty if Claude Code cannot use this provider',
+  responses: 'OpenAI Responses API base URL; empty if Codex cannot use this provider',
+};
+
+// What the form starts with: ROW's saved values, or PRESET's when adding.
+function initialValues(row, preset, {presets, providers, secrets}) {
+  if (row) return editorValues(row.id, row.config, secrets.available, secrets.keychain);
+  const taken = providers.map((r) => r.id);
+  return fromPreset(preset, presets, secrets.available, taken, secrets.keychain);
+}
+
 // The add/edit form. ROW is the provider being edited; PRESET is the one Add starts from.
 function ProviderEditor({row, preset, listing, onSave, onCancel}) {
   const adding = !row;
   const taken = listing.providers.map((r) => r.id);
   const current = row ? (row.config || {}).key || '' : '';
-  const [values, setValues] = useState(() =>
-    row
-      ? editorValues(row.id, row.config, listing.secrets.available, listing.secrets.keychain)
-      : fromPreset(preset, listing.presets, listing.secrets.available, taken, listing.secrets.keychain),
-  );
+  const [values, setValues] = useState(() => initialValues(row, preset, listing));
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (key) => (value) => setValues((v) => ({...v, [key]: value}));
@@ -448,6 +474,12 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
       <${Input} id=${'prov-' + key} value=${values[key]} onInput=${set(key)} />
     <//>
   `;
+  const smallModelHint = `For quick background work; empty uses ${isAutomatic(values) ? 'the picked model' : 'Model'}`;
+  const modelFields = canChoose(values)
+    ? html`
+        <${ChoiceFields} values=${values} set=${set} text=${text} />
+      `
+    : text('model', 'Model', 'The model sessions start with');
   return html`
     <form onSubmit=${submit}>
       <h3>${row ? 'Edit ' + row.id : 'Add ' + (listing.presets[preset] || {}).label}</h3>
@@ -459,8 +491,8 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
         <${Input} id="prov-id" value=${values.id} disabled=${!!row} onInput=${set('id')} />
       <//>
       ${text('label', 'Label', 'The name shown when picking a provider')}
-      ${text('anthropic_url', 'Claude Code URL', 'Anthropic Messages API base URL; empty if Claude Code cannot use this provider')}
-      ${text('responses_url', 'Codex URL', 'OpenAI Responses API base URL; empty if Codex cannot use this provider')}
+      ${text('anthropic_url', 'Claude Code URL', URL_HINTS.anthropic)}
+      ${text('responses_url', 'Codex URL', URL_HINTS.responses)}
       <${KeyFields}
         values=${values}
         set=${set}
@@ -471,14 +503,7 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
       <${Field} id="prov-models" label="Model list">
         <${Select} id="prov-models" value=${values.models} options=${MODEL_SOURCES} onChange=${set('models')} />
       <//>
-      ${
-        canChoose(values)
-          ? html`
-              <${ChoiceFields} values=${values} set=${set} text=${text} />
-            `
-          : text('model', 'Model', 'The model sessions start with')
-      }
-      ${text('small_model', 'Small model', `For quick background work; empty uses ${isAutomatic(values) ? 'the picked model' : 'Model'}`)}
+      ${modelFields}${text('small_model', 'Small model', smallModelHint)}
       ${text('context', 'Context window', 'Tokens; empty leaves it to the agent')}
       ${
         canLimit(values) &&
@@ -499,6 +524,44 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
 function pastedKeyNote({available, label, keychain}) {
   const places = [available && `your own ${label} path`, keychain && "this Mac's Keychain"].filter(Boolean);
   return places.length ? ` A pasted key goes to ${places.join(' or ')}.` : '';
+}
+
+// The listing could not be read.
+function ListingError({error, onRetry}) {
+  const retry = html`
+    <${Button} size="sm" onClick=${onRetry}>Retry<//>
+  `;
+  return html`
+    <${Empty} err title=${error} action=${retry} />
+  `;
+}
+
+// The built-in plan and login, then each provider.
+function ProviderList({providers, onEdit, onRemove}) {
+  const badges = html`
+    <${Badge} tone="done">Default<//>
+    ${' '}
+    <${Badge}>built in<//>
+  `;
+  const item = (row) => html`
+    <${ProviderItem} key=${row.id} row=${row} onEdit=${onEdit} onRemove=${onRemove} />
+  `;
+  return html`
+    <${List}>
+      <${Row} title=${BUILT_IN} meta=${badges} />
+      ${providers.map(item)}
+    <//>
+  `;
+}
+
+function AddProvider({preset, options, onPreset, onAdd, onCheckKeys}) {
+  return html`
+    <div class="dx-actions">
+      <${Select} id="prov-preset" label="Provider to add" value=${preset} options=${options} onChange=${onPreset} />
+      <${Button} onClick=${onAdd}>Add provider<//>
+      <${Button} size="sm" onClick=${onCheckKeys}>Check keys<//>
+    </div>
+  `;
 }
 
 export function ProvidersSection() {
@@ -542,29 +605,41 @@ export function ProvidersSection() {
       () => setStatus({text: `Removed ${row.id}.`}),
       (e) => setStatus({text: `Remove ${row.id}: ${e.message}`, err: true}),
     );
+  const edit = (target) => {
+    setStatus(null);
+    setEditing(target);
+  };
+  const retry = () => {
+    setError('');
+    load();
+  };
+  if (!listing && error)
+    return html`
+      <${ListingError} error=${error} onRetry=${retry} />
+    `;
   if (!listing)
-    return error
-      ? html`
-          <${Empty}
-            err
-            title=${error}
-            action=${html`
-              <${Button}
-                size="sm"
-                onClick=${() => {
-                  setError('');
-                  load();
-                }}
-              >
-                Retry
-              <//>
-            `}
-          />
-        `
-      : html`
-          <${Empty} title="Loading…" />
-        `;
-  const options = presetOptions(listing.presets);
+    return html`
+      <${Empty} title="Loading…" />
+    `;
+  const add = html`
+    <${AddProvider}
+      preset=${preset}
+      options=${presetOptions(listing.presets)}
+      onPreset=${setPreset}
+      onAdd=${() => edit({preset})}
+      onCheckKeys=${load}
+    />
+  `;
+  const editor = () => html`
+    <${ProviderEditor}
+      key=${editing.row ? 'edit:' + editing.row.id : 'add:' + editing.preset}
+      row=${editing.row}
+      preset=${editing.preset}
+      listing=${listing}
+      onSave=${save}
+      onCancel=${() => setEditing(undefined)}
+    />
+  `;
   return html`
     <p class="dx-note">
       Model services a session can use instead of your Claude plan or Codex login. devbox stores a reference to each
@@ -573,71 +648,11 @@ export function ProvidersSection() {
     ${
       error &&
       html`
-        <${Empty}
-          err
-          title=${error}
-          action=${html`
-            <${Button} size="sm" onClick=${load}>Retry<//>
-          `}
-        />
+        <${ListingError} error=${error} onRetry=${load} />
       `
     }
-    <${List}>
-      <${Row}
-        title=${BUILT_IN}
-        meta=${html`
-          <${Badge} tone="done">Default<//>
-          ${' '}
-          <${Badge}>built in<//>
-        `}
-      />
-      ${listing.providers.map(
-        (row) => html`
-          <${ProviderItem}
-            key=${row.id}
-            row=${row}
-            onEdit=${(r) => {
-              setStatus(null);
-              setEditing({row: r});
-            }}
-            onRemove=${remove}
-          />
-        `,
-      )}
-    <//>
+    <${ProviderList} providers=${listing.providers} onEdit=${(row) => edit({row})} onRemove=${remove} />
     <${Status} status=${status} />
-    ${
-      editing === undefined
-        ? html`
-            <div class="dx-actions">
-              <${Select}
-                id="prov-preset"
-                label="Provider to add"
-                value=${preset}
-                options=${options}
-                onChange=${setPreset}
-              />
-              <${Button}
-                onClick=${() => {
-                  setStatus(null);
-                  setEditing({preset});
-                }}
-              >
-                Add provider
-              <//>
-              <${Button} size="sm" onClick=${load}>Check keys<//>
-            </div>
-          `
-        : html`
-            <${ProviderEditor}
-              key=${editing.row ? 'edit:' + editing.row.id : 'add:' + editing.preset}
-              row=${editing.row}
-              preset=${editing.preset}
-              listing=${listing}
-              onSave=${save}
-              onCancel=${() => setEditing(undefined)}
-            />
-          `
-    }
+    ${editing === undefined ? add : editor()}
   `;
 }
