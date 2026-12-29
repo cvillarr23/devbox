@@ -5,8 +5,14 @@ import {ui} from '../_load.mjs';
 import {installDom} from '../../pages/_dom.mjs';
 
 const {html} = await ui('base/html.js');
-const {render} = await import('preact');
+const {options, render} = await import('preact');
 const {NewSessionModal} = await ui('session/new-session.js');
+
+// Preact runs effects after a frame, which without requestAnimationFrame is a 35 ms timer that then arms a
+// second one. Make the frame an immediate, so waiting follows event-loop order rather than the clock.
+options.requestAnimationFrame = (flush) => setImmediate(flush);
+
+const WAIT_MS = 5000;
 
 const ENVS = [{name: 'local', type: 'local', default: true, config: {default_provider: 'team'}}];
 const PROVIDERS = {
@@ -15,10 +21,19 @@ const PROVIDERS = {
     {id: 'other', config: {label: 'Other', anthropic_url: 'https://other.example.com'}},
   ],
 };
-const settled = () =>
-  new Promise((done) => {
-    setTimeout(done, 60);
-  });
+/** Lets a response, its render and the effects it causes run. */
+async function settled() {
+  for (let turn = 0; turn < 3; turn++) await new Promise((r) => setImmediate(r));
+}
+
+/** Waits for CHECK to hold, giving up after WAIT_MS with a message naming WHAT is missing. */
+async function waitFor(check, what) {
+  const deadline = Date.now() + WAIT_MS;
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error(`timed out after ${WAIT_MS} ms waiting for ${what}`);
+    await new Promise((r) => setImmediate(r));
+  }
+}
 
 /** The form with each listing held back: arrive(path) sends one, provider() is the picked one, choose(id) picks. */
 async function openForm() {
@@ -39,11 +54,15 @@ async function openForm() {
     `,
     root,
   );
-  await settled();
+  await waitFor(
+    () => held['/api/environments'] && held['/api/providers'],
+    'the form to request its environments and providers',
+  );
   const select = () =>
     root.all((e) => e.localName === 'select' && (e.id || e.getAttribute('id')) === 'new-provider')[0];
   return {
     arrive: async (path) => {
+      await waitFor(() => held[path], `the form to request ${path}`);
       held[path]();
       await settled();
     },
