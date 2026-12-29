@@ -5,7 +5,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | Path | Holds |
 |---|---|
 | `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
-| `crates/devbox-client/` | The gateway client, with no GUI code. Empty for now |
+| `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
 
 ## Build and run
@@ -41,6 +41,8 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 node --test 'scripts/*.test.mjs'
 ```
+
+`cargo test` also runs the live tests of `devbox-client`. They start a gateway of their own in a new folder under `/tmp` and remove it at the end, so they never touch a running gateway. They need `ttyd`, `zellij` and a `python3` with the packages of `requirements.txt` on `PATH`, and fail with the name of what is missing. Without those tools, run `cargo test --locked -p devbox-client --lib`. In CI they have a workflow of their own, `desktop-client.yaml`, which also runs when the gateway changes.
 
 The built app must not reach a remote address. A debug build checks that itself and exits 0 only when a remote `fetch` and a remote script are both refused (on Linux without a display, put `xvfb-run -a` before the binary):
 

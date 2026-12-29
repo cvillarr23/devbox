@@ -182,7 +182,7 @@ app/web/
 
 ## Desktop app: `desktop/`
 
-`desktop/` is a Cargo workspace for [Devbox Desktop](desktop-app.md), with its own workflow; it draws with `app/web/ui`, copied in by `desktop/scripts/build-ui.mjs` ([README](../../desktop/README.md)).
+`desktop/` is a Cargo workspace for [Devbox Desktop](desktop-app.md), with its own workflows; it draws with `app/web/ui`, copied in by `desktop/scripts/build-ui.mjs` ([README](../../desktop/README.md)).
 
 ## Docs: by audience
 
