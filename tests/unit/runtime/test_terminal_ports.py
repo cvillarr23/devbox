@@ -283,8 +283,11 @@ async def test_a_session_saved_without_a_uid_gets_one_when_it_is_restored(gatewa
     await gateway.disconnect('a')
     del gateway.sessions['a']['uid']
     entry = await gateway.ensure('a', 'local', str(state))
-    assert entry['uid'] == store.ensure_uid('a')
-    assert gateway.session_of_uid(entry['uid']) == ('a', entry)
+    try:
+        assert entry['uid'] == store.ensure_uid('a')
+        assert gateway.session_of_uid(entry['uid']) == ('a', entry)
+    finally:
+        await gateway.disconnect('a')
 
 
 def test_sessions_saved_without_a_uid_are_known_by_it_after_a_restart(gateway, state):
