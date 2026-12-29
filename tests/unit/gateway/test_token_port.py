@@ -191,16 +191,16 @@ async def test_websocket_on_token_port_upgrades_with_cookie(access):
         await runner.cleanup()
         pytest.skip('no free session port')
     try:
-        app['runtime'].sessions['two'] = {'name': 'two', 'port': 7690 + slot, 'connection': 'connected', 'target': {'type': 'local'}}
+        app['runtime'].sessions['two'] = {'name': 'two', 'uid': 'f' * 32, 'port': 7690 + slot, 'connection': 'connected', 'target': {'type': 'local'}}
         with pytest.raises(aiohttp.WSServerHandshakeError) as denied:
-            await main.ws_connect(f'/s/{slot}/ws', headers=cookie(app))
+            await main.ws_connect(f'/s/{"f" * 32}/ws', headers=cookie(app))
         assert denied.value.status == 401
         with pytest.raises(aiohttp.WSServerHandshakeError) as unauthenticated:
-            await tok.ws_connect(f'/s/{slot}/ws')
+            await tok.ws_connect(f'/s/{"f" * 32}/ws')
         # The upgrade is refused with the /login redirect, which the client follows to the form.
         assert unauthenticated.value.request_info.url.path == '/login'
         assert unauthenticated.value.history[0].status == 302
-        async with tok.ws_connect(f'/s/{slot}/ws', headers=cookie(app)) as ws:
+        async with tok.ws_connect(f'/s/{"f" * 32}/ws', headers=cookie(app)) as ws:
             await ws.send_str('hi')
             assert (await ws.receive_str()) == 'echo hi'
     finally:

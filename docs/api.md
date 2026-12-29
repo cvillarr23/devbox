@@ -86,7 +86,7 @@ action** checks and most 404s have a plain-text body.
 
 ```json
 {"version": "0.32.44", "features": ["events-stream", "answer", "input", "messages", "links", "ports", "terminal-viewers",
-              "view-only-terminals", "uploads", "browser"],
+              "view-only-terminals", "uploads", "terminal-uid", "browser"],
  "auth_mode": "token", "user_actions": "all", "token_port": false,
  "public_url": "https://devbox.example.com", "server_time": 1767614405.2}
 ```
@@ -114,7 +114,7 @@ A session entry holds:
 
 | Fields | |
 |---|---|
-| `name`, `port`, `environment`, `env_type` | identity. `port` gives the terminal [slot](#terminal-websocket) |
+| `name`, `port`, `environment`, `env_type` | identity. `uid` (below) addresses the [terminal](#terminal-websocket) |
 | `connection` | `starting`, `connected` or `disconnected`; `restore_status` while the gateway restores it |
 | `status` | `waiting`, `working`, `done`, `unavailable` or `idle` |
 | `title`, `description`, `color`, `cwd`, `kind`, `parent`, `parent_gone`, `uid`, `parent_uid`, `work_item`, `prs`, `handoff`, `auto_nudge`, `auto_approve_plans`, `merge_policy`, `messages`, `layout` | stored settings. `kind` is `""` or `shell`; `parent` is `""`, `session` or `session:pane` |
@@ -415,8 +415,13 @@ Limits:
 
 ## Terminal websocket
 
-`/s/{slot}/ws`, where `slot` is the session's `port - 7690`. It takes the same authentication and `Origin` rule as
-the API. A slot outside 0 to 99 is 404; a slot with no connected session is 503.
+`/s/{uid}/ws`, where `uid` is the session entry's `uid` (the `terminal-uid` feature). It takes the same
+authentication and `Origin` rule as the API. A session that is not connected is 503.
+
+A `uid` belongs to one session for as long as it lives, also across gateway restarts, so an address never reaches
+another session. An address whose session has ended, and the `/s/{slot}/ws` address of older gateways, open the
+websocket, send the output `This session has ended or was replaced.` and close with code 1000. Don't reconnect after
+that: read the session list again. An HTTP request at such an address is 410.
 
 The gateway relays to [ttyd](https://github.com/tsl0922/ttyd), at the commit pinned as `TTYD_COMMIT` in the
 `Dockerfile`, so the protocol is ttyd's:
@@ -443,6 +448,7 @@ The gateway relays to [ttyd](https://github.com/tsl0922/ttyd), at the commit pin
   session at its terminal size.
 - A message is at most 16 MiB.
 - The relay does not forward ttyd's close code. Reconnect on any close you did not ask for, and send the size again.
+  The exception is the ended session above.
 - Hold the [typing lease](#typing-lease) while the user types.
 - With the `terminal-viewers` feature, add `?viewer=ID` to say whose terminal it is (next section). The gateway does
   not pass it to ttyd.

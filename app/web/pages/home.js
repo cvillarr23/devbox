@@ -132,7 +132,7 @@ function SessionMenu({s, sessions, refresh, report, kill}) {
       session=${s}
       sessions=${sessions}
       extra=${extra}
-      urls=${{terminal: `/s/${s.port - C.portStart}/`}}
+      urls=${{terminal: `/s/${s.uid}/`}}
       onChanged=${refresh}
       onKill=${kill}
       onError=${report}

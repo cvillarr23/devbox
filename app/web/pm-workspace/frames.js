@@ -43,7 +43,7 @@ export function initFrames() {
 }
 
 // --- child terminals ---------------------------------------------------
-// Each child has one writable terminal frame (/s/N/), loaded once and kept connected: the PM's
+// Each child has one writable terminal frame (/s/<uid>/), loaded once and kept connected: the PM's
 // children are loaded ahead (up to M.FRAME_CAP), any other viewed child joins the cache, and
 // the least recently viewed is dropped past the cap. A switch or a click-in never reloads.
 // Only the selected, shown frame is live: a click goes straight into it. Every other frame is
@@ -161,14 +161,14 @@ async function ensureFrame(child) {
   const res = await fetch('/api/sessions/' + encodeURIComponent(child)).catch(() => null);
   const info = res && res.ok ? await res.json().catch(() => ({})) : {};
   if (frames.get(child) !== f) return null; // dropped while the lookup was in flight
-  if (!info.port) {
+  if (!info.uid) {
     f.failed = 'Terminal unavailable: ' + (info.error || (res ? res.status : 'offline')); // retried once it reconnects
     syncFrames();
     return null;
   }
   f.envType = info.env_type;
   rememberEnv(child, info.env_type);
-  f.iframe.src = viewer.url('/s/' + (info.port - 7690) + '/');
+  f.iframe.src = viewer.url('/s/' + info.uid + '/');
   return f;
 }
 

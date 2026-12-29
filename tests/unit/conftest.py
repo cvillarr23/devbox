@@ -13,7 +13,7 @@ async def dashboard(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVBOX_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('DEVBOX_ENVIRONMENTS', str(tmp_path / 'environments.yaml'))
     rt = runtime.Runtime()
-    rt.sessions['one'] = {'name': 'one', 'port': 7697, 'connection': 'stopped',
+    rt.sessions['one'] = {'name': 'one', 'uid': 'e' * 32, 'port': 7697, 'connection': 'stopped',
                           'environment': 'local', 'target': {'type': 'local'},
                           'cwd': str(tmp_path), 'started_at': 123}
     rt.ensure = AsyncMock(side_effect=AssertionError('Listing must not start a terminal'))

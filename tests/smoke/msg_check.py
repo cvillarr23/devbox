@@ -123,11 +123,11 @@ def hold_terminal(name):
     when one connects, and the nudge types into the attached client's focused pane."""
     import asyncio
     import aiohttp
-    port = sessions()[name]['port']
+    uid = sessions()[name]['uid']
 
     async def hold():
         async with aiohttp.ClientSession() as client:
-            async with client.ws_connect('http://127.0.0.1:%d/s/%d/ws' % (port, port - 7690), protocols=['tty']) as ws:
+            async with client.ws_connect('http://127.0.0.1:%s/s/%s/ws' % (os.environ.get('DEVBOX_PORT', '7680'), uid), protocols=['tty']) as ws:
                 await ws.send_str(json.dumps({'AuthToken': '', 'columns': 100, 'rows': 30}))
                 async for _ in ws:
                     pass

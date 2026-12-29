@@ -279,12 +279,14 @@ def test_team_domain_accepts_url_form_and_csv_audiences(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_websocket_upgrade_requires_jwt(access):
     client, jwks, app = access
+    app['runtime'].sessions['one'] = {'name': 'one', 'uid': 'f' * 32, 'port': 7691, 'connection': 'disconnected'}
+    address = '/s/%s/ws' % ('f' * 32)
     with pytest.raises(aiohttp.WSServerHandshakeError) as denied:
-        await client.ws_connect('/s/1/ws')
+        await client.ws_connect(address)
     assert denied.value.status == 401
-    # With a valid JWT the upgrade passes the boundary; no session is connected here.
+    # With a valid JWT the upgrade passes the boundary; the session is not connected.
     with pytest.raises(aiohttp.WSServerHandshakeError) as allowed:
-        await client.ws_connect('/s/1/ws', headers=headers(jwks.signers[0].token()))
+        await client.ws_connect(address, headers=headers(jwks.signers[0].token()))
     assert allowed.value.status == 503
 
 
@@ -309,8 +311,8 @@ async def test_websocket_relays_with_jwt(access):
         await runner.cleanup()
         pytest.skip('port 7699 busy')
     try:
-        app['runtime'].sessions['two'] = {'name': 'two', 'port': 7699, 'connection': 'connected', 'target': {'type': 'local'}}
-        async with client.ws_connect('/s/9/ws', headers=headers(jwks.signers[0].token())) as ws:
+        app['runtime'].sessions['two'] = {'name': 'two', 'uid': 'f' * 32, 'port': 7699, 'connection': 'connected', 'target': {'type': 'local'}}
+        async with client.ws_connect('/s/%s/ws' % ('f' * 32), headers=headers(jwks.signers[0].token())) as ws:
             await ws.send_str('hi')
             assert (await ws.receive_str()) == 'echo hi'
     finally:

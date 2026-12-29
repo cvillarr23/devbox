@@ -13,7 +13,6 @@ startErrorReports();
 
 // The release-tagged /static/ prefix this script was served under, so its imports share the page's modules.
 const ASSET = new URL('../', import.meta.url).pathname;
-const C = window.DEVBOX_CONFIG;
 const NAME = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
 
 // Android can resize only the visual viewport when its keyboard opens.
@@ -717,7 +716,6 @@ async function watchForChildren() {
   const s = r.data;
   drawSessionMenu(s);
   metaListeners.add((m) => drawSessionMenu({...s, ...m}));
-  const offset = s.port - C.portStart;
   const selector = document.getElementById('client-mode');
   const validModes = ['auto', 'desktop', 'mobile'];
   const queryMode = new URLSearchParams(location.search).get('display');
@@ -734,7 +732,7 @@ async function watchForChildren() {
     window.devboxCurrentMode = mode;
     window.dispatchEvent(new Event('devbox:display'));
     document.getElementById('client-status').textContent = mode === 'mobile' ? 'Driftty' : 'Standard terminal';
-    ownTerminal.open(mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}` : `/s/${offset}/`);
+    ownTerminal.open(mode === 'mobile' ? `/mobile/${encodeURIComponent(NAME)}?uid=${s.uid}` : `/s/${s.uid}/`);
   }
   reloadTerminal = ownTerminal.reload;
   selector.addEventListener('change', () => {

@@ -139,7 +139,8 @@ test('hiding and showing the only viewer reconnects nothing, however long it was
   assert.deepEqual(t.drops, []);
   assert.deepEqual(t.socket().sent, [{api: true}, {api: false}, {api: true}]);
   assert.equal(t.socket().url, 'wss://devbox.test/api/viewers?viewer=viewer-1');
-  assert.equal(t.part.url('/s/3/'), '/s/3/?viewer=viewer-1');
+  assert.equal(t.part.url('/s/f00d/'), '/s/f00d/?viewer=viewer-1');
+  assert.equal(t.part.url('/mobile/api?uid=f00d'), '/mobile/api?uid=f00d&viewer=viewer-1');
 });
 
 test('a hidden terminal the gateway closed comes back only once the session is free', async () => {
@@ -206,7 +207,7 @@ for (const [name, options] of [
     const t = await page({...options, terminals: {api: true, ui: false}});
     assert.equal(t.sockets.length, 0);
     assert.deepEqual(t.loads, ['api', 'ui']);
-    assert.equal(t.part.url('/s/3/'), '/s/3/');
+    assert.equal(t.part.url('/s/f00d/'), '/s/f00d/');
     t.show('hidden');
     await t.pass(29000);
     assert.deepEqual(t.drops, []);

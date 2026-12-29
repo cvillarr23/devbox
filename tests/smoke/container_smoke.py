@@ -125,7 +125,7 @@ async def check(args):
                                  ('/static/ui/session/cards-model.js', 'export {arrange'),
                                  ('/static/ui/terminal/client-mode.js', 'export {resolveMode}'),
                                  (f'/mobile/{name}?backend=https://example.com',
-                                  f'<meta name="devbox-terminal-base" content="/s/{entry["port"] - 7690}">')]:
+                                  f'<meta name="devbox-terminal-base" content="/s/{entry["uid"]}">')]:
                 async with client.get(base + path) as response:
                     assert response.status == 200, path
                     body = await response.text()
@@ -134,7 +134,7 @@ async def check(args):
                         assert response.headers['Cache-Control'] == 'no-store'
                         assert 'https://example.com' not in body
             print('Session card details, client modes, and Driftty backend: passed')
-            async with client.ws_connect(base + f'/s/{entry["port"] - 7690}/ws', protocols=['tty']) as ws:
+            async with client.ws_connect(base + f'/s/{entry["uid"]}/ws', protocols=['tty']) as ws:
                 await ws.send_str(json.dumps({'AuthToken': '', 'columns': 100, 'rows': 30}))
                 terminal = _Terminal(ws)
                 await terminal.wait_for_output()

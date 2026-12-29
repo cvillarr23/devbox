@@ -192,7 +192,7 @@ async function loadShell(name) {
   const load = (shellLoad = {});
   const res = await fetch('/api/sessions/' + encodeURIComponent(name)).catch(() => null);
   const info = res && res.ok ? await res.json().catch(() => ({})) : {};
-  if (shellLoad === load && info.port) ws.shellFrame.src = shellViewer.url('/s/' + (info.port - 7690) + '/');
+  if (shellLoad === load && info.uid) ws.shellFrame.src = shellViewer.url('/s/' + info.uid + '/');
 }
 
 function unloadShell() {
