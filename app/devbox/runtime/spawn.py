@@ -735,7 +735,10 @@ def run_watcher(name):
     """Show session NAME read-only on this terminal until either ends; returns the exit code. It never creates
     the session.
 
-    `zellij watch` ignores the hangup of a closed terminal, so it runs as a child that this process kills."""
+    `zellij watch` ignores the hangup of a closed terminal, so it runs as a child that this process kills.
+
+    With TERM=alacritty Zellij puts each drawing between synchronized-output markers, so the gateway can pace
+    them (`gateway/watch_pacer.py`)."""
     child, hung_up = None, False
 
     def end(*_):
@@ -746,7 +749,7 @@ def run_watcher(name):
 
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, end)
-    child = subprocess.Popen(zellij_command() + ["watch", name])
+    child = subprocess.Popen(zellij_command() + ["watch", name], env={**os.environ, "TERM": "alacritty"})
     if hung_up:  # before CHILD was set
         child.kill()
     return child.wait()

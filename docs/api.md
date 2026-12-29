@@ -514,6 +514,9 @@ escape sequences that a terminal ignores when it doesn't know them:
   in order when the normal client is there.
 - A click or scroll that arrives as a mouse report wakes it too, and is not passed on.
 - The gateway ignores `1` (resize) while the terminal is view-only.
+- A view-only terminal is redrawn at most once a second, with the screen as it is then; `zellij watch` sends the whole
+  screen for every change. The first change after a quiet second comes at once, and waking does not wait. A resize
+  passes what was held, and draws at once. A target whose devbox helper is from before this sends every change.
 - Close code 1012 means that the terminal could not go back to normal. Connect again.
 
 ## Other routes
