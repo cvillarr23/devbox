@@ -5,7 +5,7 @@ and holds a reference to its key, never the key itself: `bao:<path>#<field>`, `e
 `keychain:<service>` or `none`. This module parses and stores references. devbox.secrets.key_ref resolves them.
 
 The API the spawn, model-list and Settings code build on: load(), get(id), parse_ref(ref),
-personal_ref(id), PRESETS and ID. See docs/reference/providers.md.
+personal_ref(id), own_ref(id), PRESETS and ID. See docs/reference/providers.md.
 """
 import hashlib
 import json
@@ -96,6 +96,30 @@ def _bao_ref(rest):
 def personal_ref(ident):
     """The reference a key pasted into Settings is saved under: the user's own path, whoever they are."""
     return 'bao:%s#%s' % (PERSONAL_PATH % ident, PERSONAL_FIELD)
+
+
+def own_path():
+    """devbox's own KV path for provider keys, which it reads with its service account; '' when not set."""
+    return settings_registry.get('secrets.provider_path')
+
+
+def own_ref(ident, path=None):
+    """The reference to IDENT's key under devbox's own path (PATH, else the setting); '' without one."""
+    path = own_path() if path is None else path
+    return 'bao:%s/%s#%s' % (path, ident, PERSONAL_FIELD) if path else ''
+
+
+def is_own(ref, path=None):
+    """Whether REF is a key under devbox's own path (PATH, else the setting)."""
+    path = own_path() if path is None else path
+    return bool(path) and (ref or '').startswith('bao:%s/' % path)
+
+
+def same_key(ident, one, other):
+    """Whether two references name provider IDENT's same key. Moving a key from the personal path to devbox's own
+    changes only where it is kept, so a session started before the move goes on."""
+    one, other = one or '', other or ''
+    return one == other or {one, other} == {personal_ref(ident), own_ref(ident)}
 
 
 def keychain_service(ident):
