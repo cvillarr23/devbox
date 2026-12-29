@@ -102,6 +102,10 @@ for work with no PR, and devbox reports its PRs. Beyond that:
   edit approvals on) or send it back with `--choice feedback --text "..."`. Leave a
   plan that needs a product decision for the user, and tell them. With the setting off
   the command is refused; permission and question prompts are always the user's.
+- If your merge policy is "after the PM's OK", a merge-ready PR waits for yours. Read the diff, note the head
+  commit you read (`gh pr view N -R OWNER/REPO --json headRefOid`), then run `devbox merge-ok OWNER/REPO#N --sha SHA`.
+  devbox merges that commit once CI is green; after a new push, review again and OK the new one. OK a stacked PR
+  only after it is retargeted to main. `--revoke` takes an OK back.
 - Merge stacked PRs bottom-up, and after each merge tell the child to rebase the
   next one onto main and retarget it.
 

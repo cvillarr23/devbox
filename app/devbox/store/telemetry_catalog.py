@@ -213,7 +213,7 @@ CLI_COMMANDS = ("todo.add", "todo.start", "todo.done", "todo.block", "todo.compl
                 "journal.add", "journal.import", "journal.list", "handoff.write", "handoff.show", "widget.list",
                 "widget.get", "widget.set", "widget.patch", "succeed", "session.set", "wait-ci", "watch.child",
                 "watch.pr", "watch.run", "watch.list", "watch.cancel", "attention.dismiss", "attention.snooze", "attention.seen", "attention.unseen",
-                "attention.workflow", "doctor", "report", "stats",
+                "attention.workflow", "merge-ok", "doctor", "report", "stats",
                 "telemetry.on", "telemetry.off", "telemetry.status", "update", "env.list", "env.bootstrap", "forward", "spawn", "models",
                 "kill", "adopt", "detach",
                 "events", "prompts", "wait", "msg.send", "msg.config", "msg.inbox", "msg.ack", "msg.who",
@@ -224,6 +224,7 @@ MCP_TOOLS = ("notes_read", "notes_append", "open_url", "msg_send", "msg_inbox", 
              "needs_add", "needs_list", "needs_done", "todo_add", "todo_list", "todo_start", "todo_done", "todo_block",
              "todo_complete", "board_show", "board_order", "board_dep", "journal_add", "journal_list", "journal_import",
              "handoff_write", "handoff_show", "session_prompts", "session_prompt_answer", "ci_wait", "session_watch",
+             "merge_ok",
              "provider_models", "other")
 # Why a row or event was not counted or sent: the local counters' own reasons, the scrubber's, then the pusher's.
 DROP_REASONS = ("cap", "unknown_event", "bad_field", "late", "bad_request", "secret", "long_run", "email", "url", "ip",

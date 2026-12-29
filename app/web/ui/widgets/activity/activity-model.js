@@ -214,6 +214,7 @@ export const TIMELINE_TYPES = [
   'pr',
   'prompt',
   'pr_merge',
+  'pr_ok',
   'digest',
 ];
 const EVENT_ICONS = {
@@ -226,6 +227,7 @@ const EVENT_ICONS = {
   pr: 'pr',
   prompt: 'help',
   pr_merge: 'merged',
+  pr_ok: 'check',
   digest: 'send',
 };
 
@@ -260,6 +262,10 @@ export function eventSummary(e) {
       return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
     case 'pr_merge':
       return who + (e.ref || 'PR') + ' merge ' + (e.result || '');
+    case 'pr_ok':
+      return (
+        who + (e.ref || 'PR') + ' OK ' + (e.action || '') + ' by ' + e.by + (e.sha ? ' at ' + e.sha.slice(0, 7) : '')
+      );
     case 'child_done':
       return e.child + ' reported done';
     case 'child_started':

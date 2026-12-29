@@ -18,6 +18,7 @@ from pathlib import Path
 
 from devbox.ci import ci_waits
 from devbox.ci import github_health
+from devbox.ci import pr_approvals
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
@@ -35,7 +36,7 @@ COMMIT_FIELDS = """oid statusCheckRollup { state
       ... on CheckRun { name status conclusion detailsUrl completedAt }
       ... on StatusContext { context state targetUrl createdAt } } } }"""
 PR_FIELDS = """
-  number title url body headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
+  number title url body viewerDidAuthor headRefName merged state mergedAt createdAt isDraft reviewDecision mergeable updatedAt
   mergeCommit { oid }
   autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 1) { nodes { number title state url repository { nameWithOwner }
@@ -62,6 +63,8 @@ query($owner: String!, $name: String!, $rev: String!) { repository(owner: $owner
 """
 LIFECYCLES = ("draft", "ready", "checks_failed", "changes_requested", "approved", "merge_ready", "merged", "closed")
 MERGE_FLAGS = {"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"}
+OK_POLICY = "merge-on-pm-ok"  # merge_ready, and the PM's OK on the head commit (merge_ok)
+SHA_RE = re.compile(r"^[0-9a-f]{7,64}$")
 # Lines that never go into a merge message: agent attribution trailers and footers.
 TRAILER_RE = re.compile(r"^\s*(co-authored-by:|claude-session:|🤖 generated with|https://claude\.ai/code/session_)", re.I)
 FAILED = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR", "ACTION_REQUIRED", "STALE"}
@@ -581,8 +584,8 @@ async def _handle(rt, pr, seen, session, fetched=None):
     # lifecycles were tracked seeds silently too.
     known = "lifecycle" in seen or (not seen and (_created_since_start(pr) or _merged_since_start(pr)))
     if known and seen.get("lifecycle") != stage:
-        _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"],
-             **{"from": seen.get("lifecycle"), "to": stage})
+        _log(rt, session, "pr", ref=ref, url=pr["url"], title=pr["title"], sha=oid,
+             ok=_standing_ok(rt, session, ref, oid) is not None, **{"from": seen.get("lifecycle"), "to": stage})
     head = _finished_head(pr)
     state["finished"] = head or seen.get("finished")
     if known and (first or "finished" in seen) and head and head != seen.get("finished"):
@@ -1124,12 +1127,18 @@ async def wait_cycle(rt, now=None, due=frozenset(), polling=True):
             task.cancel()
 
 
+def _live_parent(rt, session):
+    """The name of SESSION's live parent (its PM), or None."""
+    link = message_router._parent(session)
+    parent = message_router._split(link)[0] if link else None
+    return parent if parent in rt.sessions else None
+
+
 def merge_policy(rt, session):
     """The merge policy of SESSION's live parent (its PM), set on the PM page; "off" without one."""
     try:
-        link = message_router._parent(session)
-        parent = message_router._split(link)[0] if link else None
-        return store.read_meta(parent)["merge_policy"] if parent in rt.sessions else "off"
+        parent = _live_parent(rt, session)
+        return store.read_meta(parent)["merge_policy"] if parent else "off"
     except (OSError, ValueError):
         return "off"
 
@@ -1146,33 +1155,150 @@ def merge_args(pr):
     return [flag, "--subject", "%s (#%d)" % (pr["title"], pr["number"]), "--body", body]
 
 
+def _standing_ok(rt, session, ref, sha):
+    """The OK that lets devbox merge REF at head SHA, or None. It counts only for that commit, so a push ends it,
+    and only while the PM who gave it is still SESSION's parent and both are the same sessions as then."""
+    record = pr_approvals.get(ref)
+    if not record or record["sha"] != sha:
+        return None
+    try:
+        parent = _live_parent(rt, session)
+    except (OSError, ValueError):
+        return None
+    if not parent or (record["by"], record["by_uid"]) != (parent, live_uid(rt, parent)):
+        return None
+    return record if (record["child"], record["child_uid"]) == (session, live_uid(rt, session)) else None
+
+
+def _merge_due(policy, stage, pr, ok):
+    if policy == "auto-merge":
+        return stage not in ("draft", "merged", "closed") and not pr.get("autoMergeRequest")
+    if policy == "merge-when-ready":
+        return stage == "merge_ready"
+    return policy == OK_POLICY and stage == "merge_ready" and ok is not None
+
+
+def _already_tried(record, sha, policy, ok):
+    """One try per head commit and policy; a new OK from the PM earns one more."""
+    tried = (record.get("sha"), record.get("policy"), record.get("ok_at")) if record else None
+    return tried == (sha, policy, ok and ok["at"])
+
+
+def _merge_argv(pr, policy, sha):
+    argv = ["gh", "pr", "merge", pr["url"], *merge_args(pr)]
+    if policy == "auto-merge":
+        return argv + ["--auto"]
+    if policy == OK_POLICY:  # GitHub refuses if a push landed since the read, so only the OK'd commit merges
+        return argv + ["--match-head-commit", sha]
+    return argv
+
+
+def _ok_fields(ok):
+    """What the merge's log says about the OK it rested on."""
+    return {"approved_by": ok["by"], "approved_sha": ok["sha"], "approved_at": ok["at"]} if ok else {}
+
+
+def _merged_summary(result, ok):
+    if result == "enabled":
+        return "auto-merge enabled"
+    return "merged after %s's OK on %s" % (ok["by"], ok["sha"][:7]) if ok else "merged by the merge policy"
+
+
 async def _apply_policy(rt, pr, state, seen, session):
     """Merge PR, or enable GitHub auto-merge, when its PM's policy says so. One try per head commit:
     a refusal (branch protection, a merge queue, missing rights) is logged for the digest and
-    not tried again until the branch moves or the policy changes. Returns the merge record to keep."""
+    not tried again until the branch moves, the policy changes or the PM gives a new OK. Returns the merge record
+    to keep."""
     record = seen.get("merge")
     policy, stage, sha = merge_policy(rt, session), state["lifecycle"], state["failed"]["sha"]
-    if policy == "auto-merge":
-        due = stage not in ("draft", "merged", "closed") and not pr.get("autoMergeRequest")
-    elif policy == "merge-when-ready":
-        due = stage == "merge_ready"
-    else:
-        due = False
-    if not due or (record and record.get("sha") == sha and record.get("policy") == policy):
-        return record
-    argv = ["gh", "pr", "merge", pr["url"], *merge_args(pr)] + (["--auto"] if policy == "auto-merge" else [])
     ref = "%s#%d" % (pr["repository"]["nameWithOwner"], pr["number"])
+    ok = _standing_ok(rt, session, ref, sha) if policy == OK_POLICY else None
+    if not _merge_due(policy, stage, pr, ok) or _already_tried(record, sha, policy, ok):
+        return record
+    tried = {"sha": sha, "policy": policy, **({"ok_at": ok["at"]} if ok else {})}
     try:
-        await environments.run(argv, timeout=60)
+        await environments.run(_merge_argv(pr, policy, sha), timeout=60)
     except (RuntimeError, OSError, asyncio.TimeoutError) as exc:
         reason = next((line.strip() for line in str(exc).splitlines() if line.strip()), "gh failed")[:300]
         _log(rt, session, "pr_merge", ref=ref, url=pr["url"], policy=policy, result="refused",
-             summary="merge refused: " + reason)
-        return {"sha": sha, "policy": policy, "result": "refused", "error": reason}
+             summary="merge refused: " + reason, **_ok_fields(ok))
+        return {**tried, "result": "refused", "error": reason}
     result = "enabled" if policy == "auto-merge" else "merged"
     _log(rt, session, "pr_merge", ref=ref, url=pr["url"], policy=policy, result=result,
-         summary="auto-merge enabled" if result == "enabled" else "merged by the merge policy")
-    return {"sha": sha, "policy": policy, "result": result}
+         summary=_merged_summary(result, ok), **_ok_fields(ok))
+    return {**tried, "result": result}
+
+
+# --- the PM's OK ----------------------------------------------------------------
+
+async def merge_ok(rt, caller, args):
+    """`devbox merge-ok`: CALLER, a PM, OKs its child's PR at the head commit it reviewed, or takes the OK back.
+
+    The commit is named by the caller: taking the current head would OK a push made during the review. Like kill's
+    descendant check this guards against mistakes, not a hostile agent: the socket trusts the caller's name."""
+    ref = _ok_ref(args.get("pr"))
+    if args.get("revoke"):
+        return _revoke_ok(rt, caller, ref)
+    sha = str(args.get("sha") or "").strip().lower()
+    if not SHA_RE.match(sha):
+        raise ValueError("give the commit you reviewed as --sha (at least 7 hex characters)")
+    _ok_child(rt, caller, ref)  # refuse before reading GitHub
+    node, failure = await _fetch_pr(ref)
+    _check_ok_pr(ref, node, failure, sha)
+    child = _ok_child(rt, caller, ref)  # again: an adopt or a policy change may have landed during the read
+    return _store_ok(rt, caller, child, node)
+
+
+def _ok_ref(text):
+    ref = ci_waits.parse_ref(str(text or ""))
+    if "@" in ref:
+        raise ValueError("give a PR as owner/repo#N or a PR URL, not a commit")
+    return ref
+
+
+def _ok_child(rt, caller, ref):
+    """The child session that owns PR REF, if CALLER may OK it; else ValueError."""
+    seen = next((state for known, state in _load().items() if known.lower() == ref.lower()), None)
+    child = seen and seen.get("session")
+    if child not in rt.sessions or seen.get("uid") != live_uid(rt, child):
+        raise ValueError("devbox has not matched %s to a live session; if it was just opened, try again in a "
+                         "minute" % ref)
+    if _live_parent(rt, child) != caller:
+        raise ValueError("%s belongs to %s, which is not your direct child; only its PM can OK it" % (ref, child))
+    if store.read_meta(caller)["merge_policy"] != OK_POLICY:
+        raise ValueError("your merge policy is not \"after the PM's OK\"; the user sets it on the PM page")
+    return child
+
+
+def _check_ok_pr(ref, node, failure, sha):
+    if node is None or node is MISSING:
+        raise ValueError("could not read %s from GitHub%s" % (ref, ": " + failure["reason"] if failure else ""))
+    if node["merged"] or node.get("state") == "CLOSED":
+        raise ValueError("%s is already %s" % (ref, "merged" if node["merged"] else "closed"))
+    if not node.get("viewerDidAuthor"):
+        raise ValueError("devbox merges only PRs opened by its own GitHub login, and %s is not one" % ref)
+    head = _head(node).get("oid") or ""
+    if not head.startswith(sha):
+        raise ValueError("the head of %s is %s, not %s; review the new commits, then OK that one"
+                         % (ref, head[:12] or "unknown", sha[:12]))
+
+
+def _store_ok(rt, caller, child, node):
+    ref, sha = _canonical(node), _head(node)["oid"]
+    record = {"ref": ref, "sha": sha, "by": caller, "by_uid": live_uid(rt, caller), "child": child,
+              "child_uid": live_uid(rt, child), "at": time.time()}
+    pr_approvals.put(record, lambda kept: live_uid(rt, kept["child"]) != "")
+    _log(rt, child, "pr_ok", ref=ref, url=node["url"], action="given", by=caller, sha=sha)
+    return {"pr": ref, "sha": sha, "ok": True}
+
+
+def _revoke_ok(rt, caller, ref):
+    record = pr_approvals.get(ref)
+    if not record or (record["by"], record["by_uid"]) != (caller, live_uid(rt, caller)):
+        raise ValueError("you have no OK on %s to take back" % ref)
+    pr_approvals.remove(ref)
+    _log(rt, record["child"], "pr_ok", ref=record["ref"], action="revoked", by=caller, sha=record["sha"])
+    return {"pr": record["ref"], "sha": record["sha"], "ok": False}
 
 
 async def cycle(rt):

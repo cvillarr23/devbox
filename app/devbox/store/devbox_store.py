@@ -36,7 +36,7 @@ PR_REF_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]{1,9}$")
 MAX_PRS = 20
 GONE_UID = "gone"  # a parent_uid no session ever has: the link was found dangling
 # What the PR watcher may do with a PM's children's PRs. Only the dashboard sets it (a user action).
-MERGE_POLICIES = ("off", "auto-merge", "merge-when-ready")
+MERGE_POLICIES = ("off", "auto-merge", "merge-when-ready", "merge-on-pm-ok")
 # `off` makes the devbox-handoff skill a no-op for the session.
 HANDOFF_MODES = ("on", "off")
 

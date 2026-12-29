@@ -190,6 +190,7 @@ function RailDemo() {
           {value: 'auto-merge', label: 'Merge: GitHub auto-merge'},
         ]}
       />
+      <div class="dx-rr-note">devbox never merges.</div>
     <//>
     <${RailRow}
       lead=${html`

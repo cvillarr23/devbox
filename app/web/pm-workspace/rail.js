@@ -508,11 +508,20 @@ function showNewChild() {
 const POLICIES = [
   {value: 'off', label: 'Merge: off'},
   {value: 'auto-merge', label: 'Merge: GitHub auto-merge'},
-  {value: 'merge-when-ready', label: 'Merge: when ready'},
+  {value: 'merge-when-ready', label: 'Merge: when CI is green'},
+  {value: 'merge-on-pm-ok', label: "Merge: after the PM's OK"},
 ];
+// What each policy waits for, shown under the menu.
+const WAITS_FOR = {
+  off: 'devbox never merges.',
+  'auto-merge': "GitHub merges once the repository's requirements pass. No PM OK.",
+  'merge-when-ready': 'Merges when CI is green. No review unless the repository requires one.',
+  'merge-on-pm-ok': "Merges when CI is green and the PM OK'd the head commit.",
+};
 const EFFECT = {
   'auto-merge': 'turn on GitHub auto-merge for',
   'merge-when-ready': "merge, with the repository's default method,",
+  'merge-on-pm-ok': "merge, with the repository's default method and after the PM's OK,",
 };
 
 // The picker is off until the policy has loaded and while a change is being confirmed or saved, so
@@ -545,6 +554,12 @@ function MergePolicy() {
       disabled=${current === null || pending !== null}
       title="What devbox does with this PM's children's PRs once they are ready. Branch protection still applies."
     />
+    ${
+      current &&
+      html`
+        <div class="dx-rr-note">${WAITS_FOR[pending || current]}</div>
+      `
+    }
     ${
       loadError &&
       html`

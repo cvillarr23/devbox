@@ -843,11 +843,14 @@ def _message(name, ident, sender):
 
 def _pr_item(ref, e, policy):
     """Where PR REF stands at the end of the batch. A merge-ready PR waits for the PM only when devbox will not
-    merge it (merge POLICY off). Failed checks are the child's to fix; a `ci_gave_up` event wakes the PM when the
-    child gives up on them."""
+    merge it: merge POLICY off, or merge-on-pm-ok with no OK on its head yet. Failed checks are the child's to fix;
+    a `ci_gave_up` event wakes the PM when the child gives up on them."""
     to, child = e.get("to"), e.get("child") or "?"
     text = "%s: %s %s" % (child, ref, PR_PHRASES.get(to, to))
     legacy = "other" if to in WAKE_STAGES else None
+    if to == "merge_ready" and policy == "merge-on-pm-ok" and not e.get("ok"):
+        text += " at %s, waiting for your OK" % str(e.get("sha") or "")[:7]
+        return _item(e, text, "needs", "wait", legacy)
     if to == "merge_ready" and policy == "off":
         return _item(e, text, "needs", "wait", legacy)
     return _item(e, text, legacy=legacy, short=_pr_short(child, ref, e))
