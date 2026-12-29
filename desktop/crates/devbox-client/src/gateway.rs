@@ -4,7 +4,9 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, ORIGIN};
+use reqwest::header::{
+    AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, LOCATION, ORIGIN,
+};
 use reqwest::{Method, redirect};
 use rustls::crypto::aws_lc_rs;
 use rustls_platform_verifier::BuilderVerifierExt;
@@ -83,6 +85,8 @@ impl fmt::Debug for Gateway {
 pub(crate) struct Answer {
     pub(crate) status: u16,
     pub(crate) body: String,
+    /// Where a redirect points, as it was sent.
+    pub(crate) location: Option<String>,
 }
 
 /// A stream that is open, as its bytes come in.
@@ -198,10 +202,12 @@ impl Gateway {
         }
         let response = request.send().await.map_err(|e| self.network(e))?;
         let status = response.status().as_u16();
+        let location = location(response.headers());
         let body = response.text().await.map_err(|e| self.network(e))?;
         Ok(Answer {
             status,
             body: self.redact(&body),
+            location,
         })
     }
 
@@ -272,6 +278,11 @@ fn bearer(token: &Secret) -> Result<HeaderValue, Error> {
     let mut value = header(&format!("Bearer {}", token.0), "the token")?;
     value.set_sensitive(true);
     Ok(value)
+}
+
+fn location(headers: &HeaderMap) -> Option<String> {
+    let location = headers.get(LOCATION)?.to_str().ok()?;
+    Some(location.to_owned())
 }
 
 fn is_event_stream(headers: &HeaderMap) -> bool {

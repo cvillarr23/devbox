@@ -1,7 +1,8 @@
 //! The typed client for a devbox gateway, with no GUI code, shared by the desktop app, the
 //! `devbox-desktop` command and the tests. The contract is `docs/api.md` in the repository.
 //!
-//! Start with a [`Gateway`]. Call [`Gateway::info`] first and hide what its `features` don't list.
+//! Ask [`probe`] how an address signs in, and start with a [`Gateway`]. Call [`Gateway::info`] first and
+//! hide what its `features` don't list.
 //! Follow the sessions with [`Gateway::events`] and keep them in a [`State`].
 //!
 //! | Method | Route |
@@ -42,6 +43,7 @@ mod error;
 mod events;
 mod gateway;
 pub mod model;
+mod probe;
 mod rest;
 mod socket;
 mod sse;
@@ -55,6 +57,7 @@ pub use error::Error;
 pub use events::{Event, Events, StreamStatus};
 pub use gateway::{Auth, Gateway, Secret};
 pub use model::{Info, Node, Session, ViewerStates, Viewing};
+pub use probe::{SignIn, probe};
 pub use rest::{
     AttentionAction, LinkOutcome, NewMessage, NewSession, PromptAnswer, QuestionAnswer, Snooze,
     SpawnRequest,

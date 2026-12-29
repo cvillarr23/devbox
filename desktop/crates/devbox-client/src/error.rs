@@ -39,6 +39,10 @@ pub enum Error {
     /// A redirect, or an answer that isn't the API's: something else is at that address.
     #[error("there is no devbox gateway at this address")]
     NotAGateway,
+    /// The address sends a browser on to `host`, such as a login page. Only [`probe`](crate::probe) tells
+    /// this apart from [`Error::NotAGateway`].
+    #[error("the address redirects to {host}")]
+    Redirected { host: String },
     /// The gateway is too old for this: its `features` don't list `feature`.
     #[error("the gateway does not have the feature {feature}")]
     MissingFeature { feature: String },

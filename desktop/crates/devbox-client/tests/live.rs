@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use devbox_client::model::Connection;
 use devbox_client::{
-    Error, Event, Events, Node, PromptAnswer, Session, State, StreamStatus, Terminal,
-    TerminalEvent, Viewers, ViewersEvent, Viewing,
+    Error, Event, Events, Node, PromptAnswer, Session, SignIn, State, StreamStatus, Terminal,
+    TerminalEvent, Viewers, ViewersEvent, Viewing, probe,
 };
 use serde_json::{Value, json};
 use support::TestGateway;
@@ -138,6 +138,12 @@ async fn info_lists_the_features() {
     let info = gateway.client().info().await.unwrap();
     assert!(info.has("terminal-uid"), "{info:?}");
     assert_eq!(info.auth_mode, "token");
+}
+
+#[tokio::test]
+async fn the_probe_sees_that_the_gateway_wants_a_token() {
+    let gateway = TestGateway::start().await;
+    assert_eq!(probe(gateway.url(), "0.1.0").await, Ok(SignIn::Token));
 }
 
 #[tokio::test]

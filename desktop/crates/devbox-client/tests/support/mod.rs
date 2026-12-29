@@ -77,9 +77,12 @@ impl TestGateway {
         self.client_with(token.trim())
     }
 
+    pub fn url(&self) -> Url {
+        Url::parse(&format!("http://127.0.0.1:{}", self.port)).unwrap()
+    }
+
     pub fn client_with(&self, token: &str) -> Gateway {
-        let url = Url::parse(&format!("http://127.0.0.1:{}", self.port)).unwrap();
-        Gateway::new(url, Auth::Token(Secret::new(token)), "0.1.0").unwrap()
+        Gateway::new(self.url(), Auth::Token(Secret::new(token)), "0.1.0").unwrap()
     }
 
     pub async fn create(&self, name: &str) -> Session {

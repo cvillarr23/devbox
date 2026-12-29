@@ -1,0 +1,457 @@
+//! The gateways against small servers on this machine, with a keychain in memory.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+use std::sync::mpsc;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinSet;
+
+use super::connection::SignInReason;
+use super::*;
+
+const TOKEN: &str = "token-that-stays-secret";
+const FAST: Duration = Duration::from_millis(50);
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// A gateway that knows a few routes.
+struct Server {
+    port: u16,
+    settings: Arc<Mutex<Settings>>,
+    task: JoinHandle<()>,
+}
+
+struct Settings {
+    token: String,
+    info: &'static str,
+    has_events: bool,
+}
+
+const INFO: &str = r#"{"version": "0.32.92", "features": ["events-stream", "terminal-uid"], "user_actions": "all"}"#;
+const SNAPSHOT: &str = "event: snapshot\ndata: {\"rev\": 1, \"nodes\": {\"api\": {\"name\": \"api\", \"uid\": \"u1\"}}}\n\n";
+
+impl Server {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let settings = Arc::new(Mutex::new(Settings {
+            token: TOKEN.to_owned(),
+            info: INFO,
+            has_events: true,
+        }));
+        let task = tokio::spawn(accept(listener, settings.clone()));
+        Self {
+            port,
+            settings,
+            task,
+        }
+    }
+
+    fn set(&self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings.lock().unwrap());
+    }
+
+    fn address(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn with_token(&self, token: &str) -> NewGateway {
+        NewGateway {
+            address: self.address(),
+            label: String::new(),
+            auth: AuthKind::Token,
+            token: token.to_owned(),
+        }
+    }
+}
+
+/// Closes the open streams too.
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn accept(listener: TcpListener, settings: Arc<Mutex<Settings>>) {
+    let mut connections = JoinSet::new();
+    while let Ok((stream, _)) = listener.accept().await {
+        connections.spawn(answer(stream, settings.clone()));
+    }
+}
+
+async fn answer(mut stream: TcpStream, settings: Arc<Mutex<Settings>>) {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        if !matches!(stream.read_buf(&mut head).await, Ok(1..)) {
+            return;
+        }
+    }
+    let reply = reply(&String::from_utf8_lossy(&head), &settings.lock().unwrap());
+    let _ = stream.write_all(reply.as_bytes()).await;
+    if reply.contains("text/event-stream") {
+        std::future::pending::<()>().await;
+    }
+}
+
+fn reply(head: &str, settings: &Settings) -> String {
+    let path = head.split(' ').nth(1).unwrap_or_default();
+    let bearer = format!("authorization: bearer {}\r\n", settings.token);
+    if !head.to_lowercase().contains(&bearer) {
+        return body(401, "{}");
+    }
+    match path {
+        "/api/info" => body(200, settings.info),
+        "/api/events" if settings.has_events => {
+            format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{SNAPSHOT}")
+        }
+        _ => body(404, "no"),
+    }
+}
+
+fn body(status: u16, text: &str) -> String {
+    let length = text.len();
+    format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{text}")
+}
+
+/// A keychain in memory, which can refuse or wait like the system's.
+#[derive(Default)]
+struct Memory {
+    items: Mutex<HashMap<String, String>>,
+    refuses: Mutex<bool>,
+    /// Loading this gateway's token waits until the sender is gone.
+    waits: Mutex<Option<(String, mpsc::Receiver<()>)>>,
+}
+
+impl Memory {
+    fn check(&self) -> Result<(), String> {
+        match *self.refuses.lock().unwrap() {
+            true => Err("refused".to_owned()),
+            false => Ok(()),
+        }
+    }
+
+    fn refuse(&self, refuses: bool) {
+        *self.refuses.lock().unwrap() = refuses;
+    }
+
+    fn token(&self, id: &str) -> Option<String> {
+        self.items.lock().unwrap().get(id).cloned()
+    }
+}
+
+impl Keychain for Memory {
+    fn load(&self, id: &str) -> Result<Option<String>, String> {
+        let wait = self.waits.lock().unwrap().take_if(|(slow, _)| slow == id);
+        if let Some((_, wait)) = wait {
+            let _ = wait.recv();
+        }
+        self.check()?;
+        Ok(self.token(id))
+    }
+
+    fn save(&self, id: &str, token: &str) -> Result<(), String> {
+        self.check()?;
+        let mut items = self.items.lock().unwrap();
+        items.insert(id.to_owned(), token.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, id: &str) -> Result<(), String> {
+        self.check()?;
+        self.items.lock().unwrap().remove(id);
+        Ok(())
+    }
+}
+
+/// A new folder, and a keychain that outlives the app.
+struct Home {
+    folder: PathBuf,
+    keychain: Arc<Memory>,
+}
+
+impl Home {
+    fn new() -> Self {
+        let folder = std::env::temp_dir().join(format!("devbox-desktop-{}", Uuid::new_v4()));
+        fs::create_dir(&folder).unwrap();
+        Self {
+            folder,
+            keychain: Arc::default(),
+        }
+    }
+
+    fn file(&self) -> PathBuf {
+        self.folder.join("gateways.toml")
+    }
+
+    /// Starts the app, or starts it again.
+    fn open(&self) -> Gateways {
+        Gateways::open_with(self.file(), self.keychain.clone(), FAST)
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// Waits until the gateway's status is what the test wants.
+async fn wait(gateways: &Gateways, id: &str, done: impl Fn(&Status) -> bool) {
+    let mut changes = gateways.changes();
+    let wait = async {
+        while !gateways.status(id).is_some_and(|status| done(&status)) {
+            changes.changed().await.unwrap();
+        }
+    };
+    let waited = tokio::time::timeout(LIMIT, wait).await;
+    assert!(waited.is_ok(), "stayed {:?}", gateways.status(id));
+}
+
+async fn connected(gateways: &Gateways, id: &str) {
+    wait(gateways, id, |status| *status == Status::Connected).await;
+}
+
+fn is_unauthorized(status: &Status) -> bool {
+    let why = SignInReason::Unauthorized;
+    *status == Status::SignInAgain { why }
+}
+
+fn view_of(gateways: &Gateways, id: &str) -> View {
+    let all = gateways.overview().gateways;
+    all.into_iter().find(|view| view.id == id).unwrap()
+}
+
+#[tokio::test]
+async fn a_gateway_connects_again_after_a_relaunch_and_its_token_is_only_in_the_keychain() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app
+        .add(server.with_token(&format!(" {TOKEN}\n")))
+        .await
+        .unwrap();
+    connected(&app, &id).await;
+    assert_eq!(home.keychain.token(&id).as_deref(), Some(TOKEN));
+    let shown = serde_json::to_string(&app.overview()).unwrap();
+    let file = fs::read_to_string(home.file()).unwrap();
+    assert!(file.contains(&id) && shown.contains(&id));
+    assert!(!file.contains(TOKEN) && !shown.contains(TOKEN));
+    drop(app);
+
+    let app = home.open();
+    connected(&app, &id).await;
+    let view = view_of(&app, &id);
+    assert_eq!(view.label, format!("127.0.0.1:{}", server.port));
+    assert!(view.remembered);
+}
+
+#[tokio::test]
+async fn the_sessions_and_the_client_of_a_connected_gateway_can_be_read() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    assert!(app.client(&id).is_some());
+    assert!(app.client("another").is_none());
+    assert_eq!(view_of(&app, &id).sessions, 1);
+}
+
+#[tokio::test]
+async fn a_wrong_token_adds_nothing() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let added = app.add(server.with_token("wrong")).await;
+    assert_eq!(added, Err(Problem::Unauthorized));
+    assert!(app.overview().gateways.is_empty());
+    assert!(home.keychain.items.lock().unwrap().is_empty());
+    assert!(!home.file().exists());
+}
+
+#[tokio::test]
+async fn the_same_address_is_refused() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    app.add(server.with_token(TOKEN)).await.unwrap();
+    let again = app.add(server.with_token(TOKEN)).await;
+    assert!(matches!(again, Err(Problem::AlreadyAdded { .. })));
+    assert_eq!(home.keychain.items.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_token_is_noticed_on_that_gateway_only_and_a_new_one_needs_no_restart() {
+    let home = Home::new();
+    let (first, second) = (Server::start().await, Server::start().await);
+    let app = home.open();
+    let changed = app.add(first.with_token(TOKEN)).await.unwrap();
+    let other = app.add(second.with_token(TOKEN)).await.unwrap();
+    connected(&app, &changed).await;
+    connected(&app, &other).await;
+
+    // The open stream stays, as on a real gateway.
+    first.set(|settings| settings.token = "a-new-token".to_owned());
+    wait(&app, &changed, is_unauthorized).await;
+    assert!(app.client(&changed).is_none());
+    assert_eq!(app.status(&other), Some(Status::Connected));
+
+    let wrong = app.sign_in(&changed, "wrong").await;
+    assert_eq!(wrong, Err(Problem::Unauthorized));
+    app.sign_in(&changed, "a-new-token").await.unwrap();
+    connected(&app, &changed).await;
+    let token = home.keychain.token(&changed);
+    assert_eq!(token.as_deref(), Some("a-new-token"));
+}
+
+#[tokio::test]
+async fn a_gateway_that_stops_leaves_the_other_connected() {
+    let home = Home::new();
+    let (first, second) = (Server::start().await, Server::start().await);
+    let app = home.open();
+    let stopped = app.add(first.with_token(TOKEN)).await.unwrap();
+    let other = app.add(second.with_token(TOKEN)).await.unwrap();
+    connected(&app, &stopped).await;
+    connected(&app, &other).await;
+    drop(first);
+    wait(&app, &stopped, |s| matches!(s, Status::Offline { .. })).await;
+    assert_eq!(app.status(&other), Some(Status::Connected));
+}
+
+#[tokio::test]
+async fn removing_a_gateway_deletes_its_token() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    app.remove(&id).await.unwrap();
+    assert_eq!(home.keychain.token(&id), None);
+    assert!(app.overview().gateways.is_empty());
+    assert!(home.open().overview().gateways.is_empty());
+    assert_eq!(app.remove(&id).await, Err(Problem::Removed));
+}
+
+#[tokio::test]
+async fn a_token_that_the_keychain_keeps_is_reported_and_the_gateway_is_gone() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    home.keychain.refuse(true);
+    let removed = app.remove(&id).await;
+    assert!(matches!(removed, Err(Problem::TokenLeft { .. })));
+    assert!(app.overview().gateways.is_empty());
+}
+
+#[tokio::test]
+async fn without_a_keychain_the_token_lasts_for_this_run() {
+    let (home, server) = (Home::new(), Server::start().await);
+    home.keychain.refuse(true);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    connected(&app, &id).await;
+    assert!(!view_of(&app, &id).remembered);
+    assert!(!fs::read_to_string(home.file()).unwrap().contains(TOKEN));
+    drop(app);
+
+    let app = home.open();
+    let refused = |status: &Status| {
+        let why = SignInReason::Keychain {
+            reason: "refused".to_owned(),
+        };
+        *status == Status::SignInAgain { why }
+    };
+    wait(&app, &id, refused).await;
+}
+
+#[tokio::test]
+async fn an_open_question_of_the_keychain_holds_up_only_its_gateway() {
+    let home = Home::new();
+    let (first, second) = (Server::start().await, Server::start().await);
+    let app = home.open();
+    let waiting = app.add(first.with_token(TOKEN)).await.unwrap();
+    let other = app.add(second.with_token(TOKEN)).await.unwrap();
+    drop(app);
+
+    let (answer, question) = mpsc::channel();
+    *home.keychain.waits.lock().unwrap() = Some((waiting.clone(), question));
+    let app = home.open();
+    connected(&app, &other).await;
+    assert_eq!(app.status(&waiting), Some(Status::OpeningKeychain));
+    drop(answer);
+    connected(&app, &waiting).await;
+}
+
+#[tokio::test]
+async fn an_old_gateway_connects_once_it_is_updated() {
+    let (home, server) = (Home::new(), Server::start().await);
+    server.set(|settings| settings.has_events = false);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    wait(&app, &id, |s| matches!(s, Status::TooOld { .. })).await;
+    server.set(|settings| settings.has_events = true);
+    connected(&app, &id).await;
+}
+
+#[tokio::test]
+async fn the_page_hears_what_a_gateway_can_not_do() {
+    let (home, server) = (Home::new(), Server::start().await);
+    server.set(|settings| {
+        settings.info = r#"{"version": "0.32.50", "features": ["events-stream"], "user_actions": "access-only"}"#;
+    });
+    let app = home.open();
+    let (sender, mut shown) = tokio::sync::mpsc::unbounded_channel();
+    app.watch(move |overview| sender.send(overview).is_ok());
+    assert!(shown.recv().await.unwrap().gateways.is_empty());
+    app.add(server.with_token(TOKEN)).await.unwrap();
+    let read = async {
+        loop {
+            let overview = shown.recv().await.unwrap();
+            let view = &overview.gateways[0];
+            if view.version.is_some() {
+                return (view.can_act, view.needs_update);
+            }
+        }
+    };
+    let read = tokio::time::timeout(LIMIT, read).await;
+    assert_eq!(read, Ok((false, Some("0.32.89"))));
+}
+
+#[tokio::test]
+async fn a_file_that_can_not_be_read_is_reported_and_kept() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let broken = "[[gateway]]\nid = ";
+    fs::write(home.file(), broken).unwrap();
+    let app = home.open();
+    assert!(matches!(app.overview().problem, Some(Problem::File { .. })));
+    let added = app.add(server.with_token(TOKEN)).await;
+    assert!(matches!(added, Err(Problem::File { .. })));
+    assert_eq!(fs::read_to_string(home.file()).unwrap(), broken);
+}
+
+#[tokio::test]
+async fn a_file_that_can_not_be_written_leaves_no_token() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    fs::create_dir(home.file()).unwrap();
+    let added = app.add(server.with_token(TOKEN)).await;
+    assert!(matches!(added, Err(Problem::File { .. })));
+    assert!(home.keychain.items.lock().unwrap().is_empty());
+    assert!(app.overview().gateways.is_empty());
+}
+
+#[test]
+fn the_file_gives_back_what_was_written() {
+    let home = Home::new();
+    assert_eq!(file::read(&home.file()), Ok(Vec::new()));
+    let gateway = |id: &str, auth| Saved {
+        id: id.to_owned(),
+        label: "Work \"1\"".to_owned(),
+        base_url: Url::parse("https://devbox.example.com").unwrap(),
+        auth,
+    };
+    let all = [gateway("a", AuthKind::Token), gateway("b", AuthKind::Proxy)];
+    // Also into a folder that isn't there yet, as on the first run.
+    let path: &Path = &home.folder.join("new/gateways.toml");
+    file::write(path, &all).unwrap();
+    assert_eq!(file::read(path), Ok(all.to_vec()));
+}
