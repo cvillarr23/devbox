@@ -243,7 +243,11 @@ async def test_stats_reads_an_install_or_all(gateway):
 
 def run_cli(monkeypatch, capsys, *argv):
     monkeypatch.setattr(sys, 'argv', ['cli.py', 'devbox', 'stats', *argv])
-    code = cli.main()
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
     out = capsys.readouterr()
     return code, out.out, out.err
 

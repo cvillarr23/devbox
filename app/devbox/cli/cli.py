@@ -1818,7 +1818,10 @@ def main():
         if args.command == 'telemetry':
             sys.exit(run_telemetry(args))
         if args.command == 'stats':
-            return run_stats(args)
+            status = run_stats(args)
+            if status:
+                sys.exit(status)
+            return
         if args.command == 'spawn':
             return run_spawn(args)
         if args.command == 'models':

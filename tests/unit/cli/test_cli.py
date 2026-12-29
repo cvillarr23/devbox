@@ -545,10 +545,12 @@ def target_session(tmp_path, monkeypatch, answer, *argv):
 
 
 def run_main():
+    """The exit status the script would have: it ignores what main() returns."""
     try:
-        return cli.main() or 0
+        cli.main()
     except SystemExit as exc:
         return exc.code
+    return 0
 
 
 def test_dotfiles_status_on_a_target_is_relayed(state, tmp_path, monkeypatch, capsys):
