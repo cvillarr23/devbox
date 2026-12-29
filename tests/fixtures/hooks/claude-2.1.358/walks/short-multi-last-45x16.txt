@@ -1,0 +1,221 @@
+=== START
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 1. [ ] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+       Submit
+  +4 more options
+  space to toggle · esc to cancel
+=== 1
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+       Submit
+  +4 more options
+  space to toggle · esc to cancel
+=== DOWN
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+
+
+  +4 more options
+  space to toggle · esc to cancel
+=== DOWN
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 3. [ ] Defect list
+           Marks broken and burnt beans in
+           the picture, for the user to
+           check.
+       Submit
+
+  +4 more options
+  space to toggle · esc to cancel
+=== DOWN
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 4. [ ] History page
+           Shows the readings of the last
+           weeks.
+       Submit
+
+
+  +4 more options
+  space to toggle · esc to cancel
+=== 4
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 4. [✔] History page
+           Shows the readings of the last
+           weeks.
+       Submit
+
+
+  +4 more options
+  space to toggle · esc to cancel
+=== DOWN
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 5. [ ] Type something else
+       Submit
+
+
+
+
+  +4 more options
+  enter to confirm · esc to cancel
+=== UP
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 4. [✔] History page
+           Shows the readings of the last
+           weeks.
+       Submit
+
+
+  +4 more options
+  space to toggle · esc to cancel
+=== UP
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 3. [ ] Defect list
+           Marks broken and burnt beans in
+           the picture, for the user to
+           check.
+       Submit
+
+  +4 more options
+  space to toggle · esc to cancel
+=== UP
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+
+
+  +4 more options
+  space to toggle · esc to cancel
+=== UP
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+       Submit
+  +4 more options
+  space to toggle · esc to cancel
+=== TAB
+
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ↓ 1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ❯    Submit
+  +4 more options
+  enter to confirm · esc to cancel
+=== ENTER
+
+
+● Answered Claude's questions:
+  ⎿  · Which of these parts should the first
+     version have, if only the useful ones
+     are built now? → Colour reading, History
+     page
+
+● Done.
+
+✻ Baked for 4s · done 11:47 AM
+
+─────────────────────────────────────────────
+❯
+─────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

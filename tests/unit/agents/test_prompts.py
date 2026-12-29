@@ -449,10 +449,10 @@ def test_multi_question_multi_select_and_free_text_with_review():
     record = question_record("question-multi.jsonl")
     answer = {"answers": {"Which fruits should the probe pack?": ["Cherry", "Apple"], "What size box?": {"text": "medium"}}}
     steps = templates.steps(record, answer)
-    assert len(steps) == 11
-    # The screen changes after Tab (step 3) and after Enter on the free text (step 7).
-    screens = {0: screen("claude-question-multi-tab1.txt"), 4: screen("claude-question-multi-tab2.txt"),
-               8: screen("claude-question-multi-review.txt")}
+    assert len(steps) == 12
+    # The screen changes after Tab (step 4) and after Enter on the free text (step 8).
+    screens = {0: screen("claude-question-multi-tab1.txt"), 5: screen("claude-question-multi-tab2.txt"),
+               9: screen("claude-question-multi-review.txt")}
     assert keys(record, answer, screens) == ["1", "3", "TAB", "3", "medium", "ENTER", "1"]
 
 

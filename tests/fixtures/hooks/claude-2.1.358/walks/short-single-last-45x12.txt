@@ -1,0 +1,104 @@
+=== START
+  │ that the light has to stay the same
+  │ from one day to the next?
+  ❯ 1. Light pad station (Recommended)
+       Camera on a stand over a light pad
+       in the workshop, with the lamp fixed
+       so every shot has the same light.
+  ↓ 2. Over the grinder
+       Closest to the work, but dust gets
+       on the lens and the grinder shakes
+       the stand.
+ ↑ 5 more lines · +3 more options
+  enter to select · esc to cancel
+=== PAGE_UP
+❯ SCENARIO:single
+  Ask · Station
+
+  │ Where should the camera stand when it
+  │ takes the pictures of the beans, given
+  │ that the light has to stay the same
+  │ from one day to the next?
+  ❯ 1. Light pad station (Recommended)
+       Camera on a stand over a light pad
+       in the workshop, with the lamp fixed
+       so every shot has the same light.
+  ↓  Waiting for your answer (ctrl+end) ↓
+=== PAGE_UP
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:single
+
+─────────────────────────────────────────────
+  Ask · Station
+
+  │ Where should the camera stand when it
+  │ takes the pictures of the beans, given
+  │ that the light has to stay the same
+  │  Waiting for your answer (ctrl+end) ↓
+=== CTRL_END
+  │ that the light has to stay the same
+  │ from one day to the next?
+  ❯ 1. Light pad station (Recommended)
+       Camera on a stand over a light pad
+       in the workshop, with the lamp fixed
+       so every shot has the same light.
+  ↓ 2. Over the grinder
+       Closest to the work, but dust gets
+       on the lens and the grinder shakes
+       the stand.
+ ↑ 5 more lines · +3 more options
+  enter to select · esc to cancel
+=== DOWN
+  │ that the light has to stay the same
+  │ from one day to the next?
+    1. Light pad station (Recommended)
+       Camera on a stand over a light pad
+       in the workshop, with the lamp fixed
+       so every shot has the same light.
+  ❯ 2. Over the grinder
+       Closest to the work, but dust gets
+       on the lens and the grinder shakes
+       the stand.
+ ↑ 5 more lines · +3 more options
+  enter to select · esc to cancel
+=== DOWN
+  │ takes the pictures of the beans, given
+  │ that the light has to stay the same
+  │ from one day to the next?
+  ↑ 2. Over the grinder
+       Closest to the work, but dust gets
+       on the lens and the grinder shakes
+       the stand.
+  ❯ 3. Beside the scale
+       Uses the shelf that is there now.
+       The window gives changing light.
+ ↑ 4 more lines · +3 more options
+  enter to select · esc to cancel
+=== DOWN
+  │ Where should the camera stand when it
+  │ takes the pictures of the beans, given
+  │ that the light has to stay the same
+  │ from one day to the next?
+  ↑ 3. Beside the scale
+       Uses the shelf that is there now.
+       The window gives changing light.
+  ❯ 4. Hand held
+       No stand at all. Every picture is a
+       bit different.
+ ↑ 3 more lines · +3 more options
+  enter to select · esc to cancel
+=== 4
+     takes the pictures of the beans, given
+     that the light has to stay the same from
+     one day to the next? → Hand held
+
+● Done.
+
+✻ Crunched for 4s · done 11:46 AM
+
+─────────────────────────────────────────────
+❯
+─────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

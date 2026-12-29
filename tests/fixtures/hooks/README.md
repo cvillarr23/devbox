@@ -59,11 +59,16 @@ the tool calls. The size is in the name, as columns x rows. Trailing spaces were
 
 - `screens/`: `claude-permission-48x40`, `claude-plan-48x40`, `claude-plan-48x22`, `claude-trust-48x40` and `claude-question-odd-48x30`.
 - `walks/`: whole answers as devbox typed them. `=== KEY` starts the screen shown after that key, and `=== START` the first one. `questions.json` holds the questions asked.
+- `walks/short-*`: the same in Zellij 0.46.2, with options hidden. The name says what was asked, what was picked and the size. `-from-text-row` starts with the cursor on the free-text row, `-ticked` with option 2 already ticked. `short-questions.json` holds the questions.
 
 What they show:
 - A question that takes more than one line has `│ ` before each line, also before an empty one. A one-line question has none.
 - A narrow pane breaks a long path in the middle of a word, wraps the tab strip, and wraps a review answer in the column it started in.
 - A dialog taller than the pane loses its top, with "↑ N more lines" above the key hints. Page Up scrolls it. "Waiting for your answer (ctrl+end) ↓" then covers part of the last line, and the user's last prompt can cover the first. Ctrl+End scrolls back.
+- A question that still doesn't fit hides options. It says so with "↓ 4 more" lines, with an arrow in the cursor's column ("↓ 2. …"), or with "+3 more options" above the key hints. A permission or plan dialog hides its choices without saying so.
+- Down and Up move the cursor by one option, bring its row into view and toggle nothing. In a question they stop at the ends. In the plan dialog Up goes from the first choice to the last, and the first Up after a Down on the last choice does nothing.
+- A digit works for a hidden option too. On the "Type something" row a digit goes in as text.
+- A multi-select that is the only question has no review screen at any height. Tab goes to its "Submit" row and Enter sends.
 
 ## Claude Code 2.1.358 on a provider (`claude-2.1.358-provider/`): verified
 

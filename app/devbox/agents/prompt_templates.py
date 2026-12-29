@@ -108,8 +108,17 @@ def _choice(agent, kind, ident):
     return next((c for c in _CHOICES.get((agent, kind), []) if c["id"] == ident), None)
 
 
+# Why an answer was refused, as fixed words for the gateway's log: a reason can quote the question or an option.
+CODES = {"box", "busy", "changed", "claim-lost", "dialog", "input-box", "not-idle", "option", "options-differ",
+         "prompt-changed", "question", "review", "submit-row", "text-row", "too-short", "unreachable"}
+
+
 class Mismatch(ValueError):
-    """The screen doesn't show what the answer expects; nothing was typed."""
+    """The screen doesn't show what the answer expects; nothing was typed. CODE is one of CODES."""
+
+    def __init__(self, reason, code):
+        super().__init__(reason)
+        self.code = code
 
 
 def signature_matches(agent, kind, screen):
@@ -119,8 +128,9 @@ def signature_matches(agent, kind, screen):
     return bool(patterns) and all(re.search(p, flat) for p in patterns)
 
 
-# "❯ 3. No" / "  2. [✔] Banana": the digit, then the label after any checkbox.
-_ROW_RE = re.compile(r"^\s*(?:❯\s*)?(\d+)\.\s+(?:\[[ ✔]\]\s+)?(.*?)\s*$")
+# "❯ 3. No" / "  2. [✔] Banana": the digit, then any checkbox and the label. A short terminal
+# marks the row next to hidden ones with an arrow in the cursor's column ("↓ 2. Banana").
+_ROW_RE = re.compile(r"^\s*(?:[❯↑↓]\s*)?(?P<digit>\d+)\.\s+(?:\[(?P<box>[ ✔])\]\s+)?(?P<label>.*?)\s*$")
 
 
 # A preview box drawn right of the options: 2+ spaces, then its first border character.
@@ -145,12 +155,12 @@ def _row_forms(screen):
         m = _ROW_RE.match(line)
         if not m:
             continue
-        forms = [m.group(2)]
+        forms = [m["label"]]
         for nxt in lines[i + 1:]:
             if not nxt.strip() or _ROW_RE.match(nxt) or _RULE_RE.match(nxt) or "╌" in nxt:
                 break
             forms.append(forms[-1] + " " + nxt.strip())
-        out.append((m.group(1), forms, line.lstrip().startswith("❯")))
+        out.append((m["digit"], forms, line.lstrip().startswith("❯")))
     return out
 
 
@@ -189,7 +199,7 @@ def _digit_for(screen, label, prefix=False, exclude=()):
     labels = [label] if isinstance(label, str) else list(label)
     hits = [d for d, forms, _ in _row_forms(screen) if any(_row_reads(forms, one, prefix, exclude) for one in labels)]
     if len(hits) != 1:
-        raise Mismatch("%r is not on screen" % labels[0])
+        raise Mismatch("%r is not on screen" % labels[0], "option")
     return hits[0]
 
 
@@ -199,6 +209,50 @@ def _row_reads(forms, label, prefix=False, exclude=()):
     if not prefix:
         return label in read
     return any(f.startswith(label) for f in read) and not any(_squash(x) in f for f in read for x in exclude)
+
+
+def _ticked(screen, digit):
+    """Whether the checkbox of the row numbered DIGIT is ticked."""
+    found = [m for m in (_ROW_RE.match(_left_column(line)) for line in screen.splitlines()) if m]
+    boxes = [m["box"] for m in found if m["digit"] == digit and m["box"]]
+    if len(boxes) != 1:
+        raise Mismatch("option %s has no checkbox on screen" % digit, "box")
+    return boxes[0] == "✔"
+
+
+def _text_row(record, dialog, screen):
+    """The digit of the text field the cursor is on, or None. A digit typed there goes in as text."""
+    row = next(((digit, forms) for digit, forms, here in _row_forms(screen) if here), None)
+    if row is None or record.get("agent") != "claude":
+        return None
+    digit, forms = row
+    if record.get("type") == "plan":
+        return None if forms[0].startswith("Yes") else digit
+    options = (dialog or {}).get("options")
+    return digit if options and int(digit) > len(options) else None
+
+
+def _digit_keys(record, step, screen, dialog):
+    """The digit for STEP's row: none when the cursor is already in that text field."""
+    digit = _digit_for(screen, step["digit"], step.get("prefix", False), step.get("exclude", ()))
+    field = _text_row(record, dialog, screen)
+    if field == digit:
+        return []
+    if field:
+        raise Mismatch("the cursor is in a text field", "text-row")
+    return [digit]
+
+
+def _box_keys(record, step, screen, dialog):
+    """The digit that brings STEP's checkbox to the wanted state: none when it is already there."""
+    digit = _digit_for(screen, step["box"], step.get("prefix", False))
+    if _ticked(screen, digit) == step["checked"]:
+        return []
+    if step.get("only_check"):
+        raise Mismatch("%r is not as answered" % step["box"], "box")
+    if _text_row(record, dialog, screen):
+        raise Mismatch("the cursor is in a text field", "text-row")
+    return [digit]
 
 
 def _one_line(text):
@@ -217,6 +271,10 @@ def steps(record, answer):
       {"expect_text": question, "header": str, "options": [label]}
                                    the dialog must ask exactly QUESTION, with these options
       {"digit": label, "prefix"?, "exclude"?}  press the digit shown next to LABEL
+      {"box": label, "checked": bool, "prefix"?, "only_check"?}
+                                   press the digit next to LABEL unless its checkbox is as CHECKED
+                                   says; with only_check, refuse instead
+      {"submit": True}             press Enter, with the cursor on the "Submit" row
       {"move_to": label}           press Down until the cursor is on LABEL's row
       {"key": name}                press a key from KEYS
       {"text": str}                type the text
@@ -257,7 +315,7 @@ def _question_steps(record, answer):
     answers = answer.get("answers")
     if not questions or not isinstance(answers, dict) or set(answers) != {q.get("question") for q in questions}:
         raise ValueError("answers must name every question exactly once")
-    tabs = len(questions) > 1 or any(q.get("multiSelect") for q in questions)
+    reviewed = len(questions) > 1  # Claude 2.1.358 shows no review for one question, multi-select or not
     out, review = [], {}
     headers = {q["question"]: q.get("header") or q["question"] for q in questions}
     for q in questions:
@@ -278,44 +336,63 @@ def _question_steps(record, answer):
         if not chosen or any(c not in labels for c in chosen) or len(set(chosen)) != len(chosen):
             raise ValueError("unknown option for %r" % q["question"])
         if q.get("multiSelect"):
-            # Each digit toggles its box and stays on the tab; Tab moves on.
-            out += [{"digit": c} for c in sorted(chosen, key=labels.index)] + [{"key": "TAB"}]
+            out += _box_steps(labels, chosen, reviewed)
             review[q["question"]] = ", ".join(sorted(chosen, key=labels.index))
         elif len(chosen) == 1:
             out.append({"digit": chosen[0]})  # selects and moves on
             review[q["question"]] = chosen[0]
         else:
             raise ValueError("%r takes one answer" % q["question"])
-    if tabs:
+    if reviewed:
         out += [{"expect": "review"}, {"review": review, "headers": headers}, {"digit": "Submit answers"}]
     return out
 
 
-def resolve(record, step, screen):
-    """The key presses (names from KEYS, or literal text) for STEP on SCREEN.
+def _box_steps(labels, chosen, reviewed):
+    """The steps for a multi-select question. Every box is looked at, since one may have been
+    ticked in the terminal before. Tab then moves on: to the next question or the review, or,
+    without a review, to the "Submit" row. The ticks are read once more before that."""
+    boxes = [{"box": label, "checked": label in chosen} for label in labels]
+    if reviewed:
+        return boxes + [{"key": "TAB"}]
+    ticked = [{**box, "only_check": True} for box in boxes if box["checked"]]
+    other = {"box": "Type something", "prefix": True, "checked": False, "only_check": True}
+    # From the last row back up, as the cursor is near the end by now.
+    return boxes + [other] + ticked[::-1] + [{"key": "TAB"}, {"submit": True}]
+
+
+def resolve(record, step, screen, dialog=None):
+    """The key presses (names from KEYS, or literal text) for STEP on SCREEN. DIALOG is the
+    step that named the dialog being answered.
 
     Raises Mismatch when the screen doesn't fit the step: delivery then stops
     and reports the answer as stale."""
     agent = record.get("agent")
     if step.get("expect") == "input":
         if not idle_box(agent, screen):
-            raise Mismatch("no empty input box on screen")
+            raise Mismatch("no empty input box on screen", "input-box")
         return []
     if "expect" in step:
         if not signature_matches(agent, step["expect"], screen):
-            raise Mismatch("no %s dialog on screen" % step["expect"])
+            raise Mismatch("no %s dialog on screen" % step["expect"], "dialog")
         return []
     if "expect_text" in step:
         _check_question(screen, step)
         return []
     if "digit" in step:
-        return [_digit_for(screen, step["digit"], step.get("prefix", False), step.get("exclude", ()))]
+        return _digit_keys(record, step, screen, dialog)
+    if "box" in step:
+        return _box_keys(record, step, screen, dialog)
+    if "submit" in step:
+        if not _ON_SUBMIT_RE.search(screen):
+            raise Mismatch("the cursor is not on Submit", "submit-row")
+        return ["ENTER"]
     if "move_to" in step:
         found = _row_forms(screen) or [(d, [t], here) for d, t, here in _plain_rows(screen)]
         target = [i for i, (_, forms, _) in enumerate(found) if _row_reads(forms, step["move_to"])]
         cursor = [i for i, (_, _, here) in enumerate(found) if here]
         if len(target) != 1 or len(cursor) != 1 or target[0] < cursor[0]:
-            raise Mismatch("%r is not on screen below the cursor" % step["move_to"])
+            raise Mismatch("%r is not on screen below the cursor" % step["move_to"], "option")
         return ["DOWN"] * (target[0] - cursor[0])
     if "key" in step:
         return [step["key"]]
@@ -324,7 +401,7 @@ def resolve(record, step, screen):
     if "review" in step:
         shown = {_squash(k): _squash(v) for k, v in _review_answers(screen).items()}
         if shown not in _expected_reviews(step):
-            raise Mismatch("review screen lists different answers")
+            raise Mismatch("review screen lists different answers", "review")
         return []
     raise ValueError("unknown step %r" % (step,))
 
@@ -334,24 +411,30 @@ _BAR_RE = re.compile(r"^\s*│ ?")
 
 
 def _menu_start(lines):
-    """Index of the row numbered 1 of the dialog on screen, or None: the first one below the rule
-    Claude draws above a dialog. The transcript above that rule may hold numbered lines, and so
-    may an option's description. A dialog with its top cut off has no rule, nor a transcript."""
-    first = None
+    """Index of the first option of the dialog on screen, or None: the topmost row numbered 1 below
+    the rule Claude draws above a dialog, or the topmost row when 1 is hidden. The transcript above
+    that rule may hold numbered lines, and so may an option's description. A dialog with its top
+    cut off has no rule, nor a transcript."""
+    first = top = None
     for i, line in reversed(list(enumerate(lines))):
         m = _ROW_RE.match(_left_column(line))
-        if m and m.group(1) == "1":
-            first = i
-        elif first is not None and _RULE_RE.match(line):
+        if m:
+            top = i
+            first = i if m["digit"] == "1" else first
+        elif top is not None and _RULE_RE.match(line):
             break
-    return first
+    return top if first is None else first
+
+
+# "↑ 2 more" above the first option on screen, "↓ 3 more" below the last.
+_MORE_ROWS_RE = re.compile(r"^\s*[↑↓] \d+ more\s*$")
 
 
 def _question_above(lines, start):
     """The question the dialog asks: the lines right above its first option, without their bars.
     Without bars it ends at a blank line; with them, a paragraph break has a bar as well."""
     end = start
-    while end and not lines[end - 1].strip():
+    while end and (not lines[end - 1].strip() or _MORE_ROWS_RE.match(lines[end - 1])):
         end -= 1
     barred = bool(end and _BAR_RE.match(lines[end - 1]))
     top = end
@@ -367,7 +450,7 @@ def _check_options(lines, start, step):
     for number, option in enumerate(step.get("options") or [], 1):
         rows_so_numbered = [forms for digit, forms, _ in shown if digit == str(number)]
         if rows_so_numbered and not any(_row_reads(forms, option) for forms in rows_so_numbered):
-            raise Mismatch("the options on screen are different")
+            raise Mismatch("the options on screen are different", "options-differ")
 
 
 def _check_question(screen, step):
@@ -376,16 +459,17 @@ def _check_question(screen, step):
     lines = screen.splitlines()
     start = _menu_start(lines)
     if start is None or _squash(_question_above(lines, start)) != _squash(step["expect_text"]):
-        raise Mismatch("question not on screen")
+        raise Mismatch("question not on screen", "question")
     _check_options(lines, start, step)
 
 
 # --- a dialog taller than the pane ---
 #
-# Claude 2.1.358 then cuts the dialog's top off and says so above the key hints ("↑ 13 more lines").
+# Claude 2.1.358 then cuts the dialog's top off and says so above the key hints ("↑ 13 more lines", or
+# "↑ 11 more lines · +2 more options" when options are hidden too).
 # Page Up scrolls it, with a badge over the last line shown and, at times, the user's last prompt
 # over the first. Ctrl+End, which the badge names, scrolls back down.
-_CUT_RE = re.compile(r"^\s*↑ \d+ more lines?\s*\n(\s*\n)*[^\n]*\besc to cancel\s*$", re.M)
+_CUT_RE = re.compile(r"^\s*↑ \d+ more lines?(?: · [^\n]*)?\n(\s*\n)*[^\n]*\besc to cancel\s*$", re.M)
 _SCROLLED_BADGE = "Waiting for your answer"
 
 
@@ -432,7 +516,53 @@ def join_scrolled(view, below):
     for size in range(min(len(lines), len(known)), 1, -1):
         if lines[-size:] == known[:size] and any(known[:size]):
             return "\n".join(lines[:-size] + known)
-    raise Mismatch("the terminal is too short to show the whole dialog")
+    raise Mismatch("the terminal is too short to show the whole dialog", "too-short")
+
+
+# --- options hidden by a short pane ---
+#
+# Claude 2.1.358 then shows only some options around the cursor. Down and Up move the cursor one
+# option, show its row, stop at the ends and toggle nothing. A question says how many are hidden; a
+# permission or plan dialog doesn't.
+_HIDDEN_RE = re.compile(r"^\s*(?:[↑↓] \d+ more\s*$|(?:↑ \d+ more lines? · )?\+\d+ more options?\b)", re.M)
+_ON_SUBMIT_RE = re.compile(r"^\s*❯\s*Submit\s*$", re.M)
+
+
+def can_move(record, dialog, screen):
+    """Whether SCREEN still shows DIALOG and moving the cursor may show an option that is not on
+    screen, or leave a text field."""
+    if record.get("agent") != "claude" or not dialog or not _ANY_CURSOR_RE.search(screen):
+        return False
+    if "expect_text" not in dialog:
+        return record.get("type") in ("permission", "plan") and signature_matches("claude", dialog["expect"], screen)
+    if not _HIDDEN_RE.search(screen) and not _text_row(record, dialog, screen):
+        return False
+    return _shows_question(screen, dialog)
+
+
+def move_order(record, dialog, step, screen):
+    """The arrow keys to try for STEP's row, the likelier first. Only a guess from the recorded order
+    of the options: the row is still read on screen before its digit is typed."""
+    if _text_row(record, dialog, screen):
+        return ("UP", "DOWN")  # the text field is the last row
+    options = dialog.get("options") or []
+    label = step.get("digit") or step.get("box")
+    wanted = options.index(label) + 1 if label in options else len(options) + 1
+    cursor = next((int(digit) for digit, _, here in _row_forms(screen) if here), len(options) + 2)
+    return ("UP", "DOWN") if options and wanted < cursor else ("DOWN", "UP")
+
+
+_ANY_CURSOR_RE = re.compile(r"^\s*❯\s*(?:\d+\.|Submit|Next)", re.M)
+
+
+def _shows_question(screen, step):
+    if _CUT_RE.search(screen):
+        return _shows_end_of(screen, step)
+    try:
+        _check_question(screen, step)
+    except Mismatch:
+        return False
+    return True
 
 
 def _expected_reviews(step):

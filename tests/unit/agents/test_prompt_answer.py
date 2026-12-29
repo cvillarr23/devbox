@@ -52,6 +52,9 @@ class FakeTerm:
         self.dumps += 1
         return screen(self.current) if self.current else None
 
+    def size(self, pane):
+        return [45, 12]
+
     def press(self, pane, keys):
         for key in keys:
             self.keys.append(key)
@@ -117,7 +120,8 @@ def test_stale_id_is_refused_without_typing():
 
 def test_missing_prompt_is_stale_with_no_prompt():
     term = FakeTerm("permission-bash")
-    assert answer(term, "0-4", {"choice": "yes"}) == {"result": "stale", "prompt": None, "reason": "prompt changed"}
+    assert answer(term, "0-4", {"choice": "yes"}) == {"result": "stale", "prompt": None, "reason": "prompt changed",
+                                                      "code": "prompt-changed"}
     assert term.keys == []
 
 
@@ -248,6 +252,120 @@ def test_an_answer_that_stops_part_way_says_what_was_typed():
         "Zellij test: Make it step 1 of the plan", "Last viewer: Type something", "Last viewer: " + LONG]
 
 
+# --- options hidden by a short terminal ---------------------------------------
+
+SHORT = "a longer answer that goes over some lines on a phone"
+MOVES = ("UP", "DOWN", "PAGE_UP", "CTRL_END")
+
+
+def short(name):
+    """(term, record, answer) of a recorded walk "<questions>-<pick>-<size>": the last option, or free text;
+    a multi-select always takes its first and last option."""
+    questions, pick = name.split("-")[:2]
+    asked_now = json.loads((WALKS / "short-questions.json").read_text())[questions]
+    record = agent_state.write_prompt("s1", "0", "claude", "question", question={"questions": asked_now})
+    picks = {q["question"]: _short_pick([o["label"] for o in q["options"]], q["multiSelect"], pick) for q in asked_now}
+    return Walk("short-" + name), record, {"answers": picks}
+
+
+def _short_pick(labels, multi, pick):
+    if multi:
+        return [labels[0], labels[-1]]
+    return {"text": SHORT} if pick == "text" else labels[-1]
+
+
+@pytest.mark.parametrize("name, typed", [
+    ("single-last-45x12", ["4"]),
+    ("single-last-45x16", ["4"]),
+    ("single-text-45x12", [SHORT, "ENTER"]),
+    ("single-text-45x16", [SHORT, "ENTER"]),
+    ("single-last-45x16-from-text-row", ["4"]),
+    ("multi-last-45x12", ["1", "4", "TAB", "ENTER"]),
+    ("multi-last-45x16", ["1", "4", "TAB", "ENTER"]),
+    ("multi-last-60x40", ["1", "4", "TAB", "ENTER"]),
+    ("multi-last-60x40-ticked", ["1", "2", "4", "TAB", "ENTER"]),
+    ("four-last-48x22", ["4", "1", "4", "TAB", "2", "2", "1"]),
+    ("four-text-48x22", [SHORT, "ENTER", "1", "4", "TAB", "3", SHORT, "ENTER", "3", SHORT, "ENTER", "1"]),
+])
+def test_a_question_is_answered_when_a_short_terminal_hides_options(name, typed):
+    term, record, given = short(name)
+    assert answer(term, record["id"], given)["result"] == "delivered"
+    assert [k for k in term.keys if k not in MOVES] == typed
+    assert term.at == len(term.frames) - 1
+
+
+@pytest.mark.parametrize("name, kind, given, typed", [
+    ("perm-no-45x8", "permission", {"choice": "no"}, ["4"]),
+    ("plan-feedback-45x12", "plan", {"choice": "feedback", "text": SHORT}, [SHORT, "ENTER"]),
+    ("plan-yes_auto-45x12-from-text-row", "plan", {"choice": "yes_auto"}, ["1"]),
+])
+def test_a_permission_or_plan_is_answered_when_only_one_choice_shows(name, kind, given, typed):
+    record = agent_state.write_prompt("s1", "0", "claude", kind, **{kind: {"text": "…"}})
+    term = Walk("short-" + name)
+    assert answer(term, record["id"], given)["result"] == "delivered"
+    assert [k for k in term.keys if k not in MOVES] == typed
+
+
+def test_a_dialog_that_changes_while_the_cursor_moves_gets_nothing_more():
+    term, record, given = short("single-last-45x16")
+    term.frames[2][1] = screen("permission-bash")
+    result = answer(term, record["id"], given)
+    assert (result["result"], result["code"], result["typed"], term.keys) == ("stale", "changed", [], ["DOWN", "DOWN"])
+
+
+def test_another_option_beside_the_number_is_refused():
+    """The row that comes into view is read; its number isn't taken from the option's place in the list."""
+    term, record, given = short("single-last-45x16")
+    term.frames = [[key, shown.replace("Hand held", "Tied to a drone")] for key, shown in term.frames]
+    result = answer(term, record["id"], given)
+    assert result["result"] == "stale" and result["typed"] == [] and "4" not in term.keys
+
+
+def test_moves_stop_when_the_wanted_option_never_shows():
+    term, record, given = short("single-last-45x16")
+    term.press = lambda pane, keys: term.keys.extend(keys) or True
+    result = answer(term, record["id"], given)
+    assert (result["code"], result["size"], result["typed"]) == ("option", [45, 12], [])
+    assert term.keys == ["DOWN", "DOWN", "UP", "UP"]
+
+
+def test_a_box_ticked_wrongly_stops_a_lone_multi_select_before_it_is_sent():
+    """There is no review screen to catch it."""
+    term, record, given = short("multi-last-60x40")
+    term.frames[2][1] = term.frames[2][1].replace("4. [✔]", "4. [ ]")
+    result = answer(term, record["id"], given)
+    assert (result["result"], result["code"], term.keys) == ("stale", "box", ["1", "4"])
+
+
+@pytest.mark.parametrize("result, line", [
+    ({"result": "stale", "reason": "'Secret plan' is not on screen", "prompt_type": "question", "code": "option",
+      "size": [45, 12]}, "Answer refused in s1: type=question code=option size=45x12"),
+    ({"result": "stale", "reason": "Secret", "prompt_type": "Secret", "code": "Secret", "size": ["Secret", 1]},
+     "Answer refused in s1: type=unknown code=unknown size=unknown"),
+    ({"result": "failed", "code": ["Secret"], "size": "Secret"},
+     "Answer refused in s1: type=unknown code=unknown size=unknown"),
+    ({"result": "busy", "code": "busy"}, None),
+    ({"result": "delivered"}, None),
+])
+def test_a_refused_answer_is_logged_without_any_text_of_the_dialog(monkeypatch, capsys, result, line):
+    rt = runtime.Runtime()
+    rt.sessions["s1"] = {"target": {"type": "local"}}
+    monkeypatch.setattr(prompt_answer, "answer", lambda *args: result)
+    assert asyncio.run(rt.user_action("s1", "answer", {"prompt_id": "0-1", "answer": {}})) == result
+    assert capsys.readouterr().out.splitlines() == ([line] if line else [])
+
+
+def test_the_pane_size_is_read_from_zellij(monkeypatch):
+    panes = [{"id": 0, "is_plugin": True, "pane_content_columns": 1, "pane_content_rows": 1},
+             {"id": 0, "is_plugin": False, "pane_content_columns": 45, "pane_content_rows": 12}]
+    listed = {"text": json.dumps(panes)}
+    monkeypatch.setattr(pane_input, "_action", lambda session, *args: listed["text"])
+    assert pane_input._Pane("s1").size("0") == [45, 12]
+    assert pane_input._Pane("s1").size("7") is None
+    for listed["text"] in (None, "not json", '[{"id": 0}]'):
+        assert pane_input._Pane("s1").size("0") is None
+
+
 def test_a_redrawing_screen_is_looked_at_again_before_refusing():
     record = permission()
     term = FakeTerm(None)
@@ -374,7 +492,7 @@ def test_answer_and_nudge_wait_while_the_user_types(monkeypatch):
     record = permission()
     store.take_typing("s1", "tab-a")
     term = FakeTerm("permission-bash")
-    assert answer(term, record["id"], {"choice": "yes"}) == {"result": "busy", "reason": "user typing"}
+    assert answer(term, record["id"], {"choice": "yes"}) == {"result": "busy", "reason": "user typing", "code": "busy"}
     assert term.keys == [] and agent_state.read_prompt("s1", "0")["status"] == "pending"
     monkeypatch.setattr(pane_input, "attached", term.attach)
     assert pane_input.type_line("s1", "0", "hi") is False and term.keys == []
@@ -440,7 +558,7 @@ def test_helper_takes_the_lease_from_the_answer_not_a_stale_snapshot(monkeypatch
     store.set_typing("s1", {"holder": "tab-a", "ttl": 10})  # mirrored by the last snapshot
     busy = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"},
                        "typing": {"holder": "tab-b", "ttl": 10}})
-    assert busy == {"result": "busy", "reason": "user typing"} and term.keys == []
+    assert busy == {"result": "busy", "reason": "user typing", "code": "busy"} and term.keys == []
     result = remote.rpc({"operation": "answer", "session": "s1", "prompt_id": record["id"], "answer": {"choice": "yes"},
                          "typing": None})
     assert result["result"] == "delivered" and term.keys == ["1"]

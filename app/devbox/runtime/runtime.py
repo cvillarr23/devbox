@@ -50,6 +50,7 @@ from devbox.store import settings_registry
 from devbox.ci import pr_watcher
 from devbox.agents import git_status
 from devbox.agents import prompt_answer
+from devbox.agents import prompt_templates
 from devbox.runtime import status_hub
 from devbox.runtime import succession
 from devbox.runtime import target_archive
@@ -367,6 +368,21 @@ def _no_zellij_session(exc):
 
 def _chunks(text, size):
     return [text[i:i + size] for i in range(0, len(text), size)] or ['']
+
+
+def _refused_line(name, result):
+    """The log line for an answer that wasn't delivered. RESULT can come from a target's helper, which
+    is not trusted and may be older, so only known words and numbers are printed: never its `reason`,
+    which can quote the question."""
+    kind, code, size = result.get('prompt_type'), result.get('code'), result.get('size')
+    return 'Answer refused in %s: type=%s code=%s size=%s' % (
+        name, kind if kind in agent_state.PROMPT_TYPES else 'unknown',
+        code if isinstance(code, str) and code in prompt_templates.CODES else 'unknown',
+        '%dx%d' % tuple(size) if _is_size(size) else 'unknown')
+
+
+def _is_size(value):
+    return isinstance(value, list) and len(value) == 2 and all(type(n) is int and 0 < n < 10000 for n in value)
 
 
 class Runtime:
@@ -2014,7 +2030,13 @@ class Runtime:
     async def user_action(self, name, operation, args):
         """Run a user action (`answer` or `input`, see prompt_answer) where NAME's Zellij runs.
 
-        Only the dashboard's user-action routes call this; it is not in OPERATIONS."""
+        Not in OPERATIONS: agents reach it only through delegated_answer, for a descendant's plan."""
+        result = await self._run_user_action(name, operation, args)
+        if result.get('result') not in ('delivered', 'busy'):
+            print(_refused_line(name, result), flush=True)
+        return result
+
+    async def _run_user_action(self, name, operation, args):
         entry = self.sessions[name]
         if entry['target']['type'] == 'local':
             if operation == 'answer':

@@ -1,0 +1,130 @@
+{
+ "single": [
+  {
+   "question": "Where should the camera stand when it takes the pictures of the beans, given that the light has to stay the same from one day to the next?",
+   "header": "Station",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Light pad station (Recommended)",
+     "description": "Camera on a stand over a light pad in the workshop, with the lamp fixed so every shot has the same light."
+    },
+    {
+     "label": "Over the grinder",
+     "description": "Closest to the work, but dust gets on the lens and the grinder shakes the stand."
+    },
+    {
+     "label": "Beside the scale",
+     "description": "Uses the shelf that is there now. The window gives changing light."
+    },
+    {
+     "label": "Hand held",
+     "description": "No stand at all. Every picture is a bit different."
+    }
+   ]
+  }
+ ],
+ "multi": [
+  {
+   "question": "Which of these parts should the first version have, if only the useful ones are built now?",
+   "header": "Parts",
+   "multiSelect": true,
+   "options": [
+    {
+     "label": "Colour reading",
+     "description": "Camera on a stand over a light pad in the workshop, with the lamp fixed so every shot has the same light."
+    },
+    {
+     "label": "Size count",
+     "description": "Counts the beans on the pad and gives the spread of their sizes."
+    },
+    {
+     "label": "Defect list",
+     "description": "Marks broken and burnt beans in the picture, for the user to check."
+    },
+    {
+     "label": "History page",
+     "description": "Shows the readings of the last weeks."
+    }
+   ]
+  }
+ ],
+ "four": [
+  {
+   "question": "Which roast should the first bag be, if only one can be sent before the weekend?",
+   "header": "Roast",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "A light roast from the small farm",
+     "description": "It keeps the fruit taste, but it needs a finer grind and more care with the water. It was picked last week, so it has to rest for some days before the taste is even from cup to cup."
+    },
+    {
+     "label": "A medium roast that suits most machines",
+     "description": "It is the safe choice, and the notes from last month can be used again as they are. The bag can go out on the same day, and a second one can follow when the first has been judged by everyone."
+    },
+    {
+     "label": "A dark roast for milk drinks",
+     "description": "It hides small faults in the beans, and it is ready to drink after only two days. It says little about the farm, though, so the notes would be hard to compare with those of the other bags."
+    },
+    {
+     "label": "No bag this week",
+     "description": "Wait until the new scale is here, so that the weights in the notes can be trusted. The people who wait for a bag get a short message now, with the day on which the next one will be sent."
+    }
+   ]
+  },
+  {
+   "question": "Which of these parts should the first version have, if only the useful ones are built now?",
+   "header": "Parts",
+   "multiSelect": true,
+   "options": [
+    {
+     "label": "Colour reading",
+     "description": "Camera on a stand over a light pad in the workshop, with the lamp fixed so every shot has the same light."
+    },
+    {
+     "label": "Size count",
+     "description": "Counts the beans on the pad and gives the spread of their sizes."
+    },
+    {
+     "label": "Defect list",
+     "description": "Marks broken and burnt beans in the picture, for the user to check."
+    },
+    {
+     "label": "History page",
+     "description": "Shows the readings of the last weeks."
+    }
+   ]
+  },
+  {
+   "question": "What should happen to old pictures?",
+   "header": "Pictures",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Keep them all",
+     "description": "Needs more disk space over time."
+    },
+    {
+     "label": "Delete after a month",
+     "description": "The readings stay, only the pictures go."
+    }
+   ]
+  },
+  {
+   "question": "Who can open the page?",
+   "header": "Access",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Only me",
+     "description": "Behind the login."
+    },
+    {
+     "label": "Everyone at home",
+     "description": "No login on the home network."
+    }
+   ]
+  }
+ ]
+}

@@ -11,6 +11,7 @@ one a prompt answer holds for its whole claim, look and type sequence.
 import contextlib
 import fcntl
 import functools
+import json
 import os
 import pty
 import re
@@ -206,6 +207,15 @@ class _Pane:
             return None
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+    def size(self, pane):
+        """[columns, rows] of PANE's text, or None: Zellij before 0.44 doesn't list panes."""
+        try:
+            panes = json.loads(_action(self.session, "list-panes", "--json") or "[]")
+            return next(([p["pane_content_columns"], p["pane_content_rows"]] for p in panes
+                         if not p["is_plugin"] and str(p["id"]) == str(pane)), None)
+        except (ValueError, KeyError, TypeError):
+            return None
 
     def press(self, pane, keys):
         """Send KEYS to PANE, in order: names from prompt_templates.KEYS, or literal text.
