@@ -9,6 +9,7 @@ on:
       - 'desktop/Cargo.lock'
       - 'desktop/rust-toolchain.toml'
       - 'docs/api.md'
+      - 'config/layout.kdl'
       - 'app/devbox/gateway/**'
       - 'requirements.txt'
       - 'Dockerfile'
