@@ -22,7 +22,7 @@ Status: accepted (2026-12-29). This is the decision record for the desktop app e
 
 ### Toolkit: Tauri 2
 
-Most of the app is text, cards and forms, which the dashboard already has as web components. Tauri reuses them and gives the network and the secrets to a Rust core. On macOS it met every limit that was measured, typing only with the WebKit switch on, apart from the two left out of the choice (see [Measurements](#measurements)). Tauri 3 was an alpha at the time of the decision, so the app starts on 2.x.
+Most of the app is text, cards and forms, which the dashboard already has as web components. Tauri reuses them and gives the network and the secrets to a Rust core. On macOS it met every limit that was measured, apart from the two left out of the choice (see [Measurements](#measurements)). When the Mac halves its drawing rate, as in Low Power Mode, typing passes only with the WebKit switch. Tauri 3 was an alpha at the time of the decision, so the app starts on 2.x.
 
 ### Terminal: xterm.js with WebGL
 
@@ -38,9 +38,9 @@ macOS 13 and WebKitGTK 4.1 are the oldest versions the app aims for, not version
 
 ### What was not chosen
 
-- **Electron with the same page.** It was quicker at typing on both Linux machines, about equal to Tauri with the switch on the Mac, and needs no private call. It brings its own Chromium, which the app would have to keep patched with its own releases, and used more memory on the Mac (342 MB against 178 with eight idle panes). It is the fallback if a system's web view fails.
+- **Electron with the same page.** It was quicker at typing on both Linux machines, about equal to Tauri on the Mac at the full drawing rate, and needs no private call. It brings its own Chromium, which the app would have to keep patched with its own releases, and used more memory on the Mac (342 MB against 178 with eight idle panes). It is the fallback if a system's web view fails.
 - **A native window (gpui and alacritty_terminal).** It used the least memory and took in raw output fastest. Every card, form, theme, text input method and accessibility feature would have to be built again on a toolkit that is before 1.0.
-- **A mix: native terminals inside a Tauri window.** This was the plan if Tauri missed a limit on macOS. It did miss one until the switch was on. The mix stays possible behind `TerminalSurface`, and it was not built or measured.
+- **A mix: native terminals inside a Tauri window.** This was the plan if Tauri missed a limit on macOS. It did miss one while the Mac drew at half rate, and the switch fixed that. The mix stays possible behind `TerminalSurface`, and it was not built or measured.
 
 ## How it fits together
 
@@ -89,9 +89,16 @@ These come from the prototype and from the gateway's contract.
 
 ### The WebKit switch
 
-WebKit draws pages at about 60 frames a second by default, even on a 120 Hz display. It halves the rate in some conditions, such as Low Power Mode or a hot machine. On the test Mac plain Tauri drew every 33 ms, about 30 frames a second, and missed the typing limit. Low Power Mode was probably on during that run, but this was not confirmed.
+WebKit draws pages at about 60 frames a second by default, even on a 120 Hz display. It halves the rate in some conditions, such as Low Power Mode or a hot machine. The time between frames on the test Mac:
 
-The preference is called `PreferPageRenderingUpdatesNear60FPSEnabled` and has no public API. The app turns it off through `+[WKPreferences _features]` and `-[WKPreferences _setEnabled:forFeature:]`. With it off, the same Mac drew every 17 ms and typing passed.
+| | Low Power Mode off (run 4) | Half rate (run 3) |
+|---|---|---|
+| Plain Tauri | 17 ms; typing 9 ms at p95, pass | 33 ms; typing 21 ms, **miss** |
+| With the switch | 8 ms; typing 8 ms, pass | 17 ms; typing 8 ms, pass |
+
+Low Power Mode was very probably on in run 3: every rate is half of run 4's, and the battery was low. The kit did not record it.
+
+So the app does not need the switch in normal use, where it only makes motion smoother. It needs it to keep typing within the limit at half rate. The preference is called `PreferPageRenderingUpdatesNear60FPSEnabled` and has no public API. The app turns it off through `+[WKPreferences _features]` and `-[WKPreferences _setEnabled:forFeature:]`.
 
 - **Check first.** Ask `respondsToSelector` before each call and look the feature up by name. If either is missing, leave it. The app then only draws more slowly.
 - **Not for the App Store,** which refuses private calls. The app is not planned for it.
@@ -148,7 +155,7 @@ The machines:
 
 ### macOS
 
-Typing and the flood are from run 3, against a gateway on the same Mac, the middle of three rounds. The other rows are from run 1, over Wi-Fi and without the switch.
+Typing and the flood are from run 3, at half the drawing rate, against a gateway on the same Mac, the middle of three rounds. The other rows are from run 1, over Wi-Fi and without the switch.
 
 | Measure | Limit | Tauri with the switch | Tauri without | Native | Electron | Dashboard |
 |---|---|---|---|---|---|---|
@@ -161,19 +168,20 @@ Typing and the flood are from run 3, against a gateway on the same Mac, the midd
 | Wrong sizes in 20 resizes | 0 | not measured | 0, pass | not measured | 0 | not measured |
 | Return to a detached terminal, p50 | 300 ms, left out | not measured | 565 ms, miss | not measured | 845 ms | not measured |
 
-By hand in Tauri: copy, copy with Option held, paste and Option as Meta work. Box lines and other symbols draw correctly. **Japanese input was not measured,** so #273 must check it.
+By hand in Tauri: copy, copy with Option held, paste and Option as Meta work, and emoji and the Powerline symbol draw whole. The lines between Zellij's panes draw unbroken in a screenshot. The outer frame was missing because the prototype's gateway had Zellij settings from before devbox asked for full frames. The box in the prototype's own sample text was not confirmed, so #273 checks it. **Japanese input was not measured.**
 
 The build with the switch was also marked as made with the macOS 26 SDK. That mark alone changed nothing (33 ms between frames); the switch alone gave the same 17 ms.
 
-All three Mac runs, key to screen at p95 and then during the flood:
+All four Mac runs, key to screen at p95 and then during the flood:
 
 | Run | Dashboard | Tauri without | Tauri with | Native | Electron |
 |---|---|---|---|---|---|
 | 1, gateway over Wi-Fi | 53.9 / 151.9 ms | 22 / 115 ms | not built | 54.1 / 107.6 ms | 56.6 / 116.5 ms |
 | 2, gateway on the Mac | 7.7 / 10.3 ms | 21 / 36 ms | not built | 12.0 / 34.8 ms | 8.7 / 11.6 ms |
-| 3, gateway on the Mac | 7 / 10.5 ms | 21 / 36 ms | 8 / 19 ms | 13.4 / 34.2 ms | not measured |
+| 3, gateway on the Mac, half rate | 7 / 10.5 ms | 21 / 36 ms | 8 / 19 ms | 13.4 / 34.2 ms | not measured |
+| 4, gateway on the Mac, Low Power Mode off | 7.3 / 10.4 ms | 9 / 19 ms | 8 / 11 ms | 11.8 / 9.6 ms | not measured |
 
-Run 1 does not settle typing or the flood. The network alone took between 22 and 44 ms at p95 from one candidate to the next, and all of them went over the flood limit except Tauri's DOM renderer (68 ms). The dashboard did not finish the flood within the time allowed. In run 2 Tauri missed typing in all three rounds, which led to the switch.
+Run 1 does not settle typing or the flood. The network alone took between 22 and 44 ms at p95 from one candidate to the next, and all of them went over the flood limit except Tauri's DOM renderer (68 ms). The dashboard did not finish the flood within the time allowed. In run 2 Tauri missed typing in all three rounds, which led to the switch. Run 4 is a single round, made to see the effect of Low Power Mode.
 
 ### Linux
 
@@ -213,7 +221,7 @@ The gateway and the network alone took 499 ms of the 526 on the desktop, and abo
 
 - The route through Cloudflare.
 - Ligatures.
-- Tauri with the switch in normal power mode, where it may draw faster than every 17 ms.
+- Japanese input. The prototype's tester does not use it.
 - Eight idle panes with the switch on, which could use more power.
 - A Linux machine with an NVIDIA GPU.
 
@@ -221,11 +229,11 @@ The gateway and the network alone took 499 ms of the 526 on the desktop, and abo
 
 | Risk | What we do about it |
 |---|---|
-| A macOS update removes the WebKit switch | The app skips it and draws more slowly. If typing then bothers people, a native renderer behind `TerminalSurface`, or Electron |
+| A macOS update removes the WebKit switch | The app skips it. Typing stays within the limit except at half rate. If that bothers people, a native renderer behind `TerminalSurface`, or Electron |
 | The switch costs battery | #273 measures eight idle panes with it on, against the same limits. If it misses them, leave it off in Low Power Mode or make it a setting |
 | WebKitGTK is slow or draws badly on some Linux machines | The DOM renderer where WebGL is missing. After that the same page in Electron on Linux, or Tauri's Chromium runtime once it is stable |
 | Typing on older Linux laptops is over the limit | Accepted: 5 ms. The same fallback if people notice it |
-| Japanese input fails in a web view | #273 checks it on macOS before it merges. xterm.js handles input methods in the page, so the fix would be there |
+| Japanese or other composed input fails in a web view | Not known to work. #273 tries it, but it holds nothing up. xterm.js handles input methods in the page, so a fix would be there |
 | The Access sign-in fails its security review | Tokens ship first. Gateways that accept only Access wait |
 | macOS asks for the keychain after each update | Accepted for now. A Developer ID ends it; a free certificate may |
 | Returning to a terminal that let go is slow | The last image shows at once, hidden terminals stay connected, and #786 shortens the gateway's part |
