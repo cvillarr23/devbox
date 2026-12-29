@@ -506,11 +506,12 @@ def test_older_protocol_is_refused_with_a_clear_error(monkeypatch):
 def test_helper_reports_release_version():
     from devbox.install import release
     from devbox.remote import remote
+    from devbox.runtime import spawn
     import shutil
     if not (shutil.which('zellij') and shutil.which('python3')):
         pytest.skip('hello needs zellij')
     assert remote.rpc({'operation': 'hello'}) == {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL,
-                                                  'features': list(release.FEATURES)}
+                                                  'features': [f for f in release.FEATURES if f != 'watch' or spawn.can_watch()]}
 
 
 def test_mismatch_without_auto_bootstrap_warns_and_connects(monkeypatch, capsys):

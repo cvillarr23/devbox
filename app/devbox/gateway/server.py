@@ -664,6 +664,11 @@ def _viewer_id(request):
     return viewer_id if terminal_viewers.valid_id(viewer_id) else None
 
 
+def _terminal_query(request):
+    """The query ttyd gets: without the viewer, and without `arg`, which ttyd passes to the terminal's command."""
+    return request.rel_url.without_query_params('viewer', 'arg').query_string
+
+
 async def proxy(request):
     rt = request.app['runtime']
     if request.path.startswith('/browser/'):
@@ -679,7 +684,7 @@ async def proxy(request):
         session_name, entry = next(((n, v) for n, v in rt.sessions.items() if v['port'] == port), (None, None))
         if not entry or entry['connection'] != 'connected':
             raise web.HTTPServiceUnavailable(text='Session is disconnected. Reconnect it from its page.')
-        path, query = request.path, request.rel_url.without_query_params('viewer').query_string
+        path, query = request.path, _terminal_query(request)
         env_type = (entry.get('target') or {}).get('type', 'unknown')
         if _is_terminal_page(request):
             return await _terminal_page(request, entry, port)
