@@ -139,11 +139,56 @@ function EpicNode({n, common}) {
   `;
 }
 
+const isSession = (n) => n.kind === 'session';
+
 /** What a click on node N does: select it, or open it when it is already selected. */
 export const nodeClick = (n, selected, onSelect, onOpen) => () => {
   if (selected && onOpen) onOpen(n);
   else if (onSelect) onSelect(n.id);
 };
+
+function SubagentNode({n, common}) {
+  return html`
+    <button type="button" ...${common} aria-label=${`Subagent ${n.label}`}>
+      <${Icon} n="bot" />
+      <span class="tt">${n.label}</span>
+    </button>
+  `;
+}
+
+function WorkItemNode({n, common}) {
+  const jira = n.wi.kind === 'jira';
+  return html`
+    <button type="button" ...${common} aria-label=${`${jira ? 'Jira issue' : 'GitHub issue'} ${n.key}`}>
+      <${Icon} n=${jira ? 'jira' : 'issue'} />
+      <span class="tt">${n.label}</span>
+    </button>
+  `;
+}
+
+function PRNode({n, common}) {
+  const pr = n.pr;
+  const checks = pr.checks ? ', checks ' + pr.checks : '';
+  return html`
+    <button
+      type="button"
+      ...${common}
+      title=${pr.title || undefined}
+      aria-label=${`PR ${pr.repo}#${pr.n}, ${pr.state}${checks}`}
+    >
+      <span class=${cx('st', pr.state)}><${Icon} n=${PR_ICON[pr.state] || 'pr'} /></span>
+      <span class="tt">${n.label}</span>
+      ${
+        pr.checks &&
+        html`
+          <span class=${cx('ck', pr.checks)}><${Icon} n=${CHECK_ICON[pr.checks]} size="13px" /></span>
+        `
+      }
+    </button>
+  `;
+}
+
+const NODES = {session: SessionNode, epic: EpicNode, subagent: SubagentNode, wi: WorkItemNode, pr: PRNode};
 
 /** One node: a session, a work item, an epic, a PR, a subagent or a repo box. Every node but a repo
  * box is a button, so Tab reaches it; a click or Enter selects it, and another opens it (onOpen). */
@@ -158,53 +203,20 @@ export function GraphNode({n, selected, dim, onSelect, onOpen}) {
     'aria-pressed': String(!!selected),
     onClick: nodeClick(n, selected, onSelect, onOpen),
   };
-  if (n.kind === 'session')
-    return html`
-      <${SessionNode} n=${n} common=${common} />
-    `;
-  if (n.kind === 'epic')
-    return html`
-      <${EpicNode} n=${n} common=${common} />
-    `;
-  if (n.kind === 'subagent')
-    return html`
-      <button type="button" ...${common} aria-label=${`Subagent ${n.label}`}>
-        <${Icon} n="bot" />
-        <span class="tt">${n.label}</span>
-      </button>
-    `;
-  if (n.kind === 'wi') {
-    const jira = n.wi.kind === 'jira';
-    return html`
-      <button type="button" ...${common} aria-label=${`${jira ? 'Jira issue' : 'GitHub issue'} ${n.key}`}>
-        <${Icon} n=${jira ? 'jira' : 'issue'} />
-        <span class="tt">${n.label}</span>
-      </button>
-    `;
-  }
-  const pr = n.pr;
   return html`
-    <button
-      type="button"
-      ...${common}
-      title=${pr.title || undefined}
-      aria-label=${`PR ${pr.repo}#${pr.n}, ${pr.state}${pr.checks ? ', checks ' + pr.checks : ''}`}
-    >
-      <span class=${cx('st', pr.state)}><${Icon} n=${PR_ICON[pr.state] || 'pr'} /></span>
-      <span class="tt">${n.label}</span>
-      ${
-        pr.checks &&
-        html`
-          <span class=${cx('ck', pr.checks)}><${Icon} n=${CHECK_ICON[pr.checks]} size="13px" /></span>
-        `
-      }
-    </button>
+    <${NODES[n.kind]} n=${n} common=${common} />
   `;
 }
 
 // A blocking link, between issues or between efforts on the board, is red; any other link is muted.
 const blocking = (e) => e.kind === 'dep' || (e.kind === 'relates' && e.label === 'blocks');
 const ARROWED = new Set(['relates', 'dep']);
+
+// The marker at the end of edge E, or undefined for an edge without an arrow.
+function arrowOf(e) {
+  if (!ARROWED.has(e.kind)) return undefined;
+  return blocking(e) ? 'url(#dx-garrow-bad)' : 'url(#dx-garrow)';
+}
 
 /** One edge: parent session (solid), works on or opened (light), part of an epic (dotted), a blocking
  * link (red, dashed, arrowed), any other link between issues (dashed, arrowed) and an earlier PM to the
@@ -214,12 +226,11 @@ export function GraphEdge({e, dim}) {
     return html`
       <${MessageEdge} e=${e} dim=${dim} />
     `;
-  const marker = ARROWED.has(e.kind) ? (blocking(e) ? 'url(#dx-garrow-bad)' : 'url(#dx-garrow)') : undefined;
   return html`
     <path
       class=${cx('dx-gedge', e.kind, blocking(e) && 'blocks', e.hist && 'hist', dim && 'dim')}
       d=${e.d}
-      marker-end=${marker}
+      marker-end=${arrowOf(e)}
     >
       <title>${e.label || ''}</title>
     </path>
@@ -250,7 +261,7 @@ function MessageEdge({e, dim}) {
 
 /** What LAYOUT draws, for the legend: which edge styles and halos appear. */
 export function legendOf(layout) {
-  const sessions = layout.nodes.filter((n) => n.kind === 'session').map((n) => n.session);
+  const sessions = layout.nodes.filter(isSession).map((n) => n.session);
   return {
     blocks: layout.edges.some(blocking),
     relates: layout.edges.some((e) => e.kind === 'relates' && !blocking(e)),
@@ -262,82 +273,34 @@ export function legendOf(layout) {
   };
 }
 
-/** The legend. has: {blocks, relates, epic, soon, messages, hist, preceded} turns on the entries for what the graph draws. */
+// The legend in order: the mark's class, its text, and the flag of legendOf() that shows it (always, without one).
+const LEGEND = [
+  ['ln parent', 'parent session'],
+  ['ln link', 'works on, opened'],
+  ['ln epic', 'part of epic', 'epic'],
+  ['ln blocks', 'blocks', 'blocks'],
+  ['ln relates', 'relates to', 'relates'],
+  ['ln msg', 'messages', 'messages'],
+  ['ring waiting', 'needs you'],
+  ['ring soon', 'check soon', 'soon'],
+  ['ln preceded', 'preceded by', 'preceded'],
+  ['ring hist', 'ended', 'hist'],
+];
+
+/** The legend. has: {blocks, relates, epic, soon, messages, hist, preceded} turns on the entries for what
+ * the graph draws. */
 export function GraphLegend({has = {}}) {
+  const shown = LEGEND.filter(([, , flag]) => !flag || has[flag]);
   return html`
     <div class="dx-glegend" aria-label="Legend">
-      <span>
-        <i class="ln parent"></i>
-        parent session
-      </span>
-      <span>
-        <i class="ln link"></i>
-        works on, opened
-      </span>
-      ${
-        has.epic &&
-        html`
-          <span>
-            <i class="ln epic"></i>
-            part of epic
+      ${shown.map(
+        ([mark, text]) => html`
+          <span key=${mark}>
+            <i class=${mark}></i>
+            ${text}
           </span>
-        `
-      }${
-        has.blocks &&
-        html`
-          <span>
-            <i class="ln blocks"></i>
-            blocks
-          </span>
-        `
-      }
-      ${
-        has.relates &&
-        html`
-          <span>
-            <i class="ln relates"></i>
-            relates to
-          </span>
-        `
-      }${
-        has.messages &&
-        html`
-          <span>
-            <i class="ln msg"></i>
-            messages
-          </span>
-        `
-      }
-      <span>
-        <i class="ring waiting"></i>
-        needs you
-      </span>
-      ${
-        has.soon &&
-        html`
-          <span>
-            <i class="ring soon"></i>
-            check soon
-          </span>
-        `
-      }${
-        has.preceded &&
-        html`
-          <span>
-            <i class="ln preceded"></i>
-            preceded by
-          </span>
-        `
-      }
-      ${
-        has.hist &&
-        html`
-          <span>
-            <i class="ring hist"></i>
-            ended
-          </span>
-        `
-      }
+        `,
+      )}
     </div>
   `;
 }
@@ -386,14 +349,29 @@ export function GraphHistory({range, onRange, last = '7d'}) {
 
 const clampZoom = (z) => Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round(z * 100) / 100));
 
+function LaneFold({name, folded, onToggle}) {
+  const action = folded ? 'Unfold' : 'Fold';
+  return html`
+    <button
+      type="button"
+      class="ln-fold"
+      aria-expanded=${String(!folded)}
+      aria-label=${`${action} the ${name} lane`}
+      onClick=${() => onToggle(name)}
+    >
+      <${Icon} n=${folded ? 'right' : 'chev'} />
+      ${action}
+    </button>
+  `;
+}
+
 /** A lane's band behind its tree, named for its PM, with the PM's roll-up. A lane big enough to start
  * folded has a button that folds it to its PM or unfolds it again (fold: {big, collapsed, onToggle}).
  * The unnamed lane (nodes no session reaches) has no band. */
 function GraphLane({lane, width, pm, fold}) {
   if (!lane.root) return null;
   const sums = pm && rollupText(pm.session.rollup);
-  const big = fold && fold.big && fold.big.has(lane.root),
-    folded = big && fold.collapsed.has(lane.root);
+  const foldable = fold && fold.big && fold.big.has(lane.root);
   return html`
     <div class="dx-glane" style=${{top: lane.y + 'px', height: lane.h + 'px', width: width + 'px'}}>
       <span class="ln-name">
@@ -405,18 +383,9 @@ function GraphLane({lane, width, pm, fold}) {
           `
         }
         ${
-          big &&
+          foldable &&
           html`
-            <button
-              type="button"
-              class="ln-fold"
-              aria-expanded=${String(!folded)}
-              aria-label=${`${folded ? 'Unfold' : 'Fold'} the ${lane.root} lane`}
-              onClick=${() => fold.onToggle(lane.root)}
-            >
-              <${Icon} n=${folded ? 'right' : 'chev'} />
-              ${folded ? 'Unfold' : 'Fold'}
-            </button>
+            <${LaneFold} name=${lane.root} folded=${fold.collapsed.has(lane.root)} onToggle=${fold.onToggle} />
           `
         }
       </span>
@@ -468,6 +437,78 @@ export function startPan(el, e) {
   ends.forEach((t) => el.addEventListener(t, up));
 }
 
+function ArrowMarker({id, tone}) {
+  return html`
+    <marker
+      id=${id}
+      class=${tone}
+      viewBox="0 0 10 10"
+      refX="9"
+      refY="5"
+      markerWidth="6"
+      markerHeight="6"
+      orient="auto-start-reverse"
+    >
+      <path d="M0,0L10,5L0,10z" />
+    </marker>
+  `;
+}
+
+function GraphEdges({layout, dim}) {
+  return html`
+    <svg class="dx-gedges" width=${layout.width} height=${layout.height} aria-hidden="true">
+      <defs>
+        <${ArrowMarker} id="dx-garrow" />
+        <${ArrowMarker} id="dx-garrow-bad" tone="bad" />
+        <${ArrowMarker} id="dx-garrow-msg" tone="msg" />
+      </defs>
+      ${layout.edges.map(
+        (e) => html`
+          <${GraphEdge} key=${e.id} e=${e} dim=${dim(e.from) && dim(e.to)} />
+        `,
+      )}
+    </svg>
+  `;
+}
+
+/** Everything the layout places, drawn at SCALE: the edges, the lanes and the nodes over them. */
+function GraphPlane({layout, scale, selected, onSelect, onOpen, fold, dim}) {
+  const pms = new Map(layout.nodes.filter(isSession).map((n) => [n.session.name, n]));
+  const size = {width: layout.width + 'px', height: layout.height + 'px'};
+  const lane = (l) => html`
+    <${GraphLane} key=${l.root} lane=${l} width=${layout.width} pm=${pms.get(l.root)} fold=${fold} />
+  `;
+  const node = (n) => html`
+    <${GraphNode}
+      key=${n.id}
+      n=${n}
+      selected=${selected === n.id}
+      dim=${n.kind !== 'repo' && dim(n.id)}
+      onSelect=${onSelect}
+      onOpen=${onOpen}
+    />
+  `;
+  return html`
+    <div class="dx-gplane" style=${{...size, transform: `scale(${scale})`}}>
+      <${GraphEdges} layout=${layout} dim=${dim} />
+      ${(layout.lanes || []).map(lane)}${layout.nodes.map(node)}
+    </div>
+  `;
+}
+
+/** The zoom buttons. onZoom(scale) sets the scale; null goes back to the fitted one. */
+function GraphZoom({scale, onZoom}) {
+  const step = (d) => onZoom(clampZoom(scale + d));
+  return html`
+    <div class="dx-gzoom" role="group" aria-label="Zoom">
+      <${IconButton} icon="minus" label="Zoom out" onClick=${() => step(-ZOOM.step)} disabled=${scale <= ZOOM.min} />
+      <span class="pct" aria-live="polite">${Math.round(scale * 100)}%</span>
+      <${IconButton} icon="plus" label="Zoom in" onClick=${() => step(ZOOM.step)} disabled=${scale >= ZOOM.max} />
+      <${Button} size="sm" variant="ghost" onClick=${() => onZoom(null)}>Fit<//>
+    </div>
+  `;
+}
+
 /** The laid-out graph in a scrolling, zoomable plane. It starts fitted; zoom buttons and Fit sit in
  * its corner and the legend at its foot. dim(id) fades a node; Escape clears the selection. */
 export function GraphCanvas({layout, selected, onSelect, onOpen, fold, dim = () => false, label = 'Session graph'}) {
@@ -475,11 +516,9 @@ export function GraphCanvas({layout, selected, onSelect, onOpen, fold, dim = () 
   const fit = useFit(ref, layout);
   const [zoom, setZoom] = useState(null); // null follows the fitted scale
   const scale = zoom == null ? fit : zoom;
-  const step = (d) => setZoom(clampZoom(scale + d));
   const onKeyDown = (e) => {
     if (e.key === 'Escape' && onSelect) onSelect(null);
   };
-  const pms = new Map(layout.nodes.filter((n) => n.kind === 'session').map((n) => [n.session.name, n]));
   return html`
     <div class="dx-graph" onKeyDown=${onKeyDown}>
       <div
@@ -490,80 +529,18 @@ export function GraphCanvas({layout, selected, onSelect, onOpen, fold, dim = () 
         onPointerDown=${(e) => startPan(ref.current, e)}
       >
         <div class="dx-gsize" style=${{width: layout.width * scale + 'px', height: layout.height * scale + 'px'}}>
-          <div
-            class="dx-gplane"
-            style=${{width: layout.width + 'px', height: layout.height + 'px', transform: `scale(${scale})`}}
-          >
-            <svg class="dx-gedges" width=${layout.width} height=${layout.height} aria-hidden="true">
-              <defs>
-                <marker
-                  id="dx-garrow"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0,0L10,5L0,10z" />
-                </marker>
-                <marker
-                  id="dx-garrow-bad"
-                  class="bad"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0,0L10,5L0,10z" />
-                </marker>
-                <marker
-                  id="dx-garrow-msg"
-                  class="msg"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0,0L10,5L0,10z" />
-                </marker>
-              </defs>
-              ${layout.edges.map(
-                (e) => html`
-                  <${GraphEdge} key=${e.id} e=${e} dim=${dim(e.from) && dim(e.to)} />
-                `,
-              )}
-            </svg>
-            ${(layout.lanes || []).map(
-              (l) => html`
-                <${GraphLane} key=${l.root} lane=${l} width=${layout.width} pm=${pms.get(l.root)} fold=${fold} />
-              `,
-            )}
-            ${layout.nodes.map(
-              (n) => html`
-                <${GraphNode}
-                  key=${n.id}
-                  n=${n}
-                  selected=${selected === n.id}
-                  dim=${n.kind !== 'repo' && dim(n.id)}
-                  onSelect=${onSelect}
-                  onOpen=${onOpen}
-                />
-              `,
-            )}
-          </div>
+          <${GraphPlane}
+            layout=${layout}
+            scale=${scale}
+            selected=${selected}
+            onSelect=${onSelect}
+            onOpen=${onOpen}
+            fold=${fold}
+            dim=${dim}
+          />
         </div>
       </div>
-      <div class="dx-gzoom" role="group" aria-label="Zoom">
-        <${IconButton} icon="minus" label="Zoom out" onClick=${() => step(-ZOOM.step)} disabled=${scale <= ZOOM.min} />
-        <span class="pct" aria-live="polite">${Math.round(scale * 100)}%</span>
-        <${IconButton} icon="plus" label="Zoom in" onClick=${() => step(ZOOM.step)} disabled=${scale >= ZOOM.max} />
-        <${Button} size="sm" variant="ghost" onClick=${() => setZoom(null)}>Fit<//>
-      </div>
+      <${GraphZoom} scale=${scale} onZoom=${setZoom} />
       <${GraphLegend} has=${legendOf(layout)} />
     </div>
   `;
@@ -597,170 +574,178 @@ function SessionLine({s}) {
 // A button-styled link to an issue, epic or PR on GitHub or Jira, or nothing without a safe URL.
 function ExternalLink({url, jira}) {
   const href = safeUrl(url);
-  return href
-    ? html`
-        <div class="foot">
-          <span class="sp"></span>
-          <a class="dx-btn sm" href=${href} target="_blank" rel="noopener noreferrer">
-            <${Icon} n="ext" />
-            ${jira ? 'Jira' : 'GitHub'}
-          </a>
-        </div>
-      `
-    : null;
+  if (!href) return null;
+  return html`
+    <div class="foot">
+      <span class="sp"></span>
+      <a class="dx-btn sm" href=${href} target="_blank" rel="noopener noreferrer">
+        <${Icon} n="ext" />
+        ${jira ? 'Jira' : 'GitHub'}
+      </a>
+    </div>
+  `;
+}
+
+const nodeOf = (graph, id) => graph.nodes.find((n) => n.id === id);
+
+// The nodes whose KIND edges (any kind, without one) lead to node ID.
+const sourcesOf = (graph, id, kind) =>
+  graph.edges
+    .filter((e) => e.to === id && (!kind || e.kind === kind))
+    .map((e) => nodeOf(graph, e.from))
+    .filter(Boolean);
+
+// The PRs node ID links to.
+const prsOf = (graph, id) =>
+  graph.edges
+    .filter((e) => e.from === id && e.kind === 'link')
+    .map((e) => nodeOf(graph, e.to))
+    .filter((n) => n && n.kind === 'pr');
+
+// How link E between issues reads from issue ID's side.
+function linkText(e, id) {
+  if (e.label !== 'blocks') return 'Relates to';
+  return e.from === id ? 'Blocks' : 'Blocked by';
 }
 
 function linkLine(graph, e, id) {
-  const other = graph.nodes.find((n) => n.id === (e.from === id ? e.to : e.from));
+  const other = nodeOf(graph, e.from === id ? e.to : e.from);
   if (!other) return null;
-  const blocks = e.label === 'blocks';
-  const text = e.from === id ? (blocks ? 'Blocks' : 'Relates to') : blocks ? 'Blocked by' : 'Relates to';
   return html`
     <div class="foot" key=${e.id}>
-      <${Icon} n=${blocks ? 'alert' : 'split'} />
-      ${text}${' '}
+      <${Icon} n=${e.label === 'blocks' ? 'alert' : 'split'} />
+      ${linkText(e, id)}${' '}
       <${WorkItem} wi=${other.wi} />
     </div>
   `;
 }
 
-function WorkItemDetail({graph, n}) {
-  const into = graph.edges
-    .filter((e) => e.to === n.id && e.kind === 'link')
-    .map((e) => graph.nodes.find((x) => x.id === e.from))
-    .filter((x) => x && x.kind === 'session');
-  const prs = graph.edges
-    .filter((e) => e.from === n.id && e.kind === 'link')
-    .map((e) => graph.nodes.find((x) => x.id === e.to))
-    .filter((x) => x && x.kind === 'pr');
-  const links = graph.edges.filter((e) => e.kind === 'relates' && (e.from === n.id || e.to === n.id));
+// The session nodes NODES under TITLE, or nothing without any.
+function SessionLines({title, nodes}) {
+  if (!nodes.length) return null;
   return html`
-    <${Card}
-      title=${html`
-        <${WorkItem} wi=${n.wi} />
-      `}
-    >
-      <div class="ids">
-        <span>${n.wi.kind === 'jira' ? 'Jira issue, can span repos' : 'GitHub issue'}</span>
-        ${
-          n.wi.title &&
-          html`
-            <span>${n.wi.title}</span>
-          `
-        }
-      </div>
+    <div class="st">${title}</div>
+    ${nodes.map(
+      (n) => html`
+        <${SessionLine} key=${n.id} s=${n.session} />
+      `,
+    )}
+  `;
+}
+
+// What a work item or an epic is, and its title when it has one.
+function ItemIds({what, title}) {
+  return html`
+    <div class="ids">
+      <span>${what}</span>
       ${
-        into.length > 0 &&
+        title &&
         html`
-          <div class="st">Sessions</div>
-          ${into.map(
-            (x) => html`
-              <${SessionLine} key=${x.id} s=${x.session} />
-            `,
-          )}
+          <span>${title}</span>
         `
       }
+    </div>
+  `;
+}
+
+function PRList({prs}) {
+  if (!prs.length) return null;
+  return html`
+    <div class="prs">
+      ${prs.map(
+        (n) => html`
+          <${PR} key=${n.id} pr=${n.pr} />
+        `,
+      )}
+    </div>
+  `;
+}
+
+function WorkItemDetail({graph, n}) {
+  const jira = n.wi.kind === 'jira';
+  const links = graph.edges.filter((e) => e.kind === 'relates' && (e.from === n.id || e.to === n.id));
+  const title = html`
+    <${WorkItem} wi=${n.wi} />
+  `;
+  return html`
+    <${Card} title=${title}>
+      <${ItemIds} what=${jira ? 'Jira issue, can span repos' : 'GitHub issue'} title=${n.wi.title} />
+      <${SessionLines} title="Sessions" nodes=${sourcesOf(graph, n.id, 'link').filter(isSession)} />
       ${links.map((e) => linkLine(graph, e, n.id))}
-      ${
-        prs.length > 0 &&
-        html`
-          <div class="prs">
-            ${prs.map(
-              (p) => html`
-                <${PR} key=${p.id} pr=${p.pr} />
-              `,
-            )}
-          </div>
-        `
-      }
-      <${ExternalLink} url=${n.wi.url} jira=${n.wi.kind === 'jira'} />
+      <${PRList} prs=${prsOf(graph, n.id)} />
+      <${ExternalLink} url=${n.wi.url} jira=${jira} />
     <//>
   `;
 }
 
-function EpicDetail({graph, n}) {
-  const items = graph.edges
-    .filter((e) => e.to === n.id && e.kind === 'epic')
-    .map((e) => graph.nodes.find((x) => x.id === e.from))
-    .filter(Boolean);
-  const own = graph.edges
-    .filter((e) => e.to === n.id && e.kind === 'link')
-    .map((e) => graph.nodes.find((x) => x.id === e.from))
-    .filter((x) => x && x.kind === 'session');
-  const r = n.rollup || {};
+function EpicRollup({rollup}) {
+  const needs = html`
+    <${Badge} tone="waiting" icon="flag">${rollup.needs} need you<//>
+  `;
+  const quiet = html`
+    <${Badge}>nothing needs you<//>
+  `;
+  const merged = html`
+    <${Badge} tone="merged" icon="merged">${rollup.merged}/${rollup.total} merged<//>
+  `;
   return html`
-    <${Card}
-      title=${html`
-        <${WorkItem} wi=${n.epic} />
-      `}
-    >
-      <div class="ids">
-        <span>Epic</span>
-        ${
-          n.epic.title &&
-          html`
-            <span>${n.epic.title}</span>
-          `
-        }
-      </div>
-      <div class="foot">
-        ${
-          r.needs
-            ? html`
-                <${Badge} tone="waiting" icon="flag">${r.needs} need you<//>
-              `
-            : html`
-                <${Badge}>nothing needs you<//>
-              `
-        }${
-          r.total
-            ? html`
-                <${Badge} tone="merged" icon="merged">${r.merged}/${r.total} merged<//>
-              `
-            : null
-        }
-      </div>
-      ${
-        own.length > 0 &&
-        html`
-          <div class="st">PM</div>
-          ${own.map(
-            (x) => html`
-              <${SessionLine} key=${x.id} s=${x.session} />
-            `,
-          )}
-        `
-      }
-      ${
-        items.length > 0 &&
-        html`
-          <div class="st">Items</div>
-          <div class="foot">
-            ${items.map(
-              (x) => html`
-                <${WorkItem} key=${x.id} wi=${x.wi} />
-              `,
-            )}
-          </div>
-        `
-      }
+    <div class="foot">${rollup.needs ? needs : quiet}${rollup.total ? merged : null}</div>
+  `;
+}
+
+function EpicItems({items}) {
+  if (!items.length) return null;
+  return html`
+    <div class="st">Items</div>
+    <div class="foot">
+      ${items.map(
+        (n) => html`
+          <${WorkItem} key=${n.id} wi=${n.wi} />
+        `,
+      )}
+    </div>
+  `;
+}
+
+function EpicDetail({graph, n}) {
+  const title = html`
+    <${WorkItem} wi=${n.epic} />
+  `;
+  return html`
+    <${Card} title=${title}>
+      <${ItemIds} what="Epic" title=${n.epic.title} />
+      <${EpicRollup} rollup=${n.rollup || {}} />
+      <${SessionLines} title="PM" nodes=${sourcesOf(graph, n.id, 'link').filter(isSession)} />
+      <${EpicItems} items=${sourcesOf(graph, n.id, 'epic')} />
       <${ExternalLink} url=${n.epic.url} jira=${n.epic.kind === 'jira'} />
     <//>
   `;
 }
 
-function PRDetail({graph, n}) {
-  const from = graph.edges
-    .filter((e) => e.to === n.id)
-    .map((e) => graph.nodes.find((x) => x.id === e.from))
-    .filter(Boolean);
-  const url = safeUrl(n.pr.url);
+// What a PR was opened for: its work item, or the session without one.
+function OpenedFor({n}) {
+  if (n.kind === 'wi')
+    return html`
+      <${WorkItem} wi=${n.wi} />
+    `;
   return html`
-    <${Card}
-      title=${html`
-        <${PR} pr=${n.pr} />
-      `}
-    >
+    <span class="mono">${n.session.name}</span>
+  `;
+}
+
+function PRDetail({graph, n}) {
+  const from = sourcesOf(graph, n.id);
+  const title = html`
+    <${PR} pr=${n.pr} />
+  `;
+  const reasons = from.map(
+    (x, i) => html`
+      ${i ? ', ' : ''}
+      <${OpenedFor} n=${x} />
+    `,
+  );
+  return html`
+    <${Card} title=${title}>
       <div class="ids">
         <span>${n.pr.repo}</span>
         <span>${n.pr.state}</span>
@@ -774,44 +759,21 @@ function PRDetail({graph, n}) {
       ${
         from.length > 0 &&
         html`
-          <div class="foot">
-            For${' '}${from.map(
-              (x, i) => html`
-                ${i ? ', ' : ''}${
-                  x.kind === 'wi'
-                    ? html`
-                        <${WorkItem} wi=${x.wi} />
-                      `
-                    : html`
-                        <span class="mono">${x.session.name}</span>
-                      `
-                }
-              `,
-            )}
-          </div>
+          <div class="foot">For${' '}${reasons}</div>
         `
       }
-      ${
-        url &&
-        html`
-          <div class="foot">
-            <span class="sp"></span>
-            <a class="dx-btn sm" href=${url} target="_blank" rel="noopener noreferrer">
-              <${Icon} n="ext" />
-              GitHub
-            </a>
-          </div>
-        `
-      }
+      <${ExternalLink} url=${n.pr.url} />
     <//>
   `;
 }
+
+const DETAILS = {wi: WorkItemDetail, epic: EpicDetail, pr: PRDetail};
 
 /** The selection panel: a session's card (through the session-card registry, with actions(session)),
  * a work item with its sessions, links and PRs, an epic with its roll-up and items, or a PR with what
  * it was opened for. */
 export function GraphDetail({graph, id, actions}) {
-  const n = id && graph.nodes.find((x) => x.id === id);
+  const n = id && nodeOf(graph, id);
   if (!n)
     return html`
       <${Empty} big title="Select a node" hint="Its card opens here." />
@@ -822,19 +784,11 @@ export function GraphDetail({graph, id, actions}) {
       <${SessionCard} session=${cardProps(n.session)} actions=${actions ? actions(n.session) : undefined} />
     `;
   }
-  if (n.kind === 'wi')
-    return html`
-      <${WorkItemDetail} graph=${graph} n=${n} />
-    `;
-  if (n.kind === 'epic')
-    return html`
-      <${EpicDetail} graph=${graph} n=${n} />
-    `;
-  if (n.kind === 'pr')
-    return html`
-      <${PRDetail} graph=${graph} n=${n} />
-    `;
-  return null;
+  const Detail = DETAILS[n.kind];
+  if (!Detail) return null;
+  return html`
+    <${Detail} graph=${graph} n=${n} />
+  `;
 }
 
 // A click on a link inside a row (work item, PR) follows the link and does not also open the session.
@@ -848,91 +802,109 @@ const blockedCount = (s) => (s.blocked === true ? 1 : Number(s.blocked) || 0);
 // A PR pill that links to the PR when it has a URL, so a tap opens the PR, not the session.
 function PRLink({pr, Pill}) {
   const url = safeUrl(pr.url);
-  return url
-    ? html`
-        <a class="dx-gtree-pr" href=${url} target="_blank" rel="noopener noreferrer"><${Pill} pr=${pr} /></a>
-      `
-    : html`
-        <${Pill} pr=${pr} />
-      `;
+  const pill = html`
+    <${Pill} pr=${pr} />
+  `;
+  if (!url) return pill;
+  return html`
+    <a class="dx-gtree-pr" href=${url} target="_blank" rel="noopener noreferrer">${pill}</a>
+  `;
 }
 
 // The reason badge on a phone row: shown for the levels that ask for you.
 const REASON_TONE = {needs: 'waiting', check: 'soon'};
 
+// Why the row asks for you, when it does.
+function ReasonBadge({s}) {
+  const tone = REASON_TONE[level(s)];
+  const why = tone && reasonText(s);
+  if (!why) return null;
+  return html`
+    <${Badge} tone=${tone}>${why}<//>
+  `;
+}
+
+function BlockedByBadge({names}) {
+  if (!names || !names.length) return null;
+  const list = names.join(', ');
+  return html`
+    <${Badge} tone="bad" icon="alert" title=${'Blocked by ' + list}>⟵ ${list}<//>
+  `;
+}
+
+function NeedsBadge({s}) {
+  const count = needsCount(s);
+  if (!count) return null;
+  return html`
+    <${Badge} tone="waiting" icon="flag">${count}<//>
+  `;
+}
+
+// The agent's todo progress and how many of its items are blocked.
+function TodoMeta({s}) {
+  const progress =
+    s.todo &&
+    html`
+      <span class="mono" title="Agent todo">${s.todo[0]}/${s.todo[1]}</span>
+    `;
+  const blocked = html`
+    <${Badge} tone="bad" icon="alert">${blockedCount(s)} blocked<//>
+  `;
+  return html`
+    ${progress}${s.blocked ? blocked : null}
+  `;
+}
+
+function TreeRowMeta({s, blockedBy}) {
+  const PRPill = get('pr-badge');
+  const workItem =
+    s.wi &&
+    html`
+      <${WorkItem} wi=${s.wi} />
+    `;
+  const ended = html`
+    <${Badge}>${endedText(s)}<//>
+  `;
+  return html`
+    <span class="mono">${s.name}</span>
+    ${workItem}${s.ended ? ended : null}
+    <${ReasonBadge} s=${s} />
+    <${BlockedByBadge} names=${blockedBy} />
+    <${NeedsBadge} s=${s} />
+    <${TodoMeta} s=${s} />
+    ${(s.prs || []).map(
+      (pr) => html`
+        <${PRLink} key=${pr.repo + pr.n} pr=${pr} Pill=${PRPill} />
+      `,
+    )}
+  `;
+}
+
 function TreeRow({row, onOpen, blockedBy}) {
   const s = row.session;
-  const PRPill = get('pr-badge');
-  const why = REASON_TONE[level(s)] && reasonText(s);
+  const lead = html`
+    <${Dot} tone=${dotTone(s)} pulse=${level(s) === 'needs'} />
+    <span class="dx-sr">${stateText(s)}</span>
+  `;
+  const title = html`
+    <b>${s.title || s.name}</b>
+  `;
+  const meta = html`
+    <${TreeRowMeta} s=${s} blockedBy=${blockedBy} />
+  `;
+  const trail =
+    onOpen &&
+    html`
+      <${Icon} n="right" />
+    `;
   return html`
     <div class=${cx('dx-gtree', s.ended && 'hist')} style=${{'--depth': row.depth}}>
       <${Row}
         onClick=${onOpen && unlessLink(() => onOpen(s))}
-        lead=${html`
-          <${Dot} tone=${dotTone(s)} pulse=${level(s) === 'needs'} />
-          <span class="dx-sr">${stateText(s)}</span>
-        `}
-        title=${html`
-          <b>${s.title || s.name}</b>
-        `}
-        meta=${html`
-          <span class="mono">${s.name}</span>
-          ${
-            s.wi &&
-            html`
-              <${WorkItem} wi=${s.wi} />
-            `
-          }${
-            s.ended
-              ? html`
-                  <${Badge}>${endedText(s)}<//>
-                `
-              : null
-          }${
-            why
-              ? html`
-                  <${Badge} tone=${REASON_TONE[level(s)]}>${why}<//>
-                `
-              : null
-          }
-          ${
-            (blockedBy || []).length > 0 &&
-            html`
-              <${Badge} tone="bad" icon="alert" title=${'Blocked by ' + blockedBy.join(', ')}>
-                ⟵ ${blockedBy.join(', ')}
-              <//>
-            `
-          }${
-            needsCount(s)
-              ? html`
-                  <${Badge} tone="waiting" icon="flag">${needsCount(s)}<//>
-                `
-              : null
-          }
-          ${
-            s.todo &&
-            html`
-              <span class="mono" title="Agent todo">${s.todo[0]}/${s.todo[1]}</span>
-            `
-          }${
-            s.blocked
-              ? html`
-                  <${Badge} tone="bad" icon="alert">${blockedCount(s)} blocked<//>
-                `
-              : null
-          }
-          ${(s.prs || []).map(
-            (pr) => html`
-              <${PRLink} key=${pr.repo + pr.n} pr=${pr} Pill=${PRPill} />
-            `,
-          )}
-        `}
-        trail=${
-          onOpen &&
-          html`
-            <${Icon} n="right" />
-          `
-        }
+        lead=${lead}
+        title=${title}
+        meta=${meta}
+        trail=${trail}
       />
     </div>
   `;
@@ -965,7 +937,49 @@ function groups(rows) {
     if (r.depth === 0 || !runs.length) runs.push([r]);
     else runs[runs.length - 1].push(r);
   }
-  return {kept: runs.filter((rs) => rs.length > 1), alone: runs.filter((rs) => rs.length === 1).map((rs) => rs[0])};
+  const isAlone = (run) => run.length === 1;
+  return {kept: runs.filter((run) => !isAlone(run)), alone: runs.filter(isAlone).flat()};
+}
+
+// A PM's badge, with its roll-up. A section head has little room, so the roll-up is a count there and the full line
+// is its title.
+function PMBadge({s}) {
+  const sums = rollupText(s.rollup);
+  const rollup =
+    sums &&
+    html`
+      ${' '}
+      <${Badge} tone=${s.rollup.needs ? 'waiting' : 'soon'} icon="flag" title=${sums}>
+        ${s.rollup.needs || s.rollup.check || s.rollup.unreaped}
+        <span class="dx-sr">${' '}${sums}</span>
+      <//>
+    `;
+  return html`
+    <${Badge} tone="accent">PM<//>
+    ${rollup}
+  `;
+}
+
+function IssueLinks({links}) {
+  if (!links.length) return null;
+  const item = (l) => {
+    const lead = html`
+      <${Icon} n=${l.label === 'blocks' ? 'alert' : 'split'} />
+    `;
+    const title = html`
+      <${WorkItem} wi=${l.from.wi} />
+      ${' '}${l.label}${' '}
+      <${WorkItem} wi=${l.to.wi} />
+    `;
+    return html`
+      <${Row} key=${l.from.id + l.to.id} lead=${lead} title=${title} />
+    `;
+  };
+  return html`
+    <${Section} title="Links between issues" heading=${2}>
+      <${List}>${links.map(item)}<//>
+    <//>
+  `;
 }
 
 /** The phone's graph: an indented tree of rows, one section per root with children, then the links
@@ -977,33 +991,24 @@ export function GraphTree({rows, links = [], blockers = new Map(), onOpen}) {
       <${Empty} big title="No sessions to show." hint="Sessions you start show up here." />
     `;
   const {kept, alone} = groups(rows);
-  // A section head has little room, so the roll-up is a count there and the full line is its title.
-  const pmBadge = (s) => html`
-    <${Badge} tone="accent">PM<//>
-    ${
-      rollupText(s.rollup) &&
-      html`
-        ${' '}
-        <${Badge} tone=${s.rollup.needs ? 'waiting' : 'soon'} icon="flag" title=${rollupText(s.rollup)}>
-          ${s.rollup.needs || s.rollup.check || s.rollup.unreaped}
-          <span class="dx-sr">${' '}${rollupText(s.rollup)}</span>
-        <//>
-      `
-    }
-  `;
+  const tree = (run) => {
+    const pm = run[0].session;
+    const badge = html`
+      <${PMBadge} s=${pm} />
+    `;
+    return html`
+      <${TreeGroup}
+        key=${sessionId(pm)}
+        rows=${run}
+        onOpen=${onOpen}
+        blockers=${blockers}
+        title=${pm.title || pm.name}
+        badge=${badge}
+      />
+    `;
+  };
   return html`
-    ${kept.map(
-      (rs) => html`
-        <${TreeGroup}
-          key=${sessionId(rs[0].session)}
-          rows=${rs}
-          onOpen=${onOpen}
-          blockers=${blockers}
-          title=${rs[0].session.title || rs[0].session.name}
-          badge=${pmBadge(rs[0].session)}
-        />
-      `,
-    )}
+    ${kept.map(tree)}
     ${
       alone.length > 0 &&
       html`
@@ -1015,29 +1020,6 @@ export function GraphTree({rows, links = [], blockers = new Map(), onOpen}) {
         />
       `
     }
-    ${
-      links.length > 0 &&
-      html`
-        <${Section} title="Links between issues" heading=${2}>
-          <${List}>
-            ${links.map(
-              (l) => html`
-                <${Row}
-                  key=${l.from.id + l.to.id}
-                  lead=${html`
-                    <${Icon} n=${l.label === 'blocks' ? 'alert' : 'split'} />
-                  `}
-                  title=${html`
-                    <${WorkItem} wi=${l.from.wi} />
-                    ${' '}${l.label}${' '}
-                    <${WorkItem} wi=${l.to.wi} />
-                  `}
-                />
-              `,
-            )}
-          <//>
-        <//>
-      `
-    }
+    <${IssueLinks} links=${links} />
   `;
 }
