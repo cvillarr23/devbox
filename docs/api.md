@@ -86,7 +86,7 @@ action** checks and most 404s have a plain-text body.
 
 ```json
 {"version": "0.32.44", "features": ["events-stream", "answer", "input", "messages", "links", "ports", "terminal-viewers",
-              "uploads", "browser"],
+              "view-only-terminals", "uploads", "browser"],
  "auth_mode": "token", "user_actions": "all", "token_port": false,
  "public_url": "https://devbox.example.com", "server_time": 1767614405.2}
 ```
@@ -445,6 +445,7 @@ The gateway relays to [ttyd](https://github.com/tsl0922/ttyd), at the commit pin
 - Hold the [typing lease](#typing-lease) while the user types.
 - With the `terminal-viewers` feature, add `?viewer=ID` to say whose terminal it is (next section). The gateway does
   not pass it to ttyd.
+- With the `view-only-terminals` feature, the gateway can make an idle terminal [view-only](#view-only-terminals).
 
 ## Terminal viewers
 
@@ -487,6 +488,33 @@ The gateway answers the first report, and then sends every change:
   it still has connected counts as showing. A terminal whose viewer never reports counts as showing after 10 seconds.
 - A terminal opened without `viewer` counts as showing while it is connected, and is never closed for another viewer.
 - The gateway sees only terminals that connect through it, not a direct `zellij attach`.
+
+### View-only terminals
+
+With the `view-only-terminals` feature, a terminal that is shown but not used stops setting the session's size. It goes
+view-only once it had no key, click, tap or scroll for 5 minutes, if another viewer shows the session and used it more
+recently. Moving the mouse is not use. The terminal used last stays normal, so a session's only viewer never switches.
+The session's target needs Zellij 0.44 or later; on an older one nothing switches.
+
+The websocket stays open. The gateway shows the terminal through `zellij watch` instead, which has live output at the
+session's size, and goes back to the normal client on the next use. It says so inside the output (`0`), with private
+escape sequences that a terminal ignores when it doesn't know them:
+
+| Server sends in the output | |
+|---|---|
+| `ESC ]7075;view-only;COLS;ROWS BEL` | view-only from now on, or the session changed size. Draw a grid of exactly that size, scaled to fit |
+| `ESC ]7075;live BEL` | normal from now on, also sent when a connection starts. Fit the grid to the page and send the size |
+
+| Client sends as input (`0`), each as a message of its own | |
+|---|---|
+| `ESC ]7075;ready BEL` | the grid has the size of the last sequence. The gateway draws the screen after this, or after 1 second |
+| `ESC ]7075;wake BEL` | the user tapped or scrolled the view-only terminal |
+
+- Any key wakes a view-only terminal. Send it as usual: the gateway holds what is typed, up to 64 KiB, and passes it on
+  in order when the normal client is there.
+- A click or scroll that arrives as a mouse report wakes it too, and is not passed on.
+- The gateway ignores `1` (resize) while the terminal is view-only.
+- Close code 1012 means that the terminal could not go back to normal. Connect again.
 
 ## Other routes
 

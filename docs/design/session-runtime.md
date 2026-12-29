@@ -77,7 +77,7 @@ Every connection the gateway has to a workers session is a `kubectl exec` into t
 - its control channel (`remote.py rpc`);
 - each port forward (`remote.py forward`).
 
-Each terminal websocket is one zellij client, and zellij sizes the session to its smallest client. So only viewers in use stay attached. The gateway pings each terminal websocket and cuts off a browser that stops answering. A dashboard page that is hidden lets its terminals go (see the PM workspace design, section 3).
+Each terminal websocket is one zellij client, and zellij sizes the session to its smallest client. So only viewers in use stay attached. The gateway pings each terminal websocket and cuts off a browser that stops answering. A dashboard page that is hidden lets its terminals go, and a terminal that is shown but idle changes to `zellij watch`, which does not count towards the size (see the PM workspace design, section 3).
 
 When the gateway restarts, these connections drop. Zellij and everything under it keep running. The restored gateway reattaches each session that was connected, with bounded retries if the workers pod is unreachable.
 
