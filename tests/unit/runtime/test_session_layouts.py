@@ -51,17 +51,11 @@ def rt(state, monkeypatch, zellij):
     async def process(*command, **kwargs):
         return _Terminal()
 
-    class Writer:
-        def close(self):
-            pass
-
-        async def wait_closed(self):
-            pass
-
-    async def connect(host, port):
-        return None, Writer()
+    async def answers(port, base):
+        return True
     monkeypatch.setattr(runtime.asyncio, 'create_subprocess_exec', process)
-    monkeypatch.setattr(runtime.asyncio, 'open_connection', connect)
+    monkeypatch.setattr(runtime.terminal_ports, 'answers', answers)
+    monkeypatch.setattr(runtime.terminal_ports, 'taken', lambda port: False)
     monkeypatch.setattr(runtime.settings_registry, 'get', _settings_in(state))
     return rt
 

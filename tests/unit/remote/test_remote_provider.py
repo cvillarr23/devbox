@@ -212,9 +212,9 @@ async def test_a_reconnect_resumes_on_the_gateway_entry_not_the_targets_record(f
     entry = rt.sessions['w']
     entry['connection'] = 'disconnected'
     ttyd = tmp_path / 'ttyd'
-    ttyd.write_text('#!/usr/bin/env python3\nimport socket, sys, time\n'
-                    'a = sys.argv; s = socket.socket(); s.bind(("127.0.0.1", int(a[a.index("-p") + 1])))\n'
-                    's.listen(); time.sleep(30)\n')
+    ttyd.write_text('#!/usr/bin/env python3\nimport http.server as h, sys\n'
+                    'class Ok(h.BaseHTTPRequestHandler):\n    def do_GET(s): s.send_response(200); s.end_headers()\n'
+                    'h.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("-p") + 1])), Ok).serve_forever()\n')
     ttyd.chmod(0o755)
     monkeypatch.setenv('DEVBOX_TTYD', str(ttyd))
     monkeypatch.setattr(runtime.environments, 'resolve', lambda config: _done({'type': 'ssh', 'host': 'far.example.com'}))

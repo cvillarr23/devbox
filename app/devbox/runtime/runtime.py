@@ -53,6 +53,7 @@ from devbox.agents import prompt_answer
 from devbox.runtime import status_hub
 from devbox.runtime import succession
 from devbox.runtime import target_archive
+from devbox.runtime import terminal_ports
 from devbox.runtime import uploads
 from devbox.runtime import watches
 from devbox.install import updates
@@ -75,6 +76,7 @@ def ttyd_client_options():
 
 
 DEFAULT_SPAWN_LIMIT = 5
+TERMINAL_START_SECONDS = 5
 STATS_FLUSH_TICKS = 300  # poll ticks (seconds) between two writes of the tick meter to the stats folder
 
 
@@ -89,6 +91,13 @@ def spawn_limit():
         return value
     return DEFAULT_SPAWN_LIMIT
 
+
+
+def _lost_port(port):
+    """False, to try another port, when the ttyd that ended did so because PORT is taken."""
+    if terminal_ports.taken(port):
+        return False
+    raise RuntimeError('Terminal process failed to start')
 
 
 def _typing_mirror(name):
@@ -400,6 +409,8 @@ class Runtime:
         self.succeeding = set()  # sessions handing over to a successor (succession.succeed) until they end
         self.killing = set()  # sessions whose kill is under way: nothing may reattach them
         self.children = {}
+        self.terminal_bases = {}  # session -> the base path its ttyd serves under
+        self.moved_ports = {}  # port -> the uid of the session that moved off it
         self.local_watch = False  # whether the local Zellij has `zellij watch`, asked at each session start
         self.remotes = {}
         self.remote_states = {}
@@ -481,10 +492,10 @@ class Runtime:
                 recorded = (old or {}).get('provider')
                 if restoring or recorded:  # attach alone would resume it from the target's own record
                     await self._ensure_remote_session(name, remote, cwd, recorded, target)
-            used = {v['port'] for n, v in self.sessions.items() if n != name}
-            port = old['port'] if old else next((p for p in range(7690, 7790) if p not in used), None)
-            if port is None:
-                raise ValueError('Session capacity reached')
+            recorded = old['port'] if old else None
+            if recorded:
+                await terminal_ports.wait_free(recorded)
+            port = terminal_ports.first_free(recorded, self._ports_of_others(name))
             entry = {'name': name, 'environment': target, 'cwd': cwd, 'port': port,
                      'target': config, 'connection': 'starting', 'started_at': time.time(),
                      **{k: old[k] for k in ('provider', spend_watch.TOLD) if old and old.get(k)},
@@ -492,34 +503,65 @@ class Runtime:
             self.sessions[name] = entry
             self.save()
             store.ensure_uid(name, create=True)  # before any agent runs: hooks never make the session folder
+            self._note_move(name, recorded, port)
             if config['type'] == 'local' and panes:
                 agent_state.write_panes(name, panes)
             if config['type'] == 'local':
                 self.local_watch = await asyncio.to_thread(child_session.can_watch)
-            # -a: the gateway opens a terminal read-only with ?arg=watch. It drops any `arg` a browser sends.
-            command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-a', '-i', '127.0.0.1', '-p', str(port),
-                       '-b', f'/s/{port - 7690}', *ttyd_client_options(), sys.executable, str(ROOT / 'terminal.py'), name]
             try:
-                proc = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.DEVNULL)
-                self.children[name] = proc
-                for _ in range(50):
-                    if proc.returncode is not None:
-                        raise RuntimeError('Terminal process failed to start')
-                    try:
-                        reader, writer = await asyncio.open_connection('127.0.0.1', port)
-                        writer.close()
-                        await writer.wait_closed()
-                        entry['connection'] = 'connected'
-                        self.save()
-                        return entry
-                    except OSError:
-                        await asyncio.sleep(.1)
-                raise RuntimeError('Terminal startup timed out')
+                await self._start_terminal(name, entry)
+                entry['connection'] = 'connected'
+                self.save()
+                return entry
             except BaseException:
                 await self.disconnect(name)
                 entry['connection'] = 'failed'
                 self.save()
                 raise
+
+    def _ports_of_others(self, name):
+        """The ports NAME may not take: those other sessions have on record, and those another session moved
+        off. A page still open on such a port reconnects by itself, and would type into whoever got it."""
+        uid = store.read_meta(name).get('uid')
+        recorded = {v['port'] for n, v in self.sessions.items() if n != name}
+        return recorded | {port for port, owner in self.moved_ports.items() if owner != uid}
+
+    def _note_move(self, name, left, port):
+        if left and left != port:
+            self.moved_ports[left] = store.ensure_uid(name, create=True)
+
+    async def _start_terminal(self, name, entry):
+        """Start NAME's ttyd and wait until it answers. Another program can take the port between the check
+        and ttyd's bind: then try the next free one."""
+        tried = set()
+        while not await self._run_ttyd(name, entry['port']):
+            tried.add(entry['port'])
+            port = terminal_ports.first_free(None, self._ports_of_others(name) | tried)
+            self._note_move(name, entry['port'], port)
+            entry['port'] = port
+            self.save()
+
+    async def _run_ttyd(self, name, port):
+        """True once NAME's own ttyd answers on PORT, False when it lost the port to another program."""
+        base = self.terminal_bases[name] = terminal_ports.new_base(port)
+        # -a: the gateway opens a terminal read-only with ?arg=watch. It drops any `arg` a browser sends.
+        # -d 1, errors only: ttyd's notices and warnings print the base path into the gateway's log.
+        command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-d', '1', '-W', '-a', '-i', '127.0.0.1', '-p', str(port),
+                   '-b', base, *ttyd_client_options(), sys.executable, str(ROOT / 'terminal.py'), name]
+        proc = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.DEVNULL)
+        self.children[name] = proc
+        deadline = asyncio.get_running_loop().time() + TERMINAL_START_SECONDS
+        while asyncio.get_running_loop().time() < deadline:
+            if proc.returncode is not None:
+                return _lost_port(port)
+            if await terminal_ports.answers(port, base):
+                return True
+            await asyncio.sleep(.1)
+        raise RuntimeError('Terminal startup timed out')
+
+    def terminal_base(self, name):
+        """The path NAME's ttyd serves under, where the gateway sends what arrives at /s/<slot>."""
+        return self.terminal_bases.get(name) or '/s/%d' % (self.sessions[name]['port'] - terminal_ports.FIRST)
 
     @staticmethod
     async def _send_panes(name, remote, panes):

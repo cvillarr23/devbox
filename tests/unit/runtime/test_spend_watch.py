@@ -133,20 +133,14 @@ async def test_a_reconnect_keeps_what_the_session_was_told(rt, state, monkeypatc
     class Terminal:
         returncode = None
 
-    class Writer:
-        def close(self):
-            pass
-
-        async def wait_closed(self):
-            pass
-
     async def process(*command, **kwargs):
         return Terminal()
 
-    async def connect(host, port):
-        return None, Writer()
+    async def answers(port, base):
+        return True
     monkeypatch.setattr(runtime.asyncio, 'create_subprocess_exec', process)
-    monkeypatch.setattr(runtime.asyncio, 'open_connection', connect)
+    monkeypatch.setattr(runtime.terminal_ports, 'answers', answers)
+    monkeypatch.setattr(runtime.terminal_ports, 'taken', lambda port: False)
     await told(rt)
     before = rt.sessions['a']
     await rt.ensure('a', 'local', str(state))
