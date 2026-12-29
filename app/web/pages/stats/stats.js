@@ -107,9 +107,9 @@ function Cost({s, Shell, open}) {
           <${DayBars} label="Cost per day" days=${M.days(s.per_day, 'cost_usd', M.usd, open)} />
           <${DayBars} label="Cost per merged PR, by day" days=${M.costPerPrDays(s.per_day, open)} />
         </div>
-        <${BarList} label="Cost by model family" rows=${M.families(s.cost)} empty="No spend in this range." />
+        <${BarList} label="Cost by model" rows=${M.families(s.cost)} empty="No spend in this range." />
         <${BarList}
-          label="Cost by model family and role (PM or worker)"
+          label="Cost by model and role (PM or worker)"
           rows=${M.pairs(s.cost.by_family_role, M.usd)}
           empty="No spend in this range."
         />

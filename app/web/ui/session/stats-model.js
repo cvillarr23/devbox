@@ -59,7 +59,8 @@ const rate = (value) => (value == null ? DASH : value.toFixed(1));
 
 /** True when nothing happened in the range: no session ended and nothing was spent. */
 export function isEmpty(summary) {
-  return !summary || (!summary.sessions.total && !summary.cost.usd);
+  if (!summary) return true;
+  return !summary.sessions.total && !summary.cost.usd && !Object.keys(summary.cost.unpriced || {}).length;
 }
 
 /** The tiles across the top: sessions, cost, merged PRs, cost per merged PR and lifetimes. */
@@ -92,9 +93,21 @@ export function breakdown(by, format = (v) => v.toLocaleString('en-US')) {
   return byValue(by).map(([label, value]) => ({label, value, display: format(value)}));
 }
 
-/** Cost per model family as bar rows, each with its token counts as a hint. */
+/** Cost per Claude family or model id as bar rows, each with its token counts as a hint. A model without a
+ * cost is listed too: `unknown` while its price isn't known, a dash where none is billed per token. */
 export function families(cost) {
-  return breakdown(cost.by_family, usd).map((row) => ({...row, hint: tokenLine((cost.tokens || {})[row.label])}));
+  const unpriced = cost.unpriced || {};
+  const named = Object.fromEntries(Object.keys(unpriced).map((label) => [label, 0]));
+  return breakdown({...named, ...cost.by_family}, usd)
+    .map((row) => withoutCost(row, unpriced[row.label], row.label in (cost.by_family || {})))
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
+    .map((row) => ({...row, hint: tokenLine((cost.tokens || {})[row.label])}));
+}
+
+/** A part sum would read as the model's whole cost, so an unknown price shows no amount at all. */
+function withoutCost(row, why, priced) {
+  if (why === 'unknown') return {...row, value: 0, display: 'unknown'};
+  return why && !priced ? {...row, display: DASH} : row;
 }
 
 function tokenLine(counts) {

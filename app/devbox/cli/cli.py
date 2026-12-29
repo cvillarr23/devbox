@@ -784,6 +784,20 @@ def install_lines(installs):
     return lines
 
 
+def _model_lines(cost):
+    """One line per Claude family or model id, the column as wide as the longest."""
+    width = max([11] + [len(model) for model in cost['tokens']])
+    return ['  %-*s %-9s %s' % (width, model, _model_cost(cost, model), _token_line(tokens))
+            for model, tokens in sorted(cost['tokens'].items())]
+
+
+def _model_cost(cost, model):
+    """`unknown` while any of MODEL's tokens has no known price: a part sum would read as its cost."""
+    if (cost.get('unpriced') or {}).get(model) == 'unknown':
+        return 'unknown'
+    return _usd(cost['by_family'].get(model))
+
+
 def _stamp(seconds):
     if not seconds:
         return 'never'
@@ -804,8 +818,7 @@ def stats_lines(found):
              '%-13s %d' % ('PRs merged', sessions['prs_merged']), '',
              '%-13s %s%s, per merged PR %s' % ('Cost', _usd(cost['usd']), _breakdown(cost['by_role'], _usd),
                                                _usd(cost['per_merged_pr']))]
-    lines += ['  %-11s %-9s %s' % (family, _usd(cost['by_family'].get(family)), _token_line(tokens))
-              for family, tokens in sorted(cost['tokens'].items())]
+    lines += _model_lines(cost)
     lines += ['', '%-13s per 100 sessions (count)' % 'Reliability']
     lines += ['  %-18s %7s  (%s)' % (kind, _rate(reliability['per_100_sessions'].get(kind)), count)
               for kind, count in reliability['counts'].items()]

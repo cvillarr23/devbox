@@ -171,3 +171,25 @@ test('splits become bar rows: pairs, top rows with other last, latency and versi
   );
   assert.equal(v[1].display, '66.7 (2)');
 });
+
+test('a model with no known price says so instead of $0, and one billed per no token has a dash', () => {
+  const rows = M.families({
+    by_family: {'opus-5-5': 12, 'z-ai/glm-5.3': 0.4},
+    tokens: {'qwen3:32b': {input: 1200, output: 5, read: 0, write: 0}},
+    unpriced: {'z-ai/glm-5.3': 'unknown', 'qwen3:32b': 'none'},
+  });
+  assert.deepEqual(
+    rows.map((r) => [r.label, r.display, r.value]),
+    [
+      ['opus-5-5', '$12.00', 12],
+      ['qwen3:32b', '–', 0],
+      ['z-ai/glm-5.3', 'unknown', 0],
+    ],
+  );
+  assert.match(rows[1].hint, /^1\.2k in/);
+});
+
+test('a range with only unpriced tokens is not empty', () => {
+  const summary = {sessions: {total: 0}, cost: {usd: 0, unpriced: {'qwen3:32b': 'unknown'}}};
+  assert.equal(M.isEmpty(summary), false);
+});

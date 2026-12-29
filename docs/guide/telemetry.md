@@ -51,6 +51,12 @@ This install's own [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliabi
 - Uses counted as `other` before devbox kept names can't be recovered.
 - Update a collector before its senders: an older one rejects every day that names a skill it doesn't know.
 
+### Model names
+
+A model id can name a private deployment, so none is ever sent. This install's own `devbox stats` and Stats page list each model of a model provider, and every other model that isn't Claude, by its id. A push, **View next push**, the download and the Grafana export count them as `other`, or as the Claude family when the id names one.
+
+For a provider session, the cost that is sent is the provider's price for the model, not Claude's list price.
+
 ## Agent fields
 
 - **`error.tool_refusal`** counts the calls Claude Code's auto mode refused, by tool. They are in no failure counter. It holds tool names from the fixed list only, never the call or the reason. Update the collector before its senders.
