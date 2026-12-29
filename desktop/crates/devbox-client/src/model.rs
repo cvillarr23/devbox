@@ -205,6 +205,8 @@ model! {
         blockers: u64,
         pr_list: Vec<PullRequest>,
         usage: Option<Usage>,
+        /// `None` when it is unknown or the session has no agent.
+        model: Option<AgentModel>,
         work_item: Option<WorkItem>,
         work_item_shown: Option<WorkItem>,
         attention: Option<Attention>,
@@ -239,6 +241,8 @@ model! {
         /// `None` when unknown, for example on a macOS target.
         ports: Option<Vec<Port>>,
         usage: Option<Usage>,
+        /// `None` when it is unknown or the session has no agent.
+        model: Option<AgentModel>,
         /// Whether somebody types into it now, and the holders of the lease.
         typing: bool,
         typing_by: Vec<String>,
@@ -255,6 +259,16 @@ model! {
         attention: Option<Attention>,
         /// `None` for a session without children.
         rollup: Option<Rollup>,
+    }
+}
+
+model! {
+    /// The model that a session's agent runs on.
+    AgentModel {
+        /// Such as `claude-opus-5-5`.
+        id: String,
+        /// What serves it: a provider's label, `Claude plan` or `Codex plan`.
+        via: String,
     }
 }
 
@@ -517,6 +531,43 @@ model! {
     }
 }
 
+model! {
+    /// Somebody answered a prompt.
+    ActionEvent {
+        /// `session:pane`.
+        target: String,
+        prompt_id: String,
+        result: String,
+        via: Option<String>,
+    }
+}
+
+model! {
+    /// An agent asked the viewer to open a link.
+    LinkEvent {
+        session: String,
+        id: String,
+        created_at: Option<f64>,
+    }
+}
+
+model! {
+    /// A session has needed the user for a few seconds.
+    AttentionEvent {
+        session: String,
+        level: Level,
+        reason: String,
+        at: Option<f64>,
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        /// Set, like the next two, when the reason is a prompt.
+        prompt_id: Option<String>,
+        prompt_type: Option<PromptType>,
+        /// The parent's name, empty without one.
+        pm: Option<String>,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -532,6 +583,7 @@ mod tests {
                          "choices": [{"id": "no_note", "label": "No", "text": true}]}],
             "attention": {"level": "needs", "reason": "pr_ready", "ref": "acme/billing#41", "rev": 3,
                           "steps": [{"id": "pr", "state": "you", "n": 1, "of": 2}]},
+            "model": {"id": "claude-opus-5-5", "via": "Claude plan"},
             "rollup": null, "ports": null, "last_activity_at": 1764460100.5
         }))
         .unwrap();
@@ -539,6 +591,7 @@ mod tests {
         assert_eq!(node.agents[0].since, Some(1_764_460_000.0));
         assert_eq!(node.prompts[0].prompt_type, PromptType::Plan);
         assert!(node.prompts[0].choices[0].text);
+        assert_eq!(node.model.unwrap().via, "Claude plan");
         let attention = node.attention.unwrap();
         assert_eq!(attention.reference.as_deref(), Some("acme/billing#41"));
         assert_eq!(attention.steps[0].state, StepState::You);
