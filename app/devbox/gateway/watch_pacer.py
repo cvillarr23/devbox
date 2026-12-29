@@ -1,7 +1,7 @@
 """Paces a watcher's output to one drawing a second, without losing anything that is visible.
 
 `zellij watch` draws the whole screen again for every change. With TERM=alacritty it puts each drawing between
-synchronized-output markers (`spawn.run_watcher`). A drawing that writes every row of the held ones again makes
+synchronized-output markers (`attach.run_watcher`). A drawing that writes every row of the held ones again makes
 them unnecessary; any other one is kept beside them. Output without markers, as from a target with an older
 helper, passes as it comes.
 """
