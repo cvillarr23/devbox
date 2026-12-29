@@ -16,4 +16,4 @@ thiserror = "2.0.27"
 url = "2.5.9"
 
 [dev-dependencies]
-tokio = { version = "1.55.1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio = { version = "1.55.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

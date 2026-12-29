@@ -15,6 +15,11 @@ use url::Url;
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Held while a gateway starts a session's terminal. Every gateway on the machine takes the first free port
+/// of the same range, so two tests that create a session at once can pick the same one. The gateway that
+/// loses it tries the next, but reports a failed start when the winner's session has already ended.
+static CREATING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub struct TestGateway {
     dir: PathBuf,
     port: u16,
@@ -55,6 +60,7 @@ impl TestGateway {
             name: name.to_owned(),
             ..NewSession::default()
         };
+        let _one_at_a_time = CREATING.lock().await;
         self.client().create(&session).await.unwrap()
     }
 
