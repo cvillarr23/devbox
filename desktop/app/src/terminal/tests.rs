@@ -94,6 +94,16 @@ impl Server {
         (socket, size)
     }
 
+    /// Until the app reads the events. A pane shows its first state before that.
+    async fn is_streaming(&self) {
+        let connected = async {
+            while self.wire.events.receiver_count() == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        soon(connected).await;
+    }
+
     async fn opens_nothing(&mut self) {
         assert!(timeout(QUIET, self.terminals.recv()).await.is_err());
     }
@@ -370,6 +380,7 @@ async fn an_empty_first_list_does_not_end_a_session() {
     let app = App::new(&server);
     let mut page = app.open("u1");
     page.until(State::GatewayAway).await;
+    server.is_streaming().await;
     server.send(event("patch", &node("u1", "connected")));
     server.terminal().await;
     page.until(State::Open { connection: 1 }).await;
