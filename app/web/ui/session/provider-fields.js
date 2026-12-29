@@ -4,22 +4,16 @@ import {Button} from '../base/button.js';
 import {Field, Select} from '../base/fields.js';
 import {Combobox} from '../base/combobox.js';
 import * as P from './provider-model.js';
+import {gatewayCalls} from './gateway-calls.js';
 
 // Prices show only for a provider that bills per token, so only its foot says what they are.
 const foot = (result) =>
   'Tool-capable models only' + (result && result.billing === 'per_token' ? ' · per 1M tokens in/out' : '');
 
-const getJson = (url, options) =>
-  fetch(url, options).then(async (r) => {
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
-    return data;
-  });
-
 // The environments and providers a spawn form offers, read once when it opens (the providers without
 // their key checks, which can take seconds). A failed read is shown; the form still works with what it
 // has: the plan, when the providers can't be read.
-export function useSpawnChoices(fetchJson = getJson) {
+export function useSpawnChoices(fetchJson = gatewayCalls.fetchJson) {
   const [envs, setEnvs] = useState(null);
   const [providers, setProviders] = useState([]);
   const [error, setError] = useState('');
@@ -105,7 +99,7 @@ export function ProviderFields({
   onProvider,
   onModel,
   hint,
-  fetchJson = getJson,
+  fetchJson = gatewayCalls.fetchJson,
 }) {
   const loader = useMemo(() => P.modelLoader(fetchJson), [fetchJson]);
   const [result, setResult] = useState(null);
