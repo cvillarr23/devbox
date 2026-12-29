@@ -6,4 +6,4 @@
 - `web/`: the JS tests for `app/web/`, run with `node --test 'tests/web/**/*.test.{cjs,mjs}'`. `web/ui/` holds the component tests and their snapshots (`UPDATE_SNAPSHOTS=1 node --test tests/web/ui/` rewrites them).
 - `fixtures/`: recorded agent hook payloads and screens, usage transcripts, GitHub responses.
 
-`conftest.py` here puts `app/` on `sys.path`. The repo-root `conftest.py` clears `DEVBOX_*` variables so a test run inside a devbox session can't reach the live gateway. Where a new test goes is described in [Layout: tests](../docs/design/layout.md#tests-one-tests-root).
+`conftest.py` here puts `app/` on `sys.path`, and clears the variables `provider_env` sets so a test run inside a provider session behaves the same as outside it. The repo-root `conftest.py` clears `DEVBOX_*` variables so a test run inside a devbox session can't reach the live gateway. Where a new test goes is described in [Layout: tests](../docs/design/layout.md#tests-one-tests-root).

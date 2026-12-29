@@ -38,6 +38,7 @@ Environment variables and settings, mounts, bootstrap, and the network and agent
 | `DEVBOX_SECRETS_OIDC_MOUNT` | `oidc` | Setting `secrets.oidc_mount`. Path of the OIDC auth mount (`auth/<mount>`). Older name: `DEVBOX_BAO_MOUNT` |
 | `DEVBOX_BAO_BROKER_URL` | unset | bao-broker API for `devbox bao-elevate`, for example `http://bao-broker-api.bao-broker.svc:8080`. Unset: the command says it isn't configured and does nothing ([Elevated OpenBao access](../guide/secrets.md#elevated-openbao-access-devbox-bao-elevate)) |
 | `DEVBOX_SECRETS_K8S_ROLE` | unset | Setting `secrets.k8s_role`. Kubernetes auth role for `devbox bao-elevate` and for reading provider keys outside the personal path ([Which login reads a `bao:` key](providers.md#which-login-reads-a-bao-key)). Older name: `DEVBOX_BAO_K8S_ROLE` |
+| `DEVBOX_SECRETS_PROVIDER_PATH` | unset | Setting `secrets.provider_path`. KV v2 path for provider keys that devbox reads and saves with its service account, for example `secret/devbox/providers` ([devbox's own path](providers.md#devboxs-own-path)). Unset: a pasted key goes to your personal path |
 | `DEVBOX_BAO_JWT_FILE` | `/etc/devbox-bao/token` | Projected service-account token used for those logins |
 | `DEVBOX_SSH_ELEVATED_PATH` | unset | KV v2 path of the privileged SSH key for `devbox ssh-elevated`, for example `secret/devbox-admin/ssh`. Unset: the command needs `--path` ([Privileged SSH](../guide/secrets.md#privileged-ssh-devbox-ssh-elevated)) |
 | `DEVBOX_TRUST_PROXY` | unset | Set `1` to honor `X-Forwarded-Proto: https` for the session cookie's `Secure` flag. Off by default because any client can send the header |
@@ -222,6 +223,7 @@ The page has a category list on the left: General, Agents, Attention, Messages, 
 | OIDC role | `secrets.oidc_role` | `DEVBOX_SECRETS_OIDC_ROLE` or `DEVBOX_BAO_ROLE` | After a gateway restart |
 | OIDC mount | `secrets.oidc_mount` | `DEVBOX_SECRETS_OIDC_MOUNT` or `DEVBOX_BAO_MOUNT` | After a gateway restart |
 | Kubernetes auth role | `secrets.k8s_role` | `DEVBOX_SECRETS_K8S_ROLE` or `DEVBOX_BAO_K8S_ROLE` | Next `devbox bao-elevate` or provider key read |
+| Provider key path | `secrets.provider_path` | `DEVBOX_SECRETS_PROVIDER_PATH` | At once |
 | Default sidebar layout per level (Settings → Widgets, or a session's layout menu) | `widgets.layout` | none | At once |
 | Panes new sessions start with ([Session layouts](#session-layouts)) | `sessions.layouts` | none | New sessions |
 

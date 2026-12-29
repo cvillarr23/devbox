@@ -17,6 +17,7 @@ import {
   Row,
   Empty,
   Progress,
+  Switch,
 } from 'devbox/ui';
 import {api} from './settings-api.js';
 import {Confirm, LoadError, Loading, Pairs, Status} from './settings-sections.js';
@@ -36,6 +37,10 @@ import {
   keyLimitText,
   spendBadge,
   keyBadge,
+  loginNote,
+  pasteHint,
+  pastedKeyNote,
+  movedStatus,
   rows,
   presetOptions,
   keyModes,
@@ -212,14 +217,66 @@ function ModelsToggle({row, open, onToggle}) {
   `;
 }
 
-function ProviderItem({row, onEdit, onRemove}) {
+// Moves a key from the user's path to devbox's own. It stays open with the error when the move fails, so a retry keeps
+// the choice about the old copy, and while a move runs, so its failure is always seen.
+function MoveKeyDialog({row, secrets, onMove, onClose}) {
+  const [removeOld, setRemoveOld] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const move = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onMove(row, removeOld);
+      onClose();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  const status = busy ? {text: 'Moving…', pending: true} : error && {text: error, err: true};
+  return html`
+    <${Confirm}
+      title=${'Move the key of ' + row.id + '?'}
+      confirm="Move key"
+      busy=${busy}
+      onYes=${move}
+      onNo=${() => busy || onClose()}
+    >
+      <p>
+        The key is copied from your ${secrets.label} path to devbox's own, ${secrets.provider_path}. Sessions can then
+        start without your login, and every session on that machine can read the key.
+      </p>
+      <${Field} id="prov-move-old" label="Also delete the old copy" hint="Deletes every version at your own path.">
+        <${Switch}
+          id="prov-move-old"
+          label="Also delete the old copy"
+          checked=${removeOld}
+          disabled=${busy}
+          onChange=${setRemoveOld}
+        />
+      <//>
+      <${Status} status=${status} />
+    <//>
+  `;
+}
+
+function MoveKeyButton({row, onClick}) {
+  return html`
+    <${Button} size="sm" aria-label=${`Move key of ${row.id} to devbox's own path`} onClick=${onClick}>Move key<//>
+  `;
+}
+
+function ProviderItem({row, secrets, onEdit, onMove, onRemove}) {
   const [asking, setAsking] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [showModels, setShowModels] = useState(false);
   const config = row.config || {};
   const choosable = !row.error && canChoose(config);
   const limited = !row.error && config.limit_usd;
   const dashboard = isFromDashboard(row);
   const [tone, text, detail] = keyBadge(row);
+  const login = loginNote(row, secrets.label);
   const badges = html`
     <${ProviderBadges} row=${row} tone=${tone} text=${text} />
   `;
@@ -235,6 +292,12 @@ function ProviderItem({row, onEdit, onRemove}) {
         detail &&
         html`
           <div class=${'dx-note' + (tone === 'bad' ? ' err' : '')}>${detail}</div>
+        `
+      }
+      ${
+        login &&
+        html`
+          <div class="dx-note">${login}</div>
         `
       }
       <${Pairs} pairs=${rows(row)} />
@@ -260,12 +323,24 @@ function ProviderItem({row, onEdit, onRemove}) {
           `
         }
         ${
+          row.movable &&
+          html`
+            <${MoveKeyButton} row=${row} onClick=${() => setMoving(true)} />
+          `
+        }
+        ${
           dashboard &&
           html`
             <${Button} size="sm" variant="danger" onClick=${() => setAsking(true)}>Remove<//>
           `
         }
       </div>
+      ${
+        moving &&
+        html`
+          <${MoveKeyDialog} row=${row} secrets=${secrets} onMove=${onMove} onClose=${() => setMoving(false)} />
+        `
+      }
       ${
         asking &&
         html`
@@ -274,13 +349,6 @@ function ProviderItem({row, onEdit, onRemove}) {
       }
     </div>
   `;
-}
-
-// Where a pasted key is stored, for the field's hint.
-function pasteHint(mode, id, secrets) {
-  if (mode === 'Save to Keychain')
-    return `Saved to this Mac's Keychain as devbox-${id}; devbox keeps only the reference.`;
-  return `Saved to your ${secrets.label} path secret/users/<you>/devbox/providers/${id}; devbox keeps only the reference.`;
 }
 
 // The key part of the editor: keep the saved reference, paste a key, type a reference, or none.
@@ -520,21 +588,22 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
   `;
 }
 
-// Where the page's intro says a pasted key can go on this install.
-function pastedKeyNote({available, label, keychain}) {
-  const places = [available && `your own ${label} path`, keychain && "this Mac's Keychain"].filter(Boolean);
-  return places.length ? ` A pasted key goes to ${places.join(' or ')}.` : '';
-}
-
 // The built-in plan and login, then each provider.
-function ProviderList({providers, onEdit, onRemove}) {
+function ProviderList({providers, secrets, onEdit, onMove, onRemove}) {
   const badges = html`
     <${Badge} tone="done">Default<//>
     ${' '}
     <${Badge}>built in<//>
   `;
   const item = (row) => html`
-    <${ProviderItem} key=${row.id} row=${row} onEdit=${onEdit} onRemove=${onRemove} />
+    <${ProviderItem}
+      key=${row.id}
+      row=${row}
+      secrets=${secrets}
+      onEdit=${onEdit}
+      onMove=${onMove}
+      onRemove=${onRemove}
+    />
   `;
   return html`
     <${List}>
@@ -590,6 +659,12 @@ export function ProvidersSection() {
     setEditing(undefined);
     setStatus({text: `Saved ${id}.`});
   };
+  const moveKey = async (row, removeOld) => {
+    setStatus(null);
+    const body = {base_version: listing.version, remove_old: removeOld};
+    const {moved} = await write(`/api/providers/${encodeURIComponent(row.id)}/move-key`, 'POST', body);
+    setStatus(movedStatus(row.id, moved));
+  };
   const remove = (row) =>
     write(`/api/providers/${encodeURIComponent(row.id)}?base_version=${listing.version}`, 'DELETE').then(
       () => setStatus({text: `Removed ${row.id}.`}),
@@ -637,7 +712,13 @@ export function ProvidersSection() {
         <${LoadError} error=${error} onRetry=${load} />
       `
     }
-    <${ProviderList} providers=${listing.providers} onEdit=${(row) => edit({row})} onRemove=${remove} />
+    <${ProviderList}
+      providers=${listing.providers}
+      secrets=${listing.secrets}
+      onEdit=${(row) => edit({row})}
+      onMove=${moveKey}
+      onRemove=${remove}
+    />
     <${Status} status=${status} />
     ${editing === undefined ? add : editor()}
   `;

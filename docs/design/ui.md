@@ -145,6 +145,8 @@ node scripts/format_web.mjs --write   # or --check; add file names to do only th
 
 **Use the script, not Prettier itself or an editor's format-on-save.** htm drops whitespace that contains a line break, but Prettier treats a line break as a space. Breaking a line at `text <b>` would lose the space without a warning. The script compares what each template renders before and after, leaves a file alone when that would change, and names the lines to fix.
 
+The commit that first formatted these files is listed in `.git-blame-ignore-revs`, so that blame shows who last changed the code itself. GitHub reads the file on its own. For `git blame`, run this once per clone: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
 What a formatter can't fix:
 
 - **Spaces that show.** Write a space beside a tag or `${…}` as `${' '}` when the line may break there: ``html`Keeps${' '}<code>${name}</code>` ``. Between two `${…}` that need no space, write nothing: `${a}${b}`.

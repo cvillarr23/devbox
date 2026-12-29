@@ -217,6 +217,20 @@ def _require_ref_support(remote, spec):
                            'helper (devbox env bootstrap)' % spec['environment'])
 
 
+def _require_own_path(remote, environment, uses_own_path):
+    """An older helper reads and saves a key under devbox's own path with the user's login, or on the user's path."""
+    if uses_own_path and 'provider-own-path' not in remote.features:
+        raise HelperTooOld("the helper on %s can't use devbox's own path for provider keys; update the target helper "
+                           '(devbox env bootstrap %s)' % (environment, environment))
+
+
+def _uses_own_path(args):
+    """Whether a provider-key request needs devbox's own path: anything but a check of other references."""
+    if args.get('action') == 'check':
+        return any(providers.is_own(ref) for ref in args['refs'])
+    return bool(args.get('provider_path'))
+
+
 def _new_panes(link, workflow):
     """The pane layout Settings gives a new session with parent LINK ("" for none) and WORKFLOW."""
     return pane_layouts.spec_for(settings_registry.get('sessions.layouts'), pane_layouts.kind_of(link, workflow))
@@ -529,7 +543,7 @@ class Runtime:
         request = {'operation': 'ensure-session', 'session': name, 'cwd': cwd}
         try:
             if 'provider-session' in remote.features:
-                request['provider_session'] = await self._provider_session(recorded, environment)
+                request['provider_session'] = await self._provider_session(recorded, environment, remote)
             await remote.call(request, timeout=45)
         except Exception as exc:
             if 'Unknown remote operation' not in str(exc):
@@ -1456,6 +1470,7 @@ class Runtime:
                 if operation not in remote.features:
                     raise HelperTooOld('the helper on %s cannot read it; update the target helper '
                                        '(devbox env bootstrap %s)' % (environment, environment))
+                _require_own_path(remote, environment, providers.is_own(config['key']))
                 return await remote.call({'operation': operation, 'bao': secrets_config.for_helper(), **request}, timeout=timeout)
         return provider_spend.Helper(environment, ask)
 
@@ -1516,9 +1531,10 @@ class Runtime:
             raise HelperTooOld('The helper on %s cannot run sessions on a model provider; update the target helper '
                                '(devbox env bootstrap)' % spec['environment'])
         _require_ref_support(remote, spec)
+        _require_own_path(remote, spec['environment'], key is None and providers.is_own(spec['key_ref']))
         return {'key': key} if key is not None else {'bao': secrets_config.for_helper()}
 
-    async def _provider_session(self, recorded, environment):
+    async def _provider_session(self, recorded, environment, remote):
         """What a helper's ensure-session resumes a session on: RECORDED, the provider in the gateway's entry,
         checked against Settings again, with its key, or why not, so the helper starts no agent. {'provider':
         None} for the plan, so the helper never takes a provider from the record its agent can write."""
@@ -1527,7 +1543,8 @@ class Runtime:
         try:
             provider = child_session.provider_of(recorded)
             key = await self._provider_key(provider, environment)
-        except ValueError as exc:
+            _require_own_path(remote, environment, key is None and providers.is_own(provider['key_ref']))
+        except (ValueError, HelperTooOld) as exc:
             return {'provider': recorded, 'failure': str(exc)}
         record = {k: provider[k] for k in PROVIDER_ENTRY}
         return {'provider': record, **({'key': key} if key is not None else {'bao': secrets_config.for_helper()})}
@@ -2022,11 +2039,12 @@ class Runtime:
             return await remote.call({'operation': 'bao-token', **args}, timeout=self.USER_ACTION_TIMEOUT)
 
     async def provider_key(self, environment, args):
-        """Run the `provider-key` operation on ENVIRONMENT's helper (check key references or save a pasted key)."""
+        """Run the `provider-key` operation on ENVIRONMENT's helper (check key references, save a pasted key or move one)."""
         async with self._target_helper(environment) as remote:
             if 'provider-key' not in remote.features:
                 raise HelperTooOld('The helper on %s cannot check or save provider keys; update the target helper '
                                    '(devbox env bootstrap)' % environment)
+            _require_own_path(remote, environment, _uses_own_path(args))
             return await remote.call({'operation': 'provider-key', **args}, timeout=self.USER_ACTION_TIMEOUT)
 
     async def gh_token(self, environment, args):
@@ -2058,6 +2076,7 @@ class Runtime:
             if 'provider-models' not in remote.features:
                 raise HelperTooOld('The helper on %s cannot list models; update the target helper '
                                    '(devbox env bootstrap %s)' % (environment, environment))
+            _require_own_path(remote, environment, providers.is_own(request.get('key_ref')))
             return await remote.call({'operation': 'provider-models', **request}, timeout=timeout)
 
     async def target_doctor(self, environment):

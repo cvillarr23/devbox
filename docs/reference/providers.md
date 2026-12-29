@@ -9,7 +9,7 @@ This page covers the registry and key references: what you can store, where keys
 - It never writes a key to `config.toml`, `local.toml`, the environments files, session metadata or the state directory. Those files hold only a reference.
 - It never logs a key, puts one in an error message, or returns one from an API, a helper operation or the Settings page. The audit line for a save names the provider id and its reference.
 - It never echoes a value that failed to parse as a reference, because that value may be a key someone pasted into the wrong field.
-- A key pasted on the Settings page goes once to your own OpenBao or Vault path, or to the Keychain on a native macOS install. From then on only its reference is used.
+- A key pasted on the Settings page goes once to your own OpenBao or Vault path, to [devbox's own path](#devboxs-own-path) when it has one, or to the Keychain on a native macOS install. From then on only its reference is used.
 
 ## Fields
 
@@ -112,6 +112,7 @@ The gateway reads a `keychain:` reference itself, including for a session on a r
 | Path | Read with |
 | --- | --- |
 | Contains `{entity}` (the personal path) | Your dashboard login, always. When it expires, new sessions, `--model auto` and the spending check on that provider fail until you log in again. |
+| Below [devbox's own path](#devboxs-own-path) (`secrets.provider_path`) | devbox's own service account, always. Without a role or a token file it is an error. |
 | Any other path, on a machine with a Kubernetes role and a service-account token file | devbox's own service account. No user login is needed. |
 | Any other path, on any other machine | Your dashboard login |
 
@@ -130,6 +131,30 @@ path "secret/data/team/llm" {
 **The trade-off.** Every session in that pod can use the pod's service account, so an agent there can read any key the role can read, at any time and without you being logged in. A key on the personal path can only be read while your login lasts. Put a spending limit on the key itself at the provider, and give the role only the paths devbox needs.
 
 A helper older than the `provider-service-login` feature still reads every path with your login. Run `devbox env bootstrap <environment>` to update it.
+
+### devbox's own path
+
+Set `secrets.provider_path` (`DEVBOX_SECRETS_PROVIDER_PATH`) to a KV v2 path that only devbox's service account can use, for example `secret/devbox/providers`. The change applies at once. Then:
+
+- A key pasted on the Settings page is saved to `<path>/<provider id>`, field `api_key`, with the service account. Without the setting it goes to your personal path, as before.
+- Those keys are read with the service account only, so a provider works without your login. The [trade-off](#which-login-reads-a-bao-key) above applies to every key there.
+
+The role needs this policy (KV v2 mounted at `secret`):
+
+```hcl
+path "secret/data/devbox/providers/*" {
+  capabilities = ["create", "read", "update"]
+}
+```
+
+**Move a key you already saved.** **Move key** on the provider's row in Settings > Providers (`POST /api/providers/{id}/move-key`) copies a key from your personal path to devbox's own path. You must be logged in for the move, because the old copy is read with your login. devbox writes the copy, reads it back, and only then changes the provider's reference. The key itself is never in the answer.
+
+- The old copy stays unless you turn on **Also delete the old copy** (`remove_old`). It also stays if another provider uses it, or if the secret holds anything besides the moved key. Deleting removes all versions, and needs `delete` on the path's metadata, which the personal-path policy above gives.
+- A different key already at the new place is never replaced: the move is refused.
+- If a move is cut off, run it again.
+- Sessions that already run on the provider can still resume and be succeeded after the move.
+
+A helper older than the `provider-own-path` feature is refused for these keys. Run `devbox env bootstrap <environment>` to update it.
 
 ### Where `bao:` references are read
 
@@ -155,6 +180,7 @@ Each message names the reference and what to do, and never the key:
 | Login expired | Key error | `the OpenBao login has expired: log in again from the dashboard` |
 | Policy refuses your login | Key error | `permission denied for <mount><path> with your login: check your OpenBao policy` |
 | Policy refuses the service account | Key error | `the service account (role <role>) is denied <mount><path>: check the role's OpenBao policy` |
+| devbox's own path, no role | Key error | `devbox's own path is read with its service account, and no Kubernetes role is set (secrets.k8s_role)` |
 | Service account login refused | Key error | `the service account (role <role>) could not log in: OpenBao login failed (<status>): <reason>` |
 | Not KV v2 | Key error | `<path> is not in a KV v2 mount` |
 | Server down | Key error | `OpenBao is unreachable (URLError)` |
@@ -353,7 +379,7 @@ The list stays free text, with the reason as its error, when:
 
 ### Restarts and reconnects
 
-When devbox recreates a provider session's terminal (a gateway restart, or opening a session whose Zellij session is gone), it reads the key again. The session's own agent can write its `spawn.json`, so devbox takes only the provider id and model from it, and for a remote session it uses the gateway's entry instead (see [Remote environments](#remote-environments)). The URL and key reference come from the provider's Settings entry, and must equal the ones recorded at spawn time. If the entry was removed or changed, or the record names another URL or reference, devbox reads no key. This is so a rewritten record can't have a key sent to a URL you never configured, and a session never moves to a changed entry without you knowing. If the record doesn't match, the key can't be read, or the record is damaged, the main pane starts no agent. It shows `devbox: could not resume <session> on provider <id>: <reason>` and a shell, and the gateway log has the same line. A provider session is never resumed on your Claude login. Fix the key or the entry, then kill and respawn the session, or restart devbox. Attaching to a running local session reads no key. If a remote session's `ensure-session` doesn't get through and its Zellij session is gone, the helper's attach checks the target's record against the target's own Settings, which normally have no providers, so the pane shows the same line and starts no agent.
+When devbox recreates a provider session's terminal (a gateway restart, or opening a session whose Zellij session is gone), it reads the key again. The session's own agent can write its `spawn.json`, so devbox takes only the provider id and model from it, and for a remote session it uses the gateway's entry instead (see [Remote environments](#remote-environments)). The URL and key reference come from the provider's Settings entry, and must equal the ones recorded at spawn time. The one exception is a key moved from the personal path to [devbox's own path](#devboxs-own-path): it is still the same provider's key. If the entry was removed or changed, or the record names another URL or reference, devbox reads no key. This is so a rewritten record can't have a key sent to a URL you never configured, and a session never moves to a changed entry without you knowing. If the record doesn't match, the key can't be read, or the record is damaged, the main pane starts no agent. It shows `devbox: could not resume <session> on provider <id>: <reason>` and a shell, and the gateway log has the same line. A provider session is never resumed on your Claude login. Fix the key or the entry, then kill and respawn the session, or restart devbox. Attaching to a running local session reads no key. If a remote session's `ensure-session` doesn't get through and its Zellij session is gone, the helper's attach checks the target's record against the target's own Settings, which normally have no providers, so the pane shows the same line and starts no agent.
 
 ### Limits
 
@@ -395,17 +421,17 @@ These are the interfaces that model lists, spawning and the session picker build
 - `load() -> {id: config}`: every valid provider, with `local.toml` entries replacing `config.toml` ones.
 - `get(id) -> config | None`: one provider with defaults filled in (`label` falls back to the id, `small_model` to `model`).
 - `parse_ref(ref) -> ('bao', path, field) | ('env', var) | ('keychain', service) | ('none',) | None`: `None` means no key yet. Anything else raises a `ValueError` that doesn't contain the value.
-- `personal_ref(id)`: the reference a pasted key is saved under. `keychain_service(id)`: the Keychain service it is saved as.
+- `personal_ref(id)` and `own_ref(id)`: the references a pasted key is saved under, at the user's path and at devbox's own (`''` without one). `is_own(ref)`, and `same_key(id, one, other)`: whether two references are the key before and after a move. `keychain_service(id)`: the Keychain service it is saved as.
 - `PRESETS`, `ID`, `SOURCES`, `FIELDS`, `LIMIT_PERIODS`, `LIMIT_SOURCES`, `AUTO`, `AUTO_SOURCES`, `AUTO_FIELDS`, and `can_choose(config)`: whether devbox can pick a model on a provider.
 - `describe()`, `save(id, config, base_version=None)`, `remove(id, base_version=None)`, `validate(id, config)` and `Conflict`, used by the Settings routes.
 
 `devbox.secrets.key_ref` (standard library only, part of the helper bundle, runs on Python 3.10):
 
 - `resolve(ref, bao=None) -> str`: the key. This is the only function that returns one. It raises `KeyMissing` when the reference is valid but nothing is stored there, and `KeyRefError` (a `RuntimeError`) for any other failure. Both messages are the ones in the table above. `none` resolves to the placeholder `NO_KEY`.
-- `Bao(addr, namespace, label, role)`: one server as `~/.vault-token` and the pod's service account see it. `from_request(secrets_config.for_helper())` makes the gateway's.
+- `Bao(addr, namespace, label, role, provider_path)`: one server as `~/.vault-token` and the pod's service account see it. `from_request(secrets_config.for_helper())` makes the gateway's.
 - `check(refs, bao=None) -> {ref: {'state': 'found'|'missing'|'none'|'error', 'detail': str}}`. A `bao:` reference also has `login`: `'user'` or `'service'`.
-- `write_personal(id, key, bao=None) -> ref`, and `write_keychain(id, key) -> ref`.
-- `operation(request)`: the `provider-key` helper operation (`action` `check` with `refs`, or `write` with `provider` and `key`, plus `addr`, `namespace`, `label` and `role`).
+- `write_pasted(id, key, bao=None) -> ref`: to devbox's own path when it has one, else `write_personal(id, key, bao=None) -> ref`. `move_to_own(id, bao) -> ref`, `remove_personal(id, bao)`, and `write_keychain(id, key) -> ref`.
+- `operation(request)`: the `provider-key` helper operation (`action` `check` with `refs`, or `write` with `provider` and `key`, `move` or `remove-personal` with `provider`, plus `addr`, `namespace`, `label`, `role` and `provider_path`).
 
 `devbox.runtime.provider_models` (gateway only):
 
@@ -436,10 +462,11 @@ Code that runs a session with a provider resolves the key at spawn time and pass
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state}], version, presets, secrets: {available, label, keychain}}`. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
-| `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to the personal path and replaced by its reference). With `api_key_store: "keychain"` it goes to the Keychain instead; refused off macOS. `?create=1` returns 409 if the id exists. Returns the listing. |
+| `GET /api/providers` | dashboard | `{providers: [{id, config, source, shadows, error?, key_state, movable}], version, presets, secrets: {available, label, keychain, provider_path}}`. `movable` is true when the key can move to devbox's own path. `source` is `dashboard` or `config file`. `key_state` is `check`'s answer for the row's reference. `?keys=0` skips the key checks, which can take seconds, and gives `key_state: null`. |
+| `PUT /api/providers/{id}` | dashboard user action | The body is the fields plus `base_version`, and optionally `api_key` (a pasted key, saved to devbox's own path or the personal path and replaced by its reference). With `api_key_store: "keychain"` it goes to the Keychain instead; refused off macOS. `?create=1` returns 409 if the id exists. Returns the listing. |
 | `GET /api/providers/{id}/models?agent=&environment=` | dashboard | `{models: [{id, context, price_in, price_out, price_read, protocol, score, expires}], billing, source, free_text, reason?, error?, auto?}`. Prices are USD per million tokens, `null` when unknown. `agent=codex` keeps the models served on the Responses API, and any other agent keeps the rest. `free_text` means the Model field takes any text: there is no list, it is empty, or it couldn't be read (`error`). `reason` says why a provider has no list. `auto` is what the [automatic model](#automatic-model) would be now (`model_choice.choose`), for Claude Code on a provider devbox can pick on. 404 for an unknown id. |
 | `GET /api/providers/{id}/spend?environment=` | dashboard | `{limit, period, resets_at, level, spent, key_limit, message, error?}`, or `{limit: null}` without a [limit](#spending-limit). `level` is `ok`, `warn`, `reached` or `unknown` (`error` says why). Amounts are USD and `resets_at` is epoch seconds. `key_limit` is `{limit, remaining, reset}` for a limit set on the key at the provider, or `null`. `message` is what a session started in `environment` would be told. 404 for an unknown id. |
+| `POST /api/providers/{id}/move-key` | dashboard user action | `{base_version, remove_old}`: moves the key to [devbox's own path](#devboxs-own-path). Returns the listing with `moved: {ref, old_copy, detail}`. `old_copy` is `removed` or `kept`, and `detail` says why a copy you asked to delete was kept. 400 if there is nothing to move, 409 on a stale version. If the key was copied but the provider could not be saved, the 503 error says so. |
 | `DELETE /api/providers/{id}?base_version=` | dashboard user action | Removes a `local.toml` entry. Refused for a `config.toml`-only entry or one an environment names. Returns the listing. |
 
 `version` is a hash of the merged `[providers]` tables. A write whose `base_version` is stale gets 409 with the current listing. The order of a save with a pasted key is: validate, check the version, write the key, save the reference. If the last step fails, the 503 error says the key was saved to your path and the provider was not.

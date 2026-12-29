@@ -35,7 +35,8 @@ def _sessions_by_provider(rt, registry):
 
 def _same_account(record, config):
     """Whether the session still spends where CONFIG points: it keeps the URL and key it was spawned with."""
-    return bool(config) and record.get('base_url') == config.get('anthropic_url') and record.get('key_ref') == (config.get('key') or '')
+    return (bool(config) and record.get('base_url') == config.get('anthropic_url')
+            and providers.same_key(record['provider'], record.get('key_ref'), config.get('key')))
 
 
 async def _check(rt, ident, config, names):
