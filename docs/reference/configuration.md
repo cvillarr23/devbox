@@ -396,3 +396,35 @@ UID 1000, so agent self-update cannot work. It is disabled instead:
 `check_for_update_on_startup = false` in `/etc/codex/config.toml`. To update an
 agent, bump its pin and cut a release; `devbox doctor` shows when a pin is stale.
 
+## Extra packages
+
+Sessions and agents run as UID 1000 without `sudo` on purpose. Anything
+installed outside the home folder is lost when the container or pod is replaced.
+A tool every session needs belongs in the image: add its Debian package to the
+`apt-get install` line in the `Dockerfile`, or build a derived image, so it
+ships on amd64 and arm64 with the release.
+
+To install one Debian package for a session, unpack it into the home folder as
+the session user. No root is needed:
+
+```sh
+mkdir -p ~/apt/lists/partial ~/apt/cache/archives/partial ~/unpacked ~/.local/bin
+apt-get update \
+  -o Dir::State::Lists="$HOME/apt/lists" \
+  -o Dir::Cache="$HOME/apt/cache"
+(cd ~/apt && apt-get download \
+  -o Dir::State::Lists="$HOME/apt/lists" \
+  -o Dir::Cache="$HOME/apt/cache" hello)
+dpkg-deb -x ~/apt/hello_*.deb ~/unpacked/hello
+install -m755 ~/unpacked/hello/usr/bin/hello ~/.local/bin/
+```
+
+`~/.local/bin` is already on the session `PATH` and lives in the home volume.
+The commands use `hello` as an example; replace it with the package and binary
+you need. `apt-get` prints a harmless `Permission denied` warning while
+cleaning `/var/cache/apt/archives/partial`; the download still succeeds. Two
+limits apply: `dpkg-deb -x` runs no package install scripts (`postinst`), so a
+package that relies on them will not finish setting itself up, and the shared
+libraries the program needs must already be in the image, or unpacked and on
+the library path (`LD_LIBRARY_PATH`) the same way.
+

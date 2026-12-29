@@ -94,6 +94,9 @@ async def check(args):
         raise RuntimeError('Codex sandbox failed: ' + sandbox.stderr.strip())
     assert sandbox.stdout == 'CODEX_SANDBOX_OK'
     print('Codex sandboxed tool execution: passed')
+    for tool in ('nano', 'less'):
+        subprocess.run([*exec_command, tool, '--version'], check=True, capture_output=True)
+    print('nano and less: passed')
     name = 'validation-' + uuid.uuid4().hex[:8]
     created = False
     async with aiohttp.ClientSession(headers={'Authorization': 'Bearer ' + token}) as client:
