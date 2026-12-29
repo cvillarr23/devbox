@@ -1,0 +1,12 @@
+{
+  "name": "devbox-desktop",
+  "private": true,
+  "description": "The Tauri command line for the desktop app. Nothing from npm ships in the app.",
+  "scripts": {
+    "build-ui": "node scripts/build-ui.mjs",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

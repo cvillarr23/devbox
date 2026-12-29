@@ -13,3 +13,7 @@ compose.override.yaml
 .env.*
 !.env.example
 node_modules/
+desktop/target/
+desktop/app/dist/
+desktop/app/gen/
+desktop/node_modules/

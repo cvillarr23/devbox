@@ -1,0 +1,14 @@
+/* Only the window's own layout. Colours, type and components come from the dashboard's stylesheets. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--fs) / 1.45 var(--font-sans);
+}
+.app-window {
+  height: 100%;
+}

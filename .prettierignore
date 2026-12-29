@@ -1,4 +1,4 @@
-# Only the dashboard's JavaScript and CSS, and its tests.
+# Only the JavaScript and CSS of the dashboard, its tests, and the desktop app's page and scripts.
 /*
 !/app/
 /app/*
@@ -6,6 +6,12 @@
 !/tests/
 /tests/*
 !/tests/web/
+!/desktop/
+/desktop/*
+!/desktop/app/
+/desktop/app/*
+!/desktop/app/ui/
+!/desktop/scripts/
 /app/web/vendor/
 **/__snapshots__/
 *.html

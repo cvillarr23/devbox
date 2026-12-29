@@ -1,0 +1,85 @@
+name: Desktop app
+# Its own workflow, so a slow macOS queue never holds up a gateway release, and only for changes the
+# app is built from. The formatting check stays in ci.yaml.
+on:
+  pull_request:
+    paths: &paths
+      - 'desktop/**'
+      - 'app/web/ui/**'
+      - 'app/web/vendor/**'
+      - '.github/workflows/desktop.yaml'
+  push:
+    branches: [main]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15]  # macos-15 is Apple Silicon
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libayatana-appindicator3-dev \
+            build-essential libssl-dev curl wget file xvfb imagemagick x11-utils
+          echo "WebKitGTK $(pkg-config --modversion webkit2gtk-4.1)"
+      - name: macOS version
+        if: runner.os == 'macOS'
+        run: sw_vers
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+          key: desktop-${{ matrix.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+      - run: rustup toolchain install  # the version in rust-toolchain.toml
+      - run: npm ci
+      - run: node --test 'desktop/**/*.test.mjs'
+        working-directory: .
+      # Tauri reads app/dist while it compiles, so the page is made before clippy and the tests.
+      - run: npm run build-ui
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: npx tauri build --debug --no-bundle
+      - name: The built app can't reach a remote address
+        env:
+          DEVBOX_DESKTOP_CSP_CHECK: '1'
+          WRAPPER: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+        run: $WRAPPER target/debug/devbox-desktop
+        timeout-minutes: 3
+      - name: Picture of the window (Linux, light and dark)
+        if: runner.os == 'Linux'
+        run: |
+          for mode in light dark; do
+            xvfb-run -a -s '-screen 0 1280x860x24' scripts/capture-window.sh "$mode"
+          done
+      - name: Picture of the window (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p pictures
+          target/debug/devbox-desktop & app=$!
+          sleep 10
+          screencapture -x pictures/macos.png
+          kill $app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-${{ matrix.os }}
+          path: desktop/pictures
+          retention-days: 14
