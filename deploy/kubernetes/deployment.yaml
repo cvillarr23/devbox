@@ -23,7 +23,7 @@ spec:
       terminationGracePeriodSeconds: 15
       containers:
         - name: devbox
-          image: ghcr.io/cvillarr23/devbox:0.32.85
+          image: ghcr.io/cvillarr23/devbox:0.32.86
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
