@@ -1,0 +1,102 @@
+{
+ "four": [
+  {
+   "question": "The issue says to check first how `zellij watch` affects a session's size and how a watcher smaller than the session is drawn. Plan mode blocks running that. May I run it now? It would start throwaway 0.46.2 sessions with their own home, config and socket folders in my scratch directory, and never touch real sessions or the repo.",
+   "header": "Zellij test",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Run it now (Recommended)",
+     "description": "Takes about a minute. The plan is then based on measured behaviour, including what a watcher shows when no normal client is attached."
+    },
+    {
+     "label": "Make it step 1 of the plan",
+     "description": "Nothing runs until you approve. The plan has to say what happens for each possible result, and may need a second approval."
+    }
+   ]
+  },
+  {
+   "question": "When the last viewer leaves a session, what should happen to the size the terminal was using at that moment?",
+   "header": "Last viewer",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Keep the last size that a real viewer asked for",
+     "description": "No redraw when nobody is looking."
+    },
+    {
+     "label": "Go back to 200x50",
+     "description": "Same as a fresh session."
+    }
+   ]
+  },
+  {
+   "question": "Which sessions should go idle?",
+   "header": "Idle after",
+   "multiSelect": true,
+   "options": [
+    {
+     "label": "Workers",
+     "description": "Sessions with a parent."
+    },
+    {
+     "label": "Project managers",
+     "description": "Sessions with children."
+    },
+    {
+     "label": "Shells",
+     "description": "No agent runs in them."
+    }
+   ]
+  },
+  {
+   "question": "Which key should wake an idle terminal, given that the first key press is not passed on to the agent?",
+   "header": "Wake key",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Any key",
+     "description": "Simplest."
+    },
+    {
+     "label": "Enter only",
+     "description": "Harder to hit by accident."
+    }
+   ]
+  }
+ ],
+ "paragraphs": [
+  {
+   "question": "The old hook file is still in the repo, and nothing reads it any more.\n\nIt can go in this change:\n- one file\n- no other edits\n\nDelete it now?",
+   "header": "Old hook",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Delete it",
+     "description": "One file goes."
+    },
+    {
+     "label": "Keep it",
+     "description": "Nothing changes."
+    }
+   ]
+  }
+ ],
+ "odd": [
+  {
+   "question": "Should **bold** and `code` in /home/user/a-very-long-folder-name-that-cannot-fit/in-one-line/of-a-phone.txt stay?\n\n1. First do this\n2. Then <that> & more\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nOK?",
+   "header": "Odd",
+   "multiSelect": false,
+   "options": [
+    {
+     "label": "Use /home/user/another-very-long-folder-name-that-cannot-fit/x.txt",
+     "description": "1. not a row"
+    },
+    {
+     "label": "Use *none* of them",
+     "description": "Nope."
+    }
+   ]
+  }
+ ]
+}
