@@ -463,6 +463,7 @@ An answer request names the prompt id. Delivery runs where Zellij runs: in the s
 2. **Look**:
    - Focus the pane (attaching a short-lived client if none is attached, as the message nudge does today) and dump its screen.
    - Check the **dialog signature** for the type: "Do you want to proceed?" for permission, the question header and text for a question, "Would you like to proceed?" for a plan, "Quick safety check" for trust, an empty input box for idle input.
+   - A question must match in full, and so must every option on screen. It is read from the dialog itself, not from the transcript above it. Line breaks and the bars Claude draws beside a wrapped question don't count.
    - Check that the label of the chosen choice is on screen next to the digit the server is about to press.
    - On a mismatch, clear the lease and return **stale**.
 3. **Type** the keys: a digit, the arrow keys plus Enter, or, for text, the characters with newlines folded, then Enter.

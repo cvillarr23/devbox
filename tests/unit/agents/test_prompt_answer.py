@@ -158,6 +158,48 @@ def test_multi_question_walks_the_tabs_and_submits_after_the_review():
     assert term.keys == ["1", "3", "TAB", "3", "medium", "ENTER", "1"]
 
 
+class Walk(FakeTerm):
+    """Replays a recorded dialog: each key must be the one that was pressed next, and shows the screen recorded after it."""
+
+    def __init__(self, name):
+        super().__init__(None)
+        parts = (WALKS / (name + ".txt")).read_text().split("=== ")[1:]
+        self.frames = [part.split("\n", 1) for part in parts]
+        self.at = 0
+
+    def dump(self, pane):
+        return self.frames[self.at][1]
+
+    def press(self, pane, keys):
+        for key in keys:
+            self.keys.append(key)
+            self.at += 1
+            assert self.frames[self.at][0] == key
+        return True
+
+
+WALKS = SCREENS.parent / "walks"
+LONG = "a much longer answer that goes over several lines on a phone so that the review does not fit"
+
+
+def asked(name):
+    """(record, answers) of a recorded walk."""
+    questions = json.loads((WALKS / "questions.json").read_text())[name]
+    picks = [[o["label"] for o in q["options"][:2]] if q["multiSelect"] else {"text": LONG} if i % 2
+             else q["options"][1]["label"] for i, q in enumerate(questions)]
+    record = agent_state.write_prompt("s1", "0", "claude", "question", question={"questions": questions})
+    return record, {"answers": {q["question"]: pick for q, pick in zip(questions, picks)}}
+
+
+@pytest.mark.parametrize("size", ["160x50", "48x40", "48x22"])
+def test_four_wrapped_questions_are_answered_from_start_to_review(size):
+    term = Walk("question-four-" + size)
+    record, given = asked("four")
+    assert answer(term, record["id"], given)["result"] == "delivered"
+    assert term.keys == ["2", "3", LONG, "ENTER", "1", "2", "TAB", "3", LONG, "ENTER", "1"]
+    assert term.at == len(term.frames) - 1
+
+
 def test_a_redrawing_screen_is_looked_at_again_before_refusing():
     record = permission()
     term = FakeTerm(None)

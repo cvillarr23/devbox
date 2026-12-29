@@ -1,0 +1,30 @@
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/probe
+
+
+❯ SCENARIO:odd
+
+────────────────────────────────────────────────
+  Ask · Odd
+
+  │ Should **bold** and `code` in
+  │ /home/user/a-very-long-folder-name-that-ca
+  │ nnot-fit/in-one-line/of-a-phone.txt stay?
+  │
+  │ 1. First do this
+  │ 2. Then <that> & more
+  │
+  │ | a | b |
+  │ |---|---|
+  │ | 1 | 2 |
+  │
+  │ OK?
+  ❯ 1. Use /home/user/another-very-long-folder
+       -name-that-cannot-fit/x.txt
+       1. not a row
+    2. Use *none* of them
+       Nope.
+    3. Type something else
+
+  enter to select · esc to cancel

@@ -174,18 +174,30 @@ def _plain_rows(screen):
     return out
 
 
+def _squash(text):
+    """TEXT without whitespace. A pane narrower than a path or URL breaks it mid-word, so
+    where the spaces were can't be read back from the screen."""
+    return "".join(str(text).split())
+
+
 def _digit_for(screen, label, prefix=False, exclude=()):
     """The digit shown next to LABEL; Mismatch when the label isn't there exactly once.
 
     LABEL may be a list of wordings of the same choice, of which exactly one row must match.
     EXCLUDE lists substrings that disqualify a row from a prefix match."""
     labels = [label] if isinstance(label, str) else list(label)
-    hits = [d for d, forms, _ in _row_forms(screen)
-            if any((any(f.startswith(one) for f in forms) and not any(x in f for f in forms for x in exclude)
-                    if prefix else one in forms) for one in labels)]
+    hits = [d for d, forms, _ in _row_forms(screen) if any(_row_reads(forms, one, prefix, exclude) for one in labels)]
     if len(hits) != 1:
         raise Mismatch("%r is not on screen" % labels[0])
     return hits[0]
+
+
+def _row_reads(forms, label, prefix=False, exclude=()):
+    """Whether a row, in one of its readings FORMS, is LABEL (or starts with it, for PREFIX)."""
+    read, label = [_squash(f) for f in forms], _squash(label)
+    if not prefix:
+        return label in read
+    return any(f.startswith(label) for f in read) and not any(_squash(x) in f for f in read for x in exclude)
 
 
 def _one_line(text):
@@ -201,6 +213,8 @@ def steps(record, answer):
     questions. Each step is one of:
       {"expect": kind}             the dialog signature for KIND must be on screen
                                    (for "input": the empty input box, no dialog)
+      {"expect_text": question, "header": str, "options": [label]}
+                                   the dialog must ask exactly QUESTION, with these options
       {"digit": label, "prefix"?, "exclude"?}  press the digit shown next to LABEL
       {"move_to": label}           press Down until the cursor is on LABEL's row
       {"key": name}                press a key from KEYS
@@ -248,7 +262,7 @@ def _question_steps(record, answer):
     for q in questions:
         given = answers[q["question"]]
         labels = [o.get("label") for o in q.get("options") or []]
-        out.append({"expect_text": q["question"]})
+        out.append({"expect_text": q["question"], "header": headers[q["question"]], "options": labels})
         if isinstance(given, dict):
             # "Type something": its digit moves to the row, the text replaces the label.
             if q.get("multiSelect"):
@@ -291,14 +305,13 @@ def resolve(record, step, screen):
             raise Mismatch("no %s dialog on screen" % step["expect"])
         return []
     if "expect_text" in step:
-        if _one_line(step["expect_text"]) not in _one_line(screen):
-            raise Mismatch("question not on screen")
+        _check_question(screen, step)
         return []
     if "digit" in step:
         return [_digit_for(screen, step["digit"], step.get("prefix", False), step.get("exclude", ()))]
     if "move_to" in step:
         found = _row_forms(screen) or [(d, [t], here) for d, t, here in _plain_rows(screen)]
-        target = [i for i, (_, forms, _) in enumerate(found) if step["move_to"] in forms]
+        target = [i for i, (_, forms, _) in enumerate(found) if _row_reads(forms, step["move_to"])]
         cursor = [i for i, (_, _, here) in enumerate(found) if here]
         if len(target) != 1 or len(cursor) != 1 or target[0] < cursor[0]:
             raise Mismatch("%r is not on screen below the cursor" % step["move_to"])
@@ -308,20 +321,71 @@ def resolve(record, step, screen):
     if "text" in step:
         return [step["text"]]
     if "review" in step:
-        if _review_answers(screen) not in _expected_reviews(step):
+        shown = {_squash(k): _squash(v) for k, v in _review_answers(screen).items()}
+        if shown not in _expected_reviews(step):
             raise Mismatch("review screen lists different answers")
         return []
     raise ValueError("unknown step %r" % (step,))
 
 
+# Claude 2.1.358 draws a bar before each line of a question that takes more than one.
+_BAR_RE = re.compile(r"^\s*│ ?")
+
+
+def _menu_start(lines):
+    """Index of the row numbered 1 of the dialog on screen, or None: the first one below the rule
+    Claude draws above a dialog. The transcript above that rule may hold numbered lines, and so
+    may an option's description. A dialog with its top cut off has no rule, nor a transcript."""
+    first = None
+    for i, line in reversed(list(enumerate(lines))):
+        m = _ROW_RE.match(_left_column(line))
+        if m and m.group(1) == "1":
+            first = i
+        elif first is not None and _RULE_RE.match(line):
+            break
+    return first
+
+
+def _question_above(lines, start):
+    """The question the dialog asks: the lines right above its first option, without their bars.
+    Without bars it ends at a blank line; with them, a paragraph break has a bar as well."""
+    end = start
+    while end and not lines[end - 1].strip():
+        end -= 1
+    barred = bool(end and _BAR_RE.match(lines[end - 1]))
+    top = end
+    while top and (_BAR_RE.match(lines[top - 1]) if barred else lines[top - 1].strip()):
+        top -= 1
+    return "\n".join(_BAR_RE.sub("", line) if barred else line for line in lines[top:end])
+
+
+def _check_options(lines, start, step):
+    """Mismatch when an option's number is on screen, but not beside the recorded option.
+    A description can start with a number too, so another row with that number is no mismatch."""
+    shown = _row_forms("\n".join(lines[start:]))
+    for number, option in enumerate(step.get("options") or [], 1):
+        rows_so_numbered = [forms for digit, forms, _ in shown if digit == str(number)]
+        if rows_so_numbered and not any(_row_reads(forms, option) for forms in rows_so_numbered):
+            raise Mismatch("the options on screen are different")
+
+
+def _check_question(screen, step):
+    """Mismatch unless the dialog itself asks STEP's question. The transcript is not searched:
+    it can quote an earlier question above a different dialog."""
+    lines = screen.splitlines()
+    start = _menu_start(lines)
+    if start is None or _squash(_question_above(lines, start)) != _squash(step["expect_text"]):
+        raise Mismatch("question not on screen")
+    _check_options(lines, start, step)
+
+
 def _expected_reviews(step):
     """The listings a review screen may show for STEP: keyed by question, or by header."""
     headers = step.get("headers", {})
-    given = [(_one_line(q), _one_line(a)) for q, a in step["review"].items()]
-    return [dict(given), {_one_line(headers.get(q) or q): a for q, (_, a) in zip(step["review"], given)}]
+    given = [(_squash(q), _squash(a)) for q, a in step["review"].items()]
+    return [dict(given), {_squash(headers.get(q) or q): a for q, (_, a) in zip(step["review"], given)}]
 
 
-_REVIEW_TABS_RE = re.compile(r"^\s*Ask\s.*\bSubmit\s*$")
 _REVIEW_LINE_RE = re.compile(r"^\s*(\S.*?):\s{2,}(\S.*?)\s*$")
 
 
@@ -343,14 +407,32 @@ def _review_answers(screen):
 
 def _tabbed_review_answers(screen):
     lines = screen.splitlines()
-    tabs = [i for i, line in enumerate(lines) if _REVIEW_TABS_RE.match(line)]
-    if not tabs:
+    top = _tab_strip_end(lines)
+    if top is None:
         return {}
-    out = {}
-    for line in lines[tabs[-1] + 1:]:
+    out, key, column = {}, None, 0
+    for line in lines[top + 1:]:
         if re.match(r"^\s*(❯\s*)?\d+\.", line):
             break
+        if key and line.strip() and len(line) - len(line.lstrip()) >= column:
+            out[key] += " " + line.strip()  # a wrapped answer goes on in the column it started in
+            continue
         m = _REVIEW_LINE_RE.match(line)
         if m:
-            out[_one_line(m.group(1))] = _one_line(m.group(2))
+            key, column = _one_line(m.group(1)), m.start(2)
+            out[key] = _one_line(m.group(2))
     return out
+
+
+def _tab_strip_end(lines):
+    """Index of the last line of the dialog's tab strip ("Ask  Q1 ✔  Submit"), which a narrow
+    pane wraps over several lines; None without one."""
+    for i in reversed(range(len(lines))):
+        if not re.match(r"^\s*Ask\s", lines[i]):
+            continue
+        for j in range(i, len(lines)):
+            if not lines[j].strip():
+                break
+            if re.search(r"\bSubmit\s*$", lines[j]):
+                return j
+    return None

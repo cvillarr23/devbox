@@ -51,6 +51,18 @@ Other observations:
 
 Not re-recorded, carried over unchanged from 2.1.289 (so these screens show the old wording): `claude-permission-auto-mode`, `claude-permission-mode-only`, `claude-plan-auto-mode`, `claude-question-preview`, and the hand-wrapped `claude-permission-narrow`, `claude-permission-narrow-label` and `claude-plan-narrow` (50 columns, not recorded from a live session). They need a session that offers those dialogs; `tests/unit/agents/test_prompts.py` still checks each against its signature.
 
+### Narrow terminals
+
+Recorded from the real 2.1.358 terminal UI in Zellij 0.41.2, against a local mock of the Messages API that returned
+the tool calls. The size is in the name, as columns x rows. Trailing spaces were cut, and local paths became `/home/user/...`.
+
+- `screens/claude-question-odd-48x30.txt`: a long path, a list, a table, and a description that starts with a number.
+- `walks/`: whole answers as devbox typed them. `=== KEY` starts the screen shown after that key, and `=== START` the first one. `questions.json` holds the questions asked.
+
+What they show:
+- A question that takes more than one line has `│ ` before each line, also before an empty one. A one-line question has none.
+- A narrow pane breaks a long path in the middle of a word, wraps the tab strip, and wraps a review answer in the column it started in.
+
 ## Claude Code 2.1.358 on a provider (`claude-2.1.358-provider/`): verified
 
 One turn of a real 2.1.358 session pointed at the mock provider, recorded by `tests/smoke/provider_smoke.py`. It

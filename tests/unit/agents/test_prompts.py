@@ -540,6 +540,43 @@ def test_plan_approval_where_claude_offers_auto_mode():
     assert keys(PLAN, {"choice": "feedback", "text": "split it"}, shown) == ["3", "split it", "ENTER"]
 
 
+# --- recorded at phone width: 48 columns -------------------------------------
+
+def odd_question():
+    """A path broken mid-word, a numbered list, a table, and a description that starts with a number."""
+    return json.loads((CLAUDE / "walks/questions.json").read_text())["odd"]
+
+
+def odd_keys(questions, shown):
+    record = {"agent": "claude", "type": "question", "question": {"questions": questions}}
+    return keys(record, {"answers": {questions[0]["question"]: questions[0]["options"][0]["label"]}}, {0: shown})
+
+
+def test_a_question_and_label_broken_mid_word_resolve():
+    assert odd_keys(odd_question(), screen("claude-question-odd-48x30.txt")) == ["1"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda q: q.update(question=q["question"].replace("code", "cope")),
+    lambda q: q.update(question="Not now: " + q["question"]),
+    lambda q: q.update(question=q["question"][20:]),
+    lambda q: q["options"][1].update(label="Use all of them")])
+def test_a_question_that_differs_from_the_dialog_is_refused(change):
+    questions = odd_question()
+    change(questions[0])
+    with pytest.raises(templates.Mismatch):
+        odd_keys(questions, screen("claude-question-odd-48x30.txt"))
+
+
+def test_a_question_only_quoted_in_the_transcript_is_refused():
+    record = question_record("question-single.jsonl")
+    asked = "Which color should the probe use?"
+    other = screen("claude-question-single.txt").replace("  " + asked + "\n  ❯ 1.", "  Delete the old colors?\n  ❯ 1.")
+    assert asked in other and "Delete the old colors?" in other
+    with pytest.raises(templates.Mismatch):
+        keys(record, {"answers": {asked: "Blue"}}, {0: other})
+
+
 def test_option_previews_do_not_join_the_labels():
     shown = screen("claude-question-preview.txt")
     assert templates._digit_for(shown, "Cause resolves + explicit (Recommended)") == "1"
