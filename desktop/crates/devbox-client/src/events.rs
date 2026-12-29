@@ -116,6 +116,8 @@ impl Source for Gateway {
     type Body = StreamBody;
 
     async fn open(&self) -> Result<StreamBody, Error> {
+        // The gateway may come back as another version, with other features.
+        self.remember(None);
         self.open_stream(self.url(&["api", "events"])?).await
     }
 }

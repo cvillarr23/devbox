@@ -1,6 +1,8 @@
 //! What the gateway sends. A field that is missing, null or of another type gets its default, and one this
 //! crate doesn't know is kept in `extra`, so a newer or older gateway never makes a whole answer fail.
 
+use std::collections::BTreeMap;
+
 use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -565,6 +567,24 @@ model! {
         prompt_type: Option<PromptType>,
         /// The parent's name, empty without one.
         pm: Option<String>,
+    }
+}
+
+open_enum! {
+    /// What the other viewers do with a session's terminal.
+    Viewing {
+        Shown = "shown",
+        Recent = "recent",
+        Free = "free",
+    }
+}
+
+model! {
+    /// What the gateway tells a window about its terminals, by session name.
+    ViewerStates {
+        terminals: BTreeMap<String, Viewing>,
+        /// The terminals of this window that the gateway closed since the last message.
+        closed: Vec<String>,
     }
 }
 

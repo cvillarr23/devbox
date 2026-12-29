@@ -42,6 +42,9 @@ pub enum Error {
     /// The gateway is too old for this: its `features` don't list `feature`.
     #[error("the gateway does not have the feature {feature}")]
     MissingFeature { feature: String },
+    /// The terminal or the viewers connection that this was for has ended.
+    #[error("the connection has ended")]
+    Closed,
     /// Refused by this crate, before anything was sent.
     #[error("invalid: {reason}")]
     Invalid { reason: String },

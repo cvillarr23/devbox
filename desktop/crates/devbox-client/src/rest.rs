@@ -176,7 +176,9 @@ impl Gateway {
 
     /// The gateway's version and features. Call it first.
     pub async fn info(&self) -> Result<Info, Error> {
-        self.get(self.url(&["api", "info"])?).await
+        let info: Info = self.get(self.url(&["api", "info"])?).await?;
+        self.remember(Some(info.clone()));
+        Ok(info)
     }
 
     pub async fn sessions(&self) -> Result<Vec<Session>, Error> {

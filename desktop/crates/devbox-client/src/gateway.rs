@@ -1,7 +1,7 @@
 //! The address of a gateway, the credential for it, and the headers of every request.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, ORIGIN};
@@ -12,9 +12,10 @@ use serde_json::Value;
 use url::Url;
 
 use crate::error::Error;
+use crate::model::Info;
 
 const CLIENT: HeaderName = HeaderName::from_static("x-devbox-client");
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Shorter than what gateways and proxies keep an idle connection for, so a request doesn't start on one
 /// that the other side is just closing.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(50);
@@ -63,6 +64,10 @@ struct Inner {
     common: HeaderMap,
     origin: HeaderValue,
     http: reqwest::Client,
+    /// The websockets trust the same certificates as the requests.
+    tls: Arc<rustls::ClientConfig>,
+    /// The last answer of `GET /api/info`, for the calls that need a feature.
+    info: Mutex<Option<Info>>,
 }
 
 impl fmt::Debug for Gateway {
@@ -101,16 +106,45 @@ impl Gateway {
     /// version of the program that uses this crate, such as `1.4.0`. Nothing is sent yet.
     pub fn new(base_url: Url, auth: Auth, client_version: &str) -> Result<Self, Error> {
         check_base(&base_url)?;
+        let tls = tls_config()?;
         let inner = Inner {
             common: common_headers(&auth, client_version)?,
             origin: header(&base_url.origin().ascii_serialization(), "the address")?,
-            http: http_client(tls_config()?)?,
+            http: http_client(tls.clone())?,
+            tls: Arc::new(tls),
+            info: Mutex::default(),
             base: base_url,
             auth,
         };
         Ok(Self {
             inner: Arc::new(inner),
         })
+    }
+
+    pub(crate) fn base(&self) -> &Url {
+        &self.inner.base
+    }
+
+    pub(crate) fn tls(&self) -> Arc<rustls::ClientConfig> {
+        self.inner.tls.clone()
+    }
+
+    pub(crate) fn remember(&self, info: Option<Info>) {
+        *self.inner.info.lock().unwrap() = info;
+    }
+
+    /// Fails when the gateway doesn't have `feature`. It asks again before it says so, because the gateway
+    /// may have been updated.
+    pub(crate) async fn require(&self, feature: &str) -> Result<(), Error> {
+        let known = |info: &Info| info.has(feature);
+        if self.inner.info.lock().unwrap().as_ref().is_some_and(known) {
+            return Ok(());
+        }
+        if known(&self.info().await?) {
+            return Ok(());
+        }
+        let feature = feature.to_owned();
+        Err(Error::MissingFeature { feature })
     }
 
     /// The address of a route. `segments` are percent-encoded.
@@ -181,7 +215,14 @@ impl Gateway {
         headers
     }
 
-    fn redact(&self, text: &str) -> String {
+    /// A websocket starts as a GET, but the gateway checks its `Origin`.
+    pub(crate) fn socket_headers(&self) -> HeaderMap {
+        let mut headers = self.inner.common.clone();
+        headers.insert(ORIGIN, self.inner.origin.clone());
+        headers
+    }
+
+    pub(crate) fn redact(&self, text: &str) -> String {
         match &self.inner.auth {
             Auth::Token(token) => token.remove_from(text),
             Auth::Proxy => text.to_owned(),
