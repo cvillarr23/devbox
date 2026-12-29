@@ -260,7 +260,7 @@ async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
     """The dashboard's Terminal link opens /s/N/ with no view page around it, so the page itself listens."""
     from types import SimpleNamespace
     entry = {'port': 7697}
-    client = SimpleNamespace(get=lambda url, headers: _FakeUpstream('<html><head><title>t</title></head><body></body></html>'))
+    client = SimpleNamespace(get=lambda url, **_: _FakeUpstream('<html><head><title>t</title></head><body></body></html>'))
     rt = SimpleNamespace(sessions={'one': entry}, terminal_base=lambda name: '/s/7-abc')
     request = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'document'}, match_info={'path': ''},
                               app={'runtime': rt, 'client': client})

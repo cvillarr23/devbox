@@ -1,4 +1,5 @@
 """A session's terminal is served by the ttyd its own gateway started, whatever else holds the ports."""
+import asyncio
 import contextlib
 import http.server
 import socket
@@ -6,6 +7,7 @@ import sys
 import threading
 from pathlib import Path
 
+import aiohttp
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -27,7 +29,10 @@ if os.environ.get('FAKE_TTYD_SILENT'):
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         ours = self.path.startswith(base + '/')
-        self.send_response(200 if ours else 404)
+        moved = ours and self.path.endswith('/moved')
+        self.send_response(302 if moved else 200 if ours else 404)
+        if moved:
+            self.send_header('Location', base + '/')
         self.end_headers()
         self.wfile.write(('ttyd of %s %s' % (os.environ['DEVBOX_STATE_DIR'], self.path)).encode())
 
@@ -90,6 +95,21 @@ def free_port():
             probe.bind(('127.0.0.1', port))
             return port
     pytest.skip('no free terminal port')
+
+
+def lowest_free_port():
+    for port in range(FIRST, LAST + 1):
+        with socket.socket() as probe, contextlib.suppress(OSError):
+            probe.bind(('127.0.0.1', port))
+            return port
+    pytest.skip('no free terminal port')
+
+
+@contextlib.asynccontextmanager
+async def dashboard(rt):
+    app = server.create_app(rt)
+    async with TestClient(TestServer(app), headers={'Authorization': 'Bearer ' + app['token']}) as client:
+        yield client
 
 
 def record(rt, name, port, cwd):
@@ -186,5 +206,54 @@ async def test_the_proxy_reaches_only_this_gateways_ttyd(gateway, state):
             entry['connection'] = 'connected'  # before anything noticed that ttyd died
             with held(entry['port']):
                 assert (await client.get(url)).status == 404
+    finally:
+        await gateway.disconnect('a')
+
+
+@pytest.mark.asyncio
+async def test_a_port_a_session_moved_off_is_not_given_to_another(gateway, state):
+    """A page still open on /s/<slot>/ reconnects by itself, and would type into whoever got the slot."""
+    port = lowest_free_port()
+    record(gateway, 'a', port, state)
+    try:
+        with held(port):
+            assert (await gateway.ensure('a', 'local', str(state)))['port'] != port
+        assert (await gateway.ensure('b', 'local', str(state)))['port'] != port
+    finally:
+        await gateway.disconnect('a')
+        await gateway.disconnect('b')
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_port_that_is_about_to_be_free_is_waited_for(gateway, state):
+    port = free_port()
+    record(gateway, 'a', port, state)
+    previous = socket.socket()  # the session's previous ttyd, still exiting
+    previous.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    previous.bind(('127.0.0.1', port))
+    previous.listen()
+    asyncio.get_running_loop().call_later(.5, previous.close)
+    try:
+        assert (await gateway.ensure('a', 'local', str(state)))['port'] == port
+    finally:
+        previous.close()
+        await gateway.disconnect('a')
+
+
+@pytest.mark.asyncio
+async def test_the_base_path_stays_out_of_responses_and_saved_state(gateway, state, caplog):
+    try:
+        entry = await gateway.ensure('a', 'local', str(state))
+        secret = gateway.terminal_base('a').rpartition('-')[2]
+        slot = entry['port'] - FIRST
+        async with dashboard(gateway) as client:
+            redirect = await client.get('/s/%d/moved' % slot, allow_redirects=False)
+            assert redirect.status == 502 and 'Location' not in redirect.headers
+            with pytest.raises(aiohttp.WSServerHandshakeError) as refused:  # the fake speaks no websocket
+                await client.ws_connect('/s/%d/ws' % slot)
+            assert refused.value.status == 502
+            listing = await (await client.get('/api/sessions')).text()
+        saved = [path.read_text() for path in (state / 'state').glob('*.json')]
+        assert saved and not any(secret in text for text in [listing, caplog.text, *saved])
     finally:
         await gateway.disconnect('a')

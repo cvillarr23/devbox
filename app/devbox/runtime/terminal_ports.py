@@ -12,6 +12,7 @@ import aiohttp
 
 FIRST = 7690  # the browser's /s/<slot>/ is the session's port - FIRST
 PORTS = range(FIRST, FIRST + 100)
+RECORDED_PORT_SECONDS = 2
 
 
 def new_base(port):
@@ -19,9 +20,16 @@ def new_base(port):
     return '/s/%d-%s' % (port - FIRST, secrets.token_hex(8))
 
 
+async def wait_free(port):
+    """Give PORT a moment to become free: a session's previous ttyd may still be exiting, and moving off the
+    port would change the session's address for nothing."""
+    deadline = asyncio.get_running_loop().time() + RECORDED_PORT_SECONDS
+    while taken(port) and asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(.1)
+
+
 def first_free(recorded, used):
-    """RECORDED while it is free, else the lowest free port outside USED, the ports that sessions have on
-    record."""
+    """RECORDED while it is free, else the lowest free port outside USED, the ports no other session may take."""
     wanted = [recorded] if recorded else []
     wanted += [port for port in PORTS if port not in used and port != recorded]
     port = next((port for port in wanted if not taken(port)), None)

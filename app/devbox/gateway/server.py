@@ -661,7 +661,8 @@ async def _terminal_page(request, entry, port):
     """ttyd's page with the typing lease added: no view page is around it to take the lease."""
     name = next(n for n, v in request.app['runtime'].sessions.items() if v is entry)
     url = f"http://127.0.0.1:{port}{_ttyd_path(request, name)}"
-    async with request.app['client'].get(url, headers={'Accept-Encoding': 'identity'}) as upstream:
+    async with request.app['client'].get(url, headers={'Accept-Encoding': 'identity'}, allow_redirects=False) as upstream:
+        _refuse_redirect(upstream)
         text = (await upstream.read()).decode('utf-8', 'replace')
         status, content_type = upstream.status, upstream.headers.get('Content-Type', 'text/html')
     base = f'/static/v-{ASSET_TAG}'
@@ -682,6 +683,22 @@ def _ttyd_path(request, name):
     return f"{request.app['runtime'].terminal_base(name)}/{request.match_info['path']}"
 
 
+def _refuse_redirect(upstream):
+    """ttyd redirects under its base path, which only the gateway may know."""
+    if 300 <= upstream.status < 400:
+        raise web.HTTPBadGateway(text='The terminal did not answer')
+
+
+@contextlib.contextmanager
+def _private_upstream_errors():
+    """aiohttp's client errors quote the URL, which holds a terminal's private base path: answer and log
+    without it."""
+    try:
+        yield
+    except aiohttp.ClientError:
+        raise web.HTTPBadGateway(text='The terminal did not answer') from None
+
+
 def _viewer_id(request):
     """The viewer this terminal belongs to, or None: then it counts as showing while it is connected."""
     viewer_id = request.query.get('viewer')
@@ -694,6 +711,11 @@ def _terminal_query(request):
 
 
 async def proxy(request):
+    with _private_upstream_errors():
+        return await _proxied(request)
+
+
+async def _proxied(request):
     rt = request.app['runtime']
     if request.path.startswith('/browser/'):
         if not rt.browser.status()['running']:
@@ -726,6 +748,7 @@ async def proxy(request):
     forward = {'Accept-Encoding': request.headers.get('Accept-Encoding', 'identity')}
     async with client.request(request.method, url, data=await request.read(), allow_redirects=False,
                               headers=forward, auto_decompress=False) as upstream:
+        _refuse_redirect(upstream)
         headers = {k: v for k, v in upstream.headers.items()
                    if k.lower() in ('content-type', 'cache-control', 'content-encoding', 'vary')}
         return web.Response(body=await upstream.read(), status=upstream.status, headers=headers)
