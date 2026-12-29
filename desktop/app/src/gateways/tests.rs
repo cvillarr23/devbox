@@ -95,7 +95,8 @@ async fn answer(
     seen: Arc<Mutex<Vec<String>>>,
 ) {
     let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
+    // A POST's body may arrive along with its head.
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
         if !matches!(stream.read_buf(&mut head).await, Ok(1..)) {
             return;
         }
