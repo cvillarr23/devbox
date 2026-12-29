@@ -1,0 +1,47 @@
+=== START
+  │ and nothing reads it any more.
+  │
+  │ It can go in this change:
+  │ - one file
+  │ - no other edits
+  │
+  │ Delete it now?
+  ❯ 1. Delete it
+       One file goes.
+    2. Keep it
+       Nothing changes.
+    3. Type something else
+ ↑ 4 more lines
+  enter to select · esc to cancel
+=== PAGE_UP
+❯ SCENARIO:paragraphs
+
+────────────────────────────────────────────────
+  Ask · Old hook
+
+  │ The old hook file is still in the repo,
+  │ and nothing reads it any more.
+  │
+  │ It can go in this change:
+  │ - one file
+  │ - no other edits
+  │
+  │ Delete it now?
+  ❯ 1 Waiting for your answer (ctrl+end) ↓
+=== CTRL_END
+  │ and nothing reads it any more.
+  │
+  │ It can go in this change:
+  │ - one file
+  │ - no other edits
+  │
+  │ Delete it now?
+  ❯ 1. Delete it
+       One file goes.
+    2. Keep it
+       Nothing changes.
+    3. Type something else
+ ↑ 4 more lines
+  enter to select · esc to cancel
+=== 2
+

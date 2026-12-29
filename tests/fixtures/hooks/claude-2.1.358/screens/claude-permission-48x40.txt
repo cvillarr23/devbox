@@ -1,0 +1,39 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/probe
+
+
+❯ SCENARIO:bash
+
+  Writing a probe file with Python
+  ⎿  $ python3 -c "print('a command that is long
+     enough to wrap in a narrow pane')" >
+     probe-output.txt
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────
+ Bash command
+ Write a probe file with Python
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ python3 -c "print('a command that is long
+ │  enough to wrap in a narrow pane')" >
+ │  probe-output.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      /home/user/probe from this project
+   3. Yes, and switch to auto mode · auto mode
+      handles these prompts for you
+   4. No
+
+ tab to amend · esc to cancel

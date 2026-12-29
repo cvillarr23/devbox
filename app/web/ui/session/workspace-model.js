@@ -196,14 +196,22 @@ function questionBody(questions, picks) {
   return {answers};
 }
 
+// How a sentence about an undelivered answer ends. An older helper doesn't say what it typed (typed is missing).
+function typedSoFar(typed) {
+  if (!Array.isArray(typed)) return '. Check the terminal before you try again.';
+  if (!typed.length) return ', so nothing was typed.';
+  return ' after part of the answer was typed: ' + typed.join('; ') + '. Finish it in the terminal.';
+}
+
 function answerOutcome(status, data) {
   data = data || {};
   if (status >= 200 && status < 300) return {kind: 'done', message: ''};
   if (status === 409) {
-    const why = data.reason && data.reason !== 'prompt changed' ? 'The screen didn’t match (' + data.reason + '), so nothing was typed.' : 'The prompt changed, so nothing was sent.';
+    const why = data.reason && data.reason !== 'prompt changed' ? 'The screen didn’t match (' + data.reason + ')' + typedSoFar(data.typed) : 'The prompt changed, so nothing was sent.';
     return {kind: 'stale', message: why, prompt: data.prompt || null};
   }
   if (status === 423) return {kind: 'busy', message: data.reason === 'user typing' ? 'Someone is typing into this child, so it can’t be answered now.' : 'Another tab is answering this prompt.'};
+  if (status === 503 && data.error && data.error !== 'target offline') return {kind: 'error', message: 'The answer failed (' + data.error + ')' + typedSoFar(data.typed)};
   if (status === 503) return {kind: 'offline', message: 'The child’s target is offline.'};
   if (status === 501) return {kind: 'old', message: 'The target’s helper is too old to answer prompts; upgrade it.'};
   return {kind: 'error', message: data.error || 'Could not send the answer (HTTP ' + status + ').'};

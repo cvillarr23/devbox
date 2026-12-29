@@ -333,7 +333,7 @@ Every route below uses the existing HTTP auth. The **user-action** routes are ad
 | `GET /api/sessions/{pm}/tree/events` | Server-sent events, described below |
 | `GET /api/events` | Server-sent events for every session on the gateway, for native clients (see below) |
 | `GET /api/history?range=7d\|30d\|all&q=&epic=` | Ended sessions from the history index, grouped by epic and then PM (see History index) |
-| `POST /api/sessions/{s}/prompts/{id}/answer` | **User action.** Body: `{"choice": "yes"}`, `{"answers": {"<question>": "<label>"}}`, `{"choice": "no_note", "text": "…"}` or `{"text": "…"}` for idle input. Returns `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current or null>}` or `423 {"error": "busy"}` (another answer holds the claim) |
+| `POST /api/sessions/{s}/prompts/{id}/answer` | **User action.** Body: `{"choice": "yes"}`, `{"answers": {"<question>": "<label>"}}`, `{"choice": "no_note", "text": "…"}` or `{"text": "…"}` for idle input. Returns `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current or null>, "reason", "typed": [...]}` or `423 {"error": "busy"}` (another answer holds the claim) |
 | `POST /api/sessions/{s}/input` | **User action.** Types one line into an idle agent, the same as answering an `input` prompt. Refused unless the agent is idle or done |
 | `POST /api/sessions/{s}/messages` | **User action.** `{to_pane?, kind, body, urgency?}` sends a devbox message with sender `{"session": "user"}` |
 | `GET /api/sessions/{s}/messages?with={pm}` | The thread between two sessions, from both inboxes, read only. `with=user` adds gateway notices; an ended sender with messages still reads; `?threads=1` lists ended senders |
@@ -464,8 +464,9 @@ An answer request names the prompt id. Delivery runs where Zellij runs: in the s
    - Focus the pane (attaching a short-lived client if none is attached, as the message nudge does today) and dump its screen.
    - Check the **dialog signature** for the type: "Do you want to proceed?" for permission, the question header and text for a question, "Would you like to proceed?" for a plan, "Quick safety check" for trust, an empty input box for idle input.
    - A question must match in full, and so must every option on screen. It is read from the dialog itself, not from the transcript above it. Line breaks and the bars Claude draws beside a wrapped question don't count.
+   - When a short terminal cuts off the top of a question or review ("↑ 13 more lines"), scroll up with Page Up, check the whole dialog, and scroll back down before typing. A dialog that can't be read in full is refused.
    - Check that the label of the chosen choice is on screen next to the digit the server is about to press.
-   - On a mismatch, clear the lease and return **stale**.
+   - On a mismatch, clear the lease and return **stale**, with `typed` listing what earlier steps already typed.
 3. **Type** the keys: a digit, the arrow keys plus Enter, or, for text, the characters with newlines folded, then Enter.
 4. **Release**: leave the record in `answering`. The next hook (PostToolUse, Stop and so on) deletes it. If no hook arrives within the lease, the record goes back to `pending`, so the card reappears instead of hanging. Write the audit event with the result.
 
