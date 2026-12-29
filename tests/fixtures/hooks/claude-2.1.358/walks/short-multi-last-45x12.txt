@@ -1,0 +1,273 @@
+=== START
+  │ are built now?
+  ❯ 1. [ ] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ↓ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+ ↑ 5 more lines · +3 more options
+  space to toggle · esc to cancel
+=== PAGE_UP
+❯ SCENARIO:multi
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯ 1. [ ] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ↓  Waiting for your answer (ctrl+end) ↓
+=== PAGE_UP
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:multi
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ❯  Waiting for your answer (ctrl+end) ↓
+=== CTRL_END
+  │ are built now?
+  ❯ 1. [ ] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ↓ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+ ↑ 5 more lines · +3 more options
+  space to toggle · esc to cancel
+=== 1
+  │ are built now?
+  ❯ 1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ↓ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+ ↑ 5 more lines · +3 more options
+  space to toggle · esc to cancel
+=== DOWN
+  │ are built now?
+    1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ❯ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+ ↑ 5 more lines · +3 more options
+  space to toggle · esc to cancel
+=== DOWN
+  │ version have, if only the useful ones
+  │ are built now?
+  ↑ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+  ❯ 3. [ ] Defect list
+           Marks broken and burnt beans in
+           the picture, for the user to
+           check.
+       Submit
+ ↑ 4 more lines · +3 more options
+  space to toggle · esc to cancel
+=== DOWN
+  │ version have, if only the useful ones
+  │ are built now?
+  ↑ 3. [ ] Defect list
+           Marks broken and burnt beans in
+           the picture, for the user to
+           check.
+  ❯ 4. [ ] History page
+           Shows the readings of the last
+           weeks.
+       Submit
+ ↑ 4 more lines · +3 more options
+  space to toggle · esc to cancel
+=== 4
+  │ version have, if only the useful ones
+  │ are built now?
+  ↑ 3. [ ] Defect list
+           Marks broken and burnt beans in
+           the picture, for the user to
+           check.
+  ❯ 4. [✔] History page
+           Shows the readings of the last
+           weeks.
+       Submit
+ ↑ 4 more lines · +3 more options
+  space to toggle · esc to cancel
+=== DOWN
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+  ↑ 4. [✔] History page
+           Shows the readings of the last
+           weeks.
+  ❯ 5. [ ] Type something else
+       Submit
+ ↑ 1 more line · +3 more options
+  enter to confirm · esc to cancel
+=== UP
+  │ version have, if only the useful ones
+  │ are built now?
+  ↑ 3. [ ] Defect list
+           Marks broken and burnt beans in
+           the picture, for the user to
+           check.
+  ❯ 4. [✔] History page
+           Shows the readings of the last
+           weeks.
+       Submit
+ ↑ 4 more lines · +3 more options
+  space to toggle · esc to cancel
+=== UP
+  │ version have, if only the useful ones
+  │ are built now?
+  ↑ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+  ❯ 3. [ ] Defect list
+           Marks broken and burnt beans in
+           the picture, for the user to
+           check.
+       Submit
+ ↑ 4 more lines · +3 more options
+  space to toggle · esc to cancel
+=== UP
+  │ are built now?
+    1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ❯ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+ ↑ 5 more lines · +3 more options
+  space to toggle · esc to cancel
+=== PAGE_UP
+❯ SCENARIO:multi
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+    1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ❯  Waiting for your answer (ctrl+end) ↓
+=== PAGE_UP
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:multi
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+     Waiting for your answer (ctrl+end) ↓
+=== CTRL_END
+  │ are built now?
+    1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ❯ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+       Submit
+ ↑ 5 more lines · +3 more options
+  space to toggle · esc to cancel
+=== TAB
+  │ are built now?
+    1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ↓ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+  ❯    Submit
+ ↑ 5 more lines · +3 more options
+  enter to confirm · esc to cancel
+=== PAGE_UP
+❯ SCENARIO:multi
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+    1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ↓  Waiting for your answer (ctrl+end) ↓
+=== PAGE_UP
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:multi
+
+─────────────────────────────────────────────
+  Ask · Parts
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones
+  │ are built now?
+     Waiting for your answer (ctrl+end) ↓
+=== CTRL_END
+  │ are built now?
+    1. [✔] Colour reading
+           Camera on a stand over a light
+           pad in the workshop, with the
+           lamp fixed so every shot has the
+           same light.
+  ↓ 2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+  ❯    Submit
+ ↑ 5 more lines · +3 more options
+  enter to confirm · esc to cancel
+=== ENTER
+     version have, if only the useful ones
+     are built now? → Colour reading, History
+     page
+
+● Done.
+
+✻ Cogitated for 4s · done 11:47 AM
+
+─────────────────────────────────────────────
+❯
+─────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

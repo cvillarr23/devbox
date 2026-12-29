@@ -283,7 +283,9 @@ Two routes type into an agent's terminal on the user's behalf:
 
 Both return `200 {"result": "delivered"}`, `409 {"error": "stale", "prompt": <current prompt or null>, "reason"}` when the prompt was already answered or the screen no longer shows it, `423 {"error": "busy", "reason"}` while another answer holds the prompt or the user is typing into that session, `503 {"error": "target offline"}` when a remote target isn't connected (never queued), `503 {"error": <reason>}` when the terminal couldn't be read or typed into, and `501` when the target's helper is too old to answer (update it with `devbox env bootstrap`). A delivery that stopped at the terminal also has `typed`: what was already typed, for example `["Size: Small"]`, or `[]` for nothing. An older helper leaves it out.
 
-Delivery types only what the screen confirms. It claims the prompt by id, dumps the agent's pane, checks the dialog's text and the label next to the key it is about to press, and repeats that check before every keystroke. A mismatch types nothing more. Answers and message nudges share one lock per session, so a nudge never lands inside an answer. For a remote session the same steps run in the target's helper, next to its Zellij.
+An answer the terminal refused also prints one line to the gateway's log, for example `Answer refused in my-session: type=question code=option size=45x12`. It has the session, the prompt type, why it was refused and the pane's size, but no text from the screen or the question. `unknown` stands for a part that isn't known, as with an older helper. `busy` isn't logged.
+
+Delivery types only what the screen confirms. It claims the prompt by id, dumps the agent's pane, checks the dialog's text and the label next to the key it is about to press, and repeats that check before every keystroke. When a short terminal hides the option, it moves the cursor until the option shows. A mismatch types nothing more. Answers and message nudges share one lock per session, so a nudge never lands inside an answer. For a remote session the same steps run in the target's helper, next to its Zellij.
 
 Who can call them:
 

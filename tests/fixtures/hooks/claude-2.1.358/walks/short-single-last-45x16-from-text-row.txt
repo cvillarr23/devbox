@@ -1,0 +1,51 @@
+=== START
+
+─────────────────────────────────────────────
+  Ask · Station
+
+  │ Where should the camera stand when it
+  │ takes the pictures of the beans, given
+  │ that the light has to stay the same
+  │ from one day to the next?
+    ↑ 4 more
+  ❯ 5. Type something else
+
+
+
+
+
+  enter to submit · esc to cancel
+=== UP
+
+─────────────────────────────────────────────
+  Ask · Station
+
+  │ Where should the camera stand when it
+  │ takes the pictures of the beans, given
+  │ that the light has to stay the same
+  │ from one day to the next?
+    ↑ 3 more
+  ❯ 4. Hand held
+       No stand at all. Every picture is a
+       bit different.
+    ↓ 1 more
+
+
+  enter to select · esc to cancel
+=== 4
+
+
+● Answered Claude's questions:
+  ⎿  · Where should the camera stand when it
+     takes the pictures of the beans, given
+     that the light has to stay the same from
+     one day to the next? → Hand held
+
+● Done.
+
+✻ Cogitated for 5s · done 11:47 AM
+
+─────────────────────────────────────────────
+❯
+─────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← f…

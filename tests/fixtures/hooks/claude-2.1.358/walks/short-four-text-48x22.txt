@@ -1,0 +1,384 @@
+=== START
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast   Parts   Pictures   Access
+   Submit
+
+  │ Which roast should the first bag be, if
+  │ only one can be sent before the weekend?
+  ❯ 1. A light roast from the small farm
+       It keeps the fruit taste, but it needs
+       a finer grind and more care with the
+       water. It was picked last week, so it
+       has to rest for some days before the
+       taste is even from cup to cup.
+    ↓ 4 more
+
+
+
+  enter to select · esc to cancel
+=== DOWN
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast   Parts   Pictures   Access
+   Submit
+
+  │ Which roast should the first bag be, if
+  │ only one can be sent before the weekend?
+    ↑ 1 more
+  ❯ 2. A medium roast that suits most machines
+       It is the safe choice, and the notes
+       from last month can be used again as
+       they are. The bag can go out on the
+       same day, and a second one can follow
+       when the first has been judged by
+       everyone.
+    ↓ 3 more
+
+  enter to select · esc to cancel
+=== DOWN
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast   Parts   Pictures   Access
+   Submit
+
+  │ Which roast should the first bag be, if
+  │ only one can be sent before the weekend?
+    ↑ 2 more
+  ❯ 3. A dark roast for milk drinks
+       It hides small faults in the beans, and
+       it is ready to drink after only two
+       days. It says little about the farm,
+       though, so the notes would be hard to
+       compare with those of the other bags.
+    ↓ 2 more
+
+
+  enter to select · esc to cancel
+=== DOWN
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast   Parts   Pictures   Access
+   Submit
+
+  │ Which roast should the first bag be, if
+  │ only one can be sent before the weekend?
+    ↑ 3 more
+  ❯ 4. No bag this week
+       Wait until the new scale is here, so
+       that the weights in the notes can be
+       trusted. The people who wait for a bag
+       get a short message now, with the day
+       on which the next one will be sent.
+    ↓ 1 more
+
+
+  enter to select · esc to cancel
+=== DOWN
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast   Parts   Pictures   Access
+   Submit
+
+  │ Which roast should the first bag be, if
+  │ only one can be sent before the weekend?
+    ↑ 4 more
+  ❯ 5. Type something else
+
+
+
+
+
+
+
+
+  enter to submit · esc to cancel
+=== a longer answer that goes over some lines on a phone
+ ▝▝   ▝▝   /home/user/w
+
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast   Parts   Pictures   Access
+   Submit
+
+  │ Which roast should the first bag be, if
+  │ only one can be sent before the weekend?
+    ↑ 4 more
+  ❯ 5. a longer answer that goes over some
+       lines on a phone
+
+
+
+
+
+
+
+  enter to submit · esc to cancel
+=== ENTER
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones are
+  │ built now?
+  ❯ 1. [ ] Colour reading
+           Camera on a stand over a light pad
+           in the workshop, with the lamp
+           fixed so every shot has the same
+           light.
+    2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+    3. [ ] Defect list
+           Marks broken and burnt beans in the
+           picture, for the user to check.
+    4. [ ] History page
+           Shows the readings of the last
+           weeks.
+    5. [ ] Type something else
+       Next
+ ↑ 3 more lines
+  space to toggle · esc to cancel
+=== 1
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones are
+  │ built now?
+  ❯ 1. [✔] Colour reading
+           Camera on a stand over a light pad
+           in the workshop, with the lamp
+           fixed so every shot has the same
+           light.
+    2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+    3. [ ] Defect list
+           Marks broken and burnt beans in the
+           picture, for the user to check.
+    4. [ ] History page
+           Shows the readings of the last
+           weeks.
+    5. [ ] Type something else
+       Next
+ ↑ 3 more lines
+  space to toggle · esc to cancel
+=== 4
+
+  │ Which of these parts should the first
+  │ version have, if only the useful ones are
+  │ built now?
+  ❯ 1. [✔] Colour reading
+           Camera on a stand over a light pad
+           in the workshop, with the lamp
+           fixed so every shot has the same
+           light.
+    2. [ ] Size count
+           Counts the beans on the pad and
+           gives the spread of their sizes.
+    3. [ ] Defect list
+           Marks broken and burnt beans in the
+           picture, for the user to check.
+    4. [✔] History page
+           Shows the readings of the last
+           weeks.
+    5. [ ] Type something else
+       Next
+ ↑ 3 more lines
+  space to toggle · esc to cancel
+=== TAB
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast ✔   Parts ✔   Pictures   Access
+   Submit
+
+  What should happen to old pictures?
+  ❯ 1. Keep them all
+       Needs more disk space over time.
+    2. Delete after a month
+       The readings stay, only the pictures
+       go.
+    3. Type something else
+
+  enter to select · esc to cancel
+
+
+
+
+
+=== 3
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast ✔   Parts ✔   Pictures   Access
+   Submit
+
+  What should happen to old pictures?
+    1. Keep them all
+       Needs more disk space over time.
+    2. Delete after a month
+       The readings stay, only the pictures
+       go.
+  ❯ 3. Type something else
+
+  enter to submit · esc to cancel
+
+
+
+
+
+=== a longer answer that goes over some lines on a phone
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast ✔   Parts ✔   Pictures   Access
+   Submit
+
+  What should happen to old pictures?
+    1. Keep them all
+       Needs more disk space over time.
+    2. Delete after a month
+       The readings stay, only the pictures
+       go.
+  ❯ 3. a longer answer that goes over some
+       lines on a phone
+
+  enter to submit · esc to cancel
+
+
+
+
+=== ENTER
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast ✔   Parts ✔   Pictures ✔
+   Access   Submit
+
+  Who can open the page?
+  ❯ 1. Only me
+       Behind the login.
+    2. Everyone at home
+       No login on the home network.
+    3. Type something else
+
+  enter to select · esc to cancel
+
+
+
+
+
+
+=== 3
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast ✔   Parts ✔   Pictures ✔
+   Access   Submit
+
+  Who can open the page?
+    1. Only me
+       Behind the login.
+    2. Everyone at home
+       No login on the home network.
+  ❯ 3. Type something else
+
+  enter to submit · esc to cancel
+
+
+
+
+
+
+=== a longer answer that goes over some lines on a phone
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast ✔   Parts ✔   Pictures ✔
+   Access   Submit
+
+  Who can open the page?
+    1. Only me
+       Behind the login.
+    2. Everyone at home
+       No login on the home network.
+  ❯ 3. a longer answer that goes over some
+       lines on a phone
+
+  enter to submit · esc to cancel
+
+
+
+
+
+=== ENTER
+
+❯ SCENARIO:big
+
+────────────────────────────────────────────────
+  Ask  Roast ✔   Parts ✔   Pictures ✔
+   Access ✔   Submit
+
+  Roast:     a longer answer that goes over
+             some lines on a phone
+  Parts:     Colour reading, History page
+  Pictures:  a longer answer that goes over
+             some lines on a phone
+  Access:    a longer answer that goes over
+             some lines on a phone
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  enter to select · esc to cancel
+
+
+=== 1
+● Answered Claude's questions:
+  ⎿  · Which roast should the first bag be, if
+     only one can be sent before the weekend? →
+     a longer answer that goes over some lines
+     on a phone
+     · Which of these parts should the first
+     version have, if only the useful ones are
+     built now? → Colour reading, History page
+     · What should happen to old pictures? → a
+     longer answer that goes over some lines on
+     a phone
+     · Who can open the page? → a longer answer
+     that goes over some lines on a phone
+
+● Done.
+
+✻ Brewed for 2s · done 11:53 AM
+
+────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

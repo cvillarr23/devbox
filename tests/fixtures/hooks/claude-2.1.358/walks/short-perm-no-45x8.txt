@@ -1,0 +1,45 @@
+=== START
+ │  some-long-file-name-5.txt && touch
+ │  some-long-file-name-6.txt && touch
+ │  some-long-file-name-7.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+ ↑ 10 more lines
+ tab to amend · esc to cancel
+=== DOWN
+ │  some-long-file-name-5.txt && touch
+ │  some-long-file-name-6.txt && touch
+ │  some-long-file-name-7.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 2. Yes, and don’t ask again for: python3 …
+ ↑ 10 more lines
+ esc to cancel
+=== DOWN
+ │  some-long-file-name-6.txt && touch
+ │  some-long-file-name-7.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 3. Yes, and switch to auto mode · auto
+      mode handles these prompts for you
+ ↑ 11 more lines
+ esc to cancel
+=== DOWN
+ │  some-long-file-name-5.txt && touch
+ │  some-long-file-name-6.txt && touch
+ │  some-long-file-name-7.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 4. No
+ ↑ 10 more lines
+ tab to amend · esc to cancel
+=== 4
+     some-long-file-name-5.txt && touch
+     some-long-file-name-6.txt && touch
+     some-long-file-name-7…
+  ⎿  Interrupted · What should Claude do ins…
+
+─────────────────────────────────────────────
+❯
+─────────────────────────────────────────────

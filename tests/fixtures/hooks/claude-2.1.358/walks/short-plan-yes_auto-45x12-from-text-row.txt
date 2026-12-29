@@ -1,0 +1,65 @@
+=== START
+
+  ⎿  /plan to preview
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Ready to code?
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   Plan
+                                            ↓
+  ─────────────────────────────────────────
+   Would you like to proceed?
+   ❯ 3. Tell Claude what to change
+        shift+tab to approve with this
+        feedback
+=== UP
+
+  ⎿  /plan to preview
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Ready to code?
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   Plan
+                                            ↓
+  ─────────────────────────────────────────
+   Would you like to proceed?
+   ❯ 3. Tell Claude what to change
+        shift+tab to approve with this
+        feedback
+=== UP
+
+  ⎿  /plan to preview
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Ready to code?
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   Plan
+                                            ↓
+  ─────────────────────────────────────────
+   Would you like to proceed?
+   ❯ 2. Yes, manually approve edits
+
+   esc to cancel
+=== UP
+
+  ⎿  /plan to preview
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Ready to code?
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   Plan
+                                            ↓
+  ─────────────────────────────────────────
+   Would you like to proceed?
+   ❯ 1. Yes, and use auto mode
+
+   esc to cancel
+=== 1
+        what is done to the files and why.
+     8. Step number 8 of the plan, which says
+        what is done to the files and why.
+
+● Done.
+
+✻ Sautéed for 6s · done 11:47 AM
+
+─────────────────────────────────────────────
+❯
+─────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
