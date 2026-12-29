@@ -63,6 +63,17 @@ pub async fn terminal_pause(
     Ok(())
 }
 
+/// Says whether the user can see a pane now: it is on screen, and the window is visible.
+#[tauri::command]
+pub async fn terminal_show(
+    terminals: State<'_, Terminals>,
+    pane: u32,
+    shown: bool,
+) -> Result<(), Problem> {
+    terminals.show(pane, shown);
+    Ok(())
+}
+
 /// Connects a session that is not connected. Its terminals follow by themselves once the list says so.
 #[tauri::command]
 pub async fn terminal_reconnect(

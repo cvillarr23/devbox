@@ -8,8 +8,16 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until};
 
 use super::step::{State, Step, next_step};
+use super::views::{Board, Views};
 use super::{Session, Shown, Size};
 use crate::gateways::{Gateways, Problem};
+
+/// How long a hidden terminal stays connected to a gateway that can't tell when to let it go.
+const HIDDEN_LIMIT: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(10)
+};
 
 /// What the page asks of its pane.
 #[derive(Debug)]
@@ -22,10 +30,19 @@ pub enum Command {
         connection: u32,
         paused: bool,
     },
+    /// Ends the pane, and tells the page why.
+    LeaveOut,
 }
 
-/// The page closed the pane.
+/// The pane is closed.
 struct Closed;
+
+/// A terminal that is open.
+struct Opened {
+    terminal: Terminal,
+    /// Whether the gateway closes it, once it is hidden, when another viewer wants the session.
+    has_viewer: bool,
+}
 
 /// Why a connection is over, and how long it held.
 #[derive(Default)]
@@ -53,11 +70,14 @@ impl Retry {
 }
 
 pub struct Pane {
+    id: u32,
     gateways: Gateways,
+    views: Views,
     session: Session,
     size: Size,
     commands: UnboundedReceiver<Command>,
     changes: watch::Receiver<()>,
+    board: watch::Receiver<Board>,
     show: Box<dyn Fn(Shown) + Send>,
     told: Option<State>,
     connection: u32,
@@ -65,15 +85,20 @@ pub struct Pane {
 
 impl Pane {
     pub fn new(
+        id: u32,
         gateways: Gateways,
+        views: Views,
         session: Session,
         size: Size,
         commands: UnboundedReceiver<Command>,
         show: impl Fn(Shown) + Send + 'static,
     ) -> Self {
         Self {
+            id,
             changes: gateways.changes(),
+            board: views.changes(),
             gateways,
+            views,
             session,
             size,
             commands,
@@ -116,36 +141,41 @@ impl Pane {
 
     /// Marks the changes as seen first, so that one which comes while this reads ends the next wait.
     fn next_step(&mut self) -> Step {
-        self.changes.borrow_and_update();
-        next_step(
-            self.gateways
-                .listed(&self.session.gateway, &self.session.uid),
-        )
+        self.changes.mark_unchanged();
+        self.board.mark_unchanged();
+        let Session { gateway, uid } = &self.session;
+        let listed = self.gateways.listed(gateway, uid);
+        let may_connect = self
+            .views
+            .may_connect(&self.gateways, self.id, &self.session);
+        next_step(listed, may_connect)
     }
 
-    /// Until the list changes or, when there is one, until `at`.
+    /// Until the list or what is shown changes or, when there is one, until `at`.
     async fn wait(&mut self, at: Option<Instant>) -> Result<(), Closed> {
-        let timer = async {
-            match at {
-                Some(at) => sleep_until(at).await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::pin!(timer);
         loop {
             tokio::select! {
-                () = &mut timer => return Ok(()),
+                () = until(at) => return Ok(()),
                 _ = self.changes.changed() => return Ok(()),
-                command = self.commands.recv() => self.keep(command.ok_or(Closed)?),
+                _ = self.board.changed() => return Ok(()),
+                command = self.commands.recv() => self.keep(command)?,
             }
         }
     }
 
     /// Takes a command while nothing is connected. What is typed then is lost, as the page shows.
-    fn keep(&mut self, command: Command) {
-        if let Command::Resize(size) = command {
-            self.size = size;
+    fn keep(&mut self, command: Option<Command>) -> Result<(), Closed> {
+        match command.ok_or(Closed)? {
+            Command::Resize(size) => self.size = size,
+            Command::LeaveOut => return Err(self.leave_out()),
+            Command::Input(_) | Command::Pause { .. } => {}
         }
+        Ok(())
+    }
+
+    fn leave_out(&mut self) -> Closed {
+        self.tell(State::LeftOut);
+        Closed
     }
 
     /// Opens the terminal and follows it to its end.
@@ -154,8 +184,8 @@ impl Pane {
             return Ok(Lost::default());
         };
         self.tell(State::Connecting);
-        let terminal = match self.open(client).await? {
-            Ok(terminal) => terminal,
+        let open = match self.open(client).await? {
+            Ok(opened) => opened,
             Err(error) => {
                 return Ok(Lost {
                     problem: Some(error.into()),
@@ -168,7 +198,7 @@ impl Pane {
             connection: self.connection,
         });
         let opened = Instant::now();
-        let error = self.follow(terminal).await?;
+        let error = self.follow(open).await?;
         Ok(Lost {
             held: opened.elapsed(),
             problem: error.map(Problem::from),
@@ -176,28 +206,52 @@ impl Pane {
     }
 
     /// The pane may get another size, or be closed, while the gateway answers.
-    async fn open(&mut self, client: Gateway) -> Result<Result<Terminal, Error>, Closed> {
-        let (uid, size) = (self.session.uid.clone(), self.size);
-        let opening = client.terminal(&uid, size.columns, size.rows, None);
+    async fn open(&mut self, client: Gateway) -> Result<Result<Opened, Error>, Closed> {
+        let size = self.size;
+        let (views, gateways, session) = (
+            self.views.clone(),
+            self.gateways.clone(),
+            self.session.clone(),
+        );
+        let opening = async {
+            let viewer = views.viewer(&gateways, &session.gateway, &client).await?;
+            let (columns, rows) = (size.columns, size.rows);
+            let terminal = client.terminal(&session.uid, columns, rows, viewer.as_deref());
+            Ok::<_, Error>(Opened {
+                terminal: terminal.await?,
+                has_viewer: viewer.is_some(),
+            })
+        };
         tokio::pin!(opening);
         let opened = loop {
             tokio::select! {
                 opened = &mut opening => break opened,
-                command = self.commands.recv() => self.keep(command.ok_or(Closed)?),
+                command = self.commands.recv() => self.keep(command)?,
             }
         };
-        if let Ok(terminal) = &opened
+        if let Ok(open) = &opened
             && self.size != size
         {
-            resize(&terminal.sender(), self.size);
+            resize(&open.terminal.sender(), self.size);
         }
         Ok(opened)
     }
 
     /// Passes everything on until the terminal is over. Gives the error, if that is why.
-    async fn follow(&mut self, mut terminal: Terminal) -> Result<Option<Error>, Closed> {
+    async fn follow(&mut self, open: Opened) -> Result<Option<Error>, Closed> {
+        let Opened {
+            mut terminal,
+            has_viewer,
+        } = open;
         let sender = terminal.sender();
+        let mut hidden_until = None;
         loop {
+            // It is over at the time that was set first, however often something else changes.
+            hidden_until = if has_viewer || self.views.is_shown(self.id) {
+                None
+            } else {
+                hidden_until.or_else(|| Some(Instant::now() + HIDDEN_LIMIT))
+            };
             tokio::select! {
                 event = terminal.next() => match event {
                     Some(TerminalEvent::Output(bytes)) => (self.show)(Shown::Output(bytes.into())),
@@ -205,7 +259,9 @@ impl Pane {
                     Some(TerminalEvent::Failed(error)) => return Ok(Some(error)),
                     Some(_) => {}
                 },
-                command = self.commands.recv() => self.pass_on(command.ok_or(Closed)?, &sender),
+                command = self.commands.recv() => self.pass_on(command.ok_or(Closed)?, &sender)?,
+                () = until(hidden_until) => return Ok(None),
+                _ = self.board.changed() => {}
                 _ = self.changes.changed() => {
                     // Its token is gone from the app, so its terminals must be too.
                     if self.next_step() == Step::Stop(State::Removed) {
@@ -217,8 +273,9 @@ impl Pane {
     }
 
     /// A terminal that is over refuses these, and says so itself as its last event.
-    fn pass_on(&mut self, command: Command, terminal: &TerminalSender) {
+    fn pass_on(&mut self, command: Command, terminal: &TerminalSender) -> Result<(), Closed> {
         match command {
+            Command::LeaveOut => return Err(self.leave_out()),
             Command::Input(text) => {
                 let _ = terminal.input(text);
             }
@@ -234,6 +291,7 @@ impl Pane {
                 let _ = terminal.resume();
             }
         }
+        Ok(())
     }
 
     fn tell(&mut self, state: State) {
@@ -241,6 +299,14 @@ impl Pane {
             (self.show)(Shown::State(state.clone()));
             self.told = Some(state);
         }
+    }
+}
+
+/// Forever without a time.
+async fn until(at: Option<Instant>) {
+    match at {
+        Some(at) => sleep_until(at).await,
+        None => std::future::pending().await,
     }
 }
 

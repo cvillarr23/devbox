@@ -28,6 +28,7 @@ fn main() {
             terminals::terminal_input,
             terminals::terminal_resize,
             terminals::terminal_pause,
+            terminals::terminal_show,
             terminals::terminal_reconnect,
             terminals::terminal_close,
             terminals::typing_take,

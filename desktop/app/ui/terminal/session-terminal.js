@@ -20,6 +20,7 @@ export function connectTerminal({core, surface, session, size, onState}) {
   let flow = null;
   let sentSize = size;
   let woken = false;
+  let shown = true; // as the core takes it until told otherwise
 
   function show(state) {
     live = state.live;
@@ -65,6 +66,7 @@ export function connectTerminal({core, surface, session, size, onState}) {
     withPane((pane, {connection, paused}) => core.pause(pane, connection, paused)),
     (_, next) => next,
   );
+  const tellShown = oneAtATime(withPane(core.show), (_, next) => next);
   opened.catch((problem) => {
     if (!closed) show({kind: 'failed', problem, live: false});
   });
@@ -81,6 +83,12 @@ export function connectTerminal({core, surface, session, size, onState}) {
       if (live) call({keys});
     },
     resize,
+    /** Whether the user can see the terminal now. */
+    setShown(on) {
+      if (on === shown) return;
+      shown = on;
+      tellShown(on);
+    },
     /**
      * The grid now fits a new mode. SIZE is the grid's, or null while the terminal is view-only. The gateway
      * ignored every size since the mode before, so the next one goes out even when it is the same as the last.

@@ -7,7 +7,7 @@ import '../ui/_load.mjs';
 const load = (name) => import(new URL(`../../../desktop/app/ui/terminal/${name}`, import.meta.url).href);
 const {createFlow} = await load('flow-model.js');
 const {oneAtATime} = await load('one-at-a-time.js');
-const {fitGrid, isOnlyMark, overlayOf} = await load('pane-model.js');
+const {fitGrid, isOnlyMark, isOver, overlayOf} = await load('pane-model.js');
 const {clipboardAction, copiedText} = await load('clipboard-model.js');
 const {connectTerminal} = await load('session-terminal.js');
 const {fontStack, parseFontSize} = await load('settings-model.js');
@@ -99,6 +99,23 @@ test('a terminal that can’t be opened says why', () => {
   assert.match(overlayOf({kind: 'failed', problem: 'refused'}, 'Work').text, /refused/);
 });
 
+test('an ended pane stays to read, and goes once it is hidden', () => {
+  assert.equal(isOver({kind: 'ended'}, true), false);
+  assert.equal(isOver({kind: 'ended'}, false), true);
+  assert.equal(isOver({kind: 'let-go'}, false), false);
+  assert.equal(isOver({kind: 'left-out'}, false), true);
+});
+
+test('the core hears only when the terminal is shown or hidden', async () => {
+  const {terminal, sent} = connect();
+  for (const shown of [true, false, false, true]) terminal.setShown(shown);
+  await settle();
+  terminal.setShown(true);
+  await settle();
+  assert.deepEqual(sent.filter(([name]) => name === 'show').at(-1), ['show', 7, true]);
+  assert.ok(sent.length <= 2);
+});
+
 test('the mode mark is not a screen', () => {
   assert.ok(isOnlyMark(bytes('\x1b]7075;live\x07')));
   assert.ok(!isOnlyMark(bytes('\x1b]7075;live\x07$ ')));
@@ -135,7 +152,7 @@ function connect() {
       Object.assign(made, handlers, {asked});
       return 7;
     },
-    ...Object.fromEntries(['input', 'resize', 'pause', 'close'].map((name) => [name, call(name)])),
+    ...Object.fromEntries(['input', 'resize', 'pause', 'show', 'close'].map((name) => [name, call(name)])),
   };
   const surface = {
     setTyping: (on) => log.push(on ? 'typing on' : 'typing off'),
