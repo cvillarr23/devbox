@@ -13,11 +13,18 @@ echoes each line it gets. Home, state, config and Zellij's sockets are in a temp
 sessions are neither seen nor touched.
 """
 import collections
+import fcntl
 import os
+import pty
+import re
 import shutil
+import signal
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
+import threading
 import time
 from pathlib import Path
 
@@ -155,6 +162,32 @@ def main(root, scroll_region=False):
         time.sleep(.5)
         return clients
 
+    def watching_leaves_the_size_alone():
+        """A narrow read-only viewer beside a wide one, opened as the helper's `watch` command does."""
+        wide = pane_input.pty_client(['zellij', 'attach', NAME])
+        wait('the wide client', lambda: pane_input.focused_panes(NAME))
+        code = 'import sys; sys.path.insert(0, %r); from devbox.runtime import spawn; sys.exit(spawn.run_watcher(%r))' % (str(APP), NAME)
+        try:
+            def size():
+                assert pane_input.type_line(NAME, '1', 'clear; echo size-$(stty size | tr " " x)-end')
+                return wait('the size', lambda: re.findall(r'size-(\d+x\d+)-end', pane_input.dump_screen(NAME, '1') or ''))[-1]
+            before = size()
+            pid, terminal = pty.fork()
+            if pid == 0:
+                fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+                os.execv(sys.executable, [sys.executable, '-c', code])
+            watchers = lambda: subprocess.run(['pgrep', '-f', 'zellij .*watch ' + NAME], capture_output=True, text=True).stdout.split()
+            wait('the watcher', watchers)
+            wait('its first output', lambda: os.read(terminal, 65536))
+            threading.Thread(target=pane_input._drain, args=(terminal,), daemon=True).start()
+            time.sleep(1)
+            assert size() == before, 'the watcher changed the size'
+            os.kill(pid, signal.SIGHUP)  # what ttyd sends when the page closes
+            wait('the watcher to end', lambda: not watchers(), timeout=5)
+            os.waitpid(pid, 0)
+        finally:
+            pane_input._detach(wide)
+
     print(subprocess.run(['zellij', '--version'], capture_output=True, text=True).stdout.strip())
     work = str(root / 'work')
     ask('spawn', cwd=work, prompt='hello', spec={'agent': 'claude', 'model': '', 'permission_mode': ''})
@@ -190,6 +223,10 @@ def main(root, scroll_region=False):
         ask('ensure-session', cwd=work)
         screen('0', 'agent got: a nudge')
         print('a live session is kept: passed')
+
+        if spawn.can_watch():
+            watching_leaves_the_size_alone()
+            print('a watcher leaves the size alone and ends on hangup: passed')
 
         if scroll_region:
             survives_inverted_scroll_region()

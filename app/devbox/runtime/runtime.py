@@ -391,6 +391,7 @@ class Runtime:
         self.succeeding = set()  # sessions handing over to a successor (succession.succeed) until they end
         self.killing = set()  # sessions whose kill is under way: nothing may reattach them
         self.children = {}
+        self.local_watch = False  # whether the local Zellij has `zellij watch`, asked at each session start
         self.remotes = {}
         self.remote_states = {}
         self.remote_fetched = {}  # session -> time.monotonic() of its last snapshot
@@ -484,7 +485,10 @@ class Runtime:
             store.ensure_uid(name, create=True)  # before any agent runs: hooks never make the session folder
             if config['type'] == 'local' and panes:
                 agent_state.write_panes(name, panes)
-            command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-i', '127.0.0.1', '-p', str(port),
+            if config['type'] == 'local':
+                self.local_watch = await asyncio.to_thread(child_session.can_watch)
+            # -a: the gateway opens a terminal read-only with ?arg=watch. It drops any `arg` a browser sends.
+            command = [os.environ.get('DEVBOX_TTYD', 'ttyd'), '-W', '-a', '-i', '127.0.0.1', '-p', str(port),
                        '-b', f'/s/{port - 7690}', *ttyd_client_options(), sys.executable, str(ROOT / 'terminal.py'), name]
             try:
                 proc = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.DEVNULL)
@@ -577,6 +581,15 @@ class Runtime:
             return
         if entry and entry['target']['type'] != 'local' and not (task and not task.done()):
             self._restore_tasks[name] = asyncio.create_task(self._restore_remote(name))
+
+    def can_watch(self, name):
+        """Whether NAME's terminal can be opened read-only."""
+        entry = self.sessions.get(name)
+        if not entry:
+            return False
+        if entry['target']['type'] == 'local':
+            return self.local_watch
+        return name in self.remotes and 'watch' in self.remotes[name].features
 
     def cancel_restore(self, name):
         """Stop automatic reattach for a session the user disconnected or ended."""

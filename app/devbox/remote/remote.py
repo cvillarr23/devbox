@@ -180,6 +180,13 @@ def attach(name, cwd):
     os.execvp(args[0], args)
 
 
+def watch(name):
+    """The `watch` command: NAME's terminal, read-only."""
+    if not store.valid_name(name):
+        raise ValueError('Invalid session name')
+    sys.exit(child_session.run_watcher(name))
+
+
 def forward(port):
     port = int(port)
     if not 1 <= port <= 65535:
@@ -293,6 +300,12 @@ def _referenced_key(request):
         raise ValueError(str(exc)) from None
 
 
+def _features():
+    """What this helper can do; `watch` also depends on the target's Zellij."""
+    from devbox.install import release
+    return [f for f in release.FEATURES if f != 'watch' or child_session.can_watch()]
+
+
 def rpc(request):
     op = request['operation']
     if op == 'hello':
@@ -302,7 +315,7 @@ def rpc(request):
         if sys.version_info < (3, 10):
             raise ValueError('python3 on the target is %d.%d; devbox needs 3.10 or newer' % sys.version_info[:2])
         from devbox.install import release
-        return {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL, 'features': list(release.FEATURES)}
+        return {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL, 'features': _features()}
     if op == 'doctor':
         from devbox.install import diagnostics
         return diagnostics.report()
@@ -453,6 +466,8 @@ def main():
             print(json.dumps(_answer(line)), flush=True)
     elif command == 'attach':
         attach(sys.argv[2], sys.argv[3])
+    elif command == 'watch':
+        watch(sys.argv[2])
     elif command == 'git-status':
         print(json.dumps(git_state(sys.argv[2], sys.argv[3])))
     elif command == 'forward':

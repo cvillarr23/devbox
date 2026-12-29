@@ -108,7 +108,8 @@ async def test_the_viewer_id_does_not_reach_ttyd(gateway):
     client, asked = gateway
     await client.ws_connect('/s/7/ws?viewer=%s&fontSize=14' % DESKTOP)
     await client.ws_connect('/s/7/ws?viewer=bad')
-    assert asked == ['/s/7/ws?fontSize=14', '/s/7/ws']
+    await client.ws_connect('/s/7/ws?arg=watch&arg=x')  # ttyd would pass it to the terminal's command
+    assert asked == ['/s/7/ws?fontSize=14', '/s/7/ws', '/s/7/ws']
 
 
 @pytest.mark.asyncio

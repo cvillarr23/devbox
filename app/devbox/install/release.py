@@ -34,7 +34,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   upload:  the `upload` operation writes a chunk of a file the user uploads into the session's working directory, `upload-cancel` drops an unfinished one
 #   provider-spend: the `provider-spend` operation reads what a provider's key has spent, with the key at a `bao:` reference only this home can read
 #   provider-account-models: the `provider-account-models` operation lists the models such a key's account can use
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models', 'upload', 'provider-spend', 'provider-account-models')
+#   watch:   the `remote.py watch <session>` command shows a session read-only; listed only when the target's Zellij has `zellij watch`
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models', 'upload', 'provider-spend', 'provider-account-models', 'watch')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

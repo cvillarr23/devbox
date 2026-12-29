@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -46,6 +47,7 @@ CODEX_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 PROVIDER_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 MAX_PROMPT = 100_000
+WATCH_SINCE = (0, 44)  # the first Zellij with `zellij watch`
 # The built-in attention workflows (runtime/attention.py, which is not in the helper bundle); test_attention keeps them in step.
 WORKFLOWS = ("ticket", "spike", "pm", "none")
 
@@ -717,6 +719,37 @@ def terminal_command(name, layout_file, env=None):
     subprocess.run(["zellij", "delete-session", name], capture_output=True, text=True)
     failure = recreate_env(os.environ if env is None else env, name)
     return command + ["--new-session-with-layout", str(_reconnect_layout(name, layout_file, failure)), "--session", name]
+
+
+def can_watch():
+    """Whether the Zellij here has `zellij watch`, the read-only client that never sets a session's size."""
+    try:
+        said = subprocess.run(["zellij", "--version"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    version = re.search(r"(\d+)\.(\d+)", said)
+    return bool(version) and tuple(map(int, version.groups())) >= WATCH_SINCE
+
+
+def run_watcher(name):
+    """Show session NAME read-only on this terminal until either ends; returns the exit code. It never creates
+    the session.
+
+    `zellij watch` ignores the hangup of a closed terminal, so it runs as a child that this process kills."""
+    child, hung_up = None, False
+
+    def end(*_):
+        nonlocal hung_up
+        hung_up = True
+        if child:
+            child.kill()
+
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, end)
+    child = subprocess.Popen(zellij_command() + ["watch", name])
+    if hung_up:  # before CHILD was set
+        child.kill()
+    return child.wait()
 
 
 def _reconnect_layout(name, default_layout, failure=None):
