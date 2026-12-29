@@ -39,7 +39,11 @@ test('a template that would lose a visible space is refused, and the file is lef
 });
 
 test('the same space written as an expression is kept', {skip}, (t) => {
-  const {status, text} = format(t, '--write', `const a = html\`<p>before\${' '}<b title="${LONG}">\${name}</b></p>\`\n`);
+  const {status, text} = format(
+    t,
+    '--write',
+    `const a = html\`<p>before\${' '}<b title="${LONG}">\${name}</b></p>\`\n`,
+  );
   assert.equal(status, 0);
   assert.match(text, /before\$\{' '\}/);
 });

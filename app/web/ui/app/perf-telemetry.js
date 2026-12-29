@@ -14,7 +14,9 @@ const envName = (type) => (ENV_TYPES.includes(type) ? type : 'unknown');
 export function createSwitchTimer({telemetry = devboxTelemetry, now = () => performance.now()} = {}) {
   let active = null;
   return {
-    start(session) { active = {session, t0: now()}; },
+    start(session) {
+      active = {session, t0: now()};
+    },
     finish(session, envType) {
       if (!active || active.session !== session) return;
       const seconds = (now() - active.t0) / 1000;
@@ -23,15 +25,21 @@ export function createSwitchTimer({telemetry = devboxTelemetry, now = () => perf
         telemetry.event({name: 'perf.terminal_switch_seconds', fields: {env_type: envName(envType)}, value: seconds});
       }
     },
-    cancel() { active = null; },
-    get active() { return active && active.session; },
+    cancel() {
+      active = null;
+    },
+    get active() {
+      return active && active.session;
+    },
   };
 }
 
 // Counts the tree stream's reconnects: an open that follows an error.
 export function watchReconnects(stream, envType, telemetry = devboxTelemetry) {
   let dropped = false;
-  stream.addEventListener('error', () => { dropped = true; });
+  stream.addEventListener('error', () => {
+    dropped = true;
+  });
   stream.addEventListener('open', () => {
     if (!dropped) return;
     dropped = false;

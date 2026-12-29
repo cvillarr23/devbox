@@ -7,19 +7,56 @@ const {mount} = await ui('terminal/browser-panel.js');
 // Mounts the panel against a stub DOM; its click handlers are the user's buttons.
 function setup({classes = []} = {}) {
   const els = {};
-  const el = (id) => els[id] ||= {id, hidden: true, textContent: '', attrs: {}, prepend() {}, append() {},
-    getAttribute(k) { return this.attrs[k] ?? null; }, removeAttribute(k) { delete this.attrs[k]; }, set src(v) { this.attrs.src = v; }};
-  const term = {inert: false, blurred: 0, blur() { this.blurred++; globalThis.document.activeElement = null; }};
+  const el = (id) =>
+    (els[id] ||= {
+      id,
+      hidden: true,
+      textContent: '',
+      attrs: {},
+      prepend() {},
+      append() {},
+      getAttribute(k) {
+        return this.attrs[k] ?? null;
+      },
+      removeAttribute(k) {
+        delete this.attrs[k];
+      },
+      set src(v) {
+        this.attrs.src = v;
+      },
+    });
+  const term = {
+    inert: false,
+    blurred: 0,
+    blur() {
+      this.blurred++;
+      globalThis.document.activeElement = null;
+    },
+  };
   const cls = new Set(classes);
-  globalThis.document = {activeElement: term, body: {classList: {contains: (c) => cls.has(c)}},
-    getElementById: (id) => el(id), createElement: () => el('x'), visibilityState: 'hidden', hasFocus: () => false};
+  globalThis.document = {
+    activeElement: term,
+    body: {classList: {contains: (c) => cls.has(c)}},
+    getElementById: (id) => el(id),
+    createElement: () => el('x'),
+    visibilityState: 'hidden',
+    hasFocus: () => false,
+  };
   globalThis.fetch = async () => ({ok: true, json: async () => ({})});
   let focused = 0;
   const realInterval = globalThis.setInterval;
   globalThis.setInterval = () => 0;
   try {
-    mount({api: async () => ({ok: false}), term, focusTerminal: () => { if (!term.inert) focused++; }});
-  } finally { globalThis.setInterval = realInterval; }
+    mount({
+      api: async () => ({ok: false}),
+      term,
+      focusTerminal: () => {
+        if (!term.inert) focused++;
+      },
+    });
+  } finally {
+    globalThis.setInterval = realInterval;
+  }
   return {els, term, cls, focusCount: () => focused};
 }
 

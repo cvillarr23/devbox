@@ -1,7 +1,7 @@
 import {ws} from './state.js';
 
-let tabAt = 0;  // when Tab was last pressed on this page: moving focus into a terminal by keyboard is allowed
-let focusedFrame = null;  // the frame the user put focus in, until it loses focus
+let tabAt = 0; // when Tab was last pressed on this page: moving focus into a terminal by keyboard is allowed
+let focusedFrame = null; // the frame the user put focus in, until it loses focus
 
 // --- typing: the selected terminal is live, and typing into it holds the child's lease -------
 // A key or a tap in the terminal takes this tab's user-typing lease, and it is dropped after a short
@@ -16,23 +16,44 @@ export const holding = (child) => ws.leases.holding(child);
 // phone may send only input events.
 export function watchTyping(child, f) {
   try {
-    const win = f.iframe.contentWindow, doc = win.document;
+    const win = f.iframe.contentWindow,
+      doc = win.document;
     let touchedAt = 0;
     const active = () => leaseEvent(child, 'key');
     for (const type of ['keydown', 'input']) doc.addEventListener(type, active, true);
-    doc.addEventListener('pointerdown', () => { touchedAt = Date.now(); active(); }, true);
-    doc.addEventListener('focusin', () => {
-      if (f.iframe.inert || (!holding(child) && focusUnasked(touchedAt))) { refuseFocus(f, doc); return; }
-      focusedFrame = f;
-      ws.frameHost.dataset.focus = '';
-    }, true);
-    win.addEventListener('blur', () => setTimeout(() => {  // after a refused steal has handed focus back
-      if (document.activeElement === f.iframe && document.hasFocus()) return;
-      if (focusedFrame === f) { focusedFrame = null; delete ws.frameHost.dataset.focus; }
-      leaseEvent(child, 'blur');
-    }));
-    if (document.activeElement === f.iframe && (f.iframe.inert || focusUnasked(0))) refuseFocus(f, doc);  // focused while it loaded
-  } catch {}  // not reachable: it takes no lease
+    doc.addEventListener(
+      'pointerdown',
+      () => {
+        touchedAt = Date.now();
+        active();
+      },
+      true,
+    );
+    doc.addEventListener(
+      'focusin',
+      () => {
+        if (f.iframe.inert || (!holding(child) && focusUnasked(touchedAt))) {
+          refuseFocus(f, doc);
+          return;
+        }
+        focusedFrame = f;
+        ws.frameHost.dataset.focus = '';
+      },
+      true,
+    );
+    win.addEventListener('blur', () =>
+      setTimeout(() => {
+        // after a refused steal has handed focus back
+        if (document.activeElement === f.iframe && document.hasFocus()) return;
+        if (focusedFrame === f) {
+          focusedFrame = null;
+          delete ws.frameHost.dataset.focus;
+        }
+        leaseEvent(child, 'blur');
+      }),
+    );
+    if (document.activeElement === f.iframe && (f.iframe.inert || focusUnasked(0))) refuseFocus(f, doc); // focused while it loaded
+  } catch {} // not reachable: it takes no lease
 }
 
 // ttyd focuses its terminal when its socket opens, on the first load and on every reconnect, even in
@@ -44,8 +65,14 @@ const focusUnasked = (touchedAt) => Date.now() - Math.max(touchedAt, tabAt) > 15
 function refuseFocus(f, doc) {
   if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur();
   f.iframe.blur();
-  if (focusedFrame && focusedFrame !== f) focusedFrame.iframe.focus();  // back to where the user was
+  if (focusedFrame && focusedFrame !== f) focusedFrame.iframe.focus(); // back to where the user was
 }
 
 addEventListener('pagehide', () => ws.leases.releaseAll());
-document.addEventListener('keydown', (e) => { if (e.key === 'Tab') tabAt = Date.now(); }, true);
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key === 'Tab') tabAt = Date.now();
+  },
+  true,
+);

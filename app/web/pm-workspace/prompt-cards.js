@@ -10,19 +10,26 @@ import {devboxTelemetry} from '../ui/app/telemetry.js';
 // Drafts and outcomes outlive a card's re-render and a move between the child and Needs me views.
 // A prompt id is unique only within its session, so they are kept by session and prompt (keyOf).
 // statuses are per prompt answered; redirects (card key → the replacement it shows) and gone are per card.
-const drafts = {}, statuses = {}, redirects = {}, gone = {};
-let reviewKey = null;  // the plan open full screen on a phone
-let focusKey = null;  // the card a push link (?prompt=) pointed at
+const drafts = {},
+  statuses = {},
+  redirects = {},
+  gone = {};
+let reviewKey = null; // the plan open full screen on a phone
+let focusKey = null; // the card a push link (?prompt=) pointed at
 
 const keyOf = (node, prompt) => (node.uid || node.name) + '/' + prompt.id;
-const draftOf = (key) => drafts[key] || (drafts[key] = {picks: {}, text: {}, active: 0, review: false, free: {}, scrolled: false});
+const draftOf = (key) =>
+  drafts[key] || (drafts[key] = {picks: {}, text: {}, active: 0, review: false, free: {}, scrolled: false});
 
 export const lockedFor = (node) => !!node && M.typing(node, ws.typingHolder, holding(node.name)).locked;
 
 // A push link marks its card once, the first time the child's cards show it.
 export function takeFocus(node, prompts) {
   const p = ws.focusPrompt && prompts.find((x) => x.id === ws.focusPrompt);
-  if (p) { focusKey = keyOf(node, p); ws.focusPrompt = null; }
+  if (p) {
+    focusKey = keyOf(node, p);
+    ws.focusPrompt = null;
+  }
 }
 
 // The card for PROMPT of NODE. A stale answer swaps in the prompt the agent asks now, with the reason.
@@ -34,10 +41,24 @@ export function Prompt({prompt, node, open}) {
   const status = statuses[draftKey] || {};
   const m = modelOf(shown);
   const locked = lockedFor(node) ? M.typing(node, ws.typingHolder, false).note || 'typing' : '';
-  return html`<${PromptCard} m=${m} meta=${[node && (node.title || node.name), m.agent, M.ago(shown.created_at, Date.now() / 1000)].filter(Boolean).join(' · ')}
-    locked=${locked} draft=${draftOf(draftKey)} status=${status} focus=${focusKey === key} open=${open}
-    full=${reviewKey === draftKey} onFull=${(on) => { reviewKey = on ? draftKey : null; rerender(); }}
-    onChoose=${(choice, text) => chooseAnswer(key, shown, node, choice, text)} onAnswers=${(picks) => submitAnswer(key, shown, node, M.questionBody(m.questions, picks))}/>`;
+  return html`
+    <${PromptCard}
+      m=${m}
+      meta=${[node && (node.title || node.name), m.agent, M.ago(shown.created_at, Date.now() / 1000)].filter(Boolean).join(' · ')}
+      locked=${locked}
+      draft=${draftOf(draftKey)}
+      status=${status}
+      focus=${focusKey === key}
+      open=${open}
+      full=${reviewKey === draftKey}
+      onFull=${(on) => {
+        reviewKey = on ? draftKey : null;
+        rerender();
+      }}
+      onChoose=${(choice, text) => chooseAnswer(key, shown, node, choice, text)}
+      onAnswers=${(picks) => submitAnswer(key, shown, node, M.questionBody(m.questions, picks))}
+    />
+  `;
 }
 
 // The card model with each choice's confirmation tier.
@@ -64,13 +85,23 @@ async function submitAnswer(key, prompt, node, body) {
   rerender();
   let outcome;
   try {
-    await leaseEvent(node.name, 'blur');  // this tab's own typing must not make its answer busy
-    const r = await post('/api/sessions/' + encodeURIComponent(node.name) + '/prompts/' + encodeURIComponent(prompt.id) + '/answer', {...body, via_pm: ws.ctx.pm});
+    await leaseEvent(node.name, 'blur'); // this tab's own typing must not make its answer busy
+    const r = await post(
+      '/api/sessions/' + encodeURIComponent(node.name) + '/prompts/' + encodeURIComponent(prompt.id) + '/answer',
+      {...body, via_pm: ws.ctx.pm},
+    );
     outcome = M.answerOutcome(r.status, r.data);
   } catch (err) {
-    outcome = {kind: 'error', message: 'Could not send the answer (' + ((err && err.message) || 'network error') + ').'};
+    outcome = {
+      kind: 'error',
+      message: 'Could not send the answer (' + ((err && err.message) || 'network error') + ').',
+    };
   }
-  applyAnswer(M.afterAnswer(outcome, key, answerKey, (p) => keyOf(node, p)), key, answerKey);
+  applyAnswer(
+    M.afterAnswer(outcome, key, answerKey, (p) => keyOf(node, p)),
+    key,
+    answerKey,
+  );
   rerender();
 }
 

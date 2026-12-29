@@ -24,7 +24,8 @@ devbox.registerWidget({
     function render(st) {
       rows.innerHTML = '';
       if (!st.agents.length) {
-        rows.innerHTML = '<div class="muted">No agents reporting. Claude Code and Codex show up here once started (or restarted) in this session.</div>';
+        rows.innerHTML =
+          '<div class="muted">No agents reporting. Claude Code and Codex show up here once started (or restarted) in this session.</div>';
         return;
       }
       for (const a of st.agents) {
@@ -68,7 +69,11 @@ devbox.registerWidget({
         const on = ctx.prefs.get('notify', true);
         btn.textContent = on ? 'Notifications on' : 'Notifications off';
         btn.title = 'Notify when a session starts needing you while devbox is in the background';
-        btn.onclick = () => { ctx.prefs.set('notify', !on); renderNotify(); ctx.focusTerminal(); };
+        btn.onclick = () => {
+          ctx.prefs.set('notify', !on);
+          renderNotify();
+          ctx.focusTerminal();
+        };
       }
       notify.appendChild(btn);
     }

@@ -11,11 +11,18 @@ const contrast = matchMedia('(prefers-contrast: more)');
 const desk = matchMedia('(pointer: fine) and (min-width: 700.02px)');
 
 function load(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 function save(key, value) {
-  try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {}
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {}
 }
 
 const gateway = () => window.devboxAppearance || {};
@@ -53,7 +60,10 @@ export function setAppearance({theme, mode}) {
   save('devbox.mode', choice.mode);
   applyTheme();
 }
-export function setDensity(d) { save('devbox.density', DENSITIES.includes(d) ? d : 'auto'); applyDensity(); }
+export function setDensity(d) {
+  save('devbox.density', DENSITIES.includes(d) ? d : 'auto');
+  applyDensity();
+}
 export const density = densityChoice;
 
 applyTheme();

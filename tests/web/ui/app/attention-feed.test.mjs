@@ -24,8 +24,15 @@ test('the title carries the count, and replaces an older one', () => {
 });
 
 test('a notification names the session and why, with one tag per session', () => {
-  assert.deepEqual(F.notification({session: 'api-auth', level: 'needs', reason: 'pr_ready', ref: 'acme/web#231', pm: 'pm-web', at: 1}),
-    {title: 'api-auth has a PR ready for review', body: 'Under pm-web · acme/web#231', tag: 'devbox-attention-api-auth', url: '/view/api-auth'});
+  assert.deepEqual(
+    F.notification({session: 'api-auth', level: 'needs', reason: 'pr_ready', ref: 'acme/web#231', pm: 'pm-web', at: 1}),
+    {
+      title: 'api-auth has a PR ready for review',
+      body: 'Under pm-web · acme/web#231',
+      tag: 'devbox-attention-api-auth',
+      url: '/view/api-auth',
+    },
+  );
   assert.equal(F.notification({session: 'x', reason: 'plan', ref: '0-3'}).body, 'devbox', 'a prompt id is not shown');
   assert.equal(F.notification({session: 'x', reason: 'new_reason'}).title, 'x needs you');
 });
@@ -37,21 +44,46 @@ test('the favicon gets a dot only while sessions need you', () => {
 
 // A fake browser: EventSource instances to drive, a fetch for /api/sessions, and manual timers.
 function fakeEnv(list = []) {
-  const sources = [], timers = [];
+  const sources = [],
+    timers = [];
   class EventSource {
-    constructor(url) { this.url = url; this.on = {}; this.readyState = 1; sources.push(this); }
-    addEventListener(kind, fn) { this.on[kind] = fn; }
-    emit(kind, data) { this.on[kind]({data: JSON.stringify(data)}); }
-    close() { this.readyState = 2; }
+    constructor(url) {
+      this.url = url;
+      this.on = {};
+      this.readyState = 1;
+      sources.push(this);
+    }
+    addEventListener(kind, fn) {
+      this.on[kind] = fn;
+    }
+    emit(kind, data) {
+      this.on[kind]({data: JSON.stringify(data)});
+    }
+    close() {
+      this.readyState = 2;
+    }
   }
-  return {sources, timers, EventSource,
+  return {
+    sources,
+    timers,
+    EventSource,
     fetch: async () => ({ok: true, json: async () => list}),
-    setInterval: (fn) => { timers.push(fn); return timers.length; }, clearInterval: () => {},
-    setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {}};
+    setInterval: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearInterval: () => {},
+    setTimeout: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout: () => {},
+  };
 }
 
 test('the core reports count changes once each and passes attention events through', () => {
-  const env = fakeEnv(), got = [];
+  const env = fakeEnv(),
+    got = [];
   createFeed((m) => got.push(m), env);
   const es = env.sources[0];
   assert.equal(es.url, '/api/events');
@@ -62,7 +94,8 @@ test('the core reports count changes once each and passes attention events throu
 });
 
 test('a refused stream falls back to polling /api/sessions for the count, and tries the stream again', async () => {
-  const env = fakeEnv([node('needs'), node('needs')]), got = [];
+  const env = fakeEnv([node('needs'), node('needs')]),
+    got = [];
   createFeed((m) => got.push(m), env);
   env.sources[0].readyState = 2;
   env.sources[0].onerror();

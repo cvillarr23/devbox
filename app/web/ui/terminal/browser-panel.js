@@ -13,10 +13,31 @@ const VNC_URL = '/browser/vnc.html?autoconnect=true&resize=scale&path=browser/we
 
 // The links agents asked this viewer to open; each row opens its own in a new tab.
 export function LinksSection({links, onOpen}) {
-  return html`<${Section} title="Links from agents">${links.length
-    ? html`<${List}>${links.map((item) => html`<${Row} key=${item.id} title=${item.url}
-        trail=${html`<${Button} size="sm" onClick=${() => onOpen(item)}>Open link<//>`}/>`)}<//>`
-    : html`<${Empty} title="No pending links"/>`}<//>`;
+  return html`
+    <${Section} title="Links from agents">
+      ${
+        links.length
+          ? html`
+              <${List}>
+                ${links.map(
+                  (item) => html`
+                    <${Row}
+                      key=${item.id}
+                      title=${item.url}
+                      trail=${html`
+                        <${Button} size="sm" onClick=${() => onOpen(item)}>Open link<//>
+                      `}
+                    />
+                  `,
+                )}
+              <//>
+            `
+          : html`
+              <${Empty} title="No pending links" />
+            `
+      }
+    <//>
+  `;
 }
 
 // API is the page's session API (path, opts) -> {ok, data}; TERM the page's terminal frame, which
@@ -31,11 +52,16 @@ export function mount({api, term, focusTerminal}) {
   // It sits above the widget host's stack, outside its render root.
   const box = document.createElement('div');
   document.getElementById('widgets').prepend(box);
-  let lastRemote = Date.now() / 1000, busy = false;
+  let lastRemote = Date.now() / 1000,
+    busy = false;
   const seen = new Set();
 
   async function browserRequest(method) {
-    const r = await fetch('/api/browser', {method, headers: {'Content-Type': 'application/json'}, ...(method === 'POST' ? {body: '{}'} : {})});
+    const r = await fetch('/api/browser', {
+      method,
+      headers: {'Content-Type': 'application/json'},
+      ...(method === 'POST' ? {body: '{}'} : {}),
+    });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Browser unavailable');
     return data;
@@ -56,13 +82,25 @@ export function mount({api, term, focusTerminal}) {
       if (start) await browserRequest('POST');
       if (!frame.getAttribute('src')) frame.src = VNC_URL;
       error.textContent = '';
-    } catch (e) { error.textContent = e.message; }
+    } catch (e) {
+      error.textContent = e.message;
+    }
   }
 
   toggle.onclick = () => show();
-  document.getElementById('browser-hide').onclick = () => { setPanelHidden(true); focusTerminal(); };
+  document.getElementById('browser-hide').onclick = () => {
+    setPanelHidden(true);
+    focusTerminal();
+  };
   document.getElementById('browser-stop').onclick = async () => {
-    try { await browserRequest('DELETE'); frame.removeAttribute('src'); setPanelHidden(true); focusTerminal(); } catch (e) { error.textContent = e.message; }
+    try {
+      await browserRequest('DELETE');
+      frame.removeAttribute('src');
+      setPanelHidden(true);
+      focusTerminal();
+    } catch (e) {
+      error.textContent = e.message;
+    }
   };
 
   const ack = (id, status) => api('/links/ack', {method: 'POST', body: {id, viewer, status}});
@@ -72,11 +110,19 @@ export function mount({api, term, focusTerminal}) {
     const tab = manual ? window.open('about:blank', '_blank') : null;
     try {
       const claim = await api('/links/claim', {method: 'POST', body: {id: item.id, viewer}});
-      if (!claim.ok || !claim.data.claimed) { if (tab) tab.close(); return; }
+      if (!claim.ok || !claim.data.claimed) {
+        if (tab) tab.close();
+        return;
+      }
       const destination = tab || window.open('about:blank', '_blank');
-      if (destination) { destination.opener = null; destination.location = claim.data.url; await ack(item.id, 'opened'); }
-      else await ack(item.id, 'blocked');
-    } catch (e) { if (tab) tab.close(); }
+      if (destination) {
+        destination.opener = null;
+        destination.location = claim.data.url;
+        await ack(item.id, 'opened');
+      } else await ack(item.id, 'blocked');
+    } catch (e) {
+      if (tab) tab.close();
+    }
   }
 
   async function poll() {
@@ -88,12 +134,25 @@ export function mount({api, term, focusTerminal}) {
       if (!r.ok) return;
       // A native Mac gateway has no Xvfb: links open in the viewer's own browser instead.
       toggle.hidden = r.data.browser.available === false;
-      if (r.data.last_remote_open > lastRemote) { lastRemote = r.data.last_remote_open; await show(false); }
-      render(html`<${LinksSection} links=${r.data.links} onOpen=${(item) => open(item, true)}/>`, box);
-      for (const item of r.data.links) {
-        if (item.status === 'pending' && item.can_claim && !seen.has(item.id)) { seen.add(item.id); await open(item, false); }
+      if (r.data.last_remote_open > lastRemote) {
+        lastRemote = r.data.last_remote_open;
+        await show(false);
       }
-    } finally { busy = false; }
+      render(
+        html`
+          <${LinksSection} links=${r.data.links} onOpen=${(item) => open(item, true)} />
+        `,
+        box,
+      );
+      for (const item of r.data.links) {
+        if (item.status === 'pending' && item.can_claim && !seen.has(item.id)) {
+          seen.add(item.id);
+          await open(item, false);
+        }
+      }
+    } finally {
+      busy = false;
+    }
   }
 
   poll().catch(() => {});

@@ -8,7 +8,11 @@ export const el = (tag, text, cls) => {
 
 // POST BODY as JSON; resolves to {ok, status, data}. A network failure rejects.
 export async function post(path, body) {
-  const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body || {}),
+  });
   const data = await res.json().catch(() => ({}));
   return {ok: res.ok, status: res.status, data};
 }

@@ -4,7 +4,19 @@ import {ui} from '../_load.mjs';
 
 const {branchName, tracking, counts, badgeText, gitError} = await ui('widgets/git/git-model.js');
 
-const clean = {state: 'ok', branch: 'main', head: 'a'.repeat(40), detached: false, upstream: 'origin/main', ahead: 0, behind: 0, changed: 0, conflicts: 0, untracked: 0, stashes: 0};
+const clean = {
+  state: 'ok',
+  branch: 'main',
+  head: 'a'.repeat(40),
+  detached: false,
+  upstream: 'origin/main',
+  ahead: 0,
+  behind: 0,
+  changed: 0,
+  conflicts: 0,
+  untracked: 0,
+  stashes: 0,
+};
 
 test('a detached head is named by its short commit', () => {
   assert.equal(branchName(clean), 'main');
@@ -23,8 +35,12 @@ test('tracking says how far the branch is from its upstream', () => {
 test('counts name what is uncommitted, else that it is clean', () => {
   assert.deepEqual(counts(clean), [{text: 'Clean', tone: 'done'}]);
   assert.deepEqual(counts({...clean, stashes: 1}), [{text: 'Clean', tone: 'done'}, {text: '1 stash'}]);
-  assert.deepEqual(counts({...clean, changed: 3, conflicts: 1, untracked: 2, stashes: 2}),
-    [{text: '1 conflicted', tone: 'bad'}, {text: '3 changed'}, {text: '2 untracked'}, {text: '2 stashes'}]);
+  assert.deepEqual(counts({...clean, changed: 3, conflicts: 1, untracked: 2, stashes: 2}), [
+    {text: '1 conflicted', tone: 'bad'},
+    {text: '3 changed'},
+    {text: '2 untracked'},
+    {text: '2 stashes'},
+  ]);
 });
 
 test('the header badge counts uncommitted files', () => {
@@ -34,6 +50,9 @@ test('the header badge counts uncommitted files', () => {
 });
 
 test('a failed read says what the gateway said', () => {
-  assert.equal(gitError({ok: false, status: 502, data: {error: 'git timed out'}}), 'Could not read git status: git timed out');
+  assert.equal(
+    gitError({ok: false, status: 502, data: {error: 'git timed out'}}),
+    'Could not read git status: git timed out',
+  );
   assert.equal(gitError({ok: false, status: 500, data: null}), 'Could not read git status: 500');
 });

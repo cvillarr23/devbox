@@ -7,7 +7,18 @@
 // Activity makes no requests.
 import {html, useState, useEffect, useRef, ActivityFeed} from 'devbox/ui';
 // Relative, so it resolves under the same release-tagged URL as devbox/ui's own import of it.
-import {TYPES, AUTHORS, SCOPES, activityRows, chipTypes, scopePath, merge, hasChildren, treeRevs, addFields} from '../ui/widgets/activity/activity-model.js';
+import {
+  TYPES,
+  AUTHORS,
+  SCOPES,
+  activityRows,
+  chipTypes,
+  scopePath,
+  merge,
+  hasChildren,
+  treeRevs,
+  addFields,
+} from '../ui/widgets/activity/activity-model.js';
 
 const EVENTS_MS = 10000;
 // The tree is polled for whether this session has children, and, in a subtree scope, for the
@@ -27,12 +38,22 @@ function stored(prefs, key, valid, fallback) {
 // useState kept in ctx.prefs under KEY.
 function usePref(prefs, key, valid, fallback) {
   const [value, setValue] = useState(() => stored(prefs, key, valid, fallback));
-  return [value, (v) => { prefs.set(key, v); setValue(v); }];
+  return [
+    value,
+    (v) => {
+      prefs.set(key, v);
+      setValue(v);
+    },
+  ];
 }
 
 // PATH through ctx.api; a network error reads as a failed response.
 async function call(ctx, path, opts) {
-  try { return await ctx.api(path, opts); } catch (e) { return {ok: false, status: 0, data: {error: 'could not reach devbox'}}; }
+  try {
+    return await ctx.api(path, opts);
+  } catch (e) {
+    return {ok: false, status: 0, data: {error: 'could not reach devbox'}};
+  }
 }
 const get = (ctx, path) => call(ctx, path);
 const items = (r) => (r && r.ok && r.data && Array.isArray(r.data.items) ? r.data.items : null);
@@ -51,14 +72,20 @@ function useJournal(ctx, open, scope) {
     const tree = scope === 'mine' || !current() ? null : await get(ctx, scopePath(scope));
     if (!current()) return;
     const failed = [own, tree].find((r) => r && !items(r));
-    if (failed) { setError(failure('the journal', failed)); return; }
+    if (failed) {
+      setError(failure('the journal', failed));
+      return;
+    }
     setEntries(tree ? merge(items(own), items(tree)) : items(own));
     setError(null);
   };
   useEffect(() => {
     if (!open) return undefined;
     const off = ctx.watchWidget('journal', load);
-    return () => { latest.current++; off(); };
+    return () => {
+      latest.current++;
+      off();
+    };
   }, [open, scope]);
   return {entries, error, reload: load};
 }
@@ -80,7 +107,11 @@ function useStatus(ctx, open) {
   useEffect(() => {
     if (!open) return undefined;
     const off = ctx.watchWidget('status', load);
-    return () => { latest.current++; clearTimeout(retry.current); off(); };
+    return () => {
+      latest.current++;
+      clearTimeout(retry.current);
+      off();
+    };
   }, [open]);
   return status;
 }
@@ -104,7 +135,10 @@ function useTree(ctx, open, scope, reload, setChildren) {
     if (!open) return undefined;
     let live = true;
     const stop = ctx.poll(() => load(() => live), scope === 'mine' ? TREE_MS : TREE_SUBTREE_MS);
-    return () => { live = false; stop(); };
+    return () => {
+      live = false;
+      stop();
+    };
   }, [open, scope]);
 }
 
@@ -126,12 +160,18 @@ function useEvents(ctx, on) {
     const ticket = ++latest.current;
     const r = await get(ctx, '/events?limit=200');
     if (ticket !== latest.current) return;
-    if (r.ok && r.data && Array.isArray(r.data.events)) { setEvents(r.data.events); setError(null); } else setError(failure('events', r));
+    if (r.ok && r.data && Array.isArray(r.data.events)) {
+      setEvents(r.data.events);
+      setError(null);
+    } else setError(failure('events', r));
   };
   useEffect(() => {
     if (!on) return undefined;
     const stop = ctx.poll(load, EVENTS_MS);
-    return () => { latest.current++; stop(); };
+    return () => {
+      latest.current++;
+      stop();
+    };
   }, [on]);
   return {events, error: on ? error : null, reload: load};
 }
@@ -170,7 +210,9 @@ function Activity({ctx, open, setBadge}) {
   // Rows as soon as either source has loaded, so a failed or slow journal never hides the System
   // events; its error still shows above them.
   const loaded = entries || (system && log.events);
-  const rows = loaded ? activityRows({entries: entries || [], events: log.events || [], view, system, author, query}) : null;
+  const rows = loaded
+    ? activityRows({entries: entries || [], events: log.events || [], view, system, author, query})
+    : null;
   const error = journal.error || log.error;
   // A folded shell keeps its body mounted, so the error line's countdown would keep calling this.
   const retry = () => {
@@ -178,13 +220,32 @@ function Activity({ctx, open, setBadge}) {
     journal.reload();
     if (system) log.reload();
   };
-  return html`<${ActivityFeed} rows=${rows} total=${entries ? entries.length : 0} error=${error} onRetry=${retry} chips=${chipTypes(entries, view)}
-    view=${view} onView=${setView} system=${system} onSystem=${setSystem} author=${author} onAuthor=${setAuthor} query=${query} onQuery=${setQuery}
-    now=${now} status=${status} scope=${children ? scope : null} onScope=${setScope} onAdd=${async (type, text) => {
-      const failed = await addEntry(ctx, type, text);
-      if (!failed) reload.current();
-      return failed;
-    }}/>`;
+  return html`
+    <${ActivityFeed}
+      rows=${rows}
+      total=${entries ? entries.length : 0}
+      error=${error}
+      onRetry=${retry}
+      chips=${chipTypes(entries, view)}
+      view=${view}
+      onView=${setView}
+      system=${system}
+      onSystem=${setSystem}
+      author=${author}
+      onAuthor=${setAuthor}
+      query=${query}
+      onQuery=${setQuery}
+      now=${now}
+      status=${status}
+      scope=${children ? scope : null}
+      onScope=${setScope}
+      onAdd=${async (type, text) => {
+        const failed = await addEntry(ctx, type, text);
+        if (!failed) reload.current();
+        return failed;
+      }}
+    />
+  `;
 }
 
 devbox.registerWidget({id: 'activity', title: 'Activity', order: 8, component: Activity});

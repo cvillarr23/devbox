@@ -4,16 +4,25 @@
   const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
   const RESERVED = ['this', 'all'];
   const HOUR = 3600 * 1000;
-  const PAUSES = [{value: '', label: 'Not paused'}, {value: '24h', label: 'Pause for 24 hours', ms: 24 * HOUR},
-    {value: '7d', label: 'Pause for 7 days', ms: 7 * 24 * HOUR}];
+  const PAUSES = [
+    {value: '', label: 'Not paused'},
+    {value: '24h', label: 'Pause for 24 hours', ms: 24 * HOUR},
+    {value: '7d', label: 'Pause for 7 days', ms: 7 * 24 * HOUR},
+  ];
 
   // One row per install: {name, title, meta, token}. META says what the install last reported and when.
   function rows(installs, now) {
     return installs.map((i) => {
       const seen = i.last_install || {};
-      const what = [seen.devbox_version && 'v' + seen.devbox_version, seen.deploy, seen.platform].filter(Boolean).join(' · ');
+      const what = [seen.devbox_version && 'v' + seen.devbox_version, seen.deploy, seen.platform]
+        .filter(Boolean)
+        .join(' · ');
       const when = i.last_push ? 'last push ' + ago(i.last_push * 1000, now) : 'never pushed';
-      return {name: i.name, meta: [what, when, i.token ? '' : 'token revoked'].filter(Boolean).join(' · '), token: !!i.token};
+      return {
+        name: i.name,
+        meta: [what, when, i.token ? '' : 'token revoked'].filter(Boolean).join(' · '),
+        token: !!i.token,
+      };
     });
   }
 
@@ -42,12 +51,15 @@
 
   // What the pause control says for the current pause_until.
   function pauseNote(pause) {
-    return pause ? `Senders pause until ${pause.replace('T', ' ').replace(/:\d\dZ$/, ' UTC')}.` : 'Senders push hourly.';
+    return pause
+      ? `Senders pause until ${pause.replace('T', ' ').replace(/:\d\dZ$/, ' UTC')}.`
+      : 'Senders push hourly.';
   }
 
   // What the export block says: EXPORT is {created} for the live export token, or null.
   function exportNote(token, now) {
-    return token ? `An export token exists, created ${ago(token.created * 1000, now)}.`
+    return token
+      ? `An export token exists, created ${ago(token.created * 1000, now)}.`
       : 'No export token. Create one to let Grafana read these numbers.';
   }
 

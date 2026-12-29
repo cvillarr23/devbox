@@ -5,12 +5,21 @@
 import {tokens, ticketCost} from '../../ui/session/provider-model.js';
 
 export const BUILT_IN = 'Claude plan · Codex login';
-export const MODEL_SOURCES = [{value: '', label: 'Type a model name'}, {value: 'openrouter', label: 'OpenRouter'},
-  {value: 'opencode', label: 'OpenCode'}, {value: 'ollama', label: 'Ollama'}, {value: 'generic', label: 'GET /v1/models'}];
+export const MODEL_SOURCES = [
+  {value: '', label: 'Type a model name'},
+  {value: 'openrouter', label: 'OpenRouter'},
+  {value: 'opencode', label: 'OpenCode'},
+  {value: 'ollama', label: 'Ollama'},
+  {value: 'generic', label: 'GET /v1/models'},
+];
 const TEXT = ['label', 'anthropic_url', 'responses_url', 'model', 'small_model'];
 // The sources whose spend devbox can read, so a provider with one can have a spending limit.
 const LIMIT_SOURCES = ['openrouter'];
-export const LIMIT_PERIODS = [{value: 'daily', label: 'Daily'}, {value: 'weekly', label: 'Weekly'}, {value: 'monthly', label: 'Monthly'}];
+export const LIMIT_PERIODS = [
+  {value: 'daily', label: 'Daily'},
+  {value: 'weekly', label: 'Weekly'},
+  {value: 'monthly', label: 'Monthly'},
+];
 // The sources whose list has prices and scores, so devbox can pick a model on a provider with one.
 const CHOICE_SOURCES = ['openrouter'];
 export const AUTOMATIC = 'Automatic';
@@ -33,8 +42,14 @@ export function keyBadge(row) {
 // [label, value] rows describing one provider; pure, for the tests.
 export function rows(row) {
   const c = row.config || {};
-  const out = [['anthropic_url', c.anthropic_url], ['responses_url', c.responses_url], ['key', c.key || 'not set'],
-    ['model', c.model === 'auto' ? AUTOMATIC : c.model], ['small_model', c.small_model], ['context', c.context && String(c.context)]];
+  const out = [
+    ['anthropic_url', c.anthropic_url],
+    ['responses_url', c.responses_url],
+    ['key', c.key || 'not set'],
+    ['model', c.model === 'auto' ? AUTOMATIC : c.model],
+    ['small_model', c.small_model],
+    ['context', c.context && String(c.context)],
+  ];
   return out.filter(([, value]) => value);
 }
 
@@ -43,15 +58,20 @@ export const canChoose = (values) => CHOICE_SOURCES.includes(values.models);
 export const isAutomatic = (values) => canChoose(values) && values.choice === AUTOMATIC;
 
 // "$0.06 a ticket · score 51 · 4.2M context" for one of the models that fit.
-export const candidateText = (c) => [`${ticketCost(c.cost)} a ticket`, `score ${c.score}`, c.context && `${tokens(c.context)} context`].filter(Boolean).join(' · ');
+export const candidateText = (c) =>
+  [`${ticketCost(c.cost)} a ticket`, `score ${c.score}`, c.context && `${tokens(c.context)} context`]
+    .filter(Boolean)
+    .join(' · ');
 
 const usd = (n) => '$' + n.toFixed(2);
 const THIS = {daily: 'today', weekly: 'this week', monthly: 'this month'};
 // The windows are UTC days, so the reset is shown in UTC too.
-const resetText = (at) => new Date(at * 1000).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'}) + ', 00:00 UTC';
+const resetText = (at) =>
+  new Date(at * 1000).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'}) + ', 00:00 UTC';
 
 // "$12.40 of $15.00 this month · resets Jan 1, 00:00 UTC" from a GET /api/providers/{id}/spend answer.
-export const spendText = (s) => `${usd(s.spent)} of ${usd(s.limit)} ${THIS[s.period]} · resets ${resetText(s.resets_at)}`;
+export const spendText = (s) =>
+  `${usd(s.spent)} of ${usd(s.limit)} ${THIS[s.period]} · resets ${resetText(s.resets_at)}`;
 
 // The limit set on the key at the provider, in words, or '' without one.
 export function keyLimitText(s) {
@@ -63,12 +83,15 @@ export function keyLimitText(s) {
 // [tone, text] of the badge for a spend answer, or null while there is nothing to flag.
 export function spendBadge(s) {
   if (s.level === 'reached') return ['bad', 'Limit reached'];
-  return s.level === 'warn' ? ['waiting', Math.floor(100 * s.spent / s.limit) + '% used'] : null;
+  return s.level === 'warn' ? ['waiting', Math.floor((100 * s.spent) / s.limit) + '% used'] : null;
 }
 
 // Add provider's choices, in the order the design shows them.
 export function presetOptions(presets) {
-  const ids = [...PRESET_ORDER.filter((id) => presets[id]), ...Object.keys(presets).filter((id) => !PRESET_ORDER.includes(id))];
+  const ids = [
+    ...PRESET_ORDER.filter((id) => presets[id]),
+    ...Object.keys(presets).filter((id) => !PRESET_ORDER.includes(id)),
+  ];
   return ids.map((id) => ({value: id, label: presets[id].label || id}));
 }
 
@@ -78,15 +101,27 @@ export const PASTE_MODES = ['Paste key', 'Save to Keychain'];
 // The key modes the editor offers: Paste only when OpenBao or Vault is set up, Keychain only on a native
 // macOS install, Keep only when editing one that has a key.
 export function keyModes(secretsAvailable, current, keychain = false) {
-  return [...(current ? ['Keep current'] : []), ...(secretsAvailable ? ['Paste key'] : []),
-    ...(keychain ? ['Save to Keychain'] : []), 'Reference', 'No key'];
+  return [
+    ...(current ? ['Keep current'] : []),
+    ...(secretsAvailable ? ['Paste key'] : []),
+    ...(keychain ? ['Save to Keychain'] : []),
+    'Reference',
+    'No key',
+  ];
 }
 
 // The editor's starting values for an existing provider, or for a preset when adding.
 export function editorValues(id, config, secretsAvailable, keychain = false) {
   const c = config || {};
-  const values = {id: id || '', models: c.models || '', context: c.context ? String(c.context) : '', ref: '', api_key: '',
-    limit_usd: c.limit_usd ? String(c.limit_usd) : '', limit_period: c.limit_period || 'monthly'};
+  const values = {
+    id: id || '',
+    models: c.models || '',
+    context: c.context ? String(c.context) : '',
+    ref: '',
+    api_key: '',
+    limit_usd: c.limit_usd ? String(c.limit_usd) : '',
+    limit_period: c.limit_period || 'monthly',
+  };
   for (const key of TEXT) values[key] = c[key] || '';
   Object.assign(values, choiceValues(c));
   values.mode = c.key === 'none' ? 'No key' : c.key ? 'Keep current' : keyModes(secretsAvailable, '', keychain)[0];
@@ -97,7 +132,11 @@ export function editorValues(id, config, secretsAvailable, keychain = false) {
 // The editor's Model choice values: an empty limit follows the default.
 function choiceValues(c) {
   const automatic = c.model === 'auto';
-  const values = {choice: automatic ? AUTOMATIC : MODEL_CHOICES[0], auto_never: (c.auto_never || []).join(', '), auto_claude: CLAUDE_CHOICES[c.auto_claude ? 1 : 0]};
+  const values = {
+    choice: automatic ? AUTOMATIC : MODEL_CHOICES[0],
+    auto_never: (c.auto_never || []).join(', '),
+    auto_claude: CLAUDE_CHOICES[c.auto_claude ? 1 : 0],
+  };
   for (const key of Object.keys(LIMIT_DEFAULTS)) values[key] = c[key] == null ? '' : String(c[key]);
   return automatic ? {...values, model: ''} : values;
 }
@@ -136,7 +175,8 @@ export function configFrom(values, current, baseVersion) {
   for (const key of TEXT) if ((values[key] || '').trim()) body[key] = values[key].trim();
   if (values.models) body.models = values.models;
   if ((values.context || '').trim()) body.context = Number(values.context.trim());
-  if (canLimit(values) && values.limit_usd.trim()) Object.assign(body, {limit_usd: Number(values.limit_usd.trim()), limit_period: values.limit_period});
+  if (canLimit(values) && values.limit_usd.trim())
+    Object.assign(body, {limit_usd: Number(values.limit_usd.trim()), limit_period: values.limit_period});
   if (canChoose(values)) Object.assign(body, choiceConfig(values));
   if (values.mode === 'Keep current' && current) body.key = current;
   if (values.mode === 'Reference') body.key = normalizeRef(values.ref);
@@ -153,8 +193,10 @@ export function problem(values, adding, taken) {
   if (adding && taken.includes(id)) return `${id} already exists; edit it instead, or choose another id.`;
   if (!values.anthropic_url.trim() && !values.responses_url.trim()) return 'Give at least one URL.';
   if (PASTE_MODES.includes(values.mode) && !values.api_key.trim()) return 'Paste the key, or pick another key option.';
-  if (values.context.trim() && !/^[1-9][0-9]*$/.test(values.context.trim())) return 'Context is a whole number of tokens.';
-  if (canLimit(values) && values.limit_usd.trim() && !amount(values.limit_usd)) return 'The spending limit is an amount in USD above 0, such as 15.';
+  if (values.context.trim() && !/^[1-9][0-9]*$/.test(values.context.trim()))
+    return 'Context is a whole number of tokens.';
+  if (canLimit(values) && values.limit_usd.trim() && !amount(values.limit_usd))
+    return 'The spending limit is an amount in USD above 0, such as 15.';
   return canChoose(values) ? choiceProblem(values) : '';
 }
 

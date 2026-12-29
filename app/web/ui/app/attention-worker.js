@@ -12,7 +12,9 @@ createFeed((msg) => {
 self.onconnect = (e) => {
   const port = e.ports[0];
   ports.add(port);
-  port.onmessage = (m) => { if (m.data === 'bye') ports.delete(port); };
+  port.onmessage = (m) => {
+    if (m.data === 'bye') ports.delete(port);
+  };
   if (count >= 0) port.postMessage({count});
   port.start();
 };

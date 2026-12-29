@@ -7,5 +7,16 @@ import {safeUrl} from './safe-url.js';
 export function ExternalLinks({links, label = 'Links'}) {
   const shown = (links || []).filter((l) => safeUrl(l.url));
   if (!shown.length) return null;
-  return html`<nav class="dx-actions" aria-label=${label}>${shown.map((l) => html`<a key=${l.label} class="dx-btn sm" href=${l.url} target="_blank" rel="noopener noreferrer"><${Icon} n="ext"/>${l.label}</a>`)}</nav>`;
+  return html`
+    <nav class="dx-actions" aria-label=${label}>
+      ${shown.map(
+        (l) => html`
+          <a key=${l.label} class="dx-btn sm" href=${l.url} target="_blank" rel="noopener noreferrer">
+            <${Icon} n="ext" />
+            ${l.label}
+          </a>
+        `,
+      )}
+    </nav>
+  `;
 }

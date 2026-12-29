@@ -4,15 +4,22 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const CSS = readFileSync(new URL('../../../../app/web/ui/theme/base.css', import.meta.url), 'utf8')
-  .replace(/\/\*[\s\S]*?\*\//g, '');
+const CSS = readFileSync(new URL('../../../../app/web/ui/theme/base.css', import.meta.url), 'utf8').replace(
+  /\/\*[\s\S]*?\*\//g,
+  '',
+);
 
 // The declarations of every rule that lists exactly SELECTOR, later ones winning.
 function declared(selector) {
-  const rules = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, list]) => list.split(',').some((s) => s.trim() === selector));
-  return Object.fromEntries(rules.flatMap(([, , body]) => body.split(';'))
-    .filter((d) => d.includes(':')).map((d) => d.split(':').map((part) => part.trim())));
+  const rules = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, list]) =>
+    list.split(',').some((s) => s.trim() === selector),
+  );
+  return Object.fromEntries(
+    rules
+      .flatMap(([, , body]) => body.split(';'))
+      .filter((d) => d.includes(':'))
+      .map((d) => d.split(':').map((part) => part.trim())),
+  );
 }
 
 test('a form in a service row is padded like the rest of the row, with a gap between fields', () => {
@@ -22,7 +29,7 @@ test('a form in a service row is padded like the rest of the row, with a gap bet
   assert.equal(form.gap, 'var(--s-3)');
 });
 
-test('rows in a service row\'s list are not indented a second time', () => {
+test("rows in a service row's list are not indented a second time", () => {
   assert.equal(declared('.dx-service .sb .dx-list .dx-row')['padding-inline'], '0');
 });
 

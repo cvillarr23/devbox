@@ -9,8 +9,12 @@ import {ui} from '../_load.mjs';
 const THEME_DIR = new URL('../../../../app/web/ui/theme/', import.meta.url);
 const {THEMES} = await ui('theme/theme-model.js');
 // tokens.css (Graphite) then each theme's own file from themes.json: the order the page loads them in.
-const CSS = readFileSync(new URL('tokens.css', THEME_DIR), 'utf8') + '\n'
-  + THEMES.filter((t) => t.file).map((t) => readFileSync(new URL('themes/' + t.file, THEME_DIR), 'utf8')).join('\n');
+const CSS =
+  readFileSync(new URL('tokens.css', THEME_DIR), 'utf8') +
+  '\n' +
+  THEMES.filter((t) => t.file)
+    .map((t) => readFileSync(new URL('themes/' + t.file, THEME_DIR), 'utf8'))
+    .join('\n');
 
 // The custom properties declared in the first rule whose selector is SELECTOR.
 function block(selector) {
@@ -24,8 +28,12 @@ function block(selector) {
 function rules(theme, mode) {
   const own = theme.id === 'graphite' ? [] : [`:root[data-theme="${theme.id}"]`];
   const twoModeDark = theme.modes.length === 2 && mode === 'dark' && theme.id !== 'graphite';
-  return [':root', ...(mode === 'dark' ? [':root[data-mode="dark"]'] : []), ...own,
-    ...(twoModeDark ? [`:root[data-theme="${theme.id}"][data-mode="dark"]`] : [])];
+  return [
+    ':root',
+    ...(mode === 'dark' ? [':root[data-mode="dark"]'] : []),
+    ...own,
+    ...(twoModeDark ? [`:root[data-theme="${theme.id}"][data-mode="dark"]`] : []),
+  ];
 }
 
 const tokens = (theme, mode) => Object.assign({}, ...rules(theme, mode).map(block));
@@ -34,7 +42,8 @@ const PAIRS = THEMES.flatMap((theme) => theme.modes.map((mode) => [theme, mode])
 function luminance(hex) {
   const v = hex.replace('#', '');
   const full = v.length === 3 ? [...v].map((c) => c + c).join('') : v;
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255)
+  const [r, g, b] = [0, 2, 4]
+    .map((i) => parseInt(full.slice(i, i + 2), 16) / 255)
     .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
@@ -54,12 +63,19 @@ function pairs(body) {
   return [
     ...['--fg', '--muted'].flatMap((fg) => SURFACES.map((bg) => [fg, bg, body])),
     ['--accent-fg', '--accent', 4.5],
-    ['--accent', '--surface', 4.5], ['--accent', '--bg', 4.5], ['--accent', '--accent-soft', 4.5],
-    ...STATES.flatMap((s) => [[s, s + '-soft', 4.5], [s, '--surface', 4.5], [s, '--surface-2', 4.5]]),
+    ['--accent', '--surface', 4.5],
+    ['--accent', '--bg', 4.5],
+    ['--accent', '--accent-soft', 4.5],
+    ...STATES.flatMap((s) => [
+      [s, s + '-soft', 4.5],
+      [s, '--surface', 4.5],
+      [s, '--surface-2', 4.5],
+    ]),
     ['--bad-fg', '--bad', 4.5],
     ['--fg', '--accent-soft', 4.5],
     ['--term-fg', '--term-bg', body],
-    ['--focus', '--bg', 3], ['--focus', '--surface', 3],
+    ['--focus', '--bg', 3],
+    ['--focus', '--surface', 3],
   ];
 }
 
@@ -77,7 +93,11 @@ for (const [theme, mode] of PAIRS) {
 test('a two-mode theme overrides every colour in its dark rule, so none of Graphite dark shows through', () => {
   const colours = Object.keys(block(':root[data-mode="dark"]'));
   for (const theme of THEMES.filter((t) => t.modes.length === 2 && t.id !== 'graphite')) {
-    assert.deepEqual(colours.filter((k) => !(k in block(`:root[data-theme="${theme.id}"][data-mode="dark"]`))), [], theme.id);
+    assert.deepEqual(
+      colours.filter((k) => !(k in block(`:root[data-theme="${theme.id}"][data-mode="dark"]`))),
+      [],
+      theme.id,
+    );
   }
 });
 

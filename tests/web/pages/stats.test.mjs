@@ -19,22 +19,41 @@ async function settle() {
 }
 
 const summary = (sessions) => ({
-  sessions: {total: sessions, by_role: {}, by_agent: {}, by_env_type: {}, by_family_effort: {},
-    lifetime_seconds: {p50: null, p90: null}, prs_merged: 0},
+  sessions: {
+    total: sessions,
+    by_role: {},
+    by_agent: {},
+    by_env_type: {},
+    by_family_effort: {},
+    lifetime_seconds: {p50: null, p90: null},
+    prs_merged: 0,
+  },
   cost: {usd: 0, by_family: {}, by_role: {}, by_family_role: {}, per_merged_pr: null, tokens: {}},
-  reliability: {sessions, counts: {}, per_100_sessions: {}, by_version: {}, tick: {count: 0, p50: null, p95: null, failures: 0}},
-  skills: {}, perf: {spawn: {}, terminal_switch: {}}, usage: {ui: {}, cli: {}, mcp: {}}, per_day: [],
+  reliability: {
+    sessions,
+    counts: {},
+    per_100_sessions: {},
+    by_version: {},
+    tick: {count: 0, p50: null, p95: null, failures: 0},
+  },
+  skills: {},
+  perf: {spawn: {}, terminal_switch: {}},
+  usage: {ui: {}, cli: {}, mcp: {}},
+  per_day: [],
 });
 
-let root, asked, pages = 0;
+let root,
+  asked,
+  pages = 0;
 
 /** Mounts a fresh copy of the page; `asked` collects its /api/stats reads, each answered by hand. */
 async function open(query = '') {
   root = installDom('http://devbox.test/stats' + query, 'stats');
   asked = [];
-  globalThis.fetch = (url) => new Promise((resolve, reject) => {
-    if (String(url).startsWith('/api/stats?')) asked.push({url: String(url), resolve, reject});
-  });
+  globalThis.fetch = (url) =>
+    new Promise((resolve, reject) => {
+      if (String(url).startsWith('/api/stats?')) asked.push({url: String(url), resolve, reject});
+    });
   await import(pathToFileURL(WEB + 'pages/stats/stats.js').href + '?' + ++pages);
   await settle();
 }
@@ -42,7 +61,11 @@ async function open(query = '') {
 afterEach(() => render(null, root));
 
 async function answer(read, sessions, status = 200, body) {
-  read.resolve({ok: status < 400, status, json: async () => body || {install: 'x', days: [], installs: ['laptop', 'server'], summary: summary(sessions)}});
+  read.resolve({
+    ok: status < 400,
+    status,
+    json: async () => body || {install: 'x', days: [], installs: ['laptop', 'server'], summary: summary(sessions)},
+  });
   await settle();
 }
 
@@ -97,12 +120,27 @@ test('a network failure keeps the old numbers, shows the error and retries', asy
   assert.equal(asked[2].url, '/api/stats?since=7&install=laptop');
 });
 
-test('the Reliability card says why things failed, and names devbox\'s own exceptions', async () => {
+test("the Reliability card says why things failed, and names devbox's own exceptions", async () => {
   await open();
   const s = summary(2);
-  Object.assign(s.reliability, {stop_failures: {rate_limit: 2}, exceptions: {hub: {keyerror: 4}},
-    tool_failures: {by_tool: {mcp_devbox: 3}, by_cause: {exit_nonzero: 5}}, tool_refusals: {by_tool: {webfetch: 2}}});
+  Object.assign(s.reliability, {
+    stop_failures: {rate_limit: 2},
+    exceptions: {hub: {keyerror: 4}},
+    tool_failures: {by_tool: {mcp_devbox: 3}, by_cause: {exit_nonzero: 5}},
+    tool_refusals: {by_tool: {webfetch: 2}},
+  });
   await answer(asked[0], 2, 200, {install: 'this', days: [], installs: [], summary: s});
-  for (const text of ['Stop failures by API error', 'rate_limit', 'Tool failures by tool', 'mcp_devbox', 'Tool failures by cause',
-    'exit_nonzero', 'Refused tool calls by tool', 'webfetch', 'devbox exceptions by source and type', 'hub · keyerror']) assert.ok(root.textContent.includes(text), text);
+  for (const text of [
+    'Stop failures by API error',
+    'rate_limit',
+    'Tool failures by tool',
+    'mcp_devbox',
+    'Tool failures by cause',
+    'exit_nonzero',
+    'Refused tool calls by tool',
+    'webfetch',
+    'devbox exceptions by source and type',
+    'hub · keyerror',
+  ])
+    assert.ok(root.textContent.includes(text), text);
 });

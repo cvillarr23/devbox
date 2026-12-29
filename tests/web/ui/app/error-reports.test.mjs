@@ -28,7 +28,12 @@ test('an error from a data: or blob: URL is dropped', async () => {
 test('an unknown error class is other, and the reporter stops after its page cap', async () => {
   assert.equal(T.excType({name: 'AbortError'}), 'other');
   const listeners = {};
-  const win = {addEventListener: (k, f) => { listeners[k] = f; }, removeEventListener() {}};
+  const win = {
+    addEventListener: (k, f) => {
+      listeners[k] = f;
+    },
+    removeEventListener() {},
+  };
   const posts = [];
   T.installErrorReporter(win, (event) => posts.push(event));
   for (let i = 0; i < 30; i++) await listeners.error({error: {name: 'Error', stack: v8(own)}});

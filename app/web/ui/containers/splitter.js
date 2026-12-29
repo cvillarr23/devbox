@@ -15,16 +15,39 @@ export function Splitter({label, controls, value, min, max, onDrag, onCommit, on
     e.currentTarget.classList.add('dragging');
     document.body.classList.add('resizing');
   };
-  const move = (e) => { if (e.currentTarget.hasPointerCapture(e.pointerId) && onDrag) onDrag(e.clientX); };
+  const move = (e) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId) && onDrag) onDrag(e.clientX);
+  };
   const end = (e) => {
     e.currentTarget.classList.remove('dragging');
     document.body.classList.remove('resizing');
     if (onCommit) onCommit('drag');
   };
-  const key = (e) => { if (onKey && onKey(e.key)) { e.preventDefault(); if (onCommit) onCommit('key'); } };
-  return html`<div class=${cx('dx-splitter', dragging && 'dragging')} role="separator" aria-orientation="vertical" aria-label=${label} aria-controls=${controls}
-    aria-valuenow=${Math.round(value)} aria-valuemin=${min} aria-valuemax=${max} tabindex="0" title=${label}
-    onPointerDown=${down} onPointerMove=${move} onLostPointerCapture=${end} onKeyDown=${key} onDblClick=${onReset}></div>`;
+  const key = (e) => {
+    if (onKey && onKey(e.key)) {
+      e.preventDefault();
+      if (onCommit) onCommit('key');
+    }
+  };
+  return html`
+    <div
+      class=${cx('dx-splitter', dragging && 'dragging')}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label=${label}
+      aria-controls=${controls}
+      aria-valuenow=${Math.round(value)}
+      aria-valuemin=${min}
+      aria-valuemax=${max}
+      tabindex="0"
+      title=${label}
+      onPointerDown=${down}
+      onPointerMove=${move}
+      onLostPointerCapture=${end}
+      onKeyDown=${key}
+      onDblClick=${onReset}
+    ></div>
+  `;
 }
 
 // For classic scripts (the session page): draw a Splitter into EL, and again with new props.

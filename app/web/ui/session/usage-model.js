@@ -1,7 +1,12 @@
 // Context size, prompt-cache warmth and token totals of a Claude or Codex session, from its usage summary
 // ({context, ttl, last_at, ...}). Pure: the PM rail and the Usage widget render it.
 const tokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
-const span = (s) => (s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.floor(s / 60) + 'm' : Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm');
+const span = (s) =>
+  s < 60
+    ? Math.round(s) + 's'
+    : s < 3600
+      ? Math.floor(s / 60) + 'm'
+      : Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
 
 // warm: under half the cache lifetime; cooling: under all of it; cold: past it. Without a recorded lifetime only the age shows.
 function warmth(usage, nowMs) {
@@ -24,9 +29,22 @@ function describe(usage, nowMs) {
   if (!usage || typeof usage.context !== 'number') return null;
   const w = warmth(usage, nowMs);
   const ctx = amount(usage);
-  if (!w) return {text: ctx, tone: 'unknown', title: 'Context ' + usage.context + ' tokens' + (usage.window > 0 ? ' of ' + usage.window : '')};
+  if (!w)
+    return {
+      text: ctx,
+      tone: 'unknown',
+      title: 'Context ' + usage.context + ' tokens' + (usage.window > 0 ? ' of ' + usage.window : ''),
+    };
   const tone = {warm: 'good', cooling: 'warn', cold: 'bad', unknown: 'muted'}[w.state];
-  const title = 'Context ' + usage.context + ' tokens' + (usage.window > 0 ? ' of ' + usage.window : '') + '; last turn ' + span(w.age) + ' ago; cache ' + w.state +
+  const title =
+    'Context ' +
+    usage.context +
+    ' tokens' +
+    (usage.window > 0 ? ' of ' + usage.window : '') +
+    '; last turn ' +
+    span(w.age) +
+    ' ago; cache ' +
+    w.state +
     (w.ttl ? ' (lifetime ' + span(w.ttl) + ')' : ' (lifetime not recorded)');
   return {text: ctx + (w.state === 'unknown' ? ' · ' + span(w.age) : ' · ' + w.state), tone, title};
 }
@@ -36,9 +54,14 @@ function describe(usage, nowMs) {
 function totalRows(usage) {
   const t = usage.totals;
   const codex = usage.agent === 'codex';
-  const rows = [['Input', tokens(t.input)], ['Output', tokens(t.output)], ['Cache read', tokens(t.read)]];
+  const rows = [
+    ['Input', tokens(t.input)],
+    ['Output', tokens(t.output)],
+    ['Cache read', tokens(t.read)],
+  ];
   if (!codex) rows.push(['Cache write', tokens(t.write_5m + t.write_1h)]);
-  if (!codex || usage.billing === 'per_token') rows.push(['Cost (estimate)', typeof usage.cost === 'number' ? '$' + usage.cost.toFixed(2) : 'unknown model']);
+  if (!codex || usage.billing === 'per_token')
+    rows.push(['Cost (estimate)', typeof usage.cost === 'number' ? '$' + usage.cost.toFixed(2) : 'unknown model']);
   return rows;
 }
 

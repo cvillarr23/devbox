@@ -24,11 +24,22 @@ const DASH = '–';
 export function usd(value) {
   if (value == null) return DASH;
   if (value > 0 && value < 0.01) return '<$0.01';
-  return '$' + value.toLocaleString('en-US', {minimumFractionDigits: value < 1000 ? 2 : 0, maximumFractionDigits: value < 1000 ? 2 : 0});
+  return (
+    '$' +
+    value.toLocaleString('en-US', {
+      minimumFractionDigits: value < 1000 ? 2 : 0,
+      maximumFractionDigits: value < 1000 ? 2 : 0,
+    })
+  );
 }
 
 export function tokens(count) {
-  for (const [scale, unit] of [[1e9, 'G'], [1e6, 'M'], [1e3, 'k']]) if (count >= scale) return (count / scale).toFixed(1) + unit;
+  for (const [scale, unit] of [
+    [1e9, 'G'],
+    [1e6, 'M'],
+    [1e3, 'k'],
+  ])
+    if (count >= scale) return (count / scale).toFixed(1) + unit;
   return String(Math.floor(count || 0));
 }
 
@@ -59,13 +70,19 @@ export function headline(summary) {
     {label: 'Estimated cost', value: usd(cost.usd), hint: split(cost.by_role, usd)},
     {label: 'PRs merged', value: sessions.prs_merged.toLocaleString('en-US')},
     {label: 'Cost per merged PR', value: usd(cost.per_merged_pr)},
-    {label: 'Lifetime', value: duration(sessions.lifetime_seconds.p50), hint: `median · p90 ${duration(sessions.lifetime_seconds.p90)}`},
+    {
+      label: 'Lifetime',
+      value: duration(sessions.lifetime_seconds.p50),
+      hint: `median · p90 ${duration(sessions.lifetime_seconds.p90)}`,
+    },
   ];
 }
 
 /** "pm 1 · worker 3", largest first, or '' when BY is empty. */
 function split(by, format) {
-  return byValue(by).map(([k, v]) => `${k} ${format(v)}`).join(' · ');
+  return byValue(by)
+    .map(([k, v]) => `${k} ${format(v)}`)
+    .join(' · ');
 }
 
 const byValue = (by) => Object.entries(by || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -113,7 +130,13 @@ export function dayLabel(day) {
 
 /** PER_DAY as day columns of KEY, oldest first, each value shown with FORMAT. The day OPEN is marked (see openDay). */
 export function days(perDay, key, format = (v) => v.toLocaleString('en-US'), open = null) {
-  return (perDay || []).map((d) => ({day: d.day, label: dayLabel(d.day), value: d[key] || 0, display: format(d[key] || 0), open: d.day === open}));
+  return (perDay || []).map((d) => ({
+    day: d.day,
+    label: dayLabel(d.day),
+    value: d[key] || 0,
+    display: format(d[key] || 0),
+    open: d.day === open,
+  }));
 }
 
 /** The day of the report's rows (data.days) that isn't closed yet, or null: its numbers can still grow. */
@@ -133,7 +156,11 @@ export const ALL = 'all';
 
 /** The install selector's options: this install, all of them, then each stored install by name. */
 export function installOptions(installs) {
-  return [{value: THIS, label: 'This install'}, {value: ALL, label: 'All installs'}, ...(installs || []).map((n) => ({value: n, label: n}))];
+  return [
+    {value: THIS, label: 'This install'},
+    {value: ALL, label: 'All installs'},
+    ...(installs || []).map((n) => ({value: n, label: n})),
+  ];
 }
 
 /** The summary line under the toolbar, worded for where the numbers come from. */
@@ -160,15 +187,21 @@ export function topRows(by, format) {
 /** A {outer: {inner: n}} split as one bar row per pair, "outer · inner", largest first. */
 export function pairs(nested, format = (v) => v.toLocaleString('en-US')) {
   const flat = {};
-  for (const [outer, inner] of Object.entries(nested || {})) for (const [k, v] of Object.entries(inner)) flat[`${outer} · ${k}`] = v;
+  for (const [outer, inner] of Object.entries(nested || {}))
+    for (const [k, v] of Object.entries(inner)) flat[`${outer} · ${k}`] = v;
   return breakdown(flat, format);
 }
 
 /** Latency by environment type as bar rows of the p95, with the p50 and the sample count beside it. */
 export function latency(byEnv) {
-  return Object.entries(byEnv || {}).sort((a, b) => (b[1].p95 || 0) - (a[1].p95 || 0) || a[0].localeCompare(b[0]))
-    .map(([env, l]) => ({label: env, value: l.p95 || 0, display: `p50 ${ms(l.p50)} · p95 ${ms(l.p95)}`,
-      hint: `${l.count.toLocaleString('en-US')} measured`}));
+  return Object.entries(byEnv || {})
+    .sort((a, b) => (b[1].p95 || 0) - (a[1].p95 || 0) || a[0].localeCompare(b[0]))
+    .map(([env, l]) => ({
+      label: env,
+      value: l.p95 || 0,
+      display: `p50 ${ms(l.p50)} · p95 ${ms(l.p95)}`,
+      hint: `${l.count.toLocaleString('en-US')} measured`,
+    }));
 }
 
 /** Reliability events per 100 ended sessions for each devbox version, newest version first. */
@@ -176,16 +209,28 @@ export function versions(byVersion) {
   const rows = Object.entries(byVersion || {}).map(([version, v]) => {
     const events = Object.values(v.counts).reduce((a, b) => a + b, 0);
     const per = v.sessions ? (events * 100) / v.sessions : 0;
-    const detail = Object.entries(v.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ');
-    return {label: version, value: per, display: v.sessions ? `${per.toFixed(1)} (${events})` : DASH,
-      hint: `${v.sessions.toLocaleString('en-US')} sessions${detail ? ' · ' + detail : ''}`};
+    const detail = Object.entries(v.counts)
+      .filter(([, n]) => n)
+      .map(([k, n]) => `${k} ${n}`)
+      .join(' · ');
+    return {
+      label: version,
+      value: per,
+      display: v.sessions ? `${per.toFixed(1)} (${events})` : DASH,
+      hint: `${v.sessions.toLocaleString('en-US')} sessions${detail ? ' · ' + detail : ''}`,
+    };
   });
   return rows.sort((a, b) => compareVersions(b.label, a.label));
 }
 
 function compareVersions(a, b) {
-  const x = String(a).split(/[.-]/).map((n) => parseInt(n, 10) || 0);
-  const y = String(b).split(/[.-]/).map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  const x = String(a)
+    .split(/[.-]/)
+    .map((n) => parseInt(n, 10) || 0);
+  const y = String(b)
+    .split(/[.-]/)
+    .map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++)
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
   return 0;
 }

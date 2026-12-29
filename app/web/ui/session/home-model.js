@@ -8,7 +8,12 @@ const STATE = {draft: 'draft', merged: 'merged', closed: 'closed'};
 // The PR's check rollup (GitHub's statusCheckRollup state), independent of its review state.
 const CHECKS = {SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending'};
 // The PR watcher's lifecycle as the pill's review state.
-const REVIEW = {ready: 'in_review', changes_requested: 'changes_requested', approved: 'approved', merge_ready: 'merge_ready'};
+const REVIEW = {
+  ready: 'in_review',
+  changes_requested: 'changes_requested',
+  approved: 'approved',
+  merge_ready: 'merge_ready',
+};
 
 // "acme/web#412" as {repo, n}; null when it is not one.
 function parseRef(ref) {
@@ -31,7 +36,11 @@ function cardPr(pr) {
 function cardWorkItem(wi) {
   if (!wi || !wi.key) return undefined;
   const jira = wi.provider === 'jira';
-  return {kind: jira ? 'jira' : 'github', ref: jira ? String(wi.key) : String(wi.key).replace(/^.*(?=#)/, ''), url: safeUrl(wi.url) || undefined};
+  return {
+    kind: jira ? 'jira' : 'github',
+    ref: jira ? String(wi.key) : String(wi.key).replace(/^.*(?=#)/, ''),
+    url: safeUrl(wi.url) || undefined,
+  };
 }
 
 function age(stamp, nowMs) {
@@ -48,9 +57,15 @@ function livePm(s, sessions) {
 
 function cardSession(s, sessions, nowMs) {
   const below = summary(sessions, s.name).needs;
-  const out = {name: s.name, title: s.title || undefined, state: s.status || 'idle', needs: (s.needs_open || 0) + below || undefined,
-    wi: cardWorkItem(s.work_item_shown), age: age(s.last_activity_at, nowMs === undefined ? Date.now() : nowMs),
-    prs: (s.pr_list || []).map(cardPr).filter(Boolean)};
+  const out = {
+    name: s.name,
+    title: s.title || undefined,
+    state: s.status || 'idle',
+    needs: (s.needs_open || 0) + below || undefined,
+    wi: cardWorkItem(s.work_item_shown),
+    age: age(s.last_activity_at, nowMs === undefined ? Date.now() : nowMs),
+    prs: (s.pr_list || []).map(cardPr).filter(Boolean),
+  };
   if (s.ci_wait) out.ciWait = s.ci_wait;
   if (s.todo && s.todo.total) out.todo = [s.todo.done, s.todo.total];
   if (s.blockers) out.blocked = s.blockers;
@@ -72,11 +87,16 @@ function cardProvider(s) {
 
 // Filter text matches the title, name, work item and repositories.
 function matches(s, text) {
-  const q = String(text || '').trim().toLowerCase();
+  const q = String(text || '')
+    .trim()
+    .toLowerCase();
   if (!q) return true;
   const wi = s.work_item_shown && s.work_item_shown.key;
-  return [s.title, s.name, wi, ...(s.repositories || []).map((r) => r.name)].some((v) => String(v || '').toLowerCase().includes(q));
+  return [s.title, s.name, wi, ...(s.repositories || []).map((r) => r.name)].some((v) =>
+    String(v || '')
+      .toLowerCase()
+      .includes(q),
+  );
 }
-
 
 export {cardSession, cardPr, cardWorkItem, matches, age, livePm};

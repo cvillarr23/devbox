@@ -8,13 +8,26 @@ const M = await import(pathToFileURL(WEB + 'pages/settings/settings-providers-mo
 
 const PRESETS = {
   ollama: {label: 'Ollama', anthropic_url: 'http://localhost:11434', key: 'none', models: 'ollama'},
-  openrouter: {label: 'OpenRouter', anthropic_url: 'https://openrouter.ai/api', models: 'openrouter', env: 'OPENROUTER_API_KEY'},
-  'opencode-go': {label: 'OpenCode Go', anthropic_url: 'https://opencode.ai/inference/go/anthropic', models: 'opencode', env: 'OPENCODE_API_KEY'},
+  openrouter: {
+    label: 'OpenRouter',
+    anthropic_url: 'https://openrouter.ai/api',
+    models: 'openrouter',
+    env: 'OPENROUTER_API_KEY',
+  },
+  'opencode-go': {
+    label: 'OpenCode Go',
+    anthropic_url: 'https://opencode.ai/inference/go/anthropic',
+    models: 'opencode',
+    env: 'OPENCODE_API_KEY',
+  },
   generic: {label: 'Other compatible URL', models: 'generic'},
 };
 
 test('presets list in the design order', () => {
-  assert.deepEqual(M.presetOptions(PRESETS).map((o) => o.value), ['opencode-go', 'openrouter', 'ollama', 'generic']);
+  assert.deepEqual(
+    M.presetOptions(PRESETS).map((o) => o.value),
+    ['opencode-go', 'openrouter', 'ollama', 'generic'],
+  );
 });
 
 test('a preset fills the editor and offers a paste only when secrets are set up', () => {
@@ -31,19 +44,39 @@ test('a preset fills the editor and offers a paste only when secrets are set up'
 
 test('the body carries the key as its mode says, and a pasted key only as api_key', () => {
   const v = {...M.fromPreset('openrouter', PRESETS, true), model: ' z-ai/glm-5 ', context: '200000', api_key: ' sk-x '};
-  assert.deepEqual(M.configFrom(v, '', 'v1'), {base_version: 'v1', label: 'OpenRouter', anthropic_url: 'https://openrouter.ai/api',
-    model: 'z-ai/glm-5', models: 'openrouter', context: 200000, api_key: 'sk-x'});
+  assert.deepEqual(M.configFrom(v, '', 'v1'), {
+    base_version: 'v1',
+    label: 'OpenRouter',
+    anthropic_url: 'https://openrouter.ai/api',
+    model: 'z-ai/glm-5',
+    models: 'openrouter',
+    context: 200000,
+    api_key: 'sk-x',
+  });
   assert.equal(M.configFrom({...v, mode: 'Reference', ref: 'MY_KEY'}, '', 'v1').key, 'env:MY_KEY');
-  assert.equal(M.configFrom({...v, mode: 'Reference', ref: 'bao:secret/team/llm#api_key'}, '', 'v1').key, 'bao:secret/team/llm#api_key');
+  assert.equal(
+    M.configFrom({...v, mode: 'Reference', ref: 'bao:secret/team/llm#api_key'}, '', 'v1').key,
+    'bao:secret/team/llm#api_key',
+  );
   assert.equal(M.configFrom({...v, mode: 'No key'}, '', 'v1').key, 'none');
-  const kept = M.configFrom({...v, mode: 'Keep current'}, 'bao:secret/users/{entity}/devbox/providers/openrouter#api_key', 'v1');
+  const kept = M.configFrom(
+    {...v, mode: 'Keep current'},
+    'bao:secret/users/{entity}/devbox/providers/openrouter#api_key',
+    'v1',
+  );
   assert.equal(kept.key, 'bao:secret/users/{entity}/devbox/providers/openrouter#api_key');
   assert.equal('api_key' in kept, false);
 });
 
 test('the Keychain is offered only where the server says there is one', () => {
   assert.deepEqual(M.keyModes(false, '', true), ['Save to Keychain', 'Reference', 'No key']);
-  assert.deepEqual(M.keyModes(true, 'env:X', true), ['Keep current', 'Paste key', 'Save to Keychain', 'Reference', 'No key']);
+  assert.deepEqual(M.keyModes(true, 'env:X', true), [
+    'Keep current',
+    'Paste key',
+    'Save to Keychain',
+    'Reference',
+    'No key',
+  ]);
   assert.equal(M.keyModes(true, '', false).includes('Save to Keychain'), false);
   assert.equal(M.fromPreset('openrouter', PRESETS, false, [], true).mode, 'Save to Keychain');
   assert.equal(M.fromPreset('openrouter', PRESETS, true, [], true).mode, 'Paste key');
@@ -73,14 +106,36 @@ test('the editor says what is missing before it saves', () => {
 test('badges say whether the key resolves, and rows never need the key', () => {
   assert.deepEqual(M.keyBadge({key_state: {state: 'found', detail: ''}}), ['done', 'Key found', '']);
   assert.deepEqual(M.keyBadge({key_state: {state: 'none', detail: 'No key needed'}}), ['', 'No key needed', '']);
-  assert.deepEqual(M.keyBadge({key_state: {state: 'missing', detail: 'OPENROUTER_API_KEY is not set'}}), ['', 'No key', 'OPENROUTER_API_KEY is not set']);
-  assert.deepEqual(M.keyBadge({key_state: {state: 'error', detail: 'not logged in'}}), ['bad', 'Key error', 'not logged in']);
+  assert.deepEqual(M.keyBadge({key_state: {state: 'missing', detail: 'OPENROUTER_API_KEY is not set'}}), [
+    '',
+    'No key',
+    'OPENROUTER_API_KEY is not set',
+  ]);
+  assert.deepEqual(M.keyBadge({key_state: {state: 'error', detail: 'not logged in'}}), [
+    'bad',
+    'Key error',
+    'not logged in',
+  ]);
   assert.deepEqual(M.keyBadge({error: 'anthropic_url: bad'}), ['bad', 'Invalid', 'anthropic_url: bad']);
-  const row = {config: {anthropic_url: 'https://openrouter.ai/api', key: 'env:OPENROUTER_API_KEY', model: 'm', context: 1000}};
-  assert.deepEqual(M.rows(row), [['anthropic_url', 'https://openrouter.ai/api'], ['key', 'env:OPENROUTER_API_KEY'], ['model', 'm'], ['context', '1000']]);
+  const row = {
+    config: {anthropic_url: 'https://openrouter.ai/api', key: 'env:OPENROUTER_API_KEY', model: 'm', context: 1000},
+  };
+  assert.deepEqual(M.rows(row), [
+    ['anthropic_url', 'https://openrouter.ai/api'],
+    ['key', 'env:OPENROUTER_API_KEY'],
+    ['model', 'm'],
+    ['context', '1000'],
+  ]);
 });
 
-const SPEND = {limit: 15, period: 'monthly', resets_at: Date.UTC(2027, 0, 1) / 1000, level: 'warn', spent: 12.4, key_limit: null};
+const SPEND = {
+  limit: 15,
+  period: 'monthly',
+  resets_at: Date.UTC(2027, 0, 1) / 1000,
+  level: 'warn',
+  spent: 12.4,
+  key_limit: null,
+};
 
 test('a spending limit is saved as an amount and a period, only for a provider whose spend can be read', () => {
   const v = {...M.fromPreset('openrouter', PRESETS, true), api_key: 'k'};
@@ -94,10 +149,21 @@ test('a spending limit is saved as an amount and a period, only for a provider w
 });
 
 test('editing keeps the saved limit, and a bad amount is refused only where the field shows', () => {
-  const v = M.editorValues('or', {anthropic_url: 'https://openrouter.ai/api', models: 'openrouter', key: 'env:X', limit_usd: 15, limit_period: 'daily'}, false);
+  const v = M.editorValues(
+    'or',
+    {
+      anthropic_url: 'https://openrouter.ai/api',
+      models: 'openrouter',
+      key: 'env:X',
+      limit_usd: 15,
+      limit_period: 'daily',
+    },
+    false,
+  );
   assert.deepEqual([v.limit_usd, v.limit_period], ['15', 'daily']);
   assert.equal(M.problem(v, false, []), '');
-  for (const bad of ['0', '-3', '$15', '1e3', 'ten', '.']) assert.match(M.problem({...v, limit_usd: bad}, false, []), /spending limit/, bad);
+  for (const bad of ['0', '-3', '$15', '1e3', 'ten', '.'])
+    assert.match(M.problem({...v, limit_usd: bad}, false, []), /spending limit/, bad);
   assert.equal(M.problem({...v, limit_usd: 'ten', models: 'ollama'}, false, []), '');
 });
 
@@ -107,8 +173,14 @@ test('the spend reads as amounts, period and the UTC reset, with a badge from th
   assert.deepEqual(M.spendBadge({...SPEND, level: 'reached'}), ['bad', 'Limit reached']);
   assert.equal(M.spendBadge({...SPEND, level: 'ok'}), null);
   assert.equal(M.keyLimitText(SPEND), '');
-  assert.equal(M.keyLimitText({key_limit: {limit: 20, remaining: 7.6, reset: 'monthly'}}), "The key's own limit at the provider: $20.00 monthly, $7.60 left");
-  assert.equal(M.keyLimitText({key_limit: {limit: 20, remaining: null, reset: null}}), "The key's own limit at the provider: $20.00");
+  assert.equal(
+    M.keyLimitText({key_limit: {limit: 20, remaining: 7.6, reset: 'monthly'}}),
+    "The key's own limit at the provider: $20.00 monthly, $7.60 left",
+  );
+  assert.equal(
+    M.keyLimitText({key_limit: {limit: 20, remaining: null, reset: null}}),
+    "The key's own limit at the provider: $20.00",
+  );
 });
 
 const OR = {anthropic_url: 'https://openrouter.ai/api', models: 'openrouter', key: 'env:X'};
@@ -118,21 +190,36 @@ test('Automatic replaces the fixed model, and empty limits are left to the defau
   assert.deepEqual([fixed.choice, fixed.model, M.isAutomatic(fixed)], ['Fixed model', 'z-ai/glm-5', false]);
   const body = M.configFrom({...fixed, choice: 'Automatic'}, 'env:X', 'v1');
   assert.equal(body.model, 'auto');
-  assert.deepEqual(Object.keys(body).filter((k) => k.startsWith('auto_')), []);
+  assert.deepEqual(
+    Object.keys(body).filter((k) => k.startsWith('auto_')),
+    [],
+  );
   const back = M.editorValues('or', {...OR, model: 'auto'}, false);
   assert.deepEqual([back.choice, back.model], ['Automatic', '']);
   assert.equal('model' in M.configFrom({...back, choice: 'Fixed model'}, 'env:X', 'v1'), false);
-  assert.deepEqual(M.rows({config: {model: 'auto'}}).find(([k]) => k === 'model'), ['model', 'Automatic']);
+  assert.deepEqual(
+    M.rows({config: {model: 'auto'}}).find(([k]) => k === 'model'),
+    ['model', 'Automatic'],
+  );
 });
 
 test('the limits survive an edit with either choice, and go when the source has no scores', () => {
-  const saved = {auto_max_cost: 0.25, auto_min_score: 0, auto_min_gain: 5, auto_never: ['acme/a', 'acme/b'], auto_claude: true};
+  const saved = {
+    auto_max_cost: 0.25,
+    auto_min_score: 0,
+    auto_min_gain: 5,
+    auto_never: ['acme/a', 'acme/b'],
+    auto_claude: true,
+  };
   const v = M.editorValues('or', {...OR, model: 'm', ...saved}, false);
   assert.deepEqual([v.auto_min_score, v.auto_never, v.auto_claude], ['0', 'acme/a, acme/b', 'Include']);
   const {base_version, key, anthropic_url, models, model, ...limits} = M.configFrom(v, 'env:X', 'v1');
   assert.deepEqual(limits, saved);
   const moved = M.configFrom({...v, choice: 'Automatic', model: '', models: 'generic'}, 'env:X', 'v1');
-  assert.deepEqual(Object.keys(moved).filter((k) => k.startsWith('auto_') || k === 'model'), []);
+  assert.deepEqual(
+    Object.keys(moved).filter((k) => k.startsWith('auto_') || k === 'model'),
+    [],
+  );
 });
 
 test('a bad limit is named, only where the fields show', () => {
@@ -146,10 +233,14 @@ test('a bad limit is named, only where the fields show', () => {
 
 test('the placeholders are the defaults the gateway picks with', () => {
   const source = readFileSync(new URL('../../../app/devbox/runtime/model_choice.py', import.meta.url), 'utf8');
-  for (const [key, value] of Object.entries(M.LIMIT_DEFAULTS)) assert.ok(source.includes(`'${key.slice(5)}': ${value},`), key);
+  for (const [key, value] of Object.entries(M.LIMIT_DEFAULTS))
+    assert.ok(source.includes(`'${key.slice(5)}': ${value},`), key);
 });
 
 test('a candidate reads as cost, score and context', () => {
-  assert.equal(M.candidateText({id: 'm', cost: 0.0575, score: 51, context: 4194304}), '$0.06 a ticket · score 51 · 4.2M context');
+  assert.equal(
+    M.candidateText({id: 'm', cost: 0.0575, score: 51, context: 4194304}),
+    '$0.06 a ticket · score 51 · 4.2M context',
+  );
   assert.equal(M.candidateText({id: 'm', cost: 0.5, score: 45.5, context: null}), '$0.50 a ticket · score 45.5');
 });

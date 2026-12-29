@@ -11,7 +11,11 @@ const failure = (r) => (r.data && r.data.error) || r.status;
 
 // A request with a transport failure as a result ({ok: false, status: 0}), never a rejection.
 async function call(ctx, opts) {
-  try { return await ctx.api('/widgets/needs', opts); } catch (e) { return {ok: false, status: 0, data: {error: 'could not reach devbox'}}; }
+  try {
+    return await ctx.api('/widgets/needs', opts);
+  } catch (e) {
+    return {ok: false, status: 0, data: {error: 'could not reach devbox'}};
+  }
 }
 
 // The session's items. Reads and writes can overlap, so a response older than one already shown
@@ -30,7 +34,8 @@ function useNeeds(ctx) {
   };
   const load = async () => {
     const r = await call(ctx);
-    if (r.ok) accept(r.data); else setError('Could not load: ' + failure(r));
+    if (r.ok) accept(r.data);
+    else setError('Could not load: ' + failure(r));
   };
   const patch = async (ops, done) => {
     setSaving(true);
@@ -56,11 +61,22 @@ function useNeeds(ctx) {
 function useDraft(rows) {
   const [draft, setDraft] = useState(null);
   const [saveError, setSaveError] = useState('');
-  useEffect(() => { if (draft && rows && !rows.some((row) => row.items[0].id === draft.id)) setDraft(null); }, [rows]);
+  useEffect(() => {
+    if (draft && rows && !rows.some((row) => row.items[0].id === draft.id)) setDraft(null);
+  }, [rows]);
   const latest = useRef(null);
   latest.current = draft;
-  return {draft, saveError, setSaveError, setDraft: (d) => { setSaveError(''); setDraft(d); }, isCurrent: (d) => latest.current === d,
-    rebase: (id, v) => setDraft((d) => (d && d.id === id ? {...d, v} : d))};
+  return {
+    draft,
+    saveError,
+    setSaveError,
+    setDraft: (d) => {
+      setSaveError('');
+      setDraft(d);
+    },
+    isCurrent: (d) => latest.current === d,
+    rebase: (id, v) => setDraft((d) => (d && d.id === id ? {...d, v} : d)),
+  };
 }
 
 function Needs({ctx, open, setBadge}) {
@@ -70,11 +86,21 @@ function Needs({ctx, open, setBadge}) {
   const rows = needs.items && N.rows(needs.items, ctx.session);
   const closed = needs.items ? N.closed(needs.items, ctx.session) : [];
   const edit = useDraft(rows);
-  useEffect(() => setBadge(rows && rows.length ? rows.length + ' open' : null, {tone: 'waiting'}), [rows && rows.length]);
+  useEffect(
+    () => setBadge(rows && rows.length ? rows.length + ' open' : null, {tone: 'waiting'}),
+    [rows && rows.length],
+  );
 
-  const tick = (row, checked) => needs.patch(N.stateOps(row.items, checked ? 'done' : 'open')[ctx.session] || [], checked ? 'Done. The agent that asked was told.' : 'Reopened.');
+  const tick = (row, checked) =>
+    needs.patch(
+      N.stateOps(row.items, checked ? 'done' : 'open')[ctx.session] || [],
+      checked ? 'Done. The agent that asked was told.' : 'Reopened.',
+    );
   // Moves go by displayed rows, so a keyed row moves with all its members.
-  const move = (row, at, dir) => { const ops = N.moveOps(needs.items, rows, at, dir); if (ops.length) needs.patch(ops); };
+  const move = (row, at, dir) => {
+    const ops = N.moveOps(needs.items, rows, at, dir);
+    if (ops.length) needs.patch(ops);
+  };
   const dismiss = (row) => needs.patch(N.stateOps(row.items, 'dismissed')[ctx.session] || [], 'Dismissed.');
   const add = async (fields) => (await needs.patch([{op: 'add', fields}], 'Added.')).ok;
   const save = async (draft) => {
@@ -90,13 +116,40 @@ function Needs({ctx, open, setBadge}) {
       if (saved) edit.rebase(draft.id, saved.v);
     }
   };
-  const setDone = (v) => { ctx.prefs.set('needsDoneOpen', v); setDoneOpen(v); };
+  const setDone = (v) => {
+    ctx.prefs.set('needsDoneOpen', v);
+    setDoneOpen(v);
+  };
   // Also while folded: the badge and the phone tab count need the read, and the watch only calls load when the rev moves.
-  const retry = () => { if (!document.hidden) needs.load(); };
+  const retry = () => {
+    if (!document.hidden) needs.load();
+  };
 
-  return html`<${NeedsList} rows=${rows} closed=${closed} status=${needs.status} error=${needs.error} onRetry=${retry} saving=${needs.saving}
-    editing=${editing} onEditing=${(v) => { setEditing(v); edit.setDraft(null); }} draft=${edit.draft} onDraft=${edit.setDraft} saveError=${edit.saveError}
-    onTick=${tick} onMove=${move} onDismiss=${dismiss} onSave=${save} onAdd=${add} doneOpen=${doneOpen} onDoneOpen=${setDone}/>`;
+  return html`
+    <${NeedsList}
+      rows=${rows}
+      closed=${closed}
+      status=${needs.status}
+      error=${needs.error}
+      onRetry=${retry}
+      saving=${needs.saving}
+      editing=${editing}
+      onEditing=${(v) => {
+        setEditing(v);
+        edit.setDraft(null);
+      }}
+      draft=${edit.draft}
+      onDraft=${edit.setDraft}
+      saveError=${edit.saveError}
+      onTick=${tick}
+      onMove=${move}
+      onDismiss=${dismiss}
+      onSave=${save}
+      onAdd=${add}
+      doneOpen=${doneOpen}
+      onDoneOpen=${setDone}
+    />
+  `;
 }
 
 devbox.registerWidget({id: 'needs', title: 'Needs me', order: 5, component: Needs});

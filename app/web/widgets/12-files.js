@@ -13,7 +13,10 @@ function keepPageOnDrop() {
   };
   addEventListener('dragover', refuse);
   addEventListener('drop', refuse);
-  return () => { removeEventListener('dragover', refuse); removeEventListener('drop', refuse); };
+  return () => {
+    removeEventListener('dragover', refuse);
+    removeEventListener('drop', refuse);
+  };
 }
 
 function Files({ctx, setBadge}) {
@@ -25,7 +28,16 @@ function Files({ctx, setBadge}) {
   useEffect(keepPageOnDrop, []);
   useEffect(() => setBadge(badgeText(items)), [items]);
   const {add, remove, retry, share} = queue.current;
-  return html`<${FileUploads} items=${items} touch=${matchMedia('(pointer: coarse)').matches} onFiles=${add} onRemove=${remove} onRetry=${retry} onShare=${share}/>`;
+  return html`
+    <${FileUploads}
+      items=${items}
+      touch=${matchMedia('(pointer: coarse)').matches}
+      onFiles=${add}
+      onRemove=${remove}
+      onRetry=${retry}
+      onShare=${share}
+    />
+  `;
 }
 
 devbox.registerWidget({id: 'files', title: 'Files', order: 12, component: Files});

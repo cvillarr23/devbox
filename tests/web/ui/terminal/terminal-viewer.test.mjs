@@ -9,31 +9,77 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 function target() {
   const handlers = {};
   return {
-    addEventListener: (type, fn) => { (handlers[type] ||= []).push(fn); },
-    removeEventListener: (type, fn) => { handlers[type] = (handlers[type] || []).filter((f) => f !== fn); },
+    addEventListener: (type, fn) => {
+      (handlers[type] ||= []).push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      handlers[type] = (handlers[type] || []).filter((f) => f !== fn);
+    },
     emit: (type) => (handlers[type] || []).forEach((fn) => fn()),
     count: () => Object.values(handlers).flat().length,
   };
 }
 
 /** A page with one part holding `terminals`; it loads a terminal whenever it may, like the real ones. */
-async function page({features = ['terminal-viewers'], terminals = {api: true}, hidden = false, status = 200, ...options} = {}) {
+async function page({
+  features = ['terminal-viewers'],
+  terminals = {api: true},
+  hidden = false,
+  status = 200,
+  ...options
+} = {}) {
   const doc = {...target(), visibilityState: hidden ? 'hidden' : 'visible'};
   const win = {...target(), location: {protocol: 'https:', host: 'devbox.test'}};
-  const t = {doc, win, sockets: [], loads: [], drops: [], loaded: new Set(), time: 0, timers: new Map(), features, status};
+  const t = {
+    doc,
+    win,
+    sockets: [],
+    loads: [],
+    drops: [],
+    loaded: new Set(),
+    time: 0,
+    timers: new Map(),
+    features,
+    status,
+  };
   let timerId = 0;
   class Socket {
-    constructor(url) { Object.assign(this, {url, readyState: 0, sent: []}); t.sockets.push(this); }
-    send(text) { this.sent.push(JSON.parse(text).terminals); }
-    close() { this.readyState = 3; }
-    open() { this.readyState = 1; this.onopen(); }
-    say(states, closed = []) { this.onmessage({data: JSON.stringify({terminals: states, closed})}); }
-    lose() { this.readyState = 3; this.onclose(); }
+    constructor(url) {
+      Object.assign(this, {url, readyState: 0, sent: []});
+      t.sockets.push(this);
+    }
+    send(text) {
+      this.sent.push(JSON.parse(text).terminals);
+    }
+    close() {
+      this.readyState = 3;
+    }
+    open() {
+      this.readyState = 1;
+      this.onopen();
+    }
+    say(states, closed = []) {
+      this.onmessage({data: JSON.stringify({terminals: states, closed})});
+    }
+    lose() {
+      this.readyState = 3;
+      this.onclose();
+    }
   }
-  t.viewer = createTerminalViewer({doc, win, id: 'viewer-1', Socket, now: () => t.time,
+  t.viewer = createTerminalViewer({
+    doc,
+    win,
+    id: 'viewer-1',
+    Socket,
+    now: () => t.time,
     fetch: async () => ({ok: t.status === 200, status: t.status, json: async () => ({features: t.features})}),
-    setTimer: (fn, ms) => { t.timers.set(++timerId, {fn, at: t.time + ms}); return timerId; },
-    clearTimer: (id) => t.timers.delete(id), ...options});
+    setTimer: (fn, ms) => {
+      t.timers.set(++timerId, {fn, at: t.time + ms});
+      return timerId;
+    },
+    clearTimer: (id) => t.timers.delete(id),
+    ...options,
+  });
   const load = () => {
     for (const name of Object.keys(terminals)) {
       if (t.loaded.has(name) || !t.part.mayAttach(name)) continue;
@@ -41,10 +87,23 @@ async function page({features = ['terminal-viewers'], terminals = {api: true}, h
       t.loads.push(name);
     }
   };
-  t.part = t.viewer.register({drop: (name) => { t.loaded.delete(name); t.drops.push(name); }, changed: load});
-  t.set = (next) => { terminals = next; t.part.set(next); load(); };
+  t.part = t.viewer.register({
+    drop: (name) => {
+      t.loaded.delete(name);
+      t.drops.push(name);
+    },
+    changed: load,
+  });
+  t.set = (next) => {
+    terminals = next;
+    t.part.set(next);
+    load();
+  };
   t.set(terminals);
-  t.show = (state) => { doc.visibilityState = state; doc.emit('visibilitychange'); };
+  t.show = (state) => {
+    doc.visibilityState = state;
+    doc.emit('visibilitychange');
+  };
   t.pass = async (ms) => {
     const end = t.time + ms;
     for (;;) {
@@ -65,7 +124,9 @@ async function page({features = ['terminal-viewers'], terminals = {api: true}, h
 async function linked(options) {
   const t = await page(options);
   t.socket().open();
-  t.socket().say(Object.fromEntries(Object.keys((options && options.terminals) || {api: true}).map((name) => [name, 'free'])));
+  t.socket().say(
+    Object.fromEntries(Object.keys((options && options.terminals) || {api: true}).map((name) => [name, 'free'])),
+  );
   return t;
 }
 
@@ -137,7 +198,10 @@ test('a page opened in the background waits to hear that the session is free', a
   assert.deepEqual(t.loads, ['api']);
 });
 
-for (const [name, options] of [['without the feature', {features: ['events-stream']}], ['without /api/info', {status: 404}]]) {
+for (const [name, options] of [
+  ['without the feature', {features: ['events-stream']}],
+  ['without /api/info', {status: 404}],
+]) {
   test(`${name} a hidden page lets its terminals go after the grace, as before`, async () => {
     const t = await page({...options, terminals: {api: true, ui: false}});
     assert.equal(t.sockets.length, 0);
@@ -198,12 +262,12 @@ test('terminals are loaded again when the page is shown after its socket was los
 test('a page that slept hears of its lost socket only after it is shown, and loads again', async () => {
   const slept = await linked();
   slept.show('hidden');
-  slept.time += 600e3;  // suspended: no timer ran
+  slept.time += 600e3; // suspended: no timer ran
   slept.show('visible');
   slept.socket().lose();
   assert.deepEqual([slept.loads, slept.drops], [['api', 'api'], ['api']]);
   const awake = await linked();
-  awake.socket().lose();  // a gateway restart in front of the user: the terminal reconnects by itself
+  awake.socket().lose(); // a gateway restart in front of the user: the terminal reconnects by itself
   assert.deepEqual(awake.drops, []);
 });
 

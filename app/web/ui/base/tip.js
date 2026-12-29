@@ -10,13 +10,29 @@ import {html, cx} from './html.js';
 // trigger at the left or right edge, so the bubble stays on screen.
 export function Tip({text, children, label, control, role = 'img', side = 'top', align, class: extra}) {
   const id = useId();
-  const bubble = html`<span class="bubble" role="tooltip" id=${id}>${text}</span>`;
+  const bubble = html`
+    <span class="bubble" role="tooltip" id=${id}>${text}</span>
+  `;
   if (control) {
     const [child] = toChildArray(children);
-    return html`<span class=${cx('dx-tip', side, align, extra)}>${cloneElement(child, {'aria-describedby': id})}${bubble}</span>`;
+    return html`
+      <span class=${cx('dx-tip', side, align, extra)}>${cloneElement(child, {'aria-describedby': id})}${bubble}</span>
+    `;
   }
   const [open, setOpen] = useState(false);
   const described = label && label !== text ? id : undefined;
   // A tap toggles it too, for a touch browser that doesn't focus a span on tap.
-  return html`<span class=${cx('dx-tip', 'trigger', side, align, open && 'open', extra)} tabindex="0" onClick=${() => setOpen(!open)} onBlur=${() => setOpen(false)} role=${role} aria-label=${label || text} aria-describedby=${described}>${children}${bubble}</span>`;
+  return html`
+    <span
+      class=${cx('dx-tip', 'trigger', side, align, open && 'open', extra)}
+      tabindex="0"
+      onClick=${() => setOpen(!open)}
+      onBlur=${() => setOpen(false)}
+      role=${role}
+      aria-label=${label || text}
+      aria-describedby=${described}
+    >
+      ${children}${bubble}
+    </span>
+  `;
 }

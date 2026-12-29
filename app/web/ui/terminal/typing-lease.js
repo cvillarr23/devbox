@@ -4,16 +4,16 @@
 // workspace and the full session page both use this.
 import {typingLease} from './typing-lease-model.js';
 
-const LEASE_TIMEOUT = 5000;  // ms: a stalled request gives up, so later ones in the chain still go out
+const LEASE_TIMEOUT = 5000; // ms: a stalled request gives up, so later ones in the chain still go out
 
 // OPTIONS: {holder, via, fetch}. VIA is the PM page that audits the take. Set `onChange` on
 // the result to hear when a session's lease starts or stops being held.
 function create(options) {
   const {holder, via} = options;
   const doFetch = options.fetch || ((...a) => globalThis.fetch(...a));
-  const leases = new Map();  // session -> {state, timer}
-  const chain = new Map();  // session -> its last lease request, so a take never lands after its release
-  const seqs = new Map();  // session -> the number of its latest lease request
+  const leases = new Map(); // session -> {state, timer}
+  const chain = new Map(); // session -> its last lease request, so a take never lands after its release
+  const seqs = new Map(); // session -> the number of its latest lease request
 
   const holding = (session) => !!(leases.get(session) && leases.get(session).state.holding);
 
@@ -28,7 +28,10 @@ function create(options) {
     if (r.send) {
       const seq = (seqs.get(session) || 0) + 1;
       seqs.set(session, seq);
-      chain.set(session, (chain.get(session) || Promise.resolve()).then(() => request(session, r.send, seq)));
+      chain.set(
+        session,
+        (chain.get(session) || Promise.resolve()).then(() => request(session, r.send, seq)),
+      );
     }
     return chain.get(session) || Promise.resolve();
   }
@@ -36,10 +39,20 @@ function create(options) {
   // One lease request. A failed take counts only while it is still the latest request: an older
   // one must not undo a newer burst of typing.
   async function request(session, send, seq, keepalive) {
-    const ok = await doFetch('/api/sessions/' + encodeURIComponent(session) + '/' + (send === 'take' ? 'typing' : 'typing/release'), {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({holder, via}),
-      signal: AbortSignal.timeout(LEASE_TIMEOUT), keepalive}).then((res) => res.ok, () => false);
-    if (send === 'take' && !ok && seqs.get(session) === seq) event(session, 'failed');  // released; the next key tries again
+    const ok = await doFetch(
+      '/api/sessions/' + encodeURIComponent(session) + '/' + (send === 'take' ? 'typing' : 'typing/release'),
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({holder, via}),
+        signal: AbortSignal.timeout(LEASE_TIMEOUT),
+        keepalive,
+      },
+    ).then(
+      (res) => res.ok,
+      () => false,
+    );
+    if (send === 'take' && !ok && seqs.get(session) === seq) event(session, 'failed'); // released; the next key tries again
   }
 
   // A page that goes away releases what it holds; otherwise the leases lapse on their own. The
@@ -52,7 +65,10 @@ function create(options) {
       clearTimeout(cur.timer);
       leases.delete(session);
       request(session, 'release', 0, true);
-      chain.set(session, (chain.get(session) || Promise.resolve()).then(() => request(session, 'release', 0, true)));
+      chain.set(
+        session,
+        (chain.get(session) || Promise.resolve()).then(() => request(session, 'release', 0, true)),
+      );
     }
   }
 
@@ -60,13 +76,17 @@ function create(options) {
   // listen inside it, again on each load. The soft keyboard on a phone may send only input events.
   function watchFrame(session, iframe) {
     try {
-      const win = iframe.contentWindow, doc = win.document;
+      const win = iframe.contentWindow,
+        doc = win.document;
       const active = () => event(session, 'key');
       for (const type of ['keydown', 'input', 'pointerdown']) doc.addEventListener(type, active, true);
-      win.addEventListener('blur', () => setTimeout(() => {  // after focus has moved on
-        if (document.activeElement !== iframe || !document.hasFocus()) event(session, 'blur');
-      }));
-    } catch {}  // not reachable: it takes no lease
+      win.addEventListener('blur', () =>
+        setTimeout(() => {
+          // after focus has moved on
+          if (document.activeElement !== iframe || !document.hasFocus()) event(session, 'blur');
+        }),
+      );
+    } catch {} // not reachable: it takes no lease
   }
 
   // The terminal page opened on its own (no view page around it): listen in this document.

@@ -8,10 +8,20 @@ const registry = await ui('widgets/registry.js');
 
 const session = {name: 'ui-1', title: 'A title', state: 'working'};
 
-beforeEach(() => { registry.reset(); registry.clearErrors(); });
+beforeEach(() => {
+  registry.reset();
+  registry.clearErrors();
+});
 
 test('every overridable component has contract 1', () => {
-  assert.deepEqual(registry.contracts, {'session-card': 1, 'widget-shell': 1, 'status-badge': 1, 'pr-badge': 1, 'attention-reason': 1, 'step-track': 1});
+  assert.deepEqual(registry.contracts, {
+    'session-card': 1,
+    'widget-shell': 1,
+    'status-badge': 1,
+    'pr-badge': 1,
+    'attention-reason': 1,
+    'step-track': 1,
+  });
 });
 
 test('without an override the default renders', () => {
@@ -19,7 +29,10 @@ test('without an override the default renders', () => {
 });
 
 test('an override with the core contract major renders instead of the default', () => {
-  assert.equal(registry.override('session-card', {contract: '1.3', component: ({session: s}) => h('b', null, 'custom ' + s.name)}), true);
+  assert.equal(
+    registry.override('session-card', {contract: '1.3', component: ({session: s}) => h('b', null, 'custom ' + s.name)}),
+    true,
+  );
   assert.equal(render(h(registry.get('session-card'), {session})), '<b>custom ui-1</b>');
 });
 
@@ -35,13 +48,27 @@ test('an unknown name is refused', () => {
 });
 
 test('an override that throws falls back to the default and is recorded', () => {
-  registry.override('status-badge', {contract: 1, source: 'broken-plugin', component: () => { throw new TypeError('boom'); }});
+  registry.override('status-badge', {
+    contract: 1,
+    source: 'broken-plugin',
+    component: () => {
+      throw new TypeError('boom');
+    },
+  });
   assert.match(render(h(registry.get('status-badge'), {state: 'waiting'})), /Needs you/);
-  assert.deepEqual(registry.errors().map((e) => [e.name, e.source, e.message]), [['status-badge', 'broken-plugin', 'boom']]);
+  assert.deepEqual(
+    registry.errors().map((e) => [e.name, e.source, e.message]),
+    [['status-badge', 'broken-plugin', 'boom']],
+  );
 });
 
 test('a replacement override gets a fresh try after the previous one threw', () => {
-  registry.override('status-badge', {contract: 1, component: () => { throw new Error('boom'); }});
+  registry.override('status-badge', {
+    contract: 1,
+    component: () => {
+      throw new Error('boom');
+    },
+  });
   const C = registry.get('status-badge');
   assert.match(render(h(C, {state: 'idle'})), /Idle/);
   registry.override('status-badge', {contract: 1, component: () => h('b', null, 'fixed')});

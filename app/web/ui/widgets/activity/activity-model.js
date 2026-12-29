@@ -4,16 +4,52 @@
 // cover every case without a DOM.
 import {safeUrl} from '../../base/safe-url.js';
 
-export const TYPES = ['note', 'command', 'link', 'pr', 'fix', 'decision', 'release', 'handoff',
-  'plan', 'progress', 'blocker', 'question'];
+export const TYPES = [
+  'note',
+  'command',
+  'link',
+  'pr',
+  'fix',
+  'decision',
+  'release',
+  'handoff',
+  'plan',
+  'progress',
+  'blocker',
+  'question',
+];
 // What an ancestor sees of its subtree by default (widgets.CURATED_TYPES), and Activity's default view.
 export const CURATED = ['decision', 'pr', 'release', 'fix', 'blocker', 'handoff'];
 export const AUTHORS = ['all', 'agent', 'user', 'auto'];
 export const AUTHOR_LABELS = {all: 'All', agent: 'Agent', user: 'You', auto: 'devbox'};
-export const TYPE_LABELS = {note: 'Notes', command: 'Commands', link: 'Links', pr: 'PRs', fix: 'Fixes', decision: 'Decisions',
-  release: 'Releases', handoff: 'Hand-offs', plan: 'Plans', progress: 'Progress', blocker: 'Blockers', question: 'Questions'};
-const TYPE_ICONS = {note: 'message', command: 'terminal', link: 'ext', pr: 'pr', fix: 'wrench', decision: 'split', release: 'send',
-  handoff: 'handoff', plan: 'list', progress: 'bot', blocker: 'alert', question: 'help'};
+export const TYPE_LABELS = {
+  note: 'Notes',
+  command: 'Commands',
+  link: 'Links',
+  pr: 'PRs',
+  fix: 'Fixes',
+  decision: 'Decisions',
+  release: 'Releases',
+  handoff: 'Hand-offs',
+  plan: 'Plans',
+  progress: 'Progress',
+  blocker: 'Blockers',
+  question: 'Questions',
+};
+const TYPE_ICONS = {
+  note: 'message',
+  command: 'terminal',
+  link: 'ext',
+  pr: 'pr',
+  fix: 'wrench',
+  decision: 'split',
+  release: 'send',
+  handoff: 'handoff',
+  plan: 'list',
+  progress: 'bot',
+  blocker: 'alert',
+  question: 'help',
+};
 
 // --- journal entries --------------------------------------------------------
 
@@ -34,14 +70,21 @@ const SEARCHED = ['text', 'command', 'output', 'pr', 'link', 'problem', 'why', '
 
 // Every word of QUERY appears somewhere in HAY (case-insensitive); an empty query matches all.
 function matchesWords(hay, query) {
-  const q = String(query || '').trim().toLowerCase();
+  const q = String(query || '')
+    .trim()
+    .toLowerCase();
   if (!q) return true;
   const text = String(hay).toLowerCase();
   return q.split(/\s+/).every((word) => text.includes(word));
 }
 
 export function matchesQuery(entry, query) {
-  return matchesWords(SEARCHED.map((k) => entry[k] || '').concat(authorLabel(entry)).join('\n'), query);
+  return matchesWords(
+    SEARCHED.map((k) => entry[k] || '')
+      .concat(authorLabel(entry))
+      .join('\n'),
+    query,
+  );
 }
 
 // The types VIEW shows: curated, all, or one type.
@@ -77,13 +120,22 @@ export function prNumber(ref) {
 
 // A line of Markdown as plain text: emphasis and code marks dropped, a link as its text.
 export function plain(line) {
-  return String(line).replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*\s][^*]*)\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/^\s*#{1,6}\s+/, '');
+  return String(line)
+    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*\s][^*]*)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*#{1,6}\s+/, '');
 }
 
 // The one-line summary a collapsed entry shows, as plain text. A fix reads "problem → fix".
 export function headline(entry) {
-  const first = (s) => plain(String(s || '').split('\n').find((l) => l.trim()) || '');
+  const first = (s) =>
+    plain(
+      String(s || '')
+        .split('\n')
+        .find((l) => l.trim()) || '',
+    );
   if (entry.type === 'fix' && entry.problem) return first(entry.problem) + ' → ' + first(entry.text);
   return first(entry.text) || first(entry.command) || (entry.pr ? prNumber(entry.pr) : '') || first(entry.link);
 }
@@ -103,8 +155,12 @@ export function prBadge(entry) {
   return pr;
 }
 
-const PR_STAGES = {checks_failed: ['checks failed', 'bad'], changes_requested: ['changes requested', 'bad'], approved: ['approved', 'done'],
-  merge_ready: ['ready to merge', 'done']};
+const PR_STAGES = {
+  checks_failed: ['checks failed', 'bad'],
+  changes_requested: ['changes requested', 'bad'],
+  approved: ['approved', 'done'],
+  merge_ready: ['ready to merge', 'done'],
+};
 
 // The review stage a PR badge can't show (it knows only open, draft, merged and closed), as
 // {text, tone} for a Badge beside it, or null.
@@ -148,56 +204,118 @@ export function journalRow(entry) {
 
 // --- system events (events.jsonl) -------------------------------------------
 
-export const TIMELINE_TYPES = ['user_action', 'membership', 'child_started', 'child_ended', 'child_done', 'child_finished', 'pr',
-  'prompt', 'pr_merge', 'digest'];
-const EVENT_ICONS = {user_action: 'user', membership: 'plus', child_started: 'pulse', child_ended: 'check', child_done: 'check',
-  child_finished: 'check', pr: 'pr', prompt: 'help', pr_merge: 'merged', digest: 'send'};
+export const TIMELINE_TYPES = [
+  'user_action',
+  'membership',
+  'child_started',
+  'child_ended',
+  'child_done',
+  'child_finished',
+  'pr',
+  'prompt',
+  'pr_merge',
+  'digest',
+];
+const EVENT_ICONS = {
+  user_action: 'user',
+  membership: 'plus',
+  child_started: 'pulse',
+  child_ended: 'check',
+  child_done: 'check',
+  child_finished: 'check',
+  pr: 'pr',
+  prompt: 'help',
+  pr_merge: 'merged',
+  digest: 'send',
+};
 
 // A PM's wake (a `digest` record): how many of its lines needed the PM, were finished children or quiet news.
 function wakeSummary(e) {
-  const parts = [[e.needs, 'need you'], [e.finished, 'finished'], [e.quiet, 'quiet']].filter(([n]) => n > 0).map(([n, what]) => n + ' ' + what);
-  return 'woke the PM: ' + (parts.join(' · ') || 'nothing listed') + (e.held_min > 0 ? ' (held ' + e.held_min + ' min)' : '');
+  const parts = [
+    [e.needs, 'need you'],
+    [e.finished, 'finished'],
+    [e.quiet, 'quiet'],
+  ]
+    .filter(([n]) => n > 0)
+    .map(([n, what]) => n + ' ' + what);
+  return (
+    'woke the PM: ' + (parts.join(' · ') || 'nothing listed') + (e.held_min > 0 ? ' (held ' + e.held_min + ' min)' : '')
+  );
 }
 
 export function eventSummary(e) {
   const who = e.child ? e.child + ': ' : '';
   switch (e.type) {
-    case 'user_action': return [e.actor || 'user', e.action, e.target && '→ ' + e.target, e.result && '(' + e.result + ')'].filter(Boolean).join(' ');
-    case 'membership': return [e.actor, e.action, e.child].filter(Boolean).join(' ');
-    case 'child_ended': return e.child + ' ended' + (e.state ? ' (' + e.state + ')' : '') + (e.pr ? ' · ' + (e.pr.ref || e.pr) : '');
-    case 'pr': return who + (e.ref || 'PR') + ' ' + (e.from ? e.from + ' → ' : '') + e.to;
-    case 'prompt': return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
-    case 'pr_merge': return who + (e.ref || 'PR') + ' merge ' + (e.result || '');
-    case 'child_done': return e.child + ' reported done';
-    case 'child_started': return e.child + ' started';
-    case 'child_finished': return e.child + ' finished' + (e.ref ? ' · ' + e.ref + ' ready, checks green' : '');
-    case 'digest': return wakeSummary(e);
-    default: return e.type;
+    case 'user_action':
+      return [e.actor || 'user', e.action, e.target && '→ ' + e.target, e.result && '(' + e.result + ')']
+        .filter(Boolean)
+        .join(' ');
+    case 'membership':
+      return [e.actor, e.action, e.child].filter(Boolean).join(' ');
+    case 'child_ended':
+      return e.child + ' ended' + (e.state ? ' (' + e.state + ')' : '') + (e.pr ? ' · ' + (e.pr.ref || e.pr) : '');
+    case 'pr':
+      return who + (e.ref || 'PR') + ' ' + (e.from ? e.from + ' → ' : '') + e.to;
+    case 'prompt':
+      return who + 'prompt ' + (e.action || '') + (e.prompt_type ? ' (' + e.prompt_type + ')' : '');
+    case 'pr_merge':
+      return who + (e.ref || 'PR') + ' merge ' + (e.result || '');
+    case 'child_done':
+      return e.child + ' reported done';
+    case 'child_started':
+      return e.child + ' started';
+    case 'child_finished':
+      return e.child + ' finished' + (e.ref ? ' · ' + e.ref + ' ready, checks green' : '');
+    case 'digest':
+      return wakeSummary(e);
+    default:
+      return e.type;
   }
 }
 
 // The `type:at` keys of the records a PM's wakes (`digest` records) name as what woke it.
 function wakeKeys(records) {
-  return new Set(records.filter((e) => e.type === 'digest' && Array.isArray(e.reasons))
-    .flatMap((e) => e.reasons.filter((r) => r && typeof r === 'object').map((r) => r.type + ':' + r.at)));
+  return new Set(
+    records
+      .filter((e) => e.type === 'digest' && Array.isArray(e.reasons))
+      .flatMap((e) => e.reasons.filter((r) => r && typeof r === 'object').map((r) => r.type + ':' + r.at)),
+  );
 }
 
 // Event-log records as timeline rows, newest first. `type` limits to one record type; unknown
 // types still show (as their type name) so a newer server's records are never hidden. `woke` marks
 // the records a later wake of the PM names as its reason; any other record did not wake it.
 export function timelineRows(events, type) {
-  const records = (Array.isArray(events) ? events : []).filter((e) => e && typeof e === 'object' && typeof e.type === 'string');
+  const records = (Array.isArray(events) ? events : []).filter(
+    (e) => e && typeof e === 'object' && typeof e.type === 'string',
+  );
   const woke = wakeKeys(records);
-  return records.filter((e) => !type || e.type === type)
-    .map((e) => ({at: e.at, type: e.type, text: eventSummary(e), url: safeUrl(e.url), woke: woke.has(e.type + ':' + e.at)}))
+  return records
+    .filter((e) => !type || e.type === type)
+    .map((e) => ({
+      at: e.at,
+      type: e.type,
+      text: eventSummary(e),
+      url: safeUrl(e.url),
+      woke: woke.has(e.type + ':' + e.at),
+    }))
     .reverse();
 }
 
 // A timeline row as an Activity row. The index keeps keys apart for records in the same second.
 export function systemRow(r, i) {
-  return {key: 's:' + r.at + ':' + i, at: r.at, source: 'system', kind: 'system', label: r.type.replace(/_/g, ' '),
-    icon: EVENT_ICONS[r.type] || 'pulse', title: r.text, who: 'system', link: r.url,
-    stage: r.woke ? {text: 'woke PM', tone: 'waiting'} : null};
+  return {
+    key: 's:' + r.at + ':' + i,
+    at: r.at,
+    source: 'system',
+    kind: 'system',
+    label: r.type.replace(/_/g, ' '),
+    icon: EVENT_ICONS[r.type] || 'pulse',
+    title: r.text,
+    who: 'system',
+    link: r.url,
+    stage: r.woke ? {text: 'woke PM', tone: 'waiting'} : null,
+  };
 }
 
 // --- the merged list ----------------------------------------------------------
@@ -207,7 +325,12 @@ export function systemRow(r, i) {
 // it leaves system rows alone.
 export function activityRows({entries, events, view, system, author, query} = {}) {
   const rows = filter(entries, {view, author, query}).map(journalRow);
-  if (system) rows.push(...timelineRows(events).filter((r) => matchesWords(r.text + '\n' + r.type, query)).map(systemRow));
+  if (system)
+    rows.push(
+      ...timelineRows(events)
+        .filter((r) => matchesWords(r.text + '\n' + r.type, query))
+        .map(systemRow),
+    );
   return rows.sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
@@ -218,7 +341,8 @@ const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).get
 // The day header for AT (unix seconds), in local time: Today, Yesterday, "Mon 14 Dec", or with
 // the year when it is not this year's.
 export function dayLabel(at, now = Date.now() / 1000) {
-  const d = new Date(at * 1000), today = new Date(now * 1000);
+  const d = new Date(at * 1000),
+    today = new Date(now * 1000);
   const days = Math.round((dayStart(today) - dayStart(d)) / 86400000);
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
@@ -271,7 +395,9 @@ export function scopePath(scope) {
 export function merge(own, tree) {
   const mine = (own || []).map((e) => ({...e, session: null}));
   const ids = new Set(mine.map((e) => e.id));
-  const theirs = (tree || []).filter((e) => e.depth !== 0 || !ids.has(e.id)).map((e) => (e.depth === 0 ? {...e, session: null} : e));
+  const theirs = (tree || [])
+    .filter((e) => e.depth !== 0 || !ids.has(e.id))
+    .map((e) => (e.depth === 0 ? {...e, session: null} : e));
   return mine.concat(theirs).sort((a, b) => (a.at || 0) - (b.at || 0));
 }
 
@@ -282,7 +408,8 @@ export function hasChildren(nodes, root) {
 
 // A signature of the journal revs of the tree under ROOT: when it moves, a subtree view reloads.
 export function treeRevs(nodes, root) {
-  const out = [], seen = new Set();
+  const out = [],
+    seen = new Set();
   const walk = (name) => {
     const n = (nodes || {})[name];
     if (seen.has(name) || !n || (name !== root && n.kind === 'shell')) return;
@@ -308,6 +435,9 @@ export function addFields(type, text) {
 // it has nothing to show.
 export function statusParts(status) {
   if (!status) return [];
-  return [['Goal', status.goal], ['State', status.state], ['Next', status.next]]
-    .filter(([, v]) => String(v || '').trim());
+  return [
+    ['Goal', status.goal],
+    ['State', status.state],
+    ['Next', status.next],
+  ].filter(([, v]) => String(v || '').trim());
 }
