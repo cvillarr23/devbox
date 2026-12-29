@@ -9,6 +9,8 @@ const {html} = await import('devbox/ui');
 const {render} = await vendor('preact/render-to-string.module.js');
 const model = await load('sidebar-model.js');
 const {GatewayTree} = await load('session-tree.js');
+const {NeedsYou} = await load('needs-you.js');
+const keys = await load('keys.js');
 
 const node = (name, changes) => ({name, uid: `uid-${name}`, children: [], kind: '', parent: '', ...changes});
 const at = (level, since, changes) => ({level, since, reason: 'working', steps: [], ...changes});
@@ -157,4 +159,82 @@ test('a folded PM shows its roll-up counts', () => {
   ];
   assert.match(tree(nodes, {}, new Set(['g1/uid-pm'])), /1 needs you/);
   assert.doesNotMatch(tree(nodes), /1 needs you/);
+});
+
+const waitingIn = (gateways, memory = model.remember(new Map(), gateways)) =>
+  model.needsYou(gateways, memory).map((entry) => `${entry.label}/${entry.node.name}`);
+
+test('Needs you lists every gateway in reach, the longest waiting first', () => {
+  const work = gateway([
+    node('pm', {attention: at('ontrack', 1), children: ['api']}),
+    node('api', {parent: 'pm', attention: at('needs', 20)}),
+    node('later', {attention: at('needs', 30)}),
+    node('check', {attention: at('check', 2)}),
+  ]);
+  const home = gateway([node('api', {attention: at('needs', 10)})], {gateway: 'g2', label: 'Home'});
+  assert.deepEqual(waitingIn([work, home]), ['Home/api', 'Work/api', 'Work/later']);
+  assert.deepEqual(waitingIn([work, {...home, stale: true}]), ['Work/api', 'Work/later']);
+});
+
+test('a session keeps its place in Needs you over a new reason, and loses it over a new level', () => {
+  const nodes = (a) => [node('a', {attention: a}), node('b', {attention: at('needs', 20)})];
+  let memory = model.remember(new Map(), [gateway(nodes(at('needs', 10)))]);
+  const after = (a) => {
+    memory = model.remember(memory, [gateway(nodes(a))]);
+    return waitingIn([gateway(nodes(a))], memory);
+  };
+  assert.deepEqual(after(at('needs', 99, {reason: 'ci_red'})), ['Work/a', 'Work/b']);
+  assert.deepEqual(after(at('ontrack', 100)), ['Work/b']);
+  assert.deepEqual(after(at('needs', 101)), ['Work/b', 'Work/a']);
+});
+
+test('the next one that waits comes after the open one, around to the first', () => {
+  const waiting = [{key: 'x'}, {key: 'y'}];
+  assert.equal(model.nextWaiting(waiting, 'x').key, 'y');
+  assert.equal(model.nextWaiting(waiting, 'y').key, 'x');
+  assert.equal(model.nextWaiting(waiting, undefined).key, 'x');
+  assert.equal(model.nextWaiting([], 'x'), null);
+});
+
+test('a pinned row says its gateway and why', () => {
+  const shown = [gateway([node('api', {attention: at('needs', 990000, {reason: 'question'})})])];
+  const waiting = model.needsYou(shown, model.remember(new Map(), shown));
+  const out = render(html`
+    <${NeedsYou} waiting=${waiting} openKey=${null} now=${1000000} onOpen=${() => {}} />
+  `);
+  assert.match(out, /Needs you · 1/);
+  assert.match(out, /question/);
+  assert.match(out, />Work</);
+});
+
+const press = (key, held = '') => ({
+  key,
+  metaKey: held.includes('meta'),
+  ctrlKey: held.includes('ctrl'),
+  shiftKey: held.includes('shift'),
+  altKey: held.includes('alt'),
+});
+
+test('the shortcuts leave Ctrl and a letter to the terminal', () => {
+  assert.equal(keys.shortcutOf(press('j', 'meta'), true), 'next');
+  assert.equal(keys.shortcutOf(press('J', 'ctrl shift'), false), 'next');
+  assert.equal(keys.shortcutOf(press('e', 'meta shift'), true), 'sidebar');
+  assert.equal(keys.shortcutOf(press('E', 'ctrl shift'), false), 'sidebar');
+  for (const held of ['', 'ctrl', 'meta', 'ctrl shift alt'])
+    assert.equal(keys.shortcutOf(press('j', held), false), null);
+  assert.equal(keys.shortcutOf(press('j', 'ctrl'), true), null);
+  assert.equal(keys.shortcutOf(press('e', 'meta'), true), null);
+});
+
+test('arrows step through the rows and fold what is open', () => {
+  assert.equal(keys.rowAfter('ArrowDown', 0, 3), 1);
+  assert.equal(keys.rowAfter('ArrowUp', 0, 3), null);
+  assert.equal(keys.rowAfter('ArrowDown', 2, 3), null);
+  assert.deepEqual(
+    ['ArrowLeft', 'ArrowRight'].map((key) => [keys.folds(key, true), keys.folds(key, false)]),
+    [
+      [true, false],
+      [false, true],
+    ],
+  );
 });

@@ -47,32 +47,63 @@ function worstLevel({node, children}) {
 /** Each branch of TREE and of everything below it. */
 const branches = (tree) => tree.flatMap((branch) => [branch, ...branches(branch.children)]);
 
+/** KEPT while the level is the one it was; else a new place, with when the session's attention began. */
+const placeOf = (kept, level, node) =>
+  kept?.level === level ? kept : {level, since: attentionOf(node).since || Infinity};
+
 /**
- * Where each session sorts: {level, since} by key. MEMORY is what the call before returned. A session keeps its
- * entry until the level of its subtree changes, so activity or a new reason never moves a row.
+ * Where each session sorts, by key: {tree, own}, each {level, since}, for its subtree in the tree and for itself
+ * in Needs you. MEMORY is what the call before returned. A place is kept until its level changes, so activity or
+ * a new reason never moves a row.
  */
 export function remember(memory, gateways) {
   const next = new Map();
   for (const {gateway, nodes} of gateways) {
     for (const branch of branches(treeOf(nodes))) {
-      const key = keyOf({gateway, uid: branch.node.uid});
-      const level = worstLevel(branch);
+      const {node} = branch;
+      const key = keyOf({gateway, uid: node.uid});
       const kept = memory.get(key);
-      const since = attentionOf(branch.node).since || Infinity;
-      next.set(key, kept?.level === level ? kept : {level, since});
+      next.set(key, {
+        tree: placeOf(kept?.tree, worstLevel(branch), node),
+        own: placeOf(kept?.own, attentionOf(node).level, node),
+      });
     }
   }
   return next;
 }
 
+/** Two sessions without a time are equal, though Infinity - Infinity is not 0. */
+const older = (a, b) => (a === b ? 0 : a - b);
+
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, {numeric: true});
+
+const waitingOn = ({gateway, label, nodes}) =>
+  nodes
+    .filter((node) => attentionOf(node).level === 'needs')
+    .map((node) => ({key: keyOf({gateway, uid: node.uid}), gateway, label, node}));
+
+/**
+ * The sessions that need the user, over all gateways, the longest waiting first: [{key, gateway, label, node}].
+ * A gateway whose sessions are old news has none.
+ */
+export function needsYou(gateways, memory) {
+  const waiting = gateways.filter((gateway) => !gateway.stale).flatMap(waitingOn);
+  const since = (entry) => memory.get(entry.key).own.since;
+  return waiting.sort((a, b) => older(since(a), since(b)) || byName(a.node, b.node));
+}
+
+/** The entry of WAITING after the one with OPENKEY, around to the first; null when nobody waits. */
+export function nextWaiting(waiting, openKey) {
+  if (!waiting.length) return null;
+  const at = waiting.findIndex((entry) => entry.key === openKey);
+  return waiting[(at + 1) % waiting.length];
+}
+
 /** As the PM rail orders: level, then the oldest attention, then the name. */
 function inOrder(tree, gateway, memory) {
-  const place = ({node}) => memory.get(keyOf({gateway, uid: node.uid}));
+  const place = ({node}) => memory.get(keyOf({gateway, uid: node.uid})).tree;
   const compare = (a, b) =>
-    rank(place(a).level) - rank(place(b).level) ||
-    // Two sessions without a time are equal, though Infinity - Infinity is not 0.
-    (place(a).since === place(b).since ? 0 : place(a).since - place(b).since) ||
-    a.node.name.localeCompare(b.node.name, undefined, {numeric: true});
+    rank(place(a).level) - rank(place(b).level) || older(place(a).since, place(b).since) || byName(a.node, b.node);
   return [...tree].sort(compare);
 }
 
