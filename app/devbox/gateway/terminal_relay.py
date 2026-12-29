@@ -4,6 +4,8 @@ Zellij sizes a session to its smallest client, except for `zellij watch`. While 
 a terminal is view-only, the relay shows it through ttyd's `?arg=watch`. The browser's websocket stays open
 through every switch, so the page keeps its focus and typed keys can wait for the normal client.
 
+A watcher draws the whole screen for every change, so its output is paced (`watch_pacer`).
+
 ttyd's protocol is in docs/api.md, "Terminal websocket".
 """
 import asyncio
@@ -13,6 +15,7 @@ import json
 import aiohttp
 
 from devbox.gateway.terminal_input import FROM_PAGE, READY, sort_input
+from devbox.gateway.watch_pacer import WatchPacer
 
 MAX_MESSAGE = 16 * 1024 * 1024
 MAX_HELD = 64 * 1024   # bytes typed while the normal client connects; more is dropped
@@ -55,6 +58,8 @@ class TerminalRelay:
         self.upstream = None
         self.hello = None      # the client's first message: ttyd's token and the size
         self.shown = None      # None while live, else the (columns, rows) the watcher is drawn at
+        self.pacer = None      # holds back the watcher's output; None while live
+        self.pending = asyncio.Event()  # the pacer got output
         self.holding = False   # keys wait in `held` for the normal client
         self.held = []
         self.page_ready = asyncio.Event()
@@ -69,7 +74,8 @@ class TerminalRelay:
         """Relay until either side ends or the terminal is evicted."""
         self.browser = browser
         tasks = [asyncio.create_task(work) for work in (
-            self._from_terminal(), self._from_browser(), self._follow_registry(), self.terminal.evicted.wait())]
+            self._from_terminal(), self._from_browser(), self._follow_registry(), self.terminal.evicted.wait(),
+            self._send_paced())]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             self.ended_by_terminal = tasks[0].done() and not tasks[1].done()
@@ -151,17 +157,39 @@ class TerminalRelay:
         while True:
             upstream = self.upstream
             async for message in upstream:
-                if upstream is not self.upstream:
+                if upstream is not self.upstream or message.type not in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
                     break
-                if message.type == aiohttp.WSMsgType.TEXT:
-                    await self.browser.send_str(message.data)
-                elif message.type == aiohttp.WSMsgType.BINARY:
-                    await self.browser.send_bytes(message.data)
-                else:
-                    break
+                await self._pass_on(message)
             if upstream is self.upstream:
+                await self._send_output(self.pacer.drain() if self.pacer else b'')
                 return
             await self.drawn.wait()
+
+    async def _pass_on(self, message):
+        data = message.data.encode() if message.type == aiohttp.WSMsgType.TEXT else message.data
+        if self.pacer and data[:1] == OUTPUT:
+            self.pacer.feed(data[1:])
+            self.pending.set()
+        elif message.type == aiohttp.WSMsgType.TEXT:
+            await self.browser.send_str(message.data)
+        else:
+            await self.browser.send_bytes(message.data)
+
+    async def _send_paced(self):
+        """Send what the pacer holds when it is due. The watcher is read all along, so a slow browser gets the
+        newest screen instead of a backlog."""
+        while True:
+            self.pending.clear()
+            delay = self.pacer.delay() if self.pacer else None
+            if delay == 0:
+                await self._send_output(self.pacer.take())
+                continue
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.pending.wait(), delay)
+
+    async def _send_output(self, data):
+        if data:
+            await self.browser.send_bytes(OUTPUT + data)
 
     # --- switching ---------------------------------------------------------
 
@@ -188,8 +216,10 @@ class TerminalRelay:
 
     async def _resize_watcher(self, view):
         """The page first: the watcher draws its screen again when it is resized."""
+        await self._send_output(self.pacer.take())  # drawn for the old size
         self.shown = view
         await self._tell_page(VIEW_ONLY % view)
+        self.pacer.hurry()
         await self.upstream.send_bytes(_resize_message(view))
 
     async def _switch(self, view):
@@ -206,10 +236,20 @@ class TerminalRelay:
             await upstream.close()
             raise
         self.drawn.clear()
-        old, self.upstream = self.upstream, upstream
+        pacer, screen = self._paced(view, screen)
+        old, self.upstream, self.pacer = self.upstream, upstream, pacer
         self.holding, self.shown = not view, view
         # Closing the old one also ends the read in _from_terminal, which goes on with the new one.
         await asyncio.gather(old.close(), self._draw(RESET + (VIEW_ONLY % view if view else LIVE), screen), self._send_held())
+
+    @staticmethod
+    def _paced(view, screen):
+        """(the pacer for a connection in mode VIEW, what of its first SCREEN to draw now)."""
+        if not view:
+            return None, screen
+        pacer = WatchPacer()
+        pacer.feed(screen)
+        return pacer, pacer.take()
 
     async def _draw(self, mode, screen):
         await self._tell_page(mode)

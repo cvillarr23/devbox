@@ -178,7 +178,12 @@ def main(root, scroll_region=False):
                 os.execv(sys.executable, [sys.executable, '-c', code])
             watchers = lambda: subprocess.run(['pgrep', '-f', 'zellij .*watch ' + NAME], capture_output=True, text=True).stdout.split()
             wait('the watcher', watchers)
-            wait('its first output', lambda: os.read(terminal, 65536))
+            said = bytearray()
+
+            def marked():
+                said.extend(os.read(terminal, 65536))
+                return b'\x1bP=1s\x1b' in said and b'\x1bP=2s\x1b' in said  # what the gateway paces by
+            wait('a marked drawing', marked)
             threading.Thread(target=pane_input._drain, args=(terminal,), daemon=True).start()
             time.sleep(1)
             assert size() == before, 'the watcher changed the size'

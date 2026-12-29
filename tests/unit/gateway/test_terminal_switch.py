@@ -9,7 +9,7 @@ import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from devbox.gateway import server, terminal_relay, viewers
+from devbox.gateway import server, terminal_relay, viewers, watch_pacer
 
 NARROW, WIDE = (80, 24), (200, 50)
 
@@ -221,3 +221,97 @@ async def test_the_screen_waits_until_the_page_has_its_size(setup, monkeypatch):
     seen = await setup.page.until(b'later')
     assert seen.index(b'watch screen') < seen.index(b'later')
     assert setup.ttyd.connections[1].got == [] and setup.terminal.view
+
+
+def _drawing(text):
+    """One whole screen of two rows, as the watcher sends it."""
+    return b'\x1bP=1s\x1b\x1b[1;1H%s\x1b[2;1H%s\x1bP=2s\x1b' % (text, text)
+
+
+async def _watched(setup):
+    """The watcher's connection, once the page shows it."""
+    await setup.go_idle()
+    await setup.page.until(b'watch screen')
+    return setup.ttyd.connections[1]
+
+
+async def _draw(watch, *texts):
+    for text in texts:
+        await watch.ws.send_bytes(b'0' + _drawing(text))
+
+
+@pytest.mark.asyncio
+async def test_a_view_only_terminal_gets_the_newest_screen_once_in_a_while(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 0.3)
+    watch = await _watched(setup)
+    await _draw(watch, b'one')
+    assert b'one' in await setup.page.until(b'one')
+    await _draw(watch, b'two', b'three')
+    seen = await setup.page.until(b'three')
+    assert b'two' not in seen and b'P=1s' not in seen
+
+
+@pytest.mark.asyncio
+async def test_waking_does_not_wait_for_the_held_screen(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 30)
+    watch = await _watched(setup)
+    await _draw(watch, b'one')
+    await setup.page.until(b'one')
+    await _draw(watch, b'two')
+    await asyncio.sleep(0.1)
+    await setup.page.type(b'a')
+    assert b'two' not in await setup.page.until(b'attach screen')  # the newest screen, not the held one
+    await setup.ttyd.connections[2].ws.send_bytes(b'0' + _drawing(b'live'))
+    assert b'P=1s' in await setup.page.until(b'live')  # the normal client's output is left as it is
+
+
+@pytest.mark.asyncio
+async def test_a_resize_passes_the_held_screen_and_draws_at_once(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 30)
+    watch = await _watched(setup)
+    await _draw(watch, b'one')
+    await setup.page.until(b'one')
+    await _draw(watch, b'two')
+    await asyncio.sleep(0.1)
+    setup.registry.resized(setup.other, (120, 40))
+    seen = await setup.page.until(b'view-only;120;40')
+    assert seen.index(b'two') < seen.index(b'view-only')
+    await _eventually(lambda: watch.got)
+    await _draw(watch, b'three')
+    await setup.page.until(b'three')
+
+
+@pytest.mark.asyncio
+async def test_the_last_screen_of_an_ended_session_is_not_held_back(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 30)
+    watch = await _watched(setup)
+    await _draw(watch, b'one', b'last')
+    await watch.ws.close()
+    await setup.page.until(b'last')
+
+
+
+@pytest.mark.asyncio
+async def test_the_last_screen_is_sent_once_the_output_stops(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 0.3)
+    watch = await _watched(setup)
+    for burst in ([b'a', b'b', b'c'], [b'd', b'e']):
+        await _draw(watch, *burst)
+        await setup.page.until(burst[-1] + b'\x1b[2;1H')  # nothing more comes from the watcher
+
+
+def _paced_senders():
+    return [task for task in asyncio.all_tasks() if task.get_coro().__name__ == '_send_paced']
+
+
+@pytest.mark.asyncio
+async def test_closing_the_page_cancels_the_wait_for_the_held_screen(setup, monkeypatch):
+    monkeypatch.setattr(watch_pacer, 'INTERVAL', 30)
+    watch = await _watched(setup)
+    await _draw(watch, b'one')
+    await setup.page.until(b'one')
+    await _draw(watch, b'two')
+    await asyncio.sleep(0.1)
+    assert _paced_senders()
+    await setup.page.ws.close()
+    await _eventually(lambda: not _paced_senders())

@@ -5,6 +5,7 @@ The HTTP and WebSocket server:
 - `server`: the aiohttp app on one event loop. It serves the dashboard pages and `/static/` from `app/web/` (with the import map and release-tagged URLs), the HTTP API, and the Unix-socket API that the CLI and MCP server use.
 - `viewers`: which viewers have each session's terminal and which are showing it, so a hidden page's terminal is closed only when another viewer shows the session, and an idle one goes view-only. Plain state; `server` owns the sockets.
 - `terminal_relay`: one browser terminal's connection to ttyd, and its switch between the normal client and `zellij watch`.
+- `watch_pacer`: holds a watcher's output to one drawing a second, keeping whatever a newer drawing doesn't write again. Plain bytes and a clock.
 - `terminal_input`: tells typing and clicks from what a terminal sends by itself. Pure functions.
 - `previews`: a session's listening ports, each proxied on a gateway port of its own, behind the access token.
 - `access_auth`: the access policy (token, Cloudflare Access) in front of every route.
