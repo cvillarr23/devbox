@@ -6,11 +6,14 @@ import {typingLease} from './typing-lease-model.js';
 
 const LEASE_TIMEOUT = 5000; // ms: a stalled request gives up, so later ones in the chain still go out
 
-// OPTIONS: {holder, via, fetch}. VIA is the PM page that audits the take. Set `onChange` on
-// the result to hear when a session's lease starts or stops being held.
+// OPTIONS: {holder, via, fetch, send}. VIA is the PM page that audits the take. Set `onChange` on
+// the result to hear when a session's lease starts or stops being held. SEND(session, action, keepalive)
+// replaces the HTTP requests, for a page that can't call the gateway: ACTION is 'take' or 'release', and
+// it resolves to whether that worked.
 function create(options) {
   const {holder, via} = options;
   const doFetch = options.fetch || ((...a) => globalThis.fetch(...a));
+  const doSend = options.send || post;
   const leases = new Map(); // session -> {state, timer}
   const chain = new Map(); // session -> its last lease request, so a take never lands after its release
   const seqs = new Map(); // session -> the number of its latest lease request
@@ -39,7 +42,12 @@ function create(options) {
   // One lease request. A failed take counts only while it is still the latest request: an older
   // one must not undo a newer burst of typing.
   async function request(session, send, seq, keepalive) {
-    const ok = await doFetch(
+    const ok = await doSend(session, send, keepalive);
+    if (send === 'take' && !ok && seqs.get(session) === seq) event(session, 'failed'); // released; the next key tries again
+  }
+
+  function post(session, send, keepalive) {
+    return doFetch(
       '/api/sessions/' + encodeURIComponent(session) + '/' + (send === 'take' ? 'typing' : 'typing/release'),
       {
         method: 'POST',
@@ -52,7 +60,6 @@ function create(options) {
       (res) => res.ok,
       () => false,
     );
-    if (send === 'take' && !ok && seqs.get(session) === seq) event(session, 'failed'); // released; the next key tries again
   }
 
   // A page that goes away releases what it holds; otherwise the leases lapse on their own. The

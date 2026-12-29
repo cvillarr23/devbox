@@ -1,10 +1,14 @@
 // Joins a session's terminal in the core to the surface that draws it.
+import {READY, WAKE} from '/static/ui/terminal/view-only-model.js';
 import {createFlow} from './flow-model.js';
 import {oneAtATime} from './one-at-a-time.js';
 import {isOnlyMark} from './pane-model.js';
 
-const joinText = (waiting, next) => waiting + next;
-const keepLast = (_, next) => next;
+/** Joins keys with keys, and keeps the last of two sizes. The gateway reads READY and WAKE only on their own. */
+function joinCalls(first, next) {
+  if (first.keys !== undefined && next.keys !== undefined) return {keys: first.keys + next.keys};
+  return first.size && next.size ? next : undefined;
+}
 
 /**
  * Opens SESSION {gateway, uid} at SIZE and draws it on SURFACE until close(). ONSTATE gets {kind, live}: a
@@ -14,6 +18,8 @@ export function connectTerminal({core, surface, session, size, onState}) {
   let closed = false;
   let live = false;
   let flow = null;
+  let sentSize = size;
+  let woken = false;
 
   function show(state) {
     live = state.live;
@@ -50,21 +56,47 @@ export function connectTerminal({core, surface, session, size, onState}) {
     const pane = await opened;
     if (!closed) await call(pane, value);
   };
-  const type = oneAtATime(withPane(core.input), joinText);
-  const resize = oneAtATime(withPane(core.resize), keepLast);
+  // Keys and sizes go through one queue, so that they arrive in the order they were made.
+  const call = oneAtATime(
+    withPane((pane, {keys, size, answer}) => (size ? core.resize(pane, size) : core.input(pane, keys ?? answer))),
+    joinCalls,
+  );
   const setPaused = oneAtATime(
     withPane((pane, {connection, paused}) => core.pause(pane, connection, paused)),
-    keepLast,
+    (_, next) => next,
   );
   opened.catch((problem) => {
     if (!closed) show({kind: 'failed', problem, live: false});
   });
 
+  function resize(next) {
+    if (next.columns === sentSize?.columns && next.rows === sentSize.rows) return;
+    sentSize = next;
+    call({size: next});
+  }
+
   return {
-    type(text) {
-      if (live) type(text);
+    isLive: () => live,
+    type(keys) {
+      if (live) call({keys});
     },
     resize,
+    /**
+     * The grid now fits a new mode. SIZE is the grid's, or null while the terminal is view-only. The gateway
+     * ignored every size since the mode before, so the next one goes out even when it is the same as the last.
+     */
+    modeReady(size) {
+      woken = false;
+      sentSize = null;
+      if (size) resize(size);
+      call({answer: READY});
+    },
+    /** The user used the view-only terminal with the mouse. A key wakes it by itself. */
+    wake() {
+      if (woken || !live) return;
+      woken = true;
+      call({answer: WAKE});
+    },
     close() {
       closed = true;
       opened.then(core.close).catch(() => {}); // it never opened, or the app is quitting

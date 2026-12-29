@@ -222,7 +222,6 @@ impl Pane {
             Command::Input(text) => {
                 let _ = terminal.input(text);
             }
-            Command::Resize(size) if size == self.size => {}
             Command::Resize(size) => {
                 self.size = size;
                 resize(terminal, size);

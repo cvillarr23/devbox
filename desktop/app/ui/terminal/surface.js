@@ -4,19 +4,28 @@ import {Unicode11Addon} from '/static/vendor/xterm/addon-unicode11.mjs';
 import {WebglAddon} from '/static/vendor/xterm/addon-webgl.mjs';
 import {Terminal} from '/static/vendor/xterm/xterm.mjs';
 import {currentTheme, onThemeChange} from '/static/ui/theme/terminal-theme.js';
+import {parseMode, placeGrid} from '/static/ui/terminal/view-only-model.js';
 import {clipboardAction, copiedText} from './clipboard-model.js';
 import {fitGrid} from './pane-model.js';
+import {fontStack} from './settings-model.js';
 
-const FONT_SIZE = 13;
 const RESET = '\x1bc';
 const OSC_COPY = 52;
+const OSC_MODE = 7075;
 const isMac = navigator.platform.startsWith('Mac');
 
-const fontFamily = () => getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim();
+const appFonts = () => getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim();
 
-/** Waits for the font, because xterm.js measures it once. A font that fails to load has a fallback. */
+/** xterm.js's options for the user's settings. */
+const optionsFor = ({fontFamily, fontSize, optionAsMeta}) => ({
+  fontFamily: fontStack(fontFamily, appFonts()),
+  fontSize,
+  macOptionIsMeta: optionAsMeta,
+});
+
+/** Waits for the app's font, because xterm.js measures it once. One that fails to load has a fallback. */
 export async function loadFont() {
-  const load = (weight) => document.fonts.load(`${weight} ${FONT_SIZE}px ${fontFamily()}`);
+  const load = (weight) => document.fonts.load(`${weight} 13px ${appFonts()}`);
   await Promise.all(['400', '700'].map(load)).catch(() => {});
 }
 
@@ -25,16 +34,19 @@ export class TerminalSurface {
   #host;
   #clipboard;
   #stopTheme;
+  #fixed = null; // the session's {cols, rows} while the terminal is view-only
 
-  /** Draws into HOST. ONINPUT gets what the user types, as text. CLIPBOARD is {copy(text), clipboard()}. */
-  constructor(host, {onInput, clipboard}) {
+  /**
+   * Draws into HOST. ONINPUT gets what the user types, as text. ONMODE gets the session's {cols, rows} when the
+   * terminal becomes view-only, and null when it is normal. CLIPBOARD is {copy(text), clipboard()}.
+   */
+  constructor(host, {settings, onInput, onMode, clipboard}) {
     this.#host = host;
     this.#clipboard = clipboard;
     this.#term = new Terminal({
       allowProposedApi: true,
       disableStdin: true,
-      fontFamily: fontFamily(),
-      fontSize: FONT_SIZE,
+      ...optionsFor(settings),
       macOptionClickForcesSelection: true,
       scrollback: 1000,
       theme: currentTheme(),
@@ -43,6 +55,7 @@ export class TerminalSurface {
     this.#term.unicode.activeVersion = '11';
     this.#term.onData(onInput);
     this.#useClipboard();
+    this.#watchMode(onMode);
     this.#term.open(host);
     this.#useWebgl();
     this.#stopTheme = onThemeChange(() => {
@@ -64,6 +77,15 @@ export class TerminalSurface {
       if (action === 'copy') this.#copySelection();
       else this.#paste();
       return false;
+    });
+  }
+
+  #watchMode(onMode) {
+    this.#term.parser.registerOscHandler(OSC_MODE, (data) => {
+      const mode = parseMode(data);
+      // After the write that carries it: a resize inside the parser would work on a half-written buffer.
+      if (mode !== undefined) setTimeout(() => this.#term.element && onMode(mode));
+      return true;
     });
   }
 
@@ -107,8 +129,47 @@ export class TerminalSurface {
     this.#term.options.disableStdin = !on;
   }
 
-  /** Fits the grid into the host and gives its size, or null while the host isn't laid out. */
+  /** Applies the user's settings. The cells can have another size then, so fit() must follow. */
+  setSettings(settings) {
+    Object.assign(this.#term.options, optionsFor(settings));
+  }
+
+  /** Draws a grid of exactly this {cols, rows}, scaled to fit, or with null one that fit() sizes. */
+  setFixedSize(size) {
+    this.#fixed = size;
+    if (size) {
+      this.#term.resize(size.cols, size.rows);
+      this.#scale();
+    } else {
+      Object.assign(this.#term.element.style, {width: '', height: '', transformOrigin: '', transform: ''});
+    }
+  }
+
+  get isFixed() {
+    return this.#fixed !== null;
+  }
+
+  #scale() {
+    const screen = this.#term.element.querySelector('.xterm-screen');
+    const grid = {width: screen.offsetWidth, height: screen.offsetHeight};
+    const {scale, top} = placeGrid({width: this.#host.clientWidth, height: this.#host.clientHeight}, grid);
+    Object.assign(this.#term.element.style, {
+      width: `${grid.width}px`,
+      height: `${grid.height}px`,
+      transformOrigin: '0 0',
+      transform: `translateY(${top}px) scale(${scale})`,
+    });
+  }
+
+  /**
+   * Fits the grid into the host and gives its size. Gives null while the host isn't laid out, and while the
+   * session sets the size.
+   */
   fit() {
+    if (this.#fixed) {
+      this.#scale();
+      return null;
+    }
     const screen = this.#term.element.querySelector('.xterm-screen').getBoundingClientRect();
     const cell = {width: screen.width / this.#term.cols, height: screen.height / this.#term.rows};
     const size = fitGrid({width: this.#host.clientWidth, height: this.#host.clientHeight}, cell);

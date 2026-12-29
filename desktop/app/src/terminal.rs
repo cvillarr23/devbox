@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use devbox_client::Gateway;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::gateways::{Gateways, Problem};
@@ -89,15 +90,37 @@ pub struct Session {
     pub uid: String,
 }
 
-/// The gateway knows this request by name, so the name is the one the session has now. A session that ended
-/// meanwhile has none, and its pane says so itself.
-async fn reconnect(gateways: &Gateways, session: &Session) -> Result<(), Problem> {
+/// For the requests that know a session by its name: the name it has now, and its gateway. A session that
+/// ended has none, and its pane says so itself.
+fn by_name(gateways: &Gateways, session: &Session) -> Option<(Gateway, String)> {
     let name = gateways.with_state(&session.gateway, |state| {
         state.get(&session.uid).map(|node| node.name.clone())
     });
-    let client = gateways.client(&session.gateway);
-    if let (Some(Some(name)), Some(client)) = (name, client) {
+    Some((gateways.client(&session.gateway)?, name??))
+}
+
+async fn reconnect(gateways: &Gateways, session: &Session) -> Result<(), Problem> {
+    if let Some((client, name)) = by_name(gateways, session) {
         client.reconnect(&name, false).await?;
+    }
+    Ok(())
+}
+
+/// Keeps devbox from typing into the session while the user does.
+async fn take_typing(gateways: &Gateways, session: &Session, holder: &str) -> Result<(), Problem> {
+    if let Some((client, name)) = by_name(gateways, session) {
+        client.typing(&name, holder).await?;
+    }
+    Ok(())
+}
+
+async fn release_typing(
+    gateways: &Gateways,
+    session: &Session,
+    holder: &str,
+) -> Result<(), Problem> {
+    if let Some((client, name)) = by_name(gateways, session) {
+        client.release_typing(&name, holder).await?;
     }
     Ok(())
 }
