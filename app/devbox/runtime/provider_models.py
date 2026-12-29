@@ -158,8 +158,7 @@ async def _key_for_target(ref, environment, login_remote, status):
     """What a `provider-models` request carries for the key: the reference, when it is a bao: one whose login
     lives on that environment, else the key itself, as a spawn there sends it."""
     if ref.startswith('bao:') and login_remote == environment:
-        return {'key_ref': ref, 'bao': {'addr': secrets_config.addr(), 'namespace': secrets_config.namespace(),
-                                        'label': secrets_config.label()}}
+        return {'key_ref': ref, 'bao': secrets_config.for_helper()}
     return {'key': await _key(ref, login_remote, status)}
 
 

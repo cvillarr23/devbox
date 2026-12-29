@@ -61,7 +61,7 @@ Blank values and unknown keys are dropped. A `local.toml` entry replaces the `co
 
 | Reference | Meaning |
 | --- | --- |
-| `bao:<path>#<field>` | The `<field>` of the KV v2 secret at `<path>` in the configured OpenBao or Vault server (`[secrets]`), read with your dashboard login. The path starts with the mount, for example `bao:secret/team/llm#api_key`. A part may be `{entity}`, which is replaced by your token's identity entity id. |
+| `bao:<path>#<field>` | The `<field>` of the KV v2 secret at `<path>` in the configured OpenBao or Vault server (`[secrets]`), read with [your login or devbox's service account](#which-login-reads-a-bao-key). The path starts with the mount, for example `bao:secret/team/llm#api_key`. A part may be `{entity}`, which is replaced by your token's identity entity id. |
 | `env:<VAR>` | The variable `<VAR>` in the gateway's environment. The Settings page also accepts a bare `VAR`. |
 | `keychain:<service>` | The password of the macOS Keychain's generic-password item for `<service>`. Native macOS only (see [The macOS Keychain](#the-macos-keychain)). |
 | `none` | The provider takes no key, like Ollama on your own machine. Agents are sent a placeholder because Claude Code requires a non-empty token. |
@@ -107,10 +107,34 @@ The Keychain must be unlocked for the account devbox runs as. The LaunchAgent of
 
 The gateway reads a `keychain:` reference itself, including for a session on a remote environment, and sends that environment's helper the key. A helper older than the `keychain-ref` feature is refused.
 
+### Which login reads a `bao:` key
+
+| Path | Read with |
+| --- | --- |
+| Contains `{entity}` (the personal path) | Your dashboard login, always. When it expires, new sessions, `--model auto` and the spending check on that provider fail until you log in again. |
+| Any other path, on a machine with a Kubernetes role and a service-account token file | devbox's own service account. No user login is needed. |
+| Any other path, on any other machine | Your dashboard login |
+
+The service account is the one of the pod that reads the key. It needs `secrets.k8s_role` (`DEVBOX_BAO_K8S_ROLE`) and the projected token at `DEVBOX_BAO_JWT_FILE`, the same two that [`devbox bao-elevate`](../guide/secrets.md#elevated-openbao-access-devbox-bao-elevate) uses. In the two-pod Kubernetes layout the gateway sends its role with the request; when it has none, the workers pod uses its own. The token file is always the pod's own.
+
+devbox logs in with `POST /v1/auth/kubernetes/login`, keeps the token in memory only, and replaces it with a new login shortly before it expires. It never reads or writes `~/.vault-token` for this.
+
+There is no fallback. If the service account can't log in or its policy refuses the path, that is the error you see, and your own login isn't tried. So on a machine with a role, a shared path such as `bao:secret/team/llm#api_key` must be in the role's policy:
+
+```hcl
+path "secret/data/team/llm" {
+  capabilities = ["read"]
+}
+```
+
+**The trade-off.** Every session in that pod can use the pod's service account, so an agent there can read any key the role can read, at any time and without you being logged in. A key on the personal path can only be read while your login lasts. Put a spending limit on the key itself at the provider, and give the role only the paths devbox needs.
+
+A helper older than the `provider-service-login` feature still reads every path with your login. Run `devbox env bootstrap <environment>` to update it.
+
 ### Where `bao:` references are read
 
-- With the gateway's own OpenBao login (a native install, or a container whose sessions run locally), the gateway reads `~/.vault-token` itself.
-- When the dashboard login lives on a remote environment (the two-pod Kubernetes layout), the gateway sends the check or the write to that environment's helper as the `provider-key` operation, together with the address, namespace and label. The key is read there and never sent back. A helper older than the `provider-key` feature gets a **Key error** badge and a save error telling you to run `devbox env bootstrap <environment>`.
+- With the gateway's own OpenBao login (a native install, or a container whose sessions run locally), the gateway reads the key itself.
+- When the dashboard login lives on a remote environment (the two-pod Kubernetes layout), the gateway sends the check or the write to that environment's helper as the `provider-key` operation, together with the address, namespace, label and Kubernetes role. The key is read there and never sent back. A helper older than the `provider-key` feature gets a **Key error** badge and a save error telling you to run `devbox env bootstrap <environment>`.
 - `env:` references always read the gateway's environment.
 - A session's key is read the same way when it starts or resumes (see [Remote environments](#remote-environments)).
 
@@ -129,7 +153,9 @@ Each message names the reference and what to do, and never the key:
 | Field missing | No key | `<mount><path> has no <field> field` |
 | Not logged in | Key error | `not logged in to OpenBao: log in from the dashboard` |
 | Login expired | Key error | `the OpenBao login has expired: log in again from the dashboard` |
-| Policy refuses | Key error | `permission denied reading <mount><path>: check your OpenBao policy` |
+| Policy refuses your login | Key error | `permission denied for <mount><path> with your login: check your OpenBao policy` |
+| Policy refuses the service account | Key error | `the service account (role <role>) is denied <mount><path>: check the role's OpenBao policy` |
+| Service account login refused | Key error | `the service account (role <role>) could not log in: OpenBao login failed (<status>): <reason>` |
 | Not KV v2 | Key error | `<path> is not in a KV v2 mount` |
 | Server down | Key error | `OpenBao is unreachable (URLError)` |
 | `[secrets]` unset | Key error | `OpenBao is not configured: set the [secrets] address in Settings` |
@@ -180,7 +206,7 @@ The spawn is refused, and no session is made, when:
 - its [spending limit](#spending-limit) is reached
 - the key can't be read
 
-The error is the one from the failure table above, naming the reference. A `bao:` key is read with the dashboard's OpenBao or Vault login, so it works for a session in the environment that login lives in, and is refused for a session anywhere else. A remote environment whose helper is too old is refused too (see [Remote environments](#remote-environments)).
+The error is the one from the failure table above, naming the reference. A `bao:` key is read in the environment the dashboard's OpenBao or Vault login lives in (see [Which login reads a `bao:` key](#which-login-reads-a-bao-key)), so it works for a session there, and is refused for a session anywhere else. A remote environment whose helper is too old is refused too (see [Remote environments](#remote-environments)).
 
 ### Models and effort
 
@@ -239,7 +265,7 @@ These replace any `ANTHROPIC_*` value the gateway runs with. The key is only in 
 
 A session in a remote environment (ssh, or the workers pod) runs on a provider the same way. The provider's entry lives in the gateway's Settings, not the target's.
 
-- The gateway reads the key: an `env:` reference from the gateway's environment, a `keychain:` one from its Keychain, a `bao:` one with the gateway's login. It sends the key to the environment's helper with the `spawn` request, and the helper puts it in the pane's environment only. A `bao:` key whose login lives in that environment (the two-pod Kubernetes layout) is read by the helper instead, with the address, namespace and label the gateway sends; the key never crosses the connection then.
+- The gateway reads the key: an `env:` reference from the gateway's environment, a `keychain:` one from its Keychain, a `bao:` one with the gateway's login. It sends the key to the environment's helper with the `spawn` request, and the helper puts it in the pane's environment only. A `bao:` key whose login lives in that environment (the two-pod Kubernetes layout) is read by the helper instead, with the address, namespace, label and Kubernetes role the gateway sends; the key never crosses the connection then.
 - The helper needs the `provider-session` feature. An older one is refused with `The helper on <environment> cannot run sessions on a model provider; update the target helper (devbox env bootstrap)`, and the session made for the spawn is ended.
 - The target's `spawn.json` can be written by the session's agent, so it is never used for the provider. On every reconnect and gateway restart, the gateway sends `ensure-session` the provider from its own entry, checked against Settings again, with the key read again. A plan session's `ensure-session` says so, and the helper then ignores any provider the target's record names.
 
@@ -376,10 +402,10 @@ These are the interfaces that model lists, spawning and the session picker build
 `devbox.secrets.key_ref` (standard library only, part of the helper bundle, runs on Python 3.10):
 
 - `resolve(ref, bao=None) -> str`: the key. This is the only function that returns one. It raises `KeyMissing` when the reference is valid but nothing is stored there, and `KeyRefError` (a `RuntimeError`) for any other failure. Both messages are the ones in the table above. `none` resolves to the placeholder `NO_KEY`.
-- `Bao(addr, namespace, label)`: one server as `~/.vault-token` sees it. Pass `secrets_config.addr()`, `.namespace()` and `.label()` on the gateway.
-- `check(refs, bao=None) -> {ref: {'state': 'found'|'missing'|'none'|'error', 'detail': str}}`.
+- `Bao(addr, namespace, label, role)`: one server as `~/.vault-token` and the pod's service account see it. `from_request(secrets_config.for_helper())` makes the gateway's.
+- `check(refs, bao=None) -> {ref: {'state': 'found'|'missing'|'none'|'error', 'detail': str}}`. A `bao:` reference also has `login`: `'user'` or `'service'`.
 - `write_personal(id, key, bao=None) -> ref`, and `write_keychain(id, key) -> ref`.
-- `operation(request)`: the `provider-key` helper operation (`action` `check` with `refs`, or `write` with `provider` and `key`, plus `addr`, `namespace` and `label`).
+- `operation(request)`: the `provider-key` helper operation (`action` `check` with `refs`, or `write` with `provider` and `key`, plus `addr`, `namespace`, `label` and `role`).
 
 `devbox.runtime.provider_models` (gateway only):
 

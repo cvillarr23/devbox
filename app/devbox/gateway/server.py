@@ -2153,9 +2153,8 @@ async def _local_key_states(refs):
 
 
 async def _provider_keys(rt, args):
-    """Run a key_ref operation with the dashboard's OpenBao login: on the remote environment it lives in, or here."""
-    namespace = secrets_config.namespace()
-    args = {**args, 'addr': secrets_config.addr(), 'label': secrets_config.label(), **({'namespace': namespace} if namespace else {})}
+    """Run a key_ref operation where the OpenBao logins live: on the remote environment, or here."""
+    args = {**args, **secrets_config.for_helper()}
     environment = rt.login_remote()
     if environment:
         return await rt.provider_key(environment, args)

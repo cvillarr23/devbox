@@ -104,23 +104,35 @@ def error_text(body):
     return str(err)[:300] if err else 'no error message'
 
 
+def jwt_path():
+    """The projected service-account token file of this pod."""
+    return os.environ.get('DEVBOX_BAO_JWT_FILE', '').strip() or DEFAULT_JWT
+
+
 def baseline_login():
-    """The pod's kubernetes-auth baseline token, from POST /v1/auth/kubernetes/login; never stored."""
+    """The pod's kubernetes-auth baseline token; never stored."""
     role = settings_registry.get('secrets.k8s_role').strip()
     if not role:
         raise ElevateError(NOT_CONFIGURED)
-    path = os.environ.get('DEVBOX_BAO_JWT_FILE', '').strip() or DEFAULT_JWT
+    return kubernetes_auth(bao_addr(), secrets_config.headers(), role, secrets_config.label())['client_token']
+
+
+def kubernetes_auth(addr, headers, role, label, timeout=30):
+    """The `auth` answer (client_token, lease_duration) of POST /v1/auth/kubernetes/login at ADDR as ROLE, with this
+    pod's service-account token."""
+    path = jwt_path()
     try:
         with open(path) as f:
             jwt = f.read().strip()
     except FileNotFoundError:
         raise ElevateError(f'no projected service-account token at {path}')
-    status, resp = http_json('POST', f'{bao_addr()}/v1/auth/kubernetes/login', secrets_config.headers(),
-                         {'role': role, 'jwt': jwt}, timeout=30)
-    token = (resp.get('auth') or {}).get('client_token')
-    if status != 200 or not token:
-        raise ElevateError(f'{secrets_config.label()} login failed ({status}): {error_text(resp)}')
-    return token
+    except OSError as exc:
+        raise ElevateError(f'cannot read the service-account token at {path}: {exc.strerror}')
+    status, resp = http_json('POST', f'{addr}/v1/auth/kubernetes/login', headers, {'role': role, 'jwt': jwt}, timeout)
+    auth = resp.get('auth') or {}
+    if status != 200 or not auth.get('client_token'):
+        raise ElevateError(f'{label} login failed ({status}): {error_text(resp)}')
+    return auth
 
 
 def _auth(baseline, session):

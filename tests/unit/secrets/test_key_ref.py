@@ -9,22 +9,29 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'app'))
 from devbox.secrets import key_ref
-from devbox.store import providers
+from devbox.store import providers, settings_registry
 
 TOKEN = 'hvs.USER-token'
 ENTITY = 'c0ffee-entity'
 KEY = 'sk-or-v1-PROVIDERKEY0123456789'
+ROLE, JWT = 'devbox', 'sa-jwt'
 
 
 class FakeKV(ThreadingHTTPServer):
     """lookup-self, the mounts probe and KV v2 read and write under `secret/`. The token may touch
-    only its own users/<entity>/ subtree and `team/`, like the templated policy in the docs."""
+    only its own users/<entity>/ subtree and `team/`, like the templated policy in the docs. A Kubernetes login
+    with ROLE and JWT gives a service token for the paths starting with `service_may`."""
     daemon_threads = True
 
     def __init__(self):
         super().__init__(('127.0.0.1', 0), KVHandler)
         self.kv, self.calls, self.entity = {}, [], ENTITY
+        self.lease, self.service_may, self.service_tokens, self.sent_tokens = 3600, ('team/', 'devbox/'), [], []
         threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def logins(self):
+        return sum(path == '/v1/auth/kubernetes/login' for _, path, _, _ in self.calls)
 
     @property
     def url(self):
@@ -42,13 +49,24 @@ class KVHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def login(self, body):
+        if body != {'role': ROLE, 'jwt': JWT}:
+            return self.reply(403, {'errors': ['service account name not authorized']})
+        self.server.service_tokens.append('hvs.SERVICE-%d' % (len(self.server.service_tokens) + 1))
+        self.reply(200, {'auth': {'client_token': self.server.service_tokens[-1], 'lease_duration': self.server.lease}})
+
     def allowed(self, path):
+        if self.headers.get('X-Vault-Token') != TOKEN:
+            return path.startswith(self.server.service_may)
         return path.startswith(f'users/{self.server.entity}/') or path.startswith('team/')
 
     def handle_any(self):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
         self.server.calls.append((self.command, self.path, self.headers.get('X-Vault-Namespace'), body))
-        if self.headers.get('X-Vault-Token') != TOKEN:
+        if self.path == '/v1/auth/kubernetes/login':
+            return self.login(body)
+        self.server.sent_tokens.append(self.headers.get('X-Vault-Token'))
+        if self.headers.get('X-Vault-Token') not in (TOKEN, *self.server.service_tokens[-1:]):  # one live service token
             return self.reply(403, {'errors': ['permission denied']})
         if self.path == '/v1/auth/token/lookup-self':
             return self.reply(200, {'data': {'entity_id': self.server.entity, 'display_name': 'oidc-me'}})
@@ -68,8 +86,20 @@ class KVHandler(BaseHTTPRequestHandler):
     do_GET = do_POST = handle_any
 
 
+def give_identity(monkeypatch, folder, role=ROLE, jwt=JWT):
+    """The pod's own identity: a Kubernetes role and a projected token file."""
+    (folder / 'jwt').write_text(jwt)
+    monkeypatch.setenv('DEVBOX_BAO_JWT_FILE', str(folder / 'jwt'))
+    monkeypatch.setenv('DEVBOX_BAO_K8S_ROLE', role)
+
+
 @pytest.fixture
 def kv(tmp_path, monkeypatch):
+    role = settings_registry.BY_KEY['secrets.k8s_role']
+    for variable in (role.env, *role.aliases):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv('DEVBOX_BAO_JWT_FILE', str(tmp_path / 'no-jwt'))
+    monkeypatch.setattr(key_ref.service_login, '_tokens', {})
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setattr(Path, 'home', lambda: tmp_path)
     (tmp_path / '.vault-token').write_text(TOKEN)
@@ -106,7 +136,7 @@ def test_a_pasted_key_lands_at_the_personal_path_and_its_reference_resolves(kv, 
     assert ref == 'bao:secret/users/{entity}/devbox/providers/openrouter#api_key'
     assert fake.kv == {f'users/{ENTITY}/devbox/providers/openrouter': {'api_key': KEY}}
     assert key_ref.resolve(ref, key_ref.Bao(fake.url)) == KEY
-    assert key_ref.check([ref], key_ref.Bao(fake.url)) == {ref: {'state': 'found', 'detail': ''}}
+    assert key_ref.check([ref], key_ref.Bao(fake.url)) == {ref: {'state': 'found', 'detail': '', 'login': 'user'}}
     assert KEY not in capsys.readouterr().out
 
 
@@ -160,7 +190,7 @@ def test_the_operation_never_echoes_the_key(kv):
     result = key_ref.operation({'action': 'write', 'provider': 'p', 'key': KEY, 'addr': fake.url, 'label': 'Vault'})
     assert result == {'ref': providers.personal_ref('p')}
     checked = key_ref.operation({'action': 'check', 'refs': [result['ref']], 'addr': fake.url})
-    assert checked == {'keys': {result['ref']: {'state': 'found', 'detail': ''}}}
+    assert checked == {'keys': {result['ref']: {'state': 'found', 'detail': '', 'login': 'user'}}}
     assert KEY not in json.dumps(checked)
     with pytest.raises(ValueError):
         key_ref.operation({'action': 'read', 'addr': fake.url})
@@ -199,8 +229,8 @@ def test_a_key_saved_to_the_keychain_gives_its_reference(monkeypatch):
 
 def test_resolver_is_bundled_and_announced():
     from devbox.install import bootstrap, release
-    assert {'provider-key', 'keychain-ref'} <= set(release.FEATURES)
-    assert 'devbox/secrets/keychain.py' in bootstrap.BUNDLE_APP_FILES
+    assert {'provider-key', 'keychain-ref', 'provider-service-login'} <= set(release.FEATURES)
+    assert {'devbox/secrets/keychain.py', 'devbox/secrets/service_login.py'} <= set(bootstrap.BUNDLE_APP_FILES)
     assert {'devbox/secrets/key_ref.py', 'devbox/store/providers.py'} <= set(bootstrap.BUNDLE_APP_FILES)
 
 
@@ -219,5 +249,5 @@ def test_the_helper_bundle_alone_runs_the_operation(kv, tmp_path):
     done = subprocess.run([sys.executable, '-I', str(app / 'remote.py'), 'rpc'], input=json.dumps(request) + '\n',
                           env={'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path), 'DEVBOX_STATE_DIR': str(tmp_path / 'state')},
                           capture_output=True, text=True, cwd=tmp_path, timeout=60)
-    assert json.loads(done.stdout) == {'keys': {'bao:secret/team/llm#api_key': {'state': 'found', 'detail': ''}}}, done.stderr
+    assert json.loads(done.stdout) == {'keys': {'bao:secret/team/llm#api_key': {'state': 'found', 'detail': '', 'login': 'user'}}}, done.stderr
     assert KEY not in done.stdout + done.stderr
