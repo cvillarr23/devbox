@@ -5,9 +5,13 @@ viewer shows that session, and may come back once nobody else has shown it for R
 showing counts: two hidden viewers never close each other's terminals.
 
 A viewer is one page or app window. It reports over its own websocket and names itself on its terminals'
-URLs. This is plain state with no I/O: the server feeds it, calls `sweep` for what depends on time, and
-closes a terminal whose `evicted` event is set. Terminals that come from no known viewer (an older page, a
-terminal opened as a tab) count as showing while they are connected.
+URLs. Terminals that come from no known viewer (an older page, a terminal opened as a tab) count as showing
+while they are connected. This is plain state with no I/O: the server feeds it, calls `sweep` for what depends
+on time, and closes a terminal whose `evicted` event is set.
+
+A terminal that is on screen but unused for IDLE seconds goes view-only when another one of its session was used
+later: `view` is then the size to draw the session at, and it no longer counts for the session's size. So the
+one used last always stays a normal client. `changed` is set when `view` changes.
 """
 import asyncio
 import re
@@ -16,6 +20,7 @@ import time
 RECENT = 300        # seconds after another viewer's last showing before a hidden page may connect again
 RESUME = 30         # seconds a viewer whose socket dropped keeps its last report
 UNREPORTED = 10     # seconds a terminal waits for its viewer's first report before it counts as showing
+IDLE = 300          # seconds without a key, click or scroll after which a shown terminal may go view-only
 MAX_TERMINALS = 16  # sessions one viewer may report
 MAX_VIEWERS = 128   # open viewer sockets
 
@@ -36,11 +41,21 @@ def parse_report(message):
     return terminals
 
 
+def _smallest(sizes):
+    """The size Zellij gives a session with clients of SIZES, or None without any."""
+    return (min(c for c, _ in sizes), min(r for _, r in sizes)) if sizes else None
+
+
 class Terminal:
     """One connected terminal websocket. VIEWER is its viewer's id, or None when it names none."""
 
-    def __init__(self, session, viewer, now):
+    def __init__(self, session, viewer, now, can_watch=False):
         self.session, self.viewer, self.attached_at = session, viewer, now
+        self.can_watch = can_watch  # its Zellij has the read-only client
+        self.used_at = now
+        self.size = None   # the (columns, rows) its page has room for
+        self.view = None   # view-only: the (columns, rows) to draw the session at; None for a normal client
+        self.changed = asyncio.Event()
         self.evicted = asyncio.Event()
 
 
@@ -93,6 +108,7 @@ class TerminalViewers:
     def report(self, link, terminals):
         viewer = self.viewers.get(link.viewer)
         if viewer and viewer.link is link:
+            self._note_newly_shown(link.viewer, viewer.report, terminals)
             viewer.report = dict(terminals)
             self._settle()
 
@@ -115,8 +131,8 @@ class TerminalViewers:
 
     # --- terminals ---------------------------------------------------------
 
-    def attach(self, session, viewer_id=None):
-        terminal = Terminal(session, viewer_id, self.clock())
+    def attach(self, session, viewer_id=None, can_watch=False):
+        terminal = Terminal(session, viewer_id, self.clock(), can_watch)
         if viewer_id is not None:
             self._viewer(viewer_id)
         self.terminals.add(terminal)
@@ -125,6 +141,21 @@ class TerminalViewers:
 
     def detach(self, terminal):
         self.terminals.discard(terminal)
+        self._settle()
+
+    def used(self, terminal):
+        """The user typed, clicked or scrolled in TERMINAL. What that means for the others can wait for the sweep."""
+        terminal.used_at = self.clock()
+        if terminal.view:
+            self._settle()
+
+    def resized(self, terminal, size):
+        terminal.size = size
+        self._settle()
+
+    def cannot_watch(self, terminal):
+        """The read-only client did not start, so TERMINAL stays a normal one."""
+        terminal.can_watch = False
         self._settle()
 
     def blocked(self, session, viewer_id):
@@ -168,7 +199,41 @@ class TerminalViewers:
         for terminal in list(self.terminals):
             if self._terminal_must_go(terminal):
                 self._evict(terminal)
+        self._update_views()
         self._notify()
+
+    def _note_newly_shown(self, viewer_id, before, now_shown):
+        """Bringing a terminal on screen is using it. A viewer's first report, or its first after it was lost, tells
+        nothing new."""
+        if before is None:
+            return
+        for terminal in self.terminals:
+            if terminal.viewer == viewer_id and now_shown.get(terminal.session) and not before.get(terminal.session):
+                terminal.used_at = self.clock()
+
+    def _update_views(self):
+        sessions = {}
+        for terminal in self.terminals:
+            sessions.setdefault(terminal.session, []).append(terminal)
+        for terminals in sessions.values():
+            idle = self._idle_beside_another(terminals)
+            size = _smallest([t.size for t in terminals if t not in idle and t.size])
+            for terminal in terminals:
+                view = (size or terminal.size) if terminal in idle else None
+                if view != terminal.view:
+                    terminal.view = view
+                    terminal.changed.set()
+
+    def _idle_beside_another(self, terminals):
+        """Those of one session's TERMINALS that go view-only: shown, unused for IDLE, and not the last one used."""
+        shown = [t for t in terminals if self._on_screen(t)]
+        last = max(shown, key=lambda t: t.used_at, default=None)
+        return {t for t in shown if t is not last and t.can_watch and self.clock() - t.used_at >= IDLE}
+
+    def _on_screen(self, terminal):
+        if terminal.viewer is None or self._unreported(terminal):
+            return True
+        return bool(self.viewers[terminal.viewer].report.get(terminal.session))
 
     def _update_shown(self):
         before, self._shown, now = self._shown, self._who_shows(), self.clock()

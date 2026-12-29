@@ -2,6 +2,7 @@
 import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
@@ -29,10 +30,14 @@ async def _relay_pair(closed, env_type=None, terminal_ends=False, terminal=None)
     await upstream.start_server()
 
     async def relay(request):
-        return await server._relay_websocket(request, request.app['session'], str(upstream.make_url('/ws')), [], env_type, terminal)
+        return await server._relay_terminal(request, request.app['session'], str(upstream.make_url('/ws')), [], env_type, 'one', None)
     gateway_app = web.Application()
     gateway_app.router.add_get('/ws', relay)
     gateway_app['session'] = aiohttp.ClientSession()
+    gateway_app['viewers'] = registry = viewers.TerminalViewers()
+    gateway_app['runtime'] = SimpleNamespace(can_watch=lambda name: True)
+    if terminal:
+        registry.attach = lambda *args, **kwargs: terminal
     gateway = TestClient(TestServer(gateway_app))
     await gateway.start_server()
     return upstream, gateway

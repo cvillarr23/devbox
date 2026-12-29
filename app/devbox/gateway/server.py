@@ -61,6 +61,7 @@ from devbox.runtime import stats_push as pusher  # server.stats_push is the coll
 from devbox.runtime import status_hub
 from devbox.runtime import uploads
 from devbox.gateway import viewers as terminal_viewers
+from devbox.gateway.terminal_relay import MAX_MESSAGE, TerminalRelay
 from devbox.store import themes, work_items
 from devbox.install import updates
 from devbox.widgets import widgets
@@ -576,8 +577,8 @@ def _env_type(target_type):
     return target_type if target_type in telemetry_catalog.ENV_TYPES else 'other'
 
 
-async def _relay_websocket(request, client, url, protocols, env_type=None, terminal=None):
-    """Relay until either side ends, or until TERMINAL is evicted because another viewer shows its session."""
+async def _relay_websocket(request, client, url, protocols):
+    """Relay until either side ends."""
     async with client.ws_connect(url, protocols=protocols, max_msg_size=16*1024*1024) as upstream:
         downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=16*1024*1024, heartbeat=TERMINAL_HEARTBEAT)
         await downstream.prepare(request)
@@ -590,15 +591,10 @@ async def _relay_websocket(request, client, url, protocols, env_type=None, termi
                 elif message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.ERROR):
                     break
         tasks = [asyncio.create_task(relay(upstream, downstream)), asyncio.create_task(relay(downstream, upstream))]
-        if terminal:
-            tasks.append(asyncio.create_task(terminal.evicted.wait()))
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        if env_type and tasks[0].done() and not tasks[1].done():  # the terminal ended it: the client may reconnect
-            stats.count('perf.ws_reconnect', env_type=_env_type(env_type), side='server')
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        # The terminal first: a suspended phone answers no close, and waiting for it would hold the size.
         await upstream.close()
         await downstream.close()
         return downstream
@@ -609,11 +605,21 @@ async def _relay_terminal(request, client, url, protocols, env_type, session, vi
     registry = request.app['viewers']
     if await _stays_blocked(registry, session, viewer_id):
         return await _refuse_terminal(request, registry, protocols, session, viewer_id)
-    terminal = registry.attach(session, viewer_id)
+    terminal = registry.attach(session, viewer_id, can_watch=request.app['runtime'].can_watch(session))
+    relay = TerminalRelay(client, url, protocols, registry, terminal)
     try:
-        return await _relay_websocket(request, client, url, protocols, env_type, terminal)
+        await relay.connect()
+        downstream = web.WebSocketResponse(protocols=protocols, max_msg_size=MAX_MESSAGE, heartbeat=TERMINAL_HEARTBEAT)
+        await downstream.prepare(request)
+        await relay.run(downstream)
+        if relay.ended_by_terminal:  # the client may reconnect
+            stats.count('perf.ws_reconnect', env_type=_env_type(env_type), side='server')
     finally:
+        # The terminal first: a suspended phone answers no close, and waiting for it would hold the size.
+        await relay.close()
         registry.detach(terminal)
+    await downstream.close(code=relay.close_code)
+    return downstream
 
 
 async def _stays_blocked(registry, session, viewer_id):
@@ -649,7 +655,9 @@ async def _terminal_page(request, entry, port):
         status, content_type = upstream.status, upstream.headers.get('Content-Type', 'text/html')
     base = f'/static/v-{ASSET_TAG}'
     holder = 'tab-' + secrets.token_hex(8)
-    snippet = (f'<script type="module">import {{create}} from "{base}/ui/terminal/typing-lease.js";'
+    snippet = (f'<link rel="stylesheet" href="{base}/ui/theme/tokens.css">'  # for the view-only label
+               f'<script type="module" src="{base}/ui/terminal/view-only.js"></script>'
+               f'<script type="module">import {{create}} from "{base}/ui/terminal/typing-lease.js";'
                f'if (window.top === window) create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
     body = text.replace('</head>', snippet + '</head>', 1) if '</head>' in text else snippet + text
     response = web.Response(text=body, status=status, headers={'Content-Type': content_type, 'Cache-Control': 'no-store'},
@@ -1010,7 +1018,7 @@ def _refuse_agent_widget_write(request):
         raise widgets.AccessDenied("agents write widgets with 'devbox widget' (the widget operation), not this route")
 
 
-FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers', 'uploads')  # what /api/info lists for every gateway
+FEATURES = ('events-stream', 'answer', 'input', 'messages', 'links', 'ports', 'terminal-viewers', 'view-only-terminals', 'uploads')  # what /api/info lists for every gateway
 PING = 25  # seconds between stream heartbeats: under the usual 100 s proxy idle timeout
 
 

@@ -3,6 +3,8 @@
 // change. Background, foreground and cursor come from --term-bg and --term-fg; the 16 ANSI
 // colours come from the sets below. The terminal stays dark in the light theme, so light and
 // dark share one set and high contrast has its own.
+import {withTerminal} from '../terminal/with-terminal.js';
+
 const NORMAL = {
   black: '#1d2024', red: '#ff6b6b', green: '#5fd37a', yellow: '#e6b450', blue: '#6aaeff', magenta: '#c49bff', cyan: '#4fd6d6', white: '#d3d7dc',
   brightBlack: '#8a929b', brightRed: '#ff8f8f', brightGreen: '#8be59f', brightYellow: '#f4cd7c', brightBlue: '#92c4ff', brightMagenta: '#d9bcff', brightCyan: '#82e6e6', brightWhite: '#f4f6f8',
@@ -37,13 +39,7 @@ function currentTheme() {
   return terminalTheme(theme, cs.getPropertyValue('--term-bg').trim(), cs.getPropertyValue('--term-fg').trim());
 }
 
-// A terminal's xterm appears a moment after its iframe loads, so a fresh frame is retried briefly.
-function paint(frame, tries = 40) {
-  let term = null;
-  try { term = frame.contentWindow && frame.contentWindow.term; } catch { return; }  // cross-origin
-  if (term && term.options) term.options.theme = currentTheme();
-  else if (tries > 0) setTimeout(() => paint(frame, tries - 1), 250);
-}
+const paint = (frame) => withTerminal(() => frame.contentWindow, (term) => { term.options.theme = currentTheme(); });
 
 const paintAll = () => document.querySelectorAll('iframe').forEach((f) => paint(f));
 
