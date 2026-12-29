@@ -26,10 +26,15 @@
 //! | [`Gateway::typing`] | `POST /api/sessions/{name}/typing` |
 //! | [`Gateway::release_typing`] | `POST /api/sessions/{name}/typing/release` |
 //! | [`Gateway::events`] | `GET /api/events` |
+//! | [`Gateway::viewers`] | `GET /api/viewers`, a websocket |
+//! | [`Gateway::terminal`] | `/s/{uid}/ws`, a websocket |
 //!
 //! - No call is tried again. The gateway may have acted on a request whose answer got lost.
 //! - Redirects are never followed, because the token would go with them.
 //! - Proxies from the environment are not used.
+//! - Only the event stream and the viewers connect again by themselves. A terminal does not.
+//! - The crate's `log` features compile `trace!` out of the whole program: the websocket library would trace
+//!   the token and every key.
 //! - Times are epoch seconds.
 
 mod backoff;
@@ -38,17 +43,22 @@ mod events;
 mod gateway;
 pub mod model;
 mod rest;
+mod socket;
 mod sse;
 mod state;
+mod terminal;
 #[cfg(test)]
 mod testing;
+mod viewers;
 
 pub use error::Error;
 pub use events::{Event, Events, StreamStatus};
 pub use gateway::{Auth, Gateway, Secret};
-pub use model::{Info, Node, Session};
+pub use model::{Info, Node, Session, ViewerStates, Viewing};
 pub use rest::{
     AttentionAction, LinkOutcome, NewMessage, NewSession, PromptAnswer, QuestionAnswer, Snooze,
     SpawnRequest,
 };
 pub use state::State;
+pub use terminal::{Terminal, TerminalEvent, TerminalSender};
+pub use viewers::{Viewers, ViewersEvent};
