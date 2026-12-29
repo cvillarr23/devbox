@@ -20,7 +20,8 @@ import re
 TEMPLATES = {"claude": "claude/2.1.358", "codex": "codex/0.160"}
 
 # Named keys a delivery step may press, as the bytes the terminal expects.
-KEYS = {"ENTER": "\r", "TAB": "\t", "DOWN": "\x1b[B", "UP": "\x1b[A", "ESC": "\x1b"}
+KEYS = {"ENTER": "\r", "TAB": "\t", "DOWN": "\x1b[B", "UP": "\x1b[A", "ESC": "\x1b",
+        "PAGE_UP": "\x1b[5~", "CTRL_END": "\x1b[1;5F"}
 
 SIGNATURES = {
     "claude": {
@@ -377,6 +378,61 @@ def _check_question(screen, step):
     if start is None or _squash(_question_above(lines, start)) != _squash(step["expect_text"]):
         raise Mismatch("question not on screen")
     _check_options(lines, start, step)
+
+
+# --- a dialog taller than the pane ---
+#
+# Claude 2.1.358 then cuts the dialog's top off and says so above the key hints ("↑ 13 more lines").
+# Page Up scrolls it, with a badge over the last line shown and, at times, the user's last prompt
+# over the first. Ctrl+End, which the badge names, scrolls back down.
+_CUT_RE = re.compile(r"^\s*↑ \d+ more lines?\s*\n(\s*\n)*[^\n]*\besc to cancel\s*$", re.M)
+_SCROLLED_BADGE = "Waiting for your answer"
+
+
+def can_scroll(record, step, screen):
+    """Whether SCREEN shows STEP's dialog with its top cut off, so scrolling can show the rest.
+    Only the parts that are on screen are checked here, to not press keys in another program."""
+    if record.get("agent") != "claude" or not _CUT_RE.search(screen):
+        return False
+    if "review" in step or step.get("expect") == "review":
+        return any(_row_reads(forms, "Submit answers") for _, forms, _ in _row_forms(screen))
+    return "expect_text" in step and _shows_end_of(screen, step)
+
+
+def _shows_end_of(screen, step):
+    lines = screen.splitlines()
+    start = _menu_start(lines)
+    if start is None or not _squash(step["expect_text"]).endswith(_squash(_question_above(lines, start))):
+        return False
+    try:
+        _check_options(lines, start, step)
+    except Mismatch:
+        return False
+    return True
+
+
+def whole_dialog(screen):
+    """Whether SCREEN reaches up to the rule Claude draws above a dialog."""
+    lines = screen.splitlines()
+    start = _menu_start(lines)
+    return start is not None and any(_RULE_RE.match(line) for line in lines[:start])
+
+
+def join_scrolled(view, below):
+    """BELOW with the lines that VIEW, scrolled up from it, shows above it.
+    Mismatch when the two don't overlap, since lines between them could be missing."""
+    lines, known = view.splitlines(), below.splitlines()
+    badge = next((i for i, line in enumerate(lines) if _SCROLLED_BADGE in line), len(lines))
+    lines = [line.rstrip() for line in lines[:badge]]
+    known = [line.rstrip() for line in known]
+    if lines and lines[0].startswith("❯"):
+        lines = lines[1:]
+    if known and known[0].startswith("❯"):
+        known = known[1:]
+    for size in range(min(len(lines), len(known)), 1, -1):
+        if lines[-size:] == known[:size] and any(known[:size]):
+            return "\n".join(lines[:-size] + known)
+    raise Mismatch("the terminal is too short to show the whole dialog")
 
 
 def _expected_reviews(step):

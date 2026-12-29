@@ -1,0 +1,308 @@
+=== START
+  │ sessions with their own home, config and
+  │ socket folders in my scratch directory,
+  │ and never touch real sessions or the repo.
+  ❯ 1. Run it now (Recommended)
+       Takes about a minute. The plan is then
+       based on measured behaviour, including
+       what a watcher shows when no normal
+       client is attached.
+    2. Make it step 1 of the plan
+       Nothing runs until you approve. The
+       plan has to say what happens for each
+       possible result, and may need a second
+       approval.
+    3. Type something else
+ ↑ 9 more lines
+  enter to select · esc to cancel
+=== PAGE_UP
+❯ SCENARIO:four
+
+  │ The issue says to check first how `zellij
+  │ watch` affects a session's size and how a
+  │ watcher smaller than the session is drawn.
+  │ Plan mode blocks running that. May I run
+  │ it now? It would start throwaway 0.46.2
+  │ sessions with their own home, config and
+  │ socket folders in my scratch directory,
+  │ and never touch real sessions or the repo.
+  ❯ 1. Run it now (Recommended)
+       Takes about a minute. The plan is then
+       based on measured behaviour, including
+       what a watcher shows when no normal
+       client is attached.
+    2 Waiting for your answer (ctrl+end) ↓
+=== PAGE_UP
+ ▝▝   ▝▝   ~/probe
+
+
+❯ SCENARIO:four
+
+────────────────────────────────────────────────
+  Ask  Zellij test   Last viewer   Idle after
+   Wake key   Submit
+
+  │ The issue says to check first how `zellij
+  │ watch` affects a session's size and how a
+  │ watcher smaller than the session is drawn.
+  │ Plan mode blocks running that. May I run
+  │ it now? It would start throwaway 0.46.2
+  │ sessions with their own home, config and
+  │ s Waiting for your answer (ctrl+end) ↓
+=== CTRL_END
+  │ sessions with their own home, config and
+  │ socket folders in my scratch directory,
+  │ and never touch real sessions or the repo.
+  ❯ 1. Run it now (Recommended)
+       Takes about a minute. The plan is then
+       based on measured behaviour, including
+       what a watcher shows when no normal
+       client is attached.
+    2. Make it step 1 of the plan
+       Nothing runs until you approve. The
+       plan has to say what happens for each
+       possible result, and may need a second
+       approval.
+    3. Type something else
+ ↑ 9 more lines
+  enter to select · esc to cancel
+=== 2
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer
+   Idle after   Wake key   Submit
+
+  │ When the last viewer leaves a session,
+  │ what should happen to the size the
+  │ terminal was using at that moment?
+  ❯ 1. Keep the last size that a real viewer
+       asked for
+       No redraw when nobody is looking.
+    2. Go back to 200x50
+       Same as a fresh session.
+    3. Type something else
+
+  enter to select · esc to cancel
+=== 3
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer
+   Idle after   Wake key   Submit
+
+  │ When the last viewer leaves a session,
+  │ what should happen to the size the
+  │ terminal was using at that moment?
+    1. Keep the last size that a real viewer
+       asked for
+       No redraw when nobody is looking.
+    2. Go back to 200x50
+       Same as a fresh session.
+  ❯ 3. Type something else
+
+  enter to submit · esc to cancel
+=== a much longer answer that goes over several lines on a phone so that the review does not fit
+  Ask  Zellij test ✔   Last viewer
+   Idle after   Wake key   Submit
+
+  │ When the last viewer leaves a session,
+  │ what should happen to the size the
+  │ terminal was using at that moment?
+    1. Keep the last size that a real viewer
+       asked for
+       No redraw when nobody is looking.
+    2. Go back to 200x50
+       Same as a fresh session.
+  ❯ 3. a much longer answer that goes over
+       several lines on a phone so that the
+       review does not fit
+ ↑ 1 more line
+  enter to submit · esc to cancel
+=== ENTER
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after   Wake key   Submit
+
+  Which sessions should go idle?
+  ❯ 1. [ ] Workers
+           Sessions with a parent.
+    2. [ ] Project managers
+           Sessions with children.
+    3. [ ] Shells
+           No agent runs in them.
+    4. [ ] Type something else
+       Next
+
+  space to toggle · esc to cancel
+=== 1
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after ✔   Wake key   Submit
+
+  Which sessions should go idle?
+  ❯ 1. [✔] Workers
+           Sessions with a parent.
+    2. [ ] Project managers
+           Sessions with children.
+    3. [ ] Shells
+           No agent runs in them.
+    4. [ ] Type something else
+       Next
+
+  space to toggle · esc to cancel
+=== 2
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after ✔   Wake key   Submit
+
+  Which sessions should go idle?
+  ❯ 1. [✔] Workers
+           Sessions with a parent.
+    2. [✔] Project managers
+           Sessions with children.
+    3. [ ] Shells
+           No agent runs in them.
+    4. [ ] Type something else
+       Next
+
+  space to toggle · esc to cancel
+=== TAB
+
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after ✔   Wake key   Submit
+
+  │ Which key should wake an idle terminal,
+  │ given that the first key press is not
+  │ passed on to the agent?
+  ❯ 1. Any key
+       Simplest.
+    2. Enter only
+       Harder to hit by accident.
+    3. Type something else
+
+  enter to select · esc to cancel
+=== 3
+
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after ✔   Wake key   Submit
+
+  │ Which key should wake an idle terminal,
+  │ given that the first key press is not
+  │ passed on to the agent?
+    1. Any key
+       Simplest.
+    2. Enter only
+       Harder to hit by accident.
+  ❯ 3. Type something else
+
+  enter to submit · esc to cancel
+=== a much longer answer that goes over several lines on a phone so that the review does not fit
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after ✔   Wake key   Submit
+
+  │ Which key should wake an idle terminal,
+  │ given that the first key press is not
+  │ passed on to the agent?
+    1. Any key
+       Simplest.
+    2. Enter only
+       Harder to hit by accident.
+  ❯ 3. a much longer answer that goes over
+       several lines on a phone so that the
+       review does not fit
+
+  enter to submit · esc to cancel
+=== ENTER
+
+  Zellij test:  Make it step 1 of the plan
+  Last viewer:  a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+  Idle after:   Workers, Project managers
+  Wake key:     a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+
+  ❯ 1. Submit answers
+    2. Cancel
+ ↑ 3 more lines
+  enter to select · esc to cancel
+=== PAGE_UP
+
+
+❯ SCENARIO:four
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after ✔   Wake key ✔   Submit
+
+  Zellij test:  Make it step 1 of the plan
+  Last viewer:  a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+  Idle after:   Workers, Project managers
+  Wake key:     a much longer answer that goes
+      Waiting for your answer (ctrl+end) ↓ ne
+=== CTRL_END
+
+  Zellij test:  Make it step 1 of the plan
+  Last viewer:  a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+  Idle after:   Workers, Project managers
+  Wake key:     a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+
+  ❯ 1. Submit answers
+    2. Cancel
+ ↑ 3 more lines
+  enter to select · esc to cancel
+=== PAGE_UP
+
+
+❯ SCENARIO:four
+
+────────────────────────────────────────────────
+  Ask  Zellij test ✔   Last viewer ✔
+   Idle after ✔   Wake key ✔   Submit
+
+  Zellij test:  Make it step 1 of the plan
+  Last viewer:  a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+  Idle after:   Workers, Project managers
+  Wake key:     a much longer answer that goes
+      Waiting for your answer (ctrl+end) ↓ ne
+=== CTRL_END
+
+  Zellij test:  Make it step 1 of the plan
+  Last viewer:  a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+  Idle after:   Workers, Project managers
+  Wake key:     a much longer answer that goes
+                over several lines on a phone
+                so that the review does not
+                fit
+
+  ❯ 1. Submit answers
+    2. Cancel
+ ↑ 3 more lines
+  enter to select · esc to cancel
+=== 1
+

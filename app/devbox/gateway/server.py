@@ -1606,8 +1606,10 @@ async def _run_user_action(request, name, pane, data, action, args, fields):
              'policy': request.app['user_actions'], 'target': '%s:%s' % (name, pane), 'action': action,
              'prompt_type': None, **_desktop_client(request), **fields}
 
-    def log(result, prompt_type=None):
+    def log(result, prompt_type=None, typed=None):
         record = {**audit, 'prompt_type': prompt_type or ('input' if action == 'input' else None), 'result': result}
+        if typed:
+            record['typed'] = _capped(typed)
         for session in (name, pm) if pm else (name,):
             events.append(session, 'user_action', **record)
 
@@ -1635,15 +1637,20 @@ async def _run_user_action(request, name, pane, data, action, args, fields):
                                'result': 'delivered', 'via': via})
         return web.json_response({'result': 'delivered'})
     if outcome == 'stale':
-        log('stale', prompt_type)
-        return web.json_response({'error': 'stale', 'prompt': result.get('prompt'), 'reason': result.get('reason')},
-                                 status=409)
+        log('stale', prompt_type, result.get('typed'))
+        return web.json_response({'error': 'stale', 'prompt': result.get('prompt'), 'reason': result.get('reason'),
+                                  **_typed(result)}, status=409)
     if outcome == 'busy':
         log('busy', prompt_type)
         return web.json_response({'error': 'busy', 'reason': result.get('reason')}, status=423)
     reason = str(result.get('reason') or 'failed')
-    log('failed:' + reason, prompt_type)
-    return web.json_response({'error': reason}, status=503)
+    log('failed:' + reason, prompt_type, result.get('typed'))
+    return web.json_response({'error': reason, **_typed(result)}, status=503)
+
+
+def _typed(result):
+    """What an undelivered answer had typed. An older helper doesn't say, and the dashboard must not guess."""
+    return {'typed': result['typed']} if isinstance(result.get('typed'), list) else {}
 
 
 async def bao_status(request):

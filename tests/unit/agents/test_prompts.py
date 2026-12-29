@@ -542,6 +542,17 @@ def test_plan_approval_where_claude_offers_auto_mode():
 
 # --- recorded at phone width: 48 columns -------------------------------------
 
+def test_dialogs_recorded_at_48_columns_resolve():
+    shown = {0: screen("claude-permission-48x40.txt")}
+    assert [keys(PERMISSION, {"choice": c}, shown) for c in ("yes", "always", "no")] == [["1"], ["2"], ["4"]]
+    assert keys(PERMISSION, {"choice": "no_note", "text": "x"}, shown) == ["DOWN"] * 3 + ["TAB", "x", "ENTER"]
+    for name in ("claude-plan-48x40.txt", "claude-plan-48x22.txt"):
+        assert [keys(PLAN, {"choice": c}, {0: screen(name)}) for c in ("yes_auto", "yes_manual")] == [["1"], ["2"]]
+        assert keys(PLAN, {"choice": "feedback", "text": "x"}, {0: screen(name)}) == ["3", "x", "ENTER"]
+    assert keys({"agent": "claude", "type": "trust"}, {"choice": "trust"},
+                {0: screen("claude-trust-48x40.txt")}) == ["DOWN", "ENTER"]
+
+
 def odd_question():
     """A path broken mid-word, a numbered list, a table, and a description that starts with a number."""
     return json.loads((CLAUDE / "walks/questions.json").read_text())["odd"]

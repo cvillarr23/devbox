@@ -154,6 +154,16 @@ test('a stale answer that names a screen mismatch says so',()=>{
   assert.match(M.answerOutcome(409,{reason:'prompt changed',prompt:null}).message,/prompt changed/);
 });
 
+test('an undelivered answer says what was typed',()=>{
+  const stale=typed=>M.answerOutcome(409,{reason:'question not on screen',prompt:{id:'0-5'},typed}).message;
+  assert.match(stale([]),/nothing was typed/);
+  assert.match(stale(['Size: Small','Color: Red']),/typed: Size: Small; Color: Red\. Finish it in the terminal/);
+  assert.doesNotMatch(stale(undefined),/nothing was typed/);  // an older helper doesn't say
+  const failed=M.answerOutcome(503,{error:'could not read pane 0',typed:['Size: Small']});
+  assert.equal(failed.kind,'error');assert.match(failed.message,/could not read pane 0.*Size: Small/);
+  assert.equal(M.answerOutcome(503,{error:'target offline'}).kind,'offline');
+});
+
 test('message threads list the PM first, then unread children',()=>{
   const s=snap([node('pm','idle',['a','b']),node('a','idle',[],{title:'alpha'}),node('b','idle',[],{title:'beta',unread:2})]);
   assert.deepEqual(M.messageThreads(s).map(t=>[t.name,t.unread]),[['pm',0],['b',2],['a',0]]);

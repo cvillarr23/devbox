@@ -55,7 +55,7 @@ async function chooseAnswer(key, prompt, node, choice, text) {
 }
 
 // POST the answer; map the outcome onto the card (KEY: the card the tree shows, PROMPT: what it shows now).
-// A stale answer typed nothing.
+// The message of an undelivered answer says what was typed before it stopped.
 async function submitAnswer(key, prompt, node, body) {
   const answerKey = keyOf(node, prompt);
   if ((statuses[answerKey] || {}).sending || !node) return;

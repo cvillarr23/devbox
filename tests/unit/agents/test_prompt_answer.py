@@ -177,27 +177,75 @@ class Walk(FakeTerm):
             assert self.frames[self.at][0] == key
         return True
 
+    @property
+    def typed(self):
+        return [k for k in self.keys if k not in ("PAGE_UP", "CTRL_END")]
+
 
 WALKS = SCREENS.parent / "walks"
 LONG = "a much longer answer that goes over several lines on a phone so that the review does not fit"
 
 
-def asked(name):
-    """(record, answers) of a recorded walk."""
+def asked(name, first=""):
+    """(record, answers) of a recorded walk. FIRST goes before the first question's text."""
     questions = json.loads((WALKS / "questions.json").read_text())[name]
+    questions[0]["question"] = first + questions[0]["question"]
     picks = [[o["label"] for o in q["options"][:2]] if q["multiSelect"] else {"text": LONG} if i % 2
              else q["options"][1]["label"] for i, q in enumerate(questions)]
     record = agent_state.write_prompt("s1", "0", "claude", "question", question={"questions": questions})
     return record, {"answers": {q["question"]: pick for q, pick in zip(questions, picks)}}
 
 
-@pytest.mark.parametrize("size", ["160x50", "48x40", "48x22"])
+@pytest.mark.parametrize("size", ["160x50", "48x40", "48x22", "48x16"])
 def test_four_wrapped_questions_are_answered_from_start_to_review(size):
     term = Walk("question-four-" + size)
     record, given = asked("four")
     assert answer(term, record["id"], given)["result"] == "delivered"
-    assert term.keys == ["2", "3", LONG, "ENTER", "1", "2", "TAB", "3", LONG, "ENTER", "1"]
+    assert term.typed == ["2", "3", LONG, "ENTER", "1", "2", "TAB", "3", LONG, "ENTER", "1"]
     assert term.at == len(term.frames) - 1
+    assert ("PAGE_UP" in term.keys) == (size == "48x16")
+
+
+def test_a_question_cut_off_at_the_top_is_read_by_scrolling():
+    term = Walk("question-paragraphs-48x14")
+    record, given = asked("paragraphs")
+    assert answer(term, record["id"], given)["result"] == "delivered"
+    assert term.typed == ["2"] and term.keys[-2:] == ["CTRL_END", "2"]
+
+
+@pytest.mark.parametrize("name, size", [("four", "48x16"), ("paragraphs", "48x14")])
+def test_a_cut_off_question_with_another_beginning_is_refused_and_scrolled_back(name, size):
+    term = Walk("question-%s-%s" % (name, size))
+    record, given = asked(name, first="Unlike before: ")
+    result = answer(term, record["id"], given)
+    assert (result["result"], result["typed"], term.typed) == ("stale", [], [])
+    assert term.keys[-1] == "CTRL_END"
+
+
+def test_a_cut_off_dialog_that_changes_while_it_is_read_gets_nothing():
+    term = Walk("question-paragraphs-48x14")
+    term.frames[[key for key, _ in term.frames].index("CTRL_END")][1] = screen("idle")
+    record, given = asked("paragraphs")
+    result = answer(term, record["id"], given)
+    assert (result["result"], term.typed) == ("stale", [])
+
+
+def test_a_cut_off_dialog_that_cannot_scroll_is_refused():
+    term = Walk("question-paragraphs-48x14")
+    term.press = lambda pane, keys: term.keys.extend(keys) or True
+    record, given = asked("paragraphs")
+    result = answer(term, record["id"], given)
+    assert (result["result"], term.keys) == ("stale", ["PAGE_UP", "CTRL_END"])
+
+
+def test_an_answer_that_stops_part_way_says_what_was_typed():
+    term = Walk("question-four-48x40")
+    tab3 = [key for key, _ in term.frames].index("ENTER")
+    term.frames[tab3][1] = screen("idle")
+    record, given = asked("four")
+    result = answer(term, record["id"], given)
+    assert result["result"] == "stale" and result["typed"] == [
+        "Zellij test: Make it step 1 of the plan", "Last viewer: Type something", "Last viewer: " + LONG]
 
 
 def test_a_redrawing_screen_is_looked_at_again_before_refusing():
@@ -490,6 +538,20 @@ async def test_stale_answer_is_409_with_the_current_prompt_and_audited(dashboard
     assert body["error"] == "stale" and body["prompt"]["id"] == record["id"]
     assert client.term.keys == [] and audit("s1")[0]["result"] == "stale"
     assert client.published == []
+
+
+@pytest.mark.parametrize("result, status", [("stale", 409), ("failed", 503)])
+@pytest.mark.asyncio
+async def test_what_a_stopped_answer_typed_reaches_the_dashboard_and_the_audit(dashboard, result, status):
+    client, rt, _ = dashboard
+    stopped = {"result": result, "reason": "question not on screen", "prompt_type": "question"}
+    rt.remotes["far"] = FakeRemote(release.FEATURES, {**stopped, "typed": ["Size: Small"]})
+    r = await post(client, "/api/sessions/far/prompts/0-3/answer", {"answers": {}})
+    assert r.status == status and (await r.json())["typed"] == ["Size: Small"]
+    assert audit("far")[-1]["typed"] == ["Size: Small"]
+    rt.remotes["far"] = FakeRemote(release.FEATURES, stopped)  # an older helper doesn't say
+    r = await post(client, "/api/sessions/far/prompts/0-3/answer", {"answers": {}})
+    assert "typed" not in await r.json()
 
 
 @pytest.mark.asyncio
