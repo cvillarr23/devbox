@@ -20,3 +20,12 @@ def _github_health():
     github_health.reset()
     yield
     github_health.reset()
+
+
+@pytest.fixture(autouse=True)
+def _no_provider_env(monkeypatch):
+    """A provider session exports its provider's settings to the shell: each test starts without them; a test
+    that needs one sets it itself."""
+    from devbox.runtime.spawn import provider_env
+    for name in provider_env({}, {'model': 'm', 'small_model': 's', 'base_url': 'https://example.com'}, ''):
+        monkeypatch.delenv(name, raising=False)
