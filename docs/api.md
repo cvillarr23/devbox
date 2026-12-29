@@ -551,6 +551,7 @@ The desktop app does not need these; `server.py` has the details.
 | `GET /api/providers/{id}/models` | a provider's models |
 | `GET /api/providers/{id}/spend` | what a provider's key has spent of its spending limit |
 | `PUT /api/providers/{id}` | add or replace a provider |
+| `POST /api/providers/{id}/move-key` | move a provider's key from the user's OpenBao or Vault path to devbox's own |
 | `DELETE /api/providers/{id}` | remove a provider |
 | `GET /api/doctor` | the gateway's `devbox doctor` |
 | `GET /api/settings` | gateway settings and their sources |

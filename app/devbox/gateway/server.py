@@ -2051,7 +2051,7 @@ async def provider_spend_view(request):
 
 async def edit_provider(request):
     """PUT /api/providers/{id}: add or replace a provider in local.toml. A pasted `api_key` is saved
-    to the user's own OpenBao or Vault path first, or with `api_key_store: keychain` to the Mac's Keychain,
+    to devbox's or the user's own OpenBao or Vault path first, or with `api_key_store: keychain` to the Mac's Keychain,
     and only its reference is kept. DELETE removes
     one the dashboard added. Both take `base_version`. The body is never logged."""
     _user_action(request)
@@ -2090,6 +2090,57 @@ async def _save_provider(rt, ident, body):
     return config
 
 
+async def move_provider_key(request):
+    """POST /api/providers/{id}/move-key: copy the provider's key from the user's OpenBao or Vault path to devbox's
+    own and use it from there. `remove_old` also deletes the user's copy; `base_version` as for edit_provider. The
+    answer is the listing with `moved`: {ref, old_copy: removed or kept, detail}."""
+    _user_action(request)
+    rt, ident, body = request.app['runtime'], request.match_info['id'], await request.json()
+    if not isinstance(body, dict):
+        raise ValueError('Body must be a JSON object')
+    ref = await _move_key(rt, ident, body.get('base_version'))
+    print('Provider %s key moved via %s to %s' % (ident, _policy(request), ref), flush=True)
+    moved = {'ref': ref, **(await _old_copy(rt, ident, body.get('remove_old') is True))}
+    return web.json_response({**await _providers_listing(rt), 'moved': moved})
+
+
+async def _move_key(rt, ident, base_version):
+    """Copy the key, then point the provider at the copy. The old copy stays until the provider uses the new one."""
+    listing = await asyncio.to_thread(providers.describe)
+    row = next((row for row in listing['providers'] if row['id'] == ident), None)
+    if row is None or not _movable(row):
+        raise ValueError("%s has no key to move: only a provider added in the dashboard, with its key at your personal "
+                         "path, can move to devbox's own path (secrets.provider_path)" % ident)
+    version = base_version or listing['version']
+    providers.check_version(version)  # before the key goes anywhere
+    ref = (await _provider_keys(rt, {'action': 'move', 'provider': ident}))['ref']
+    try:
+        await asyncio.to_thread(providers.save, ident, {**row['config'], 'key': ref}, version)
+    except (providers.Conflict, ValueError, OSError) as exc:
+        raise RuntimeError('The key was copied to %s, but the provider still uses your copy: %s' % (ref, exc)) from None
+    return ref
+
+
+def _movable(row):
+    return ('error' not in row and row['source'] == 'dashboard' and bool(providers.own_path())
+            and row['config'].get('key') == providers.personal_ref(row['id']))
+
+
+async def _old_copy(rt, ident, remove):
+    """What became of the user's copy after a move. A failed delete is reported, not raised: the move is done."""
+    old = providers.personal_ref(ident)
+    if not remove:
+        return {'old_copy': 'kept', 'detail': ''}
+    users = sorted(name for name, config in providers.load().items() if config.get('key') == old)
+    if users:
+        return {'old_copy': 'kept', 'detail': '%s still uses it' % ', '.join(users)}
+    try:
+        await _provider_keys(rt, {'action': 'remove-personal', 'provider': ident})
+    except (HelperTooOld, TargetOffline, ValueError, RuntimeError, OSError, asyncio.TimeoutError) as exc:
+        return {'old_copy': 'kept', 'detail': str(exc) or 'timed out'}
+    return {'old_copy': 'removed', 'detail': ''}
+
+
 def _key_store(store):
     """Where a pasted key goes: None for the OpenBao or Vault path, 'keychain' on a native Mac."""
     if store not in (None, 'keychain'):
@@ -2100,7 +2151,9 @@ def _key_store(store):
 
 
 def _store_name(store):
-    return 'the Keychain' if store == 'keychain' else 'your %s path' % secrets_config.label()
+    if store == 'keychain':
+        return 'the Keychain'
+    return "devbox's own %s path" % secrets_config.label() if providers.own_path() else 'your %s path' % secrets_config.label()
 
 
 async def _save_key(rt, store, ident, pasted):
@@ -2126,22 +2179,40 @@ async def _providers_listing(rt, keys=True):
     states = await _key_states(rt, refs) if keys else {}
     for row in listing['providers']:
         row['key_state'] = states.get(row['config'].get('key') or '') if 'error' not in row else None
+        row['movable'] = _movable(row)
     return {**listing, 'presets': providers.PRESETS,
             'secrets': {'available': bool(secrets_config.addr()), 'label': secrets_config.label(),
-                        'keychain': keychain.available()}}
+                        'keychain': keychain.available(), 'provider_path': providers.own_path()}}
 
 
 async def _key_states(rt, refs):
     """key_ref.check's answer for REFS: bao references where the OpenBao login lives, the rest here."""
     stored = [ref for ref in refs if ref.startswith('bao:')]
     states = await _local_key_states([ref for ref in refs if ref not in stored])
-    if stored:
-        try:
-            states.update((await asyncio.wait_for(_provider_keys(rt, {'action': 'check', 'refs': stored}),
-                                                  KEY_CHECK_TIMEOUT))['keys'])
-        except (HelperTooOld, TargetOffline, ValueError, RuntimeError, OSError, asyncio.TimeoutError) as exc:
-            states.update({ref: {'state': 'error', 'detail': str(exc) or 'timed out'} for ref in stored})
-    return states
+    return {**states, **(await _stored_key_states(rt, stored))}
+
+
+async def _stored_key_states(rt, refs):
+    if not refs:
+        return {}
+    try:
+        return (await asyncio.wait_for(_provider_keys(rt, {'action': 'check', 'refs': refs}), KEY_CHECK_TIMEOUT))['keys']
+    except HelperTooOld as exc:
+        return await _states_on_an_old_helper(rt, refs, exc)
+    except (TargetOffline, ValueError, RuntimeError, OSError, asyncio.TimeoutError) as exc:
+        return _all_failed(refs, exc)
+
+
+async def _states_on_an_old_helper(rt, refs, exc):
+    """A helper that can't read devbox's own path can still check the other references."""
+    others = [ref for ref in refs if not providers.is_own(ref)]
+    if len(others) == len(refs):
+        return _all_failed(refs, exc)
+    return {**_all_failed([ref for ref in refs if ref not in others], exc), **(await _stored_key_states(rt, others))}
+
+
+def _all_failed(refs, exc):
+    return {ref: {'state': 'error', 'detail': str(exc) or 'timed out'} for ref in refs}
 
 
 async def _local_key_states(refs):
@@ -2608,6 +2679,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/providers', providers_view)
     app.router.add_get('/api/providers/{id}/models', provider_models_view)
     app.router.add_get('/api/providers/{id}/spend', provider_spend_view)
+    app.router.add_post('/api/providers/{id}/move-key', move_provider_key)
     app.router.add_route('PUT', '/api/providers/{id}', edit_provider)
     app.router.add_route('DELETE', '/api/providers/{id}', edit_provider)
     app.router.add_get('/api/doctor', doctor)
