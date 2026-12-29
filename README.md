@@ -160,11 +160,12 @@ or create a new session afterwards.
 
 `--roo-coder` is a deprecated no-op that prints a warning.
 
-The installer runs only when you invoke `devbox-setup-home --dotfiles`, never
-automatically at startup, and devbox never downloads private repos. No private
+The installer runs only when you invoke `devbox-setup-home --dotfiles` or press
+Sync or Run installer in Settings → System → Dotfiles, never automatically at startup, and devbox never downloads private repos. No private
 dotfiles, Git credentials, secrets, or Roo Coder source are included in the
-public image. Copy a checkout without its `.git` directories, or mount it using
-your own configuration.
+public image. Clone or copy the checkout yourself, or mount it using your own
+configuration. A copy without its `.git` directory works for the installer, but
+[status and sync](docs/guide/dotfiles.md) need a Git clone.
 
 The shell setup keeps the image's Claude launcher working and uses the local
 `devbox` CLI instead of a dotfiles shortcut to a separate host. Agent settings,

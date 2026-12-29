@@ -11,7 +11,7 @@
     {id: 'widgets', label: 'Widgets', icon: 'board', summary: 'Sidebar widgets and their order'},
     {id: 'integrations', label: 'Integrations', icon: 'plug', summary: 'GitHub, Jira, Vault, environments, providers'},
     {id: 'privacy', label: 'Privacy & security', icon: 'user', summary: 'Telemetry, sign-in and access'},
-    {id: 'system', label: 'System', icon: 'wrench', summary: 'Updates, about, restart'},
+    {id: 'system', label: 'System', icon: 'wrench', summary: 'Updates, dotfiles, about, restart'},
   ];
   const DEFAULT = 'general';
 
@@ -153,6 +153,13 @@
       words: 'security auth token rotate access listener',
     },
     {id: 'updates', category: 'system', title: 'Updates', kind: 'updates', words: 'version release check now'},
+    {
+      id: 'dotfiles',
+      category: 'system',
+      title: 'Dotfiles',
+      kind: 'dotfiles',
+      words: 'dotfiles sync pull installer git',
+    },
     {id: 'about', category: 'system', title: 'About', kind: 'about', words: 'version install log doctor'},
     {id: 'restart', category: 'system', title: 'Restart gateway', kind: 'restart', words: 'restart gateway'},
   ];
@@ -172,6 +179,7 @@
     Secrets: 'vault',
     Telemetry: 'telemetry',
     Updates: 'updates',
+    Dotfiles: 'dotfiles',
   };
   // Settings that land on another card than their section's: Claude's own settings, and Messages split up.
   const KEY_CARD = {

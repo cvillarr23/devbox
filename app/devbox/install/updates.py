@@ -185,13 +185,15 @@ def safe_moment(rt, now=None):
     """(True, '') when an update would interrupt nothing, else (False, why not).
 
     No agent works or waits on a prompt, nobody is typing into a session, no session is
-    starting, and the time is inside updates.window when one is set.
+    starting, no dotfiles sync runs, and the time is inside updates.window when one is set.
     """
     for name, node in list(rt.hub.nodes.items()):
         if node.get('state') in ('working', 'waiting') or node.get('prompts'):
             return False, '%s is %s' % (name, 'waiting on a prompt' if node.get('prompts') else node['state'])
         if node.get('typing'):
             return False, 'someone is typing into %s' % name
+    if getattr(rt, 'dotfiles', None) and rt.dotfiles.running:
+        return False, 'a dotfiles %s is running' % rt.dotfiles.running['kind']
     if rt.spawning or any(entry.get('connection') == 'starting' for entry in list(rt.sessions.values())):
         return False, 'a session is starting'
     local = time.localtime(time.time() if now is None else now)

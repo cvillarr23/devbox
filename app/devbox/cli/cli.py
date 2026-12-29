@@ -8,6 +8,7 @@ import re
 import socket
 import subprocess
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -491,6 +492,24 @@ def run_update(args):
     if not args.yes and input('Install devbox %s now? [y/N] ' % latest['version']).strip().lower() not in ('y', 'yes'):
         return 1
     return _run_installer(latest['version'], latest.get('verified'))
+
+
+def run_dotfiles(args):
+    """devbox dotfiles status: what Settings > Dotfiles shows. A sync runs the user's code, so only the page starts one."""
+    info = request('/api/dotfiles' + ('?refresh=1' if args.refresh else ''))
+    print(info['text'])
+    for name in info.get('files', []):
+        print('  ' + name)
+    hidden = info.get('file_count', 0) - len(info.get('files', []))
+    if hidden > 0:
+        print('  and %d more' % hidden)
+    if info.get('checked_at'):
+        print('Last checked %s' % time.strftime('%Y-%m-%d %H:%M', time.localtime(info['checked_at'])))
+    if info.get('running'):
+        print('Now: %s' % info['running']['step'])
+    elif info.get('last'):
+        print('Last %s: %s' % (info['last']['kind'], info['last']['message']))
+    return 0
 
 
 def _run_installer(version, verified):
@@ -1653,6 +1672,9 @@ def main():
         update.add_argument('--yes', action='store_true', help='install without asking')
         update.add_argument('--force', action='store_true', help='install even while an agent is working')
         update.add_argument('--allow-unverified', action='store_true', help='install a release without signed checksums')
+        dotfiles = sub.add_parser('dotfiles', help='whether the dotfiles checkout on the gateway\'s machine is up to date')
+        status = dotfiles.add_subparsers(dest='action', required=True).add_parser('status')
+        status.add_argument('--refresh', action='store_true', help='fetch first')
         env = sub.add_parser('env').add_subparsers(dest='action', required=True)
         env.add_parser('list')
         env.add_parser('bootstrap').add_argument('name')
@@ -1727,6 +1749,8 @@ def main():
         name_command(args.command, args)
         if args.command == 'update':
             sys.exit(run_update(args))
+        if args.command == 'dotfiles':
+            sys.exit(run_dotfiles(args))
         if args.command == 'wait':
             sys.exit(run_wait(args))
         if args.command == 'report':

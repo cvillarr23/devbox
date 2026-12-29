@@ -9,6 +9,7 @@ How to use devbox's features, one page each. Settings and environment variables 
 - [GitHub login](github.md): logging the gateway's `gh` in from Settings.
 - [Secrets and logins](secrets.md): OpenBao or Vault, OIDC logins, elevated access, privileged SSH.
 - [Updates](updates.md): checking for and applying releases.
+- [Dotfiles](dotfiles.md): whether this machine's dotfiles are up to date, and syncing them.
 - [Push notifications](notifications.md): ntfy.
 - [Session usage](usage.md): token usage and the cost estimate, and `devbox stats` for usage, cost and reliability over days.
 - [Cheap restarts](cheap-restarts.md): hand-off, then `/clear`.

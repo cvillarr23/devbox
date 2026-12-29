@@ -214,7 +214,7 @@ CLI_COMMANDS = ("todo.add", "todo.start", "todo.done", "todo.block", "todo.compl
                 "widget.get", "widget.set", "widget.patch", "succeed", "session.set", "wait-ci", "watch.child",
                 "watch.pr", "watch.run", "watch.list", "watch.cancel", "attention.dismiss", "attention.snooze", "attention.seen", "attention.unseen",
                 "attention.workflow", "merge-ok", "doctor", "report", "stats",
-                "telemetry.on", "telemetry.off", "telemetry.status", "update", "env.list", "env.bootstrap", "forward", "spawn", "models",
+                "telemetry.on", "telemetry.off", "telemetry.status", "update", "dotfiles.status", "env.list", "env.bootstrap", "forward", "spawn", "models",
                 "kill", "adopt", "detach",
                 "events", "prompts", "wait", "msg.send", "msg.config", "msg.inbox", "msg.ack", "msg.who",
                 "notes.cat", "notes.append", "notes.write", "open", "other")

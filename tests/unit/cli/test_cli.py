@@ -487,3 +487,18 @@ def test_spawn_names_the_provider_model_on_stderr(monkeypatch, capsys):
     monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'spawn', '--provider', 'or', '--model', 'auto', '--prompt', 'go'])
     cli.main()
     assert capsys.readouterr() == ('kid\nu\n', 'devbox: model: acme/better on or\n')
+
+
+def test_dotfiles_status_prints_what_the_page_shows(monkeypatch, capsys):
+    asked = []
+    info = {'text': '3 commits behind origin/main. 3 files have uncommitted changes.', 'files': ['zshrc', 'vimrc'],
+            'file_count': 3, 'checked_at': 1700000000, 'running': None,
+            'last': {'kind': 'sync', 'message': 'Pulled 2 commits. The installer failed (exit 1).'}}
+    monkeypatch.setattr(cli, 'request', lambda path, data=None: asked.append(path) or info)
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'dotfiles', 'status', '--refresh'])
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+    out = capsys.readouterr().out
+    assert exit_.value.code == 0 and asked == ['/api/dotfiles?refresh=1']
+    assert '3 commits behind' in out and '  vimrc\n  and 1 more\n' in out and 'Last checked 2023-11-1' in out
+    assert 'Last sync: Pulled 2 commits. The installer failed (exit 1).' in out

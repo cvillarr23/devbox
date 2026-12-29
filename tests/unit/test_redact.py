@@ -63,3 +63,9 @@ def test_redaction_is_idempotent():
     text = '\n'.join(SECRETS) + '\n/Users/ada x@y.com'
     once = redact.redact(text, mask_urls=True)
     assert redact.redact(once, mask_urls=True) == once
+
+
+@pytest.mark.parametrize('login', ['ada:hunter2@', 'hunter2@', 'ada:p@hunter2@'])
+def test_a_login_in_a_url_is_removed(login):
+    out = redact.redact("unable to access 'https://%sgit.example.com/ada/dots.git/'" % login)
+    assert out == "unable to access 'https://git.example.com/ada/dots.git/'"

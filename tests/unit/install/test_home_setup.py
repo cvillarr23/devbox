@@ -4,6 +4,7 @@ import pytest
 
 from devbox.install import home_setup
 from devbox.install.home_setup import main, run_installer, setup
+from devbox.store import settings_registry
 
 
 @pytest.fixture(autouse=True)
@@ -196,3 +197,38 @@ def test_zshenv_puts_go_bin_on_path(tmp_path):
     setup(tmp_path)
     zshenv = (tmp_path / '.zshenv').read_text()
     assert '$HOME/go/bin' in zshenv and '$HOME/.local/bin' in zshenv  # user-installed tools (dotfiles)
+
+
+@pytest.fixture
+def outside_a_session(monkeypatch):
+    monkeypatch.delenv('ZELLIJ_SESSION_NAME', raising=False)
+
+
+def test_setup_records_the_checkout_for_the_dashboard(tmp_path, monkeypatch, outside_a_session):
+    repo = tmp_path / 'dots'
+    make_dotfiles(repo)
+    run_main(monkeypatch, tmp_path, '--dotfiles', str(repo), '--dotfiles-arg=--no-roo', '--dotfiles-arg', 'a b')
+    assert settings_registry.get('dotfiles.path') == str(repo)
+    assert settings_registry.get('dotfiles.installer') == 'install.sh'
+    assert settings_registry.get('dotfiles.installer_args') == "--no-roo 'a b'"
+
+
+@pytest.mark.parametrize('variable', ['DEVBOX_SESSION', 'ZELLIJ_SESSION_NAME'])
+def test_setup_in_a_session_records_nothing(tmp_path, monkeypatch, capsys, outside_a_session, variable):
+    """An agent may be the caller there, and the checkout decides whose code a sync runs."""
+    repo = tmp_path / 'dots'
+    make_dotfiles(repo)
+    monkeypatch.setenv(variable, 'one')
+    run_main(monkeypatch, tmp_path, '--dotfiles', str(repo))
+    assert settings_registry.get('dotfiles.path') == '' and 'Settings' in capsys.readouterr().out
+
+
+def test_setup_keeps_another_checkout_and_a_failed_one_is_not_recorded(tmp_path, monkeypatch, outside_a_session):
+    make_dotfiles(tmp_path / 'bad', '#!/bin/sh\nexit 3\n')
+    with pytest.raises(Exception):
+        run_main(monkeypatch, tmp_path, '--dotfiles', str(tmp_path / 'bad'))
+    assert settings_registry.get('dotfiles.path') == ''
+    settings_registry.update({'dotfiles.path': '~/mine'})
+    make_dotfiles(tmp_path / 'other')
+    run_main(monkeypatch, tmp_path, '--dotfiles', str(tmp_path / 'other'))
+    assert settings_registry.get('dotfiles.path') == '~/mine'

@@ -144,6 +144,8 @@ Devbox installs only what it needs to run: its own hooks, MCP server, skills plu
   ```
 
   Use the `=` form, so the installer's flag isn't read as one of devbox's. Component names are the dotfiles repo's, for example `git shell claude skills devbox-skills devbox-config plugins roo-coder codex cloudflare`. `--components=none` runs the installer but installs nothing.
+
+  Outside a devbox session this also saves the checkout, so Settings → System → Dotfiles shows whether it is up to date and can sync it. That needs a Git clone, not a plain copy; see [Dotfiles](../guide/dotfiles.md).
 - **Roo Coder: off.** Only a dotfiles installer installs it. Leave it out with `--no-roo-coder`, or with a `--components` list that doesn't name it.
 - **Devbox's skills plugin: on.** To turn it off, set `"enabledPlugins": {"devbox@devbox": false}` in `~/.claude/settings.json`. Devbox keeps your value.
 - **Claude in Chrome and Remote Control: on.** To turn either off, set `DEVBOX_CLAUDE_IN_CHROME=0` or `DEVBOX_CLAUDE_REMOTE_CONTROL=0` in `.env`.

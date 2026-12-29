@@ -22,6 +22,7 @@ SECRET_PATTERNS = (
 )
 ASSIGNMENT = re.compile(r'(?P<name>\b[A-Za-z0-9_.-]*(?:token|secret|key|password|passwd|auth|cookie|credential)[A-Za-z0-9_.-]*)'
                         r'(?P<sep>\s*[=:]\s*)(?P<value>"[^"\n]*"|\'[^\'\n]*\'|[^\s,;]+)', re.IGNORECASE)
+URL_LOGIN = re.compile(r'(?<=://)[^/?#\s"\'<>]*@')  # user:password@ or token@ in a URL
 EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)')
 HOME_PATH = re.compile(r'(?:/Users|/home)/(?!Shared\b)[^/\s"\'`:;,)\]]+')
 URL = re.compile(r'\b([a-z][a-z0-9+.-]*)://(?:[^/@\s]*@)?([^/\s:?#"\'<>]+)(?::\d+)?[^\s"\'<>]*', re.IGNORECASE)
@@ -70,6 +71,7 @@ def redact(text, *, mask_urls=False):
     text = PRIVATE_KEY.sub(REDACTED, text)
     for pattern in SECRET_PATTERNS:
         text = pattern.sub(REDACTED, text)
+    text = URL_LOGIN.sub('', text)
     text = ASSIGNMENT.sub(lambda m: m.group('name') + m.group('sep') + REDACTED, text)
     text = EMAIL.sub(lambda m: f'{REDACTED}@{m.group(1)}', text)
     text = HOME_PATH.sub('~', text)

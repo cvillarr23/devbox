@@ -64,6 +64,7 @@ from devbox.gateway import viewers as terminal_viewers
 from devbox.gateway.terminal_relay import MAX_MESSAGE, TerminalRelay
 from devbox.store import stylesheet, themes, work_items
 from devbox.install import updates
+from devbox.install import dotfiles
 from devbox.widgets import widgets
 from devbox.runtime.runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
 from devbox.paths import APP_ROOT
@@ -2479,6 +2480,32 @@ async def update_apply(request):
     return web.json_response({'started': offer['version']}, status=202)
 
 
+async def dotfiles_status(request):
+    """GET /api/dotfiles: whether the dotfiles checkout is up to date and how the last sync went.
+    ?refresh=1 fetches first, which changes none of the user's files."""
+    jobs = request.app['runtime'].dotfiles
+    if request.query.get('refresh') == '1':
+        await jobs.check()
+    return web.json_response(await jobs.summary())
+
+
+async def dotfiles_start(request):
+    """POST /api/dotfiles/sync and /install: start one and return at once; GET /api/dotfiles follows it.
+    Both run code from the user's repository, so an agent may never ask. The body's `path` is the checkout
+    the user saw: 409 when the setting has changed since, or when one is running."""
+    _user_action(request)
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get('path'), str):
+        raise ValueError('Body must be a JSON object with the checkout path')
+    jobs, kind = request.app['runtime'].dotfiles, request.path.rpartition('/')[2]
+    try:
+        jobs.start(kind, body['path'])
+    except dotfiles.Refused as exc:
+        return web.json_response({'error': str(exc)}, status=409)
+    print('Dotfiles %s started via %s' % (kind, _policy(request)), flush=True)
+    return web.json_response(await jobs.summary(), status=202)
+
+
 async def settings(request):
     """GET /api/settings: every gateway-wide setting with its value and source.
     PATCH: set or reset (null) settings in local.toml; dashboard only, never an agent."""
@@ -2730,6 +2757,9 @@ def create_app(runtime=None):
     app.router.add_route('*', '/api/settings', settings)
     app.router.add_get('/api/updates', updates_status)
     app.router.add_post('/api/updates/apply', update_apply)
+    app.router.add_get('/api/dotfiles', dotfiles_status)
+    app.router.add_post('/api/dotfiles/sync', dotfiles_start)
+    app.router.add_post('/api/dotfiles/install', dotfiles_start)
     app.router.add_post('/api/report', report_preview)
     app.router.add_get('/api/settings/about', settings_about)
     app.router.add_post('/api/settings/restart', restart_gateway)

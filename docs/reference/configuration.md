@@ -216,6 +216,9 @@ The page has a category list on the left: General, Agents, Attention, Messages, 
 | Update check interval | `updates.check_every` | `DEVBOX_UPDATES_CHECK_EVERY` | At once |
 | Update window | `updates.window` | `DEVBOX_UPDATES_WINDOW` | At once |
 | Tell PMs about updates | `updates.notify_pms` | none | At once |
+| Dotfiles checkout path; empty is off ([Dotfiles](../guide/dotfiles.md)) | `dotfiles.path` | none | At once |
+| Dotfiles installer, relative to the checkout (default `install.sh`); empty runs none | `dotfiles.installer` | none | At once |
+| Dotfiles installer arguments, quoted as in a shell | `dotfiles.installer_args` | none | At once |
 | How often a paired gateway sends | `telemetry.push_every` | none | At once |
 | Skill names in the Grafana export | `telemetry.export_skill_names` | none | At once |
 | Secrets provider | `secrets.provider` | `DEVBOX_SECRETS_PROVIDER` | After a gateway restart |
@@ -228,7 +231,7 @@ The page has a category list on the left: General, Agents, Attention, Messages, 
 | Default sidebar layout per level (Settings → Widgets, or a session's layout menu) | `widgets.layout` | none | At once |
 | Panes new sessions start with ([Session layouts](#session-layouts)) | `sessions.layouts` | none | New sessions |
 
-Privacy & security also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out). System has **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
+Privacy & security also has **Security** (auth mode, `DEVBOX_USER_ACTIONS`, and **Rotate access token**, which signs every other browser out). System has **Dotfiles** ([status and sync](../guide/dotfiles.md)), **About** (version, install type, the log location and `devbox doctor` output) and **Restart gateway**. Restart ends the process; launchd (`KeepAlive`) or the container restart policy starts it again, and sessions, which live in Zellij, are reattached. Rotating the token and restarting are dashboard-only user actions like saving a setting.
 
 ### Session layouts
 

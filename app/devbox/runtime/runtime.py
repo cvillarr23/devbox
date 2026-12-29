@@ -56,6 +56,7 @@ from devbox.runtime import target_archive
 from devbox.runtime import terminal_ports
 from devbox.runtime import uploads
 from devbox.runtime import watches
+from devbox.install import dotfiles
 from devbox.install import updates
 from devbox.store import user_config
 from devbox.widgets import widgets
@@ -433,6 +434,8 @@ class Runtime:
         self._ci_wait_task = None
         self._watch_task = None
         self._spend_task = None
+        self.dotfiles = dotfiles.Dotfiles()
+        self._dotfiles_task = None
         self.pr_events = pr_events.PrEvents()
         self._release_task = None
         self.hub = status_hub.StatusHub(self)
@@ -2277,7 +2280,16 @@ class Runtime:
             if ticks % updates.CYCLE_TICKS == 0:
                 with contextlib.suppress(Exception):
                     await updates.cycle(self)
+            if ticks % dotfiles.CYCLE_TICKS == 0 and self.dotfiles.check_due():
+                self._dotfiles_task = asyncio.ensure_future(self._dotfiles_check())
             await asyncio.sleep(1)
+
+    async def _dotfiles_check(self):
+        """One fetch of the dotfiles checkout, off the poll loop so a slow remote never holds up the sessions."""
+        try:
+            await self.dotfiles.check()
+        except Exception as exc:  # the next check tries again
+            print('dotfiles: the check failed: %s' % (exc or type(exc).__name__), flush=True)
 
     async def _release_cycle(self):
         """One pass of release discovery, off the poll loop so slow GitHub reads never hold up the sessions."""
@@ -2438,6 +2450,7 @@ class Runtime:
     async def close(self):
         await self.browser.stop()
         await self.pr_events.close()
+        await self.dotfiles.close()
         for task in self._relay_tasks.values():
             task.cancel()
         await asyncio.gather(*self._relay_tasks.values(), return_exceptions=True)

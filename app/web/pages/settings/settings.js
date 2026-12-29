@@ -33,6 +33,7 @@ import {
   CollectorSection,
 } from './settings-sections.js';
 import {PairingSection} from './settings-pairing-section.js';
+import {DotfilesSection} from './settings-dotfiles-section.js';
 import {Fields, FieldsCard} from './settings-fields.js';
 import {ServicesPane, WidgetsSection, RestartBanner, RestartCard} from './settings-panes.js';
 import {SessionLayoutsSection} from './settings-session-layouts-card.js';
@@ -197,6 +198,11 @@ const CARD_VIEW = {
   updates: (card, ctx) => html`
     <${FieldsCard} card=${card} onSave=${ctx.save}><${UpdatesSection} /><//>
   `,
+  dotfiles: (card, ctx) => html`
+    <${FieldsCard} card=${card} onSave=${ctx.save}>
+      <${DotfilesSection} path=${card.settings.find((s) => s.key === 'dotfiles.path')?.value} />
+    <//>
+  `,
   about: (card, ctx) => html`
     <${Section} title=${card.title} heading=${2}><${AboutSection} about=${ctx.about} /><//>
   `,
@@ -232,7 +238,7 @@ function CategoryPane({category, route, ctx}) {
 // A match on a card with its own controls (Appearance, a service, About) links to that card, since
 // its fields only make sense there; Appearance's settings do too, as they apply in this browser first.
 const linkOnly = (card) =>
-  !['fields', 'attention', 'telemetry', 'updates'].includes(card.kind) &&
+  !['fields', 'attention', 'telemetry', 'updates', 'dotfiles'].includes(card.kind) &&
   card.service !== 'fields' &&
   card.service !== 'agent';
 
