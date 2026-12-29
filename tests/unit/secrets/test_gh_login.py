@@ -109,6 +109,10 @@ def logins(config):
     return [c['args'] for c in calls(config) if c['args'][:2] == ['auth', 'login']]
 
 
+def token_requests(helper):
+    return [r for r in helper.requests if r.get('operation') == 'gh-token']
+
+
 def alive(config):
     try:
         os.kill(int((config / 'login.pid').read_text()), 0)
@@ -118,7 +122,9 @@ def alive(config):
 
 
 async def finish(login, config, outcome):
-    (config / 'approve').write_text(outcome)
+    pending = config / 'approve.tmp'
+    pending.write_text(outcome)
+    pending.replace(config / 'approve')
     await asyncio.wait_for(login._task, 5)
 
 
@@ -357,6 +363,8 @@ class WorkersHelper:
 
     def _rpc(self, request):
         from devbox.remote import remote
+        if request.get('operation') != 'gh-token':
+            return remote.rpc(request)
         with self.env_lock:
             old = os.environ['GH_CONFIG_DIR']
             os.environ['GH_CONFIG_DIR'] = str(self.config)
@@ -368,6 +376,9 @@ class WorkersHelper:
     async def call(self, request, timeout=15):
         self.requests.append(request)
         return await asyncio.to_thread(self._rpc, request)
+
+    async def close(self):
+        pass
 
 
 @pytest.fixture
@@ -461,6 +472,13 @@ async def log_in(client, app, gh):
     await finish(app['github'], gh, 'success')
 
 
+async def background_meta(rt):
+    """Mirror a meta change the way Runtime.poll does, so it lands in the helper's request log."""
+    from devbox.store import devbox_store as store
+    store.update_meta('other', {'title': 'background poll'})
+    await rt.sync_meta('other')
+
+
 def send(client, environment):
     return client.post('/api/github/push', json={'environment': environment}, headers={'Origin': client.origin})
 
@@ -473,8 +491,9 @@ async def others(client):
 async def test_a_login_reaches_another_environment_only_once_the_user_sends_it(builder, gh):
     client, app, builder_gh, helper = builder
     await log_in(client, app, gh)
+    await background_meta(app['runtime'])
     assert await others(client) == [{'environment': 'builder', 'sent': False}]
-    assert helper.requests == []
+    assert token_requests(helper) == []
     response = await send(client, 'builder')
     assert response.status == 200
     assert (await response.json())['others'] == [{'environment': 'builder', 'sent': True}]
@@ -560,7 +579,11 @@ async def test_a_send_that_fails_midway_is_remembered_so_logout_covers_it(builde
     client, app, _, helper = builder
     await log_in(client, app, gh)
 
+    real_call = helper.call
+
     async def drop(request, timeout=15):
+        if request.get('operation') != 'gh-token':
+            return await real_call(request, timeout=timeout)
         raise OSError('connection reset')
 
     helper.call = drop
@@ -593,10 +616,11 @@ async def test_a_sent_environment_that_moved_or_went_is_not_reported_as_logged_o
     else:
         del rt.targets['builder']
     helper.requests.clear()
+    await background_meta(rt)
     stale = [{'environment': 'builder', 'target': 'ssh old.example'}]
     assert (await (await client.get('/api/github')).json())['stale'] == stale
     status = await logged_out(client)
-    assert status['stale'] == stale and helper.requests == []
+    assert status['stale'] == stale and token_requests(helper) == []
     assert TOKEN in (builder_gh / 'hosts.yml').read_text()
 
 
@@ -615,7 +639,8 @@ async def test_a_new_login_does_not_follow_a_sent_environment_that_moved_or_went
     helper.requests.clear()
     (gh / 'approve').unlink()
     await log_in(client, app, gh)
-    assert helper.requests == [] and 'other_errors' not in app['github'].progress()
+    await background_meta(rt)
+    assert token_requests(helper) == [] and 'other_errors' not in app['github'].progress()
     status = await (await client.get('/api/github')).json()
     assert status.get('others', []) == ([{'environment': 'builder', 'sent': False}] if change else [])
     assert status['stale'] == [{'environment': 'builder', 'target': 'ssh old.example'}]
