@@ -408,28 +408,29 @@ To install one Debian package for a session, unpack it into the home folder as
 the session user. No root is needed:
 
 ```sh
-mkdir -p ~/pkg/apt/lists/partial ~/pkg/apt/cache/archives/partial \
-  ~/pkg/unpacked ~/.local/bin
+pkg=$(mktemp -d)
+mkdir -p "$pkg/apt/lists/partial" "$pkg/apt/cache/archives/partial" \
+  "$pkg/unpacked" ~/.local/bin
 apt-get update \
-  -o Dir::State::Lists="$HOME/pkg/apt/lists" \
-  -o Dir::Cache="$HOME/pkg/apt/cache"
-(cd ~/pkg && apt-get download \
-  -o Dir::State::Lists="$HOME/pkg/apt/lists" \
-  -o Dir::Cache="$HOME/pkg/apt/cache" hello)
-dpkg-deb -x ~/pkg/hello_*.deb ~/pkg/unpacked
-install -m755 ~/pkg/unpacked/usr/bin/hello ~/.local/bin/
-rm -rf ~/pkg
+  -o Dir::State::Lists="$pkg/apt/lists" \
+  -o Dir::Cache="$pkg/apt/cache"
+(cd "$pkg" && apt-get download \
+  -o Dir::State::Lists="$pkg/apt/lists" \
+  -o Dir::Cache="$pkg/apt/cache" hello)
+dpkg-deb -x "$pkg"/hello_*.deb "$pkg/unpacked"
+install -m755 "$pkg/unpacked/usr/bin/hello" ~/.local/bin/
+rm -rf "$pkg"
 ```
 
 `~/.local/bin` is already on the session `PATH` and lives in the home volume.
 The commands use `hello` as an example; replace it with the package and binary
 you need. Some packages keep the program in `bin/` rather than `usr/bin/`,
-`nano` among them: install `~/pkg/unpacked/bin/nano` instead. The last command
-removes the working folder, leaving only the installed program. `apt-get`
-prints a harmless `Permission denied` warning while cleaning
-`/var/cache/apt/archives/partial`; the download still succeeds. Two limits
-apply: `dpkg-deb -x` runs no package install scripts (`postinst`), so a package
-that relies on them will not finish setting itself up, and the shared libraries
-the program needs must already be in the image, or unpacked and on the library
-path (`LD_LIBRARY_PATH`) the same way.
-
+`nano` among them: install `"$pkg/unpacked/bin/nano"` instead. The first
+command creates a fresh temporary folder for the working files and the last
+removes it, leaving only the installed program. `apt-get` prints a harmless
+`Permission denied` warning while cleaning `/var/cache/apt/archives/partial`;
+the download still succeeds. Two limits apply: `dpkg-deb -x` runs no package
+install scripts (`postinst`), so a package that relies on them will not finish
+setting itself up, and the shared libraries the program needs must already be
+in the image, or unpacked and on the library path (`LD_LIBRARY_PATH`) the same
+way.
