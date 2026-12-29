@@ -19,7 +19,7 @@ The model goes element by element with STRIDE: spoofing, tampering, repudiation,
 | B2 | The browser → the gateway | The dashboard. Dashboard-only routes refuse the control socket and a non-GET without the dashboard `Origin`. `_user_action` routes also refuse agents. |
 | B3 | The gateway → the internet | DNS, a proxy if there is one, TLS and Cloudflare. |
 | B4 | Cloudflare Access → the collector's push route | Anything that holds a valid Access service token: in practice, only the paired senders. |
-| B5 | The collector's store → readers | The stats page in the collector's dashboard, `devbox stats` and sessions over the control socket, and Grafana with an export token. |
+| B5 | The collector's store → readers | The stats page in the collector's dashboard, `devbox stats` and sessions over the control socket or the helper relay, and Grafana with an export token. |
 
 ## Elements
 
@@ -34,7 +34,7 @@ Hooks and helpers write sidecars such as `sessions/<name>/stats.json`. The statu
 | R | It's unclear later what was counted | The viewer shows the stored rows byte for byte. | #300 |
 | I | A secret or a piece of PII ends up in a row | No free string type in the catalog. The local rollup keeps a private skill's name; `telemetry_scrub.public_row` makes it `other` before a row is sent, and the catalog refuses a row where that didn't happen. A send-time scanner rejects a row that matches a token, email, path, URL or host pattern, even inside an allowed field, and counts the rejection. | #295, #296, #720 |
 | D | A runaway session writes many events | Counters are sums per day and enum tuple, so the row's size is bounded by the catalog, not by the event count. Private skill names are capped at 50 counters a day. | #624, #720 |
-| I | A session on the same machine reads private skill names through `GET /api/stats` | Accepted: the session runs as the same user and can read the rollup and the transcripts directly. | accepted |
+| I | A session this gateway runs reads private skill names and model ids through `GET /api/stats` or the helper relay | Accepted: these are the user's own sessions. One on the same machine can read the rollup and the transcripts directly. One on a remote target or in a workers pod cannot, so the relayed answer takes the names to that machine. | accepted |
 | E | Telemetry code runs inside a session or a remote helper | No telemetry module is in `BUNDLE_APP_FILES`. A test checks that the CLI, the MCP server, `devbox-status` and the helper import no telemetry module, and that sessions get no `DEVBOX_TELEMETRY*` or push-token env. | #634 |
 
 ### E2. Pairing and the sender's telemetry settings (B2)
@@ -110,7 +110,7 @@ The Settings → Privacy & security → Telemetry card, `devbox telemetry pair|u
 ## Accepted risks
 
 - **Same-user access.** Agents run as the same OS user as the gateway (see B1). They can read the push token and edit local rows or the collector's store. The worst they can do through telemetry is push fake catalog rows as their own install, or change numbers about the user's own installs. The collector's revoke handles the first. This is no worse than what an agent can already do on the machine.
-- **Sessions on the collector read every install's numbers.** `GET /api/stats` is open to the control socket so `devbox stats` works, and with `?install=` it serves every paired install's rows. They are catalog-only, and the same user can read the store files anyway.
+- **Sessions on the collector read every install's numbers.** `GET /api/stats` is open to the control socket so `devbox stats` works, sessions on remote targets and workers pods get the same through the helper relay, and with `?install=` it serves every paired install's rows. They are catalog-only counts; a session on the gateway's machine can read the store files anyway, one on a target cannot.
 - **A compromised sender** can forge only its own rows, and only in catalog shape. Revoke it on the collector, then `devbox stats forget` it.
 - **A corporate proxy** sees the collector's host, the push times and the catalog fields. Pairing a work machine accepts this.
 - **Cloudflare** ends TLS for the collector's hostname, so it sees the same catalog fields. The collector's dashboard already goes through it.

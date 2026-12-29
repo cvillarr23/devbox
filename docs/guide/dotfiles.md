@@ -45,7 +45,7 @@ devbox uses the Git login the machine already has and never asks for one. If the
 
 devbox fetches once an hour while a path is set. A fetch changes none of your files. Nothing is pulled until you press Sync.
 
-`devbox dotfiles status` prints the same in a terminal; `--refresh` fetches first. Agents can read the status. Only you can sync, run the installer or change the settings, from the dashboard.
+`devbox dotfiles status` prints the same in a terminal; `--refresh` fetches first. Agents can read the status, also in the two-pod layout and on a remote target, where the gateway answers through the session's helper, so run it inside a session there. Only you can sync, run the installer or change the settings, from the dashboard.
 
 ## Sync
 

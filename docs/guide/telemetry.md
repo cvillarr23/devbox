@@ -4,7 +4,7 @@ Telemetry lets the maintainer see how their own devbox installs are used, side b
 
 ## What is sent, and when
 
-Each gateway keeps its own daily rollup for [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliability-over-days), and that needs no consent because it stays local.
+Each gateway keeps its own daily rollup for [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliability-over-days), and that needs no consent because nothing is sent. Sessions this gateway runs can read it with `devbox stats`, private skill names and model ids included. That covers sessions on remote targets and in a workers pod, where the answer goes to that machine through the session's helper.
 
 Sending is off by default. A gateway sends only after you pair it with a collector gateway you run (see [pairing an install](usage.md#pairing-an-install)). Pairing is the consent. Then it pushes its daily rollup rows to that collector, and only fields declared in the catalog below can be in them.
 
@@ -53,7 +53,7 @@ This install's own [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliabi
 
 ### Model names
 
-A model id can name a private deployment, so none is ever sent. This install's own `devbox stats` and Stats page list each model of a model provider, and every other model that isn't Claude, by its id. A push, **View next push**, the download and the Grafana export count them as `other`, or as the Claude family when the id names one.
+A model id can name a private deployment, so none is ever sent. This install's own `devbox stats` and Stats page list each model of a model provider, and every other model that isn't Claude, by its id, also to `devbox stats` in a session on a remote target. A push, **View next push**, the download and the Grafana export count them as `other`, or as the Claude family when the id names one.
 
 For a provider session, the cost that is sent is the provider's price for the model, not Claude's list price.
 
