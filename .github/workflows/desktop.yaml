@@ -37,7 +37,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libayatana-appindicator3-dev \
-            build-essential libssl-dev curl wget file xvfb imagemagick
+            build-essential libssl-dev curl wget file xvfb imagemagick x11-utils
           echo "WebKitGTK $(pkg-config --modversion webkit2gtk-4.1)"
       - name: macOS version
         if: runner.os == 'macOS'
@@ -67,11 +67,8 @@ jobs:
       - name: Picture of the window (Linux, light and dark)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p pictures
           for mode in light dark; do
-            theme=Adwaita; [ "$mode" = dark ] && theme=Adwaita:dark
-            GTK_THEME=$theme xvfb-run -a -s '-screen 0 1280x860x24' bash -c \
-              "target/debug/devbox-desktop & app=\$!; sleep 10; import -window root pictures/linux-$mode.png; kill \$app"
+            xvfb-run -a -s '-screen 0 1280x860x24' scripts/capture-window.sh "$mode"
           done
       - name: Picture of the window (macOS)
         if: runner.os == 'macOS'
@@ -81,7 +78,16 @@ jobs:
           sleep 10
           screencapture -x pictures/macos.png
           kill $app
+      - name: TEMPORARY - the check fails without a policy
+        env:
+          DEVBOX_DESKTOP_CSP_CHECK: '1'
+          WRAPPER: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+        run: |
+          npx tauri build --debug --no-bundle --config '{"app":{"security":{"csp":null}}}'
+          status=0; $WRAPPER target/debug/devbox-desktop || status=$?
+          echo "exit $status"; [ "$status" = 1 ]
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: window-${{ matrix.os }}
           path: desktop/pictures
