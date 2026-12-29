@@ -6,19 +6,12 @@ import {Field, Input, Select, Seg} from '../base/fields.js';
 import {Empty} from '../base/states.js';
 import {ProviderFields, useSpawnChoices} from './provider-fields.js';
 import * as P from './provider-model.js';
+import {gatewayCalls} from './gateway-calls.js';
 
-const api = (path, options) =>
-  fetch(path, options).then(async (r) => {
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'Request failed');
-    return data;
-  });
 const open = (url) => window.open(url, '_blank', 'noopener');
+const openView = (session) => open('/view/' + encodeURIComponent(session.name));
 const AGENT_LABELS = Object.keys(P.AGENTS);
 const agentLabel = (agent) => AGENT_LABELS.find((k) => P.AGENTS[k] === agent);
-
-const createSession = ({path, body}) =>
-  api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 
 const EMPTY_FORM = {name: '', environment: '', agent: 'claude', provider: P.PLAN, model: '', effort: '', cwd: ''};
 const environmentOption = (env) => ({value: env.name, label: `${env.name} (${env.type})`});
@@ -29,7 +22,7 @@ function defaultProviderHint(env) {
 }
 
 // What only a session that starts an agent has: its provider, its model and, where it applies, its effort.
-function AgentFields({form, env, providers, set}) {
+function AgentFields({form, env, providers, set, fetchJson}) {
   return html`
     <${ProviderFields}
       id="new"
@@ -41,6 +34,7 @@ function AgentFields({form, env, providers, set}) {
       onProvider=${set('provider')}
       onModel=${set('model')}
       hint=${defaultProviderHint(env)}
+      fetchJson=${fetchJson}
     />
     ${
       P.effortShown(form.agent, form.provider) &&
@@ -64,10 +58,16 @@ function EffortField({form, set}) {
   `;
 }
 
+export async function createFromForm(form, {calls = gatewayCalls, openSession = openView} = {}) {
+  const session = await calls.createSession(P.sessionRequest(form));
+  openSession(session, 'view');
+  return session;
+}
+
 // The New session dialog both pages share. It opens a shell, or starts Claude Code or Codex on the
 // plan or a model provider, then opens the new session's view in a tab.
-export function NewSessionModal({onClose, onCreated}) {
-  const {envs, providers, error: loadError} = useSpawnChoices();
+export function NewSessionModal({onClose, onCreated, calls = gatewayCalls, openSession = openView}) {
+  const {envs, providers, error: loadError} = useSpawnChoices(calls.fetchJson);
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,17 +86,9 @@ export function NewSessionModal({onClose, onCreated}) {
   const create = async (e) => {
     e.preventDefault();
     setError('');
-    let request;
-    try {
-      request = P.sessionRequest(form);
-    } catch (err) {
-      setError(err.message);
-      return;
-    }
     setBusy(true);
     try {
-      const session = await createSession(request);
-      open(`/view/${encodeURIComponent(session.name)}`);
+      await createFromForm(form, {calls, openSession});
       onCreated();
     } catch (err) {
       setError(err.message);
@@ -135,7 +127,7 @@ export function NewSessionModal({onClose, onCreated}) {
           ${
             form.agent &&
             html`
-              <${AgentFields} form=${form} env=${env} providers=${providers} set=${set} />
+              <${AgentFields} form=${form} env=${env} providers=${providers} set=${set} fetchJson=${calls.fetchJson} />
             `
           }
           <${Field} id="new-cwd" label="Working directory" hint="Optional, such as /workspace/project">

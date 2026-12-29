@@ -14,6 +14,7 @@ import {Empty, Loading} from '../base/states.js';
 import {PR} from '../base/badge.js';
 import * as A from './attention-model.js';
 import {SessionSettings} from './session-settings.js';
+import {gatewayCalls} from './gateway-calls.js';
 
 const HANDOFF_PROMPT = 'Write a hand-off (devbox-handoff skill).';
 const SUCCEED_PROMPT =
@@ -76,24 +77,27 @@ export const childrenOf = (session, sessions) =>
 export const shellsOf = (session, sessions) =>
   sessions.filter((o) => o.kind === 'shell' && parentName(o) === session.name).map((o) => o.name);
 
-// Names with a restart in flight, shared by every menu for that session: overlapping forced reconnects would kill each other's terminal.
+// Sessions with a restart in flight, shared by every menu for that session: overlapping forced reconnects would kill each other's terminal.
 const restarting = new Set();
 
-const open = (url) => window.open(url, '_blank', 'noopener');
+// Uid first: two gateways can have a session with the same name.
+const restartKey = (session) => session.uid || session.name;
 
-async function call(path, options) {
-  const r = await fetch(path, options);
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.error || 'Request failed (' + r.status + ')'), {status: r.status});
-  return data;
+export async function restartSession(session, calls = gatewayCalls, inflight = restarting) {
+  const key = restartKey(session);
+  if (inflight.has(key)) return false;
+  inflight.add(key);
+  try {
+    await calls.reconnect(session, {force: true});
+    return true;
+  } finally {
+    inflight.delete(key);
+  }
 }
 
-const post = (name, action, body) =>
-  call('/api/sessions/' + enc(name) + action, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body || {}),
-  });
+const open = (url) => window.open(url, '_blank', 'noopener');
+const openSessionIn = (session, what, urls) =>
+  open(what === 'terminal' ? urls.terminal : urls.open || '/view/' + enc(session.name));
 
 // What a failed attention action says: a 409 means someone else acted first, and the refresh shows what they did.
 export const attentionError = (e) =>
@@ -103,12 +107,43 @@ export const attentionError = (e) =>
 
 // Runs the attention command ID for SESSION: snooze, dismiss or unseen (with the block's rev), Nudge, or Tell
 // PM (a message to PM). Resolves to true when it ran; throws with the server's error otherwise.
-export async function attentionCommand(id, session, {pm, nowMs} = {}) {
+export async function attentionCommand(id, session, {pm, nowMs, calls = gatewayCalls} = {}) {
   const body = session.attention && A.actionBody(id, session.attention, nowMs);
-  if (body) return post(session.name, '/attention', body).then(() => true);
-  if (id === 'nudge') return post(session.name, '/messages', A.nudgeMessage()).then(() => true);
-  if (id === 'tellPm' && pm) return post(pm, '/messages', A.tellPmMessage(session.name)).then(() => true);
+  if (body) return calls.attention(session, body).then(() => true);
+  if (id === 'nudge') return calls.message(session, A.nudgeMessage()).then(() => true);
+  if (id === 'tellPm' && pm) {
+    const target = typeof pm === 'string' ? {name: pm} : pm;
+    return calls.message(target, A.tellPmMessage(session.name)).then(() => true);
+  }
   return false;
+}
+
+// Runs the session actions that call the gateway or open a tab. Returns false for the menu entries
+// the component handles itself (workflow, copy, succeed, kill).
+export async function runSessionAction(
+  id,
+  session,
+  {calls = gatewayCalls, openSession, urls = {}, pm, beforeInput, inflight = restarting} = {},
+) {
+  if (await attentionCommand(id, session, {pm, calls})) return true;
+  if (id === 'open' || id === 'terminal') {
+    (openSession || ((s, what) => openSessionIn(s, what, urls)))(session, id === 'terminal' ? 'terminal' : 'view');
+    return true;
+  }
+  if (id === 'handoff') {
+    if (beforeInput) await beforeInput(session);
+    await calls.input(session, {text: HANDOFF_PROMPT});
+    return true;
+  }
+  if (id === 'restart') return restartSession(session, calls, inflight);
+  return false;
+}
+
+export const killSession = (session, calls = gatewayCalls) => calls.kill(session);
+
+export async function succeedSession(session, {calls = gatewayCalls, beforeInput} = {}) {
+  if (beforeInput) await beforeInput(session);
+  return calls.input(session, {text: SUCCEED_PROMPT});
 }
 
 const copyName = (name) =>
@@ -133,24 +168,28 @@ export function openPr(pr) {
   };
 }
 
+export async function loadKillImpact(session, calls = gatewayCalls) {
+  const [doc, all] = await Promise.all([calls.openNeeds(session), calls.listSessions()]);
+  const live = all.find((o) => o.name === session.name) || session;
+  return {
+    loading: false,
+    error: '',
+    needs: (doc.items || []).filter((i) => i.state === 'open'),
+    prs: (live.pr_list || []).map(openPr).filter(Boolean),
+    sessions: all,
+  };
+}
+
 // What a kill affects, read live when the dialog opens. A part that could not load says so.
-export function useKillImpact(session) {
+export function useKillImpact(session, calls = gatewayCalls) {
   const [impact, setImpact] = useState({loading: true, needs: [], prs: [], error: ''});
   const latest = useRef(0);
   const load = () => {
     const mine = ++latest.current;
     setImpact((i) => ({...i, loading: true, error: ''}));
-    Promise.all([call('/api/sessions/' + enc(session.name) + '/widgets/needs'), call('/api/sessions')])
-      .then(([doc, all]) => {
-        if (mine !== latest.current) return;
-        const live = all.find((o) => o.name === session.name) || session;
-        setImpact({
-          loading: false,
-          error: '',
-          needs: (doc.items || []).filter((i) => i.state === 'open'),
-          prs: (live.pr_list || []).map(openPr).filter(Boolean),
-          sessions: all,
-        });
+    loadKillImpact(session, calls)
+      .then((next) => {
+        if (mine === latest.current) setImpact(next);
       })
       .catch((e) => {
         if (mine === latest.current) setImpact((i) => ({...i, loading: false, error: e.message}));
@@ -241,15 +280,15 @@ export function KillBody({session, impact, sessions, onRetry}) {
   `;
 }
 
-export function KillDialog({session, sessions, onClose, onKilled}) {
-  const [impact, reload] = useKillImpact(session);
+export function KillDialog({session, sessions, onClose, onKilled, calls = gatewayCalls}) {
+  const [impact, reload] = useKillImpact(session, calls);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const kill = async () => {
     setBusy(true);
     setError('');
     try {
-      await call('/api/sessions/' + enc(session.name), {method: 'DELETE'});
+      await killSession(session, calls);
       onKilled();
     } catch (e) {
       setError(e.message);
@@ -333,16 +372,15 @@ export function SucceedBody({session, impact, sessions, onRetry}) {
 }
 
 // Asks before typing the succession prompt into SESSION's agent, which writes the hand-off and runs devbox succeed.
-export function SucceedDialog({session, sessions, onClose, onSent, beforeInput}) {
-  const [impact, reload] = useKillImpact(session);
+export function SucceedDialog({session, sessions, onClose, onSent, beforeInput, calls = gatewayCalls}) {
+  const [impact, reload] = useKillImpact(session, calls);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const send = async () => {
     setBusy(true);
     setError('');
     try {
-      if (beforeInput) await beforeInput(session);
-      await post(session.name, '/input', {text: SUCCEED_PROMPT});
+      await succeedSession(session, {calls, beforeInput});
       onSent();
     } catch (e) {
       setError(e.message);
@@ -385,7 +423,7 @@ export function SucceedDialog({session, sessions, onClose, onSent, beforeInput})
 
 // Workflow and settings…: the session's own settings panel (auto-nudge, auto-approve plans, workflow),
 // which saves each change itself; ONCHANGED refreshes the page behind it.
-export function SettingsDialog({session, onClose, onChanged}) {
+export function SettingsDialog({session, onClose, onChanged, calls = gatewayCalls}) {
   return html`
     <div onClick=${(e) => e.stopPropagation()}>
       <${Overlay} onClose=${onClose}>
@@ -397,7 +435,7 @@ export function SettingsDialog({session, onClose, onChanged}) {
             <${Button} variant="primary" onClick=${onClose}>Done<//>
           `}
         >
-          <${SessionSettings} session=${session} onChanged=${onChanged} />
+          <${SessionSettings} session=${session} onChanged=${onChanged} calls=${calls} />
         <//>
       <//>
     </div>
@@ -420,11 +458,14 @@ export function SessionActions({
   onKill,
   onError,
   beforeInput,
+  calls = gatewayCalls,
+  openSession,
 }) {
   const [killing, setKilling] = useState(false);
   const [succeeding, setSucceeding] = useState(false);
   const [settings, setSettingsOpen] = useState(false);
-  const pm = handUpTarget(session, sessions) || undefined;
+  const pmName = handUpTarget(session, sessions) || undefined;
+  const pm = pmName ? sessions.find((o) => o.name === pmName) || {name: pmName} : undefined;
   const fail = (e) => {
     if (e && e.status === 409 && onChanged) onChanged();
     if (onError) onError(attentionError(e));
@@ -433,28 +474,13 @@ export function SessionActions({
     const own = extra.find((x) => x.id === id);
     if (own) return own.run(session);
     try {
-      if (await attentionCommand(id, session, {pm})) {
-        if (onChanged) onChanged();
+      if (await runSessionAction(id, session, {calls, openSession, urls, pm, beforeInput, inflight: restarting})) {
+        if (onChanged && id !== 'open' && id !== 'terminal' && id !== 'handoff') onChanged();
         return;
       }
       if (id === 'workflow') setSettingsOpen(true);
       if (id === 'copy') await copyName(session.name);
-      if (id === 'open') open(urls.open || '/view/' + enc(session.name));
-      if (id === 'terminal') open(urls.terminal);
-      if (id === 'handoff') {
-        if (beforeInput) await beforeInput(session);
-        await post(session.name, '/input', {text: HANDOFF_PROMPT});
-      }
       if (id === 'succeed') setSucceeding(true);
-      if (id === 'restart' && !restarting.has(session.name)) {
-        restarting.add(session.name);
-        try {
-          await post(session.name, '/reconnect', {force: true});
-          if (onChanged) onChanged();
-        } finally {
-          restarting.delete(session.name);
-        }
-      }
       if (id === 'kill') {
         if (onKill) onKill(session);
         else setKilling(true);
@@ -467,13 +493,18 @@ export function SessionActions({
     <${Menu}
       label="Session actions"
       sheetTitle=${session.title || session.name}
-      items=${actionItems(session, {hide, extra, pm})}
+      items=${actionItems(session, {hide, extra, pm: pmName})}
       onPick=${pick}
     />
     ${
       settings &&
       html`
-        <${SettingsDialog} session=${session} onClose=${() => setSettingsOpen(false)} onChanged=${onChanged} />
+        <${SettingsDialog}
+          session=${session}
+          onClose=${() => setSettingsOpen(false)}
+          onChanged=${onChanged}
+          calls=${calls}
+        />
       `
     }
     ${
@@ -483,6 +514,7 @@ export function SessionActions({
           session=${session}
           sessions=${sessions}
           beforeInput=${beforeInput}
+          calls=${calls}
           onClose=${() => setSucceeding(false)}
           onSent=${() => setSucceeding(false)}
         />
@@ -494,6 +526,7 @@ export function SessionActions({
         <${KillDialog}
           session=${session}
           sessions=${sessions}
+          calls=${calls}
           onClose=${() => setKilling(false)}
           onKilled=${() => {
             setKilling(false);

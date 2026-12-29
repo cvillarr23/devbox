@@ -4,18 +4,19 @@
 // stays usable for a retry; a response that a newer change superseded is dropped.
 import {html, useState, useRef, useEffect, Field, Select, Switch} from 'devbox/ui';
 import {AUTO_SETTINGS, WORKFLOWS, workflowChoice, metaRequest, workflowRequest} from './auto-settings.js';
+import {gatewayCalls} from './gateway-calls.js';
 
-async function send({path, options}) {
+export async function saveSettingChange(session, request, calls = gatewayCalls) {
   try {
-    const r = await fetch(path, options);
-    const data = await r.json().catch(() => ({}));
-    return r.ok ? {} : {error: data.error || 'Could not save'};
+    await calls.saveSetting(session, request);
+    return {};
   } catch (e) {
+    if (e && e.status != null) return {error: e.message || 'Could not save'};
     return {error: 'could not reach devbox'};
   }
 }
 
-export function SessionSettings({session, onChanged, disabled}) {
+export function SessionSettings({session, onChanged, disabled, calls = gatewayCalls}) {
   const [local, setLocal] = useState({}); // values saved or being saved, over the session's own
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -32,7 +33,7 @@ export function SessionSettings({session, onChanged, disabled}) {
     setBusy(key);
     setError('');
     setLocal((l) => ({...l, [key]: next}));
-    const result = await send(request);
+    const result = await saveSettingChange(session, request, calls);
     if (mine !== ticket.current) return;
     setBusy('');
     if (result.error) {

@@ -47,6 +47,7 @@ export {Menu} from './containers/menu.js';
 export {Modal, Sheet, Overlay, openOverlay} from './containers/overlay.js';
 export {SessionActions, KillDialog, KillBody} from './session/session-actions.js';
 export {SessionSettings} from './session/session-settings.js';
+export {gatewayCalls} from './session/gateway-calls.js';
 export {Cmd} from './base/cmd.js';
 export {ActivityFeed} from './widgets/activity/activity.js';
 export {NotesPad} from './widgets/notes/notes.js';
