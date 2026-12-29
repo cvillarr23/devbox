@@ -19,7 +19,7 @@ import {
   Progress,
 } from 'devbox/ui';
 import {api} from './settings-api.js';
-import {Confirm, Pairs, Status} from './settings-sections.js';
+import {Confirm, LoadError, Loading, Pairs, Status} from './settings-sections.js';
 import {modelLoader, spendLoader} from '../../ui/session/provider-model.js';
 import {
   BUILT_IN,
@@ -526,16 +526,6 @@ function pastedKeyNote({available, label, keychain}) {
   return places.length ? ` A pasted key goes to ${places.join(' or ')}.` : '';
 }
 
-// The listing could not be read.
-function ListingError({error, onRetry}) {
-  const retry = html`
-    <${Button} size="sm" onClick=${onRetry}>Retry<//>
-  `;
-  return html`
-    <${Empty} err title=${error} action=${retry} />
-  `;
-}
-
 // The built-in plan and login, then each provider.
 function ProviderList({providers, onEdit, onRemove}) {
   const badges = html`
@@ -613,13 +603,9 @@ export function ProvidersSection() {
     setError('');
     load();
   };
-  if (!listing && error)
-    return html`
-      <${ListingError} error=${error} onRetry=${retry} />
-    `;
   if (!listing)
     return html`
-      <${Empty} title="Loading…" />
+      <${Loading} error=${error} onRetry=${retry} />
     `;
   const add = html`
     <${AddProvider}
@@ -648,7 +634,7 @@ export function ProvidersSection() {
     ${
       error &&
       html`
-        <${ListingError} error=${error} onRetry=${load} />
+        <${LoadError} error=${error} onRetry=${load} />
       `
     }
     <${ProviderList} providers=${listing.providers} onEdit=${(row) => edit({row})} onRemove=${remove} />

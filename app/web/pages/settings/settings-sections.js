@@ -57,28 +57,48 @@ export function Pairs({pairs}) {
 
 // A yes/no question in a modal; resolves through the two callbacks.
 export function Confirm({title, children, confirm, danger, onYes, onNo}) {
+  const footer = html`
+    <${Button} onClick=${onNo}>Cancel<//>
+    <${Button} variant=${danger ? 'danger' : 'primary'} onClick=${onYes}>${confirm}<//>
+  `;
   return html`
     <${Overlay} onClose=${onNo}>
-      <${Modal}
-        title=${title}
-        onClose=${onNo}
-        footer=${html`
-          <${Button} onClick=${onNo}>Cancel<//>
-          <${Button} variant=${danger ? 'danger' : 'primary'} onClick=${onYes}>${confirm}<//>
-        `}
-      >
-        ${children}
-      <//>
+      <${Modal} title=${title} onClose=${onNo} footer=${footer}>${children}<//>
     <//>
   `;
 }
 
+function statusTone(status) {
+  if (status.pending) return '';
+  return status.err ? ' err' : ' ok';
+}
+
 export function Status({status}) {
-  return status
-    ? html`
-        <div role="status" class=${'dx-note' + (status.pending ? '' : status.err ? ' err' : ' ok')}>${status.text}</div>
-      `
-    : null;
+  if (!status) return null;
+  return html`
+    <div role="status" class=${'dx-note' + statusTone(status)}>${status.text}</div>
+  `;
+}
+
+// A read that failed, with a button that tries it again.
+export function LoadError({error, onRetry}) {
+  const retry = html`
+    <${Button} size="sm" onClick=${onRetry}>Retry<//>
+  `;
+  return html`
+    <${Empty} err title=${error} action=${retry} />
+  `;
+}
+
+// What a section shows until its data is here.
+export function Loading({error, onRetry}) {
+  if (error)
+    return html`
+      <${LoadError} error=${error} onRetry=${onRetry} />
+    `;
+  return html`
+    <${Empty} title="Loading…" />
+  `;
 }
 
 export function UpdatesSection() {
@@ -94,19 +114,9 @@ export function UpdatesSection() {
     load(refresh);
   };
   if (!state)
-    return error
-      ? html`
-          <${Empty}
-            err
-            title=${error}
-            action=${html`
-              <${Button} size="sm" onClick=${() => check(false)}>Retry<//>
-            `}
-          />
-        `
-      : html`
-          <${Empty} title="Loading…" />
-        `;
+    return html`
+      <${Loading} error=${error} onRetry=${() => check(false)} />
+    `;
   return html`
     ${
       error &&
@@ -163,19 +173,9 @@ export function TelemetrySection() {
     }
   };
   if (!consent)
-    return error
-      ? html`
-          <${Empty}
-            err
-            title=${error}
-            action=${html`
-              <${Button} size="sm" onClick=${load}>Retry<//>
-            `}
-          />
-        `
-      : html`
-          <${Empty} title="Loading…" />
-        `;
+    return html`
+      <${Loading} error=${error} onRetry=${load} />
+    `;
   const shown = telemetryView(consent);
   return html`
     ${
@@ -265,23 +265,12 @@ export function CollectorSection() {
   const revoke = (name) => write('Revoke', () => api(path(name) + '/revoke', 'POST', {}));
   const forget = (name, keep) => write('Forget', () => api(path(name), 'DELETE', {keep_token: keep}));
   if (!state)
-    return error
-      ? html`
-          <${Empty}
-            err
-            title=${error}
-            action=${html`
-              <${Button} size="sm" onClick=${load}>Retry<//>
-            `}
-          />
-        `
-      : html`
-          <${Empty} title="Loading…" />
-        `;
-  const answer = (fn) => () => {
-    const a = asking;
+    return html`
+      <${Loading} error=${error} onRetry=${load} />
+    `;
+  const answered = (action) => {
     setAsking(null);
-    fn(a);
+    action();
   };
   return html`
     <h3>Collector</h3>
@@ -314,28 +303,8 @@ export function CollectorSection() {
             <${AddInstall} installs=${state.installs} busy=${busy} onAdd=${add} />
           `
     }
-    <${Field} id="f-collect-pause" label="Pause senders" hint=${pauseNote(state.pause_until)}>
-      <${Select}
-        id="f-collect-pause"
-        value=""
-        disabled=${busy}
-        options=${PAUSES.map(({value, label}) => ({value, label: value ? label : state.pause_until ? 'Resume now' : label}))}
-        onChange=${(choice) => patch({pause_until: pauseUntil(choice, Date.now())})}
-      />
-    <//>
-    <${Field}
-      id="f-collect-schema"
-      label="Lowest schema accepted"
-      hint="A sender on an older catalog schema stops and asks to update devbox."
-    >
-      <${Select}
-        id="f-collect-schema"
-        value=${String(state.min_schema)}
-        disabled=${busy || state.schemas.length < 2}
-        options=${state.schemas.map(String)}
-        onChange=${(value) => patch({min_schema: Number(value)})}
-      />
-    <//>
+    <${PauseField} until=${state.pause_until} busy=${busy} onPatch=${patch} />
+    <${SchemaField} state=${state} busy=${busy} onPatch=${patch} />
     <${ExportBlock}
       token=${exportToken}
       current=${state.export}
@@ -346,48 +315,72 @@ export function CollectorSection() {
     />
     ${
       asking &&
-      asking.kind === 'revoke' &&
       html`
-        <${Confirm}
-          title=${'Revoke ' + asking.name + '?'}
-          confirm="Revoke"
-          danger
-          onYes=${answer((a) => revoke(a.name))}
-          onNo=${() => setAsking(null)}
-        >
-          Its next push is refused. The rows it already sent stay until you forget it.
-        <//>
-      `
-    }
-    ${
-      asking &&
-      asking.kind === 'forget' &&
-      html`
-        <${ForgetConfirm}
+        <${CollectorConfirm}
           asking=${asking}
-          onYes=${(keep) => {
-            setAsking(null);
-            forget(asking.name, keep);
-          }}
+          onRevoke=${() => answered(() => revoke(asking.name))}
+          onForget=${(keep) => answered(() => forget(asking.name, keep))}
+          onRevokeExport=${() => answered(revokeExport)}
           onNo=${() => setAsking(null)}
         />
       `
     }
-    ${
-      asking &&
-      asking.kind === 'revoke-export' &&
-      html`
-        <${Confirm}
-          title="Revoke the export token?"
-          confirm="Revoke"
-          danger
-          onYes=${answer(revokeExport)}
-          onNo=${() => setAsking(null)}
-        >
-          Grafana stops reading until you give it a new token.
-        <//>
-      `
-    }
+  `;
+}
+
+// The Pause senders choices; the empty one is Resume now while a pause is on.
+const pauseOptions = (paused) =>
+  PAUSES.map(({value, label}) => ({value, label: !value && paused ? 'Resume now' : label}));
+
+function PauseField({until, busy, onPatch}) {
+  return html`
+    <${Field} id="f-collect-pause" label="Pause senders" hint=${pauseNote(until)}>
+      <${Select}
+        id="f-collect-pause"
+        value=""
+        disabled=${busy}
+        options=${pauseOptions(until)}
+        onChange=${(choice) => onPatch({pause_until: pauseUntil(choice, Date.now())})}
+      />
+    <//>
+  `;
+}
+
+function SchemaField({state, busy, onPatch}) {
+  return html`
+    <${Field}
+      id="f-collect-schema"
+      label="Lowest schema accepted"
+      hint="A sender on an older catalog schema stops and asks to update devbox."
+    >
+      <${Select}
+        id="f-collect-schema"
+        value=${String(state.min_schema)}
+        disabled=${busy || state.schemas.length < 2}
+        options=${state.schemas.map(String)}
+        onChange=${(value) => onPatch({min_schema: Number(value)})}
+      />
+    <//>
+  `;
+}
+
+// The question for ASKING, {kind: 'revoke' | 'forget' | 'revoke-export', name?}.
+function CollectorConfirm({asking, onRevoke, onForget, onRevokeExport, onNo}) {
+  if (asking.kind === 'forget')
+    return html`
+      <${ForgetConfirm} asking=${asking} onYes=${onForget} onNo=${onNo} />
+    `;
+  if (asking.kind === 'revoke') {
+    return html`
+      <${Confirm} title=${'Revoke ' + asking.name + '?'} confirm="Revoke" danger onYes=${onRevoke} onNo=${onNo}>
+        Its next push is refused. The rows it already sent stay until you forget it.
+      <//>
+    `;
+  }
+  return html`
+    <${Confirm} title="Revoke the export token?" confirm="Revoke" danger onYes=${onRevokeExport} onNo=${onNo}>
+      Grafana stops reading until you give it a new token.
+    <//>
   `;
 }
 
@@ -396,44 +389,41 @@ function InstallList({state, busy, onAsk}) {
     return html`
       <p class="dx-note">No installs yet. Add one below, then pair that gateway with its token.</p>
     `;
+  const installs = collectorRows(state.installs, Date.now());
   return html`
     <${List}>
-      ${collectorRows(state.installs, Date.now()).map(
-        (r) => html`
-          <${Row}
-            key=${r.name}
-            title=${r.name}
-            meta=${r.meta}
-            trail=${html`
-              <div class="dx-actions">
-                ${
-                  r.token &&
-                  html`
-                    <${Button}
-                      size="sm"
-                      disabled=${busy}
-                      aria-label=${'Revoke ' + r.name}
-                      onClick=${() => onAsk({kind: 'revoke', name: r.name})}
-                    >
-                      Revoke
-                    <//>
-                  `
-                }
-                <${Button}
-                  size="sm"
-                  variant="danger"
-                  disabled=${busy}
-                  aria-label=${'Forget ' + r.name}
-                  onClick=${() => onAsk({kind: 'forget', name: r.name})}
-                >
-                  Forget
-                <//>
-              </div>
-            `}
-          />
+      ${installs.map(
+        (install) => html`
+          <${InstallRow} key=${install.name} install=${install} busy=${busy} onAsk=${onAsk} />
         `,
       )}
     <//>
+  `;
+}
+
+function InstallRow({install, busy, onAsk}) {
+  const {name, meta, token} = install;
+  const revoke = html`
+    <${Button} size="sm" disabled=${busy} aria-label=${'Revoke ' + name} onClick=${() => onAsk({kind: 'revoke', name})}>
+      Revoke
+    <//>
+  `;
+  const actions = html`
+    <div class="dx-actions">
+      ${token && revoke}
+      <${Button}
+        size="sm"
+        variant="danger"
+        disabled=${busy}
+        aria-label=${'Forget ' + name}
+        onClick=${() => onAsk({kind: 'forget', name})}
+      >
+        Forget
+      <//>
+    </div>
+  `;
+  return html`
+    <${Row} title=${name} meta=${meta} trail=${actions} />
   `;
 }
 
@@ -490,22 +480,19 @@ function ExportBlock({token, current, busy, onCreate, onRevoke, onDone}) {
         <div class="dx-actions"><${Button} onClick=${onDone}>Done<//></div>
       </div>
     `;
+  const action = current
+    ? html`
+        <${Button} variant="danger" disabled=${busy} onClick=${onRevoke}>Revoke export token<//>
+      `
+    : html`
+        <${Button} disabled=${busy} onClick=${onCreate}>Create export token<//>
+      `;
   return html`
     <p class="dx-note">
       <strong>Export for Grafana.</strong>
       ${' '}${exportNote(current, Date.now())}
     </p>
-    <div class="dx-actions">
-      ${
-        current
-          ? html`
-              <${Button} variant="danger" disabled=${busy} onClick=${onRevoke}>Revoke export token<//>
-            `
-          : html`
-              <${Button} disabled=${busy} onClick=${onCreate}>Create export token<//>
-            `
-      }
-    </div>
+    <div class="dx-actions">${action}</div>
   `;
 }
 
@@ -537,6 +524,10 @@ function DeviceCode({login}) {
 // Targets that may still hold the login although no environment names them, so Log out cannot reach them.
 function StaleTargets({stale, disabled, onForget}) {
   const [asking, setAsking] = useState(null);
+  const forget = () => {
+    setAsking(null);
+    onForget(asking);
+  };
   return html`
     ${stale.map(
       (old) => html`
@@ -560,10 +551,7 @@ function StaleTargets({stale, disabled, onForget}) {
           title=${'Forget ' + asking.target + '?'}
           confirm="Forget"
           danger
-          onYes=${() => {
-            setAsking(null);
-            onForget(asking);
-          }}
+          onYes=${forget}
           onNo=${() => setAsking(null)}
         >
           devbox stops warning about it. The token stays there unless you ran gh auth logout on it.
@@ -576,29 +564,24 @@ function StaleTargets({stale, disabled, onForget}) {
 // The remote environments besides the default one, each with the action that gives it the gateway's login.
 function OtherEnvironments({rows, disabled, onSend}) {
   if (!rows.length) return null;
+  const item = ({environment, meta, action}) => {
+    const send = html`
+      <${Button}
+        size="sm"
+        aria-label=${action + ' to ' + environment}
+        disabled=${disabled}
+        onClick=${() => onSend(environment)}
+      >
+        ${action}
+      <//>
+    `;
+    return html`
+      <${Row} key=${environment} title=${environment} meta=${meta} trail=${send} />
+    `;
+  };
   return html`
     <p class="dx-note">Other environments</p>
-    <${List}>
-      ${rows.map(
-        ({environment, meta, action}) => html`
-          <${Row}
-            key=${environment}
-            title=${environment}
-            meta=${meta}
-            trail=${html`
-              <${Button}
-                size="sm"
-                aria-label=${action + ' to ' + environment}
-                disabled=${disabled}
-                onClick=${() => onSend(environment)}
-              >
-                ${action}
-              <//>
-            `}
-          />
-        `,
-      )}
-    <//>
+    <${List}>${rows.map(item)}<//>
   `;
 }
 
@@ -703,21 +686,13 @@ export function GitHubSection({onState} = {}) {
     }
   };
   if (!state)
-    return error
-      ? html`
-          <${Empty}
-            err
-            title=${error}
-            action=${html`
-              <${Button} size="sm" onClick=${load}>Retry<//>
-            `}
-          />
-        `
-      : html`
-          <${Empty} title="Loading…" />
-        `;
+    return html`
+      <${Loading} error=${error} onRetry=${load} />
+    `;
   const locked = Boolean(state.env_token);
   const problem = error || state.error;
+  const failure = problem || leftover;
+  const status = failure ? {text: failure, err: true} : loginNote(login);
   return html`
     <${Pairs} pairs=${githubRows(state)} />
     ${
@@ -726,41 +701,24 @@ export function GitHubSection({onState} = {}) {
         <${DeviceCode} login=${login} />
       `
     }
-    <div class="dx-actions">
-      <${Button}
-        variant=${state.logged_in ? '' : 'primary'}
-        loading=${busy}
-        disabled=${locked || pending}
-        onClick=${start}
-      >
-        ${state.logged_in ? 'Log in again' : 'Log in to GitHub'}
-      <//>
-      ${
-        canPush(state) &&
-        html`
-          <${Button} loading=${busy} onClick=${() => push()}>Copy login to ${state.target.environment}<//>
-        `
-      }
-      ${
-        state.logged_in &&
-        html`
-          <${Button} variant="danger" disabled=${locked || busy} onClick=${() => setAsking(true)}>Log out<//>
-        `
-      }
-      ${
-        problem &&
-        html`
-          <${Button} variant="ghost" onClick=${load}>Check again<//>
-        `
-      }
-    </div>
+    <${GitHubActions}
+      state=${state}
+      busy=${busy}
+      locked=${locked}
+      pending=${pending}
+      problem=${problem}
+      onLogin=${start}
+      onPush=${() => push()}
+      onLogout=${() => setAsking(true)}
+      onCheck=${load}
+    />
     ${
       locked &&
       html`
         <p class="dx-note">${envNote(state)}</p>
       `
     }
-    <${Status} status=${problem || leftover ? {text: problem || leftover, err: true} : loginNote(login)} />
+    <${Status} status=${status} />
     <${StaleTargets} stale=${state.stale || []} disabled=${busy} onForget=${forget} />
     <${OtherEnvironments} rows=${otherRows(state)} disabled=${!state.logged_in || busy || pending} onSend=${push} />
     ${
@@ -772,6 +730,36 @@ export function GitHubSection({onState} = {}) {
         <//>
       `
     }
+  `;
+}
+
+// The login's buttons. A token from the environment (LOCKED) can't be changed from here.
+function GitHubActions({state, busy, locked, pending, problem, onLogin, onPush, onLogout, onCheck}) {
+  const loggedIn = state.logged_in;
+  return html`
+    <div class="dx-actions">
+      <${Button} variant=${loggedIn ? '' : 'primary'} loading=${busy} disabled=${locked || pending} onClick=${onLogin}>
+        ${loggedIn ? 'Log in again' : 'Log in to GitHub'}
+      <//>
+      ${
+        canPush(state) &&
+        html`
+          <${Button} loading=${busy} onClick=${onPush}>Copy login to ${state.target.environment}<//>
+        `
+      }
+      ${
+        loggedIn &&
+        html`
+          <${Button} variant="danger" disabled=${locked || busy} onClick=${onLogout}>Log out<//>
+        `
+      }
+      ${
+        problem &&
+        html`
+          <${Button} variant="ghost" onClick=${onCheck}>Check again<//>
+        `
+      }
+    </div>
   `;
 }
 
@@ -787,14 +775,13 @@ export function SecuritySection({about}) {
       setStatus({text: e.message, err: true});
     }
   };
+  const facts = [
+    ['Auth mode', about.auth_mode],
+    ['User actions', about.user_actions],
+    ['Token-only listener', about.token_port ? 'on' : 'off'],
+  ];
   return html`
-    <${Pairs}
-      pairs=${[
-        ['Auth mode', about.auth_mode],
-        ['User actions', about.user_actions],
-        ['Token-only listener', about.token_port ? 'on' : 'off'],
-      ]}
-    />
+    <${Pairs} pairs=${facts} />
     ${
       about.token_login &&
       html`
@@ -831,14 +818,13 @@ export function AboutSection({about}) {
     }
     setBusy(false);
   };
+  const facts = [
+    ['Version', about.version],
+    ['Install', about.install],
+    ['Log', about.logs],
+  ];
   return html`
-    <${Pairs}
-      pairs=${[
-        ['Version', about.version],
-        ['Install', about.install],
-        ['Log', about.logs],
-      ]}
-    />
+    <${Pairs} pairs=${facts} />
     <div><${Button} loading=${busy} onClick=${run}>Run doctor<//></div>
     ${
       output !== null &&
@@ -846,6 +832,69 @@ export function AboutSection({about}) {
         <pre class="dx-out">${output}</pre>
       `
     }
+  `;
+}
+
+const isRemote = (env) => env.type !== 'local';
+const isFromDashboard = (env) => env.source === 'dashboard';
+const asJson = (value) => JSON.stringify(value, null, 2);
+
+function EnvBadges({env}) {
+  const isDefault = html`
+    ${' '}
+    <${Badge}>default<//>
+  `;
+  const replaces = html`
+    ${' '}
+    <${Badge}>replaces the file's entry<//>
+  `;
+  return html`
+    <${Badge}>${env.type}<//>
+    ${' '}
+    <${Badge} tone=${isFromDashboard(env) ? 'accent' : ''}>${env.source}<//>
+    ${env.default && isDefault}${env.shadows && replaces}
+  `;
+}
+
+// An entry of the environments file can only be copied; one of the dashboard's own can also be removed.
+function EnvActions({env, onTest, onDoctor, onEdit, onAsk}) {
+  const editable = !isRemote(env) || isFromDashboard(env);
+  const removable = isRemote(env) && isFromDashboard(env);
+  const remoteActions = html`
+    <${Button} size="sm" onClick=${onTest}>Test<//>
+    <${Button} size="sm" onClick=${() => onAsk('bootstrap')}>Bootstrap<//>
+  `;
+  return html`
+    <div class="dx-actions">
+      ${isRemote(env) && remoteActions}
+      <${Button} size="sm" onClick=${onDoctor}>Doctor<//>
+      <${Button} size="sm" onClick=${() => onEdit(env)}>${editable ? 'Edit' : 'Copy to edit'}<//>
+      ${
+        removable &&
+        html`
+          <${Button} size="sm" variant="danger" onClick=${() => onAsk('remove')}>Remove<//>
+        `
+      }
+    </div>
+  `;
+}
+
+// The question before ACTION, 'bootstrap' or 'remove'.
+function EnvConfirm({env, action, onYes, onNo}) {
+  if (action === 'bootstrap') {
+    return html`
+      <${Confirm} title=${'Bootstrap ' + env.name + '?'} confirm="Bootstrap" onYes=${onYes} onNo=${onNo}>
+        It installs the devbox helper, agent hooks and MCP server in your home directory on the target.
+      <//>
+    `;
+  }
+  const consequence = env.shadows
+    ? 'The entry in the environments file takes its place again.'
+    : 'This environment is removed from the dashboard.';
+  return html`
+    <${Confirm} title=${'Remove ' + env.name + '?'} confirm="Remove" danger onYes=${onYes} onNo=${onNo}>
+      ${consequence}
+    <//>
   `;
 }
 
@@ -869,34 +918,25 @@ function EnvItem({env, files, onEdit, onListing}) {
     }
     busy.current = false;
   };
-  const bootstrap = () =>
-    run('Bootstrap', async () => setOutput((await api(path + '/bootstrap', 'POST', {})).message || 'Bootstrapped.'));
-  const remove = () => run('Remove', async () => onListing(await api(path, 'DELETE')));
+  const show = (label, request) => run(label, async () => setOutput(await request()));
+  const test = () => show('Test', async () => testLines(await api(path + '/test', 'POST', {})));
+  const doctor = () => show('Doctor', async () => asJson(await api(path + '/doctor')));
+  const actions = {
+    bootstrap: () =>
+      show('Bootstrap', async () => (await api(path + '/bootstrap', 'POST', {})).message || 'Bootstrapped.'),
+    remove: () => run('Remove', async () => onListing(await api(path, 'DELETE'))),
+  };
+  const confirmed = () => {
+    setAsking(null);
+    actions[asking]();
+  };
   const details = envRows(env);
-  const dashboard = env.source === 'dashboard';
+  const badges = html`
+    <${EnvBadges} env=${env} />
+  `;
   return html`
     <div data-env=${env.name}>
-      <${Row}
-        title=${env.name}
-        meta=${html`
-          <${Badge}>${env.type}<//>
-          ${' '}
-          <${Badge} tone=${dashboard ? 'accent' : ''}>${env.source}<//>
-          ${
-            env.default &&
-            html`
-              ${' '}
-              <${Badge}>default<//>
-            `
-          }${
-            env.shadows &&
-            html`
-              ${' '}
-              <${Badge}>replaces the file's entry<//>
-            `
-          }
-        `}
-      />
+      <${Row} title=${env.name} meta=${badges} />
       ${
         details.length > 0 &&
         html`
@@ -904,8 +944,8 @@ function EnvItem({env, files, onEdit, onListing}) {
         `
       }
       ${
-        env.type !== 'local' &&
-        !dashboard &&
+        isRemote(env) &&
+        !isFromDashboard(env) &&
         html`
           <div class="dx-note">
             From ${files.base || 'the environments file'}; edit it there, or Copy to edit to save a replacement in the
@@ -913,40 +953,7 @@ function EnvItem({env, files, onEdit, onListing}) {
           </div>
         `
       }
-      <div class="dx-actions">
-        ${
-          env.type !== 'local' &&
-          html`
-            <${Button}
-              size="sm"
-              onClick=${() => run('Test', async () => setOutput(testLines(await api(path + '/test', 'POST', {}))))}
-            >
-              Test
-            <//>
-            <${Button} size="sm" onClick=${() => setAsking('bootstrap')}>Bootstrap<//>
-          `
-        }
-        <${Button}
-          size="sm"
-          onClick=${() => run('Doctor', async () => setOutput(JSON.stringify(await api(path + '/doctor'), null, 2)))}
-        >
-          Doctor
-        <//>
-        ${
-          env.type === 'local'
-            ? html`
-                <${Button} size="sm" onClick=${() => onEdit(env)}>Edit<//>
-              `
-            : dashboard
-              ? html`
-                  <${Button} size="sm" onClick=${() => onEdit(env)}>Edit<//>
-                  <${Button} size="sm" variant="danger" onClick=${() => setAsking('remove')}>Remove<//>
-                `
-              : html`
-                  <${Button} size="sm" onClick=${() => onEdit(env)}>Copy to edit<//>
-                `
-        }
-      </div>
+      <${EnvActions} env=${env} onTest=${test} onDoctor=${doctor} onEdit=${onEdit} onAsk=${setAsking} />
       <${Status} status=${status} />
       ${
         output &&
@@ -955,36 +962,9 @@ function EnvItem({env, files, onEdit, onListing}) {
         `
       }
       ${
-        asking === 'bootstrap' &&
+        asking &&
         html`
-          <${Confirm}
-            title=${'Bootstrap ' + env.name + '?'}
-            confirm="Bootstrap"
-            onYes=${() => {
-              setAsking(null);
-              bootstrap();
-            }}
-            onNo=${() => setAsking(null)}
-          >
-            It installs the devbox helper, agent hooks and MCP server in your home directory on the target.
-          <//>
-        `
-      }
-      ${
-        asking === 'remove' &&
-        html`
-          <${Confirm}
-            title=${'Remove ' + env.name + '?'}
-            confirm="Remove"
-            danger
-            onYes=${() => {
-              setAsking(null);
-              remove();
-            }}
-            onNo=${() => setAsking(null)}
-          >
-            ${env.shadows ? 'The entry in the environments file takes its place again.' : 'This environment is removed from the dashboard.'}
-          <//>
+          <${EnvConfirm} env=${env} action=${asking} onYes=${confirmed} onNo=${() => setAsking(null)} />
         `
       }
     </div>
@@ -996,26 +976,37 @@ const PREF_OPTIONS = [
   {value: 'on', label: 'On'},
   {value: 'off', label: 'Off'},
 ];
-const prefOf = (c, key) => (typeof c[key] === 'boolean' ? (c[key] ? 'on' : 'off') : '');
+
+// A preference as its select's value; '' leaves it to the gateway.
+function prefOf(config, key) {
+  if (typeof config[key] !== 'boolean') return '';
+  return config[key] ? 'on' : 'off';
+}
+
+// What the form starts with for ENV, or for a new environment without one.
+function editorValues(env) {
+  const config = env ? env.config : {type: 'ssh'};
+  const fields = Object.values(FIELDS).flat();
+  return {
+    name: env ? env.name : '',
+    type: config.type,
+    path: (config.path || []).join('\n'),
+    links: linkLines(config.links),
+    auto_bootstrap: !!config.auto_bootstrap,
+    ...Object.fromEntries(fields.map((key) => [key, config[key] || ''])),
+    ...Object.fromEntries(PREFS.map(([key]) => [key, prefOf(config, key)])),
+    default_provider: config.default_provider || '',
+  };
+}
+
+const LINKS_HINT =
+  "Shown on each session's page, one 'Label = URL' per line. The URL may use {namespace}, {pod}, {container}, " +
+  '{context}, {environment} and {session}';
 
 // The add/edit form. NAME is fixed when editing; Copy to edit keeps the name so the copy replaces the file's entry.
 // The built-in local environment shows only its default provider.
 function EnvEditor({env, listing, providers, onSaved, onCancel}) {
-  const c = env ? env.config : {type: 'ssh'};
-  const [values, setValues] = useState(() => ({
-    name: env ? env.name : '',
-    type: c.type,
-    path: (c.path || []).join('\n'),
-    links: linkLines(c.links),
-    auto_bootstrap: !!c.auto_bootstrap,
-    ...Object.fromEntries(
-      Object.values(FIELDS)
-        .flat()
-        .map((k) => [k, c[k] || '']),
-    ),
-    ...Object.fromEntries(PREFS.map(([k]) => [k, prefOf(c, k)])),
-    default_provider: c.default_provider || '',
-  }));
+  const [values, setValues] = useState(() => editorValues(env));
   const [status, setStatus] = useState(null);
   const set = (key) => (value) => setValues((v) => ({...v, [key]: value}));
   const submit = async (event) => {
@@ -1024,14 +1015,8 @@ function EnvEditor({env, listing, providers, onSaved, onCancel}) {
     if (!env && nameTaken(listing, target))
       return setStatus({text: `${target} already exists; edit it instead, or choose another name.`, err: true});
     try {
-      onSaved(
-        await api(
-          `/api/environments/${encodeURIComponent(target)}${env ? '' : '?create=1'}`,
-          'PUT',
-          configFrom(values),
-        ),
-        target,
-      );
+      const url = `/api/environments/${encodeURIComponent(target)}${env ? '' : '?create=1'}`;
+      onSaved(await api(url, 'PUT', configFrom(values)), target);
     } catch (e) {
       setStatus({text: e.message, err: true});
     }
@@ -1053,6 +1038,11 @@ function EnvEditor({env, listing, providers, onSaved, onCancel}) {
         options=${providerOptions(providers, values.default_provider)}
         onChange=${set('default_provider')}
       />
+    <//>
+  `;
+  const links = html`
+    <${Field} id="env-links" label="links" hint=${LINKS_HINT}>
+      <${Textarea} id="env-links" rows=${3} value=${values.links} onInput=${set('links')} />
     <//>
   `;
   const actions = html`
@@ -1096,18 +1086,7 @@ function EnvEditor({env, listing, providers, onSaved, onCancel}) {
       >
         <${Textarea} id="env-path" rows=${2} value=${values.path} onInput=${set('path')} />
       <//>
-      ${
-        values.type === 'kubernetes' &&
-        html`
-          <${Field}
-            id="env-links"
-            label="links"
-            hint="Shown on each session's page, one 'Label = URL' per line. The URL may use {namespace}, {pod}, {container}, {context}, {environment} and {session}"
-          >
-            <${Textarea} id="env-links" rows=${3} value=${values.links} onInput=${set('links')} />
-          <//>
-        `
-      }
+      ${values.type === 'kubernetes' && links}
       <${Field}
         id="env-auto"
         label="auto_bootstrap"
@@ -1147,7 +1126,8 @@ export function EnvironmentsSection() {
       (e) => setError(e.message),
     );
   }, []);
-  // Read when the editor opens, so a provider added below a moment ago is a choice; an answer for an editor since closed is dropped.
+  // Read when the editor opens, so a provider added below a moment ago is a choice; an answer for an editor since
+  // closed is dropped.
   useEffect(() => {
     if (editing === undefined) return undefined;
     let live = true;
