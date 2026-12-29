@@ -1,0 +1,5 @@
+# Commits that only reformat code, for `git blame` to skip.
+# Run once per clone: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the dashboard's JavaScript and CSS with Prettier
+7414ad779e873f4875724f127eb2f5a9d3527416
