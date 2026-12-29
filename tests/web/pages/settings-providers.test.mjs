@@ -244,3 +244,34 @@ test('a candidate reads as cost, score and context', () => {
   );
   assert.equal(M.candidateText({id: 'm', cost: 0.5, score: 45.5, context: null}), '$0.50 a ticket · score 45.5');
 });
+
+test("only a key read with the user's login says that it depends on it", () => {
+  assert.match(M.loginNote({key_state: {state: 'found', login: 'user'}}, 'Vault'), /your Vault login/);
+  assert.match(M.loginNote({key_state: {state: 'error', login: 'user'}}, 'OpenBao'), /your OpenBao login/);
+  const others = [{key_state: {login: 'service'}}, {key_state: {state: 'found'}}, {key_state: null}, {error: 'bad'}];
+  for (const row of others) assert.equal(M.loginNote(row, 'OpenBao'), '');
+});
+
+test('a pasted key says where it goes and who can read it', () => {
+  const own = {available: true, label: 'OpenBao', keychain: false, provider_path: 'secret/devbox/providers'};
+  const personal = {...own, provider_path: ''};
+  assert.match(M.pasteHint('Paste a key', 'or', own), /secret\/devbox\/providers\/or\..*every session on that machine/);
+  assert.match(
+    M.pasteHint('Paste a key', 'or', personal),
+    /your OpenBao path secret\/users\/<you>\/devbox\/providers\/or;/,
+  );
+  assert.match(M.pasteHint('Save to Keychain', 'or', own), /Keychain as devbox-or/);
+  assert.match(M.pastedKeyNote(own), /devbox's own OpenBao path/);
+  assert.match(M.pastedKeyNote(personal), /your own OpenBao path/);
+  assert.equal(M.pastedKeyNote({...own, available: false}), '');
+});
+
+test('a move says what became of the old copy, and one that should have gone is an error', () => {
+  const moved = (rest) => M.movedStatus('or', {ref: 'bao:secret/devbox/providers/or#api_key', detail: '', ...rest});
+  assert.match(moved({old_copy: 'removed'}).text, /old copy is deleted/);
+  assert.match(moved({old_copy: 'kept'}).text, /still there/);
+  assert.equal(moved({old_copy: 'kept'}).err, undefined);
+  const failed = moved({old_copy: 'kept', detail: 'other still uses it'});
+  assert.match(failed.text, /not deleted: other still uses it/);
+  assert.equal(failed.err, true);
+});

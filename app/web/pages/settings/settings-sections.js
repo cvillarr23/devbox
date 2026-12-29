@@ -55,8 +55,8 @@ export function Pairs({pairs}) {
   `;
 }
 
-// A yes/no question in a modal; resolves through the two callbacks.
-export function Confirm({title, children, confirm, danger, onYes, onNo}) {
+// A yes/no question in a modal; resolves through the two callbacks. `busy` holds the answer back while one is sent.
+export function Confirm({title, children, confirm, danger, busy, onYes, onNo}) {
   return html`
     <${Overlay} onClose=${onNo}>
       <${Modal}
@@ -64,7 +64,7 @@ export function Confirm({title, children, confirm, danger, onYes, onNo}) {
         onClose=${onNo}
         footer=${html`
           <${Button} onClick=${onNo}>Cancel<//>
-          <${Button} variant=${danger ? 'danger' : 'primary'} onClick=${onYes}>${confirm}<//>
+          <${Button} variant=${danger ? 'danger' : 'primary'} disabled=${busy} onClick=${onYes}>${confirm}<//>
         `}
       >
         ${children}

@@ -93,6 +93,14 @@ def parse_auth_name(text):
     return text
 
 
+def parse_kv_path(text):
+    """A folder of KV secrets, mount first."""
+    path = parse_auth_name(text)
+    if '/' not in path or '.' in path.split('/'):
+        raise ValueError('a mount and a path below it, like secret/devbox/providers')
+    return path
+
+
 def _ambient_secrets_addr(env):
     """VAULT_ADDR counts for the vault provider only, so an OpenBao install never gains a login by accident."""
     return env.get('VAULT_ADDR', '').strip().rstrip('/') if get('secrets.provider', env) == 'vault' else ''
@@ -345,6 +353,11 @@ SETTINGS = (
             'Kubernetes auth role bound to devbox\'s service account. devbox bao-elevate logs in with it, and devbox '
             'reads provider keys outside your personal path with it.',
             env='DEVBOX_SECRETS_K8S_ROLE', aliases=('DEVBOX_BAO_K8S_ROLE',), label='Kubernetes role'),
+    Setting('secrets.provider_path', 'str', '', 'Secrets', 'live',
+            'KV v2 path devbox keeps provider keys at, like secret/devbox/providers. Keys there are read and saved with '
+            'the Kubernetes role, so they work without your login, and every session in that pod can read them. '
+            'Empty saves a pasted key to your personal path.',
+            env='DEVBOX_SECRETS_PROVIDER_PATH', check=parse_kv_path, label='Provider key path'),
     Setting('sessions.layouts', 'json', {}, 'Sessions', 'live',
             'The panes new sessions start with: a layout each for child, PM and hand-started sessions, and your '
             'own layouts.', check=_check_pane_layouts, hidden=True, label='Session layouts'),

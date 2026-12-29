@@ -1,10 +1,11 @@
 """Provider key references (devbox.store.providers.parse_ref) resolved, checked, and a pasted key
-saved to the user's own OpenBao or Vault path, or to the Keychain on macOS.
+saved to the user's or devbox's own OpenBao or Vault path, or to the Keychain on macOS.
 
 `bao:` references are read over HTTP from KV v2. A personal path ({entity}) is read with this home's
 token (~/.vault-token), the one the dashboard's login writes. Any other path is read with the pod's own
-service account when it has one (service_login), else also with the user's token. A refused read is never
-tried again with the other login. When the logins live on a remote environment, the gateway runs
+service account when it has one (service_login), else also with the user's token. A path below devbox's own
+(`provider_path`) is only ever read with the service account. A refused read is never tried again with the
+other login. When the logins live on a remote environment, the gateway runs
 operation() there through the helper's `provider-key` operation. That is why this module stays
 free of aiohttp and of anything outside the helper bundle, and runs on Python 3.10.
 
@@ -36,17 +37,21 @@ class KeyMissing(KeyRefError):
 
 class Bao:
     """One OpenBao or Vault server, as this home's user login and this pod's service account see it. ROLE is the
-    Kubernetes role to log in with; empty means this machine's own setting."""
+    Kubernetes role to log in with; empty means this machine's own setting. PROVIDER_PATH is devbox's own path for
+    provider keys, if it has one."""
 
-    def __init__(self, addr='', namespace='', label='OpenBao', role=''):
+    def __init__(self, addr='', namespace='', label='OpenBao', role='', provider_path=''):
         self.addr, self.namespace, self.label = addr.rstrip('/'), namespace, label
-        self.role = service_login.role_or_own(role)
+        self.role, self.provider_path = service_login.role_or_own(role), provider_path
         self._entity = None
 
     def login_for(self, path):
-        """The login PATH is read with: the user's for a personal path, else the service account where there is one."""
+        """The login PATH is read with: the user's for a personal path, the service account below devbox's own path,
+        else the service account where there is one."""
         if providers.ENTITY in path:
             return USER
+        if self.provider_path and path.startswith(self.provider_path + '/'):
+            return SERVICE
         return SERVICE if service_login.available(self.role) else USER
 
     def call(self, method, path, body=None, login=USER):
@@ -71,6 +76,9 @@ class Bao:
         return status, answer
 
     def _service_token(self, refused=None):
+        if not self.role:
+            raise KeyRefError("devbox's own path is read with its service account, and no Kubernetes role is set "
+                              '(secrets.k8s_role)')
         try:
             return service_login.token(self.addr, self._namespace_header(), self.role, self.label, refused)
         except bao_elevate.ElevateError as exc:
@@ -227,17 +235,78 @@ def _state(ref, bao):
         return {'state': 'error', 'detail': str(exc)}
 
 
+def write_pasted(ident, key, bao=None):
+    """Save KEY for provider IDENT under devbox's own path when BAO has one, else the user's, and return the
+    reference to it."""
+    bao = bao or Bao()
+    return _write(providers.own_ref(ident, bao.provider_path) or providers.personal_ref(ident), _pasted(key), bao)
+
+
 def write_personal(ident, key, bao=None):
     """Save KEY under the user's own path for provider IDENT and return the reference to it."""
-    bao = bao or Bao()
-    key = _pasted(key)
-    ref = providers.personal_ref(ident)
+    return _write(providers.personal_ref(ident), _pasted(key), bao or Bao())
+
+
+def _write(ref, key, bao, others=None, version=None):
+    """Store KEY at REF beside the fields OTHERS and return REF. With VERSION, only if that is still the version there."""
     _, path, field = providers.parse_ref(ref)
+    login = bao.login_for(path)
     mount, rest = bao.kv_path(path)
-    status, body = bao.call('POST', '%sdata/%s' % (mount, rest), {'data': {field: key}})
+    options = {} if version is None else {'options': {'cas': version}}
+    status, body = bao.call('POST', '%sdata/%s' % (mount, rest), {'data': {**(others or {}), field: key}, **options}, login)
     if status not in (200, 204):
         raise KeyRefError('saving the key to %s%s failed (%s): %s' % (mount, rest, status, _errors(body) or 'check your %s policy' % bao.label))
     return ref
+
+
+def move_to_own(ident, bao):
+    """Copy provider IDENT's key from the user's path to devbox's own, read it back, and return its new reference.
+    The same key already there is a move that was cut short, and counts as done; another key there is kept."""
+    personal, own = _both_refs(ident, bao)
+    key = resolve(personal, bao)
+    stored, version = _stored(own, bao)
+    field = providers.PERSONAL_FIELD
+    if stored.get(field) not in (None, '', key):
+        raise KeyRefError('%s already holds a different key, which was kept; remove it or edit the provider to use it' % own)
+    if stored.get(field) != key:
+        _write(own, key, bao, stored, version)
+    if resolve(own, bao) != key:
+        raise KeyRefError('%s reads back differently from what was saved' % own)
+    return own
+
+
+def remove_personal(ident, bao):
+    """Delete the user's copy of provider IDENT's key, all versions, if it is only the key devbox's own path holds."""
+    personal, own = _both_refs(ident, bao)
+    stored, _ = _stored(personal, bao)
+    if stored != {providers.PERSONAL_FIELD: resolve(own, bao)}:
+        raise KeyRefError('it holds something other than the moved key')
+    mount, rest = bao.kv_path(providers.parse_ref(personal)[1])
+    status, body = bao.call('DELETE', '%smetadata/%s' % (mount, rest))
+    if status not in (200, 204):
+        raise KeyRefError('deleting it failed (%s): %s' % (status, _errors(body) or 'check your %s policy' % bao.label))
+
+
+def _both_refs(ident, bao):
+    own = providers.own_ref(ident, bao.provider_path)
+    if not own:
+        raise KeyRefError("devbox has no path of its own for provider keys: set secrets.provider_path")
+    return providers.personal_ref(ident), own
+
+
+def _stored(ref, bao):
+    """(fields, version) of the secret REF is in: no fields when there is none, with the version a first or a next
+    write must name. A deleted secret keeps its version."""
+    _, path, _ = providers.parse_ref(ref)
+    login = bao.login_for(path)
+    mount, rest = bao.kv_path(path)
+    status, body = bao.call('GET', '%sdata/%s' % (mount, rest), login=login)
+    if status in (401, 403):
+        raise bao.refusal(mount + rest, login)
+    if status not in (200, 404):
+        raise KeyRefError('reading %s%s failed (%s): %s' % (mount, rest, status, _errors(body)))
+    data = body.get('data') or {}
+    return data.get('data') or {}, (data.get('metadata') or {}).get('version') or 0
 
 
 def write_keychain(ident, key):
@@ -259,15 +328,21 @@ def _pasted(key):
 def from_request(settings):
     """The server a gateway's request names (secrets_config.for_helper)."""
     return Bao(settings.get('addr') or '', settings.get('namespace') or '', settings.get('label') or 'OpenBao',
-               settings.get('role') or '')
+               settings.get('role') or '', settings.get('provider_path') or '')
 
 
 def operation(request):
     """The helper's `provider-key` operation, which the gateway also runs in-process when the login is its own:
-    `check` the listed references, or `write` a pasted key to the personal path. A key never comes back."""
+    `check` the listed references, `write` a pasted key, `move` a provider's key from the user's path to devbox's
+    own, or `remove-personal`, the copy a move left behind. A key never comes back."""
     bao = from_request(request)
     if request.get('action') == 'check':
         return {'keys': check(request['refs'], bao)}
     if request.get('action') == 'write':
-        return {'ref': write_personal(request['provider'], request['key'], bao)}
+        return {'ref': write_pasted(request['provider'], request['key'], bao)}
+    if request.get('action') == 'move':
+        return {'ref': move_to_own(request['provider'], bao)}
+    if request.get('action') == 'remove-personal':
+        remove_personal(request['provider'], bao)
+        return {'removed': True}
     raise ValueError('Unknown provider-key action')

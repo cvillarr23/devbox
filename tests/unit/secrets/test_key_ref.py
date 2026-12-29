@@ -26,6 +26,7 @@ class FakeKV(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(('127.0.0.1', 0), KVHandler)
         self.kv, self.calls, self.entity = {}, [], ENTITY
+        self.versions, self.may_delete = {}, True
         self.lease, self.service_may, self.service_tokens, self.sent_tokens = 3600, ('team/', 'devbox/'), [], []
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -74,16 +75,34 @@ class KVHandler(BaseHTTPRequestHandler):
             return self.reply(200, {'data': {'path': 'secret/', 'type': 'kv', 'options': {'version': '2'}}})
         if self.path.startswith('/v1/sys/internal/ui/mounts/'):
             return self.reply(200, {'data': {'path': 'kv1/', 'type': 'kv', 'options': {'version': '1'}}})
+        if self.command == 'DELETE':
+            return self.delete(self.path[len('/v1/secret/metadata/'):])
         path = self.path[len('/v1/secret/data/'):]
         if not self.path.startswith('/v1/secret/data/') or not self.allowed(path):
             return self.reply(403, {'errors': ['permission denied']})
         if self.command == 'POST':
-            self.server.kv[path] = body['data']
-            return self.reply(200, {'data': {'version': 1}})
-        data = self.server.kv.get(path)
-        return self.reply(200, {'data': {'data': data}}) if data is not None else self.reply(404, {'errors': []})
+            return self.write(path, body)
+        data, version = self.server.kv.get(path), self.server.versions.get(path, 0)
+        if data is None and not version:
+            return self.reply(404, {'errors': []})
+        self.reply(200 if data is not None else 404, {'data': {'data': data, 'metadata': {'version': version}}})
 
-    do_GET = do_POST = handle_any
+    def write(self, path, body):
+        version = self.server.versions.get(path, int(path in self.server.kv))
+        if body.get('options', {}).get('cas', version) != version:
+            return self.reply(400, {'errors': ['check-and-set parameter did not match the current version']})
+        self.server.kv[path], self.server.versions[path] = body['data'], version + 1
+        self.reply(200, {'data': {'version': version + 1}})
+
+    def delete(self, path):
+        if not self.server.may_delete or not self.allowed(path):
+            return self.reply(403, {'errors': ['permission denied']})
+        self.server.kv.pop(path, None)
+        self.server.versions.pop(path, None)
+        self.send_response(204)
+        self.end_headers()
+
+    do_GET = do_POST = do_DELETE = handle_any
 
 
 def give_identity(monkeypatch, folder, role=ROLE, jwt=JWT):
@@ -229,7 +248,7 @@ def test_a_key_saved_to_the_keychain_gives_its_reference(monkeypatch):
 
 def test_resolver_is_bundled_and_announced():
     from devbox.install import bootstrap, release
-    assert {'provider-key', 'keychain-ref', 'provider-service-login'} <= set(release.FEATURES)
+    assert {'provider-key', 'keychain-ref', 'provider-service-login', 'provider-own-path'} <= set(release.FEATURES)
     assert {'devbox/secrets/keychain.py', 'devbox/secrets/service_login.py'} <= set(bootstrap.BUNDLE_APP_FILES)
     assert {'devbox/secrets/key_ref.py', 'devbox/store/providers.py'} <= set(bootstrap.BUNDLE_APP_FILES)
 
