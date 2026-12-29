@@ -1,6 +1,6 @@
 # Design: desktop app
 
-Status: accepted (2026-12-29). This is the decision record for the desktop app epic (#264), from the spike in #265. Nothing here is built yet; the tickets under #264 follow this page.
+Status: accepted (2026-12-29). This is the decision record for the desktop app epic (#264), from the spike in #265. The tickets under #264 build it; [`desktop/README.md`](../../desktop/README.md) says what works so far.
 
 **Devbox Desktop** is a native client for one or more devbox gateways. It shows every session, opens their terminals side by side, and tells you when one needs you. It is a client only: sessions, agents and Zellij stay on the gateway and its targets.
 
@@ -126,7 +126,7 @@ You sign in once per gateway. The secret lives only in the OS keychain.
 - **Token:** pasted once. It lasts until it is changed on the gateway.
 - **Cloudflare Access:** through the normal browser, because Google refuses to sign people in inside an embedded web view. The app makes a key pair for this one sign-in and opens a page on the gateway. You sign in, compare a code and approve. The gateway encrypts a token to the app's key. When Access ends the login (24 hours by default), that gateway's group offers "Sign in again".
 
-The Access page does not exist yet. It needs its own ticket and a security review before the Access half of #271.
+The Access page does not exist yet. It is #831, with a security review. Until then the app says that it can't sign in to such a gateway.
 
 If a gateway refuses to act for a token (`DEVBOX_USER_ACTIONS=access-only`), the app shows prompts and says why it can't answer them.
 
