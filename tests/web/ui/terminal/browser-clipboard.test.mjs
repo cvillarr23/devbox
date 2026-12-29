@@ -6,17 +6,42 @@ const {bridge} = await ui('terminal/browser-clipboard.js');
 
 // Minimal textarea: `value` is a prototype accessor, like a real HTMLTextAreaElement.
 class Field {
-  constructor() { this.v = ''; this.events = []; }
-  get value() { return this.v; }
-  set value(x) { this.v = x; }
-  dispatchEvent(e) { this.events.push({type: e.type, value: this.v}); }
+  constructor() {
+    this.v = '';
+    this.events = [];
+  }
+  get value() {
+    return this.v;
+  }
+  set value(x) {
+    this.v = x;
+  }
+  dispatchEvent(e) {
+    this.events.push({type: e.type, value: this.v});
+  }
 }
-const win = {Event: class { constructor(type) { this.type = type; } }};
+const win = {
+  Event: class {
+    constructor(type) {
+      this.type = type;
+    }
+  },
+};
 
 function setup(initial = '') {
-  const clip = {text: initial, writes: [], fail: false,
-    async readText() { return this.text; },
-    async writeText(t) { if (this.fail) throw new Error('not focused'); this.text = t; this.writes.push(t); }};
+  const clip = {
+    text: initial,
+    writes: [],
+    fail: false,
+    async readText() {
+      return this.text;
+    },
+    async writeText(t) {
+      if (this.fail) throw new Error('not focused');
+      this.text = t;
+      this.writes.push(t);
+    },
+  };
   const field = new Field();
   return {clip, field, ...bridge(field, win, clip)};
 }
@@ -29,7 +54,8 @@ test('the browser clipboard is sent to devbox as a change event', async () => {
 
 test('the same text is not sent twice', async () => {
   const {field, pull} = setup('once');
-  await pull(); await pull();
+  await pull();
+  await pull();
   assert.equal(field.events.length, 1);
 });
 
@@ -55,7 +81,9 @@ test('a write refused while unfocused is retried on the next pull', async () => 
 
 test('a denied read is ignored', async () => {
   const {clip, field, pull} = setup('x');
-  clip.readText = async () => { throw new Error('denied'); };
+  clip.readText = async () => {
+    throw new Error('denied');
+  };
   await pull();
   assert.equal(field.events.length, 0);
 });

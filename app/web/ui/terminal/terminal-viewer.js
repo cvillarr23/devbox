@@ -15,33 +15,51 @@
 import {releaseWhenHidden} from './hidden-release.js';
 
 const FEATURE = 'terminal-viewers';
-const KEPT_MS = 25000;      // the gateway forgets a viewer 30 s after its socket dropped
+const KEPT_MS = 25000; // the gateway forgets a viewer 30 s after its socket dropped
 const RETRY_MAX_MS = 30000;
-const FAILURES = 2;         // connection attempts in a row before the page stops waiting for the gateway
-const WAKE_MS = 10000;      // a socket that ends this soon after the page shows ended while it was suspended
+const FAILURES = 2; // connection attempts in a row before the page stops waiting for the gateway
+const WAKE_MS = 10000; // a socket that ends this soon after the page shows ended while it was suspended
 
-const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+const randomId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 // OPTIONS: graceMs, and `background`: whether a hidden page may connect again by itself. A phone may not:
 // it is suspended, and connects when shown. The rest is for tests.
-function createTerminalViewer({graceMs = 30000, background = true, doc = document, win = window, id = randomId(),
-  fetch = (...a) => globalThis.fetch(...a), Socket = globalThis.WebSocket, now = Date.now,
-  setTimer = setTimeout, clearTimer = clearTimeout} = {}) {
+function createTerminalViewer({
+  graceMs = 30000,
+  background = true,
+  doc = document,
+  win = window,
+  id = randomId(),
+  fetch = (...a) => globalThis.fetch(...a),
+  Socket = globalThis.WebSocket,
+  now = Date.now,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+} = {}) {
   const parts = new Set();
-  let supported = null;      // null until /api/info answered
-  let socket = null, linked = false, failures = 0, retryTimer = null;
-  let states = {}, reported = '';
-  let lostAt = null, lostWhileHidden = false, graceTimer = null;
-  let hiddenAt = null, wokeAt = null;  // when the page last hid, and last showed after longer than KEPT_MS
-  let released = false;      // hidden without the gateway's help: the terminals are gone until the page shows
-  let gone = false;          // after pagehide, until pageshow
+  let supported = null; // null until /api/info answered
+  let socket = null,
+    linked = false,
+    failures = 0,
+    retryTimer = null;
+  let states = {},
+    reported = '';
+  let lostAt = null,
+    lostWhileHidden = false,
+    graceTimer = null;
+  let hiddenAt = null,
+    wokeAt = null; // when the page last hid, and last showed after longer than KEPT_MS
+  let released = false; // hidden without the gateway's help: the terminals are gone until the page shows
+  let gone = false; // after pagehide, until pageshow
 
   const visible = () => !gone && doc.visibilityState !== 'hidden';
   const alone = () => supported === false || (!linked && failures >= FAILURES);
 
   function wanted() {
     const all = {};
-    for (const part of parts) for (const [name, showing] of Object.entries(part.terminals)) all[name] = all[name] || showing;
+    for (const part of parts)
+      for (const [name, showing] of Object.entries(part.terminals)) all[name] = all[name] || showing;
     return all;
   }
 
@@ -85,21 +103,25 @@ function createTerminalViewer({graceMs = 30000, background = true, doc = documen
     changed();
   }
   function onVisibility() {
-    if (visible()) { onShown(); return; }
+    if (visible()) {
+      onShown();
+      return;
+    }
     hiddenAt = now();
     report();
   }
   function onPageHide() {
     if (gone) return;
     gone = true;
-    send({});  // so the page stops counting now, not when the gateway gives up on it
+    send({}); // so the page stops counting now, not when the gateway gives up on it
     letGo();
     disconnect();
   }
   function onPageShow() {
     if (!gone) return;
     gone = false;
-    if (visible()) onShown(); else connect();
+    if (visible()) onShown();
+    else connect();
   }
 
   // --- the gateway's socket ---
@@ -108,7 +130,9 @@ function createTerminalViewer({graceMs = 30000, background = true, doc = documen
   }
   function report() {
     if (!socket || socket.readyState !== 1) return;
-    const terminals = Object.fromEntries(Object.entries(wanted()).map(([name, showing]) => [name, visible() && showing]));
+    const terminals = Object.fromEntries(
+      Object.entries(wanted()).map(([name, showing]) => [name, visible() && showing]),
+    );
     const text = JSON.stringify(terminals);
     if (text === reported) return;
     reported = text;
@@ -122,9 +146,15 @@ function createTerminalViewer({graceMs = 30000, background = true, doc = documen
     if (supported === null) {
       const known = await askSupport();
       if (gone || socket || supported !== null) return;
-      if (known === null) { failed(); return; }
+      if (known === null) {
+        failed();
+        return;
+      }
       supported = known;
-      if (!supported) { changed(); return; }
+      if (!supported) {
+        changed();
+        return;
+      }
     }
     open();
   }
@@ -139,13 +169,24 @@ function createTerminalViewer({graceMs = 30000, background = true, doc = documen
   function open() {
     let mine;
     try {
-      mine = new Socket((win.location.protocol === 'https:' ? 'wss://' : 'ws://') + win.location.host + '/api/viewers?viewer=' + id);
-    } catch { failed(); return; }
+      mine = new Socket(
+        (win.location.protocol === 'https:' ? 'wss://' : 'ws://') + win.location.host + '/api/viewers?viewer=' + id,
+      );
+    } catch {
+      failed();
+      return;
+    }
     socket = mine;
     reported = '';
-    mine.onopen = () => { if (socket === mine) report(); };
-    mine.onmessage = (e) => { if (socket === mine) onMessage(JSON.parse(e.data)); };
-    mine.onclose = () => { if (socket === mine) onLost(); };
+    mine.onopen = () => {
+      if (socket === mine) report();
+    };
+    mine.onmessage = (e) => {
+      if (socket === mine) onMessage(JSON.parse(e.data));
+    };
+    mine.onclose = () => {
+      if (socket === mine) onLost();
+    };
   }
 
   function onMessage(message) {
@@ -156,7 +197,7 @@ function createTerminalViewer({graceMs = 30000, background = true, doc = documen
     lostAt = null;
     states = message.terminals;
     for (const name of message.closed) drop(name);
-    if (forgotten) dropWhere((showing) => !(visible() && showing));  // the gateway closed those it knew as hidden
+    if (forgotten) dropWhere((showing) => !(visible() && showing)); // the gateway closed those it knew as hidden
     changed();
   }
 
@@ -183,7 +224,14 @@ function createTerminalViewer({graceMs = 30000, background = true, doc = documen
   }
   function failed() {
     failures++;
-    if (retryTimer === null) retryTimer = setTimer(() => { retryTimer = null; connect(); }, Math.min(RETRY_MAX_MS, 500 * 2 ** failures));
+    if (retryTimer === null)
+      retryTimer = setTimer(
+        () => {
+          retryTimer = null;
+          connect();
+        },
+        Math.min(RETRY_MAX_MS, 500 * 2 ** failures),
+      );
     if (failures === FAILURES) changed();
   }
   // Shown again: don't sit out the rest of a long wait.
@@ -213,7 +261,10 @@ function createTerminalViewer({graceMs = 30000, background = true, doc = documen
       const part = {terminals: {}, drop, changed};
       parts.add(part);
       return {
-        set(terminals) { part.terminals = terminals; report(); },
+        set(terminals) {
+          part.terminals = terminals;
+          report();
+        },
         mayAttach,
         url: (path) => (supported === false ? path : path + '?viewer=' + id),
       };

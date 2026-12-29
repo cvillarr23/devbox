@@ -10,7 +10,11 @@ export const THEMES = [];
 export function setThemes(list) {
   THEMES.splice(0, THEMES.length, ...list);
 }
-setThemes(globalThis.devboxThemes?.length ? globalThis.devboxThemes : [{id: 'graphite', label: 'Graphite', modes: ['light', 'dark']}]);
+setThemes(
+  globalThis.devboxThemes?.length
+    ? globalThis.devboxThemes
+    : [{id: 'graphite', label: 'Graphite', modes: ['light', 'dark']}],
+);
 export const MODES = ['system', 'light', 'dark'];
 export const DEFAULT = {theme: 'graphite', mode: 'system'};
 
@@ -51,14 +55,17 @@ const overridden = (look, shown) => shown.theme !== look.theme;
 
 /** Why the theme in effect is not the one picked, or which modes the picked one has. */
 export function themeHint(look, shown) {
-  if (overridden(look, shown)) return `Your system asks for more contrast, so ${themeOf(shown.theme).label} applies instead of ${themeOf(look.theme).label}. Turn off Follow system to use ${themeOf(look.theme).label}.`;
+  if (overridden(look, shown))
+    return `Your system asks for more contrast, so ${themeOf(shown.theme).label} applies instead of ${themeOf(look.theme).label}. Turn off Follow system to use ${themeOf(look.theme).label}.`;
   return `Each theme says which modes it has. ${themeOf(look.theme).label}: ${modesText(themeOf(look.theme))}.`;
 }
 
 export function modeHint(look, shown) {
-  if (overridden(look, shown)) return `Your system's contrast setting is overriding this choice: ${themeOf(shown.theme).label} has a ${shown.mode} mode only.`;
+  if (overridden(look, shown))
+    return `Your system's contrast setting is overriding this choice: ${themeOf(shown.theme).label} has a ${shown.mode} mode only.`;
   if (!canFollow(shown.theme)) return `Fixed: ${themeOf(shown.theme).label} has a ${shown.mode} mode only.`;
-  if (look.mode === 'system') return `Follows the system, which is ${shown.mode} now. Turn off Follow system to pick one.`;
+  if (look.mode === 'system')
+    return `Follows the system, which is ${shown.mode} now. Turn off Follow system to pick one.`;
   return 'Stays this way whatever the system uses.';
 }
 

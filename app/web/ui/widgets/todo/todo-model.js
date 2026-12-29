@@ -8,19 +8,29 @@ const stateOf = (i) => (STATES.includes(i.state) ? i.state : 'pending');
 
 // The steps with the one in progress first, then blockers, pending and done, each group in list order.
 export function ordered(items) {
-  return (items || []).map((item, at) => ({item, at})).sort((a, b) => ORDER[stateOf(a.item)] - ORDER[stateOf(b.item)] || a.at - b.at).map((x) => x.item);
+  return (items || [])
+    .map((item, at) => ({item, at}))
+    .sort((a, b) => ORDER[stateOf(a.item)] - ORDER[stateOf(b.item)] || a.at - b.at)
+    .map((x) => x.item);
 }
 
 export function summary(items) {
   const list = items || [];
   const count = (s) => list.filter((i) => stateOf(i) === s).length;
-  return {done: count('done'), total: list.length, blocked: count('blocked'), active: list.find((i) => stateOf(i) === 'in_progress') || null};
+  return {
+    done: count('done'),
+    total: list.length,
+    blocked: count('blocked'),
+    active: list.find((i) => stateOf(i) === 'in_progress') || null,
+  };
 }
 
 // The header badge: done of total, or nothing for an empty plan. A blocker turns it red.
 export function badge(items) {
   const s = summary(items);
-  return s.total ? {text: s.done + '/' + s.total, tone: s.blocked ? 'bad' : s.done === s.total ? 'done' : undefined} : null;
+  return s.total
+    ? {text: s.done + '/' + s.total, tone: s.blocked ? 'bad' : s.done === s.total ? 'done' : undefined}
+    : null;
 }
 
 // A tick sends only the new state, so it never conflicts with an agent's edit of the same step.

@@ -27,8 +27,19 @@ fitViewport();
 
 // Per-viewer UI state only (sidebar open/width). Widget layout and folds live in the session's meta.
 const prefs = {
-  get(k, d) { try { const v = localStorage.getItem('devbox.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('devbox.' + k, JSON.stringify(v)); } catch {} },
+  get(k, d) {
+    try {
+      const v = localStorage.getItem('devbox.' + k);
+      return v === null ? d : JSON.parse(v);
+    } catch {
+      return d;
+    }
+  },
+  set(k, v) {
+    try {
+      localStorage.setItem('devbox.' + k, JSON.stringify(v));
+    } catch {}
+  },
 };
 
 async function api(path, opts = {}) {
@@ -40,7 +51,11 @@ async function api(path, opts = {}) {
   const res = await fetch('/api/sessions/' + encodeURIComponent(NAME) + path, init);
   const text = await res.text();
   let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
   return {ok: res.ok, status: res.status, data};
 }
 
@@ -54,11 +69,20 @@ let metaGen = 0;
 let metaWrites = Promise.resolve();
 const term = document.getElementById('term');
 // A terminal covered by the phone's Widgets tab is inert, so nothing typed there reaches it.
-const focusTerminal = () => { if (term.inert) return; try { term.contentWindow.focus(); } catch {} term.focus(); };
+const focusTerminal = () => {
+  if (term.inert) return;
+  try {
+    term.contentWindow.focus();
+  } catch {}
+  term.focus();
+};
 
 // This tab's typing leases: typing in this page's own terminal holds this session's, so its message
 // nudges wait; the PM workspace takes its children's through the same holder.
-const leases = createLeases({holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()), via: NAME});
+const leases = createLeases({
+  holder: 'tab-' + ((crypto.randomUUID && crypto.randomUUID()) || Math.random()),
+  via: NAME,
+});
 term.addEventListener('load', () => leases.watchFrame(NAME, term));
 addEventListener('pagehide', () => leases.releaseAll());
 
@@ -70,9 +94,13 @@ const viewer = createTerminalViewer({graceMs: touch ? 0 : 30000, background: !to
 
 // The page's own terminal. The workspace and the browser panel cover it by making it hidden or inert.
 const ownTerminal = (() => {
-  let url = null, loaded = false;
+  let url = null,
+    loaded = false;
   const part = viewer.register({
-    drop: () => { loaded = false; term.src = 'about:blank'; },
+    drop: () => {
+      loaded = false;
+      term.src = 'about:blank';
+    },
     changed: () => sync(),
   });
   // Without a layout box it would load at a small size and shrink the session for its other viewers.
@@ -83,14 +111,24 @@ const ownTerminal = (() => {
     loaded = true;
     term.src = part.url(url);
   }
-  const reload = () => { loaded = false; sync(); };
+  const reload = () => {
+    loaded = false;
+    sync();
+  };
   new MutationObserver(sync).observe(term, {attributes: true, attributeFilter: ['hidden', 'inert']});
-  return {open(next) { url = next; reload(); }, reload};
+  return {
+    open(next) {
+      url = next;
+      reload();
+    },
+    reload,
+  };
 })();
 
 window.devbox = {
   registerWidget(w) {
-    if (!w || !w.id || (typeof w.mount !== 'function' && typeof w.component !== 'function')) throw new Error('registerWidget needs {id, mount} or {id, component}');
+    if (!w || !w.id || (typeof w.mount !== 'function' && typeof w.component !== 'function'))
+      throw new Error('registerWidget needs {id, mount} or {id, component}');
     widgets.push(w);
   },
 };
@@ -99,7 +137,9 @@ window.devbox = {
 // undoes the widget's subscriptions when it unmounts.
 const ctx = {
   session: NAME,
-  get meta() { return {...meta}; },
+  get meta() {
+    return {...meta};
+  },
   api,
   // Writes go one at a time, so each response is applied in the order the server stored them and
   // an older snapshot can't land after a newer one.
@@ -121,15 +161,27 @@ const ctx = {
     const mine = ++metaGen;
     const r = await api('/meta');
     if (!r.ok) throw new Error((r.data && r.data.error) || 'could not read the session');
-    r.fresh = mine === metaGen;  // false: a newer read or write overtook this one, so the page may hold newer meta
+    r.fresh = mine === metaGen; // false: a newer read or write overtook this one, so the page may hold newer meta
     if (r.fresh) applyMeta(r.data);
     return r;
   },
-  onMetaChange(cb) { metaListeners.add(cb); return () => { metaListeners.delete(cb); }; },
+  onMetaChange(cb) {
+    metaListeners.add(cb);
+    return () => {
+      metaListeners.delete(cb);
+    };
+  },
   // Agent status (Claude Code / Codex hooks via devbox-status):
   // {state: idle|working|waiting|done, agents: [{pane, agent, state, since, acked}]}
-  get status() { return JSON.parse(JSON.stringify(status)); },
-  onStatusChange(cb) { statusListeners.add(cb); return () => { statusListeners.delete(cb); }; },
+  get status() {
+    return JSON.parse(JSON.stringify(status));
+  },
+  onStatusChange(cb) {
+    statusListeners.add(cb);
+    return () => {
+      statusListeners.delete(cb);
+    };
+  },
   // Widget state (GET/PATCH ctx.api('/widgets/<name>')): cb(rev) runs once with the current rev
   // and again each time the record changes. Each of these three returns a function that stops it.
   watchWidget,
@@ -141,10 +193,10 @@ const ctx = {
 // While the tab is visible, GET /widgets about every 1.5 s and call the watchers of each widget
 // whose rev moved, so a change from an agent or another tab shows within about 2 s.
 const WIDGET_POLL_MS = 1500;
-const widgetWatchers = {};  // widget -> Set of callbacks
+const widgetWatchers = {}; // widget -> Set of callbacks
 const widgetRevs = {};
 let widgetTimer = null;
-let widgetPolling = false;  // one request at a time, so an older answer never lands after a newer one
+let widgetPolling = false; // one request at a time, so an older answer never lands after a newer one
 
 function watchWidget(name, cb) {
   (widgetWatchers[name] = widgetWatchers[name] || new Set()).add(cb);
@@ -155,7 +207,10 @@ function watchWidget(name, cb) {
   }
   return () => {
     widgetWatchers[name].delete(cb);
-    if (!hasWidgetWatchers()) { clearInterval(widgetTimer); widgetTimer = null; }
+    if (!hasWidgetWatchers()) {
+      clearInterval(widgetTimer);
+      widgetTimer = null;
+    }
   };
 }
 
@@ -165,7 +220,13 @@ async function pollWidgetRevs() {
   if (document.hidden || widgetPolling) return;
   widgetPolling = true;
   let r;
-  try { r = await api('/widgets'); } catch { return; } finally { widgetPolling = false; }
+  try {
+    r = await api('/widgets');
+  } catch {
+    return;
+  } finally {
+    widgetPolling = false;
+  }
   if (!r.ok || !r.data || !r.data.widgets) return;
   for (const [name, info] of Object.entries(r.data.widgets)) {
     if (widgetRevs[name] === info.rev) continue;
@@ -175,9 +236,15 @@ async function pollWidgetRevs() {
 }
 
 function callWidgetWatcher(cb, rev) {
-  try { cb(rev); } catch (e) { console.error(e); }
+  try {
+    cb(rev);
+  } catch (e) {
+    console.error(e);
+  }
 }
-document.addEventListener('visibilitychange', () => { if (widgetTimer && !document.hidden) pollWidgetRevs(); });
+document.addEventListener('visibilitychange', () => {
+  if (widgetTimer && !document.hidden) pollWidgetRevs();
+});
 
 function applyMeta(m) {
   meta = m;
@@ -186,7 +253,13 @@ function applyMeta(m) {
   document.getElementById('h-name').textContent = m.title ? NAME : '';
   document.documentElement.style.setProperty('--session-color', m.color || 'var(--line)');
   renderChrome();
-  for (const cb of metaListeners) { try { cb({...m}); } catch (e) { console.error(e); } }
+  for (const cb of metaListeners) {
+    try {
+      cb({...m});
+    } catch (e) {
+      console.error(e);
+    }
+  }
 }
 
 // --- agent status: favicon badge, title prefix and needs-you count, ack ------
@@ -207,17 +280,23 @@ function iconSvg(color, state, frame, needs) {
   let badge = '';
   if (state === 'working') {
     dot = `<circle cx="16" cy="16" r="9" fill="${color}"/>`;
-    badge = `<circle cx="16" cy="16" r="13" fill="none" stroke="${color}" stroke-opacity=".35" stroke-width="4"/>` +
+    badge =
+      `<circle cx="16" cy="16" r="13" fill="none" stroke="${color}" stroke-opacity=".35" stroke-width="4"/>` +
       `<circle cx="16" cy="16" r="13" fill="none" stroke="#e5e7eb" stroke-width="4" stroke-linecap="round"` +
       ` stroke-dasharray="22 60" transform="rotate(${frame * 45} 16 16)"/>`;
   } else if (state === 'waiting') {
-    badge = '<circle cx="23" cy="23" r="9" fill="#f59e0b" stroke="#111" stroke-width="2"/>' +
+    badge =
+      '<circle cx="23" cy="23" r="9" fill="#f59e0b" stroke="#111" stroke-width="2"/>' +
       '<rect x="21.6" y="17" width="2.8" height="7.5" rx="1.2" fill="#111"/><circle cx="23" cy="27.6" r="1.6" fill="#111"/>';
   } else if (state === 'done') {
-    badge = '<circle cx="23" cy="23" r="9" fill="#22c55e" stroke="#111" stroke-width="2"/>' +
+    badge =
+      '<circle cx="23" cy="23" r="9" fill="#22c55e" stroke="#111" stroke-width="2"/>' +
       '<path d="M18.5 23.2l3 3 5.5-6" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>';
   }
-  const elsewhere = needs > 0 && state !== 'waiting' ? '<circle cx="7" cy="7" r="6" fill="#f59e0b" stroke="#111" stroke-width="2"/>' : '';
+  const elsewhere =
+    needs > 0 && state !== 'waiting'
+      ? '<circle cx="7" cy="7" r="6" fill="#f59e0b" stroke="#111" stroke-width="2"/>'
+      : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${dot}${badge}${elsewhere}</svg>`;
 }
 
@@ -226,7 +305,12 @@ function renderChrome() {
   const svg = iconSvg(meta.color || '#4b5563', status.state, spinFrame, needsCount);
   document.getElementById('favicon').href = 'data:image/svg+xml,' + encodeURIComponent(svg);
 }
-onAttention((msg) => { if ('count' in msg && msg.count !== needsCount) { needsCount = msg.count; renderChrome(); } });
+onAttention((msg) => {
+  if ('count' in msg && msg.count !== needsCount) {
+    needsCount = msg.count;
+    renderChrome();
+  }
+});
 setInterval(() => {
   if (status.state !== 'working') return;
   spinFrame = (spinFrame + 1) % 8;
@@ -286,7 +370,7 @@ async function reconnect() {
   renderConnection(status);
   try {
     const r = await api('/reconnect', {method: 'POST', body: {}});
-    const msg = r.data && r.data.error || (typeof r.data === 'string' ? r.data : '');
+    const msg = (r.data && r.data.error) || (typeof r.data === 'string' ? r.data : '');
     if (r.ok || /already connected/i.test(msg)) {
       status = {...status, connection: 'connected'};
       reloadTerminal();
@@ -296,7 +380,7 @@ async function reconnect() {
       lastFailure = Date.now();
     }
   } catch (e) {
-    reconnectError = 'Reconnect failed: ' + (e && e.message || e);
+    reconnectError = 'Reconnect failed: ' + ((e && e.message) || e);
     lastFailure = Date.now();
   }
   reconnecting = false;
@@ -309,7 +393,10 @@ reconnectBtn.onclick = reconnect;
 // visible, unless an attempt failed in the last 30s. No retry loop.
 function maybeAutoReconnect(onOpen) {
   if (!autoReconnectOn() || reconnecting || status.connection === 'connected') return;
-  if (onOpen) { if (autoTried) return; autoTried = true; } else if (Date.now() - lastFailure < 30000) return;
+  if (onOpen) {
+    if (autoTried) return;
+    autoTried = true;
+  } else if (Date.now() - lastFailure < 30000) return;
   reconnect();
 }
 document.addEventListener('visibilitychange', () => {
@@ -322,10 +409,15 @@ function renderContext(usage) {
   const level = usage && usage.level;
   el.hidden = !level;
   if (!level) return;
-  const cost = typeof usage.turn_cost === 'number' ? (usage.turn_cost < 0.01 ? '<$0.01' : '$' + usage.turn_cost.toFixed(2)) : null;
+  const cost =
+    typeof usage.turn_cost === 'number' ? (usage.turn_cost < 0.01 ? '<$0.01' : '$' + usage.turn_cost.toFixed(2)) : null;
   el.className = 'dx-badge ' + (level === 'high' ? 'bad' : 'waiting');
   el.textContent = 'Context ' + usage.pct + '%' + (cost ? ' · ' + cost + '/turn' : '');
-  el.title = 'Context is ' + usage.pct + '% of the window' + (cost ? '; every further turn costs at least ' + cost : '') +
+  el.title =
+    'Context is ' +
+    usage.pct +
+    '% of the window' +
+    (cost ? '; every further turn costs at least ' + cost : '') +
     (level === 'high' ? '. Hand off to a new session.' : '. Consider handing off to a new session.');
 }
 
@@ -335,7 +427,8 @@ function renderCiWait(ciWait) {
   el.hidden = !ciWait;
   if (!ciWait) return;
   const m = typeof ciWait.since === 'number' ? Math.max(0, Math.floor((Date.now() / 1000 - ciWait.since) / 60)) : null;
-  const waited = m === null ? '' : m < 1 ? 'under a minute' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  const waited =
+    m === null ? '' : m < 1 ? 'under a minute' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   el.className = 'dx-badge';
   el.textContent = 'Waiting on CI · ' + ciWait.ref.split('/').pop() + (waited ? ' · ' + waited : '');
   el.title = 'Waiting on CI for ' + ciWait.ref + (waited ? ' for ' + waited : '');
@@ -350,12 +443,19 @@ function setStatus(next) {
   unread.hidden = !next.unread;
   unread.textContent = next.unread ? '✉ ' + next.unread : '';
   unread.style.cursor = 'pointer';
-  unread.onclick = () => window.devboxWorkspace && window.devboxWorkspace.openMessages && window.devboxWorkspace.openMessages(null);
+  unread.onclick = () =>
+    window.devboxWorkspace && window.devboxWorkspace.openMessages && window.devboxWorkspace.openMessages(null);
   unread.title = next.unread + ' unread devbox message' + (next.unread === 1 ? '' : 's') + ' (devbox-msg inbox)';
   const first = !statusLoaded;
   statusLoaded = true;
   renderChrome();
-  for (const cb of statusListeners) { try { cb(ctx.status); } catch (e) { console.error(e); } }
+  for (const cb of statusListeners) {
+    try {
+      cb(ctx.status);
+    } catch (e) {
+      console.error(e);
+    }
+  }
   maybeAck(false);
   if (first) maybeAutoReconnect(true);
 }
@@ -365,7 +465,8 @@ async function pollStatus() {
     const r = await api('/status');
     if (r.ok) setStatus(r.data);
     // The session handed over (devbox succeed): follow it to its successor's page.
-    else if (r.status === 404 && r.data && r.data.successor) location.replace('/view/' + encodeURIComponent(r.data.successor) + location.search);
+    else if (r.status === 404 && r.data && r.data.successor)
+      location.replace('/view/' + encodeURIComponent(r.data.successor) + location.search);
   } catch {}
 }
 
@@ -373,9 +474,16 @@ async function pollStatus() {
 // straight away when you come back to the tab, or after 5s if it finished
 // while you were already watching.
 function maybeAck(tabJustShown) {
-  if (status.state !== 'done') { clearTimeout(doneTimer); doneTimer = null; return; }
+  if (status.state !== 'done') {
+    clearTimeout(doneTimer);
+    doneTimer = null;
+    return;
+  }
   if (!tabActive()) return;
-  if (tabJustShown) { ackDone(); return; }
+  if (tabJustShown) {
+    ackDone();
+    return;
+  }
   if (!doneTimer) {
     doneTimer = setTimeout(() => {
       doneTimer = null;
@@ -390,7 +498,6 @@ async function ackDone() {
 document.addEventListener('visibilitychange', () => maybeAck(document.visibilityState === 'visible'));
 addEventListener('focus', () => maybeAck(true));
 
-
 // Widget files load as modules, so a component widget can import from devbox/ui. A widget or a
 // host that fails to load shows in the sidebar and leaves the rest of the page running.
 let widgetHost = null;
@@ -399,19 +506,28 @@ async function startWidgets() {
   try {
     const list = await (await fetch('/api/widgets')).json();
     for (const f of list) {
-      try { await import(ASSET + 'widgets/' + encodeURIComponent(f)); } catch (e) { console.error('failed to load widget', f, e); }
+      try {
+        await import(ASSET + 'widgets/' + encodeURIComponent(f));
+      } catch (e) {
+        console.error('failed to load widget', f, e);
+      }
     }
     const order = (w) => (typeof w.order === 'number' ? w.order : 100);
     widgets.sort((a, b) => order(a) - order(b));
     const host = await import(ASSET + 'pages/widget-host.js');
-    widgetHost = host.startWidgetHost(stack, {widgets, base: ctx, onBadge: showNeedsCount, level: workspaceOn ? 'pm' : 'worker'});
+    widgetHost = host.startWidgetHost(stack, {
+      widgets,
+      base: ctx,
+      onBadge: showNeedsCount,
+      level: workspaceOn ? 'pm' : 'worker',
+    });
   } catch (e) {
     console.error(e);
     const box = document.createElement('div');
     box.className = 'dx-legacy';
     const div = document.createElement('div');
     div.className = 'widget-error';
-    div.textContent = 'Widgets failed to load: ' + (e && e.message || e);
+    div.textContent = 'Widgets failed to load: ' + ((e && e.message) || e);
     box.append(div);
     stack.replaceChildren(box);
   }
@@ -420,9 +536,22 @@ async function startWidgets() {
 // --- panes: rail | terminal | widgets (pages/panes.js) ----------------------
 // Layout, widths, folds, the rail's peek and the widgets drawer, remembered per browser.
 const byId = (id) => document.getElementById(id);
-const panesReady = import(ASSET + 'pages/panes.js').then((m) => m.startPanes({prefs, onFocusTerminal: focusTerminal, els: {
-  app: byId('app'), rail: byId('ws-rail'), sidebar: byId('sidebar'), railSplit: byId('rail-split'), sideSplit: byId('side-split'),
-  widgetsBtn: byId('widgets-btn'), closeBtn: byId('close-btn'), openBtn: byId('open-btn')}}));
+const panesReady = import(ASSET + 'pages/panes.js').then((m) =>
+  m.startPanes({
+    prefs,
+    onFocusTerminal: focusTerminal,
+    els: {
+      app: byId('app'),
+      rail: byId('ws-rail'),
+      sidebar: byId('sidebar'),
+      railSplit: byId('rail-split'),
+      sideSplit: byId('side-split'),
+      widgetsBtn: byId('widgets-btn'),
+      closeBtn: byId('close-btn'),
+      openBtn: byId('open-btn'),
+    },
+  }),
+);
 panesReady.catch((e) => console.error('failed to load the pane layout', e));
 
 // Phone: Terminal and Widgets are two tabs. Widgets stay mounted, so fold state and polling carry on.
@@ -430,7 +559,8 @@ function showPhoneTab(tab) {
   document.body.classList.toggle('sv-widgets', tab === 'widgets');
   term.inert = tab === 'widgets';
   for (const b of document.querySelectorAll('#sv-tabs .ws-tab')) {
-    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
   }
 }
 function setPhoneTab(tab) {
@@ -483,21 +613,36 @@ async function activateWorkspace() {
   workspaceOn = true;
   let panes = null;
   try {
-    await import(ASSET + 'pm-workspace/index.js');  // the workspace's ES modules; it sets window.devboxWorkspace
+    await import(ASSET + 'pm-workspace/index.js'); // the workspace's ES modules; it sets window.devboxWorkspace
     if (widgetHost) widgetHost.setLevel('pm');
     document.getElementById('pm-view-btn').hidden = true;
-    panes = await panesReady.catch(() => null);  // without them the rail stays full width, as before
+    panes = await panesReady.catch(() => null); // without them the rail stays full width, as before
     const rail = document.getElementById('ws-rail');
     rail.hidden = false;
     document.getElementById('ws-toggle').classList.add('on');
     document.getElementById('ws-toggle').onclick = () => document.body.classList.toggle('ws-open');
     document.body.classList.add('ws');
     if (panes) panes.setHasRail(true);
-    devboxWorkspace.start({pm: NAME, prefs, panes, clientMode: () => window.devboxCurrentMode, rail, tabs: document.getElementById('ws-tabs'), pane: document.getElementById('ws-pane'), term, leases, viewer,
+    devboxWorkspace.start({
+      pm: NAME,
+      prefs,
+      panes,
+      clientMode: () => window.devboxCurrentMode,
+      rail,
+      tabs: document.getElementById('ws-tabs'),
+      pane: document.getElementById('ws-pane'),
+      term,
+      leases,
+      viewer,
       panel: document.getElementById('browser-panel'),
       showBrowser: () => document.getElementById('browser-toggle').click(),
       hideBrowser: () => document.getElementById('browser-hide').click(),
-      onMode: (m) => { document.body.classList.remove('ws-open'); if (panes) panes.closePeek(); if (m === 'pm') focusTerminal(); }});
+      onMode: (m) => {
+        document.body.classList.remove('ws-open');
+        if (panes) panes.closePeek();
+        if (m === 'pm') focusTerminal();
+      },
+    });
     return true;
   } catch (e) {
     workspaceFailed(e, panes);
@@ -514,31 +659,48 @@ function workspaceFailed(e, panes) {
   document.getElementById('ws-toggle').classList.remove('on');
   if (panes) panes.setHasRail(false);
   document.getElementById('pm-view-btn').hidden = false;
-  document.getElementById('session-menu-error').textContent = 'The PM view did not start: ' + (e && e.message || e);
+  document.getElementById('session-menu-error').textContent = 'The PM view did not start: ' + ((e && e.message) || e);
 }
 // A session without children gets the rail from the PM view button; the choice is remembered per session.
 const pmViewKey = () => 'pmView.' + NAME;
-document.getElementById('pm-view-btn').onclick = async () => { if (await activateWorkspace()) prefs.set(pmViewKey(), true); };
+document.getElementById('pm-view-btn').onclick = async () => {
+  if (await activateWorkspace()) prefs.set(pmViewKey(), true);
+};
 // The session's own ⋯ menu: Hand off (typed to the agent as the user), Restart and Kill. It is the page you are on, so no Open or Terminal.
 let sessionMenuModule = null;
 async function drawSessionMenu(s) {
   const error = document.getElementById('session-menu-error');
-  sessionMenuModule = sessionMenuModule || await import(ASSET + 'ui/session/session-actions.js');
+  sessionMenuModule = sessionMenuModule || (await import(ASSET + 'ui/session/session-actions.js'));
   sessionMenuModule.mount(document.getElementById('session-menu'), {
-    session: {...s, name: NAME}, hide: ['open', 'terminal'],
-    beforeInput: () => leases.event(NAME, 'blur'),  // this tab's own typing must not make the request busy
-    onChanged: () => { error.textContent = ''; reloadTerminal(); },
-    onKilled: () => { location.href = '/'; },
-    onError: (message) => { error.textContent = message; }});
+    session: {...s, name: NAME},
+    hide: ['open', 'terminal'],
+    beforeInput: () => leases.event(NAME, 'blur'), // this tab's own typing must not make the request busy
+    onChanged: () => {
+      error.textContent = '';
+      reloadTerminal();
+    },
+    onKilled: () => {
+      location.href = '/';
+    },
+    onError: (message) => {
+      error.textContent = message;
+    },
+  });
 }
 async function watchForChildren() {
   if (workspaceOn) return;
-  if (query.get('workspace') === '1' || validName(query.get('child')) || prefs.get(pmViewKey(), false)) { await activateWorkspace(); return; }
+  if (query.get('workspace') === '1' || validName(query.get('child')) || prefs.get(pmViewKey(), false)) {
+    await activateWorkspace();
+    return;
+  }
   try {
     const r = await api('/tree?depth=0');
-    const root = r.ok && r.data.nodes[NAME] || {};
+    const root = (r.ok && r.data.nodes[NAME]) || {};
     // Children, or a work manager's board that outlived its last PM.
-    if ((root.children || []).length || ((root.widget_revs || {}).board || 0) > 0) { await activateWorkspace(); return; }
+    if ((root.children || []).length || ((root.widget_revs || {}).board || 0) > 0) {
+      await activateWorkspace();
+      return;
+    }
   } catch {}
   // Shown only now, so a session with children never flashes it.
   document.getElementById('pm-view-btn').hidden = false;
@@ -548,7 +710,10 @@ async function watchForChildren() {
 // --- boot ----------------------------------------------------------------
 (async () => {
   const r = await api('');
-  if (!r.ok) { document.body.textContent = 'No such session: ' + NAME; return; }
+  if (!r.ok) {
+    document.body.textContent = 'No such session: ' + NAME;
+    return;
+  }
   const s = r.data;
   drawSessionMenu(s);
   metaListeners.add((m) => drawSessionMenu({...s, ...m}));

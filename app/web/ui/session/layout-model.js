@@ -5,8 +5,14 @@
 // Needs me comes first at every level; Activity stays open, Agent todo, Notes, Files and Git start folded
 // (Git so that no git command runs until someone asks).
 const DEFAULTS = {
-  worker: {order: ['needs', 'activity', 'todo', 'notes', 'ports', 'files', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'files', 'git']},
-  pm: {order: ['needs', 'activity', 'todo', 'notes', 'ports', 'files', 'work', 'git', 'agents', 'settings', 'usage'], closed: ['todo', 'notes', 'files', 'git']},
+  worker: {
+    order: ['needs', 'activity', 'todo', 'notes', 'ports', 'files', 'work', 'git', 'agents', 'settings', 'usage'],
+    closed: ['todo', 'notes', 'files', 'git'],
+  },
+  pm: {
+    order: ['needs', 'activity', 'todo', 'notes', 'ports', 'files', 'work', 'git', 'agents', 'settings', 'usage'],
+    closed: ['todo', 'notes', 'files', 'git'],
+  },
 };
 
 export const levelOf = (hasChildren) => (hasChildren ? 'pm' : 'worker');
@@ -20,12 +26,17 @@ export function resolveLayout(widgets, level, override, mine) {
   const own = override || {};
   const user = mine || {};
   const ranking = [own.order, user.order].find((order) => order && order.length) || base.order;
-  const rank = (w) => { const i = ranking.indexOf(w.id); return i < 0 ? ranking.length + (typeof w.order === 'number' ? w.order : 100) : i; };
+  const rank = (w) => {
+    const i = ranking.indexOf(w.id);
+    return i < 0 ? ranking.length + (typeof w.order === 'number' ? w.order : 100) : i;
+  };
   const hidden = new Set(own.hidden || user.hidden || []);
   // A widget that registers defaultOpen: false starts folded wherever the level's defaults are silent.
   const folded = [...base.closed, ...widgets.filter((w) => w.defaultOpen === false).map((w) => w.id)];
   const closed = {...Object.fromEntries(folded.map((id) => [id, true])), ...(user.closed || {}), ...(own.closed || {})};
-  return [...widgets].sort((a, b) => rank(a) - rank(b)).map((widget) => ({widget, hidden: hidden.has(widget.id), closed: !!closed[widget.id]}));
+  return [...widgets]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((widget) => ({widget, hidden: hidden.has(widget.id), closed: !!closed[widget.id]}));
 }
 
 // The override that records ROWS (as resolveLayout returned them, possibly edited): the full order,
@@ -53,7 +64,12 @@ export function moved(rows, id, step) {
 
 // An override with every field present and ids in a fixed order, so two overrides that mean the same
 // compare equal. Ids of widgets that failed to load are kept; {} (no override) differs from the defaults written out.
-const canon = (o) => JSON.stringify({order: (o && o.order) || null, hidden: [...((o && o.hidden) || [])].sort(), closed: Object.entries((o && o.closed) || {}).sort(([a], [b]) => (a < b ? -1 : 1))});
+const canon = (o) =>
+  JSON.stringify({
+    order: (o && o.order) || null,
+    hidden: [...((o && o.hidden) || [])].sort(),
+    closed: Object.entries((o && o.closed) || {}).sort(([a], [b]) => (a < b ? -1 : 1)),
+  });
 const READS = 3;
 
 // The stored layout, from the freshest read refresh() can give. A read that a newer one overtook
@@ -66,14 +82,18 @@ async function storedLayout({refresh, stored, optional}) {
       const r = await refresh();
       if (r.fresh !== false) return (r.data || {}).layout || {};
     }
-  } catch (e) { if (!optional) throw e; return stored() || {}; }
+  } catch (e) {
+    if (!optional) throw e;
+    return stored() || {};
+  }
   if (optional) return stored() || {};
   throw new Error('the layout kept changing while it was read');
 }
 
 // A retry that finds the layout neither as the failed attempt built on it (`base`) nor as the attempt
 // wrote it (`next`) has met an edit from elsewhere, and does not guess which of the two to keep.
-export const CONFLICT = 'The layout changed on another device or tab. Check how it looks now: your edit may already be applied.';
+export const CONFLICT =
+  'The layout changed on another device or tab. Check how it looks now: your edit may already be applied.';
 
 // Saves one layout edit: LITERAL as it is, or CHANGE applied to the stored layout. Resolves with the
 // override written. ATTEMPT ({base, next}, from a failed save) makes this a retry: the stored layout

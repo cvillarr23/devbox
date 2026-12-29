@@ -19,7 +19,9 @@ let stream = null;
 
 window.devboxWorkspace = {
   // Open the Messages view on one child's thread (null: the first thread with unread messages).
-  openMessages(child) { showMessages(child); },
+  openMessages(child) {
+    showMessages(child);
+  },
   start,
   select,
 };
@@ -28,33 +30,39 @@ function start(options) {
   ws.ctx = options;
   ws.leases = ws.ctx.leases;
   ws.typingHolder = ws.leases.holder;
-  ws.leases.onChange = () => rerender();  // the typing chip and the cards' typing lock
+  ws.leases.onChange = () => rerender(); // the typing chip and the cards' typing lock
   ws.rail = ws.ctx.rail;
   ws.pane = ws.ctx.pane;
   ws.term = ws.ctx.term;
   const q = new URLSearchParams(location.search);
   ws.selected = q.get('child') || null;
-  ws.focusPrompt = q.get('prompt') || null;  // a push link: scroll to and mark this card once
+  ws.focusPrompt = q.get('prompt') || null; // a push link: scroll to and mark this card once
   ws.mode = ws.selected ? 'child' : 'pm';
   buildPane();
-  addEventListener('devbox:display', () => { rerender(); syncFrames(); });
-  addEventListener('devbox:layout', () => rerender());  // the rail folds to dots, opens over the terminal or unfolds
+  addEventListener('devbox:display', () => {
+    rerender();
+    syncFrames();
+  });
+  addEventListener('devbox:layout', () => rerender()); // the rail folds to dots, opens over the terminal or unfolds
   // The phone's children list is phone-only. Maximize follows the window's own resize listener; no
   // rerender here, which would discard an unsent message in the composer.
   matchMedia('(max-width:700px)').addEventListener('change', () => {
     document.body.classList.remove('ws-open');
-    if (ws.state) renderTabs();  // the Children tab's highlight follows ws-open
-    if (ws.state && ws.mode === 'board') renderBoard();  // the layout changes, and a read missed while covered starts
+    if (ws.state) renderTabs(); // the Children tab's highlight follows ws-open
+    if (ws.state && ws.mode === 'board') renderBoard(); // the layout changes, and a read missed while covered starts
   });
   watchRequests(ws.ctx.pm, ws.rail);
   connect();
   // The shared browser is a main-area view: its panel opening or closing re-renders the workspace.
   new MutationObserver(() => {
-    if (!ws.ctx.panel.hidden) { document.body.classList.remove('sv-widgets'); ws.term.inert = false; }
+    if (!ws.ctx.panel.hidden) {
+      document.body.classList.remove('sv-widgets');
+      ws.term.inert = false;
+    }
     if (!ws.ctx.panel.hidden && ws.state) ws.seenOpen = M.lastRemoteOpen(ws.state);
-    syncFrames(); rerender();
-  })
-    .observe(ws.ctx.panel, {attributes: true, attributeFilter: ['hidden']});
+    syncFrames();
+    rerender();
+  }).observe(ws.ctx.panel, {attributes: true, attributeFilter: ['hidden']});
   addEventListener('popstate', () => {
     const c = new URLSearchParams(location.search).get('child');
     select(c, false);
@@ -64,12 +72,19 @@ function start(options) {
 // --- stream --------------------------------------------------------------
 function connect() {
   if (stream) stream.close();
-  stream = new EventSource('/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/tree/events?depth=' + (ws.ctx.depth || 3));
+  stream = new EventSource(
+    '/api/sessions/' + encodeURIComponent(ws.ctx.pm) + '/tree/events?depth=' + (ws.ctx.depth || 3),
+  );
   for (const kind of ['snapshot', 'patch']) {
     stream.addEventListener(kind, (e) => {
-      try { ws.state = M.reduce(ws.state, kind, JSON.parse(e.data)); } catch (err) { console.error(err); return; }
-      if (kind === 'snapshot' && !ws.seenOpen) ws.seenOpen = M.lastRemoteOpen(ws.state);  // pages opened before this one don't count
-      syncFrames();  // a ?child= selection made before the first snapshot starts its terminal here
+      try {
+        ws.state = M.reduce(ws.state, kind, JSON.parse(e.data));
+      } catch (err) {
+        console.error(err);
+        return;
+      }
+      if (kind === 'snapshot' && !ws.seenOpen) ws.seenOpen = M.lastRemoteOpen(ws.state); // pages opened before this one don't count
+      syncFrames(); // a ?child= selection made before the first snapshot starts its terminal here
       rerender();
     });
   }
@@ -81,20 +96,26 @@ let queued = false;
 export function rerender() {
   if (queued || !ws.state) return;
   queued = true;
-  requestAnimationFrame(() => { queued = false; render(); syncFrames(); });
+  requestAnimationFrame(() => {
+    queued = false;
+    render();
+    syncFrames();
+  });
 }
 
 // --- selection -----------------------------------------------------------
 export function setUrl(child) {
   const url = new URL(location.href);
-  if (child) url.searchParams.set('child', child); else url.searchParams.delete('child');
+  if (child) url.searchParams.set('child', child);
+  else url.searchParams.delete('child');
   url.searchParams.delete('from');
   history.replaceState(null, '', url);
 }
 
 export function select(child, remember = true) {
   if (ws.ctx.panel && !ws.ctx.panel.hidden) ws.ctx.hideBrowser();
-  if (child && child !== ws.selected) switchTimer.start(child); else if (!child) switchTimer.cancel();
+  if (child && child !== ws.selected) switchTimer.start(child);
+  else if (!child) switchTimer.cancel();
   ws.selected = child;
   ws.mode = child ? 'child' : 'pm';
   if (remember) setUrl(child);
@@ -161,18 +182,33 @@ export function render() {
   if (ws.selected && !M.selectable(ws.state, ws.selected)) {
     // The child ended (or never existed): fall back to the PM.
     ws.selected = null;
-    if (ws.mode === 'child') { ws.mode = 'pm'; setUrl(null); ws.ctx.onMode && ws.ctx.onMode(ws.mode); syncFrames(); }
+    if (ws.mode === 'child') {
+      ws.mode = 'pm';
+      setUrl(null);
+      ws.ctx.onMode && ws.ctx.onMode(ws.mode);
+      syncFrames();
+    }
   }
   renderRail();
   renderTabs();
   const browserOpen = !!ws.ctx.panel && !ws.ctx.panel.hidden;
-  if (browserOpen) B.clearBoard(ws.boardBox);  // nothing in a covered board (a retry countdown) keeps running
+  if (browserOpen) B.clearBoard(ws.boardBox); // nothing in a covered board (a retry countdown) keeps running
   ws.pane.hidden = ws.mode === 'pm' || browserOpen;
   ws.term.hidden = ws.mode !== 'pm' || browserOpen;
   if (browserOpen) return;
   const shell = ws.mode === 'child' && ws.state.nodes[ws.selected] && ws.state.nodes[ws.selected].kind === 'shell';
-  sections({head: ws.mode === 'child' && !shell, cards: ws.mode === 'child' && !shell, links: ws.mode === 'child' && !shell,
-    term: ws.mode === 'child' && !shell, queue: ws.mode === 'prompts', board: ws.mode === 'board', messages: ws.mode === 'messages', graph: ws.mode === 'graph', shell, form: ws.mode === 'new'});
+  sections({
+    head: ws.mode === 'child' && !shell,
+    cards: ws.mode === 'child' && !shell,
+    links: ws.mode === 'child' && !shell,
+    term: ws.mode === 'child' && !shell,
+    queue: ws.mode === 'prompts',
+    board: ws.mode === 'board',
+    messages: ws.mode === 'messages',
+    graph: ws.mode === 'graph',
+    shell,
+    form: ws.mode === 'new',
+  });
   if (shell) renderShell();
   else if (ws.mode === 'child') renderChild();
   else if (ws.mode === 'prompts') renderQueue();
@@ -194,21 +230,68 @@ export function renderTabs() {
   syncBoardCover();
   const manager = B.hasBoard(ws.state.nodes, ws.state.root);
   let active = widgets ? 'widgets' : M.activeTab(ws.mode, document.body.classList.contains('ws-open'));
-  if (manager && active === 'children') active = 'board';  // a work manager's Board tab stands in for Children
-  const leaveWidgets = () => { document.body.classList.remove('sv-widgets'); ws.term.inert = false; };
-  const leave = (fn) => () => { leaveWidgets(); fn(); };
-  const tabs = [{id: 'prompts', label: 'Needs me', icon: 'flag', count, run: leave(showQueue)},
-    manager ? {id: 'board', label: 'Board', icon: 'board', count: unread, tone: 'accent', run: () => { leaveWidgets(); document.body.classList.remove('ws-open'); showBoard(); }}
-      : {id: 'children', label: 'Children', icon: 'list', count: unread, tone: 'accent', run: () => { leaveWidgets(); document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets)); }},
+  if (manager && active === 'children') active = 'board'; // a work manager's Board tab stands in for Children
+  const leaveWidgets = () => {
+    document.body.classList.remove('sv-widgets');
+    ws.term.inert = false;
+  };
+  const leave = (fn) => () => {
+    leaveWidgets();
+    fn();
+  };
+  const tabs = [
+    {id: 'prompts', label: 'Needs me', icon: 'flag', count, run: leave(showQueue)},
+    manager
+      ? {
+          id: 'board',
+          label: 'Board',
+          icon: 'board',
+          count: unread,
+          tone: 'accent',
+          run: () => {
+            leaveWidgets();
+            document.body.classList.remove('ws-open');
+            showBoard();
+          },
+        }
+      : {
+          id: 'children',
+          label: 'Children',
+          icon: 'list',
+          count: unread,
+          tone: 'accent',
+          run: () => {
+            leaveWidgets();
+            document.body.classList.toggle('ws-open', !(document.body.classList.contains('ws-open') && !widgets));
+          },
+        },
     {id: 'graph', label: 'Graph', icon: 'graph', run: leave(showGraph)},
     {id: 'terminal', label: 'Terminal', icon: 'terminal', run: leave(() => select(null))},
-    {id: 'widgets', label: 'Widgets', icon: 'sliders', count: window.devboxNeedsOpen || 0, run: () => document.body.classList.add('sv-widgets')}];
-  const pick = (id) => { tabs.find((t) => t.id === id).run(); renderTabs(); };
-  renderUi(html`<${TabBar} tabs=${tabs} active=${active} onPick=${pick}/>`, bar);
-  if (ws.mode === 'board' && widgets) B.clearBoard(ws.boardBox);  // the Widgets tab covers the board
+    {
+      id: 'widgets',
+      label: 'Widgets',
+      icon: 'sliders',
+      count: window.devboxNeedsOpen || 0,
+      run: () => document.body.classList.add('sv-widgets'),
+    },
+  ];
+  const pick = (id) => {
+    tabs.find((t) => t.id === id).run();
+    renderTabs();
+  };
+  renderUi(
+    html`
+      <${TabBar} tabs=${tabs} active=${active} onPick=${pick} />
+    `,
+    bar,
+  );
+  if (ws.mode === 'board' && widgets) B.clearBoard(ws.boardBox); // the Widgets tab covers the board
 }
 
-for (const type of ['devbox:needs-count', 'devbox:phone-tab']) addEventListener(type, () => { if (ws.ctx && ws.state) renderTabs(); });
+for (const type of ['devbox:needs-count', 'devbox:phone-tab'])
+  addEventListener(type, () => {
+    if (ws.ctx && ws.state) renderTabs();
+  });
 
 function sections(show) {
   ws.header.hidden = !show.head;
@@ -221,7 +304,7 @@ function sections(show) {
   if (!show.board) B.clearBoard(ws.boardBox);
   if (!show.messages) stopMessagePoll();
   ws.graphBox.hidden = !show.graph;
-  if (!show.graph) ws.graphBox.replaceChildren();  // the graph's stream and timers end with its frame
+  if (!show.graph) ws.graphBox.replaceChildren(); // the graph's stream and timers end with its frame
   ws.shellBox.hidden = !show.shell;
   ws.formBox.hidden = !show.form;
 }
@@ -239,7 +322,7 @@ function buildPane() {
   ws.graphBox = el('div', undefined, 'ws-graph');
   ws.termBox = el('div', undefined, 'ws-term');
   ws.frameNote = el('div', '', 'muted ws-note');
-  ws.frameSlot = el('div', undefined, 'ws-frame-slot');  // where the selected child's frame is laid over
+  ws.frameSlot = el('div', undefined, 'ws-frame-slot'); // where the selected child's frame is laid over
   ws.termBox.append(ws.frameNote, ws.frameSlot);
   initFrames();
   ws.linksBox = el('div', undefined, 'ws-links');
@@ -252,5 +335,16 @@ function buildPane() {
   ws.shellBox.append(ws.shellTitle, ws.shellFrame);
   initShell();
   ws.formBox = el('div', undefined, 'ws-form');
-  ws.pane.append(ws.header, ws.linksBox, ws.cards, ws.queue, ws.boardBox, ws.graphBox, ws.msgBox, ws.termBox, ws.shellBox, ws.formBox);
+  ws.pane.append(
+    ws.header,
+    ws.linksBox,
+    ws.cards,
+    ws.queue,
+    ws.boardBox,
+    ws.graphBox,
+    ws.msgBox,
+    ws.termBox,
+    ws.shellBox,
+    ws.formBox,
+  );
 }

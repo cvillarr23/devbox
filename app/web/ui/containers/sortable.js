@@ -25,15 +25,24 @@ export const preview = (items, from, to) => {
   return next;
 };
 
-const middles = (list) => [...list.children].map((row) => { const r = row.getBoundingClientRect(); return r.top + r.height / 2; });
+const middles = (list) =>
+  [...list.children].map((row) => {
+    const r = row.getBoundingClientRect();
+    return r.top + r.height / 2;
+  });
 
 // items: [{id, name}]; render(item) draws the rest of a row. label names the list for screen readers,
 // and must differ between two lists on one page.
 // arrows adds up and down buttons beside the handle (hidden on a phone, where the row needs the width).
 export function SortableList({items, render, onMove, label, arrows = true}) {
   const list = useRef(null);
-  const how = 'dx-sort-' + String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-how';
-  const [drag, setDrag] = useState(null);  // {from, to, mids, id}
+  const how =
+    'dx-sort-' +
+    String(label)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-') +
+    '-how';
+  const [drag, setDrag] = useState(null); // {from, to, mids, id}
   const [said, setSaid] = useState('');
   // The row moved from the keyboard: its handle keeps focus as the rows reorder under it.
   const follow = useRef(null);
@@ -60,15 +69,62 @@ export function SortableList({items, render, onMove, label, arrows = true}) {
     e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({from: i, to: i, mids: middles(list.current), id: items[i].id});
   };
-  const over = (e) => { if (drag) setDrag({...drag, to: dropIndex(drag.mids, e.clientY, drag.from)}); };
-  const up = () => { if (drag) { setDrag(null); move(drag.from, drag.to); } };
+  const over = (e) => {
+    if (drag) setDrag({...drag, to: dropIndex(drag.mids, e.clientY, drag.from)});
+  };
+  const up = () => {
+    if (drag) {
+      setDrag(null);
+      move(drag.from, drag.to);
+    }
+  };
   const shown = drag ? preview(items, drag.from, drag.to) : items;
-  return html`<div class="dx-sortable"><ol ref=${list} class=${cx(!arrows && 'noarrows')} aria-label=${label}>${shown.map((item) => {
-    const i = items.indexOf(item);
-    return html`<li key=${item.id} data-id=${item.id} class=${cx(drag && drag.id === item.id && 'dragging')}>
-      <button type="button" class="grip" aria-label=${`Move ${item.name}, position ${i + 1} of ${items.length}`} aria-describedby=${how}
-        onKeyDown=${keys(i)} onPointerDown=${down(i)} onPointerMove=${over} onPointerUp=${up} onPointerCancel=${() => setDrag(null)}><${Icon} n="dots"/></button>
-      ${arrows && html`<span class="arrows"><${IconButton} icon="up" label=${'Move ' + item.name + ' up'} disabled=${i === 0} onClick=${() => move(i, i - 1)}/><${IconButton} icon="chev" label=${'Move ' + item.name + ' down'} disabled=${i === items.length - 1} onClick=${() => move(i, i + 1)}/></span>`}
-      <div class="body">${render(item)}</div></li>`;
-  })}</ol><span id=${how} class="dx-sr">Drag, or use the up and down arrow keys, to reorder.</span><span class="dx-sr" role="status">${said}</span></div>`;
+  return html`
+    <div class="dx-sortable">
+      <ol ref=${list} class=${cx(!arrows && 'noarrows')} aria-label=${label}>
+        ${shown.map((item) => {
+          const i = items.indexOf(item);
+          return html`
+            <li key=${item.id} data-id=${item.id} class=${cx(drag && drag.id === item.id && 'dragging')}>
+              <button
+                type="button"
+                class="grip"
+                aria-label=${`Move ${item.name}, position ${i + 1} of ${items.length}`}
+                aria-describedby=${how}
+                onKeyDown=${keys(i)}
+                onPointerDown=${down(i)}
+                onPointerMove=${over}
+                onPointerUp=${up}
+                onPointerCancel=${() => setDrag(null)}
+              >
+                <${Icon} n="dots" />
+              </button>
+              ${
+                arrows &&
+                html`
+                  <span class="arrows">
+                    <${IconButton}
+                      icon="up"
+                      label=${'Move ' + item.name + ' up'}
+                      disabled=${i === 0}
+                      onClick=${() => move(i, i - 1)}
+                    />
+                    <${IconButton}
+                      icon="chev"
+                      label=${'Move ' + item.name + ' down'}
+                      disabled=${i === items.length - 1}
+                      onClick=${() => move(i, i + 1)}
+                    />
+                  </span>
+                `
+              }
+              <div class="body">${render(item)}</div>
+            </li>
+          `;
+        })}
+      </ol>
+      <span id=${how} class="dx-sr">Drag, or use the up and down arrow keys, to reorder.</span>
+      <span class="dx-sr" role="status">${said}</span>
+    </div>
+  `;
 }

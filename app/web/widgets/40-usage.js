@@ -13,8 +13,11 @@ devbox.registerWidget({
     const line = (label, value, tone) => {
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;justify-content:space-between;gap:1rem';
-      const l = document.createElement('span'); l.className = 'muted'; l.textContent = label;
-      const v = document.createElement('span'); v.textContent = value;
+      const l = document.createElement('span');
+      l.className = 'muted';
+      l.textContent = label;
+      const v = document.createElement('span');
+      v.textContent = value;
       if (tone) v.dataset.tone = tone;
       row.append(l, v);
       rows.append(row);
@@ -23,17 +26,25 @@ devbox.registerWidget({
     function render() {
       rows.innerHTML = '';
       if (!usage) {
-        rows.innerHTML = '<div class="muted">No usage yet. It shows once a Claude or Codex agent in this session has replied.</div>';
+        rows.innerHTML =
+          '<div class="muted">No usage yet. It shows once a Claude or Codex agent in this session has replied.</div>';
         return;
       }
       const d = U.describe(usage, Date.now());
       const w = U.warmth(usage, Date.now());
       line('Context', U.tokens(usage.context) + ' tokens');
-      line('Cache', w ? w.state + ' · last turn ' + U.span(w.age) + ' ago' + (w.ttl ? ' of ' + U.span(w.ttl) : '') : 'unknown', d && d.tone);
+      line(
+        'Cache',
+        w ? w.state + ' · last turn ' + U.span(w.age) + ' ago' + (w.ttl ? ' of ' + U.span(w.ttl) : '') : 'unknown',
+        d && d.tone,
+      );
       for (const [label, value] of U.totalRows(usage)) line(label, value);
     }
 
-    const take = (st) => { usage = (st && st.usage) || null; render(); };
+    const take = (st) => {
+      usage = (st && st.usage) || null;
+      render();
+    };
     take(ctx.status);
     ctx.onStatusChange(take);
     ctx.poll(render, 15000); // warmth moves with the clock

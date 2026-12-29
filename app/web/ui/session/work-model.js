@@ -35,7 +35,11 @@ export function withPr(meta, form, text) {
 
 export function withoutPr(meta, form, ref) {
   const stored = (meta.prs || []).some((r) => same(r, ref));
-  return {...form, added: form.added.filter((r) => !same(r, ref)), removed: stored ? [...form.removed, ref] : form.removed};
+  return {
+    ...form,
+    added: form.added.filter((r) => !same(r, ref)),
+    removed: stored ? [...form.removed, ref] : form.removed,
+  };
 }
 
 // The request body for the changes in FORM; META only decides which PR changes still apply, or null when there are none.

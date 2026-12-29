@@ -14,12 +14,44 @@ export function AttentionReason({att, todo, prs, now}) {
   if (!att) return null;
   const v = A.reasonView(att, {todo, prs, nowMs: now});
   const href = v.pr && safeUrl(v.pr.url);
-  const ref = v.pr && (href
-    ? html`<a class="ref" href=${href} target="_blank" rel="noopener noreferrer">${v.pr.short}</a>`
-    : html`<span class="ref">${v.pr.short}</span>`);
-  const lead = v.lead && html`<span class="why" aria-hidden="true">${v.lead}</span>`;
-  const named = v.label && html`<span class="dx-sr">${v.label}</span>`;
-  return html`<span class=${cx('dx-reason', v.tone)}><span class="dx-sr">${A.LEVEL_LABEL[att.level]}:${' '}</span><${Icon} n=${v.icon}/>${named}${lead}${ref}${v.target && html`<span class="ref">${v.target}</span>`}<span class="why">${v.text}</span>${v.age && html`<span class="age">${v.age}</span>`}</span>`;
+  const ref =
+    v.pr &&
+    (href
+      ? html`
+          <a class="ref" href=${href} target="_blank" rel="noopener noreferrer">${v.pr.short}</a>
+        `
+      : html`
+          <span class="ref">${v.pr.short}</span>
+        `);
+  const lead =
+    v.lead &&
+    html`
+      <span class="why" aria-hidden="true">${v.lead}</span>
+    `;
+  const named =
+    v.label &&
+    html`
+      <span class="dx-sr">${v.label}</span>
+    `;
+  return html`
+    <span class=${cx('dx-reason', v.tone)}>
+      <span class="dx-sr">${A.LEVEL_LABEL[att.level]}:${' '}</span>
+      <${Icon} n=${v.icon} />
+      ${named}${lead}${ref}${
+        v.target &&
+        html`
+          <span class="ref">${v.target}</span>
+        `
+      }
+      <span class="why">${v.text}</span>
+      ${
+        v.age &&
+        html`
+          <span class="age">${v.age}</span>
+        `
+      }
+    </span>
+  `;
 }
 
 const segStyle = (fill) => (fill == null ? undefined : {'--p': Math.round(fill * 100) + '%'});
@@ -31,8 +63,17 @@ export function StepTrack({att, todo}) {
   const segments = att ? A.trackModel(att, todo) : [];
   if (!segments.length) return null;
   const edge = (i) => (i === 0 ? 'start' : i === segments.length - 1 ? 'end' : undefined);
-  return html`<div class="dx-track" role="group" aria-label="Workflow steps">${segments.map((s, i) => html`
-    <${Tip} key=${s.id} text=${s.tip} align=${edge(i)} class=${cx('seg', s.state)}><span class="bar" style=${segStyle(s.fill)}></span><//>`)}</div>`;
+  return html`
+    <div class="dx-track" role="group" aria-label="Workflow steps">
+      ${segments.map(
+        (s, i) => html`
+          <${Tip} key=${s.id} text=${s.tip} align=${edge(i)} class=${cx('seg', s.state)}>
+            <span class="bar" style=${segStyle(s.fill)}></span>
+          <//>
+        `,
+      )}
+    </div>
+  `;
 }
 
 const STATE_SR = {done: 'done', you: 'needs you', now: 'in work', todo: 'to do'};
@@ -42,19 +83,51 @@ const STATE_SR = {done: 'done', you: 'needs you', now: 'in work', todo: 'to do'}
 export function LifecycleStrip({att, prs = [], list}) {
   const strip = att && A.stripModel(att);
   if (!strip) return null;
-  return html`<div class="dx-life">
-    <div class="steps" role="list" aria-label=${`${strip.workflow} workflow`}><span class="wf" aria-hidden="true">${strip.workflow}</span>${strip.steps.map((s) => html`
-      <span key=${s.id} role="listitem" class=${cx('st', s.state)}>${s.label}<span class="dx-sr">, ${STATE_SR[s.state] || s.state}</span></span>`)}</div>
-    ${(list || prs.length > 1) && prs.length > 0 && html`<div class="prs">${prs.map((pr) => html`<${PR} key=${pr.repo + pr.n} pr=${pr}/>`)}</div>`}
-  </div>`;
+  return html`
+    <div class="dx-life">
+      <div class="steps" role="list" aria-label=${`${strip.workflow} workflow`}>
+        <span class="wf" aria-hidden="true">${strip.workflow}</span>
+        ${strip.steps.map(
+          (s) => html`
+            <span key=${s.id} role="listitem" class=${cx('st', s.state)}>
+              ${s.label}
+              <span class="dx-sr">, ${STATE_SR[s.state] || s.state}</span>
+            </span>
+          `,
+        )}
+      </div>
+      ${
+        (list || prs.length > 1) &&
+        prs.length > 0 &&
+        html`
+          <div class="prs">
+            ${prs.map(
+              (pr) => html`
+                <${PR} key=${pr.repo + pr.n} pr=${pr} />
+              `,
+            )}
+          </div>
+        `
+      }
+    </div>
+  `;
 }
 
 // A level group's header on home: {level, count, folded?, onToggle?, heading?: 2–6}. A button with
 // aria-expanded when it folds; the dot is in the level's colour.
 export function LevelHeader({level, count, folded, onToggle, heading = 2}) {
-  const inner = html`<${Dot} tone=${A.levelTone(level) || 'quiet'}/><span class="lb">${A.LEVEL_LABEL[level] || level}</span><span class="n">· ${count}</span>`;
+  const inner = html`
+    <${Dot} tone=${A.levelTone(level) || 'quiet'} />
+    <span class="lb">${A.LEVEL_LABEL[level] || level}</span>
+    <span class="n">· ${count}</span>
+  `;
   const body = onToggle
-    ? html`<button type="button" class="tw" aria-expanded=${!folded} onClick=${onToggle}>${inner}<${Icon} n=${folded ? 'right' : 'chev'}/></button>`
+    ? html`
+        <button type="button" class="tw" aria-expanded=${!folded} onClick=${onToggle}>
+          ${inner}
+          <${Icon} n=${folded ? 'right' : 'chev'} />
+        </button>
+      `
     : inner;
   return h('h' + heading, {class: cx('dx-lvl', level)}, body);
 }
@@ -62,5 +135,10 @@ export function LevelHeader({level, count, folded, onToggle, heading = 2}) {
 // A PM's roll-up as a badge: "3 need you · 1 unreaped", or "all on track". Nothing for a session with no children.
 export function RollupBadge({rollup}) {
   const v = A.rollupView(rollup);
-  return v && html`<${Badge} tone=${v.tone}>${v.text}<//>`;
+  return (
+    v &&
+    html`
+      <${Badge} tone=${v.tone}>${v.text}<//>
+    `
+  );
 }

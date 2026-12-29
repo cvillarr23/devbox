@@ -2,9 +2,16 @@
 // edits to the sessions.layouts value. The card is in settings-session-layouts-card.js; the gateway
 // validates what is saved (app/devbox/store/pane_layouts.py).
 (function (root) {
-  const KINDS = [['child', 'Child sessions'], ['pm', 'PM sessions'], ['manual', 'Sessions you start']];
+  const KINDS = [
+    ['child', 'Child sessions'],
+    ['pm', 'PM sessions'],
+    ['manual', 'Sessions you start'],
+  ];
   const DEFAULTS = {child: 'one', pm: 'three', manual: 'three'};
-  const BUILT_IN = [{value: 'one', label: 'One pane: the agent'}, {value: 'three', label: 'Three panes: agent, shell, htop'}];
+  const BUILT_IN = [
+    {value: 'one', label: 'One pane: the agent'},
+    {value: 'three', label: 'Three panes: agent, shell, htop'},
+  ];
   const MAX_SIDE = 4;
 
   const customOf = (value) => (value && value.custom) || {};
@@ -21,11 +28,19 @@
 
   // A draft is the editor's form: every field as typed.
   const newDraft = () => ({name: '', width: '70', side: [''], editing: false});
-  const draftOf = (name, spec) => ({name, width: String(spec.agent_width), side: spec.side.map((pane) => pane.command), editing: true});
+  const draftOf = (name, spec) => ({
+    name,
+    width: String(spec.agent_width),
+    side: spec.side.map((pane) => pane.command),
+    editing: true,
+  });
 
   // Anything but digits is sent as typed, so the gateway's refusal names the problem.
   const widthOf = (text) => (/^\d+$/.test(text.trim()) ? Number(text) : text);
-  const specOf = (draft) => ({agent_width: draft.side.length ? widthOf(draft.width) : 100, side: draft.side.map((command) => ({command}))});
+  const specOf = (draft) => ({
+    agent_width: draft.side.length ? widthOf(draft.width) : 100,
+    side: draft.side.map((command) => ({command})),
+  });
   const withLayout = (value, draft) => ({...value, custom: {...customOf(value), [draft.name.trim()]: specOf(draft)}});
 
   // What the page itself must refuse: the gateway can't tell a new layout from a save over another one.
@@ -44,7 +59,21 @@
     return reason ? reason[1] : message;
   }
 
-  const helpers = {refusalOf, KINDS, MAX_SIDE, customOf, chosen, options, choose, without, newDraft, draftOf, specOf, withLayout, draftError};
+  const helpers = {
+    refusalOf,
+    KINDS,
+    MAX_SIDE,
+    customOf,
+    chosen,
+    options,
+    choose,
+    without,
+    newDraft,
+    draftOf,
+    specOf,
+    withLayout,
+    draftError,
+  };
   if (typeof module !== 'undefined') module.exports = helpers;
   root.devboxSettingsSessionLayouts = helpers;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -10,7 +10,11 @@ const failure = (r) => (r.data && r.data.error) || r.status;
 
 // A request with a transport failure as a result ({ok: false, status: 0}), never a rejection.
 async function call(ctx, opts) {
-  try { return await ctx.api('/widgets/todo', opts); } catch (e) { return {ok: false, status: 0, data: {error: 'could not reach devbox'}}; }
+  try {
+    return await ctx.api('/widgets/todo', opts);
+  } catch (e) {
+    return {ok: false, status: 0, data: {error: 'could not reach devbox'}};
+  }
 }
 
 // The session's steps. Reads and writes can overlap, so a response whose rev is older than the one
@@ -32,29 +36,49 @@ function useTodo(ctx, setBadge) {
   const load = async () => {
     const mine = ++ticket.current;
     const r = await call(ctx);
-    if (r.ok) accept(r.data); else if (mine === ticket.current) setError('Could not load: ' + failure(r));
+    if (r.ok) accept(r.data);
+    else if (mine === ticket.current) setError('Could not load: ' + failure(r));
   };
   const patch = async (ops, done) => {
     setSaving(true);
     const r = await call(ctx, {method: 'PATCH', body: {ops}});
-    if (r.ok) { ticket.current++; accept(r.data); setStatus(done || ''); }  // a read still in flight is older than this write
-    else if (r.status === 409) { setStatus('It changed meanwhile (probably the agent), so it was reloaded. Try again.'); await load(); }
-    else setStatus('Not saved: ' + failure(r));
+    if (r.ok) {
+      ticket.current++;
+      accept(r.data);
+      setStatus(done || '');
+    } // a read still in flight is older than this write
+    else if (r.status === 409) {
+      setStatus('It changed meanwhile (probably the agent), so it was reloaded. Try again.');
+      await load();
+    } else setStatus('Not saved: ' + failure(r));
     setSaving(false);
     return r;
   };
   useEffect(() => ctx.watchWidget('todo', load), []);
-  useEffect(() => { const b = T.badge(items); setBadge(b && b.text, {tone: b && b.tone}); }, [items]);
+  useEffect(() => {
+    const b = T.badge(items);
+    setBadge(b && b.text, {tone: b && b.tone});
+  }, [items]);
   return {items, error, status, saving, patch, load};
 }
 
 function Todo({ctx, setBadge}) {
   const todo = useTodo(ctx, setBadge);
-  const retry = () => { if (!document.hidden) todo.load(); };
-  return html`<${TodoList} items=${todo.items} error=${todo.error} status=${todo.status} saving=${todo.saving} onRetry=${retry}
-    onTick=${(item, checked) => todo.patch(T.tickOps(item, checked))}
-    onRemove=${(item) => todo.patch(T.removeOps(item), 'Removed.')}
-    onAdd=${async (text) => (await todo.patch(T.addOps(text), 'Added.')).ok}/>`;
+  const retry = () => {
+    if (!document.hidden) todo.load();
+  };
+  return html`
+    <${TodoList}
+      items=${todo.items}
+      error=${todo.error}
+      status=${todo.status}
+      saving=${todo.saving}
+      onRetry=${retry}
+      onTick=${(item, checked) => todo.patch(T.tickOps(item, checked))}
+      onRemove=${(item) => todo.patch(T.removeOps(item), 'Removed.')}
+      onAdd=${async (text) => (await todo.patch(T.addOps(text), 'Added.')).ok}
+    />
+  `;
 }
 
 devbox.registerWidget({id: 'todo', title: 'Agent todo', order: 6, defaultOpen: false, component: Todo});

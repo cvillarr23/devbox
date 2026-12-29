@@ -15,24 +15,38 @@ function useGit(ctx, open) {
   const load = async () => {
     const ticket = ++latest.current;
     let r;
-    try { r = await ctx.api('/git'); } catch (e) { r = {ok: false, data: {error: 'could not reach devbox'}}; }
+    try {
+      r = await ctx.api('/git');
+    } catch (e) {
+      r = {ok: false, data: {error: 'could not reach devbox'}};
+    }
     if (ticket !== latest.current) return;
-    if (r.ok && r.data && r.data.state) { setData(r.data); setError(null); } else setError(gitError(r));
+    if (r.ok && r.data && r.data.state) {
+      setData(r.data);
+      setError(null);
+    } else setError(gitError(r));
   };
   useEffect(() => {
     if (!open) return undefined;
     const stop = ctx.poll(load, POLL_MS);
-    return () => { latest.current++; stop(); };
+    return () => {
+      latest.current++;
+      stop();
+    };
   }, [open]);
   // A folded shell keeps its body mounted, so the error line's countdown would keep calling this.
-  const retry = () => { if (open && !document.hidden) load(); };
+  const retry = () => {
+    if (open && !document.hidden) load();
+  };
   return {data, error, retry};
 }
 
 function Git({ctx, open, setBadge}) {
   const {data, error, retry} = useGit(ctx, open);
   useEffect(() => setBadge(data ? badgeText(data) : null), [data]);
-  return html`<${GitStatus} data=${data} error=${error} onRetry=${retry}/>`;
+  return html`
+    <${GitStatus} data=${data} error=${error} onRetry=${retry} />
+  `;
 }
 
 devbox.registerWidget({id: 'git', title: 'Git', order: 16, component: Git});

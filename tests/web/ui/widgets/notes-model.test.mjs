@@ -19,7 +19,10 @@ test('setFold folds and unfolds a title once', () => {
 
 test('mergeTick ticks the same task in the newer file', () => {
   const pending = {line: 2, label: 'two', checked: true};
-  assert.equal(mergeTick(setTask, '# N\n- [ ] one\n- [ ] two\n- [ ] agent added\n', pending), '# N\n- [ ] one\n- [x] two\n- [ ] agent added\n');
+  assert.equal(
+    mergeTick(setTask, '# N\n- [ ] one\n- [ ] two\n- [ ] agent added\n', pending),
+    '# N\n- [ ] one\n- [x] two\n- [ ] agent added\n',
+  );
 });
 
 test('mergeTick gives up when the task moved or the change was not a tick', () => {

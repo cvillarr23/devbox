@@ -3,10 +3,21 @@
 // session at its size for every other viewer. RELEASE runs once the page has been hidden for GRACE_MS
 // (0 on a phone, whose timers may freeze in the background) or at once on pagehide. RESTORE runs when
 // the page is shown again, only after a release. Returns {released(), dispose()}.
-function releaseWhenHidden({release, restore, graceMs = 30000, doc = document, win = window,
-  setTimer = setTimeout, clearTimer = clearTimeout}) {
-  let timer = null, released = false;
-  const cancel = () => { if (timer !== null) clearTimer(timer); timer = null; };
+function releaseWhenHidden({
+  release,
+  restore,
+  graceMs = 30000,
+  doc = document,
+  win = window,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}) {
+  let timer = null,
+    released = false;
+  const cancel = () => {
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  };
   const letGo = () => {
     cancel();
     if (released) return;
@@ -25,7 +36,9 @@ function releaseWhenHidden({release, restore, graceMs = 30000, doc = document, w
     restore();
   };
   // A page restored from the back/forward cache fires pageshow, not visibilitychange.
-  const onPageShow = () => { if (doc.visibilityState !== 'hidden') onVisibility(); };
+  const onPageShow = () => {
+    if (doc.visibilityState !== 'hidden') onVisibility();
+  };
   doc.addEventListener('visibilitychange', onVisibility);
   win.addEventListener('pagehide', letGo);
   win.addEventListener('pageshow', onPageShow);

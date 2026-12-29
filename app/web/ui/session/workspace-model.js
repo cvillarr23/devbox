@@ -26,7 +26,7 @@ function reduce(state, kind, data) {
 const descendants = (nodes, name, seen = new Set()) => {
   const out = [];
   for (const c of (nodes[name] && nodes[name].children) || []) {
-    if (seen.has(c) || !nodes[c] || nodes[c].kind === 'shell') continue;  // a scratch shell is not a child
+    if (seen.has(c) || !nodes[c] || nodes[c].kind === 'shell') continue; // a scratch shell is not a child
     seen.add(c);
     out.push(nodes[c], ...descendants(nodes, c, seen));
   }
@@ -58,15 +58,20 @@ const sinceOf = (node) => attentionOf(node).since || Infinity;
 
 // The most urgent level among a node and every node below it: a folded row's lead, and its rank.
 function worstLevel(nodes, name) {
-  return [nodes[name], ...descendants(nodes, name)].reduce((best, n) => (n && rank(n) < LEVELS.indexOf(best) ? attentionOf(n).level : best), 'idle');
+  return [nodes[name], ...descendants(nodes, name)].reduce(
+    (best, n) => (n && rank(n) < LEVELS.indexOf(best) ? attentionOf(n).level : best),
+    'idle',
+  );
 }
 
 // Children by the most urgent level in their subtree (a sub-PM whose child needs you rises with it), the
 // oldest attention first within a level, else in the server's order.
 function byAttention(nodes, names) {
   const key = (c) => [LEVELS.indexOf(worstLevel(nodes, c)), sinceOf(nodes[c])];
-  return names.map((c, i) => [c, i, nodes[c] ? key(c) : [LEVELS.length, Infinity]])
-    .sort(([, i, x], [, j, y]) => x[0] - y[0] || x[1] - y[1] || i - j).map(([c]) => c);
+  return names
+    .map((c, i) => [c, i, nodes[c] ? key(c) : [LEVELS.length, Infinity]])
+    .sort(([, i, x], [, j, y]) => x[0] - y[0] || x[1] - y[1] || i - j)
+    .map(([c]) => c);
 }
 
 // Rail rows: the root's children by attention level, each followed by its descendants when expanded.
@@ -78,10 +83,17 @@ function railRows(state, expanded) {
       if (!node || seen.has(c) || node.kind === 'shell') continue;
       const kids = descendants(state.nodes, c);
       const open = kids.length > 0 && expanded.has(c);
-      rows.push({name: c, node, depth, descendants: kids.length, open,
+      rows.push({
+        name: c,
+        node,
+        depth,
+        descendants: kids.length,
+        open,
         aggregate: kids.length ? aggregateText(aggregate(state.nodes, c)) : '',
         aggregateState: kids.length ? groupState(aggregate(state.nodes, c)) : node.state,
-        level: attentionOf(node).level, groupLevel: kids.length ? worstLevel(state.nodes, c) : attentionOf(node).level});
+        level: attentionOf(node).level,
+        groupLevel: kids.length ? worstLevel(state.nodes, c) : attentionOf(node).level,
+      });
       if (open) walk(c, depth + 1, new Set([...seen, c]));
     }
   };
@@ -104,7 +116,8 @@ function spawnBody(parent, f) {
   const body = {parent};
   const name = String(f.name || '').trim();
   if (name) {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('Use 1\u201364 letters, numbers, underscores or hyphens for the name');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name))
+      throw new Error('Use 1\u201364 letters, numbers, underscores or hyphens for the name');
     body.name = name;
   }
   const agent = f.agent === 'codex' ? 'codex' : 'claude';
@@ -135,7 +148,8 @@ function typing(node, holder, holding) {
   const mine = !!holding;
   const others = ((node && node.typing_by) || []).some((h) => h !== holder);
   return {
-    mine, locked: others,
+    mine,
+    locked: others,
     chip: mine ? '⌨ typing' : others ? '⌨ typing elsewhere' : '',
     note: others ? 'Paused: someone is typing into this child in another view.' : '',
   };
@@ -147,7 +161,9 @@ function typing(node, holder, holding) {
 function ruleText(prompt) {
   for (const s of (prompt.permission || {}).suggestions || []) {
     if (!s || typeof s !== 'object') continue;
-    const rules = (Array.isArray(s.rules) ? s.rules : []).map((r) => r && r.toolName ? r.toolName + (r.ruleContent ? ' `' + r.ruleContent + '`' : '') : '').filter(Boolean);
+    const rules = (Array.isArray(s.rules) ? s.rules : [])
+      .map((r) => (r && r.toolName ? r.toolName + (r.ruleContent ? ' `' + r.ruleContent + '`' : '') : ''))
+      .filter(Boolean);
     const mode = s.type === 'setMode' && s.mode ? 'switch to ' + s.mode + ' mode' : '';
     const dirs = Array.isArray(s.directories) ? s.directories.map((d) => 'access to ' + d) : [];
     const parts = [...rules, ...dirs, mode].filter(Boolean);
@@ -162,17 +178,22 @@ function confirmTier(prompt, choiceId) {
   if (type === 'permission') {
     if (choiceId === 'always') {
       const rule = ruleText(prompt);
-      tier.confirm = 'Always allow ' + (rule || 'this') + '? It changes this child’s settings for the rest of its life.';
+      tier.confirm =
+        'Always allow ' + (rule || 'this') + '? It changes this child’s settings for the rest of its life.';
     } else if (choiceId === 'no_note') tier.needsText = true;
   } else if (type === 'plan') {
     if (choiceId === 'feedback') tier.needsText = true;
     else {
       tier.needsScrollEnd = true;
       tier.confirm = 'Approve this plan and keep approving edits manually?';
-      if (choiceId === 'yes_auto') tier.second = 'Auto mode: the child will make later edits without asking you. Really approve in this mode?';
+      if (choiceId === 'yes_auto')
+        tier.second = 'Auto mode: the child will make later edits without asking you. Really approve in this mode?';
     }
   } else if (type === 'trust' && choiceId === 'trust') {
-    tier.confirm = 'Trust ' + (String(((prompt || {}).trust || {}).path || '').trim() || 'this folder') + '? The agent will be allowed to read and run code there.';
+    tier.confirm =
+      'Trust ' +
+      (String(((prompt || {}).trust || {}).path || '').trim() || 'this folder') +
+      '? The agent will be allowed to read and run code there.';
   } else if (type === 'input') tier.needsText = true;
   return tier;
 }
@@ -185,14 +206,19 @@ function atScrollEnd(m) {
 function answerBody(prompt, choiceId, text) {
   const body = {};
   if (prompt.type === 'input') body.text = String(text || '');
-  else { body.choice = choiceId; if (text !== undefined && text !== '') body.text = String(text); }
+  else {
+    body.choice = choiceId;
+    if (text !== undefined && text !== '') body.text = String(text);
+  }
   return body;
 }
 
 // picks: one entry per question: a label, an array of labels (multi) or {text}.
 function questionBody(questions, picks) {
   const answers = {};
-  questions.forEach((q, i) => { answers[q.question] = picks[i]; });
+  questions.forEach((q, i) => {
+    answers[q.question] = picks[i];
+  });
   return {answers};
 }
 
@@ -207,11 +233,22 @@ function answerOutcome(status, data) {
   data = data || {};
   if (status >= 200 && status < 300) return {kind: 'done', message: ''};
   if (status === 409) {
-    const why = data.reason && data.reason !== 'prompt changed' ? 'The screen didn’t match (' + data.reason + ')' + typedSoFar(data.typed) : 'The prompt changed, so nothing was sent.';
+    const why =
+      data.reason && data.reason !== 'prompt changed'
+        ? 'The screen didn’t match (' + data.reason + ')' + typedSoFar(data.typed)
+        : 'The prompt changed, so nothing was sent.';
     return {kind: 'stale', message: why, prompt: data.prompt || null};
   }
-  if (status === 423) return {kind: 'busy', message: data.reason === 'user typing' ? 'Someone is typing into this child, so it can’t be answered now.' : 'Another tab is answering this prompt.'};
-  if (status === 503 && data.error && data.error !== 'target offline') return {kind: 'error', message: 'The answer failed (' + data.error + ')' + typedSoFar(data.typed)};
+  if (status === 423)
+    return {
+      kind: 'busy',
+      message:
+        data.reason === 'user typing'
+          ? 'Someone is typing into this child, so it can’t be answered now.'
+          : 'Another tab is answering this prompt.',
+    };
+  if (status === 503 && data.error && data.error !== 'target offline')
+    return {kind: 'error', message: 'The answer failed (' + data.error + ')' + typedSoFar(data.typed)};
   if (status === 503) return {kind: 'offline', message: 'The child’s target is offline.'};
   if (status === 501) return {kind: 'old', message: 'The target’s helper is too old to answer prompts; upgrade it.'};
   return {kind: 'error', message: data.error || 'Could not send the answer (HTTP ' + status + ').'};
@@ -223,10 +260,18 @@ function answerOutcome(status, data) {
 // replacement; the card only remembers which prompt to show (redirect) or that none is left (gone).
 // keyFor(prompt) is the key a prompt's state is kept under.
 function afterAnswer(outcome, cardKey, answerKey, keyFor) {
-  if (outcome.kind === 'done') return {statusKey: answerKey, status: {sent: true}, redirect: null, gone: false, dropDraft: null};
-  if (outcome.kind !== 'stale') return {statusKey: answerKey, status: {error: outcome.message}, redirect: null, gone: false, dropDraft: null};
+  if (outcome.kind === 'done')
+    return {statusKey: answerKey, status: {sent: true}, redirect: null, gone: false, dropDraft: null};
+  if (outcome.kind !== 'stale')
+    return {statusKey: answerKey, status: {error: outcome.message}, redirect: null, gone: false, dropDraft: null};
   if (!outcome.prompt) return {statusKey: answerKey, status: {}, redirect: null, gone: true, dropDraft: answerKey};
-  return {statusKey: keyFor(outcome.prompt), status: {error: outcome.message}, redirect: outcome.prompt, gone: false, dropDraft: answerKey};
+  return {
+    statusKey: keyFor(outcome.prompt),
+    status: {error: outcome.message},
+    redirect: outcome.prompt,
+    gone: false,
+    dropDraft: answerKey,
+  };
 }
 
 // The children whose terminals the user can ask for: the selection must exist in the subtree.
@@ -237,13 +282,19 @@ function selectable(state, name) {
 function ago(since, now) {
   if (typeof since !== 'number') return '';
   const s = Math.max(0, Math.floor(now - since));
-  return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
+  return s < 60
+    ? 'just now'
+    : s < 3600
+      ? Math.floor(s / 60) + 'm'
+      : s < 86400
+        ? Math.floor(s / 3600) + 'h'
+        : Math.floor(s / 86400) + 'd';
 }
 
 // Every PR of a node, best first: `prs` from the watcher, else the one `pr` of an older node.
 function prList(node) {
   if (!node || typeof node !== 'object') return [];
-  const list = Array.isArray(node.prs) && node.prs.length ? node.prs : (node.pr ? [node.pr] : []);
+  const list = Array.isArray(node.prs) && node.prs.length ? node.prs : node.pr ? [node.pr] : [];
   return list.filter((pr) => pr && typeof pr === 'object');
 }
 
@@ -252,27 +303,55 @@ function workItemLabel(item) {
   if (!item || typeof item !== 'object' || !item.key) return null;
   const key = String(item.key).replace(/^.*(?=#)/, '');
   const title = String(item.title || '');
-  return {text: key + (title ? ' ' + title : ''), title: [item.provider, item.key, item.state, title].filter(Boolean).join(' · '),
-    url: safeUrl(item.url), state: String(item.state || '')};
+  return {
+    text: key + (title ? ' ' + title : ''),
+    title: [item.provider, item.key, item.state, title].filter(Boolean).join(' · '),
+    url: safeUrl(item.url),
+    state: String(item.state || ''),
+  };
 }
 
 // What a card shows, from a prompt record. Agent text stays text; only structure is read.
 function cardModel(prompt) {
   const p = prompt || {};
-  const base = {id: String(p.id || ''), type: p.type || 'input', agent: p.agent || '', context: String(p.context || '').slice(0, 2048)};
+  const base = {
+    id: String(p.id || ''),
+    type: p.type || 'input',
+    agent: p.agent || '',
+    context: String(p.context || '').slice(0, 2048),
+  };
   if (p.type === 'question') {
     const questions = ((p.question || {}).questions || []).map((q) => ({
-      header: String(q.header || ''), question: String(q.question || ''), multi: !!q.multiSelect,
-      options: (q.options || []).map((o, i) => ({digit: i + 1, label: String(o.label || ''), description: String(o.description || '')})),
+      header: String(q.header || ''),
+      question: String(q.question || ''),
+      multi: !!q.multiSelect,
+      options: (q.options || []).map((o, i) => ({
+        digit: i + 1,
+        label: String(o.label || ''),
+        description: String(o.description || ''),
+      })),
     }));
     return {...base, title: 'Question', questions};
   }
-  const choices = (p.choices || []).map((c, i) => ({digit: i + 1, id: String(c.id || ''), label: String(c.label || ''), text: !!c.text}));
+  const choices = (p.choices || []).map((c, i) => ({
+    digit: i + 1,
+    id: String(c.id || ''),
+    label: String(c.label || ''),
+    text: !!c.text,
+  }));
   if (p.type === 'plan') return {...base, title: 'Plan approval', plan: String((p.plan || {}).text || ''), choices};
   if (p.type === 'permission') {
     const perm = p.permission || {};
-    return {...base, title: 'Permission' + (perm.tool ? ' · ' + perm.tool : ''), summary: String(perm.summary || ''),
-      command: perm.input && typeof perm.input.command === 'string' ? perm.input.command : JSON.stringify(perm.input || {}, null, 2), choices};
+    return {
+      ...base,
+      title: 'Permission' + (perm.tool ? ' · ' + perm.tool : ''),
+      summary: String(perm.summary || ''),
+      command:
+        perm.input && typeof perm.input.command === 'string'
+          ? perm.input.command
+          : JSON.stringify(perm.input || {}, null, 2),
+      choices,
+    };
   }
   if (p.type === 'trust') return {...base, title: 'Folder trust', choices};
   return {...base, title: 'Waiting for input', choices};
@@ -283,10 +362,21 @@ const MESSAGE_KINDS = ['update', 'question', 'blocker', 'contract', 'review', 'd
 // The PM and its direct and nested children, as thread tabs: unread first, then by name. ENDED lists
 // senders in the PM's inbox that are not in the tree ({name, live, unread}); each gets a thread after the tree's, read-only once ended.
 function messageThreads(state, ended = []) {
-  const rows = [state.nodes[state.root], ...descendants(state.nodes, state.root)].filter(n => n && n.kind !== 'shell');
-  const live = rows.map(n => ({name: n.name, title: n.title || n.name, unread: n.unread || 0}))
-    .sort((a, b) => (a.name === state.root ? -1 : b.name === state.root ? 1 : (b.unread > 0) - (a.unread > 0) || a.title.localeCompare(b.title)));
-  const gone = ended.filter(e => !state.nodes[e.name]).map(e => ({name: e.name, title: e.live ? e.name : e.name + ' (ended)', unread: e.unread || 0, ended: !e.live}));
+  const rows = [state.nodes[state.root], ...descendants(state.nodes, state.root)].filter(
+    (n) => n && n.kind !== 'shell',
+  );
+  const live = rows
+    .map((n) => ({name: n.name, title: n.title || n.name, unread: n.unread || 0}))
+    .sort((a, b) =>
+      a.name === state.root
+        ? -1
+        : b.name === state.root
+          ? 1
+          : (b.unread > 0) - (a.unread > 0) || a.title.localeCompare(b.title),
+    );
+  const gone = ended
+    .filter((e) => !state.nodes[e.name])
+    .map((e) => ({name: e.name, title: e.live ? e.name : e.name + ' (ended)', unread: e.unread || 0, ended: !e.live}));
   return live.concat(gone);
 }
 
@@ -301,13 +391,22 @@ function messageBody(to, pm, kind, body, urgency) {
 // (`devbox`, `github`) is labelled by name and marked `system`.
 const SYSTEM_SENDERS = ['devbox', 'github'];
 function threadRows(messages, pm) {
-  return messages.map(m => ({from: m.from.session, system: SYSTEM_SENDERS.includes(m.from.session), label: m.from.session === 'user' ? 'You' : m.from.session === pm ? 'PM' : m.from.session,
-    kind: m.kind, at: m.at, read: m.read_at ? 'read' : 'unread', body: m.body}));
+  return messages.map((m) => ({
+    from: m.from.session,
+    system: SYSTEM_SENDERS.includes(m.from.session),
+    label: m.from.session === 'user' ? 'You' : m.from.session === pm ? 'PM' : m.from.session,
+    kind: m.kind,
+    at: m.at,
+    read: m.read_at ? 'read' : 'unread',
+    body: m.body,
+  }));
 }
 
 // A child's full terminal page. On a phone it opens the Driftty client and links back to the PM.
 function terminalHref(child, pm, mobile) {
-  return '/view/' + encodeURIComponent(child) + '?' + (mobile ? 'display=mobile&' : '') + 'from=' + encodeURIComponent(pm);
+  return (
+    '/view/' + encodeURIComponent(child) + '?' + (mobile ? 'display=mobile&' : '') + 'from=' + encodeURIComponent(pm)
+  );
 }
 
 // Which bottom tab is lit: the Children tab covers the child, messages and new-child views.
@@ -378,7 +477,8 @@ function slotReserve(paneHeight, above, scrolling, padding, prev, min = 96) {
 
 // Maximized, the frame host covers its whole offset parent (the area below the top bar) in place of the slot.
 function maxHostBox(parent) {
-  const w = (parent && parent.width) || 0, h = (parent && parent.height) || 0;
+  const w = (parent && parent.width) || 0,
+    h = (parent && parent.height) || 0;
   return {left: 0, top: 0, width: Math.max(0, w), height: Math.max(0, h)};
 }
 
@@ -394,9 +494,48 @@ function cardsEnabled(pref, clientMode) {
   return clientMode === 'mobile';
 }
 
-const clock = at => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
+const clock = (at) => new Date(at * 1000).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'});
 
-export {MESSAGE_KINDS, messageThreads, messageBody, threadRows, clock, reduce, aggregate, aggregateText, groupState, promptCount, railRows,
-  selectable, shells, lastRemoteOpen, spawnBody, typing, confirmTier, atScrollEnd, answerBody, questionBody, answerOutcome, afterAnswer,
-  ago, prList, terminalHref, activeTab, FRAME_CAP, frameKeep, frameTouch, framePrune, framePrewarm, framePhoneDrops, frameView, frameSlotHeight, slotReserve,
-  maxHostBox, maxActive, cardsEnabled, workItemLabel, cardModel, descendants};
+export {
+  MESSAGE_KINDS,
+  messageThreads,
+  messageBody,
+  threadRows,
+  clock,
+  reduce,
+  aggregate,
+  aggregateText,
+  groupState,
+  promptCount,
+  railRows,
+  selectable,
+  shells,
+  lastRemoteOpen,
+  spawnBody,
+  typing,
+  confirmTier,
+  atScrollEnd,
+  answerBody,
+  questionBody,
+  answerOutcome,
+  afterAnswer,
+  ago,
+  prList,
+  terminalHref,
+  activeTab,
+  FRAME_CAP,
+  frameKeep,
+  frameTouch,
+  framePrune,
+  framePrewarm,
+  framePhoneDrops,
+  frameView,
+  frameSlotHeight,
+  slotReserve,
+  maxHostBox,
+  maxActive,
+  cardsEnabled,
+  workItemLabel,
+  cardModel,
+  descendants,
+};

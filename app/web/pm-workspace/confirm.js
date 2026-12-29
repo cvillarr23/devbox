@@ -6,9 +6,22 @@ import {html, openOverlay, Overlay, Modal, Button} from 'devbox/ui';
 export function confirmModal(text, {confirm = 'Confirm', danger = false} = {}) {
   return new Promise((resolve) => {
     openOverlay((close) => {
-      const done = (value) => { resolve(value); close(); };
-      return html`<${Overlay} onClose=${() => done(false)}><${Modal} title=${text} onClose=${() => done(false)}
-        footer=${html`<${Button} variant="ghost" onClick=${() => done(false)}>Cancel<//><${Button} variant=${danger ? 'danger' : 'primary'} onClick=${() => done(true)}>${confirm}<//>`}/><//>`;
+      const done = (value) => {
+        resolve(value);
+        close();
+      };
+      return html`
+        <${Overlay} onClose=${() => done(false)}>
+          <${Modal}
+            title=${text}
+            onClose=${() => done(false)}
+            footer=${html`
+              <${Button} variant="ghost" onClick=${() => done(false)}>Cancel<//>
+              <${Button} variant=${danger ? 'danger' : 'primary'} onClick=${() => done(true)}>${confirm}<//>
+            `}
+          />
+        <//>
+      `;
     }, 'ws-dialog');
   });
 }

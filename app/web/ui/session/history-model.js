@@ -34,10 +34,25 @@ function successor(pm, ended, live) {
 function graphSession(e, ended, live) {
   const work = e.work_item || {};
   const next = e.kind === 'pm' ? successor(e, ended, live) : null;
-  return {name: e.name, uid: e.uid || e.archive, title: work.title || undefined, state: 'ended', ended: true, kind: e.kind,
-    endedAt: e.ended_at, startedAt: e.started_at, parentUid: next ? next.uid : e.parent_uid || undefined, preceded: !!next,
-    successor: next ? next.name : undefined, key: work.key, wi: cardWorkItem(work), wiState: work.state, links: work.links,
-    epic: work.parent || undefined, prs: (e.prs || []).map((p) => cardPr({ref: p.ref, lifecycle: p.state})).filter(Boolean)};
+  return {
+    name: e.name,
+    uid: e.uid || e.archive,
+    title: work.title || undefined,
+    state: 'ended',
+    ended: true,
+    kind: e.kind,
+    endedAt: e.ended_at,
+    startedAt: e.started_at,
+    parentUid: next ? next.uid : e.parent_uid || undefined,
+    preceded: !!next,
+    successor: next ? next.name : undefined,
+    key: work.key,
+    wi: cardWorkItem(work),
+    wiState: work.state,
+    links: work.links,
+    epic: work.parent || undefined,
+    prs: (e.prs || []).map((p) => cardPr({ref: p.ref, lifecycle: p.state})).filter(Boolean),
+  };
 }
 
 /** LIVE graph sessions with the ended sessions of RESPONSE added, skipping any a live session still holds. */
@@ -53,14 +68,23 @@ export function duration(start, end) {
   const m = Math.floor((end - start) / 60);
   if (m < 60) return `${m}m`;
   if (m < 1440) return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
-  return `${Math.floor(m / 1440)}d${Math.floor(m % 1440 / 60) ? ` ${Math.floor(m % 1440 / 60)}h` : ''}`;
+  return `${Math.floor(m / 1440)}d${Math.floor((m % 1440) / 60) ? ` ${Math.floor((m % 1440) / 60)}h` : ''}`;
 }
 
 /** An entry as a /history row: name, work item, PR pills, how long it ran and when it ended. */
 export function row(e) {
   const work = e.work_item || {};
-  return {key: e.archive, name: e.name, pm: e.kind === 'pm', title: work.title || '', wi: cardWorkItem(work), closed: String(work.state || '').toUpperCase() === 'CLOSED',
-    prs: (e.prs || []).map((p) => cardPr({ref: p.ref, lifecycle: p.state})).filter(Boolean), ran: duration(e.started_at, e.ended_at), endedAt: e.ended_at};
+  return {
+    key: e.archive,
+    name: e.name,
+    pm: e.kind === 'pm',
+    title: work.title || '',
+    wi: cardWorkItem(work),
+    closed: String(work.state || '').toUpperCase() === 'CLOSED',
+    prs: (e.prs || []).map((p) => cardPr({ref: p.ref, lifecycle: p.state})).filter(Boolean),
+    ran: duration(e.started_at, e.ended_at),
+    endedAt: e.ended_at,
+  };
 }
 
 /** A PM group's head: its name, and whether it ended or is still running. */

@@ -7,13 +7,47 @@ import {badgeFor} from '../session/attention-model.js';
 
 // A plain card. tone="waiting" gives the amber border used for anything waiting on the user.
 export function Card({tone, title, right, children, footer}) {
-  return html`<div class=${cx('dx-card', tone)}>
-    ${(title || right) && html`<div class="hd"><div class="title">${title}</div>${right}</div>`}
-    ${children}${footer && html`<div class="foot"><span class="sp"></span>${footer}</div>`}</div>`;
+  return html`
+    <div class=${cx('dx-card', tone)}>
+      ${
+        (title || right) &&
+        html`
+          <div class="hd">
+            <div class="title">${title}</div>
+            ${right}
+          </div>
+        `
+      }
+      ${children}${
+        footer &&
+        html`
+          <div class="foot">
+            <span class="sp"></span>
+            ${footer}
+          </div>
+        `
+      }
+    </div>
+  `;
 }
 
 function SessionIds({session}) {
-  return html`<div class="ids"><span class="nm">${session.name}</span>${session.wi && html`<${WorkItem} wi=${session.wi}/>`}${session.age && html`<span>${session.age} ago</span>`}</div>`;
+  return html`
+    <div class="ids">
+      <span class="nm">${session.name}</span>
+      ${
+        session.wi &&
+        html`
+          <${WorkItem} wi=${session.wi} />
+        `
+      }${
+        session.age &&
+        html`
+          <span>${session.age} ago</span>
+        `
+      }
+    </div>
+  `;
 }
 
 // `blocked` is true (one blocked step) or the number of blocked steps.
@@ -21,7 +55,27 @@ const blockers = (session) => (session.blocked === true ? 1 : Number(session.blo
 
 function notes(session) {
   if (!session.needs && !session.blocked && !session.context && !session.stuck) return null;
-  return html`<div class="foot"><${StuckBadge} stuck=${session.stuck}/><${ContextBadge} context=${session.context}/>${session.needs ? html`<${Badge} tone="waiting" icon="flag">${session.needs} need you<//>` : null}${session.blocked ? html`<${Badge} tone="bad" icon="alert">${blockers(session)} ${blockers(session) === 1 ? 'blocker' : 'blockers'}<//>` : null}</div>`;
+  return html`
+    <div class="foot">
+      <${StuckBadge} stuck=${session.stuck} />
+      <${ContextBadge} context=${session.context} />
+      ${
+        session.needs
+          ? html`
+              <${Badge} tone="waiting" icon="flag">${session.needs} need you<//>
+            `
+          : null
+      }${
+        session.blocked
+          ? html`
+              <${Badge} tone="bad" icon="alert">
+                ${blockers(session)} ${blockers(session) === 1 ? 'blocker' : 'blockers'}
+              <//>
+            `
+          : null
+      }
+    </div>
+  `;
 }
 
 // A session's usage line: a provider session's provider and model (or "Codex" on its own plan) as a badge,
@@ -29,14 +83,31 @@ function notes(session) {
 function ProviderLine({provider, usage}) {
   const p = provider || (usage && {label: 'Codex', usage});
   if (!p) return null;
-  return html`<div class="foot prov"><${Badge} title=${'Runs on ' + p.label + (p.model ? ', model ' + p.model : '')}>${p.label}${p.model && ' · ' + p.model}<//>${p.usage && html`<span>${p.usage}</span>`}</div>`;
+  return html`
+    <div class="foot prov">
+      <${Badge} title=${'Runs on ' + p.label + (p.model ? ', model ' + p.model : '')}>
+        ${p.label}${p.model && ' · ' + p.model}
+      <//>
+      ${
+        p.usage &&
+        html`
+          <span>${p.usage}</span>
+        `
+      }
+    </div>
+  `;
 }
 
 const viewUrl = (name) => safeUrl('/view/' + encodeURIComponent(name));
 
 // The parent PM in the footer, as a link to it; it opens the PM, not the card.
 function PmRef({pm}) {
-  return html`<a class="pmref" href=${viewUrl(pm)} target="_blank" rel="noopener" aria-label=${'Parent PM ' + pm}><span aria-hidden="true">↑${' '}</span>${pm}</a>`;
+  return html`
+    <a class="pmref" href=${viewUrl(pm)} target="_blank" rel="noopener" aria-label=${'Parent PM ' + pm}>
+      <span aria-hidden="true">↑${' '}</span>
+      ${pm}
+    </a>
+  `;
 }
 
 // A card for a session with an attention block: quiet, since its level group already says the level.
@@ -49,13 +120,63 @@ function AttentionCard({session: s, actions}) {
   const Track = get('step-track');
   const badge = badgeFor(att);
   const hasSteps = att.steps && att.steps.length > 0;
-  return html`<div class=${cx('dx-card', 'att', att.level === 'needs' && 'waiting', att.seen_at && 'seen')}>
-    <div><div class="hd"><div class="title">${s.title || s.name}</div>${badge && html`<${Badge} tone=${badge.tone}>${badge.text}<//>`}</div>
-      <div class="ids"><span class="nm">${s.name}</span>${s.wi && html`<${WorkItem} wi=${s.wi}/>`}<span class="rs"><${Reason} att=${att} todo=${s.todo} prs=${s.prs} now=${s.now}/></span></div></div>
-    ${hasSteps ? html`<${Track} att=${att} todo=${s.todo}/>` : s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${blockers(s)}/>`}
-    ${s.context && html`<div class="foot"><${ContextBadge} context=${s.context}/></div>`}
-    <${ProviderLine} provider=${s.provider} usage=${s.usage}/>
-    ${(s.pm || actions) && html`<div class="foot">${s.pm && html`<${PmRef} pm=${s.pm}/>`}<span class="sp"></span>${actions}</div>`}</div>`;
+  return html`
+    <div class=${cx('dx-card', 'att', att.level === 'needs' && 'waiting', att.seen_at && 'seen')}>
+      <div>
+        <div class="hd">
+          <div class="title">${s.title || s.name}</div>
+          ${
+            badge &&
+            html`
+              <${Badge} tone=${badge.tone}>${badge.text}<//>
+            `
+          }
+        </div>
+        <div class="ids">
+          <span class="nm">${s.name}</span>
+          ${
+            s.wi &&
+            html`
+              <${WorkItem} wi=${s.wi} />
+            `
+          }
+          <span class="rs"><${Reason} att=${att} todo=${s.todo} prs=${s.prs} now=${s.now} /></span>
+        </div>
+      </div>
+      ${
+        hasSteps
+          ? html`
+              <${Track} att=${att} todo=${s.todo} />
+            `
+          : s.todo &&
+            html`
+              <${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${blockers(s)} />
+            `
+      }
+      ${
+        s.context &&
+        html`
+          <div class="foot"><${ContextBadge} context=${s.context} /></div>
+        `
+      }
+      <${ProviderLine} provider=${s.provider} usage=${s.usage} />
+      ${
+        (s.pm || actions) &&
+        html`
+          <div class="foot">
+            ${
+              s.pm &&
+              html`
+                <${PmRef} pm=${s.pm} />
+              `
+            }
+            <span class="sp"></span>
+            ${actions}
+          </div>
+        `
+      }
+    </div>
+  `;
 }
 
 // The default session-card (registry contract 1). Props: {session, actions?}, where session is
@@ -67,13 +188,50 @@ function AttentionCard({session: s, actions}) {
 // usage: "92k / 258k", for a Codex session with no provider.
 export function SessionCard({session, actions}) {
   const s = session;
-  if (s.attention) return html`<${AttentionCard} session=${s} actions=${actions}/>`;
+  if (s.attention)
+    return html`
+      <${AttentionCard} session=${s} actions=${actions} />
+    `;
   const StatusBadge = get('status-badge');
-  return html`<div class=${cx('dx-card', s.state === 'waiting' && 'waiting')}>
-    <div class="hd"><div><div class="title">${s.title || s.name}</div><${SessionIds} session=${s}/></div><${StatusBadge} state=${s.state} ciWait=${s.ciWait} now=${s.now}/></div>
-    ${s.todo && html`<${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${blockers(s)}/>`}
-    ${notes(s)}
-    <${ProviderLine} provider=${s.provider} usage=${s.usage}/>
-    ${s.prs && s.prs.length > 0 && html`<div class="prs">${s.prs.map((pr) => html`<${PR} key=${pr.repo + pr.n} pr=${pr}/>`)}</div>`}
-    ${actions && html`<div class="foot"><span class="sp"></span>${actions}</div>`}</div>`;
+  return html`
+    <div class=${cx('dx-card', s.state === 'waiting' && 'waiting')}>
+      <div class="hd">
+        <div>
+          <div class="title">${s.title || s.name}</div>
+          <${SessionIds} session=${s} />
+        </div>
+        <${StatusBadge} state=${s.state} ciWait=${s.ciWait} now=${s.now} />
+      </div>
+      ${
+        s.todo &&
+        html`
+          <${Progress} done=${s.todo[0]} total=${s.todo[1]} blocked=${blockers(s)} />
+        `
+      }
+      ${notes(s)}
+      <${ProviderLine} provider=${s.provider} usage=${s.usage} />
+      ${
+        s.prs &&
+        s.prs.length > 0 &&
+        html`
+          <div class="prs">
+            ${s.prs.map(
+              (pr) => html`
+                <${PR} key=${pr.repo + pr.n} pr=${pr} />
+              `,
+            )}
+          </div>
+        `
+      }
+      ${
+        actions &&
+        html`
+          <div class="foot">
+            <span class="sp"></span>
+            ${actions}
+          </div>
+        `
+      }
+    </div>
+  `;
 }

@@ -7,18 +7,42 @@ const {releaseWhenHidden} = await ui('terminal/hidden-release.js');
 function setup({graceMs = 1000, hidden = false} = {}) {
   const target = () => {
     const handlers = {};
-    return {handlers, addEventListener: (t, f) => { handlers[t] = f; }, removeEventListener: (t) => { delete handlers[t]; }};
+    return {
+      handlers,
+      addEventListener: (t, f) => {
+        handlers[t] = f;
+      },
+      removeEventListener: (t) => {
+        delete handlers[t];
+      },
+    };
   };
   const doc = {...target(), visibilityState: hidden ? 'hidden' : 'visible'};
   const win = target();
   const timers = new Map();
   let id = 0;
   const calls = [];
-  const handle = releaseWhenHidden({graceMs, doc, win,
-    release: () => calls.push('release'), restore: () => calls.push('restore'),
-    setTimer: (fn) => { timers.set(++id, fn); return id; }, clearTimer: (t) => timers.delete(t)});
-  const show = (state) => { doc.visibilityState = state; doc.handlers.visibilitychange(); };
-  const fire = () => { const fns = [...timers.values()]; timers.clear(); fns.forEach((fn) => fn()); };
+  const handle = releaseWhenHidden({
+    graceMs,
+    doc,
+    win,
+    release: () => calls.push('release'),
+    restore: () => calls.push('restore'),
+    setTimer: (fn) => {
+      timers.set(++id, fn);
+      return id;
+    },
+    clearTimer: (t) => timers.delete(t),
+  });
+  const show = (state) => {
+    doc.visibilityState = state;
+    doc.handlers.visibilitychange();
+  };
+  const fire = () => {
+    const fns = [...timers.values()];
+    timers.clear();
+    fns.forEach((fn) => fn());
+  };
   return {doc, win, timers, calls, handle, show, fire};
 }
 

@@ -28,11 +28,29 @@ test('the roster changes when a session starts or ends, or a name is reused, and
   assert.notEqual(L.roster({a: {name: 'a', uid: '1'}, b: {name: 'b', uid: '3'}}), r);
 });
 
-test('overlay lays a node\'s live fields over its entry in the entry\'s field names, and skips a node of another uid', () => {
-  const entry = {name: 'a', uid: 'u1', port: 7700, status: 'working', pr_list: [], work_item_shown: {key: 'acme/web#1'}};
-  const node = {name: 'a', uid: 'u1', state: 'waiting', needs_open: 2, todo: {done: 1, total: 3}, blockers: 1,
-    prs: [{ref: 'acme/web#9', lifecycle: 'ready'}], work_item: {key: 'acme/web#1', parent: {key: 'acme/web#120'}},
-    attention: {level: 'needs', reason: 'pr_ready'}, rollup: null, widget_revs: {board: 4}, agents: []};
+test("overlay lays a node's live fields over its entry in the entry's field names, and skips a node of another uid", () => {
+  const entry = {
+    name: 'a',
+    uid: 'u1',
+    port: 7700,
+    status: 'working',
+    pr_list: [],
+    work_item_shown: {key: 'acme/web#1'},
+  };
+  const node = {
+    name: 'a',
+    uid: 'u1',
+    state: 'waiting',
+    needs_open: 2,
+    todo: {done: 1, total: 3},
+    blockers: 1,
+    prs: [{ref: 'acme/web#9', lifecycle: 'ready'}],
+    work_item: {key: 'acme/web#1', parent: {key: 'acme/web#120'}},
+    attention: {level: 'needs', reason: 'pr_ready'},
+    rollup: null,
+    widget_revs: {board: 4},
+    agents: [],
+  };
   const out = L.overlay(entry, node);
   assert.equal(out.port, 7700, 'what only /api/sessions has stays');
   assert.deepEqual([out.status, out.needs_open, out.blockers, out.pr_list[0].ref], ['waiting', 2, 1, 'acme/web#9']);
@@ -43,7 +61,25 @@ test('overlay lays a node\'s live fields over its entry in the entry\'s field na
 });
 
 test('subagents, board deps and boards are read from what the stream and the board widget send', () => {
-  assert.deepEqual(L.subagents({agents: [{signals: {subagents: {active: [{id: 'x', type: 'Explore', started: 1}], done: 2}}}, {signals: null}]}), [{id: 'x', type: 'Explore'}]);
-  assert.deepEqual(L.boardDeps({rev: 2, items: [{kind: 'effort', uid: 'a'}, {kind: 'dep', uid: 'b', on_uid: 'a'}, {kind: 'dep', uid: 'c'}]}), [{from: 'a', to: 'b'}]);
-  assert.deepEqual([...L.boards([{name: 'wm', widget_revs: {board: 3}}, {name: 'w', widget_revs: {todo: 1}}, {name: 'x'}])], [['wm', 3]]);
+  assert.deepEqual(
+    L.subagents({
+      agents: [{signals: {subagents: {active: [{id: 'x', type: 'Explore', started: 1}], done: 2}}}, {signals: null}],
+    }),
+    [{id: 'x', type: 'Explore'}],
+  );
+  assert.deepEqual(
+    L.boardDeps({
+      rev: 2,
+      items: [
+        {kind: 'effort', uid: 'a'},
+        {kind: 'dep', uid: 'b', on_uid: 'a'},
+        {kind: 'dep', uid: 'c'},
+      ],
+    }),
+    [{from: 'a', to: 'b'}],
+  );
+  assert.deepEqual(
+    [...L.boards([{name: 'wm', widget_revs: {board: 3}}, {name: 'w', widget_revs: {todo: 1}}, {name: 'x'}])],
+    [['wm', 3]],
+  );
 });

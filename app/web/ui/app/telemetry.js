@@ -3,10 +3,25 @@
 // gateway counts them as ui.feature and drops an id the catalog doesn't list, so FEATURES is the same
 // list as UI_FEATURES in app/devbox/store/telemetry_catalog.py (a test compares them). Only a fixed id is
 // ever sent: no session name, text or path. A failed post keeps the ids for the next flush.
-export const FEATURES = ['pm_maximize', 'pm_rail', 'prompt_card', 'widget_needs', 'widget_todo', 'widget_activity',
-  'widget_notes', 'widget_ports', 'widget_files', 'widget_work', 'widget_git', 'widget_settings', 'widget_agents', 'widget_usage', 'other'];
+export const FEATURES = [
+  'pm_maximize',
+  'pm_rail',
+  'prompt_card',
+  'widget_needs',
+  'widget_todo',
+  'widget_activity',
+  'widget_notes',
+  'widget_ports',
+  'widget_files',
+  'widget_work',
+  'widget_git',
+  'widget_settings',
+  'widget_agents',
+  'widget_usage',
+  'other',
+];
 export const FLUSH_MS = 60000;
-export const MAX_QUEUED = 50;  // the gateway counts at most this many per post
+export const MAX_QUEUED = 50; // the gateway counts at most this many per post
 
 export function createTelemetry({post, setTimer = setInterval, clearTimer = clearInterval, features = FEATURES} = {}) {
   let queue = [];
@@ -30,9 +45,9 @@ export function createTelemetry({post, setTimer = setInterval, clearTimer = clea
     sending = true;
     try {
       const response = await post({events: batch});
-      if (response && response.status >= 500) throw new Error('gateway unavailable');  // keep the batch, as for a network failure
+      if (response && response.status >= 500) throw new Error('gateway unavailable'); // keep the batch, as for a network failure
     } catch (e) {
-      queue = batch.concat(queue).slice(0, MAX_QUEUED);  // network failure: try again at the next flush
+      queue = batch.concat(queue).slice(0, MAX_QUEUED); // network failure: try again at the next flush
     } finally {
       sending = false;
     }
@@ -49,13 +64,19 @@ export function createTelemetry({post, setTimer = setInterval, clearTimer = clea
 }
 
 function postJson(body) {
-  return fetch('/api/telemetry/ui', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
-    keepalive: true});
+  return fetch('/api/telemetry/ui', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+    keepalive: true,
+  });
 }
 
 const shared = createTelemetry({post: postJson});
 export const devboxTelemetry = {feature: shared.feature, event: shared.event, flush: shared.flush};
 
 if (typeof addEventListener === 'function' && typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') shared.flush().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') shared.flush().catch(() => {});
+  });
 }

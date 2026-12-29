@@ -15,8 +15,13 @@ function* sources(dir) {
   }
 }
 
-const importedNames = (source) => [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'devbox\/ui'/g)]
-  .flatMap(([, names]) => names.split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean));
+const importedNames = (source) =>
+  [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'devbox\/ui'/g)].flatMap(([, names]) =>
+    names
+      .split(',')
+      .map((n) => n.trim().split(/\s+as\s+/)[0])
+      .filter(Boolean),
+  );
 
 test('every name the dashboard imports from devbox/ui is exported by the barrel', () => {
   const missing = [];

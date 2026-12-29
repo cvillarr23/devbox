@@ -5,27 +5,41 @@ const FIELD = 'noVNC_clipboard_text';
 
 function bridge(field, win, clipboard) {
   const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set;
-  let last = '';      // the text both sides last agreed on, so neither direction echoes
+  let last = ''; // the text both sides last agreed on, so neither direction echoes
   let unwritten = ''; // remote text the browser refused (page unfocused); retried on focus
 
   async function write(text) {
-    try { await clipboard.writeText(text); unwritten = ''; } catch (e) { unwritten = text; }
+    try {
+      await clipboard.writeText(text);
+      unwritten = '';
+    } catch (e) {
+      unwritten = text;
+    }
   }
 
   // The remote clipboard arrives as a programmatic `value` assignment on the textarea.
   Object.defineProperty(field, 'value', {
     configurable: true,
-    get() { return Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').get.call(field); },
+    get() {
+      return Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').get.call(field);
+    },
     set(text) {
       setValue.call(field, text);
-      if (text && text !== last) { last = text; write(text); }
+      if (text && text !== last) {
+        last = text;
+        write(text);
+      }
     },
   });
 
   async function pull() {
     if (unwritten) await write(unwritten);
     let text = '';
-    try { text = await clipboard.readText(); } catch (e) { return; }
+    try {
+      text = await clipboard.readText();
+    } catch (e) {
+      return;
+    }
     if (!text || text === last) return;
     last = text;
     setValue.call(field, text);
@@ -40,7 +54,12 @@ function attach(frame, clipboard) {
   if (!clipboard || !clipboard.readText || !clipboard.writeText) return;
   frame.addEventListener('load', () => {
     let doc, win;
-    try { doc = frame.contentDocument; win = frame.contentWindow; } catch (e) { return; }
+    try {
+      doc = frame.contentDocument;
+      win = frame.contentWindow;
+    } catch (e) {
+      return;
+    }
     const field = doc && doc.getElementById(FIELD);
     if (!field) return;
     const {pull} = bridge(field, win, clipboard);

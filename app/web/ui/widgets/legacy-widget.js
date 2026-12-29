@@ -14,9 +14,19 @@ export function mountLegacy(widget, el, ctx, fail) {
     fail(e);
   }
   if (result && typeof result.then === 'function') {
-    let dispose = null, gone = false;
-    result.then((r) => { if (typeof r === 'function') { if (gone) r(); else dispose = r; } }, fail);
-    return () => { gone = true; if (dispose) dispose(); if (widget.unmount) widget.unmount(el, ctx); };
+    let dispose = null,
+      gone = false;
+    result.then((r) => {
+      if (typeof r === 'function') {
+        if (gone) r();
+        else dispose = r;
+      }
+    }, fail);
+    return () => {
+      gone = true;
+      if (dispose) dispose();
+      if (widget.unmount) widget.unmount(el, ctx);
+    };
   }
   return () => {
     if (typeof result === 'function') result();
@@ -28,5 +38,15 @@ export function LegacyWidget({widget, ctx}) {
   const el = useRef(null);
   const [error, setError] = useState(null);
   useEffect(() => mountLegacy(widget, el.current, ctx, setError), [widget]);
-  return html`<div class="dx-legacy">${error && html`<div class="widget-error">Widget failed: ${(error && error.message) || String(error)}</div>`}<div class="body" ref=${el}></div></div>`;
+  return html`
+    <div class="dx-legacy">
+      ${
+        error &&
+        html`
+          <div class="widget-error">Widget failed: ${(error && error.message) || String(error)}</div>
+        `
+      }
+      <div class="body" ref=${el}></div>
+    </div>
+  `;
 }

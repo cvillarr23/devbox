@@ -11,8 +11,8 @@ export const PHONE_MAX = 700;
 
 export const RAIL = {min: 220, max: 480, def: 290};
 export const SIDE = {min: 280, max: 720, def: 340};
-export const DOTS_W = 56;  // the folded rail's column; base.css's .dx-panes uses the same width
-export const TERM_MIN = 480;  // the terminal never gets less while a pane can still give way
+export const DOTS_W = 56; // the folded rail's column; base.css's .dx-panes uses the same width
+export const TERM_MIN = 480; // the terminal never gets less while a pane can still give way
 const STEP = 16;
 
 export function layoutOf(width) {
@@ -25,12 +25,21 @@ export function layoutOf(width) {
 // What this browser stored. devbox.width and devbox.collapsed are the widget sidebar's keys from
 // before the rail could resize, so a stored width carries over. Anything unreadable is the default.
 export function readPrefs(prefs) {
-  const num = (k, b) => { const v = prefs.get(k, b.def); return Number.isFinite(v) ? clamp(v, b.min, b.max) : b.def; };
-  return {rail: num('railWidth', RAIL), side: num('width', SIDE), railFolded: prefs.get('railFolded', false) === true, sideFolded: prefs.get('collapsed', false) === true};
+  const num = (k, b) => {
+    const v = prefs.get(k, b.def);
+    return Number.isFinite(v) ? clamp(v, b.min, b.max) : b.def;
+  };
+  return {
+    rail: num('railWidth', RAIL),
+    side: num('width', SIDE),
+    railFolded: prefs.get('railFolded', false) === true,
+    sideFolded: prefs.get('collapsed', false) === true,
+  };
 }
 
 // Whether the rail shows as dots: always below wide, and at wide once the user folded it.
-export const railDots = (layout, railFolded) => layout === 'dots' || layout === 'drawer' || (layout === 'wide' && railFolded);
+export const railDots = (layout, railFolded) =>
+  layout === 'dots' || layout === 'drawer' || (layout === 'wide' && railFolded);
 
 // The widths in effect, in px: {rail, side}. rail is 0 with no rail (a worker's page, and the phone,
 // whose rail is an overlay) and DOTS_W as dots. side is 0 where the widgets are a drawer, the phone's
@@ -40,7 +49,11 @@ export function paneWidths({viewport, layout, rail, side, railFolded, sideFolded
   let r = !hasRail || layout === 'phone' ? 0 : railDots(layout, railFolded) ? DOTS_W : rail;
   let s = layout === 'drawer' || layout === 'phone' || sideFolded ? 0 : side;
   let over = r + s + TERM_MIN - viewport;
-  if (over > 0 && r > DOTS_W) { const give = Math.min(over, r - RAIL.min); r -= give; over -= give; }
+  if (over > 0 && r > DOTS_W) {
+    const give = Math.min(over, r - RAIL.min);
+    r -= give;
+    over -= give;
+  }
   if (over > 0 && s > 0) s -= Math.min(over, s - SIDE.min);
   return {rail: r, side: s};
 }

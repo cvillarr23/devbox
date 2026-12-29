@@ -9,7 +9,10 @@ const t0 = Date.parse(at);
 
 test('warm, cooling and cold against a 5 minute cache', () => {
   const u = {context: 123456, ttl: 300, last_at: at};
-  assert.deepEqual([60, 200, 400].map((s) => U.describe(u, t0 + s * 1000).tone), ['good', 'warn', 'bad']);
+  assert.deepEqual(
+    [60, 200, 400].map((s) => U.describe(u, t0 + s * 1000).tone),
+    ['good', 'warn', 'bad'],
+  );
   assert.equal(U.describe(u, t0 + 60000).text, '123k · warm');
 });
 
@@ -39,12 +42,22 @@ const totals = {input: 7300, output: 380, read: 3300, write_5m: 0, write_1h: 0};
 
 test('a Claude session lists its cache writes and the cost estimate', () => {
   const rows = U.totalRows({totals: {...totals, write_5m: 1000, write_1h: 500}, cost: 0.5});
-  assert.deepEqual(rows, [['Input', '7k'], ['Output', '380'], ['Cache read', '3k'], ['Cache write', '2k'], ['Cost (estimate)', '$0.50']]);
+  assert.deepEqual(rows, [
+    ['Input', '7k'],
+    ['Output', '380'],
+    ['Cache read', '3k'],
+    ['Cache write', '2k'],
+    ['Cost (estimate)', '$0.50'],
+  ]);
   assert.deepEqual(U.totalRows({totals, cost: null}).at(-1), ['Cost (estimate)', 'unknown model']);
 });
 
 test('a Codex session has no cache write row, and a cost only when billed per token', () => {
   const codex = {agent: 'codex', totals, cost: null};
-  assert.deepEqual(U.totalRows(codex), [['Input', '7k'], ['Output', '380'], ['Cache read', '3k']]);
+  assert.deepEqual(U.totalRows(codex), [
+    ['Input', '7k'],
+    ['Output', '380'],
+    ['Cache read', '3k'],
+  ]);
   assert.deepEqual(U.totalRows({...codex, billing: 'per_token', cost: 0.41}).at(-1), ['Cost (estimate)', '$0.41']);
 });

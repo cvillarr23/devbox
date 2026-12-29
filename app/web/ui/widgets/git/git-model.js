@@ -12,8 +12,11 @@ export function tracking(s) {
 
 // The badges: what is uncommitted (or that nothing is), then the stashes.
 export function counts(s) {
-  const dirty = [s.conflicts && {text: `${s.conflicts} conflicted`, tone: 'bad'}, s.changed && {text: `${s.changed} changed`},
-    s.untracked && {text: `${s.untracked} untracked`}].filter(Boolean);
+  const dirty = [
+    s.conflicts && {text: `${s.conflicts} conflicted`, tone: 'bad'},
+    s.changed && {text: `${s.changed} changed`},
+    s.untracked && {text: `${s.untracked} untracked`},
+  ].filter(Boolean);
   const stashes = s.stashes ? [{text: `${s.stashes} ${s.stashes === 1 ? 'stash' : 'stashes'}`}] : [];
   return [...(dirty.length ? dirty : [{text: 'Clean', tone: 'done'}]), ...stashes];
 }

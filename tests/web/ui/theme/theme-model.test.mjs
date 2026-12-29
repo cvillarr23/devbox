@@ -12,7 +12,10 @@ test('every theme declares light, dark or both', () => {
   for (const t of THEMES) {
     assert.ok(t.modes.length >= 1 && t.modes.every((m) => m === 'light' || m === 'dark'), t.id);
   }
-  assert.deepEqual(THEMES.map((t) => t.id), ['graphite', 'grove', 'hc']);
+  assert.deepEqual(
+    THEMES.map((t) => t.id),
+    ['graphite', 'grove', 'hc'],
+  );
 });
 
 test('only a two-mode theme can follow the system', () => {
@@ -50,7 +53,8 @@ test('a two-mode theme follows the OS or its pinned mode', () => {
 
 test('a one-mode theme is always its mode, whatever is stored', () => {
   for (const mode of ['system', 'light', 'dark']) {
-    for (const os of [OS_LIGHT, OS_DARK]) assert.deepEqual(resolve({theme: 'hc', mode}, os), {theme: 'hc', mode: 'dark'});
+    for (const os of [OS_LIGHT, OS_DARK])
+      assert.deepEqual(resolve({theme: 'hc', mode}, os), {theme: 'hc', mode: 'dark'});
   }
 });
 
@@ -84,7 +88,10 @@ test('a theme added to the list is usable with no other change, and shows its cu
 });
 
 test('a theme with no contrastFallback keeps itself when the OS asks for more contrast', () => {
-  assert.deepEqual(resolve({theme: 'grove', mode: 'system'}, {dark: false, moreContrast: true}), {theme: 'grove', mode: 'light'});
+  assert.deepEqual(resolve({theme: 'grove', mode: 'system'}, {dark: false, moreContrast: true}), {
+    theme: 'grove',
+    mode: 'light',
+  });
   assert.equal(themeOf('graphite').contrastFallback, 'hc');
 });
 

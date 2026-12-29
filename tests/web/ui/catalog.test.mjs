@@ -14,7 +14,10 @@ const DIR = new URL('./__snapshots__/', import.meta.url);
 const UPDATE = process.env.UPDATE_SNAPSHOTS === '1';
 
 const renderState = (fn) => render(h(() => fn()));
-const snapshot = (states) => Object.entries(states).map(([name, fn]) => `<!-- ${name} -->\n${renderState(fn)}\n`).join('\n');
+const snapshot = (states) =>
+  Object.entries(states)
+    .map(([name, fn]) => `<!-- ${name} -->\n${renderState(fn)}\n`)
+    .join('\n');
 
 for (const [key, fixture] of Object.entries(FIXTURES)) {
   test(`${fixture.name} matches its snapshot`, () => {
@@ -25,7 +28,10 @@ for (const [key, fixture] of Object.entries(FIXTURES)) {
       writeFileSync(file, actual);
       return;
     }
-    assert.ok(existsSync(file), `no snapshot for ${key}; run UPDATE_SNAPSHOTS=1 node --test tests/web/ui/ and commit it`);
+    assert.ok(
+      existsSync(file),
+      `no snapshot for ${key}; run UPDATE_SNAPSHOTS=1 node --test tests/web/ui/ and commit it`,
+    );
     assert.equal(actual, readFileSync(file, 'utf8'), `${key} changed; run with UPDATE_SNAPSHOTS=1 if that is intended`);
   });
 }
@@ -35,7 +41,8 @@ for (const [key, fixture] of Object.entries(FIXTURES)) {
 const VALUE = '(?:=(?:"[^"]*"|[^\\s>"]*))?';
 const TAG = new RegExp('<[a-zA-Z][\\w-]*((?:\\s+[^\\s=>"/]+' + VALUE + ')*)\\s*/?>', 'g');
 const ATTR = new RegExp('\\s([^\\s=>"]+)' + VALUE, 'g');
-const handlerAttributes = (html) => [...html.matchAll(TAG)].flatMap((m) => [...m[1].matchAll(ATTR)].map((a) => a[1])).filter((n) => /^on/i.test(n));
+const handlerAttributes = (html) =>
+  [...html.matchAll(TAG)].flatMap((m) => [...m[1].matchAll(ATTR)].map((a) => a[1])).filter((n) => /^on/i.test(n));
 
 test('every fixture state renders untrusted text as text', () => {
   for (const [key, fixture] of Object.entries(FIXTURES)) {
@@ -45,14 +52,22 @@ test('every fixture state renders untrusted text as text', () => {
       assert.deepEqual(handlerAttributes(out), [], `${key} / ${name} rendered an inline handler`);
       // A same-page fragment (#category/card) and a preview's stable path have no scheme, so neither can
       // carry javascript: or data:.
-      assert.doesNotMatch(out, /href="(?!https?:|#[\w/-]*"|\/preview\/[\w-]+\/\d+")/i, `${key} / ${name} rendered a non-http(s) link`);
+      assert.doesNotMatch(
+        out,
+        /href="(?!https?:|#[\w/-]*"|\/preview\/[\w-]+\/\d+")/i,
+        `${key} / ${name} rendered a non-http(s) link`,
+      );
     }
   }
 });
 
 test('Markdown keeps http(s) links and drops every other scheme', async () => {
   const {Markdown} = await ui('base/markdown.js');
-  const out = render(h(Markdown, {src: '[a](https://example.com/x) [b](javascript:alert(1)) [c](data:text/html,x) [d](HTTP://EXAMPLE.COM)'}));
+  const out = render(
+    h(Markdown, {
+      src: '[a](https://example.com/x) [b](javascript:alert(1)) [c](data:text/html,x) [d](HTTP://EXAMPLE.COM)',
+    }),
+  );
   assert.match(out, /href="https:\/\/example.com\/x"/);
   assert.match(out, /href="HTTP:\/\/EXAMPLE.COM"/);
   assert.equal((out.match(/<a /g) || []).length, 2);

@@ -11,13 +11,22 @@ export const isOpen = (i) => (i.state || 'open') === 'open';
 // Open items as rows, in list order: one row per item, except that items sharing a key join the
 // row of the first of them. SESSION tags items that carry none (a single session's read).
 export function rows(items, session) {
-  const out = [], byKey = new Map();
+  const out = [],
+    byKey = new Map();
   for (const raw of items || []) {
     if (!isOpen(raw)) continue;
     const item = raw.session ? raw : {...raw, session: session || null};
     const row = item.key && byKey.get(item.key);
-    if (row) { row.items.push(item); continue; }
-    const made = {id: item.session + '/' + item.id, key: item.key || '', kind: KINDS.includes(item.kind) ? item.kind : 'do', items: [item]};
+    if (row) {
+      row.items.push(item);
+      continue;
+    }
+    const made = {
+      id: item.session + '/' + item.id,
+      key: item.key || '',
+      kind: KINDS.includes(item.kind) ? item.kind : 'do',
+      items: [item],
+    };
     if (item.key) byKey.set(item.key, made);
     out.push(made);
   }
@@ -31,7 +40,9 @@ export function sections(list) {
 
 // Closed items, newest first: all of them, or at most LIMIT.
 export function closed(items, session, limit = 0) {
-  const out = (items || []).filter((i) => !isOpen(i)).map((i) => (i.session ? i : {...i, session: session || null}))
+  const out = (items || [])
+    .filter((i) => !isOpen(i))
+    .map((i) => (i.session ? i : {...i, session: session || null}))
     .sort((a, b) => (b.done_at || b.updated_at || 0) - (a.done_at || a.updated_at || 0));
   return limit ? out.slice(0, limit) : out;
 }
@@ -77,7 +88,8 @@ export function moveOps(items, list, at, dir) {
 
 // The sessions under ROOT, ROOT included, as the subtree read sees them: scratch shells left out.
 export function treeSessions(nodes, rootName) {
-  const out = [], seen = new Set();
+  const out = [],
+    seen = new Set();
   const walk = (name) => {
     const n = nodes[name];
     if (seen.has(name) || !n || (name !== rootName && n.kind === 'shell')) return;
@@ -96,7 +108,9 @@ export function treeCount(nodes, rootName) {
 
 // A signature of the tree's needs revisions: when it moves, the rolled-up list is read again.
 export function treeRevs(nodes, rootName) {
-  return treeSessions(nodes, rootName).map((name) => name + ':' + ((nodes[name].widget_revs || {}).needs || 0)).join(',');
+  return treeSessions(nodes, rootName)
+    .map((name) => name + ':' + ((nodes[name].widget_revs || {}).needs || 0))
+    .join(',');
 }
 
 const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
@@ -105,19 +119,37 @@ export function countText(prompts, items) {
 }
 
 // A closed item as a one-item row.
-export const closedRow = (item) => ({id: item.session + '/' + item.id, key: item.key || '', kind: item.kind || 'do', items: [item], sessions: [item.session]});
+export const closedRow = (item) => ({
+  id: item.session + '/' + item.id,
+  key: item.key || '',
+  kind: item.kind || 'do',
+  items: [item],
+  sessions: [item.session],
+});
 
 // How long ago SINCE (unix seconds) was, as the rows' trail shows it.
 export function ago(since, now = Date.now() / 1000) {
   if (typeof since !== 'number') return '';
   const s = Math.max(0, Math.floor(now - since));
-  return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
+  return s < 60
+    ? 'just now'
+    : s < 3600
+      ? Math.floor(s / 60) + 'm'
+      : s < 86400
+        ? Math.floor(s / 3600) + 'h'
+        : Math.floor(s / 86400) + 'd';
 }
 
 // Who added ITEM: "agent", "you", or with SOURCE the session (and "from X (ended)" when handed up).
 export function origin(item, source) {
   const by = item.added_by || {};
-  return item.handed_from ? 'from ' + item.handed_from.session + ' (ended)' : by.session === 'user' ? 'you' : source ? '' : 'agent';
+  return item.handed_from
+    ? 'from ' + item.handed_from.session + ' (ended)'
+    : by.session === 'user'
+      ? 'you'
+      : source
+        ? ''
+        : 'agent';
 }
 
 // What a row shows beyond its text, for the component and its tests: the distinct links and
@@ -145,13 +177,18 @@ export async function apply(opsBySession, fetchImpl = fetch) {
     let r;
     try {
       r = await fetchImpl('/api/sessions/' + encodeURIComponent(session) + '/widgets/needs', {
-        method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ops})});
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ops}),
+      });
     } catch (e) {
-      return {status: 0, data: {error: 'could not reach devbox (' + (e && e.message || e) + ')'}};
+      return {status: 0, data: {error: 'could not reach devbox (' + ((e && e.message) || e) + ')'}};
     }
     if (!r.ok) {
       let data = null;
-      try { data = await r.json(); } catch {}
+      try {
+        data = await r.json();
+      } catch {}
       return {status: r.status, data};
     }
   }

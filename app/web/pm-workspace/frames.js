@@ -6,9 +6,12 @@ import {leaseEvent, watchTyping} from './typing.js';
 import {switchTimer, rememberEnv} from '../ui/app/perf-telemetry.js';
 import {devboxTelemetry} from '../ui/app/telemetry.js';
 
-let maximized = false, maxBar;  // the child terminal fills the window; per page, never saved
-const frames = new Map();  // child -> {iframe, loaded}: its terminal, loaded once (see syncFrames)
-let frameOrder = [], warming = null, viewer = null;  // the children whose terminals the page keeps or waits for; its part of ctx.viewer
+let maximized = false,
+  maxBar; // the child terminal fills the window; per page, never saved
+const frames = new Map(); // child -> {iframe, loaded}: its terminal, loaded once (see syncFrames)
+let frameOrder = [],
+  warming = null,
+  viewer = null; // the children whose terminals the page keeps or waits for; its part of ctx.viewer
 
 // The frame host, laid over the pane's slot, and the maximize bar; both live beside the pane.
 export function initFrames() {
@@ -21,14 +24,21 @@ export function initFrames() {
   maxBar.hidden = true;
   ws.pane.parentElement.append(maxBar);
   document.addEventListener('keydown', onMaxKey);
-  const ro = new ResizeObserver(() => { sizeSlot(); placeHost(); });
+  const ro = new ResizeObserver(() => {
+    sizeSlot();
+    placeHost();
+  });
   ro.observe(ws.frameSlot);
   ro.observe(ws.pane);
   ro.observe(ws.pane.parentElement);
-  ro.observe(ws.header);  // a taller header (wrapped title, badges) grows the reserve
+  ro.observe(ws.header); // a taller header (wrapped title, badges) grows the reserve
   ro.observe(ws.frameNote);
   ws.pane.addEventListener('scroll', () => placeHost(), {passive: true});
-  addEventListener('resize', () => { syncMax(); sizeSlot(); placeHost(); });
+  addEventListener('resize', () => {
+    syncMax();
+    sizeSlot();
+    placeHost();
+  });
   viewer = ws.ctx.viewer.register({drop: unloadFrame, changed: syncFrames});
 }
 
@@ -49,7 +59,11 @@ export function initFrames() {
 // a small size and shrink the child for its other viewers. While the slot is not shown the
 // host keeps its last size, invisible.
 function slotShown() {
-  return ws.mode === 'child' && (maxShown() || !!ws.frameSlot.getClientRects().length) && !(ws.ctx.panel && !ws.ctx.panel.hidden);
+  return (
+    ws.mode === 'child' &&
+    (maxShown() || !!ws.frameSlot.getClientRects().length) &&
+    !(ws.ctx.panel && !ws.ctx.panel.hidden)
+  );
 }
 
 // --- maximize: the host is laid over the whole area below the top bar instead of over the slot.
@@ -74,7 +88,12 @@ function syncMax() {
 }
 
 function renderMaxBar() {
-  renderUi(html`<${Button} size="sm" onClick=${() => setMaximized(false)}>Restore ⤡<//>`, maxBar);
+  renderUi(
+    html`
+      <${Button} size="sm" onClick=${() => setMaximized(false)}>Restore ⤡<//>
+    `,
+    maxBar,
+  );
 }
 
 // Esc restores unless it is on its way to the agent: key events in the terminal frame never reach
@@ -87,14 +106,17 @@ function onMaxKey(e) {
   setMaximized(false);
 }
 
-let slotSized = null;  // {height, reserve} of the pane the slot was last sized for
+let slotSized = null; // {height, reserve} of the pane the slot was last sized for
 
 function sizeSlot() {
   const h = ws.pane.clientHeight;
   if (!h) return;
   if (ws.frameSlot.getClientRects().length) {
     const above = ws.frameSlot.getBoundingClientRect().top - ws.pane.getBoundingClientRect().top + ws.pane.scrollTop;
-    const scrolling = [ws.linksBox, ws.cards, ws.queue, ws.msgBox].reduce((sum, box) => sum + (box && box.getClientRects().length ? box.getBoundingClientRect().height : 0), 0);
+    const scrolling = [ws.linksBox, ws.cards, ws.queue, ws.msgBox].reduce(
+      (sum, box) => sum + (box && box.getClientRects().length ? box.getBoundingClientRect().height : 0),
+      0,
+    );
     slotSized = M.slotReserve(h, above, scrolling, parseFloat(getComputedStyle(ws.pane).paddingBottom) || 0, slotSized);
   }
   ws.frameSlot.style.setProperty('--ws-slot-h', M.frameSlotHeight(h, slotSized ? slotSized.reserve : undefined) + 'px');
@@ -113,9 +135,16 @@ function placeHost() {
     Object.assign(ws.frameHost.style, {...px(M.maxHostBox(box)), visibility: 'visible', clipPath: 'none'});
     return;
   }
-  const r = ws.frameSlot.getBoundingClientRect(), p = ws.pane.getBoundingClientRect();
-  Object.assign(ws.frameHost.style, {left: (r.left - box.left) + 'px', top: (r.top - box.top) + 'px', width: r.width + 'px', height: r.height + 'px',
-    visibility: 'visible', clipPath: `inset(${Math.max(0, p.top - r.top)}px ${Math.max(0, r.right - p.right)}px ${Math.max(0, r.bottom - p.bottom)}px ${Math.max(0, p.left - r.left)}px)`});
+  const r = ws.frameSlot.getBoundingClientRect(),
+    p = ws.pane.getBoundingClientRect();
+  Object.assign(ws.frameHost.style, {
+    left: r.left - box.left + 'px',
+    top: r.top - box.top + 'px',
+    width: r.width + 'px',
+    height: r.height + 'px',
+    visibility: 'visible',
+    clipPath: `inset(${Math.max(0, p.top - r.top)}px ${Math.max(0, r.right - p.right)}px ${Math.max(0, r.bottom - p.bottom)}px ${Math.max(0, p.left - r.left)}px)`,
+  });
 }
 
 async function ensureFrame(child) {
@@ -131,9 +160,9 @@ async function ensureFrame(child) {
   ws.frameHost.append(f.iframe);
   const res = await fetch('/api/sessions/' + encodeURIComponent(child)).catch(() => null);
   const info = res && res.ok ? await res.json().catch(() => ({})) : {};
-  if (frames.get(child) !== f) return null;  // dropped while the lookup was in flight
+  if (frames.get(child) !== f) return null; // dropped while the lookup was in flight
   if (!info.port) {
-    f.failed = 'Terminal unavailable: ' + (info.error || (res ? res.status : 'offline'));  // retried once it reconnects
+    f.failed = 'Terminal unavailable: ' + (info.error || (res ? res.status : 'offline')); // retried once it reconnects
     syncFrames();
     return null;
   }
@@ -162,7 +191,7 @@ function unloadFrame(child) {
   const f = frames.get(child);
   if (!f) return;
   frames.delete(child);
-  f.iframe.remove();  // closes its connection
+  f.iframe.remove(); // closes its connection
   leaseEvent(child, 'blur');
   if (warming === child) warming = null;
 }
@@ -173,30 +202,36 @@ export function syncFrames() {
   const pruned = M.framePrune(frameOrder, ws.state);
   frameOrder = pruned.order;
   for (const n of pruned.evicted) dropFrame(n);
-  const shown = slotShown(), phone = isPhone();
+  const shown = slotShown(),
+    phone = isPhone();
   if (phone) for (const n of M.framePhoneDrops(frameOrder, {selected: ws.selected, shown})) dropFrame(n);
-  for (const n of [...frames.keys()]) if (!frameOrder.includes(n)) dropFrame(n);  // dropped before its lookup returned
+  for (const n of [...frames.keys()]) if (!frameOrder.includes(n)) dropFrame(n); // dropped before its lookup returned
   if (ws.mode === 'child' && M.frameKeep(ws.state, ws.selected) && (shown || !phone)) {
     const touched = M.frameTouch(frameOrder, ws.selected);
     frameOrder = touched.order;
     for (const n of touched.evicted) dropFrame(n);
   }
-  const sized = shown || !!ws.frameHost.style.width;  // a frame needs a size to load at
-  if (!phone && sized && document.visibilityState !== 'hidden') frameOrder = [...M.framePrewarm(ws.state, frameOrder).reverse(), ...frameOrder];
+  const sized = shown || !!ws.frameHost.style.width; // a frame needs a size to load at
+  if (!phone && sized && document.visibilityState !== 'hidden')
+    frameOrder = [...M.framePrewarm(ws.state, frameOrder).reverse(), ...frameOrder];
   viewer.set(Object.fromEntries(frameOrder.map((n) => [n, shown && n === ws.selected])));
-  if (frameOrder.includes(ws.selected) && !frames.has(ws.selected) && sized && viewer.mayAttach(ws.selected)) ensureFrame(ws.selected);
+  if (frameOrder.includes(ws.selected) && !frames.has(ws.selected) && sized && viewer.mayAttach(ws.selected))
+    ensureFrame(ws.selected);
   const node = ws.mode === 'child' && ws.state.nodes[ws.selected];
-  ws.frameNote.textContent = !node || node.kind === 'shell' ? ''
-    : frameOrder.includes(ws.selected) ? (frames.get(ws.selected) || {}).failed || ''
-    : 'Terminal unavailable: the session is ' + (node.connection || 'not connected') + '.';
+  ws.frameNote.textContent =
+    !node || node.kind === 'shell'
+      ? ''
+      : frameOrder.includes(ws.selected)
+        ? (frames.get(ws.selected) || {}).failed || ''
+        : 'Terminal unavailable: the session is ' + (node.connection || 'not connected') + '.';
   for (const [name, f] of frames) {
     const view = M.frameView(name, {selected: ws.selected, shown});
     f.iframe.style.visibility = view === 'hidden' ? 'hidden' : 'visible';
     f.iframe.inert = view === 'hidden';
-    if (view === 'hidden') leaseEvent(name, 'blur');  // switched away or covered: typing there stopped
+    if (view === 'hidden') leaseEvent(name, 'blur'); // switched away or covered: typing there stopped
   }
   const selected = frames.get(ws.selected);
-  if (selected && selected.loaded && shown) switchTimer.finish(ws.selected, selected.envType);  // a kept terminal shows at once
+  if (selected && selected.loaded && shown) switchTimer.finish(ws.selected, selected.envType); // a kept terminal shows at once
   placeHost();
   if (!phone && sized) loadNext();
   syncShell();

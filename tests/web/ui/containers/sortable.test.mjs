@@ -22,7 +22,17 @@ test('the preview moves one item and leaves the list it was given alone', () => 
 });
 
 test('each handle names its row and position, and the list names itself', () => {
-  const out = render(h(SortableList, {label: 'Widget order', items: [{id: 'a', name: 'Alpha'}, {id: 'b', name: 'Beta'}], onMove() {}, render: (i) => i.name}));
+  const out = render(
+    h(SortableList, {
+      label: 'Widget order',
+      items: [
+        {id: 'a', name: 'Alpha'},
+        {id: 'b', name: 'Beta'},
+      ],
+      onMove() {},
+      render: (i) => i.name,
+    }),
+  );
   assert.match(out, /<ol class aria-label="Widget order"><li data-id="a"/);
   assert.match(out, /aria-label="Move Alpha, position 1 of 2" aria-describedby="dx-sort-widget-order-how"/);
   assert.match(out, /aria-label="Move Beta down" title="Move Beta down" disabled/);

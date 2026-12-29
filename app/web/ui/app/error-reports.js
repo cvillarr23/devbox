@@ -4,7 +4,12 @@
 import {devboxTelemetry} from './telemetry.js';
 
 const OWN = /^(?:https?:\/\/[^/]+)?\/static\/(?:[^/]+\/)?(?:ui|pages|widgets|pm-workspace)\//;
-const TYPES = {Error: 'exception', TypeError: 'typeerror', ReferenceError: 'referenceerror', SyntaxError: 'syntaxerror'};
+const TYPES = {
+  Error: 'exception',
+  TypeError: 'typeerror',
+  ReferenceError: 'referenceerror',
+  SyntaxError: 'syntaxerror',
+};
 const MAX_PER_PAGE = 20;
 const ANONYMOUS = '<anonymous>';
 
@@ -14,11 +19,19 @@ export const excType = (error) => TYPES[error && error.name] || 'other';
 // The innermost own `function` of a V8 or Firefox/Safari stack, '' when the top frame is not ours,
 // or null when the error must be dropped (a data: or blob: script).
 export function ownFunction(stack) {
-  const lines = String(stack || '').split('\n').filter((l) => /(?:\bat |@)/.test(l));
+  const lines = String(stack || '')
+    .split('\n')
+    .filter((l) => /(?:\bat |@)/.test(l));
   for (const line of lines) {
     if (/\b(?:data|blob):/.test(line)) return null;
     const m = /^\s*(?:at\s+)?(.*?)\s*[@(]?((?:https?:\/\/|\/)[^\s)]*?):\d+:\d+\)?\s*$/.exec(line);
-    if (m && OWN.test(m[2])) return (m[1] || ANONYMOUS).replace(/^async\s+/, '').split(/[\s.]/).pop() || ANONYMOUS;
+    if (m && OWN.test(m[2]))
+      return (
+        (m[1] || ANONYMOUS)
+          .replace(/^async\s+/, '')
+          .split(/[\s.]/)
+          .pop() || ANONYMOUS
+      );
   }
   return '';
 }
@@ -33,7 +46,10 @@ export async function hash8(text, subtle = globalThis.crypto && globalThis.crypt
 export async function errorEvent(error, subtle) {
   const fn = ownFunction(error && error.stack);
   if (fn === null) return null;
-  return {name: 'error.exception', fields: {exc_type: excType(error), frame: await hash8('web:' + (fn || '<external>'), subtle)}};
+  return {
+    name: 'error.exception',
+    fields: {exc_type: excType(error), frame: await hash8('web:' + (fn || '<external>'), subtle)},
+  };
 }
 
 // Reports errors from WIN to queue(event), at most MAX_PER_PAGE a page. Returns a function that stops it.
@@ -46,7 +62,9 @@ export function installErrorReporter(win, queue, subtle) {
       if (!event) return;
       sent += 1;
       queue(event);
-    } catch (e) { /* a report must never raise */ }
+    } catch (e) {
+      /* a report must never raise */
+    }
   };
   const onError = (e) => report(e.error);
   const onRejection = (e) => report(e.reason);
