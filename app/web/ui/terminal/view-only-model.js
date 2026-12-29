@@ -1,7 +1,7 @@
 // How a view-only terminal is drawn: it has the session's size, whatever size its own page is.
-export const WAKE = '\x1b]7075;wake\x07';    // the user tapped or scrolled
-export const READY = '\x1b]7075;ready\x07';  // the page took the size of the mode; the gateway draws the screen then
-const MIN_SCALE = 0.5;  // smaller text can't be read
+export const WAKE = '\x1b]7075;wake\x07'; // the user tapped or scrolled
+export const READY = '\x1b]7075;ready\x07'; // the page took the size of the mode; the gateway draws the screen then
+const MIN_SCALE = 0.5; // smaller text can't be read
 
 /** The mode in the gateway's private sequence: {cols, rows} while view-only, null while live, undefined if unknown. */
 export function parseMode(data) {
