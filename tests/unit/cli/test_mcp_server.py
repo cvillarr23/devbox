@@ -15,7 +15,7 @@ from devbox.cli import mcp_server  # noqa: E402
 
 TOOLS = {'notes_read', 'notes_append', 'open_url', 'msg_send', 'msg_inbox', 'session_spawn', 'session_succeed', 'session_kill', 'session_wait', 'session_prompts', 'session_prompt_answer', 'session_set',
          'widget_get', 'widget_patch', 'needs_add', 'needs_list', 'needs_done', 'todo_add', 'todo_list', 'todo_start', 'todo_done', 'todo_block', 'todo_complete', 'board_show', 'board_order', 'board_dep',
-         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait', 'session_watch', 'session_attention', 'provider_models'}
+         'journal_add', 'journal_list', 'journal_import', 'handoff_write', 'handoff_show', 'ci_wait', 'merge_ok', 'session_watch', 'session_attention', 'provider_models'}
 
 
 class FakeControl(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -281,6 +281,19 @@ def test_ci_wait_starts_a_wait_through_the_wait_ci_operation(monkeypatch):
     assert calls == [('c1', 'wait-ci', {'action': 'add', 'pr': 'o/r#5', 'timeout': 1800.0, 'pane': '2'})]
     mcp_server.call_tool(tools, 'ci_wait', {'action': 'list'})
     assert calls[-1] == ('c1', 'wait-ci', {'action': 'list', 'pane': '2'})
+
+
+def test_merge_ok_gives_and_revokes_through_the_merge_ok_operation(monkeypatch):
+    from devbox.cli import cli
+    calls = []
+    monkeypatch.setattr(cli, 'current_session', lambda *a: {'session': 'pm'})
+    monkeypatch.setattr(cli, 'invoke', lambda *a: calls.append(a) or {'ok': True})
+    tools = mcp_server.tool_table()
+    assert not mcp_server.call_tool(tools, 'merge_ok', {'pr': 'o/r#5', 'sha': 'a1b2c3d'})['isError']
+    assert not mcp_server.call_tool(tools, 'merge_ok', {'pr': 'o/r#5', 'revoke': True})['isError']
+    assert calls == [('pm', 'merge-ok', {'pr': 'o/r#5', 'sha': 'a1b2c3d'}),
+                     ('pm', 'merge-ok', {'pr': 'o/r#5', 'revoke': True})]
+    assert mcp_server.call_tool(tools, 'merge_ok', {'pr': 'o/r#5'})['isError']
 
 
 def test_session_watch_starts_lists_and_cancels_watches_through_the_watch_operation(monkeypatch):

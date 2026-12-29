@@ -144,7 +144,7 @@ is 400; `kind` and `merge_policy` cannot be set here.
 "auto_approve_plans"?}` answers `{"title", "work_item", "prs", "auto_nudge", "auto_approve_plans"}`.
 
 `POST /api/sessions/{name}/merge-policy` (**user action**) with `{"policy": "off" | "auto-merge" |
-"merge-when-ready"}` answers `{"merge_policy"}`.
+"merge-when-ready" | "merge-on-pm-ok"}` answers `{"merge_policy"}`.
 
 ### Status
 
@@ -316,6 +316,7 @@ These are what the `devbox` CLI does for the session `{name}`. Each is a `POST` 
 | `POST /api/sessions/{name}/session-set` | as `.../work` | as `.../work` |
 | `POST /api/sessions/{name}/attention` | `action` (`dismiss`, `snooze`, `seen`, `unseen`, `workflow`), `for`, `until` or `next_event`, `workflow`, `base_rev`?, `session`? | `{"session", "attention"}`; a stale `base_rev` is 409, a session with no status yet 503 |
 | `POST /api/sessions/{name}/wait-ci` | `action` (`add`, `list`, `cancel`), `pr`?, `timeout`?, `pane`? | `{"wait"}`, `{"waits"}` or `{"cancelled"}` |
+| `POST /api/sessions/{name}/merge-ok` | `pr`, `sha` or `revoke`: the PM `{name}`'s OK on a direct child's PR | `{"pr", "sha", "ok"}` |
 | `POST /api/sessions/{name}/watch` | `action` (`add`, `list`, `cancel`), `what` (`child`, `pr`, `run`), `target`, `until`, `timeout`?, `pane`?, `ids`? | `{"watch"}`, `{"watches"}` or `{"cancelled"}` |
 | `POST /api/sessions/{name}/board` | none | `{"root", "title", "rev", "items", "efforts", "stale", "ended", "decisions"}` |
 | `POST /api/sessions/{name}/succeed` | `notes`?, `name`?, `agent`?, `model`?, `effort`?, `permission_mode`?, `provider`?, `timeout`? | `{"successor", "url", "parent", "moved", "failed", "timeout", "warning"?}` |

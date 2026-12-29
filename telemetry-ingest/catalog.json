@@ -603,6 +603,7 @@
             "attention.seen",
             "attention.unseen",
             "attention.workflow",
+            "merge-ok",
             "doctor",
             "report",
             "stats",
@@ -985,6 +986,7 @@
             "session_prompt_answer",
             "ci_wait",
             "session_watch",
+            "merge_ok",
             "provider_models",
             "other"
           ]

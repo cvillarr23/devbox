@@ -1073,6 +1073,27 @@ def run_session(args):
     return result
 
 
+def merge_ok_request(pr, sha=None, revoke=False, session=None):
+    """One `merge-ok` operation as the detected session (or SESSION)."""
+    data = {'pr': pr, 'sha': sha, 'revoke': revoke}
+    return invoke(current_session(session)['session'], 'merge-ok', {k: v for k, v in data.items() if v})
+
+
+def run_merge_ok(args):
+    """`devbox merge-ok`: a PM's OK on its child's PR, for the "after the PM's OK" merge policy."""
+    print(json.dumps(merge_ok_request(args.pr, args.sha, args.revoke, args.session)))
+
+
+def merge_ok_parser(sub):
+    merge_ok = sub.add_parser('merge-ok', help="OK a child's PR at the commit you reviewed, for the merge policy "
+                                               "\"after the PM's OK\"")
+    merge_ok.add_argument('pr', metavar='PR', help='owner/repo#N or a PR URL')
+    which = merge_ok.add_mutually_exclusive_group(required=True)
+    which.add_argument('--sha', help='the head commit you reviewed; a later push needs a new OK')
+    which.add_argument('--revoke', action='store_true', help='take your OK back')
+    merge_ok.add_argument('--session', help='override automatic detection')
+
+
 def wait_ci_request(action, pr=None, timeout=None, session=None):
     """One `wait-ci` operation as the detected session (or SESSION), with the caller's pane for the message."""
     me = current_session(session)
@@ -1696,6 +1717,7 @@ def main():
         session_parser(sub)
         attention_parser(sub)
         wait_ci_parser(sub)
+        merge_ok_parser(sub)
         watch_parser(sub)
         wait = sub.add_parser('wait', help='block until sessions reach a state (exit 0 reached, 1 timeout, 2 unknown)')
         wait.add_argument('names', nargs='+', metavar='SESSION')
@@ -1739,6 +1761,8 @@ def main():
             return run_attention(args)
         if args.command == 'wait-ci':
             return run_wait_ci(args)
+        if args.command == 'merge-ok':
+            return run_merge_ok(args)
         if args.command == 'watch':
             return run_watch(args)
         if args.command in ('adopt', 'detach'):

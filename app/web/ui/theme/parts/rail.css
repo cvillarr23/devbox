@@ -146,6 +146,11 @@ summary.dx-rr-sec {
 .dx-rr-actions .dx-select {
   width: 100%;
 }
+.dx-rr-note {
+  width: 100%;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
 /* The rail folded to dots: one button per row, the state dot with its count over it and the title as the
    tooltip. Groups become a hairline between runs of dots. */
 .dx-rr.dots {

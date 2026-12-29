@@ -508,11 +508,20 @@ function showNewChild() {
 const POLICIES = [
   {value: 'off', label: 'Merge: off'},
   {value: 'auto-merge', label: 'Merge: GitHub auto-merge'},
-  {value: 'merge-when-ready', label: 'Merge: when ready'},
+  {value: 'merge-when-ready', label: 'Merge: when CI is green'},
+  {value: 'merge-on-pm-ok', label: "Merge: after the PM's OK"},
 ];
+// What each policy waits for, shown under the menu.
+const WAITS_FOR = {
+  off: 'devbox never merges.',
+  'auto-merge': "GitHub merges once the repository's requirements pass. No PM OK.",
+  'merge-when-ready': 'Merges when CI is green. No review unless the repository requires one.',
+  'merge-on-pm-ok': "Merges when CI is green and the PM OK'd the head commit.",
+};
 const EFFECT = {
   'auto-merge': 'turn on GitHub auto-merge for',
   'merge-when-ready': "merge, with the repository's default method,",
+  'merge-on-pm-ok': "merge, with the repository's default method and after the PM's OK,",
 };
 
 // The picker is off until the policy has loaded and while a change is being confirmed or saved, so
@@ -546,6 +555,12 @@ function MergePolicy() {
       title="What devbox does with this PM's children's PRs once they are ready. Branch protection still applies."
     />
     ${
+      current &&
+      html`
+        <div class="dx-rr-note">${WAITS_FOR[pending || current]}</div>
+      `
+    }
+    ${
       loadError &&
       html`
         <div role="alert"><${Empty} err title=${loadError} action=${retry} /></div>
@@ -564,7 +579,8 @@ async function loadPolicy() {
 // Whether the user lets devbox do what the policy WANT does; one that merges nothing needs no question.
 function allowed(want) {
   if (!EFFECT[want]) return true;
-  return confirmModal(`Let devbox ${EFFECT[want]} every ready PR of ${ws.ctx.pm}'s children, as you?`);
+  const caveat = want === 'merge-on-pm-ok' ? ' A PR with GitHub auto-merge already on can still merge without it.' : '';
+  return confirmModal(`Let devbox ${EFFECT[want]} every ready PR of ${ws.ctx.pm}'s children, as you?${caveat}`);
 }
 
 // Confirms a policy that merges, then saves it; resolves to the saved policy, or null when it was cancelled or refused.

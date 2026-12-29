@@ -247,8 +247,8 @@ async def test_merge_policy_is_set_only_from_the_dashboard_and_audited(client):
     finally:
         await site.stop()
     # nor the relay (socket operations and remote requests) or MCP
-    assert not any('merge' in op for op in rt.OPERATIONS)
-    assert not any('merge' in tool for tool in mcp_server.tool_table())
+    assert [op for op in rt.OPERATIONS if 'merge' in op] == ['merge-ok']  # a PM's OK, never the policy or a merge
+    assert [tool for tool in mcp_server.tool_table() if 'merge' in tool] == ['merge_ok']
     with pytest.raises(ValueError, match='Unknown operation'):
         await rt.operation('pm', 'merge-policy', {'policy': 'auto-merge'})
     assert store.read_meta('pm')['merge_policy'] == 'off' and events.read('pm', 'user_action') == []

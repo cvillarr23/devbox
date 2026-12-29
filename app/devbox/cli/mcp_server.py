@@ -69,6 +69,13 @@ def ci_wait(args):
     return cli.wait_ci_request(action, args.get('pr') or None, timeout)
 
 
+def merge_ok(args):
+    from devbox.cli import cli
+    revoke = args.get('revoke') is True
+    sha = None if revoke else _require_text(args, 'sha')
+    return cli.merge_ok_request(_require_text(args, 'pr'), sha, revoke)
+
+
 WATCH_FIELDS = ('what', 'target', 'until', 'workflow', 'ref', 'ids')
 
 
@@ -531,6 +538,12 @@ def _tools():
                   'choice': _string('yes_auto, yes_manual or feedback', enum=['yes_auto', 'yes_manual', 'feedback']),
                   'text': _string('What to change (required with feedback)')},
                  ['child', 'prompt_id', 'choice']), session_prompt_answer),
+        ('merge_ok', "OK your direct child's PR at the commit you reviewed, so devbox merges it once CI is green. "
+                     'Only while the user set your merge policy to "after the PM\'s OK". A later push needs a new OK. '
+                     'Logged with your session as the one who gave it.',
+         _schema({'pr': _string('OWNER/REPO#N or a PR URL'),
+                  'sha': _string('The head commit you reviewed (at least 7 characters); required unless revoke'),
+                  'revoke': {'type': 'boolean', 'description': 'Take your OK back'}}, ['pr']), merge_ok),
         ('ci_wait', "Hand a PR's or commit's CI wait to devbox instead of polling (gh pr checks --watch, sleep "
                     'loops): returns at once, then devbox sends you one github message when the checks finish or '
                     'one fails, with the failed jobs\' log tails. End your turn after calling it.',

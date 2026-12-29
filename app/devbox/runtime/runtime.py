@@ -378,7 +378,7 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention', 'models')
+                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention', 'models', 'merge-ok')
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -1741,6 +1741,8 @@ class Runtime:
             return await self.attention_command(name, args)
         if operation == 'wait-ci':
             return self.wait_ci(name, args)
+        if operation == 'merge-ok':
+            return await pr_watcher.merge_ok(self, name, args)
         if operation == 'watch':
             return await watches.command(self, name, args)
         if operation == 'board':

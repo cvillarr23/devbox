@@ -2174,3 +2174,191 @@ def test_the_merge_policy_never_runs_on_a_listed_pr(env, monkeypatch):
     monkeypatch.setattr(pr_watcher, "_apply_policy", refuse)
     cycle(rt)
     assert "merge" not in json.loads(pr_watcher._state_path().read_text())["acme/api#7"]
+
+
+# --- merge on the PM's OK -------------------------------------------------------
+
+HEAD, PUSHED = "a1b2c3d4e5f6", "f6e5d4c3b2a1"
+
+
+@pytest.fixture
+def pm_ok(merges, monkeypatch):
+    """A green, merge-ready PR of c1 under the merge-on-pm-ok policy, already seen by the watcher."""
+    rt, prs, calls, refuse = merges
+    store.update_meta("pm", {"merge_policy": "merge-on-pm-ok"})
+    prs.append(ready_pr(HEAD, viewerDidAuthor=True, baseRefName="main"))
+
+    async def fetch(ref, missing=None):
+        return prs[0], None
+
+    monkeypatch.setattr(pr_watcher, "_fetch_pr", fetch)
+    cycle(rt)
+    return rt, prs, calls, refuse, "%s#%d" % (prs[0]["repository"]["nameWithOwner"], prs[0]["number"])
+
+
+def give(rt, caller, **args):
+    return asyncio.run(rt.operation(caller, "merge-ok", args))
+
+
+def push(prs):
+    prs[0]["commits"]["nodes"][0]["commit"]["oid"] = PUSHED
+
+
+def test_a_green_pr_waits_for_the_ok_then_merges_that_commit_and_logs_who_gave_it(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    cycle(rt)
+    assert calls == []
+    assert give(rt, "pm", pr=ref.upper(), sha=HEAD[:7]) == {"pr": ref, "sha": HEAD, "base": "main", "ok": True}
+    cycle(rt)
+    cycle(rt)
+    assert len(calls) == 1 and calls[0][-2:] == ["--match-head-commit", HEAD]
+    assert merge_events("pm") == [("merged", "merged after pm's OK on a1b2c3d")]
+    merged = events.read("pm", "pr_merge")[0]
+    assert (merged["approved_by"], merged["approved_sha"]) == ("pm", HEAD)
+    assert [(e["action"], e["by"], e["sha"]) for e in events.read("c1", "pr_ok")] == [("given", "pm", HEAD)]
+
+
+def test_a_push_after_the_ok_waits_for_a_new_one(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    give(rt, "pm", pr=ref, sha=HEAD)
+    push(prs)
+    cycle(rt)
+    assert calls == []
+    with pytest.raises(ValueError, match="head of"):
+        give(rt, "pm", pr=ref, sha=HEAD)  # the commit reviewed before the push
+    give(rt, "pm", pr=ref, sha=PUSHED)
+    cycle(rt)
+    assert [c[-1] for c in calls] == [PUSHED]
+
+
+def test_a_revoked_ok_merges_nothing(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    give(rt, "pm", pr=ref, sha=HEAD)
+    assert give(rt, "pm", pr=ref, revoke=True)["ok"] is False
+    cycle(rt)
+    assert calls == []
+    with pytest.raises(ValueError, match="no OK"):
+        give(rt, "pm", pr=ref, revoke=True)
+
+
+def test_a_new_ok_earns_one_more_try_after_a_refused_merge(pm_ok):
+    rt, prs, calls, refuse, ref = pm_ok
+    refuse.append(True)
+    give(rt, "pm", pr=ref, sha=HEAD)
+    cycle(rt)
+    cycle(rt)
+    assert len(calls) == 1
+    give(rt, "pm", pr=ref, sha=HEAD)
+    cycle(rt)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("caller", ["c1", "c10"])
+def test_only_the_direct_parent_gives_the_ok(pm_ok, caller):
+    rt, prs, calls, _, ref = pm_ok
+    store.update_meta(caller, {"merge_policy": "merge-on-pm-ok"})
+    with pytest.raises(ValueError, match="not your direct child"):
+        give(rt, caller, pr=ref, sha=HEAD)
+
+
+def test_a_grandparent_cannot_give_the_ok(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    (Path(store.session_dir("pm")) / "meta.json").write_text(
+        json.dumps({**store.read_meta("pm"), "parent": "c10", "parent_uid": ""}))
+    store.update_meta("c10", {"merge_policy": "merge-on-pm-ok"})
+    with pytest.raises(ValueError, match="not your direct child"):
+        give(rt, "c10", pr=ref, sha=HEAD)
+
+
+def test_an_ok_is_refused_when_it_could_not_count(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    for args, why in (({"pr": ref}, "--sha"), ({"pr": ref, "sha": "a1b2"}, "--sha"),
+                      ({"pr": "acme/none#1", "sha": HEAD}, "has not matched")):
+        with pytest.raises(ValueError, match=why):
+            give(rt, "pm", **args)
+    prs[0]["viewerDidAuthor"] = False
+    with pytest.raises(ValueError, match="own GitHub login"):
+        give(rt, "pm", pr=ref, sha=HEAD)
+    store.update_meta("pm", {"merge_policy": "merge-when-ready"})
+    with pytest.raises(ValueError, match="merge policy"):
+        give(rt, "pm", pr=ref, sha=HEAD)
+
+
+@pytest.mark.parametrize("name", ["pm", "c1"])
+def test_an_ok_does_not_outlive_either_session(pm_ok, name):
+    rt, prs, calls, _, ref = pm_ok
+    give(rt, "pm", pr=ref, sha=HEAD)
+    store.update_meta(name, {"uid": "replaced"})
+    if name == "pm":
+        store.update_meta("c1", {"parent_uid": "replaced"})
+    cycle(rt)
+    assert calls == []
+
+
+def test_an_ok_does_not_follow_the_child_to_another_pm(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    give(rt, "pm", pr=ref, sha=HEAD)
+    store.update_meta("c10", {"merge_policy": "merge-on-pm-ok"})
+    (Path(store.session_dir("c1")) / "meta.json").write_text(
+        json.dumps({**store.read_meta("c1"), "parent": "c10", "parent_uid": ""}))
+    cycle(rt)
+    assert calls == []
+
+
+def test_a_head_with_no_checks_merges_only_once_the_ok_is_old_enough(pm_ok, monkeypatch):
+    rt, prs, calls, _, ref = pm_ok
+    prs[0]["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = None  # just pushed, or a repository without CI
+    give(rt, "pm", pr=ref, sha=HEAD)
+    cycle(rt)
+    assert calls == []
+    later = pr_watcher.time.time() + pr_watcher.NO_CHECKS_GRACE
+    monkeypatch.setattr(pr_watcher.time, "time", lambda: later)
+    cycle(rt)
+    assert [c[-1] for c in calls] == [HEAD]
+
+
+def test_a_retargeted_pr_needs_a_new_ok(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    prs[0]["baseRefName"] = "feat/below"
+    give(rt, "pm", pr=ref, sha=HEAD)
+    prs[0]["baseRefName"] = "main"
+    cycle(rt)
+    assert calls == []
+    give(rt, "pm", pr=ref, sha=HEAD)
+    cycle(rt)
+    assert len(calls) == 1
+
+
+def test_github_auto_merge_already_on_is_told_to_the_pm_once_and_with_the_ok(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+    prs[0]["autoMergeRequest"] = {"enabledAt": "2026-01-01T00:00:00Z"}
+    cycle(rt)
+    cycle(rt)
+    assert [result for result, _ in merge_events("pm")] == ["auto_merge_on"]
+    assert "--disable-auto" in give(rt, "pm", pr=ref, sha=HEAD)["warning"]
+
+
+@pytest.mark.parametrize("damage", [
+    "{not json", "[]", "null", '{"%(key)s": "yes"}', '{"%(key)s": {"sha": "%(sha)s"}}'])
+def test_a_damaged_approvals_file_is_no_ok(pm_ok, damage):
+    rt, prs, calls, _, ref = pm_ok
+    give(rt, "pm", pr=ref, sha=HEAD)
+    (Path(store.state_dir()) / "pr-approvals.json").write_text(damage % {"key": ref.lower(), "sha": HEAD})
+    cycle(rt)
+    assert calls == []
+
+
+def test_a_merge_ready_pr_that_is_retargeted_asks_the_pm_again_once(pm_ok):
+    rt, prs, calls, _, ref = pm_ok
+
+    def asked():
+        return [e for e in events.read("pm", "pr") if e["to"] == "merge_ready" and not e["ok"]]
+
+    cycle(rt)
+    before = len(asked())
+    assert give(rt, "pm", pr=ref, sha=HEAD)["base"] == "main"
+    prs[0]["baseRefName"] = "release"
+    cycle(rt)
+    cycle(rt)
+    assert calls == [] and len(asked()) == before + 1
+    assert (asked()[-1]["from"], asked()[-1]["sha"]) == ("merge_ready", HEAD)

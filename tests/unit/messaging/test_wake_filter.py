@@ -40,8 +40,8 @@ def done(child, at):
     events.append("pm", "child_done", child=child, child_uid="u-" + child, at=at)
 
 
-def pr(child, ref, to, at, frm="ready"):
-    events.append("pm", "pr", child=child, ref=ref, url="u", title="t", at=at, **{"from": frm, "to": to})
+def pr(child, ref, to, at, frm="ready", **fields):
+    events.append("pm", "pr", child=child, ref=ref, url="u", title="t", at=at, **{"from": frm, "to": to}, **fields)
 
 
 def cold(at):
@@ -162,6 +162,20 @@ def test_merge_ready_waits_only_while_the_merge_policy_is_off(pm):
     store.update_meta("pm", {"merge_policy": "merge-when-ready"})
     pr("b", "o/r#3", "merge_ready", T0 + 500)
     assert due(T0 + 5000) is None  # devbox merges it: nothing for the PM to decide
+
+
+def test_merge_ready_waits_for_the_pms_ok_until_one_covers_the_head(pm):
+    store.update_meta("pm", {"merge_policy": "merge-on-pm-ok"})
+    pr("b", "o/r#2", "merge_ready", T0, sha="a1b2c3d4e5", ok=False)
+    assert due(T0 + messages.rollup_after())[0] == "needs you: b: o/r#2 is merge-ready at a1b2c3d, waiting for your OK"
+    pr("b", "o/r#3", "merge_ready", T0 + 500, sha="a1b2c3d4e5", ok=True)
+    assert due(T0 + 5000) is None
+
+
+def test_the_item_waiting_for_an_ok_says_when_github_can_merge_without_it(pm):
+    store.update_meta("pm", {"merge_policy": "merge-on-pm-ok"})
+    pr("b", "o/r#2", "merge_ready", T0, sha="a1b2c3d4e5", ok=False, auto_merge=True)
+    assert due(T0 + messages.rollup_after())[0].endswith("waiting for your OK (GitHub auto-merge is on, so it can merge without it)")
 
 
 def test_a_done_the_pm_has_already_read_does_not_wake_it(pm):
