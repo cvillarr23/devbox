@@ -231,7 +231,7 @@ export function GraphCanvas({layout, selected, onSelect, onOpen, fold, dim = () 
 const cardProps = (s) => ({name: s.name, title: s.title, state: s.state, wi: s.wi, todo: s.todo, blocked: s.blocked, needs: s.needs, age: s.age, prs: s.prs, ciWait: s.ciWait});
 
 function SessionLine({s}) {
-  return html`<div class="foot"><${Dot} tone=${dotTone(s)}/><span class="dx-sr">${stateText(s)}: </span><span class="mono">${s.name}</span><span>${s.title || ''}</span></div>`;
+  return html`<div class="foot"><${Dot} tone=${dotTone(s)}/><span class="dx-sr">${stateText(s)}:${' '}</span><span class="mono">${s.name}</span><span>${s.title || ''}</span></div>`;
 }
 
 // A button-styled link to an issue, epic or PR on GitHub or Jira, or nothing without a safe URL.
@@ -245,7 +245,7 @@ function linkLine(graph, e, id) {
   if (!other) return null;
   const blocks = e.label === 'blocks';
   const text = e.from === id ? (blocks ? 'Blocks' : 'Relates to') : (blocks ? 'Blocked by' : 'Relates to');
-  return html`<div class="foot" key=${e.id}><${Icon} n=${blocks ? 'alert' : 'split'}/>${text} <${WorkItem} wi=${other.wi}/></div>`;
+  return html`<div class="foot" key=${e.id}><${Icon} n=${blocks ? 'alert' : 'split'}/>${text}${' '}<${WorkItem} wi=${other.wi}/></div>`;
 }
 
 function WorkItemDetail({graph, n}) {
@@ -277,7 +277,7 @@ function PRDetail({graph, n}) {
   const url = safeUrl(n.pr.url);
   return html`<${Card} title=${html`<${PR} pr=${n.pr}/>`}>
     <div class="ids"><span>${n.pr.repo}</span><span>${n.pr.state}</span>${n.pr.checks && html`<span>checks ${n.pr.checks}</span>`}</div>
-    ${from.length > 0 && html`<div class="foot">For ${from.map((x, i) => html`${i ? ', ' : ''}${x.kind === 'wi' ? html`<${WorkItem} wi=${x.wi}/>` : html`<span class="mono">${x.session.name}</span>`}`)}</div>`}
+    ${from.length > 0 && html`<div class="foot">For${' '}${from.map((x, i) => html`${i ? ', ' : ''}${x.kind === 'wi' ? html`<${WorkItem} wi=${x.wi}/>` : html`<span class="mono">${x.session.name}</span>`}`)}</div>`}
     ${url && html`<div class="foot"><span class="sp"></span><a class="dx-btn sm" href=${url} target="_blank" rel="noopener noreferrer"><${Icon} n="ext"/>GitHub</a></div>`}<//>`;
 }
 
@@ -347,11 +347,11 @@ export function GraphTree({rows, links = [], blockers = new Map(), onOpen}) {
   if (!rows.length) return html`<${Empty} big title="No sessions to show." hint="Sessions you start show up here."/>`;
   const {kept, alone} = groups(rows);
   // A section head has little room, so the roll-up is a count there and the full line is its title.
-  const pmBadge = (s) => html`<${Badge} tone="accent">PM<//>${rollupText(s.rollup) && html` <${Badge} tone=${s.rollup.needs ? 'waiting' : 'soon'} icon="flag"
-    title=${rollupText(s.rollup)}>${s.rollup.needs || s.rollup.check || s.rollup.unreaped}<span class="dx-sr"> ${rollupText(s.rollup)}</span><//>`}`;
+  const pmBadge = (s) => html`<${Badge} tone="accent">PM<//>${rollupText(s.rollup) && html`${' '}<${Badge} tone=${s.rollup.needs ? 'waiting' : 'soon'} icon="flag"
+    title=${rollupText(s.rollup)}>${s.rollup.needs || s.rollup.check || s.rollup.unreaped}<span class="dx-sr">${' '}${rollupText(s.rollup)}</span><//>`}`;
   return html`${kept.map((rs) => html`<${TreeGroup} key=${sessionId(rs[0].session)} rows=${rs} onOpen=${onOpen} blockers=${blockers}
       title=${rs[0].session.title || rs[0].session.name} badge=${pmBadge(rs[0].session)}/>`)}
     ${alone.length > 0 && html`<${TreeGroup} rows=${alone} title=${kept.length ? 'Other sessions' : 'Sessions'} onOpen=${onOpen} blockers=${blockers}/>`}
     ${links.length > 0 && html`<${Section} title="Links between issues" heading=${2}><${List}>${links.map((l) => html`<${Row} key=${l.from.id + l.to.id}
-      lead=${html`<${Icon} n=${l.label === 'blocks' ? 'alert' : 'split'}/>`} title=${html`<${WorkItem} wi=${l.from.wi}/> ${l.label} <${WorkItem} wi=${l.to.wi}/>`}/>`)}<//><//>`}`;
+      lead=${html`<${Icon} n=${l.label === 'blocks' ? 'alert' : 'split'}/>`} title=${html`<${WorkItem} wi=${l.from.wi}/>${' '}${l.label}${' '}<${WorkItem} wi=${l.to.wi}/>`}/>`)}<//><//>`}`;
 }

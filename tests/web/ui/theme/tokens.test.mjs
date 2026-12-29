@@ -82,9 +82,8 @@ test('a two-mode theme overrides every colour in its dark rule, so none of Graph
 });
 
 test('before boot.js sets data-mode, a dark OS gets Graphite dark', () => {
-  const at = CSS.indexOf('@media (prefers-color-scheme: dark) { :root:not([data-mode])');
-  assert.ok(at >= 0);
-  const media = CSS.slice(at);
-  const os = Object.fromEntries([...media.slice(0, media.indexOf('} }')).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+  const media = CSS.match(/@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-mode\]\)[^}]*\}/);
+  assert.ok(media);
+  const os = Object.fromEntries([...media[0].matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
   assert.deepEqual(os, block(':root[data-mode="dark"]'));
 });

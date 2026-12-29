@@ -40,7 +40,7 @@ function CategoryLink({category, current, hits, filtering}) {
   const here = category.id === current;
   return html`<a class=${cx('cat', filtering && !hits && 'none')} href=${'#' + category.id} aria-current=${here ? 'page' : undefined}>
     <${Icon} n=${category.icon}/><span class="tx"><span class="nm">${category.label}</span><span class="sm">${category.summary}</span></span>
-    ${filtering ? html`<span class="n">${hits || 0}<span class="dx-sr"> matches</span></span>` : html`<span class="go"><${Icon} n="right"/></span>`}</a>`;
+    ${filtering ? html`<span class="n">${hits || 0}<span class="dx-sr">${' '}matches</span></span>` : html`<span class="go"><${Icon} n="right"/></span>`}</a>`;
 }
 
 // categories: [{id, label, icon, summary}]; current: the picked id. groups: the picked category's

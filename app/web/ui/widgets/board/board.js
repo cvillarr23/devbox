@@ -44,13 +44,13 @@ function WorkerRow({worker, onOpen}) {
     lead=${html`<${Dot} tone=${DOT[worker.state]}/><span class="dx-sr">${STATE_TEXT[shownState(worker.state)]}</span>`} title=${worker.title || worker.session}
     meta=${html`${worker.title && html`<span class="mono">${worker.session}</span>`}
       ${todo.total > 0 && html`<${Progress} thin done=${todo.done} total=${todo.total} blocked=${worker.blockers}/>`}
-      ${waiting > 0 && html`<${Badge} tone="waiting" icon="flag">${waiting}<span class="dx-sr"> waiting on you</span><//>`}
+      ${waiting > 0 && html`<${Badge} tone="waiting" icon="flag">${waiting}<span class="dx-sr">${' '}waiting on you</span><//>`}
       ${worker.blockers > 0 && html`<${Badge} tone="bad" icon="alert">${worker.blockers} blocked<//>`}
       <${Prs} prs=${worker.prs}/>`}/></div>`;
 }
 
 function Waits({dep}) {
-  return html`<div class="dx-board-dep"><${Icon} n="alert"/><span>Waits on <b>${dep.title || dep.session}</b>${dep.note && ': ' + dep.note}</span></div>`;
+  return html`<div class="dx-board-dep"><${Icon} n="alert"/><span>Waits on${' '}<b>${dep.title || dep.session}</b>${dep.note && ': ' + dep.note}</span></div>`;
 }
 
 // One effort: its heading (priority, move buttons), the PM's card, its status line, its workers
@@ -68,7 +68,7 @@ export function Effort({effort, at, last, phone, disabled, onMove, onOpen}) {
       ${onMove && html`<span class="mv"><${IconButton} icon="up" label=${'Move ' + title + ' up'} disabled=${disabled || at === 0} onClick=${() => onMove(at, -1)}/>
         <${IconButton} icon="chev" label=${'Move ' + title + ' down'} disabled=${disabled || last} onClick=${() => onMove(at, 1)}/></span>`}</div>
     <${SessionCard} session=${pm} actions=${html`<${Button} size="sm" variant="ghost" icon="right" onClick=${() => onOpen(effort.session)}>Open<//>`}/>
-    ${status && html`<p class="dx-board-status" title=${status}><${Kind} k="state">status<//> ${status}</p>`}
+    ${status && html`<p class="dx-board-status" title=${status}><${Kind} k="state">status<//>${' '}${status}</p>`}
     ${effort.workers.length > 0 && (phone
       ? html`<div class="dx-section"><${Row} title=${workerSummary(effort)} lead=${html`<${Icon} n="list"/>`} onClick=${() => onOpen(effort.session)}/></div>`
       : html`<div class="dx-section"><${List}>${effort.workers.map((w) => html`<${WorkerRow} key=${w.session} worker=${w} onOpen=${onOpen}/>`)}<//></div>`)}
@@ -108,7 +108,7 @@ export function WorkBoard({board, error, note, busy = false, now, phone = false,
         phone=${phone} disabled=${busy} onMove=${onMove} onOpen=${onOpen}/>`)}</div>`;
   const decisions = html`<${Decisions} board=${board} now=${now} busy=${busy} onTick=${onTick} onOpen=${onOpen}/>`;
   return html`<div class=${cx('dx-board', phone && 'phone')}>
-    <div class="dx-board-head"><h2 class=${phone ? 'dx-sr' : 'tt'}><${Icon} n="board"/> Board</h2>
+    <div class="dx-board-head"><h2 class=${phone ? 'dx-sr' : 'tt'}><${Icon} n="board"/>${' '}Board</h2>
       ${phone && html`<${Seg} label="Show" options=${VIEWS.map((v) => (v === 'Decide' && count ? v + ' ' + count : v))}
         value=${view === 'Decide' && count ? 'Decide ' + count : view} onChange=${(v) => onView && onView(v.split(' ')[0])}/>`}
       ${children}</div>

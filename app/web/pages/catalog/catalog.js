@@ -46,9 +46,9 @@ function Catalog() {
   const pickTheme = (k) => { setTh(k); const [theme, mode] = THEMES[k].split('/'); setAppearance({theme, mode}); };
   return html`<${TopBar} crumb=${html`<b>Components</b><${Badge}>${Object.keys(FIXTURES).length}<//>`}/>
     <div class="cat-controls">
-      <label>Theme <${Select} label="Theme" value=${th} options=${Object.keys(THEMES)} onChange=${pickTheme}/></label>
-      <label>Size <${Seg} size="sm" label="Size" options=${DENSITIES} value=${density} onChange=${setDensity}/></label>
-      <label>Width <${Seg} size="sm" label="Width" options=${Object.keys(WIDTHS)} value=${width} onChange=${setWidth}/></label>
+      <label>Theme${' '}<${Select} label="Theme" value=${th} options=${Object.keys(THEMES)} onChange=${pickTheme}/></label>
+      <label>Size${' '}<${Seg} size="sm" label="Size" options=${DENSITIES} value=${density} onChange=${setDensity}/></label>
+      <label>Width${' '}<${Seg} size="sm" label="Width" options=${Object.keys(WIDTHS)} value=${width} onChange=${setWidth}/></label>
     </div>
     <main class="cat-main dx" data-density=${density.toLowerCase()} style=${{'--cat-w': WIDTHS[width]}}>
       ${Object.entries(FIXTURES).map(([id, f]) => html`<${Group} key=${id} id=${id} fixture=${f}/>`)}

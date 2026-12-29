@@ -47,8 +47,7 @@ function Panes({width, hasRail = true, railFolded = false, sideFolded = false, d
   }
   return html`<div class="dx-panes dx-panes-demo" data-layout=${layout} style=${style}>
     ${hasRail && html`<nav class=${dots ? 'dx-pane-rail dots' : 'dx-pane-rail'} aria-label="Child sessions">${dots ? dotsRail() : fullRail()}</nav>`}
-    ${hasRail && !dots && split('Resize rail', w.rail, RAIL)}
-    ${term()}
+    ${hasRail && !dots && split('Resize rail', w.rail, RAIL)}${term()}
     ${!sideFolded && layout !== 'drawer' && split('Resize widgets', w.side, SIDE)}
     ${!sideFolded && html`<aside class=${layout === 'drawer' && drawer ? 'dx-pane-side open' : 'dx-pane-side'} aria-label="Widgets">${widgets()}</aside>`}</div>`;
 }

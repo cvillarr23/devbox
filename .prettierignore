@@ -1,0 +1,13 @@
+# Only the dashboard's JavaScript and CSS, and its tests.
+/*
+!/app/
+/app/*
+!/app/web/
+!/tests/
+/tests/*
+!/tests/web/
+/app/web/vendor/
+**/__snapshots__/
+*.html
+*.json
+*.md

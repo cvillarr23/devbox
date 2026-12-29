@@ -29,7 +29,7 @@ function SpendBar({spend, name}) {
   const badge = spendBadge(spend);
   const ownLimit = keyLimitText(spend);
   return html`<div><${Progress} done=${Math.min(spend.spent, spend.limit)} total=${spend.limit} label=${false} tone=${badge && badge[0]} name=${name} text=${spendText(spend)}/>
-    <p class="dx-note">${spendText(spend)}${badge && html` <${Badge} tone=${badge[0]}>${badge[1]}<//>`}</p>
+    <p class="dx-note">${spendText(spend)}${badge && html`${' '}<${Badge} tone=${badge[0]}>${badge[1]}<//>`}</p>
     ${ownLimit && html`<p class="dx-note">${ownLimit}</p>`}</div>`;
 }
 
@@ -47,8 +47,8 @@ function ModelsThatFit({row}) {
   if (!result) return html`<div class="dx-note" role="status">Reading the models…</div>`;
   const auto = result.auto || {candidates: [], reason: result.error || 'the gateway sent no choice'};
   if (!auto.candidates.length) return html`<div class="dx-actions"><span class="dx-note err" role="status">No model to pick: ${auto.reason}</span><${Button} size="sm" aria-label=${`Retry reading the models of ${row.id}`} onClick=${() => setAgain(again + 1)}>Retry<//></div>`;
-  return html`<${List}>${auto.candidates.map((c) => html`<${Row} key=${c.id} title=${c.id} meta=${html`<span>${candidateText(c)}</span>${c.pick && html` <${Badge} tone="done">Picked now<//>`}`}/>`)}<//>
-    <p class="dx-note">With the saved limits, cheapest first. The cost is an estimate for a typical small ticket. The score is ${auto.score_source}: one public benchmark, not a measure of your work.</p>`;
+  return html`<${List}>${auto.candidates.map((c) => html`<${Row} key=${c.id} title=${c.id} meta=${html`<span>${candidateText(c)}</span>${c.pick && html`${' '}<${Badge} tone="done">Picked now<//>`}`}/>`)}<//>
+    <p class="dx-note">With the saved limits, cheapest first. The cost is an estimate for a typical small ticket. The score is${' '}${auto.score_source}: one public benchmark, not a measure of your work.</p>`;
 }
 
 function ProviderItem({row, onEdit, onRemove}) {
@@ -58,7 +58,7 @@ function ProviderItem({row, onEdit, onRemove}) {
   const [tone, text, detail] = keyBadge(row);
   const dashboard = row.source === 'dashboard';
   return html`<div data-provider=${row.id}><${Row} title=${(row.config || {}).label || row.id}
-    meta=${html`<${Badge} tone=${tone}>${text}<//> <${Badge}>${row.id}<//> <${Badge} tone=${dashboard ? 'accent' : ''}>${row.source}<//>${row.shadows && html` <${Badge}>replaces the file's entry<//>`}`}/>
+    meta=${html`<${Badge} tone=${tone}>${text}<//>${' '}<${Badge}>${row.id}<//>${' '}<${Badge} tone=${dashboard ? 'accent' : ''}>${row.source}<//>${row.shadows && html`${' '}<${Badge}>replaces the file's entry<//>`}`}/>
     ${detail && html`<div class=${'dx-note' + (tone === 'bad' ? ' err' : '')}>${detail}</div>`}
     <${Pairs} pairs=${rows(row)}/>
     ${!row.error && row.config && row.config.limit_usd && html`<${Spend} row=${row}/>`}
@@ -79,7 +79,7 @@ function pasteHint(mode, id, secrets) {
 function KeyFields({values, set, modes, current, secrets}) {
   const forms = secrets.keychain ? ', keychain:service' : '';
   return html`<${Field} id="prov-mode" label="Key"><${Seg} id="prov-mode" label="Key" options=${modes} value=${values.mode} onChange=${set('mode')}/><//>
-    ${values.mode === 'Keep current' && html`<p class="dx-note">Keeps <code>${current}</code>.</p>`}
+    ${values.mode === 'Keep current' && html`<p class="dx-note">Keeps${' '}<code>${current}</code>.</p>`}
     ${PASTE_MODES.includes(values.mode) && html`<${Field} id="prov-key" label="API key" hint=${pasteHint(values.mode, values.id.trim() || '<id>', secrets)}>
       <${Input} id="prov-key" type="password" autocomplete="off" spellcheck="false" value=${values.api_key} onInput=${set('api_key')}/><//>`}
     ${values.mode === 'Reference' && html`<${Field} id="prov-ref" label="Key reference" hint=${`env:VAR from the gateway's environment (a bare VAR works too), bao:path#field${forms}`}>
@@ -182,7 +182,7 @@ export function ProvidersSection() {
   const options = presetOptions(listing.presets);
   return html`<p class="dx-note">Model services a session can use instead of your Claude plan or Codex login. devbox stores a reference to each key, never the key itself.${pastedKeyNote(listing.secrets)}</p>
     ${error && html`<${Empty} err title=${error} action=${html`<${Button} size="sm" onClick=${load}>Retry<//>`}/>`}
-    <${List}><${Row} title=${BUILT_IN} meta=${html`<${Badge} tone="done">Default<//> <${Badge}>built in<//>`}/>
+    <${List}><${Row} title=${BUILT_IN} meta=${html`<${Badge} tone="done">Default<//>${' '}<${Badge}>built in<//>`}/>
       ${listing.providers.map((row) => html`<${ProviderItem} key=${row.id} row=${row} onEdit=${(r) => { setStatus(null); setEditing({row: r}); }} onRemove=${remove}/>`)}<//>
     <${Status} status=${status}/>
     ${editing === undefined ? html`<div class="dx-actions"><${Select} id="prov-preset" label="Provider to add" value=${preset} options=${options} onChange=${setPreset}/>

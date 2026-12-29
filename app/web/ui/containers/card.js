@@ -36,7 +36,7 @@ const viewUrl = (name) => safeUrl('/view/' + encodeURIComponent(name));
 
 // The parent PM in the footer, as a link to it; it opens the PM, not the card.
 function PmRef({pm}) {
-  return html`<a class="pmref" href=${viewUrl(pm)} target="_blank" rel="noopener" aria-label=${'Parent PM ' + pm}><span aria-hidden="true">↑ </span>${pm}</a>`;
+  return html`<a class="pmref" href=${viewUrl(pm)} target="_blank" rel="noopener" aria-label=${'Parent PM ' + pm}><span aria-hidden="true">↑${' '}</span>${pm}</a>`;
 }
 
 // A card for a session with an attention block: quiet, since its level group already says the level.

@@ -49,7 +49,7 @@ function useSpend(provider, environment, fetchJson) {
 // What a spawn would warn about SPEND, with Retry when it couldn't be read. Nothing under the warning level.
 function SpendNote({spend, onRetry}) {
   if (!spend || !spend.message) return null;
-  return html`<p class="dx-note" role="status">${spend.message}${spend.level === 'unknown' && html` <${Button} size="sm" aria-label="Retry checking the spending limit" onClick=${onRetry}>Retry<//>`}</p>`;
+  return html`<p class="dx-note" role="status">${spend.message}${spend.level === 'unknown' && html`${' '}<${Button} size="sm" aria-label="Retry checking the spending limit" onClick=${onRetry}>Retry<//>`}</p>`;
 }
 
 // What an empty Model field means.

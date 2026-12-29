@@ -22,7 +22,7 @@ export function PromptCard({m, meta, locked, draft, status = {}, full, onFull, f
   return html`<section ref=${root} class=${cx('dx-card dx-prompt', locked && 'locked', status.sent && 'sent', focus && 'focus', full && 'full')} data-type=${m.type} data-prompt-id=${m.id}>
     ${status.sent && html`<div class="note">Sent. Waiting for the agent to move on…</div>`}
     ${status.error && html`<div class="note err" role="alert">${status.error}</div>`}
-    <div class="hd"><div><strong class="title">${m.title}</strong> <span class="meta">${[meta, locked && 'paused: typing in another view'].filter(Boolean).join(' · ')}</span></div>
+    <div class="hd"><div><strong class="title">${m.title}</strong>${' '}<span class="meta">${[meta, locked && 'paused: typing in another view'].filter(Boolean).join(' · ')}</span></div>
       <span class="acts">${open && html`<${Button} size="sm" onClick=${open.run}>${open.label}<//>`}
       ${m.plan !== undefined && full && html`<${Button} size="sm" icon="x" onClick=${() => onFull(false)}>Close plan<//>`}</span></div>
     ${m.context && html`<details class="why"><summary>Why it’s asking</summary><div>${m.context}</div></details>`}
@@ -64,7 +64,7 @@ function Choices({choices, draft, off, locked, onChoose, update}) {
     const send = () => onChoose(c, boxed ? draft.text[c.id] || '' : undefined);
     const key = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!off && !wait) send(); } };
     return html`<div class="choice" key=${c.id}>
-      <${Button} disabled=${off || wait} data-off=${wait ? '1' : undefined} title=${locked || (wait ? 'Scroll the plan to its end first' : undefined)} onClick=${send}>${c.digit}  ${c.label}${boxed ? ' — Send' : ''}<//>
+      <${Button} disabled=${off || wait} data-off=${wait ? '1' : undefined} title=${locked || (wait ? 'Scroll the plan to its end first' : undefined)} onClick=${send}>${c.digit}${'  '}${c.label}${boxed ? ' — Send' : ''}<//>
       ${boxed && html`<textarea class="dx-textarea" rows="2" placeholder=${c.text ? 'Your note' : 'Text to send'} aria-label=${c.label} value=${draft.text[c.id] || ''}
         onInput=${(e) => { draft.text[c.id] = e.target.value; update(); }} onKeyDown=${key}></textarea>`}</div>`;
   })}</div>`;

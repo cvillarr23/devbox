@@ -63,7 +63,7 @@ export function FileUploads({items, touch, over, onFiles, onRemove, onRetry, onS
   return html`<div class="dx-files">
     <${DropZone} onFiles=${onFiles} over=${over}>
       <div class="dx-actions"><${FilePick} icon="upload" onFiles=${onFiles}>Choose files<//>${touch && html`<${FilePick} accept="image/*" onFiles=${onFiles}>Photo or camera<//>`}</div>
-      <p class="dx-note">${touch ? '' : 'Or drop them here. '}Up to ${sizeText(MAX_BYTES)} each, saved in the session's working directory.</p>
+      <p class="dx-note">${touch ? '' : 'Or drop them here. '}${`Up to ${sizeText(MAX_BYTES)} each, saved in the session's working directory.`}</p>
     <//>
     ${items.length > 0 && html`<${List}>${items.map((item) => html`<${Upload} key=${item.key} item=${item} onRemove=${onRemove} onRetry=${onRetry} onShare=${onShare}/>`)}<//>`}</div>`;
 }

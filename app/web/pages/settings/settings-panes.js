@@ -65,8 +65,8 @@ export function ServicesPane({category, about, open, onSave}) {
 // One widget in the list: its name and id, whether it starts folded, and whether it shows at all.
 function WidgetRow({row, onFold, onShow}) {
   const {widget} = row;
-  return html`<div class="wrow"><div class="wname"><span><b>${widget.name}</b> <code class="key">${widget.id}</code>${!widget.builtIn && html` <${Badge}>not built in<//>`}</span>
-      <label class="wfold"><${Switch} label=${'Start ' + widget.name + ' folded'} checked=${row.closed} disabled=${row.hidden} onChange=${onFold}/> Starts folded</label></div>
+  return html`<div class="wrow"><div class="wname"><span><b>${widget.name}</b>${' '}<code class="key">${widget.id}</code>${!widget.builtIn && html`${' '}<${Badge}>not built in<//>`}</span>
+      <label class="wfold"><${Switch} label=${'Start ' + widget.name + ' folded'} checked=${row.closed} disabled=${row.hidden} onChange=${onFold}/>${' '}Starts folded</label></div>
     <${Switch} label=${'Show ' + widget.name} checked=${!row.hidden} onChange=${onShow}/></div>`;
 }
 
@@ -126,7 +126,7 @@ export function Restarter({label = 'Restart gateway', size}) {
 
 // The strip over the pane while a saved change waits for a restart, naming those settings.
 export function RestartBanner({keys}) {
-  return html`<span>Restart the gateway to apply ${keys.map((k, i) => html`${i ? ', ' : ''}<code>${k}</code>`)}.</span><${Restarter} size="sm"/>`;
+  return html`<span>Restart the gateway to apply${' '}${keys.map((k, i) => html`${i ? ', ' : ''}<code>${k}</code>`)}.</span><${Restarter} size="sm"/>`;
 }
 
 export function RestartCard() {

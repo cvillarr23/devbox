@@ -51,7 +51,7 @@ function keepInUrl(range, q) {
 function HistoryRow({e}) {
   const r = row(e);
   const PRPill = registry.get('pr-badge');
-  return html`<${Row} lead=${html`<${Icon} n=${r.pm ? 'board' : 'terminal'}/>`} title=${html`<b class="mono">${r.name}</b>${r.title && html` ${r.title}`}`}
+  return html`<${Row} lead=${html`<${Icon} n=${r.pm ? 'board' : 'terminal'}/>`} title=${html`<b class="mono">${r.name}</b>${r.title && html`${' '}${r.title}`}`}
     meta=${html`${r.pm && html`<${Badge} tone="accent">PM<//>`}${r.wi && html`<${WorkItem} wi=${r.wi}/>`}${r.closed ? html`<${Badge} tone="done" icon="check">closed<//>` : null}
       ${r.prs.map((pr) => html`<${PRPill} key=${pr.repo + pr.n} pr=${pr}/>`)}${r.ran && html`<span title="How long it ran">ran ${r.ran}</span>`}
       ${r.endedAt && html`<span>ended ${age(r.endedAt, Date.now())} ago</span>`}`}/>`;
@@ -68,8 +68,8 @@ function PmGroup({group}) {
 function EpicGroup({group, range}) {
   const epic = group.epic;
   const count = group.pms.reduce((n, p) => n + p.sessions.length + (p.pm && p.pm.archive ? 1 : 0), 0);
-  const title = epic ? html`<span class="mono">${epic.key}</span>${epic.title && html` ${epic.title}`}` : 'No epic';
-  const badge = html`<${Badge}>${count}<//>${epic && html` <a class="dx-btn sm ghost" href=${graphUrl(epic, range)}><${Icon} n="graph"/>Graph</a>`}`;
+  const title = epic ? html`<span class="mono">${epic.key}</span>${epic.title && html`${' '}${epic.title}`}` : 'No epic';
+  const badge = html`<${Badge}>${count}<//>${epic && html`${' '}<a class="dx-btn sm ghost" href=${graphUrl(epic, range)}><${Icon} n="graph"/>Graph</a>`}`;
   return html`<${Section} title=${title} badge=${badge} heading=${2}><${List}>${group.pms.map((p, i) => html`<${PmGroup} key=${(p.pm && (p.pm.uid || p.pm.archive)) || i} group=${p}/>`)}<//><//>`;
 }
 
