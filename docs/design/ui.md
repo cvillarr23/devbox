@@ -98,7 +98,7 @@ import {html, render, Section, List, Row, Badge, Empty, usePoll} from 'devbox/ui
 
 ## Components
 
-All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by `app/web/ui/theme/base.css` (`dx-*` classes):
+All of these are exported from `devbox/ui` (`app/web/ui/index.js`) and styled by `dx-*` classes in `app/web/ui/theme/parts/`, by area ([which file](../../app/web/ui/README.md#where-a-css-rule-goes)). Pages link `ui/theme/base.css`, which imports the parts in cascade order; the gateway serves them joined, as one file:
 
 | Family | Components |
 |---|---|
@@ -126,7 +126,7 @@ Choosing a picker: use a segmented control (`Seg`) for up to four fixed options,
 ## Adding a component
 
 1. **Check the catalog first.** If an existing component plus layout does the job, use it.
-2. **Write the module** in the `app/web/ui/` subfolder it belongs to (`base/`, `containers/`, `widgets/<widget>/` or `session/`; see [its README](../../app/web/ui/README.md)): a function component using `html` and `cx`, with props named like its neighbours'. Put its styles in `base.css` as `dx-<name>` rules that use only tokens.
+2. **Write the module** in the `app/web/ui/` subfolder it belongs to (`base/`, `containers/`, `widgets/<widget>/` or `session/`; see [its README](../../app/web/ui/README.md)): a function component using `html` and `cx`, with props named like its neighbours'. Put its styles in the [file for its area](../../app/web/ui/README.md#where-a-css-rule-goes) under `theme/parts/` as `dx-<name>` rules that use only tokens.
 3. **Add fixtures** in `app/web/ui/fixtures/`: one named state per case that matters (default, empty, loading, error, long text, narrow, hostile text). Use generic examples such as `acme/web` and `JIRA-214`. Register the group in `fixtures/index.js`. The catalog, the snapshot tests and the CI screenshots all read this one list.
 4. **Export it** from `app/web/ui/index.js`.
 5. **Snapshot it:** `UPDATE_SNAPSHOTS=1 node --test tests/web/ui/` writes `tests/web/ui/__snapshots__/<group>.html`. Review the diff and commit it.
@@ -228,7 +228,7 @@ The page draws its charts with `DayBars` (a column per day, with a table for scr
 
 ## Session page layout
 
-The session page (`app/web/pages/view.html`) is three panes in a row: the PM rail (on a PM's page only), the terminal and the widgets. Their layout rules are `.dx-panes` in `base.css`, and the catalog's *Workspace layout* group shows them at each width. `app/web/ui/session/pane-layout-model.js` holds the rules, and `app/web/pages/panes.js` applies them to the page:
+The session page (`app/web/pages/view.html`) is three panes in a row: the PM rail (on a PM's page only), the terminal and the widgets. Their layout rules are `.dx-panes` in `theme/parts/panes.css`, and the catalog's *Workspace layout* group shows them at each width. `app/web/ui/session/pane-layout-model.js` holds the rules, and `app/web/pages/panes.js` applies them to the page:
 
 | Window | Layout (`data-layout`) | Rail | Widgets |
 |---|---|---|---|

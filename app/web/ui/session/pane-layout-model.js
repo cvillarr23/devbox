@@ -11,7 +11,7 @@ export const PHONE_MAX = 700;
 
 export const RAIL = {min: 220, max: 480, def: 290};
 export const SIDE = {min: 280, max: 720, def: 340};
-export const DOTS_W = 56; // the folded rail's column; base.css's .dx-panes uses the same width
+export const DOTS_W = 56; // the folded rail's column; panes.css's .dx-panes uses the same width
 export const TERM_MIN = 480; // the terminal never gets less while a pane can still give way
 const STEP = 16;
 
