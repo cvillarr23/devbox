@@ -12,3 +12,10 @@ body {
 .app-window {
   height: 100%;
 }
+.gateway-form {
+  display: grid;
+  gap: var(--s-4);
+}
+.gateway-form > * {
+  min-width: 0;
+}

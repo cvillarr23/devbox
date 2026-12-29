@@ -1,6 +1,10 @@
-// The app's window: an empty sidebar and main area, built from the dashboard's components. The page
-// never calls a gateway; see desktop/README.md.
-import {html, render, useState, Empty, Splitter} from 'devbox/ui';
+// The app's window: the gateways in the sidebar and an empty main area, built from the dashboard's
+// components. The page never calls a gateway; see desktop/README.md.
+import {html, render, useEffect, useState, Button, Empty, Splitter} from 'devbox/ui';
+import {AddGateway} from './gateways/add-gateway.js';
+import {core} from './gateways/core.js';
+import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
+import {GatewayList} from './gateways/gateway-list.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
 const STEP = {ArrowLeft: -16, ArrowRight: 16};
@@ -14,8 +18,43 @@ function widthForKey(key, width) {
   return key in STEP ? clamp(width + STEP[key]) : null;
 }
 
+const DIALOGS = {add: AddGateway, 'sign-in': SignInAgain, remove: RemoveGateway};
+
+/** What the core knows of the gateways: null until it says so the first time. */
+function useOverview() {
+  const [overview, setOverview] = useState(null);
+  useEffect(() => {
+    // An async function, so that a page without the core shows the error too.
+    const watch = async () => core.watch(setOverview);
+    watch().catch((problem) => setOverview({gateways: [], problem}));
+  }, []);
+  return overview;
+}
+
+/** The main area until sessions open there. */
+function Welcome({overview, onAdd}) {
+  if (!overview || overview.problem) return null;
+  if (overview.gateways.length)
+    return html`
+      <${Empty} big title="Devbox Desktop" hint="Opening sessions is not built yet." />
+    `;
+  return html`
+    <${Empty}
+      big
+      title="Add your first gateway"
+      hint="A gateway is the devbox server whose dashboard you open in the browser."
+      action=${html`
+        <${Button} variant="primary" onClick=${onAdd}>Add gateway<//>
+      `}
+    />
+  `;
+}
+
 function Window() {
   const [width, setWidth] = useState(SIDEBAR.initial);
+  const overview = useOverview();
+  const [dialog, setDialog] = useState(null);
+  const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
   const onKey = (key) => {
     const next = widthForKey(key, width);
     if (next !== null) setWidth(next);
@@ -23,8 +62,8 @@ function Window() {
   };
   return html`
     <div class="dx-panes app-window" style=${{'--rail-w': `${width}px`}}>
-      <nav id="sidebar" class="dx-pane-rail" aria-label="Sessions">
-        <${Empty} title="No sessions yet." />
+      <nav id="sidebar" class="dx-pane-rail" aria-label="Gateways">
+        <${GatewayList} overview=${overview} onOpen=${open} />
       </nav>
       <${Splitter}
         label="Resize sidebar"
@@ -37,8 +76,14 @@ function Window() {
         onReset=${() => setWidth(SIDEBAR.initial)}
       />
       <main class="dx-pane-main">
-        <${Empty} big title="Devbox Desktop" hint="Connecting to a gateway is not built yet." />
+        <${Welcome} overview=${overview} onAdd=${() => open('add')} />
       </main>
+      ${
+        dialog &&
+        html`
+          <${dialog.view} core=${core} gateway=${dialog.gateway} onClose=${() => setDialog(null)} />
+        `
+      }
     </div>
   `;
 }

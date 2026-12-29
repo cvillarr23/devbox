@@ -1,6 +1,6 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it opens an empty window; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them and shows how each connection is. It does not open sessions yet; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
@@ -31,6 +31,24 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 ```
 
 `app/dist` is made when `tauri dev` or `tauri build` starts. After a change to the page or to `app/web`, start it again. Before plain `cargo` commands run `npm run build-ui` once, because Tauri reads `app/dist` while it compiles.
+
+## Gateways and sign-in
+
+**Add gateway** asks for an address and looks at it first, without sending anything secret. Then it offers what that gateway accepts:
+
+| Gateway | What you enter |
+|---|---|
+| Access token | The token. The address of a second token port works too |
+| Behind a proxy that signs people in | Nothing. The gateway can't tell the app from anyone else behind that proxy |
+| Cloudflare Access | The app can't sign in to it yet |
+
+`gateways.toml` in the app's config folder has the id, name, address and kind of sign-in of each gateway (`~/Library/Application Support/dev.devbox.desktop` on macOS, `~/.config/dev.devbox.desktop` on Linux). The token is only in the macOS Keychain or the Linux Secret Service, as the item `dev.devbox.desktop` with the gateway's id as the account. Removing a gateway deletes the item.
+
+- **After an update, macOS asks once per gateway** whether the app may read its item, because the item belongs to the build that saved it. Choose Always Allow. If you refuse, that gateway shows "Sign in again" and the others go on.
+- **Linux without a Secret Service** (such as GNOME Keyring or KWallet): the app says so and keeps the token until you quit. It never writes it to a file.
+- **`http://` to another machine** sends the token unencrypted. The app warns, and goes on.
+- **A changed token** shows as "Sign in again" within about a minute. A new token needs no restart.
+- **An old gateway:** the app needs devbox 0.32.45 or later for the session list, and 0.32.89 or later for terminals. It names the version to update to.
 
 ## Checks
 
