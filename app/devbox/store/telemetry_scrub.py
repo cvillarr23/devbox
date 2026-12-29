@@ -65,10 +65,48 @@ def local_skill_name(name):
     return name if LOCAL_SKILL.fullmatch(name) else OTHER
 
 
+LOCAL_FIELDS = ('model', 'price')  # counter fields this install keeps for itself; the catalog declares neither
+
+
 def public_row(row):
-    """ROW as it may leave the machine: each `agent.skill` counter under its catalog name, and those that are
-    then alike summed, so how many private skills were used doesn't show either. ROW is not changed. A part
-    that isn't a counter is left for the catalog to refuse."""
+    """ROW as it may leave the machine: without model ids, and with each skill under its catalog name."""
+    return _public_skills(without_models(row))
+
+
+def without_models(row):
+    """ROW without the model ids and price states, and the counters that are then alike summed, so how many
+    models were used doesn't show either. ROW is not changed."""
+    counters = row.get('counters') if isinstance(row, dict) else None
+    if not isinstance(counters, list) or not any(_has_local_fields(c) for c in counters):
+        return row
+    found, kept = {}, []
+    for item in counters:
+        if not _is_counter(item):
+            kept.append(item)
+            continue
+        fields = {k: v for k, v in item['fields'].items() if k not in LOCAL_FIELDS}
+        key = (item.get('name'), tuple(sorted(fields.items())))
+        if key in found:
+            found[key]['value'] = round(found[key]['value'] + item['value'], 6)
+        else:
+            found[key] = {**item, 'fields': fields}
+            kept.append(found[key])
+    return {**row, 'counters': kept}
+
+
+def _has_local_fields(item):
+    return _is_counter(item) and any(field in item['fields'] for field in LOCAL_FIELDS)
+
+
+def _is_counter(item):
+    return (isinstance(item, dict) and isinstance(item.get('fields'), dict)
+            and all(isinstance(v, str) for v in item['fields'].values()) and isinstance(item.get('value'), (int, float)))
+
+
+def _public_skills(row):
+    """ROW with each `agent.skill` counter under its catalog name, and those that are then alike summed, so how
+    many private skills were used doesn't show either. ROW is not changed. A part that isn't a counter is left
+    for the catalog to refuse."""
     counters = row.get('counters') if isinstance(row, dict) else None
     if not isinstance(counters, list):
         return row
@@ -81,8 +119,7 @@ def public_row(row):
 
 
 def _is_skill_counter(item):
-    return (isinstance(item, dict) and item.get('name') == 'agent.skill' and isinstance(item.get('fields'), dict)
-            and all(isinstance(v, str) for v in item['fields'].values()) and isinstance(item.get('value'), (int, float)))
+    return _is_counter(item) and item.get('name') == 'agent.skill'
 
 
 def _summed_public(skills):

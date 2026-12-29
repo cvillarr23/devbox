@@ -170,6 +170,8 @@ There is no free string type. The first events reuse the names the #624 rollup a
 
 `family` is what `usage.family` returns: a `usage.PRICES` key for a listed version, the model line (`opus`) for an alias or an unlisted version, `claude` for a Claude session with no known model, or `other` for a model that is not Claude. A session no agent ran in has neither `family` nor `effort`. `effort` is `low`, `medium`, `high`, `xhigh`, `max` or `default`. It is a field of `agent.session` only, which keeps tokens and cost at a few rows a day. Adding it to them later is a catalog change, not a redesign.
 
+On a model provider, `agent.cost_usd` is the provider's price for each model, and never Claude's list price, even for a provider's Claude model. A model with no known price, or a provider that doesn't bill per token, adds tokens and no cost.
+
 **Versioning** (written in the module docstring too):
 
 - Adding an event, an optional field or an enum value bumps that event's `v`.
@@ -181,6 +183,8 @@ There is no free string type. The first events reuse the names the #624 rollup a
 **Skills.** The bundled set is the skills in `plugins/devbox/skills/`. The built-in set (Claude Code's own) and the public set (public plugins') are fixed lists in the catalog. Anything else, including a user's own skills and skills from a private plugin on a work machine, is sent as `other`. A salted hash was considered and rejected. It would count distinct private skills, but the maintainer can't read anything from it, and it puts an opaque value on the wire.
 
 **Local names (#720).** `other` for everything private made the install's own Top skills useless, so the rollup keeps the real name and `telemetry_scrub.public_row` maps it when a row leaves the machine: the push, its preview, the download and, unless `telemetry.export_skill_names` allows it, the Grafana export. The catalog still lists only public names, so a send path that skipped the mapping would have its row refused, not sent. Counters that become alike are summed, so the number of private skills doesn't show either. Names come from a hook payload: they are checked against a pattern, capped in length, and a day holds at most 50 counters of private ones.
+
+**Local model ids.** A model id can name a private deployment, so it follows the same rule. `agent.tokens` and `agent.cost_usd` keep the id in a `model` field for every model of a provider session and for every other model that isn't Claude, and Claude models on the plan stay grouped by `family`. Tokens without a cost also carry `price`: `unknown`, or `none` where nothing is billed per token. `telemetry_scrub.public_row` drops both fields and sums the counters that become alike, so what leaves is `other` or a Claude family. The Grafana export drops them whatever `telemetry.export_skill_names` says. The catalog declares neither field. A day holds at most 50 model ids, and the rest count without one. Days closed before this was recorded stay `other`.
 
 ## Where the code goes
 

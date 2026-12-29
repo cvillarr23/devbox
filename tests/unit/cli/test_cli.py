@@ -502,3 +502,18 @@ def test_dotfiles_status_prints_what_the_page_shows(monkeypatch, capsys):
     assert exit_.value.code == 0 and asked == ['/api/dotfiles?refresh=1']
     assert '3 commits behind' in out and '  vimrc\n  and 1 more\n' in out and 'Last checked 2023-11-1' in out
     assert 'Last sync: Pulled 2 commits. The installer failed (exit 1).' in out
+
+
+def test_stats_lists_each_model_with_unknown_or_no_cost_instead_of_zero():
+    tokens = {'input': 1200, 'output': 5, 'read': 0, 'write': 0}
+    model = 'meta-llama/llama-3.3-70b-instruct'
+    summary = {
+        'sessions': {'total': 0, 'by_role': {}, 'by_agent': {}, 'prs_merged': 0,
+                     'lifetime_seconds': {'p50': None, 'p90': None}},
+        'cost': {'usd': 0, 'by_role': {}, 'per_merged_pr': None, 'by_family': {model: 0.4},
+                 'tokens': {model: tokens, 'qwen3:32b': tokens}, 'unpriced': {model: 'unknown', 'qwen3:32b': 'none'}},
+        'reliability': {'per_100_sessions': {}, 'counts': {}, 'tick': {'p50': None, 'p95': None, 'failures': 0, 'count': 0}},
+    }
+    lines = [line for line in cli.stats_lines({'since': 7, 'summary': summary}) if '1.2k in' in line]
+    assert lines[0].split()[:2] == [model, 'unknown'] and lines[1].split()[:2] == ['qwen3:32b', '-']
+    assert lines[0].index('1.2k') == lines[1].index('1.2k')

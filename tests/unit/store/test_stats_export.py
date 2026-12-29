@@ -126,3 +126,15 @@ def test_the_export_names_private_skills_only_when_the_setting_allows_it():
     settings_registry.update({'telemetry.export_skill_names': True})
     assert exported_skills() == [('acme.one', 1), ('mine', 1)]
     stats.reset_live()
+
+
+def test_model_ids_never_reach_the_export_even_with_skill_names_on(monkeypatch):
+    row = {'day': '2026-12-24', 'counters': [{'name': 'agent.tokens', 'value': 5,
+                                               'fields': {'family': 'other', 'role': 'worker', 'kind': 'input',
+                                                          'model': 'acme/private-deploy', 'price': 'unknown'}}],
+           'histograms': []}
+    for allowed in (False, True):
+        settings_registry.update({'telemetry.export_skill_names': allowed})
+        exported = export._exported_rows(collector.THIS, [row])
+        assert 'private-deploy' not in json.dumps(exported) and 'price' not in json.dumps(exported)
+        assert exported[0]['counters'][0]['value'] == 5

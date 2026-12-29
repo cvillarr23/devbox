@@ -799,8 +799,10 @@ def _with_provider(status, provider, config, target):
     Settings entry CONFIG, as read on TARGET: the model's window, and a cost only where the provider bills per token."""
     summary = status.get('usage')
     if isinstance(summary, dict) and isinstance(summary.get('context'), (int, float)):
-        pricing = provider_models.cached(provider['id'], config, provider['model'], target) if config else None
-        status = {**status, 'usage': usage.priced(summary, pricing)}
+        def pricing_of(model):
+            return provider_models.cached(provider['id'], config, model, target) if config else None
+
+        status = {**status, 'usage': usage.priced(summary, pricing_of(provider['model']), pricing_of)}
     return {**status, 'provider': provider}
 
 

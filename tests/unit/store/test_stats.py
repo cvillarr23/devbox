@@ -13,7 +13,7 @@ from devbox import hook_signals, usage  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import history  # noqa: E402
 from devbox.store import stats  # noqa: E402
-from devbox.store import telemetry_catalog  # noqa: E402
+from devbox.store import telemetry_catalog, telemetry_scrub  # noqa: E402
 
 NOW = 1_798_113_600  # 2026-12-24 12:00 UTC
 DAY = 86400
@@ -643,3 +643,94 @@ def test_a_spooled_skill_with_a_bad_field_is_dropped():
 def test_only_the_spool_may_count_a_private_skill():
     stats.count('agent.skill', skill='mine', family='opus', role='worker')
     assert counted_skills() == {}
+
+
+# Provider models: named in this install's own numbers, never in what leaves it.
+
+PRICE = {'input': 1.0, 'output': 4.0, 'read': 0.1, 'write_5m': 1.0, 'write_1h': 1.0}
+MILLION = {'input': 1_000_000, 'output': 1_000_000, 'read': 0, 'write_5m': 0, 'write_1h': 0}
+
+
+def provider_status(models, billing='per_token', agent='claude', provider=True, sid='c1'):
+    """A session's status with the usage MODELS ({model: price or None}), each having spent a million in and out."""
+    usage_models = {m: {'totals': dict(MILLION), 'cost': None, 'price': price} for m, price in models.items()}
+    found = {'agents': [{'agent': agent, 'session_id': sid, 'updated_at': 1}], 'usage': {'models': usage_models}}
+    if provider:
+        found['provider'] = {'id': 'acme', 'billing': billing}
+    return found
+
+
+def recorded(name, status, now=NOW):
+    if not os.path.isdir(store.session_dir(name)):
+        live(name)
+    stats.record(name, stats.observation(status), 'local', now=now)
+
+
+def test_provider_models_are_listed_by_id_with_their_own_cost():
+    recorded('a', provider_status({'z-ai/glm-5.3': PRICE, 'anthropic/claude-sonnet-4': {**PRICE, 'output': 2.0}}))
+    cost = stats.report(1, now=NOW)['summary']['cost']
+    assert cost['by_family'] == {'z-ai/glm-5.3': 5.0, 'anthropic/claude-sonnet-4': 3.0}
+    assert cost['tokens']['z-ai/glm-5.3']['input'] == 1_000_000
+    assert cost['by_family_role']['z-ai/glm-5.3'] == {'worker': 5.0}
+    assert (cost['usd'], cost['unpriced']) == (8.0, {})
+
+
+def test_claude_models_on_the_plan_stay_grouped_by_family():
+    recorded('a', status(totals=MILLION))
+    assert list(stats.report(1, now=NOW)['summary']['cost']['tokens']) == ['opus-5-5']
+
+
+@pytest.mark.parametrize('billing,why', [('per_token', 'unknown'), ('subscription', 'none'), ('none', 'none')])
+def test_a_model_without_a_price_has_tokens_and_no_cost(billing, why):
+    recorded('a', provider_status({'qwen3:32b': None}, billing=billing))
+    cost = stats.report(1, now=NOW)['summary']['cost']
+    assert cost['tokens']['qwen3:32b']['output'] == 1_000_000
+    assert cost['by_family'] == {} and cost['usd'] == 0
+    assert cost['unpriced'] == {'qwen3:32b': why}
+
+
+def test_codex_on_its_plan_names_the_model_with_no_cost():
+    recorded('a', provider_status({'gpt-5.5': None}, agent='codex', provider=False))
+    assert stats.report(1, now=NOW)['summary']['cost']['unpriced'] == {'gpt-5.5': 'none'}
+
+
+def test_a_price_read_late_still_prices_the_tokens_already_counted():
+    recorded('a', provider_status({'z-ai/glm-5.3': None}))
+    recorded('a', provider_status({'z-ai/glm-5.3': PRICE}))
+    cost = stats.report(1, now=NOW)['summary']['cost']
+    assert cost['by_family'] == {'z-ai/glm-5.3': 5.0} and cost['unpriced'] == {}
+    assert cost['tokens']['z-ai/glm-5.3']['input'] == 1_000_000
+
+
+def test_only_so_many_model_names_are_kept_and_the_rest_count_as_other(monkeypatch):
+    monkeypatch.setattr(stats, 'MAX_MODELS', 2)
+    recorded('a', provider_status({'m1': PRICE, 'm2': PRICE}))
+    recorded('b', provider_status({'m3': PRICE, 'm4': PRICE}))
+    cost = stats.report(1, now=NOW)['summary']['cost']
+    assert len([label for label in cost['tokens'] if label != 'other']) == 2
+    assert cost['tokens']['other']['input'] == 2_000_000 and cost['usd'] == 20.0
+
+
+@pytest.mark.parametrize('model', ['has space', 'x' * 101, '<b>'])
+def test_what_does_not_look_like_a_model_id_is_other(model):
+    recorded('a', provider_status({model: PRICE}))
+    assert list(stats.report(1, now=NOW)['summary']['cost']['tokens']) == ['other']
+
+
+def test_an_old_sidecar_without_model_names_stays_other():
+    live('a', sidecar={'agent': 'claude', 'env_type': 'local', 'days': {TODAY: spent(0.5, family='other')}})
+    assert list(stats.report(1, now=NOW)['summary']['cost']['tokens']) == ['other']
+
+
+def test_the_row_that_leaves_holds_no_model_id():
+    recorded('a', provider_status({'acme/private-deploy': PRICE, 'qwen3:32b': None, 'anthropic/claude-sonnet-4': PRICE}))
+    row = stats.report(1, now=NOW)['days'][0]
+    sent = telemetry_scrub.public_row(row)
+    assert telemetry_catalog.validate_row(sent)
+    text = json.dumps(sent)
+    assert 'private-deploy' not in text and 'qwen3' not in text and 'anthropic' not in text
+    assert counter(sent, 'agent.tokens', family='other', kind='input') == 2_000_000
+    assert len([c for c in sent['counters'] if c['name'] == 'agent.tokens' and c['fields']['family'] == 'other']) == 2
+    assert counter(sent, 'agent.cost_usd', family='sonnet-4') == 5.0
+    with pytest.raises(Exception):
+        telemetry_catalog.validate_row(row)

@@ -415,3 +415,20 @@ def test_a_codex_session_on_a_per_token_provider_is_priced(tmp_path):
     pricing = {'context': 1_000_000, 'price_in': 1.0, 'price_out': 4.0, 'price_read': 0.1, 'billing': 'per_token'}
     got = usage.priced(usage.for_status({'agents': [_codex_agent(path)]}), pricing)
     assert (got['window'], got['cost']) == (1_000_000, round((7300 * 1.0 + 380 * 4.0 + 3300 * 0.1) / 1e6, 4))
+
+
+def test_each_model_is_priced_by_its_own_provider_entry():
+    pricing = {'context': 1_000_000, 'price_in': 1.0, 'price_out': 4.0, 'price_read': 0.1, 'billing': 'per_token'}
+    summary = _provider_summary()
+    summary['models']['z-ai/glm-5.3'] = {'totals': dict(summary['totals']), 'cost': None}
+    entries = {'anthropic/claude-sonnet-4': pricing, 'z-ai/glm-5.3': {**pricing, 'price_out': 40.0}}
+    got = usage.priced(summary, pricing, entries.get)
+    one, two = got['models']['anthropic/claude-sonnet-4'], got['models']['z-ai/glm-5.3']
+    assert one['price']['output'] == 4.0 and two['price']['output'] == 40.0 and two['cost'] > one['cost']
+    assert usage.priced(summary, pricing, lambda model: None)['models']['z-ai/glm-5.3']['price'] is None
+
+
+def test_a_summary_without_per_model_totals_keeps_having_none():
+    summary = _provider_summary()
+    del summary['models']
+    assert 'models' not in usage.priced(summary, None)

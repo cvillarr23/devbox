@@ -22,7 +22,13 @@ const families = [
     hint: '300.0k in · 410.0k out · 9.0M cache read · 120.0k cache write',
   },
   {label: 'haiku-4-5', value: 0.4, display: '$0.40'},
-  {label: 'other', value: 0, display: '$0.00'},
+  {
+    label: 'meta-llama/llama-3.3-70b-instruct-with-a-very-long-variant-name:free',
+    value: 0,
+    display: 'unknown',
+    hint: '40.0k in · 3.1k out · 0 cache read · 0 cache write',
+  },
+  {label: 'qwen3:32b', value: 0, display: '–'},
 ];
 
 export const stat = {
@@ -55,7 +61,7 @@ export const bars = {
   note: 'One-series bars; values always in text, and a table for screen readers',
   states: {
     'bar list': () => html`
-      <${BarList} label="Cost by model family" rows=${families} />
+      <${BarList} label="Cost by model" rows=${families} />
     `,
     'fixed max': () => html`
       <${BarList}
@@ -69,7 +75,7 @@ export const bars = {
       />
     `,
     'bar list empty': () => html`
-      <${BarList} label="Cost by model family" rows=${[]} empty="No spend in this range." />
+      <${BarList} label="Cost by model" rows=${[]} empty="No spend in this range." />
     `,
     'days, a week': () => html`
       <${DayBars} label="Sessions per day" days=${week} />

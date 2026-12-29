@@ -75,11 +75,13 @@ def records(install=collector.ALL, since=DEFAULT_SINCE, now=None, meter=None):
 
 
 def _exported_rows(install, rows):
-    """ROWS as the export token's reader may see them. This install's own rows name private skills only when
-    the user allowed it; the rows another install pushed never held one."""
-    if install != collector.THIS or settings_registry.get("telemetry.export_skill_names"):
+    """ROWS as the export token's reader may see them. This install's own rows never name a model, and name
+    private skills only when the user allowed it; the rows another install pushed never held either."""
+    if install != collector.THIS:
         return rows
-    return [telemetry_scrub.public_row(row) for row in rows]
+    public = (telemetry_scrub.without_models if settings_registry.get("telemetry.export_skill_names")
+              else telemetry_scrub.public_row)
+    return [public(row) for row in rows]
 
 
 def _row_records(install, version, row):
