@@ -76,6 +76,8 @@ flowchart LR
 
 These come from the prototype and from the gateway's contract.
 
+- **Address.** A terminal belongs to one session, known by its uid. Open it at the address [the HTTP API](../api.md#terminal-websocket) gives for that session, never one the app worked out earlier from a slot or port: a port can pass to another session, and typing would go there. Where the API still addresses a terminal by slot, read the session's current entry and check its uid before every connect and reconnect.
+- **Ended or replaced is final.** When the gateway says so, or the session's uid is gone from its list, stop reconnecting and say it in the pane. Reconnect only after other closes.
 - **Flow control.** Send ttyd's pause (`2`) when the renderer falls behind and resume (`3`) when it has caught up. Without it a flood outruns the page.
 - **Hidden terminals.** Follow [Terminal viewers](../api.md#terminal-viewers): report which terminals are shown, keep hidden ones connected, and let go when the gateway closes one. A viewer reports at most 16 terminals, so the app keeps at most 16 connected and drops the least recently shown. With a gateway that lacks `terminal-viewers`, close a hidden terminal after a short delay.
 - **Idle terminals.** Follow [View-only terminals](../api.md#view-only-terminals). The page must handle the `ESC ]7075` sequences and scale the grid.
