@@ -24,7 +24,10 @@ use uuid::Uuid;
 use connection::{Connection, Status, Token};
 use file::{AuthKind, Saved};
 use keychain::{Keychain, SystemKeychain};
-use problem::{NEEDED_VERSION, Problem};
+use problem::NEEDED_VERSION;
+
+pub use connection::Listed;
+pub use problem::Problem;
 
 /// How often an open connection checks its token, and a gateway that is too old is looked at again.
 const CHECK: Duration = Duration::from_secs(60);
@@ -149,13 +152,11 @@ impl Gateways {
     }
 
     /// The client of a gateway, unless it is waiting for the keychain or for the user to sign in.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the terminals"))]
     pub fn client(&self, id: &str) -> Option<Gateway> {
         self.with_entry(id, |entry| entry.connection.client())?
     }
 
     /// Reads what is known of a gateway's sessions. They stay while it is offline.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the terminals"))]
     pub fn with_state<T>(&self, id: &str, read: impl FnOnce(&State) -> T) -> Option<T> {
         self.with_entry(id, |entry| entry.connection.with_sessions(read))
     }
@@ -163,6 +164,11 @@ impl Gateways {
     #[cfg_attr(not(test), expect(dead_code, reason = "for the terminals"))]
     pub fn status(&self, id: &str) -> Option<Status> {
         self.with_entry(id, |entry| entry.connection.status())
+    }
+
+    /// What the gateway's list says about a session, or `None` when the gateway was removed.
+    pub fn listed(&self, id: &str, uid: &str) -> Option<Listed> {
+        self.with_entry(id, |entry| entry.connection.listed(uid))
     }
 
     /// Hears of every change to the list, to a status and to a session.

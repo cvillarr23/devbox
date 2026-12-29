@@ -1,0 +1,103 @@
+//! The open terminals. This is Tauri managed state: each pane of the page has one, by a number, and its own
+//! task keeps it connected.
+
+pub mod commands;
+mod pane;
+mod step;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+
+use crate::gateways::{Gateways, Problem};
+use pane::{Command, Pane};
+pub use step::State;
+
+/// What a pane is told, in this order: output always belongs to the last [`State::Open`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    State(State),
+    Output(Vec<u8>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+    pub columns: u16,
+    pub rows: u16,
+}
+
+impl Size {
+    /// A pane that isn't laid out measures 0, and Zellij would shrink the session for everybody.
+    fn new(columns: u16, rows: u16) -> Result<Self, Problem> {
+        if columns == 0 || rows == 0 {
+            let reason = "a terminal needs at least one column and row".to_owned();
+            return Err(Problem::Invalid { reason });
+        }
+        Ok(Self { columns, rows })
+    }
+}
+
+#[derive(Default)]
+pub struct Terminals {
+    last: AtomicU32,
+    /// Dropping a sender ends that pane's task, which closes the connection and leaves the session running.
+    panes: Mutex<HashMap<u32, UnboundedSender<Command>>>,
+}
+
+impl Terminals {
+    /// Opens a session's terminal and keeps it connected in the background, so it must be called in a tokio
+    /// runtime. Gives the pane's number.
+    fn open(
+        &self,
+        gateways: Gateways,
+        session: Session,
+        size: Size,
+        show: impl Fn(Shown) + Send + 'static,
+    ) -> u32 {
+        let (sender, commands) = unbounded_channel();
+        let id = self.last.fetch_add(1, Ordering::Relaxed) + 1;
+        self.panes.lock().unwrap().insert(id, sender);
+        tokio::spawn(Pane::new(gateways, session, size, commands, show).run());
+        id
+    }
+
+    /// A pane that is gone has nobody left to tell, so a late command for it is dropped.
+    fn send(&self, id: u32, command: Command) {
+        if let Some(pane) = self.panes.lock().unwrap().get(&id) {
+            let _ = pane.send(command);
+        }
+    }
+
+    fn close(&self, id: u32) {
+        self.panes.lock().unwrap().remove(&id);
+    }
+
+    /// For a page that loads again: it doesn't know the panes of the one before.
+    pub fn close_all(&self) {
+        self.panes.lock().unwrap().clear();
+    }
+}
+
+/// A session for good: its name can pass to another session, its uid can't.
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub gateway: String,
+    pub uid: String,
+}
+
+/// The gateway knows this request by name, so the name is the one the session has now. A session that ended
+/// meanwhile has none, and its pane says so itself.
+async fn reconnect(gateways: &Gateways, session: &Session) -> Result<(), Problem> {
+    let name = gateways.with_state(&session.gateway, |state| {
+        state.get(&session.uid).map(|node| node.name.clone())
+    });
+    let client = gateways.client(&session.gateway);
+    if let (Some(Some(name)), Some(client)) = (name, client) {
+        client.reconnect(&name, false).await?;
+    }
+    Ok(())
+}
