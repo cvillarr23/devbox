@@ -41,10 +41,11 @@ def headers(token=None, env=None):
 
 
 def for_helper():
-    """The server a remote helper reads provider keys at, and the role it logs in with (empty: the helper's own),
-    as the `bao` of a request and as key_ref.from_request takes them."""
+    """The server a remote helper reads provider keys at, the role it logs in with (empty: the helper's own) and
+    devbox's own path for keys, as the `bao` of a request and as key_ref.from_request takes them."""
     return {'addr': addr(), 'namespace': namespace(), 'label': label(),
-            'role': settings_registry.get('secrets.k8s_role').strip()}
+            'role': settings_registry.get('secrets.k8s_role').strip(),
+            'provider_path': settings_registry.get('secrets.provider_path')}
 
 
 def elevation_addr(env=None):

@@ -1,5 +1,6 @@
 """/api/providers: the provider registry behind Settings, key checks and pasted keys, here and on a remote login."""
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -81,7 +82,7 @@ async def test_add_edit_and_remove_from_presets(dashboard, home, monkeypatch):
     monkeypatch.setenv('OPENROUTER_API_KEY', KEY)
     data = await listing(client)
     assert data['providers'] == [] and set(data['presets']) == set(providers.PRESETS)
-    assert data['secrets'] == {'available': True, 'label': 'OpenBao', 'keychain': keychain.available()}
+    assert data['secrets'] == {'available': True, 'label': 'OpenBao', 'keychain': keychain.available(), 'provider_path': ''}
     body = {**data['presets']['openrouter'], 'key': 'env:OPENROUTER_API_KEY', 'base_version': data['version']}
     response = await put(client, 'openrouter', body, create=True)
     assert response.status == 200
@@ -338,6 +339,118 @@ async def test_the_workers_service_account_reads_a_shared_key_without_a_login(wo
     assert rows['team']['key_state'] == {'state': 'found', 'detail': '', 'login': 'service'}
     assert rows['mine']['key_state']['login'] == 'user' and 'not logged in' in rows['mine']['key_state']['detail']
     assert helper.requests[0]['role'] == '' and kv.logins == 1
+
+
+OWN, OWN_REF = 'devbox/keys/openrouter', 'bao:secret/devbox/keys/openrouter#api_key'
+MINE_REF = providers.personal_ref('openrouter')
+
+
+@pytest.fixture
+def own_path(workers, monkeypatch):
+    """The workers have devbox's own path and a user login, and a provider whose key is at the user's path."""
+    client, helper = workers
+    give_workers_an_identity(helper)
+    (helper.home / '.vault-token').write_text(TOKEN)
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER_PATH', 'secret/devbox/keys')
+    providers.save('openrouter', {**providers.PRESETS['openrouter'], 'key': MINE_REF})
+    return client, helper
+
+
+async def move(client, body=None):
+    response = await client.post('/api/providers/openrouter/move-key', json=body or {}, headers=client.write)
+    return response, await response.json()
+
+
+@pytest.mark.asyncio
+async def test_a_key_moves_to_devboxs_own_path(own_path, kv, home, capsys):
+    client, helper = own_path
+    kv.kv[PERSONAL] = {'api_key': KEY}
+    before = await listing(client)
+    assert by_id(before)['openrouter']['movable'] is True
+    response, data = await move(client, {'base_version': before['version']})
+    assert response.status == 200 and data['moved'] == {'ref': OWN_REF, 'old_copy': 'kept', 'detail': ''}
+    row = by_id(data)['openrouter']
+    assert row['config'] == {**before['providers'][0]['config'], 'key': OWN_REF} and row['movable'] is False
+    assert row['key_state'] == {'state': 'found', 'detail': '', 'login': 'service'}
+    assert kv.kv == {PERSONAL: {'api_key': KEY}, OWN: {'api_key': KEY}}
+    shown = json.dumps([data, helper.requests]) + capsys.readouterr().out + (home / '.config/devbox/local.toml').read_text()
+    assert KEY not in shown
+
+
+@pytest.mark.asyncio
+async def test_the_old_copy_goes_only_when_asked_and_unused(own_path, kv):
+    client, _ = own_path
+    kv.kv[PERSONAL] = {'api_key': KEY}
+    providers.save('second', {**providers.PRESETS['openrouter'], 'key': MINE_REF})
+    _, data = await move(client, {'remove_old': True})
+    assert data['moved'] == {'ref': OWN_REF, 'old_copy': 'kept', 'detail': 'second still uses it'}
+    providers.remove('second')
+    providers.save('openrouter', {**providers.PRESETS['openrouter'], 'key': MINE_REF})
+    kv.may_delete = False
+    response, data = await move(client, {'remove_old': True})
+    assert response.status == 200 and data['moved']['old_copy'] == 'kept' and 'permission denied' in data['moved']['detail']
+    providers.save('openrouter', {**providers.PRESETS['openrouter'], 'key': MINE_REF})
+    kv.may_delete = True
+    _, data = await move(client, {'remove_old': True})
+    assert data['moved']['old_copy'] == 'removed' and kv.kv == {OWN: {'api_key': KEY}}
+
+
+@pytest.mark.asyncio
+async def test_a_failed_move_leaves_the_provider_as_it_was(own_path, kv, monkeypatch):
+    client, helper = own_path
+    response, data = await move(client)
+    assert response.status == 503 and 'nothing is stored' in data['error']
+    kv.kv[PERSONAL] = {'api_key': KEY}
+    response, _ = await move(client, {'base_version': 'stale'})
+    assert response.status == 409 and OWN not in kv.kv
+
+    def refuse(*args):
+        raise providers.Conflict()
+    with monkeypatch.context() as patched:
+        patched.setattr(providers, 'save', refuse)
+        response, data = await move(client, {'remove_old': True})
+    assert response.status == 503 and 'was copied to' in data['error'] and 'still uses your copy' in data['error']
+    assert providers.get('openrouter')['key'] == MINE_REF and kv.kv[PERSONAL] == {'api_key': KEY}
+    assert (await move(client))[0].status == 200
+
+
+@pytest.mark.asyncio
+async def test_only_a_key_at_the_personal_path_of_a_dashboard_provider_moves(own_path, monkeypatch):
+    client, helper = own_path
+    providers.save('openrouter', {**providers.PRESETS['openrouter'], 'key': 'env:SOME_KEY'})
+    assert by_id(await listing(client))['openrouter']['movable'] is False
+    assert (await move(client))[0].status == 400
+    providers.save('openrouter', {**providers.PRESETS['openrouter'], 'key': MINE_REF})
+    monkeypatch.delenv('DEVBOX_SECRETS_PROVIDER_PATH')
+    assert by_id(await listing(client))['openrouter']['movable'] is False
+    assert (await move(client))[0].status == 400
+    response = await client.post('/api/providers/openrouter/move-key', json={})
+    assert response.status == 403
+    assert not any(r['action'] == 'move' for r in helper.requests)
+
+
+@pytest.mark.asyncio
+async def test_a_pasted_key_is_saved_to_devboxs_own_path(own_path, kv):
+    client, helper = own_path
+    (helper.home / '.vault-token').unlink()
+    response = await put(client, 'openrouter', {**providers.PRESETS['openrouter'], 'api_key': KEY})
+    assert response.status == 200 and kv.kv == {OWN: {'api_key': KEY}}
+    assert by_id(await response.json())['openrouter']['config']['key'] == OWN_REF
+
+
+@pytest.mark.asyncio
+async def test_a_helper_from_before_the_own_path_fails_only_what_needs_it(own_path, kv):
+    client, helper = own_path
+    helper.features = frozenset(release.FEATURES) - {'provider-own-path'}
+    kv.kv[PERSONAL] = {'api_key': KEY}
+    providers.save('owned', {'anthropic_url': 'https://a.example.com', 'key': 'bao:secret/devbox/keys/owned#api_key'})
+    rows = by_id(await listing(client))
+    assert rows['openrouter']['key_state']['state'] == 'found'
+    assert 'update the target helper' in rows['owned']['key_state']['detail']
+    response, data = await move(client)
+    assert response.status == 503 and 'update the target helper' in data['error']
+    response = await put(client, 'openrouter', {**providers.PRESETS['openrouter'], 'api_key': KEY})
+    assert response.status == 503 and kv.kv == {PERSONAL: {'api_key': KEY}}
 
 
 @pytest.mark.asyncio

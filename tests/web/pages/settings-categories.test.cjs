@@ -57,6 +57,7 @@ const REGISTRY = [
       'secrets.oidc_role',
       'secrets.oidc_mount',
       'secrets.k8s_role',
+      'secrets.provider_path',
     ],
   ],
 ];

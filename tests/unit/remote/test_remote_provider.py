@@ -169,12 +169,27 @@ async def test_a_session_starts_and_resumes_with_the_targets_service_account(far
             await rt.spawn(None, {'prompt': 'go', 'provider': 'vaulted', 'environment': 'far', 'name': name})
             assert rt.zellij[-1][2]['ANTHROPIC_AUTH_TOKEN'] == KEY
             now[0] += 3601
-        given = await rt._provider_session(rt.sessions['w']['provider'], 'far')
+        given = await rt._provider_session(rt.sessions['w']['provider'], 'far', target)
         env = {}
         assert spawn.recreate_env(env, 'w', given) is None and env['ANTHROPIC_AUTH_TOKEN'] == KEY
     finally:
         fake.shutdown()
     assert fake.logins == 3 and KEY not in json.dumps([given, target.requests])
+
+
+@pytest.mark.asyncio
+async def test_a_helper_from_before_the_own_path_starts_and_resumes_nothing_on_it(far, monkeypatch):
+    rt, target = far
+    monkeypatch.setattr(rt, 'login_remote', lambda: 'far')
+    monkeypatch.setenv('DEVBOX_SECRETS_PROVIDER_PATH', 'secret/devbox/keys')
+    providers.save('owned', {'anthropic_url': URL, 'key': 'bao:secret/devbox/keys/owned#api_key', 'model': 'm'})
+    recorded = {'provider': 'owned', 'base_url': URL, 'key_ref': providers.personal_ref('owned'), 'model': 'm', 'small_model': 'm'}
+    given = await rt._provider_session(recorded, 'far', target)  # spawned before its key moved
+    assert given['provider']['key_ref'] == 'bao:secret/devbox/keys/owned#api_key' and 'failure' not in given
+    target.features = frozenset(release.FEATURES) - {'provider-own-path'}
+    assert 'update the target helper' in (await rt._provider_session(recorded, 'far', target))['failure']
+    with pytest.raises((ValueError, RuntimeError), match='update the target helper'):
+        await rt.spawn(None, {'prompt': 'go', 'provider': 'owned', 'environment': 'far', 'name': 'w'})
 
 
 @pytest.mark.asyncio

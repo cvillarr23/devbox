@@ -149,9 +149,9 @@ def _recorded_names_ok(ident, model, small):
 
 def _matches_entry(spawned, config):
     """Whether the URL and key reference SPAWNED records are the provider entry CONFIG's, as registry_provider
-    recorded them."""
+    recorded them. The key may have moved to devbox's own path since; CONFIG's reference is the one read."""
     return (bool(config.get("anthropic_url")) and spawned.get("base_url") == config["anthropic_url"]
-            and (spawned.get("key_ref") or "") == (config.get("key") or ""))
+            and providers.same_key(spawned["provider"], spawned.get("key_ref"), config.get("key")))
 
 
 def _provider_model(provider, model):
