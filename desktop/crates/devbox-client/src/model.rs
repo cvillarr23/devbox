@@ -517,6 +517,43 @@ model! {
     }
 }
 
+model! {
+    /// Somebody answered a prompt.
+    ActionEvent {
+        /// `session:pane`.
+        target: String,
+        prompt_id: String,
+        result: String,
+        via: Option<String>,
+    }
+}
+
+model! {
+    /// An agent asked the viewer to open a link.
+    LinkEvent {
+        session: String,
+        id: String,
+        created_at: Option<f64>,
+    }
+}
+
+model! {
+    /// A session has needed the user for a few seconds.
+    AttentionEvent {
+        session: String,
+        level: Level,
+        reason: String,
+        at: Option<f64>,
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        /// Set, like the next two, when the reason is a prompt.
+        prompt_id: Option<String>,
+        prompt_type: Option<PromptType>,
+        /// The parent's name, empty without one.
+        pm: Option<String>,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

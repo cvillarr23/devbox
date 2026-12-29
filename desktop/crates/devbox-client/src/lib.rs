@@ -2,6 +2,7 @@
 //! `devbox-desktop` command and the tests. The contract is `docs/api.md` in the repository.
 //!
 //! Start with a [`Gateway`]. Call [`Gateway::info`] first and hide what its `features` don't list.
+//! Follow the sessions with [`Gateway::events`] and keep them in a [`State`].
 //!
 //! | Method | Route |
 //! |---|---|
@@ -24,23 +25,30 @@
 //! | [`Gateway::ack_link`] | `POST /api/sessions/{name}/links/ack` |
 //! | [`Gateway::typing`] | `POST /api/sessions/{name}/typing` |
 //! | [`Gateway::release_typing`] | `POST /api/sessions/{name}/typing/release` |
+//! | [`Gateway::events`] | `GET /api/events` |
 //!
 //! - No call is tried again. The gateway may have acted on a request whose answer got lost.
 //! - Redirects are never followed, because the token would go with them.
 //! - Proxies from the environment are not used.
 //! - Times are epoch seconds.
 
+mod backoff;
 mod error;
+mod events;
 mod gateway;
 pub mod model;
 mod rest;
+mod sse;
+mod state;
 #[cfg(test)]
 mod testing;
 
 pub use error::Error;
+pub use events::{Event, Events, StreamStatus};
 pub use gateway::{Auth, Gateway, Secret};
 pub use model::{Info, Node, Session};
 pub use rest::{
     AttentionAction, LinkOutcome, NewMessage, NewSession, PromptAnswer, QuestionAnswer, Snooze,
     SpawnRequest,
 };
+pub use state::State;

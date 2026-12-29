@@ -80,6 +80,22 @@ pub(crate) struct Answer {
     pub(crate) body: String,
 }
 
+/// A stream that is open, as its bytes come in.
+pub(crate) struct StreamBody {
+    gateway: Gateway,
+    response: reqwest::Response,
+}
+
+impl StreamBody {
+    /// The next bytes, or `None` at the end.
+    pub(crate) async fn chunk(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        let chunk = self.response.chunk().await;
+        chunk
+            .map(|bytes| bytes.map(Vec::from))
+            .map_err(|e| self.gateway.network(e))
+    }
+}
+
 impl Gateway {
     /// `base_url` is the gateway's origin, such as `https://devbox.example.com`. `client_version` is the
     /// version of the program that uses this crate, such as `1.4.0`. Nothing is sent yet.
@@ -108,6 +124,24 @@ impl Gateway {
             .clear()
             .extend(segments);
         Ok(url)
+    }
+
+    /// Opens a stream of server-sent events, which has no time limit of its own.
+    pub(crate) async fn open_stream(&self, url: Url) -> Result<StreamBody, Error> {
+        let request = self.inner.http.get(url).headers(self.headers(&Method::GET));
+        let response = request.send().await.map_err(|e| self.network(e))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.map_err(|e| self.network(e))?;
+            return Err(Error::from_answer(status.as_u16(), &self.redact(&body)));
+        }
+        if !is_event_stream(response.headers()) {
+            return Err(Error::NotAGateway);
+        }
+        Ok(StreamBody {
+            gateway: self.clone(),
+            response,
+        })
     }
 
     /// Sends one request and reads its answer, whatever its status. Never tried again: the gateway may have
@@ -155,9 +189,7 @@ impl Gateway {
     }
 
     fn network(&self, error: reqwest::Error) -> Error {
-        Error::Network {
-            reason: self.redact(&network_reason(&error.without_url())),
-        }
+        Error::network(self.redact(&network_reason(&error.without_url())))
     }
 }
 
@@ -201,6 +233,11 @@ fn bearer(token: &Secret) -> Result<HeaderValue, Error> {
     Ok(value)
 }
 
+fn is_event_stream(headers: &HeaderMap) -> bool {
+    let content_type = headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    content_type.is_some_and(|v| v.starts_with("text/event-stream"))
+}
+
 fn header(value: &str, what: &str) -> Result<HeaderValue, Error> {
     HeaderValue::from_str(value)
         .map_err(|_| Error::invalid(format!("{what} has characters that a request can't send")))
@@ -209,9 +246,7 @@ fn header(value: &str, what: &str) -> Result<HeaderValue, Error> {
 /// The system's certificates, so a company's own CA works. The provider is named because rustls panics on
 /// its default when a program links two of them.
 fn tls_config() -> Result<rustls::ClientConfig, Error> {
-    let failed = |e: rustls::Error| Error::Network {
-        reason: format!("TLS: {e}"),
-    };
+    let failed = |e: rustls::Error| Error::network(format!("TLS: {e}"));
     let provider = Arc::new(aws_lc_rs::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -233,9 +268,7 @@ fn http_client(tls: rustls::ClientConfig) -> Result<reqwest::Client, Error> {
         .connect_timeout(CONNECT_TIMEOUT)
         .pool_idle_timeout(IDLE_TIMEOUT)
         .build()
-        .map_err(|e| Error::Network {
-            reason: network_reason(&e),
-        })
+        .map_err(|e| Error::network(network_reason(&e)))
 }
 
 /// The innermost cause, such as `Connection refused`: the outer ones only say that a request failed.

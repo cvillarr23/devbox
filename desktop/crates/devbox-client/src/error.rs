@@ -54,6 +54,12 @@ impl Error {
         }
     }
 
+    pub(crate) fn network(reason: impl Into<String>) -> Self {
+        Self::Network {
+            reason: reason.into(),
+        }
+    }
+
     /// The error for an answer that isn't a success. `body` must not hold the token any more.
     pub(crate) fn from_answer(status: u16, body: &str) -> Self {
         let json = serde_json::from_str::<Value>(body).ok();

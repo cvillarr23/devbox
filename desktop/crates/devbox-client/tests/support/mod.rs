@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use devbox_client::{Auth, Error, Gateway, NewSession, Secret, Session};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use url::Url;
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -41,6 +44,31 @@ impl TestGateway {
         };
         gateway.wait_until_ready().await;
         gateway
+    }
+
+    /// Stops the gateway. The sessions stay, as they do when a gateway restarts.
+    pub fn stop(&mut self) {
+        stop(&mut self.process);
+    }
+
+    /// Starts it again after [`Self::stop`], at the same address.
+    pub async fn start_again(&mut self) {
+        self.process = launch(&self.dir, self.port);
+        self.wait_until_ready().await;
+    }
+
+    /// The JSON of a route, without this crate's models.
+    pub async fn raw(&self, path: &str) -> Value {
+        let token = fs::read_to_string(self.dir.join("state/access-token")).unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
+        let request = format!(
+            "GET {path} HTTP/1.0\r\nAuthorization: Bearer {}\r\n\r\n",
+            token.trim()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
     }
 
     /// A client with the right token.
@@ -77,39 +105,45 @@ impl TestGateway {
         }
     }
 
-    /// The sessions that the API could not end.
-    fn kill_sessions(&self) -> Vec<String> {
-        let names = self.created.lock().unwrap().clone();
+    /// Waits until the gateway has brought a session back after a restart, which it does in the background.
+    /// One that is killed before that would come back after it.
+    pub async fn wait_until_restored(&self, name: &str) {
+        let deadline = Instant::now() + START_TIMEOUT;
+        while !zellij_sessions(&self.dir).iter().any(|n| n == name) {
+            assert!(Instant::now() < deadline, "{name} never ran in Zellij");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // The gateway looks for the session every 0.2 s, and can't stop until it has seen it.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+
+    fn kill_sessions(&self, names: &[String]) {
         let client = self.client();
         // Its own thread and runtime, because a drop can't wait on the one that the test runs in.
         let kill = async move {
-            let mut left = Vec::new();
             for name in names {
-                if !matches!(
-                    client.kill(&name).await,
-                    Ok(()) | Err(Error::NotFound { .. })
-                ) {
-                    left.push(name);
+                let killed = client.kill(name).await;
+                if !matches!(killed, Ok(()) | Err(Error::NotFound { .. })) {
+                    eprintln!("could not kill {name}: {killed:?}");
                 }
             }
-            left
         };
         let run = || tokio::runtime::Runtime::new().unwrap().block_on(kill);
-        std::thread::scope(|scope| scope.spawn(run).join().unwrap())
+        std::thread::scope(|scope| scope.spawn(run).join().unwrap());
     }
 }
 
 impl Drop for TestGateway {
     fn drop(&mut self) {
-        let has_token = self.dir.join("state/access-token").exists();
-        let left = if has_token {
-            self.kill_sessions()
-        } else {
-            Vec::new()
-        };
+        let created = std::mem::take(&mut *self.created.lock().unwrap());
+        if !created.is_empty() {
+            self.kill_sessions(&created);
+        }
         stop(&mut self.process);
-        for name in left {
-            end_zellij_session(&self.dir, &self.dir.join("z"), &name);
+        for name in zellij_sessions(&self.dir) {
+            if created.contains(&name) {
+                end_zellij_session(&self.dir, &self.dir.join("z"), &name);
+            }
         }
         if let Err(error) = fs::remove_dir_all(&self.dir) {
             eprintln!("could not remove {}: {error}", self.dir.display());
@@ -217,6 +251,16 @@ fn stop(process: &mut Child) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The names of the sessions that Zellij runs in this test's folder.
+fn zellij_sessions(dir: &Path) -> Vec<String> {
+    let list = isolated("zellij", dir)
+        .args(["list-sessions", "--short"])
+        .output()
+        .unwrap();
+    let names = String::from_utf8_lossy(&list.stdout).into_owned();
+    names.lines().map(str::to_owned).collect()
 }
 
 /// The fallback for a session that the API could not end. It names that one session and its own socket
