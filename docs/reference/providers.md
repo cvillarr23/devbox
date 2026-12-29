@@ -147,9 +147,9 @@ path "secret/data/devbox/providers/*" {
 }
 ```
 
-**Move a key you already saved.** `POST /api/providers/{id}/move-key` copies a key from your personal path to devbox's own path. You must be logged in for the move, because the old copy is read with your login. devbox writes the copy, reads it back, and only then changes the provider's reference. The key itself is never in the answer.
+**Move a key you already saved.** **Move key** on the provider's row in Settings > Providers (`POST /api/providers/{id}/move-key`) copies a key from your personal path to devbox's own path. You must be logged in for the move, because the old copy is read with your login. devbox writes the copy, reads it back, and only then changes the provider's reference. The key itself is never in the answer.
 
-- The old copy stays unless you ask for it to be deleted (`remove_old`). It also stays if another provider uses it, or if the secret holds anything besides the moved key. Deleting removes all versions, and needs `delete` on the path's metadata, which the personal-path policy above gives.
+- The old copy stays unless you turn on **Also delete the old copy** (`remove_old`). It also stays if another provider uses it, or if the secret holds anything besides the moved key. Deleting removes all versions, and needs `delete` on the path's metadata, which the personal-path policy above gives.
 - A different key already at the new place is never replaced: the move is refused.
 - If a move is cut off, run it again.
 - Sessions that already run on the provider can still resume and be succeeded after the move.
