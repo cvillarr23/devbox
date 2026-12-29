@@ -38,7 +38,8 @@ their own token instead of the access token, and that token is 401 on every othe
   [configuration](reference/configuration.md).
 - The gateway's Unix control socket needs no credentials. It is for agents, so routes marked **dashboard** or
   **user action** below refuse it.
-- A missing or wrong credential on `/api/` is 401 `{"error": "Authentication required"}`. In Access mode, an Access
+- A missing or wrong credential on `/api/` is 401 `{"error": "Authentication required"}`. On the
+  [terminal websocket](#terminal-websocket) it is a 302 to `/login` in `token` mode, and 401 in Access mode. In Access mode, an Access
   service token (no email) is accepted only on telemetry routes, and `DEVBOX_ACCESS_EMAILS` limits who gets in.
 
 ### Origin and content type
@@ -115,7 +116,7 @@ A session entry holds:
 | Fields | |
 |---|---|
 | `name`, `port`, `environment`, `env_type` | identity. `uid` (below) addresses the [terminal](#terminal-websocket) |
-| `connection` | `starting`, `connected` or `disconnected`; `restore_status` while the gateway restores it |
+| `connection` | `starting`, `connected`, `disconnected`, `failed` (its terminal did not start) or `stopped` (the gateway restarted and has not restored it); `restore_status` while the gateway restores it |
 | `status` | `waiting`, `working`, `done`, `unavailable` or `idle` |
 | `title`, `description`, `color`, `cwd`, `kind`, `parent`, `parent_gone`, `uid`, `parent_uid`, `work_item`, `prs`, `handoff`, `auto_nudge`, `auto_approve_plans`, `merge_policy`, `messages`, `layout` | stored settings. `kind` is `""` or `shell`; `parent` is `""`, `session` or `session:pane` |
 | `started_at`, `last_activity_at`, `agent_names`, `folders`, `repositories` | details |
@@ -314,7 +315,7 @@ These are what the `devbox` CLI does for the session `{name}`. Each is a `POST` 
 | `POST /api/sessions/{name}/prompt-answer` | `child`, `prompt_id`, `choice`, `text`? | a PM answering a child's plan; refused unless `pm.approve_child_plans` is on |
 | `POST /api/sessions/{name}/widget` | `action` (`list`, `get`, `set`, `patch`), `widget`, `session`?, and the widget route's fields | the widget route's response |
 | `POST /api/sessions/{name}/session-set` | as `.../work` | as `.../work` |
-| `POST /api/sessions/{name}/attention` | `action` (`dismiss`, `snooze`, `seen`, `unseen`, `workflow`), `for`, `until` or `next_event`, `workflow`, `base_rev`?, `session`? | `{"session", "attention"}`; a stale `base_rev` is 409, a session with no status yet 503 |
+| `POST /api/sessions/{name}/attention` | `action` (`dismiss`, `snooze`, `seen`, `unseen`, `workflow`), `for` (`30m`, `1h`, `2d`, `tomorrow` or epoch seconds) or `next_event` with `snooze`, `workflow`, `base_rev`?, `session`? | `{"session", "attention"}`; a stale `base_rev` is 409, a session with no status yet 503 |
 | `POST /api/sessions/{name}/wait-ci` | `action` (`add`, `list`, `cancel`), `pr`?, `timeout`?, `pane`? | `{"wait"}`, `{"waits"}` or `{"cancelled"}` |
 | `POST /api/sessions/{name}/merge-ok` | `pr`, `sha` or `revoke`: the PM `{name}`'s OK on a direct child's PR | `{"pr", "sha", "ok"}` |
 | `POST /api/sessions/{name}/watch` | `action` (`add`, `list`, `cancel`), `what` (`child`, `pr`, `run`), `target`, `until`, `timeout`?, `pane`?, `ids`? | `{"watch"}`, `{"watches"}` or `{"cancelled"}` |

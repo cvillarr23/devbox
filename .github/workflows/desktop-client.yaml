@@ -1,0 +1,69 @@
+name: Desktop client
+# The gateway client against a real gateway. Apart from desktop.yaml, because a path filter counts for a whole
+# workflow: a change to the gateway has to run these tests, but it doesn't have to build the app.
+on:
+  pull_request:
+    paths: &paths
+      - 'desktop/crates/devbox-client/**'
+      - 'desktop/Cargo.toml'
+      - 'desktop/Cargo.lock'
+      - 'desktop/rust-toolchain.toml'
+      - 'docs/api.md'
+      - 'app/devbox/gateway/**'
+      - 'requirements.txt'
+      - 'Dockerfile'
+      - '.github/workflows/desktop-client.yaml'
+  push:
+    branches: [main]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: desktop-client-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            zellij: x86_64-unknown-linux-musl
+          - os: macos-15  # Apple Silicon
+            zellij: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt
+      - name: ttyd (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+          sudo install -m 755 ttyd /usr/local/bin/ttyd
+          rm ttyd
+      - name: ttyd (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ttyd
+      - name: zellij, the version of the image
+        run: |
+          version=$(sed -n 's/^ARG ZELLIJ_VERSION=//p' Dockerfile)
+          curl -fsSL "https://github.com/zellij-org/zellij/releases/download/v$version/zellij-${{ matrix.zellij }}.tar.gz" |
+            sudo tar xz -C /usr/local/bin zellij
+          zellij --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+          key: desktop-client-${{ matrix.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+      - run: rustup toolchain install  # the version in rust-toolchain.toml
+        working-directory: desktop
+      - run: cargo test --locked -p devbox-client
+        working-directory: desktop

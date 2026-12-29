@@ -56,7 +56,9 @@ jobs:
       - run: npm run build-ui
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      # The client's live tests need a gateway: desktop-client.yaml runs them.
+      - run: cargo test --locked --workspace --exclude devbox-client
+      - run: cargo test --locked -p devbox-client --lib
       - run: npx tauri build --debug --no-bundle
       - name: The built app can't reach a remote address
         env:
