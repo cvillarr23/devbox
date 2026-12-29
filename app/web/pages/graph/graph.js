@@ -355,10 +355,15 @@ function CardActions({entry, entries, refresh, onError}) {
   if (!entry) return null;
   const terminal = `/s/${entry.uid}/`;
   return html`
-    <a class="dx-btn sm ghost" href=${terminal} target="_blank" rel="noopener">
-      <${Icon} n="terminal" />
-      Terminal
-    </a>
+    ${
+      entry.uid &&
+      html`
+        <a class="dx-btn sm ghost" href=${terminal} target="_blank" rel="noopener">
+          <${Icon} n="terminal" />
+          Terminal
+        </a>
+      `
+    }
     <a class="dx-btn sm" href=${viewUrl(entry.name)} target="_blank" rel="noopener">Open</a>
     <${SessionActions}
       session=${entry}

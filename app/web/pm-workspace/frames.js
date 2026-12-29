@@ -150,6 +150,7 @@ function placeHost() {
 async function ensureFrame(child) {
   if (frames.has(child)) return frames.get(child);
   const f = {iframe: document.createElement('iframe'), loaded: false};
+  f.uid = (ws.state.nodes[child] || {}).uid; // read before the lookup, so it is never newer than the address
   frames.set(child, f);
   f.iframe.title = 'Terminal: ' + child;
   f.iframe.className = 'ws-frame';
@@ -196,9 +197,16 @@ function unloadFrame(child) {
   if (warming === child) warming = null;
 }
 
+// A child killed and started again under its name is a new session: its old frame shows that the session
+// ended, so it loads again.
+function unloadReplaced() {
+  for (const [name, f] of frames) if (M.frameReplaced(f.uid, ws.state.nodes[name])) unloadFrame(name);
+}
+
 export function syncFrames() {
   if (!ws.ctx || !ws.state || !ws.frameHost) return;
   syncMax();
+  unloadReplaced();
   const pruned = M.framePrune(frameOrder, ws.state);
   frameOrder = pruned.order;
   for (const n of pruned.evicted) dropFrame(n);

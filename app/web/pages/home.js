@@ -133,6 +133,7 @@ function SessionMenu({s, sessions, refresh, report, kill}) {
       sessions=${sessions}
       extra=${extra}
       urls=${{terminal: `/s/${s.uid}/`}}
+      hide=${s.uid ? [] : ['terminal']}
       onChanged=${refresh}
       onKill=${kill}
       onError=${report}

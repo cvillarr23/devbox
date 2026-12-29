@@ -277,6 +277,16 @@ async def test_a_page_of_an_ended_session_never_reaches_the_next_one_on_its_port
         await after.disconnect('a')
 
 
+@pytest.mark.asyncio
+async def test_a_session_saved_without_a_uid_gets_one_when_it_is_restored(gateway, state):
+    await gateway.ensure('a', 'local', str(state))
+    await gateway.disconnect('a')
+    del gateway.sessions['a']['uid']
+    entry = await gateway.ensure('a', 'local', str(state))
+    assert entry['uid'] == store.ensure_uid('a')
+    assert gateway.session_of_uid(entry['uid']) == ('a', entry)
+
+
 def test_sessions_saved_without_a_uid_are_known_by_it_after_a_restart(gateway, state):
     record(gateway, 'a', 7695, state)
     uid = store.ensure_uid('a', create=True)

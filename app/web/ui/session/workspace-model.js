@@ -433,6 +433,11 @@ function frameTouch(order, name, cap = FRAME_CAP) {
   return {order: next, evicted};
 }
 
+// True once another session has taken the name of the one a frame was loaded for.
+function frameReplaced(uid, node) {
+  return !!uid && !!node && !!node.uid && node.uid !== uid;
+}
+
 // Drops children that ended or disconnected.
 function framePrune(order, state) {
   const keep = order.filter((n) => frameKeep(state, n));
@@ -527,6 +532,7 @@ export {
   frameKeep,
   frameTouch,
   framePrune,
+  frameReplaced,
   framePrewarm,
   framePhoneDrops,
   frameView,

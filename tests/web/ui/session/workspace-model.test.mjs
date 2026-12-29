@@ -484,3 +484,10 @@ test('a child names its provider, and codex takes only the plan', () => {
   assert.equal(M.spawnBody('pm', {agent: 'codex', provider: 'plan'}).provider, 'plan');
   assert.throws(() => M.spawnBody('pm', {agent: 'codex', provider: 'ogo'}), /only for claude/);
 });
+
+test('a frame is replaced once another session has its name', () => {
+  assert.equal(M.frameReplaced('old', {uid: 'new'}), true);
+  assert.equal(M.frameReplaced('old', {uid: 'old'}), false);
+  assert.equal(M.frameReplaced(undefined, {uid: 'new'}), false);
+  assert.equal(M.frameReplaced('old', undefined), false);
+});
