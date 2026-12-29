@@ -59,6 +59,7 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 - Terminals stay connected while you look at another one, at most 16 in the whole app: one more closes the one you looked at least recently. When somebody else opens the session of a hidden terminal, the terminal lets go, so that the session gets the other window's size. It connects again when you return or when nobody else uses the session.
 - While you type, devbox holds back what it would type into the session itself.
 - The button in the header opens the settings: font, font size and Option as Meta. They apply to every terminal at once, and are in `settings.toml` in the app's configuration folder, as `font_family`, `font_size` and `option_as_meta` in the table `[terminal]`.
+- On macOS the app turns WebKit's limit of 60 frames a second off, so that typing stays fast when macOS draws at half rate. At the start it logs whether WebKit had that switch, and the time between frames.
 - Copy and paste are Cmd+C and Cmd+V on macOS, and Ctrl+Shift+C and Ctrl+Shift+V on Linux. A program in the terminal can copy text (OSC 52), but it can't read the clipboard.
 
 ## Checks

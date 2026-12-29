@@ -1,6 +1,7 @@
 // The app's window: the sessions and gateways in the sidebar and one session's terminal in the main area,
 // built from the dashboard's components. The page never calls a gateway; see desktop/README.md.
 import {html, render, useEffect, useState, Button, Empty, RailGroup, Splitter} from 'devbox/ui';
+import {logFrameTime} from './frame-time.js';
 import {AddGateway} from './gateways/add-gateway.js';
 import {core} from './gateways/core.js';
 import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
@@ -126,3 +127,4 @@ render(
   `,
   document.body,
 );
+logFrameTime().catch((error) => console.warn('The time between frames is unknown:', error));

@@ -22,6 +22,11 @@ toml = "1"
 url = { version = "2.5.9", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 
+# The versions that Tauri uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 tokio = { version = "1.55.1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }

@@ -10,6 +10,7 @@ const {oneAtATime} = await load('one-at-a-time.js');
 const {fitGrid, isOnlyMark, isOver, overlayOf} = await load('pane-model.js');
 const {clipboardAction, copiedText} = await load('clipboard-model.js');
 const {connectTerminal} = await load('session-terminal.js');
+const {medianStep} = await load('../frame-time.js');
 const {fontStack, parseFontSize} = await load('settings-model.js');
 
 const bytes = (text) => new TextEncoder().encode(text);
@@ -273,4 +274,9 @@ test('a closed terminal draws and sends nothing more', async () => {
   await settle();
   assert.equal(pane.log.length, drawn);
   assert.deepEqual(pane.sent, [['close', 7]]);
+});
+
+test('the time between frames is the usual one, not that of a hiccup', () => {
+  assert.equal(medianStep([0, 8, 16, 116, 124]), 8);
+  assert.equal(medianStep([5]), null);
 });
