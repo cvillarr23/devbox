@@ -180,6 +180,10 @@ app/web/
 
 `server.page()` reads pages from `pages/`. A page opened before the move can still load scripts lazily by their old flat paths (PM view loads `workspace-model.js`, `membership.js`, `home-model.js` and `widget-host.js`), so `server.MOVED_STATIC` lists every old flat path and every old `legacy/` path, and `static()` redirects it to the new one, keeping any release tag. A redirect rather than serving the file there, because an ES module such as `widget-host.js` resolves its relative imports against its own URL. The table goes away, like the docs stubs, once no page from before the move can still be open.
 
+## Desktop app: `desktop/`
+
+`desktop/` is a Cargo workspace for [Devbox Desktop](desktop-app.md), with its own workflow; it draws with `app/web/ui`, copied in by `desktop/scripts/build-ui.mjs` ([README](../../desktop/README.md)).
+
 ## Docs: by audience
 
 ```

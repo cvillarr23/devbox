@@ -1,0 +1,63 @@
+# Devbox Desktop
+
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it opens an empty window; [the design record](../docs/design/desktop-app.md) says what it is for.
+
+| Path | Holds |
+|---|---|
+| `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
+| `crates/devbox-client/` | The gateway client, with no GUI code. Empty for now |
+| `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
+
+## Build and run
+
+You need Node 24 and [rustup](https://rustup.rs), which installs the toolchain `rust-toolchain.toml` names.
+
+macOS (Apple Silicon) needs the Xcode command line tools: `xcode-select --install`.
+
+Linux (Debian or Ubuntu) needs:
+
+```sh
+sudo apt-get install libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libayatana-appindicator3-dev \
+  build-essential libssl-dev curl wget file
+```
+
+Then, on both:
+
+```sh
+cd desktop
+npm ci
+npx tauri dev                          # build and open the window
+npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-desktop
+```
+
+`app/dist` is made when `tauri dev` or `tauri build` starts. After a change to the page or to `app/web`, start it again. Before plain `cargo` commands run `npm run build-ui` once, because Tauri reads `app/dist` while it compiles.
+
+## Checks
+
+```sh
+npm run build-ui
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+node --test 'scripts/*.test.mjs'
+```
+
+The built app must not reach a remote address. A debug build checks that itself and exits 0 only when a remote `fetch` and a remote script are both refused (on Linux without a display, put `xvfb-run -a` before the binary):
+
+```sh
+npx tauri build --debug --no-bundle
+DEVBOX_DESKTOP_CSP_CHECK=1 target/debug/devbox-desktop
+```
+
+Tauri applies the content security policy to the files of a built app, so don't use `tauri dev` to check it.
+
+On a Retina display `devicePixelRatio` is 2: in `npx tauri dev`, open the web inspector from the context menu and type it in the console.
+
+## Rules for UI work
+
+- **The page never calls a gateway.** The Rust core owns every connection and secret. Some modules in `app/web/ui` call `fetch('/api/…')` themselves (`session/new-session.js`, `session/session-actions.js`, `session/membership.js`, `terminal/terminal-viewer.js` and others). Don't use those parts in the app as they are. Give the component its data and callbacks as props, by changing it in `app/web/ui` for both the dashboard and the app. Don't replace `window.fetch`, and don't copy a component.
+- **No `<style>` element in `index.html`.** Tauri would add a nonce to `style-src`, browsers would then ignore `'unsafe-inline'`, and the terminal needs it.
+
+## Versions that were run
+
+CI builds on macOS 15 (Apple Silicon) and Ubuntu 22.04. macOS 13 and WebKitGTK 4.1 are aims.

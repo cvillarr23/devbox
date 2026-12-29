@@ -136,7 +136,7 @@ Tests run with `node --test 'tests/web/**/*.test.{cjs,mjs}'`, with no DOM and no
 
 ## Code style
 
-Prettier formats the JavaScript and CSS in `app/web/` and `tests/web/`, except vendor files and snapshots. It is a development tool: nothing from npm is shipped, and the dashboard still has no build step.
+Prettier formats the JavaScript and CSS in `app/web/`, `tests/web/`, `desktop/app/ui/` and `desktop/scripts/`, except vendor files and snapshots. It is a development tool: nothing from npm is shipped, and the dashboard still has no build step.
 
 ```sh
 npm ci                                # once: installs the pinned Prettier

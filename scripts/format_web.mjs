@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Formats the dashboard's JavaScript and CSS (app/web and tests/web) with Prettier.
+// Formats the JavaScript and CSS of the dashboard (app/web, tests/web) and the desktop app with Prettier.
 //
 // Usage: node scripts/format_web.mjs --check | --write [FILE...]   (default: every tracked or new file)
 //
@@ -13,7 +13,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HTM = resolve(ROOT, 'app/web/vendor/preact/htm.module.js');
-const FOLDERS = ['app/web', 'tests/web'];
+const FOLDERS = ['app/web', 'tests/web', 'desktop/app/ui', 'desktop/scripts'];
 const JAVASCRIPT = /\.[cm]?js$/;
 const ADVICE = [
   "To fix a refused template, then format again:",
