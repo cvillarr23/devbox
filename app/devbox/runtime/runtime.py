@@ -22,6 +22,7 @@ from devbox.store import providers
 from devbox.store import history
 from devbox.store import pane_layouts
 from devbox.store import stats
+from devbox.store import stats_collector
 from devbox.runtime import spawn as child_session
 from devbox.secrets import auth_relay
 from devbox.secrets import key_ref
@@ -385,6 +386,17 @@ def _is_size(value):
     return isinstance(value, list) and len(value) == 2 and all(type(n) is int and 0 < n < 10000 for n in value)
 
 
+def _printed_dotfiles(info):
+    """What `devbox dotfiles status` prints from INFO, and no more: the installer's output and the checkout's path
+    stay on the gateway."""
+    printed = {key: info[key] for key in ('text', 'files', 'file_count', 'checked_at') if key in info}
+    if info.get('running'):
+        printed['running'] = {'step': info['running']['step']}
+    elif info.get('last'):
+        printed['last'] = {key: info['last'][key] for key in ('kind', 'message')}
+    return printed
+
+
 class Runtime:
     RESTORE_BACKOFF = (15, 30, 60, 120, 375)  # seconds between remote restore tries (~10 min)
     REUSE_TIMEOUT = 5  # seconds a new session's start waits for the folder of the ended one whose name it takes
@@ -395,7 +407,11 @@ class Runtime:
     # the one opt-in exception, for a PM's descendants' plans (delegated_answer).
     OPERATIONS = ('open', 'forward', 'auth-register', 'doctor', 'spawn', 'kill', 'wait',
                   'msg-send', 'msg-config', 'msg-who', 'events', 'notes', 'membership', 'prompts', 'widget', 'session-set',
-                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention', 'models', 'merge-ok')
+                  'prompt-answer', 'wait-ci', 'watch', 'board', 'succeed', 'attention', 'models', 'merge-ok',
+                  'dotfiles-status', 'stats')  # reads: a dotfiles sync runs the user's code, so only the page starts one
+    # Characters of a relayed stats report. It reaches the helper inside one request line, and a line over
+    # the helper's 2 MB limit drops the session's connection.
+    STATS_RELAY_LIMIT = 500_000
     # The one answer an agent may give: an ancestor approving a descendant's plan, while
     # pm.approve_child_plans is on (delegated_answer). Every other answer stays the user's.
     DELEGATED_CHOICES = ('yes_auto', 'yes_manual', 'feedback')
@@ -1724,6 +1740,10 @@ class Runtime:
             report = await self.remotes[name].call({'operation': 'doctor'}) if name in self.remotes else {}
             return {**report, 'session': name, 'environment': self.sessions[name]['environment'], **self.status(name),
                     'github': github_health.summary()}
+        if operation == 'dotfiles-status':
+            return _printed_dotfiles(await self.dotfiles_summary(args.get('refresh')))
+        if operation == 'stats':
+            return await self._relayed_stats(args)
         if operation == 'open':
             return await self.browser.open(name, args['url'], args.get('target', settings_registry.get('general.open_target')))
         if operation == 'forward':
@@ -1784,6 +1804,29 @@ class Runtime:
                 raise ValueError('Unsupported remote notes action')
             return {'ok': True}
         raise ValueError('Unknown operation')
+
+    async def dotfiles_summary(self, refresh):
+        """Dotfiles.summary, after a fetch when REFRESH."""
+        if refresh:
+            await self.dotfiles.check()
+        return await self.dotfiles.summary()
+
+    async def stats_report(self, install, since):
+        """stats_collector.report for INSTALL and SINCE (None is this install, 7 days), with the install names."""
+        found = await asyncio.to_thread(stats_collector.report, install or stats_collector.THIS, since or '7', None,
+                                        self.hub.meter)
+        found['installs'] = [i['name'] for i in await asyncio.to_thread(stats_collector.installs)]
+        return found
+
+    async def _relayed_stats(self, args):
+        """The stats report a session on a target gets: the per-day rows only when asked, and never too large."""
+        found = await self.stats_report(args.get('install'), args.get('since'))
+        if not args.get('days'):
+            found.pop('days', None)
+        if len(json.dumps(found)) > self.STATS_RELAY_LIMIT:
+            raise ValueError('The report is too large to send here; use a shorter --since, or run '
+                             'devbox stats --json on the machine that hosts the gateway')
+        return found
 
     async def session_set(self, name, args):
         """Set the caller's title, work item and PR list; returns what is stored."""

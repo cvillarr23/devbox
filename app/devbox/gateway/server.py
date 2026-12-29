@@ -1166,13 +1166,10 @@ async def stats_view(request):
     """Usage, cost and reliability numbers: ?since=DAYS (default 7), ?install=NAME|all (default this, the local
     rollup; a name reads the rows that install pushed to this collector). Read-only, and open to the control
     socket for `devbox stats`; it reads only counts and enums, never a session's text."""
-    meter = request.app['runtime'].hub.meter
-    install = request.query.get('install', stats_collector.THIS)
     try:
-        found = await asyncio.to_thread(stats_collector.report, install, request.query.get('since', '7'), None, meter)
+        found = await request.app['runtime'].stats_report(request.query.get('install'), request.query.get('since'))
     except stats_collector.UnknownInstall as exc:
         return web.json_response({'error': str(exc)}, status=404)
-    found['installs'] = [i['name'] for i in await asyncio.to_thread(stats_collector.installs)]
     return web.json_response(found, headers={'Cache-Control': 'no-store'})
 
 
@@ -2529,10 +2526,7 @@ async def update_apply(request):
 async def dotfiles_status(request):
     """GET /api/dotfiles: whether the dotfiles checkout is up to date and how the last sync went.
     ?refresh=1 fetches first, which changes none of the user's files."""
-    jobs = request.app['runtime'].dotfiles
-    if request.query.get('refresh') == '1':
-        await jobs.check()
-    return web.json_response(await jobs.summary())
+    return web.json_response(await request.app['runtime'].dotfiles_summary(request.query.get('refresh') == '1'))
 
 
 async def dotfiles_start(request):

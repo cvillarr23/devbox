@@ -517,3 +517,83 @@ def test_stats_lists_each_model_with_unknown_or_no_cost_instead_of_zero():
     lines = [line for line in cli.stats_lines({'since': 7, 'summary': summary}) if '1.2k in' in line]
     assert lines[0].split()[:2] == [model, 'unknown'] and lines[1].split()[:2] == ['qwen3:32b', '-']
     assert lines[0].index('1.2k') == lines[1].index('1.2k')
+
+
+DOTFILES_STATUS = {'text': 'Behind by 2 commits.', 'files': ['.zshrc'], 'file_count': 3, 'checked_at': None,
+                   'running': None, 'last': {'kind': 'sync', 'message': 'Pulled 1 commit.'}}
+STATS_REPORT = {'install': 'this', 'since': 7, 'installs': [], 'summary': {
+    'sessions': {'total': 4, 'by_role': {}, 'by_agent': {}, 'lifetime_seconds': {'p50': None, 'p90': None}, 'prs_merged': 1},
+    'cost': {'usd': 2.0, 'by_role': {}, 'per_merged_pr': 2.0, 'tokens': {}, 'by_family': {}},
+    'reliability': {'per_100_sessions': {}, 'counts': {}, 'tick': {'p50': None, 'p95': None, 'failures': 0, 'count': 0}}}}
+
+
+def target_session(tmp_path, monkeypatch, answer, *argv):
+    """`devbox ARGV` in session s1 of a workers pod; ANSWER is what the relay returns, or raises."""
+    workers_pod(tmp_path, monkeypatch)
+    seen = []
+
+    def relay(operation, args):
+        seen.append((operation, args))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(remote, 'queue_request', relay)
+    monkeypatch.setattr(cli, 'current_session', lambda explicit=None: {'session': 's1', 'pane': '1'})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', *argv])
+    return seen
+
+
+def run_main():
+    """The exit status the script would have: it ignores what main() returns."""
+    try:
+        cli.main()
+    except SystemExit as exc:
+        return exc.code
+    return 0
+
+
+def test_dotfiles_status_on_a_target_is_relayed(state, tmp_path, monkeypatch, capsys):
+    seen = target_session(tmp_path, monkeypatch, DOTFILES_STATUS, 'dotfiles', 'status', '--refresh')
+    assert run_main() == 0
+    assert seen == [('dotfiles-status', {'refresh': True})]
+    assert capsys.readouterr().out.splitlines() == ['Behind by 2 commits.', '  .zshrc', '  and 2 more',
+                                                    'Last sync: Pulled 1 commit.']
+
+
+def test_stats_on_a_target_is_relayed(state, tmp_path, monkeypatch, capsys):
+    seen = target_session(tmp_path, monkeypatch, STATS_REPORT, 'stats', '--since', '3', '--install', 'all')
+    assert run_main() == 0
+    assert seen == [('stats', {'since': 3, 'install': 'all', 'days': False})]
+    assert 'Sessions      4' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('argv', [('dotfiles', 'status'), ('stats',)])
+def test_an_older_gateway_is_named_as_such(state, tmp_path, monkeypatch, capsys, argv):
+    target_session(tmp_path, monkeypatch, RuntimeError('Unknown operation'), *argv)
+    try:
+        assert run_main() == 1
+        message = capsys.readouterr().err
+    except RuntimeError as exc:  # main() leaves it to the script's own handler
+        message = str(exc)
+    assert 'gateway is older' in message and argv[0] in message
+
+
+@pytest.mark.parametrize('argv', [('update',), ('env', 'list'), ('env', 'bootstrap', 'mac'), ('telemetry',),
+                                  ('telemetry', 'show'), ('telemetry', 'off'), ('stats', 'installs'),
+                                  ('stats', 'add-install', 'mac')])
+def test_gateway_only_commands_say_so_on_a_target(state, tmp_path, monkeypatch, capsys, argv):
+    seen = target_session(tmp_path, monkeypatch, {}, *argv)
+    monkeypatch.delenv('DEVBOX_SESSION', raising=False)
+    monkeypatch.setattr(cli, 'request', lambda *a, **k: (_ for _ in ()).throw(AssertionError('asked a gateway')))
+    assert run_main() == 1
+    assert 'runs on the machine that hosts the gateway' in capsys.readouterr().err
+    assert seen == []
+
+
+@pytest.mark.parametrize('helper', [True, False])
+def test_an_unreachable_gateway_only_calls_the_helper_missing_when_it_is(state, tmp_path, monkeypatch, helper):
+    workers_pod(tmp_path, monkeypatch, helper=helper)
+    with pytest.raises(RuntimeError) as raised:
+        cli.request('/api/environments')
+    assert ('no helper relay' in str(raised.value)) is not helper

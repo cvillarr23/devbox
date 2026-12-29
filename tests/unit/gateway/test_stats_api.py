@@ -104,7 +104,9 @@ def test_devbox_stats_unknown_install_fails_with_the_servers_message(monkeypatch
         raise RuntimeError('no install named nobody')
     monkeypatch.setattr(cli, 'request', refuse)
     monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'stats', '--install', 'nobody'])
-    assert cli.main() == 1
+    with pytest.raises(SystemExit) as exited:
+        cli.main()
+    assert exited.value.code == 1
     assert 'no install named nobody' in capsys.readouterr().err
 
 

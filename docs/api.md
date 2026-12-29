@@ -310,6 +310,8 @@ These are what the `devbox` CLI does for the session `{name}`. Each is a `POST` 
 | `POST /api/sessions/{name}/msg-config` | `session`, `nudge`?, `quiet`?, `reset`? | `{"session", "setting", "nudges"}` |
 | `POST /api/sessions/{name}/msg-who` | `from_pane`? | `{"me", "parent", "children", "siblings", "sessions"}` |
 | `POST /api/sessions/{name}/events` | `type`?, `limit`? | `{"events": [...]}` |
+| `POST /api/sessions/{name}/dotfiles-status` | `refresh`? | `{"text", "files", "file_count", "checked_at", "running"? or "last"?}`: what `devbox dotfiles status` prints; read-only |
+| `POST /api/sessions/{name}/stats` | `since`?, `install`?, `days`? | as `GET /api/stats`, without `days` unless asked; refused over about 500 KB |
 | `POST /api/sessions/{name}/membership` | `action` (`adopt`, `detach`), `session`?, `parent`? | `{"child", "parent"}`, or `{"requested", "child", "parent"}` when the user must accept |
 | `POST /api/sessions/{name}/prompts` | `child`? | `{"prompts": {<descendant>: [...]}}` |
 | `POST /api/sessions/{name}/prompt-answer` | `child`, `prompt_id`, `choice`, `text`? | a PM answering a child's plan; refused unless `pm.approve_child_plans` is on |

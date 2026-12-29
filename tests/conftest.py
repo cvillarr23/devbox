@@ -14,6 +14,15 @@ def state(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _gateway_machine(tmp_path, monkeypatch):
+    """Each test starts on a gateway's machine, whatever runs the suite: in a workers pod the installed helper
+    would make the CLI relay, or refuse its gateway-only commands."""
+    from devbox.cli import cli
+    monkeypatch.setenv('DEVBOX_REMOTE', '')  # also restores what the CLI sets
+    monkeypatch.setattr(cli, 'HELPER', tmp_path / 'no-helper')
+
+
+@pytest.fixture(autouse=True)
 def _github_health():
     """github_health keeps its state in memory: each test starts with no reads noted."""
     from devbox.ci import github_health

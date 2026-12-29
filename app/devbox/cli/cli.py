@@ -97,8 +97,7 @@ def request(path, data=None):
                                body=json.dumps(data) if data is not None else None,
                                headers=_headers())
         except (FileNotFoundError, ConnectionRefusedError):
-            raise RuntimeError(f'Cannot reach devbox: no server on the control socket {control_socket()} '
-                               f'and no helper relay at {HELPER}; run this inside a devbox session') from None
+            raise RuntimeError(_unreachable()) from None
         response = connection.getresponse()
         raw = response.read()
         try:
@@ -110,6 +109,35 @@ def request(path, data=None):
         return result
     finally:
         connection.close()
+
+
+def _unreachable():
+    message = f'Cannot reach devbox: no server on the control socket {control_socket()}'
+    if HELPER.is_file():  # a native gateway that is stopped (see use_relay_without_socket)
+        return message + '; this command needs the gateway on this machine to be running'
+    return message + f' and no helper relay at {HELPER}; run this inside a devbox session'
+
+
+def _on_target():
+    """Whether the gateway runs somewhere else: a remote target or a workers pod."""
+    return os.environ.get('DEVBOX_REMOTE') == '1'
+
+
+def _gateway_only(command):
+    """Refuse COMMAND on a target: its own state, even where it can be read, is not the gateway's."""
+    return fail(f'devbox {command} runs on the machine that hosts the gateway')
+
+
+def _gateway_read(command, operation, args):
+    """The gateway's answer to the read-only OPERATION, relayed from a target through the calling session."""
+    use_target_state()  # the request is queued where the helper reads it
+    try:
+        return invoke(current_session()['session'], operation, args)
+    except RuntimeError as exc:
+        if str(exc) != 'Unknown operation':
+            raise
+        raise RuntimeError(f'The gateway is older than this devbox and cannot answer `devbox {command}` from here; '
+                           'update devbox on the machine that hosts the gateway') from None
 
 
 def invoke(session, operation, args):
@@ -470,6 +498,8 @@ def run_update(args):
     A native install runs its installer here in the foreground (it may ask for sudo), which
     verifies the release and rolls back one that does not start. Other installs print what to run.
     """
+    if _on_target():
+        return _gateway_only('update')
     info = request('/api/updates?refresh=1')
     latest = info.get('latest') or {}
     if not info.get('available'):
@@ -496,7 +526,7 @@ def run_update(args):
 
 def run_dotfiles(args):
     """devbox dotfiles status: what Settings > Dotfiles shows. A sync runs the user's code, so only the page starts one."""
-    info = request('/api/dotfiles' + ('?refresh=1' if args.refresh else ''))
+    info = _dotfiles_status(args.refresh)
     print(info['text'])
     for name in info.get('files', []):
         print('  ' + name)
@@ -510,6 +540,12 @@ def run_dotfiles(args):
     elif info.get('last'):
         print('Last %s: %s' % (info['last']['kind'], info['last']['message']))
     return 0
+
+
+def _dotfiles_status(refresh):
+    if _on_target():
+        return _gateway_read('dotfiles status', 'dotfiles-status', {'refresh': refresh})
+    return request('/api/dotfiles' + ('?refresh=1' if refresh else ''))
 
 
 def _run_installer(version, verified):
@@ -618,14 +654,21 @@ def run_report(args):
 def run_stats(args):
     if args.stats_action:
         return run_stats_installs(args)
-    path = '/api/stats?since=%d' % args.since
-    if args.install:
-        path += '&install=' + urllib.parse.quote(args.install, safe='')
     try:
-        found = request(path)
+        found = _stats_report(args.since, args.install, args.json)
     except RuntimeError as e:
         return fail(str(e))
     print(json.dumps(found, indent=2) if args.json else '\n'.join(stats_lines(found)))
+
+
+def _stats_report(since, install, with_days):
+    """WITH_DAYS asks a relayed answer for its per-day rows, which only --json prints."""
+    if _on_target():
+        return _gateway_read('stats', 'stats', {'since': since, 'install': install, 'days': with_days})
+    path = '/api/stats?since=%d' % since
+    if install:
+        path += '&install=' + urllib.parse.quote(install, safe='')
+    return request(path)
 
 
 def fail(message):
@@ -634,10 +677,12 @@ def fail(message):
 
 
 def run_telemetry(args):
-    """`devbox telemetry on|off|pair|unpair|status|show|export`. All but show and export run on the gateway's
+    """`devbox telemetry on|off|pair|unpair|status|show|export`, on the gateway's
     machine. on, off, pair and unpair write the state directly, because the gateway refuses consent changes on
     the control socket; and they refuse inside a session, so an agent can't opt the user in or pair the
-    install with a collector it controls. show and export read the gateway."""
+    install with a collector it controls. show and export read the gateway. None runs on a target."""
+    if _on_target():
+        return _gateway_only('telemetry')
     if args.action in ('show', 'export'):
         return run_telemetry_body(args)
     try:
@@ -741,6 +786,8 @@ def run_stats_installs(args):
     """`devbox stats installs|add-install|revoke|forget` on the collector's machine. It changes the store directly,
     because the gateway refuses these user actions on the control socket; and it refuses inside a session, so an
     agent can't pair an install or delete one's rows."""
+    if _on_target():
+        return _gateway_only('stats %s' % args.stats_action)
     try:
         from devbox.store import stats_collector  # not in the helper bundle: only the gateway's machine has it
     except ImportError:
@@ -1771,7 +1818,10 @@ def main():
         if args.command == 'telemetry':
             sys.exit(run_telemetry(args))
         if args.command == 'stats':
-            return run_stats(args)
+            status = run_stats(args)
+            if status:
+                sys.exit(status)
+            return
         if args.command == 'spawn':
             return run_spawn(args)
         if args.command == 'models':
@@ -1817,6 +1867,8 @@ def main():
             result = run_doctor(args)
         elif args.command == 'forward':
             result = invoke(current_session(args.session)['session'], 'forward', {'port': args.port})
+        elif args.command == 'env' and _on_target():
+            sys.exit(_gateway_only(f'env {args.action}'))
         elif args.action == 'list':
             result = request('/api/environments')
         else:
