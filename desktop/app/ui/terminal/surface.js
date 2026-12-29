@@ -34,13 +34,18 @@ export class TerminalSurface {
   #host;
   #clipboard;
   #stopTheme;
+  #onCells;
+  #webgl = null;
+  #shown = true;
   #fixed = null; // the session's {cols, rows} while the terminal is view-only
 
   /**
    * Draws into HOST. ONINPUT gets what the user types, as text. ONMODE gets the session's {cols, rows} when the
-   * terminal becomes view-only, and null when it is normal. CLIPBOARD is {copy(text), clipboard()}.
+   * terminal becomes view-only, and null when it is normal. ONCELLS is called when the
+   * cells got another size by themselves, so fit() must follow. CLIPBOARD is {copy(text), clipboard()}.
    */
-  constructor(host, {settings, onInput, onMode, clipboard}) {
+  constructor(host, {settings, onInput, onMode, onCells, clipboard}) {
+    this.#onCells = onCells;
     this.#host = host;
     this.#clipboard = clipboard;
     this.#term = new Terminal({
@@ -66,8 +71,8 @@ export class TerminalSurface {
   #useClipboard() {
     this.#term.parser.registerOscHandler(OSC_COPY, (data) => {
       const text = copiedText(data);
-      // A program must not change the clipboard while the user is in another app.
-      if (text !== null && document.visibilityState === 'visible') this.#copy(text);
+      // A program that the user can't see must not change the clipboard.
+      if (text !== null && this.#shown) this.#copy(text);
       return true;
     });
     this.#term.attachCustomKeyEventHandler((event) => {
@@ -107,11 +112,28 @@ export class TerminalSurface {
     const webgl = new WebglAddon();
     try {
       this.#term.loadAddon(webgl);
-      webgl.onContextLoss(() => webgl.dispose());
+      webgl.onContextLoss(() => {
+        this.#dropWebgl();
+        this.#onCells();
+      });
+      this.#webgl = webgl;
     } catch (error) {
       console.warn('Drawing the terminal without WebGL:', error);
       webgl.dispose();
     }
+  }
+
+  #dropWebgl() {
+    this.#webgl?.dispose();
+    this.#webgl = null;
+  }
+
+  /** Whether the user can see it. A hidden one reads on without WebGL: a browser allows only a few contexts. */
+  setShown(on) {
+    if (on === this.#shown) return;
+    this.#shown = on;
+    if (on) this.#useWebgl();
+    else this.#dropWebgl();
   }
 
   /** Draws BYTES, then calls DRAWN if there is one. */
@@ -150,6 +172,7 @@ export class TerminalSurface {
   }
 
   #scale() {
+    if (!this.#host.clientWidth) return; // hidden: fit() comes again when it is shown
     const screen = this.#term.element.querySelector('.xterm-screen');
     const grid = {width: screen.offsetWidth, height: screen.offsetHeight};
     const {scale, top} = placeGrid({width: this.#host.clientWidth, height: this.#host.clientHeight}, grid);

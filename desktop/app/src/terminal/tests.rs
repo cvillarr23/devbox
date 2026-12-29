@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
-use tokio_tungstenite::{WebSocketStream, accept_hdr_async};
+use tokio_tungstenite::{WebSocketStream, accept_async, accept_hdr_async};
 use uuid::Uuid;
 
 use super::*;
@@ -28,6 +28,8 @@ const SIZE: Size = Size {
     rows: 24,
 };
 const INFO: &str = r#"{"version": "0.32.92", "features": ["events-stream", "terminal-uid"]}"#;
+const INFO_WITH_VIEWERS: &str =
+    r#"{"version": "0.32.92", "features": ["events-stream", "terminal-uid", "terminal-viewers"]}"#;
 
 type Socket = WebSocketStream<TcpStream>;
 
@@ -46,10 +48,12 @@ fn event(kind: &str, node: &str) -> String {
 
 /// What every connection of the gateway shares.
 struct Wire {
+    info: &'static str,
     /// The first event of each stream.
     snapshot: Mutex<String>,
     events: broadcast::Sender<String>,
     terminals: UnboundedSender<Socket>,
+    viewers: UnboundedSender<Socket>,
     reconnects: UnboundedSender<String>,
 }
 
@@ -57,20 +61,28 @@ struct Server {
     port: u16,
     wire: Arc<Wire>,
     terminals: UnboundedReceiver<Socket>,
+    viewers: UnboundedReceiver<Socket>,
     reconnects: UnboundedReceiver<String>,
     task: JoinHandle<()>,
 }
 
 impl Server {
     async fn start(snapshot: String) -> Self {
+        Self::start_with(INFO, snapshot).await
+    }
+
+    async fn start_with(info: &'static str, snapshot: String) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (opened, terminals) = unbounded_channel();
+        let (watching, viewers) = unbounded_channel();
         let (asked, reconnects) = unbounded_channel();
         let wire = Arc::new(Wire {
+            info,
             snapshot: Mutex::new(snapshot),
             events: broadcast::Sender::new(16),
             terminals: opened,
+            viewers: watching,
             reconnects: asked,
         });
         let task = tokio::spawn(accept(listener, wire.clone()));
@@ -78,6 +90,7 @@ impl Server {
             port,
             wire,
             terminals,
+            viewers,
             reconnects,
             task,
         }
@@ -123,12 +136,14 @@ async fn accept(listener: TcpListener, wire: Arc<Wire>) {
 }
 
 async fn answer(stream: TcpStream, wire: Arc<Wire>) {
-    let mut start = [0; 7];
-    while matches!(stream.peek(&mut start).await, Ok(1..7)) {
+    let mut start = [0; 16];
+    while matches!(stream.peek(&mut start).await, Ok(1..16)) {
         tokio::task::yield_now().await;
     }
-    if start == *b"GET /s/" {
+    if start.starts_with(b"GET /s/") {
         let _ = wire.terminals.send(accept_terminal(stream).await);
+    } else if start == *b"GET /api/viewers" {
+        let _ = wire.viewers.send(accept_async(stream).await.unwrap());
     } else {
         answer_request(stream, wire).await;
     }
@@ -154,7 +169,7 @@ async fn answer_request(mut stream: TcpStream, wire: Arc<Wire>) {
     let head = String::from_utf8_lossy(&head).into_owned();
     match head.split(' ').nth(1).unwrap_or_default() {
         "/api/events" => stream_events(stream, wire).await,
-        "/api/info" => reply(stream, INFO).await,
+        "/api/info" => reply(stream, wire.info).await,
         path => {
             let _ = wire.reconnects.send(path.to_owned());
             reply(stream, "{}").await;
@@ -421,6 +436,70 @@ async fn a_closed_pane_lets_go_of_the_terminal() {
     for socket in [&mut first, &mut second] {
         while let Some(Ok(_)) = soon(socket.next()).await {}
     }
+}
+
+async fn say(viewers: &mut Socket, states: &str) {
+    let text = format!(r#"{{"terminals": {{"api": "{states}"}}, "closed": []}}"#);
+    viewers.send(Message::text(text)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_hidden_terminal_lets_go_and_comes_back_when_it_may() {
+    let snapshot = event("snapshot", &node("u1", "connected"));
+    let mut server = Server::start_with(INFO_WITH_VIEWERS, snapshot).await;
+    let app = App::new(&server);
+    let mut page = app.open("u1");
+    let mut viewers = soon(server.viewers.recv()).await.unwrap();
+    assert_eq!(read(&mut viewers).await, r#"{"terminals":{"api":true}}"#);
+    let (socket, _) = server.terminal().await;
+
+    app.terminals.show(page.pane, false);
+    assert_eq!(read(&mut viewers).await, r#"{"terminals":{"api":false}}"#);
+    close(socket, 1000).await;
+    page.until(State::LetGo).await;
+    say(&mut viewers, "shown").await;
+    server.opens_nothing().await;
+
+    say(&mut viewers, "free").await;
+    let (socket, _) = server.terminal().await;
+    page.until(State::Open { connection: 2 }).await;
+    say(&mut viewers, "recent").await;
+    server.opens_nothing().await; // and what is connected stays
+    close(socket, 1000).await;
+    page.until(State::LetGo).await;
+
+    app.terminals.show(page.pane, true);
+    assert_eq!(read(&mut viewers).await, r#"{"terminals":{"api":true}}"#);
+    server.terminal().await;
+    page.until(State::Open { connection: 3 }).await;
+}
+
+#[tokio::test]
+async fn a_gateway_without_viewers_gets_a_hidden_terminal_closed() {
+    let mut server = Server::start(event("snapshot", &node("u1", "connected"))).await;
+    let app = App::new(&server);
+    let mut page = app.open("u1");
+    let (mut socket, _) = server.terminal().await;
+    app.terminals.show(page.pane, false);
+    while let Some(Ok(_)) = soon(socket.next()).await {}
+    page.until(State::LetGo).await;
+    server.opens_nothing().await;
+    app.terminals.show(page.pane, true);
+    server.terminal().await;
+}
+
+#[tokio::test]
+async fn the_seventeenth_terminal_ends_the_one_shown_least_recently() {
+    let server = Server::start(event("snapshot", &node("u1", "disconnected"))).await;
+    let app = App::new(&server);
+    let mut pages: Vec<Page> = (0..16).map(|_| app.open("u1")).collect();
+    for page in &pages {
+        app.terminals.show(page.pane, false);
+    }
+    app.open("u1");
+    pages[0].until(State::LeftOut).await;
+    pages[0].is_over().await;
+    assert_eq!(app.terminals.panes.lock().unwrap().len(), 16);
 }
 
 #[test]

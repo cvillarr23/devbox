@@ -8,6 +8,8 @@ const OVERLAYS = {
   'gateway-away': (gateway) => ({text: `Waiting for ${gateway}…`}),
   starting: () => ({text: 'The session is starting…'}),
   disconnected: () => ({text: 'Session disconnected', canReconnect: true}),
+  'let-go': () => ({text: 'Connecting…'}),
+  'left-out': () => ({text: 'Closed, because too many terminals are open.'}),
   ended: () => ({text: 'This session has ended or was replaced.'}),
   removed: (gateway) => ({text: `${gateway} was removed from the app.`}),
   failed: (_, problem) => ({text: `The terminal can’t be opened. ${problemText(problem)}`}),
@@ -19,6 +21,13 @@ const OVERLAYS = {
  */
 export function overlayOf({kind, live, problem}, gatewayLabel) {
   return live ? null : OVERLAYS[kind](gatewayLabel, problem);
+}
+
+const FINAL = ['ended', 'removed', 'failed'];
+
+/** Whether a pane has nothing left to show. One that ended stays while the user can read why. */
+export function isOver({kind}, onScreen) {
+  return kind === 'left-out' || (!onScreen && FINAL.includes(kind));
 }
 
 const MARK = /^\x1b\]7075;[^\x07]*\x07$/;

@@ -6,7 +6,7 @@ import {core} from './gateways/core.js';
 import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
 import {GatewayList} from './gateways/gateway-list.js';
 import {SessionList, keyOf, useSessions} from './sessions/sessions.js';
-import {TerminalPane} from './terminal/pane.js';
+import {TerminalPanes, useTerminals} from './terminal/panes.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
 const STEP = {ArrowLeft: -16, ArrowRight: 16};
@@ -56,7 +56,8 @@ function Window() {
   const [width, setWidth] = useState(SIDEBAR.initial);
   const overview = useOverview();
   const sessions = useSessions();
-  const [opened, setOpened] = useState(null);
+  const terminals = useTerminals();
+  const {current} = terminals;
   const [dialog, setDialog] = useState(null);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
   const onKey = (key) => {
@@ -71,7 +72,7 @@ function Window() {
           sessions.length > 0 &&
           html`
             <${RailGroup} label="Sessions" count=${sessions.length}>
-              <${SessionList} sessions=${sessions} openKey=${opened && keyOf(opened)} onOpen=${setOpened} />
+              <${SessionList} sessions=${sessions} openKey=${current && keyOf(current)} onOpen=${terminals.open} />
             <//>
           `
         }
@@ -91,9 +92,9 @@ function Window() {
       />
       <main class="dx-pane-main">
         ${
-          opened
+          current
             ? html`
-                <${TerminalPane} key=${keyOf(opened)} session=${opened} />
+                <${TerminalPanes} terminals=${terminals} />
               `
             : html`
                 <${Welcome} overview=${overview} onAdd=${() => open('add')} />

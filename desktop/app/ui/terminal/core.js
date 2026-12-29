@@ -17,6 +17,7 @@ export const core = {
   input: (pane, text) => tauri().invoke('terminal_input', {pane, text}),
   resize: (pane, {columns, rows}) => tauri().invoke('terminal_resize', {pane, columns, rows}),
   pause: (pane, connection, paused) => tauri().invoke('terminal_pause', {pane, connection, paused}),
+  show: (pane, shown) => tauri().invoke('terminal_show', {pane, shown}),
   reconnect: ({gateway, uid}) => tauri().invoke('terminal_reconnect', {gateway, uid}),
   takeTyping: ({gateway, uid}, holder) => tauri().invoke('typing_take', {gateway, uid, holder}),
   releaseTyping: ({gateway, uid}, holder) => tauri().invoke('typing_release', {gateway, uid, holder}),

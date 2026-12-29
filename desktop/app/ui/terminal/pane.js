@@ -1,8 +1,8 @@
 // One session's terminal with its header, and what to know while it isn't live.
-import {html, cx, useEffect, useRef, useState, Badge, Button, IconButton} from 'devbox/ui';
+import {html, cx, useEffect, useLayoutEffect, useRef, useState, Badge, Button, IconButton} from 'devbox/ui';
 import {problemText} from '../gateways/gateways-model.js';
 import {core} from './core.js';
-import {overlayOf} from './pane-model.js';
+import {isOver, overlayOf} from './pane-model.js';
 import {connectTerminal} from './session-terminal.js';
 import {openSettings} from './settings-dialog.js';
 import {settings} from './settings.js';
@@ -10,10 +10,11 @@ import {TerminalSurface, loadFont} from './surface.js';
 import {watchTyping} from './typing.js';
 
 /**
- * Draws SESSION into HOST and keeps its size right. Gives a function that ends it. The host has no size while
- * it is hidden, so the terminal opens with the first size there is.
+ * Draws SESSION into HOST and keeps its size right. ONSCREEN says whether its pane is the one on screen. Gives
+ * {setOnScreen, unmount}. The host has no size while it is hidden, so the terminal opens with the first size
+ * there is.
  */
-function mountTerminal(host, session, {onState, onViewOnly}) {
+function mountTerminal(host, session, onScreen, {onState, onViewOnly}) {
   let terminal = null;
   const surface = new TerminalSurface(host, {
     settings: settings.get(),
@@ -23,14 +24,31 @@ function mountTerminal(host, session, {onState, onViewOnly}) {
       onViewOnly(mode !== null);
       terminal.modeReady(surface.fit());
     },
+    onCells: () => fit(),
     clipboard: core,
   });
+  const connect = (size) => {
+    terminal = connectTerminal({core, surface, session, size, onState});
+    tellShown();
+  };
   const fit = () => {
     const size = surface.fit();
     if (!size) return;
     if (terminal) terminal.resize(size);
-    else terminal = connectTerminal({core, surface, session, size, onState});
+    else connect(size);
   };
+  const tellShown = () => {
+    const shown = onScreen && document.visibilityState === 'visible';
+    surface.setShown(shown);
+    terminal?.setShown(shown);
+  };
+  /** The user opened it to type. Apart from this the focus never moves by itself. */
+  const setOnScreen = (on) => {
+    onScreen = on;
+    tellShown();
+    if (on) surface.focus();
+  };
+  document.addEventListener('visibilitychange', tellShown);
   const observer = new ResizeObserver(fit);
   observer.observe(host);
   const stopSettings = settings.onChange(() => {
@@ -42,9 +60,9 @@ function mountTerminal(host, session, {onState, onViewOnly}) {
   const wake = () => surface.isFixed && terminal?.wake();
   for (const type of uses) host.addEventListener(type, wake, {capture: true, passive: true});
   const stopUses = () => uses.forEach((type) => host.removeEventListener(type, wake, {capture: true}));
-  // The user opened it to type. After this the focus never moves by itself.
-  surface.focus();
-  return () => {
+  setOnScreen(onScreen);
+  const unmount = () => {
+    document.removeEventListener('visibilitychange', tellShown);
     observer.disconnect();
     stopSettings();
     stopTyping();
@@ -52,23 +70,32 @@ function mountTerminal(host, session, {onState, onViewOnly}) {
     terminal?.close();
     surface.dispose();
   };
+  return {setOnScreen, unmount};
 }
 
 /** The terminal's state and whether it is view-only, drawn into the element of HOST. */
-function useTerminal(host, {gateway, uid}) {
+function useTerminal(host, {gateway, uid}, onScreen) {
   const [state, setState] = useState({kind: 'connecting', live: false});
   const [viewOnly, setViewOnly] = useState(false);
+  const mounted = useRef(null);
+  const wanted = useRef(onScreen); // for a font that loads after the user went on
   useEffect(() => {
-    let unmount = null;
     let gone = false;
     Promise.all([loadFont(), settings.load()]).then(() => {
-      if (!gone) unmount = mountTerminal(host.current, {gateway, uid}, {onState: setState, onViewOnly: setViewOnly});
+      if (gone) return;
+      const handlers = {onState: setState, onViewOnly: setViewOnly};
+      mounted.current = mountTerminal(host.current, {gateway, uid}, wanted.current, handlers);
     });
     return () => {
       gone = true;
-      unmount?.();
+      mounted.current?.unmount();
     };
   }, []);
+  // Before the size is measured: WebGL's cells are not as wide as the ones a hidden terminal is drawn with.
+  useLayoutEffect(() => {
+    wanted.current = onScreen;
+    mounted.current?.setOnScreen(onScreen);
+  }, [onScreen]);
   return {state, viewOnly};
 }
 
@@ -132,12 +159,19 @@ export function PaneOverlay({state, session}) {
   `;
 }
 
-/** SESSION is {gateway, gatewayLabel, uid, name, title}. Give it a key: another session is another pane. */
-export function TerminalPane({session}) {
+/**
+ * SESSION is {gateway, gatewayLabel, uid, name, title}. Give it a key: another session is another pane. One
+ * that isn't ONSCREEN stays connected. ONOVER is called when it can be taken away.
+ */
+export function TerminalPane({session, onScreen, onOver}) {
   const host = useRef(null);
-  const {state, viewOnly} = useTerminal(host, session);
+  const {state, viewOnly} = useTerminal(host, session, onScreen);
+  const over = isOver(state, onScreen);
+  useEffect(() => {
+    if (over) onOver();
+  }, [over]);
   return html`
-    <section class="terminal-pane" aria-label=${`Terminal of ${session.name}`}>
+    <section class="terminal-pane" aria-label=${`Terminal of ${session.name}`} hidden=${!onScreen}>
       <${PaneHeader} session=${session} viewOnly=${viewOnly} />
       <div class=${cx('terminal-body', !state.live && 'waiting')}>
         <div class="terminal-host" ref=${host}></div>

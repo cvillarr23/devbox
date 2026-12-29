@@ -6,6 +6,7 @@ mod pane;
 mod step;
 #[cfg(test)]
 mod tests;
+mod views;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -17,6 +18,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use crate::gateways::{Gateways, Problem};
 use pane::{Command, Pane};
 pub use step::State;
+use views::Views;
 
 /// What a pane is told, in this order: output always belongs to the last [`State::Open`].
 #[derive(Clone, Debug, PartialEq)]
@@ -47,11 +49,13 @@ pub struct Terminals {
     last: AtomicU32,
     /// Dropping a sender ends that pane's task, which closes the connection and leaves the session running.
     panes: Mutex<HashMap<u32, UnboundedSender<Command>>>,
+    views: Views,
 }
 
 impl Terminals {
     /// Opens a session's terminal and keeps it connected in the background, so it must be called in a tokio
-    /// runtime. Gives the pane's number.
+    /// runtime. Gives the pane's number. The pane that was shown least recently is closed when there are too
+    /// many.
     fn open(
         &self,
         gateways: Gateways,
@@ -62,7 +66,13 @@ impl Terminals {
         let (sender, commands) = unbounded_channel();
         let id = self.last.fetch_add(1, Ordering::Relaxed) + 1;
         self.panes.lock().unwrap().insert(id, sender);
-        tokio::spawn(Pane::new(gateways, session, size, commands, show).run());
+        if let Some(left_out) = self.views.add(id, session.clone()) {
+            self.send(left_out, Command::LeaveOut);
+            self.close(left_out);
+        }
+        let views = self.views.clone();
+        let pane = Pane::new(id, gateways, views, session, size, commands, show);
+        tokio::spawn(pane.run());
         id
     }
 
@@ -73,13 +83,20 @@ impl Terminals {
         }
     }
 
+    /// Whether the user can see the pane now. One that was just opened counts as shown.
+    fn show(&self, id: u32, shown: bool) {
+        self.views.show(id, shown);
+    }
+
     fn close(&self, id: u32) {
         self.panes.lock().unwrap().remove(&id);
+        self.views.remove(id);
     }
 
     /// For a page that loads again: it doesn't know the panes of the one before.
     pub fn close_all(&self) {
         self.panes.lock().unwrap().clear();
+        self.views.clear();
     }
 }
 

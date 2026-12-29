@@ -24,6 +24,10 @@ pub enum State {
     Starting,
     /// The session itself is not connected. The user can reconnect it.
     Disconnected,
+    /// Hidden, and left to the others who look at the session. It connects when it is shown.
+    LetGo,
+    /// The last state: too many others were shown after it.
+    LeftOut,
     /// The last state: the session ended.
     Ended,
     /// The last state: the gateway was removed from the app.
@@ -41,12 +45,16 @@ pub enum Step {
 
 /// Asked before every attempt. The gateway closes the terminal of a session that ended with the same code as
 /// others, so only the list of sessions tells whether to connect again. `None` is a removed gateway.
-pub fn next_step(listed: Option<Listed>) -> Step {
+/// `may_connect` is false for a hidden terminal that must leave the session to others.
+pub fn next_step(listed: Option<Listed>, may_connect: bool) -> Step {
     match listed {
         None => Step::Stop(State::Removed),
         Some(Listed::Unknown) => Step::Wait(State::GatewayAway),
         Some(Listed::Gone) => Step::Stop(State::Ended),
-        Some(Listed::Here(connection)) => step_for(&connection),
+        Some(Listed::Here(connection)) => match step_for(&connection) {
+            Step::Connect if !may_connect => Step::Wait(State::LetGo),
+            step => step,
+        },
     }
 }
 
@@ -83,7 +91,12 @@ mod tests {
             (here(Connection::Other("new".to_owned())), Step::Connect),
         ];
         for (listed, step) in steps {
-            assert_eq!(next_step(listed.clone()), step, "{listed:?}");
+            assert_eq!(next_step(listed.clone(), true), step, "{listed:?}");
+            let hidden = match step {
+                Step::Connect => Step::Wait(State::LetGo),
+                other => other,
+            };
+            assert_eq!(next_step(listed.clone(), false), hidden, "{listed:?}");
         }
     }
 }
