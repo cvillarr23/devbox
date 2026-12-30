@@ -104,8 +104,29 @@ async def test_the_pre_release_channel_asks_for_the_list_and_drops_a_stale_etag(
     state = {"url": updates.releases_url("stable"), "etag": '"old"'}
     github = FakeGitHub(body=[gh_release("v0.3.1"), gh_release("v0.4.0-rc.1", prerelease=True)])
     new = await updates.check(state, "pre-release", now=1, get=github)
-    assert github.calls[0][0].endswith("/releases?per_page=20") and "If-None-Match" not in github.calls[0][1]
+    assert github.calls[0][0].endswith("/releases?per_page=100") and "If-None-Match" not in github.calls[0][1]
     assert new["latest"]["version"] == "0.4.0-rc.1"
+
+
+class PagedGitHub:
+    """Answers /releases with the newest per_page of RELEASES, and /releases/latest with LATEST."""
+
+    def __init__(self, releases, latest):
+        self.releases, self.latest = releases, latest
+
+    async def __call__(self, url, headers):
+        if url.endswith("/latest"):
+            return 200, None, self.latest
+        return 200, None, self.releases[:int(url.rsplit("per_page=", 1)[1])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["stable", "pre-release"])
+async def test_desktop_app_releases_do_not_hide_the_gateways(channel):
+    gateway = gh_release("v0.3.1")
+    desktop = [gh_release("desktop-v9.0.%d" % n) for n in range(30, 0, -1)]
+    state = await updates.check({}, channel, now=1, get=PagedGitHub(desktop + [gateway], gateway))
+    assert updates.available(state, channel)["version"] == "0.3.1"
 
 
 def test_due_after_the_interval_or_a_channel_change(home):

@@ -77,7 +77,9 @@ def pick_release(releases, channel):
 
 
 def releases_url(channel):
-    return API + ('/releases?per_page=20' if channel == 'pre-release' else '/releases/latest')
+    """What CHANNEL reads. The pre-release list is as long as GitHub allows, because the desktop app's
+    desktop-v* releases are in it too and must not push the gateway's out."""
+    return API + ('/releases?per_page=100' if channel == 'pre-release' else '/releases/latest')
 
 
 def state_path():
