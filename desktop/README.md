@@ -83,7 +83,7 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 - An idle terminal can become view-only when the session is used elsewhere. It then shows the session at its own size, scaled to fit, until you type, click or scroll in it.
 - Terminals stay connected while you look at another one, at most 16 in the whole app: one more closes the one you looked at least recently. When somebody else opens the session of a hidden terminal, the terminal lets go, so that the session gets the other window's size. It connects again when you return or when nobody else uses the session.
 - While you type, devbox holds back what it would type into the session itself.
-- The settings button in the header opens Settings at General. The Terminal section has font, font size and Option as Meta; a change applies to every open terminal at once.
+- The settings button in the header opens Settings at Terminal: font, font size and Option as Meta. A change applies to every open terminal at once.
 - On macOS the app turns WebKit's limit of 60 frames a second off, so that typing stays fast when macOS draws at half rate. At the start it logs whether WebKit had that switch, and the time between frames.
 - Copy and paste are Cmd+C and Cmd+V on macOS, and Ctrl+Shift+C and Ctrl+Shift+V on Linux. A program in the terminal can copy text (OSC 52), but it can't read the clipboard.
 
