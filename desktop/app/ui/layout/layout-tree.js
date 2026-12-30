@@ -39,16 +39,6 @@ export function panesOf(node, out = []) {
   return out;
 }
 
-/** Every split in tree order. */
-export function splitsOf(node, out = []) {
-  if (node.kind === 'split') {
-    out.push(node);
-    splitsOf(node.first, out);
-    splitsOf(node.second, out);
-  }
-  return out;
-}
-
 export const firstPaneId = (node) => panesOf(node)[0].id;
 
 export const paneById = (node, paneId) => panesOf(node).find((pane) => pane.id === paneId) ?? null;
@@ -101,19 +91,6 @@ export function removeLeaf(root, paneId) {
     return {node: {...root, second: second.node}, removed: true, sibling: second.sibling};
   }
   return {node: root, removed: false, sibling: null};
-}
-
-/** Empties every pane of KEY's session. */
-export function clearSession(root, key) {
-  if (root.kind === 'pane') {
-    if (!root.session || sessionKey(root.session) !== key) return {node: root, changed: false};
-    return {node: {...root, session: null}, changed: true};
-  }
-  const first = clearSession(root.first, key);
-  if (first.changed) return {node: {...root, first: first.node}, changed: true};
-  const second = clearSession(root.second, key);
-  if (second.changed) return {node: {...root, second: second.node}, changed: true};
-  return {node: root, changed: false};
 }
 
 /** Swaps the two leaves in one tree, ids included, keeping every split where it is. */

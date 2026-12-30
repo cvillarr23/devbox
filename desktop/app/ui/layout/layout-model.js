@@ -4,7 +4,6 @@ import {
   MAX_PANES,
   MAX_RATIO,
   MIN_RATIO,
-  clearSession,
   copySession,
   firstPaneId,
   isObject,
@@ -66,27 +65,9 @@ function findSessionInLayout(layout, key) {
   return null;
 }
 
-/** The layout without KEY's session in any pane; the tree stays where it is. */
-function withoutSession(layout, key) {
-  let changed = false;
-  const tabs = layout.tabs.map((tab) => {
-    const cleared = clearSession(tab.root, key);
-    if (!cleared.changed) return tab;
-    changed = true;
-    return {...tab, root: cleared.node};
-  });
-  return changed ? {...layout, tabs} : layout;
-}
-
-function replaceTab(layout, tabId, update) {
-  let changed = false;
-  const tabs = layout.tabs.map((tab) => {
-    if (tab.id !== tabId) return tab;
-    const next = update(tab);
-    if (next !== tab) changed = true;
-    return next;
-  });
-  return changed ? {...layout, tabs} : layout;
+function withTab(layout, tab) {
+  const tabs = layout.tabs.map((each) => (each.id === tab.id ? tab : each));
+  return {...layout, tabs};
 }
 
 function emptyLayout() {
@@ -113,7 +94,7 @@ export function open(layout, session) {
   const focused = paneById(tab.root, tab.focus) ?? panesOf(tab.root)[0];
   if (!focused) return layout;
   const root = updatePane(tab.root, focused.id, (pane) => ({...pane, session: wanted})).node;
-  return replaceTab(layout, tab.id, () => ({...tab, root}));
+  return withTab(layout, {...tab, root});
 }
 
 /** A new pane at SIDE of PANEID, half its size, holding SESSION and the focus. */
@@ -130,20 +111,26 @@ export function split(layout, paneId, side, session = null) {
   if (!found || panesOf(found.tab.root).length >= MAX_PANES) return layout;
   const used = usedIdsOf(base);
   const newPane = {kind: 'pane', id: newId(used), session: wanted};
-  const splitId = newId(used);
+  return placePane(base, paneId, side, newPane, used);
+}
+
+/** Splits TARGETID with MOVING at SIDE, gives MOVING the focus and ends the tab's zoom. */
+function placePane(layout, targetId, side, moving, used) {
+  const found = findPaneInLayout(layout, targetId);
+  const place = SIDES[side];
+  if (!found || !place) return layout;
   const target = found.pane;
   const node = {
     kind: 'split',
-    id: splitId,
+    id: newId(used),
     axis: place.axis,
     ratio: 0.5,
-    first: place.before ? newPane : target,
-    second: place.before ? target : newPane,
+    first: place.before ? moving : target,
+    second: place.before ? target : moving,
   };
-  const root = updatePane(found.tab.root, paneId, () => node).node;
-  const tab = {...found.tab, root, focus: newPane.id, zoomed: null};
-  const tabs = base.tabs.map((each) => (each.id === tab.id ? tab : each));
-  return {...base, tabs, current: tab.id};
+  const root = updatePane(found.tab.root, targetId, () => node).node;
+  const tab = {...found.tab, root, focus: moving.id, zoomed: null};
+  return {...withTab(layout, tab), current: tab.id};
 }
 
 /** Removes PANEID: the neighbour fills its space and takes the focus. */
@@ -156,8 +143,7 @@ export function closePane(layout, paneId) {
 
   if (removed.node === null) return closeLastPane(layout, tab);
   const focus = tab.focus === paneId ? firstPaneId(removed.sibling) : tab.focus;
-  const updated = {...tab, root: removed.node, focus, zoomed: null};
-  return {...layout, tabs: layout.tabs.map((each) => (each.id === tab.id ? updated : each))};
+  return withTab(layout, {...tab, root: removed.node, focus, zoomed: null});
 }
 
 /** The tab's only pane is gone: the last tab becomes empty, any other tab closes. */
@@ -174,18 +160,6 @@ function closeLastPane(layout, tab) {
   return {...layout, tabs, current};
 }
 
-function splitAround(axis, before, target, moving, splitId) {
-  const node = {
-    kind: 'split',
-    id: splitId,
-    axis,
-    ratio: 0.5,
-    first: before ? moving : target,
-    second: before ? target : moving,
-  };
-  return node;
-}
-
 /** Takes PANEID out and splits TARGETID with it, also over tabs; `center` swaps the two. */
 export function movePane(layout, paneId, targetId, side) {
   if (paneId === targetId) return layout;
@@ -199,46 +173,23 @@ export function movePane(layout, paneId, targetId, side) {
 }
 
 function moveToSide(layout, source, target, side) {
-  const base = removeFromSource(layout, source);
-  const targetNow = findPaneInLayout(base, target.pane.id);
-  if (!targetNow) return layout;
+  const base = closePane(layout, source.pane.id);
   const used = usedIdsOf(base);
-  const place = SIDES[side];
-  const node = splitAround(place.axis, place.before, targetNow.pane, source.pane, newId(used));
-  const root = updatePane(targetNow.tab.root, target.pane.id, () => node).node;
-  const tab = {...targetNow.tab, root, focus: source.pane.id, zoomed: null};
-  const tabs = base.tabs.map((each) => (each.id === tab.id ? tab : each));
-  return {...base, tabs, current: tab.id};
-}
-
-function removeFromSource(layout, source) {
-  const removed = removeLeaf(source.tab.root, source.pane.id);
-  const others = layout.tabs.filter((tab) => tab.id !== source.tab.id);
-  if (removed.node === null) return {...layout, tabs: others};
-  const focus = source.tab.focus === source.pane.id ? firstPaneId(removed.sibling) : source.tab.focus;
-  const tab = {...source.tab, root: removed.node, focus, zoomed: null};
-  const tabs = layout.tabs.map((each) => (each.id === tab.id ? tab : each));
-  return {...layout, tabs};
+  return placePane(base, target.pane.id, side, source.pane, used);
 }
 
 function swapPanes(layout, source, target) {
   if (source.tab.id === target.tab.id) {
     const root = swapLeaves(source.tab.root, source.pane.id, target.pane.id);
     const tab = {...source.tab, root, focus: source.pane.id, zoomed: null};
-    const tabs = layout.tabs.map((each) => (each.id === tab.id ? tab : each));
-    return {...layout, tabs, current: tab.id};
+    return {...withTab(layout, tab), current: tab.id};
   }
   const sourceRoot = updatePane(source.tab.root, source.pane.id, () => target.pane).node;
   const targetRoot = updatePane(target.tab.root, target.pane.id, () => source.pane).node;
   const sourceFocus = source.tab.focus === source.pane.id ? target.pane.id : source.tab.focus;
   const sourceTab = {...source.tab, root: sourceRoot, focus: sourceFocus, zoomed: null};
   const targetTab = {...target.tab, root: targetRoot, focus: source.pane.id, zoomed: null};
-  const tabs = layout.tabs.map((each) => {
-    if (each.id === sourceTab.id) return sourceTab;
-    if (each.id === targetTab.id) return targetTab;
-    return each;
-  });
-  return {...layout, tabs, current: targetTab.id};
+  return {...withTab(withTab(layout, sourceTab), targetTab), current: targetTab.id};
 }
 
 /** Sets a split's ratio, kept within 0.1 to 0.9. */
@@ -248,8 +199,7 @@ export function resize(layout, splitId, ratio) {
   for (const tab of layout.tabs) {
     const fitted = updateSplit(tab.root, splitId, (node) => (node.ratio === kept ? node : {...node, ratio: kept}));
     if (!fitted.changed) continue;
-    const updated = {...tab, root: fitted.node};
-    return {...layout, tabs: layout.tabs.map((each) => (each.id === tab.id ? updated : each))};
+    return withTab(layout, {...tab, root: fitted.node});
   }
   return layout;
 }
@@ -261,9 +211,7 @@ export function focusPane(layout, paneId) {
   const {tab} = found;
   const zoomed = tab.zoomed === paneId ? tab.zoomed : null;
   if (layout.current === tab.id && tab.focus === paneId && tab.zoomed === zoomed) return layout;
-  const updated = {...tab, focus: paneId, zoomed};
-  const tabs = layout.tabs.map((each) => (each.id === tab.id ? updated : each));
-  return {...layout, tabs, current: tab.id};
+  return {...withTab(layout, {...tab, focus: paneId, zoomed}), current: tab.id};
 }
 
 /** The pane next to PANEID in DIRECTION, or null. */
@@ -280,15 +228,14 @@ export function toggleZoom(layout, paneId) {
   const {tab} = found;
   const zoomed = tab.zoomed === paneId ? null : paneId;
   if (layout.current === tab.id && tab.focus === paneId && tab.zoomed === zoomed) return layout;
-  const updated = {...tab, focus: paneId, zoomed};
-  const tabs = layout.tabs.map((each) => (each.id === tab.id ? updated : each));
-  return {...layout, tabs, current: tab.id};
+  return {...withTab(layout, {...tab, focus: paneId, zoomed}), current: tab.id};
 }
 
 /** A new tab with one pane, holding SESSION when one is given. */
 export function newTab(layout, session = null) {
   const wanted = session == null ? null : copySession(session);
-  const base = wanted ? withoutSession(layout, sessionKey(wanted)) : layout;
+  const existing = wanted ? findSessionInLayout(layout, sessionKey(wanted)) : null;
+  const base = existing ? closePane(layout, existing.pane.id) : layout;
   const used = usedIdsOf(base);
   const pane = {kind: 'pane', id: newId(used), session: wanted};
   const tab = {id: newId(used), root: pane, focus: pane.id, zoomed: null};

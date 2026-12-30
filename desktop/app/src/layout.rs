@@ -72,18 +72,19 @@ fn read(path: &Path) -> Result<Option<serde_json::Value>, String> {
 
 /// A file from a newer app is copied to `layout.json.bak` before a save replaces it.
 fn keep_newer(path: &Path) -> Result<(), String> {
-    let text = match fs::read_to_string(path) {
+    let bytes = match fs::read(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         read => read.map_err(|error| error.to_string())?,
     };
-    if !is_newer(&text) {
+    if !is_newer(&bytes) {
         return Ok(());
     }
+    let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     replace(&backup_path(path), &text).map_err(|error| error.to_string())
 }
 
-fn is_newer(text: &str) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+fn is_newer(bytes: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
         return false;
     };
     value
@@ -195,6 +196,19 @@ mod tests {
         Layout::new(path.clone()).save(second.clone()).unwrap();
         assert_eq!(fs::read_to_string(&backup).unwrap(), newer);
         assert_eq!(Layout::new(path.clone()).load().layout, Some(second));
+        remove(&path);
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_reported_and_can_be_replaced() {
+        let root = folder();
+        let path = root.join("layout.json");
+        fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+        let loaded = Layout::new(path.clone()).load();
+        assert_eq!(loaded.layout, None);
+        assert!(loaded.problem.is_some());
+        Layout::new(path.clone()).save(sample()).unwrap();
+        assert_eq!(Layout::new(path.clone()).load().layout, Some(sample()));
         remove(&path);
     }
 

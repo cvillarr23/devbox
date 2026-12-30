@@ -425,6 +425,26 @@ test('toggleZoom shows a pane alone and onScreen and rects follow it', () => {
   assert.deepEqual(onScreen(back).sort(), [a, b].sort());
 });
 
+test('newTab with a session that is open elsewhere closes its old pane', () => {
+  let layout = open(fresh(), session('a'));
+  const aTab = layout.tabs[0].id;
+  layout = newTab(layout, session('b'));
+  const moved = newTab(layout, session('a'));
+  assert.equal(moved.tabs.length, 2);
+  assert.equal(
+    moved.tabs.some((tab) => tab.id === aTab),
+    false,
+  );
+  assert.equal(moved.current, moved.tabs[1].id);
+  assert.equal(walkPanes(moved.tabs[1].root)[0].session.uid, 'a');
+  assert.equal(sessionAt(moved, moved.tabs[0].focus).uid, 'b');
+
+  const single = newTab(open(fresh(), session('a')), session('a'));
+  assert.equal(single.tabs.length, 2);
+  assert.equal(single.tabs[0].root.session, null);
+  assert.equal(single.tabs[1].root.session.uid, 'a');
+});
+
 test('tabs: newTab, closeTab, showTab and moveTab', () => {
   const base = open(fresh(), session('a'));
   const first = base.tabs[0].id;
@@ -774,7 +794,7 @@ test('2000 random operations keep every rule, and parseLayout round-trips each',
     else if (roll < 0.32) next = split(layout, paneId, pick(sides), chance(0.8) ? randomSession() : null);
     else if (roll < 0.46) next = closePane(layout, paneId);
     else if (roll < 0.6) {
-      const target = pick(panes).id;
+      const target = pick(tabs.flatMap((each) => walkPanes(each.root))).id;
       next = movePane(layout, paneId, target, pick([...sides, 'center']));
     } else if (roll < 0.68 && splitIds.length) next = resize(layout, pick(splitIds), rng() * 1.4 - 0.2);
     else if (roll < 0.76) next = focusPane(layout, paneId);
