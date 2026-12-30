@@ -9,6 +9,14 @@ function seenItem(calls, onError) {
   return {id: 'seen', icon: 'check', label: 'Mark as seen', run};
 }
 
+/** OPEN is {newTab(), withChildren()}; a session with children gets the second too. */
+function openItems(node, open) {
+  const inTab = {id: 'new-tab', icon: 'panelOpen', label: 'Open in new tab', run: open.newTab};
+  if (!node.children?.length) return [inTab];
+  const tree = {id: 'tree', icon: 'splitRight', label: 'Open PM with its children', run: open.withChildren};
+  return [inTab, tree];
+}
+
 /** A child starts an agent, so a scratch shell has no child of its own. */
 function childItem(gateway, node, onStart) {
   return {id: 'child', icon: 'plus', label: 'New child session…', run: () => onStart(gateway, node)};
@@ -23,7 +31,7 @@ export function rowExtra({node, gateway, calls, onStart, onError}) {
 }
 
 /** The ⋯ of NODE's row. ONEND asks to end it; ONSTART asks for a child; ONERROR gets what went wrong. */
-export function RowMenu({node, gateway, onEnd, onError, onStart}) {
+export function RowMenu({node, gateway, open, onEnd, onError, onStart}) {
   const calls = callsFor(core, gateway.gateway);
   const extra = rowExtra({node, gateway: gateway.gateway, calls, onStart, onError});
   return html`
@@ -32,7 +40,7 @@ export function RowMenu({node, gateway, onEnd, onError, onStart}) {
       sessions=${gateway.nodes}
       calls=${calls}
       hide=${HIDDEN}
-      extra=${extra}
+      extra=${[...openItems(node, open), ...extra]}
       onKill=${onEnd}
       onError=${onError}
     />

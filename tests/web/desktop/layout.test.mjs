@@ -505,10 +505,11 @@ test('rects and borders describe splits in shares, with areas adding to 1', () =
   const lines = borders(layout.tabs[0]);
   assert.equal(lines.length, 2);
   const outer = lines.find((line) => line.id === root.id);
-  assert.deepEqual(outer, {id: root.id, axis: 'row', x: 0.5, y: 0, length: 1});
+  assert.deepEqual(outer, {id: root.id, axis: 'row', x: 0.5, y: 0, length: 1, from: 0, span: 1});
   const inner = lines.find((line) => line.id === splitB);
   assert.ok(closeTo(inner.x, 0.5) && closeTo(inner.y, 0.3) && closeTo(inner.length, 0.5));
   assert.equal(inner.axis, 'column');
+  assert.ok(closeTo(inner.from, 0) && closeTo(inner.span, 1));
 });
 
 test('onScreen and toConnect put the visible sessions first, then by tab order up to the limit', () => {

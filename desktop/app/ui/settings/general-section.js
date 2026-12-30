@@ -5,7 +5,7 @@ import {unreadableNotes} from './problems.js';
 
 const OPTIONS = [
   {value: 'overview', label: 'Overview'},
-  {value: 'last-session', label: 'The last session'},
+  {value: 'last-session', label: 'The last layout'},
 ];
 
 function Notes({notes}) {

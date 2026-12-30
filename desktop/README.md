@@ -1,6 +1,6 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens a session's terminal and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
@@ -8,7 +8,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/overview/` | The Overview page, its model, the sidebar row and the startup choice |
 | `app/ui/sidebar/` | Needs you, the session tree and their keys |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
-| `app/ui/layout/` | The window's layout as data: tabs, splits and panes, the operations on them and the file that keeps them. Only `core.js` talks to the Rust core |
+| `app/ui/layout/` | The window's tabs, splits and panes: the layout as data and the operations on it, the file that keeps it, its keys and what draws it. Only `core.js` talks to the Rust core |
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
@@ -89,13 +89,13 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last session. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 
 `settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's setting is in `[startup]` as `open_on` (`overview`, the default, or `last-session`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
 
-The last opened session is in `last-session.json`, next to `settings.toml`, as its gateway id and uid. With **Open the app on** set to the last session, a launch opens it if the gateway still lists that uid, and the Overview otherwise, including when it has ended. The window waits for the gateway's first full list before deciding.
+With **Open the app on** set to the last layout (`last-session` in the file), a launch shows the saved tabs and panes, and the Overview when there is nothing in them. It waits for no gateway: each pane says how its session is.
 
 ## Checks
 

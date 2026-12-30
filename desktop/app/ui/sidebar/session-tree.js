@@ -96,7 +96,10 @@ function Lead({level, stale}) {
   `;
 }
 
-function SessionRow({row, gateway, current, now, onOpen, onToggle, onEnd, onError, onStart}) {
+/** ACTIONS takes a session's {gateway, uid}; the row's menu takes none. */
+const menuOpen = (actions, key) => ({newTab: () => actions.newTab(key), withChildren: () => actions.withChildren(key)});
+
+function SessionRow({row, gateway, current, now, rowActions, onOpen, onToggle, onEnd, onError, onStart}) {
   const {node, open, childCount} = row;
   const {stale} = gateway;
   const rollup =
@@ -123,6 +126,7 @@ function SessionRow({row, gateway, current, now, onOpen, onToggle, onEnd, onErro
           <${RowMenu}
             node=${node}
             gateway=${gateway}
+            open=${menuOpen(rowActions, {gateway: gateway.gateway, uid: node.uid})}
             onEnd=${() => onEnd({gateway: gateway.gateway, uid: node.uid})}
             onError=${onError}
             onStart=${onStart}
@@ -143,7 +147,7 @@ function headOf({label, stale, lastSeen}) {
 }
 
 /** GATEWAY is the core's entry; ROWS is its `rowsOf`; OPENKEY is the `keyOf` the session in the pane. */
-export function GatewayTree({gateway, rows, openKey, now, onOpen, onToggle, onEnd, onError, onStart}) {
+export function GatewayTree({gateway, rows, openKey, now, rowActions, onOpen, onToggle, onEnd, onError, onStart}) {
   return html`
     <${RailGroup} label=${headOf(gateway)} count=${gateway.stale ? undefined : gateway.nodes.length}>
       ${rows.map(
@@ -154,6 +158,7 @@ export function GatewayTree({gateway, rows, openKey, now, onOpen, onToggle, onEn
             gateway=${gateway}
             current=${row.key === openKey}
             now=${now}
+            rowActions=${rowActions}
             onOpen=${onOpen}
             onToggle=${onToggle}
             onEnd=${onEnd}

@@ -64,3 +64,11 @@ test('a rail row as a dot keeps its title for screen readers, its state and its 
     /<span class="dx-sr">Fix login<\/span><span class="lead"><i>needs you<\/i><\/span><span class="ct"><b>3<\/b><\/span>/,
   );
 });
+
+test('a horizontal splitter says so and drags by the height', () => {
+  const at = [];
+  const vnode = Splitter({label: 'Resize panes', orientation: 'horizontal', value: 50, onDrag: (y) => at.push(y)});
+  assert.equal(vnode.props['aria-orientation'], 'horizontal');
+  vnode.props.onPointerMove({currentTarget: {hasPointerCapture: () => true}, pointerId: 1, clientX: 3, clientY: 7});
+  assert.deepEqual(at, [7]);
+});

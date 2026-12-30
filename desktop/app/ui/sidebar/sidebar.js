@@ -69,6 +69,7 @@ export function Sidebar({
   openKey,
   showingOverview,
   onOverview,
+  rowActions,
   onOpen,
   onStart,
   onNew,
@@ -100,6 +101,7 @@ export function Sidebar({
           rows=${rowsOf(gateway, memory, folded)}
           openKey=${openKey}
           now=${now}
+          rowActions=${rowActions}
           onOpen=${open}
           onToggle=${toggle}
           onEnd=${setEnding}

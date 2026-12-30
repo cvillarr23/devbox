@@ -24,11 +24,18 @@
   color: var(--muted);
 }
 .terminal-header > .dx-badge,
-.terminal-header > .dx-ibtn {
+.terminal-actions {
   flex: none;
 }
-.terminal-header > .dx-ibtn {
+.terminal-actions {
+  display: flex;
   margin-left: auto;
+}
+/* A narrow pane keeps zoom, settings and close; the keys still split it. */
+@container (max-width: 320px) {
+  .terminal-actions > [data-split] {
+    display: none;
+  }
 }
 .terminal-body {
   flex: 1;

@@ -118,7 +118,10 @@ export function treeRects(root) {
   return boxes;
 }
 
-/** The lines between the tree's splits: [{id, axis, x, y, length}], in tree order. */
+/**
+ * The lines between the tree's splits: [{id, axis, x, y, length, from, span}], in tree order. FROM and SPAN are
+ * where the split starts and how far it goes across the line, so that a place for the line gives its ratio.
+ */
 export function treeBorders(root) {
   const lines = [];
   geometry(root, 0, 0, 1, 1, null, lines);
@@ -132,13 +135,13 @@ function geometry(node, x, y, width, height, boxes, lines) {
   }
   if (node.axis === 'row') {
     const firstWidth = width * node.ratio;
-    lines?.push({id: node.id, axis: 'row', x: x + firstWidth, y, length: height});
+    lines?.push({id: node.id, axis: 'row', x: x + firstWidth, y, length: height, from: x, span: width});
     geometry(node.first, x, y, firstWidth, height, boxes, lines);
     geometry(node.second, x + firstWidth, y, width - firstWidth, height, boxes, lines);
     return;
   }
   const firstHeight = height * node.ratio;
-  lines?.push({id: node.id, axis: 'column', x, y: y + firstHeight, length: width});
+  lines?.push({id: node.id, axis: 'column', x, y: y + firstHeight, length: width, from: y, span: height});
   geometry(node.first, x, y, width, firstHeight, boxes, lines);
   geometry(node.second, x, y + firstHeight, width, height - firstHeight, boxes, lines);
 }

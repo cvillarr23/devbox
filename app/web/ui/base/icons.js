@@ -70,6 +70,10 @@ export const ICONS = {
     ['c', 12, 7.5, 1],
     ['c', 16, 10, 1],
   ],
+  splitRight: ['M3 3h18v18H3z', 'M12 3v18'],
+  splitDown: ['M3 3h18v18H3z', 'M3 12h18'],
+  zoom: ['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'],
+  unzoom: ['M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7'],
   dots: [
     ['c', 5, 12, 1],
     ['c', 12, 12, 1],
