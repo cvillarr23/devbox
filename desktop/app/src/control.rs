@@ -17,8 +17,9 @@ use devbox_desktop_cli::protocol::Call;
 use tauri::async_runtime::{block_on, spawn};
 use tauri::{AppHandle, Manager};
 
-use crate::attention::{raise, show_notice};
+use crate::attention::show_notice;
 use crate::gateways::Gateways;
+use crate::menu_bar;
 
 use methods::{Methods, Notifier, Shown, Window};
 use page::{Page, Replied};
@@ -57,6 +58,6 @@ impl Window for Desktop {
     }
 
     fn raise(&self) {
-        raise(&self.0);
+        menu_bar::show_window(&self.0);
     }
 }

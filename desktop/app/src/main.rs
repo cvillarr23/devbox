@@ -7,6 +7,7 @@ mod frame_time;
 mod gateways;
 mod keymap;
 mod layout;
+mod menu_bar;
 mod settings;
 mod terminal;
 #[cfg(target_os = "macos")]
@@ -34,7 +35,8 @@ fn main() -> ExitCode {
         return code;
     }
     // Tauri keeps only the last `invoke_handler`, so every command of the app is in this one list.
-    let builder = tauri::Builder::default()
+    // The single-instance plugin has to be the first one.
+    let builder = menu_bar::one_instance(tauri::Builder::default())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commands::gateways_watch,
@@ -86,6 +88,7 @@ fn main() -> ExitCode {
             clipboard::clipboard_read,
             clipboard::clipboard_write,
             frame_time::frame_time,
+            menu_bar::app_quit,
             #[cfg(debug_assertions)]
             csp_check::csp_check_report,
         ])
@@ -98,6 +101,7 @@ fn main() -> ExitCode {
             }
         })
         .on_menu_event(on_menu_event)
+        .on_window_event(menu_bar::on_window_event)
         .setup(|app| {
             let config = config_dir(app)?;
             app.manage(Settings::new(config.join("settings.toml")));
@@ -117,9 +121,20 @@ fn main() -> ExitCode {
     #[cfg(debug_assertions)]
     let builder = csp_check::install(builder);
     builder
-        .run(tauri::generate_context!())
-        .expect("the app failed to start");
+        .build(tauri::generate_context!())
+        .expect("the app failed to start")
+        .run(on_run_event);
     ExitCode::SUCCESS
+}
+
+/// A click on the Dock icon brings a closed window back.
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    #[cfg(target_os = "macos")]
+    if let tauri::RunEvent::Reopen { .. } = event {
+        menu_bar::show_window(app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, event);
 }
 
 /// The macOS app menu's Settings… item tells the page to open the Settings page.
@@ -164,6 +179,7 @@ fn start_attention(app: &App) {
         return;
     }
     attention::start(app.handle());
+    menu_bar::start(app.handle());
 }
 
 /// The CSP check leaves the socket to the user's own app.

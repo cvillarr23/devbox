@@ -292,3 +292,10 @@ test('a failed startup save keeps the chosen value and reports the error', async
     core.restore();
   }
 });
+
+test('the general section can end the app, which closing the window doesn’t', () => {
+  const out = render(html`
+    <${GeneralSection} />
+  `);
+  assert.match(out, /<button[^>]*>.*Quit Devbox Desktop/s);
+});

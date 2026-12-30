@@ -1,6 +1,6 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits, answers their prompts on cards, shows and sends their messages and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits, answers their prompts on cards, shows and sends their messages, has a Settings page and stays in the menu bar with its window closed; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
@@ -15,6 +15,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
 | `app/src/control*`, `crates/cli/` | The [control socket](docs/control.md) for scripts, and the `devbox-desktop` command that uses it. The crate holds the protocol that both share |
+| `app/src/menu_bar*` | The menu bar item, the closed window and the single instance. The page has no part in it |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
 | `packaging/`, `scripts/release.sh` | The Arch package, and the steps of a [release](../docs/operations/README.md#releasing-the-desktop-app) |
@@ -151,7 +152,8 @@ To build an app to install: `npx tauri build --bundles app` on macOS (`target/re
 
 ## The terminal
 
-- Closing a pane, a tab or the app only detaches. The session goes on.
+- Closing a pane or a tab, or quitting the app, only detaches. The session goes on.
+- While the window is closed, every terminal counts as hidden, so another viewer of a session isn't held at its size.
 - When the connection drops, the last screen stays, dimmed and without typing, until the new one arrives.
 - An idle terminal can become view-only when the session is used elsewhere. It then shows the session at its own size, scaled to fit, until you type, click or scroll in it.
 - Terminals stay connected while you look at another one, at most 16 in the whole app: one more closes the one you looked at least recently. When somebody else opens the session of a hidden terminal, the terminal lets go, so that the session gets the other window's size. It connects again when you return or when nobody else uses the session.
@@ -216,9 +218,24 @@ The Linux packages put the command on `PATH`; an AppImage takes the same command
 sudo ln -s "/Applications/Devbox Desktop.app/Contents/MacOS/devbox-desktop" /usr/local/bin/devbox-desktop
 ```
 
+## The menu bar item and the closed window
+
+Closing the window hides it. The connections, the notifications and the count go on. A click on the Dock icon (macOS) or a second launch shows it again; there is only one instance of the app.
+
+The item in the menu bar (the tray, on Linux) shows the number of sessions that need you, the same number as the badge. At 0 it is the icon alone. Its menu has:
+
+- One row for each of those sessions, the longest waiting first: title, reason, age and gateway. A click opens the window on that session. The menu never approves or denies anything. Ages can be up to 30 seconds old.
+- **Open Devbox Desktop**.
+- **Pause for 1 hour**, which drops notifications for an hour: they aren't sent afterwards. The count stays. While paused the item reads **Resume** with the minutes left. Quitting the app ends the pause.
+- **Quit**, which ends the app and closes every connection. It never ends a session.
+
+**Where there is no item**, the app still runs on with its window closed, notifications still come, and launching it again shows the window. GNOME has no such items unless an extension adds them, and the app can't tell that its item is not shown. Quit from **Settings → General → Quit Devbox Desktop**.
+
+Linux shows the item through `libayatana-appindicator3`, which the `.deb` and the `PKGBUILD` depend on. Without the library the app logs that there is no item and runs on.
+
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout, and **Answer prompts on cards**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows; the Keymap section lists the active bindings and the file's problems and has Reload and Keyboard shortcuts. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout, and **Answer prompts on cards**, and has **Quit Devbox Desktop**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows; the Keymap section lists the active bindings and the file's problems and has Reload and Keyboard shortcuts. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 

@@ -85,7 +85,7 @@ This is version 1. A request is one line of JSON, and so is its answer. A connec
 
 **A pane** has `id`, `tab`, `session` (`gateway`, `uid`, `title`, or `null` when it is empty), `focused` and `on_screen`. `on_screen` is false in another tab, behind a zoomed pane, and while the Overview or Settings is in front. An id stays the same for the life of the pane.
 
-**`notify`** follows your quiet hours and what the system allows; `reason` then says why nothing was shown. The notification ends with "Sent by a script". A title has at most 100 characters and a body 500.
+**`notify`** follows your quiet hours, a pause from the menu bar item and what the system allows; `reason` then says why nothing was shown. The notification ends with "Sent by a script". A title has at most 100 characters and a body 500.
 
 | Error code | Means |
 |---|---|

@@ -1,8 +1,9 @@
-// The General section: what the app opens on at launch, and whether prompts show as cards.
+// The General section: what the app opens on at launch, whether prompts show as cards, and Quit.
 import {html, useEffect, useState, Button, Field, Select, Switch} from 'devbox/ui';
 import {promptSettings} from '../prompts/settings.js';
 import {startup} from './startup.js';
 import {unreadableNotes} from './problems.js';
+import {core as app} from './app-core.js';
 
 const OPTIONS = [
   {value: 'overview', label: 'Overview'},
@@ -61,6 +62,30 @@ function StoreErrors({loadFailure, failed, retry}) {
   `;
 }
 
+/** Where there is no menu bar item, as on GNOME, this is the way to end the app. */
+function Quit() {
+  const [failed, setFailed] = useState(null);
+  const quit = () => {
+    setFailed(null);
+    app.quit().catch(setFailed);
+  };
+  return html`
+    <${Field}
+      id="general-quit"
+      label="Quit"
+      hint="Closing the window keeps the app running. Quitting stops notifications and closes every connection; sessions go on."
+    >
+      <${Button} id="general-quit" onClick=${quit}>Quit Devbox Desktop<//>
+    <//>
+    ${
+      failed &&
+      html`
+        <p class="dx-note err" role="alert">The app didn’t quit: ${String(failed)}</p>
+      `
+    }
+  `;
+}
+
 export function GeneralSection() {
   const start = useStore(startup);
   const cards = useStore(promptSettings);
@@ -87,5 +112,6 @@ export function GeneralSection() {
       />
     <//>
     <${StoreErrors} ...${cards} />
+    <${Quit} />
   `;
 }

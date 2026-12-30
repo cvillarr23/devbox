@@ -34,7 +34,7 @@
     },
     "linux": {
       "deb": {
-        "depends": ["libwebkit2gtk-4.1-0 (>= 2.50)"],
+        "depends": ["libwebkit2gtk-4.1-0 (>= 2.50)", "libayatana-appindicator3-1"],
         "files": { "/usr/share/doc/devbox-desktop/copyright": "../../LICENSE" }
       }
     }

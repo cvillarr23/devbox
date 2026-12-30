@@ -155,8 +155,9 @@ jobs:
         with:
           name: release
           path: dist
-      # Without WebKitGTK, so that the AppImage has to bring its own.
-      - run: pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xwininfo imagemagick mesa ttf-dejavu which
+      # Without WebKitGTK, so that the AppImage has to bring its own. The MIME database is on every desktop, and
+      # GTK needs it to read the menu bar item's PNG.
+      - run: pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xwininfo imagemagick mesa ttf-dejavu which shared-mime-info
       - name: Install the AppImage
         if: matrix.package == 'AppImage'
         run: |
@@ -165,7 +166,7 @@ jobs:
       - name: Build and install the PKGBUILD
         if: matrix.package == 'PKGBUILD'
         run: |
-          pacman -S --noconfirm --needed base-devel webkit2gtk-4.1 gtk3
+          pacman -S --noconfirm --needed base-devel webkit2gtk-4.1 gtk3 libayatana-appindicator
           useradd -m builder
           # makepkg takes a source that lies beside the PKGBUILD instead of downloading it.
           install -o builder -d /tmp/package
