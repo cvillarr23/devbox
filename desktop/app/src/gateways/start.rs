@@ -88,7 +88,11 @@ impl Gateways {
         self.connected(id)
     }
 
-    pub async fn session_create(&self, id: &str, request: StartRequest) -> Result<Created, Problem> {
+    pub async fn session_create(
+        &self,
+        id: &str,
+        request: StartRequest,
+    ) -> Result<Created, Problem> {
         let gateway = self.gateway(id)?;
         let session = gateway.create(&request.new_session()?).await?;
         Ok(Created {

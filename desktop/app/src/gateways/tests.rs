@@ -674,9 +674,11 @@ async fn starting_a_session_creates_and_spawns_on_the_right_paths() {
     while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
         changes.changed().await.unwrap();
     }
-    let created = serde_json::to_value(app.session_create(&id, start("fresh")).await.unwrap()).unwrap();
+    let created =
+        serde_json::to_value(app.session_create(&id, start("fresh")).await.unwrap()).unwrap();
     assert_eq!(created, json!({"gateway": id, "uid": "u-new"}));
-    let spawned = serde_json::to_value(app.session_spawn(&id, None, start("agent")).await.unwrap()).unwrap();
+    let spawned =
+        serde_json::to_value(app.session_spawn(&id, None, start("agent")).await.unwrap()).unwrap();
     assert_eq!(
         spawned,
         json!({"gateway": id, "uid": "u-new", "warning": null})
@@ -704,7 +706,10 @@ async fn a_child_is_sent_the_parents_present_name_and_an_ended_parent_starts_not
     while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
         changes.changed().await.unwrap();
     }
-    let spawned = app.session_spawn(&id, Some("u1"), start("kid")).await.unwrap();
+    let spawned = app
+        .session_spawn(&id, Some("u1"), start("kid"))
+        .await
+        .unwrap();
     assert_eq!(serde_json::to_value(spawned).unwrap()["uid"], "u-new");
     assert_eq!(server.bodies.lock().unwrap()[0]["parent"], "api");
     let before = server.seen.lock().unwrap().len();
@@ -722,7 +727,8 @@ async fn a_failed_uid_read_after_a_spawn_is_not_an_error() {
     let id = app.add(server.with_token(TOKEN)).await.unwrap();
     connected(&app, &id).await;
     server.set(|settings| settings.spawn_warning = Some("The spending limit is close."));
-    let spawned = serde_json::to_value(app.session_spawn(&id, None, start("hidden")).await.unwrap()).unwrap();
+    let spawned =
+        serde_json::to_value(app.session_spawn(&id, None, start("hidden")).await.unwrap()).unwrap();
     assert_eq!(
         spawned,
         json!({"gateway": id, "uid": null, "warning": "The spending limit is close."})
