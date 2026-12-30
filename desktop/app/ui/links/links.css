@@ -1,0 +1,31 @@
+/* The toasts for links that agents open, in the window's corner with its other notices. */
+.link-toasts {
+  display: grid;
+  gap: var(--s-3);
+}
+.link-toast {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-3) var(--s-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  box-shadow: var(--shadow-2);
+}
+.link-toast-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--s-3);
+}
+.link-toast-head > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.link-toast .link-toast-url {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

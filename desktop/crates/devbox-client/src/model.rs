@@ -544,6 +544,28 @@ model! {
     }
 }
 
+open_enum! {
+    /// Where a link is that wasn't opened yet: nobody has it, a viewer is opening it, or a viewer couldn't.
+    LinkStatus {
+        Pending = "pending",
+        Claimed = "claimed",
+        Blocked = "blocked",
+    }
+}
+
+model! {
+    /// A link that an agent asked the viewer to open.
+    Link {
+        id: String,
+        /// The session's name.
+        session: String,
+        url: String,
+        status: LinkStatus,
+        /// Whether the viewer that asked can claim it now.
+        can_claim: bool,
+    }
+}
+
 model! {
     /// An agent asked the viewer to open a link.
     LinkEvent {

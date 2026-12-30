@@ -40,6 +40,8 @@ import {actionBody, nudgeMessage, tellPmMessage} from '/static/ui/session/attent
 import {Sidebar, useMemory, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
+import {LinkToasts} from './links/link-toasts.js';
+import {useLinks} from './links/use-links.js';
 import {OverviewPage} from './overview/overview-page.js';
 import {useOpenOn, useView} from './overview/use-view.js';
 import {SettingsPage} from './settings/settings-page.js';
@@ -156,6 +158,7 @@ function Window() {
   };
   const panes = useWindowLayout(gateways, uncovered, reveal);
   useControl({panes, gateways, reveal});
+  const links = useLinks(panes.layout);
   useOpenOn(view, panes.layout);
   // With nothing in the panes the Overview stands in for them.
   const showingPanes = inPanes && panes.welcome === false;
@@ -405,8 +408,11 @@ function Window() {
           onAdd=${() => open('add')}
         />
       </main>
-      <div class="window-action-error">
-        <${ActionError} text=${actionError} onDismiss=${() => setActionError('')} />
+      <div class="window-notices">
+        <${LinkToasts} ...${links} />
+        <div class="window-action-error">
+          <${ActionError} text=${actionError} onDismiss=${() => setActionError('')} />
+        </div>
       </div>
       ${
         dialog &&

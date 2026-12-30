@@ -1,5 +1,6 @@
-// The General section: what the app opens on at launch, whether prompts show as cards, and Quit.
+// The General section: what the app opens on at launch, whether prompts show as cards, whose links open, and Quit.
 import {html, useEffect, useState, Button, Field, Select, Switch} from 'devbox/ui';
+import {linkSettings} from '../links/settings.js';
 import {promptSettings} from '../prompts/settings.js';
 import {startup} from './startup.js';
 import {unreadableNotes} from './problems.js';
@@ -8,6 +9,12 @@ import {core as app} from './app-core.js';
 const OPTIONS = [
   {value: 'overview', label: 'Overview'},
   {value: 'last-session', label: 'The last layout'},
+];
+
+const CLAIM_FOR = [
+  {value: 'panes', label: 'Sessions in a pane'},
+  {value: 'all', label: 'All sessions'},
+  {value: 'none', label: 'No sessions'},
 ];
 
 /** STORE's {values, problems, loadFailure}, with {failed, change, retry} for saving. */
@@ -28,10 +35,13 @@ function useStore(store) {
   return {...state, failed, change, retry: () => change(state.values)};
 }
 
-/** Both settings are in one file. Saving either makes it readable, so both must still say that it isn't. */
-function notesOf(one, other) {
-  const file = one.problems.file && other.problems.file;
-  return unreadableNotes({file, keys: [...one.problems.keys, ...other.problems.keys]});
+/** The settings are in one file. Saving any makes it readable, so all must still say that it isn't. */
+function notesOf(stores) {
+  const problems = stores.map((store) => store.problems);
+  return unreadableNotes({
+    file: problems.every((problem) => problem.file),
+    keys: problems.flatMap((problem) => problem.keys),
+  });
 }
 
 function Notes({notes}) {
@@ -89,8 +99,9 @@ function Quit() {
 export function GeneralSection() {
   const start = useStore(startup);
   const cards = useStore(promptSettings);
+  const links = useStore(linkSettings);
   return html`
-    <${Notes} notes=${notesOf(start, cards)} />
+    <${Notes} notes=${notesOf([start, cards, links])} />
     <${Field} id="general-open-on" label="Open the app on" hint="The app opens here when it starts.">
       <${Select}
         id="general-open-on"
@@ -112,6 +123,19 @@ export function GeneralSection() {
       />
     <//>
     <${StoreErrors} ...${cards} />
+    <${Field}
+      id="general-links"
+      label="Open links from agents"
+      hint="A link that an agent opens for you goes to your browser, for these sessions. The dashboard can still open the others."
+    >
+      <${Select}
+        id="general-links"
+        value=${links.values.claimFor}
+        options=${CLAIM_FOR}
+        onChange=${(claimFor) => links.change({claimFor})}
+      />
+    <//>
+    <${StoreErrors} ...${links} />
     <${Quit} />
   `;
 }

@@ -41,6 +41,9 @@ const CHECK: Duration = Duration::from_secs(60);
 /// How many sessions can start to need the user before the app has taken them.
 const ENTERED: usize = 64;
 
+/// How many links can come before the app has taken them.
+const ANNOUNCED: usize = 64;
+
 /// Cheap to clone; the clones are the same gateways.
 #[derive(Clone)]
 pub struct Gateways {
@@ -53,6 +56,7 @@ struct Inner {
     check: Duration,
     changes: watch::Sender<()>,
     entered: broadcast::Sender<Key>,
+    announced: broadcast::Sender<(Key, String)>,
     entries: Mutex<Vec<Entry>>,
     /// Why `gateways.toml` could not be read. It is never written then, so nothing in it gets lost.
     unreadable: Option<String>,
@@ -169,6 +173,7 @@ impl Gateways {
                 check,
                 changes: watch::Sender::new(()),
                 entered: broadcast::Sender::new(ENTERED),
+                announced: broadcast::Sender::new(ANNOUNCED),
                 entries: Mutex::default(),
                 unreadable,
                 watcher: Mutex::default(),
@@ -211,6 +216,16 @@ impl Gateways {
     /// Hears of each session that a gateway says started to need the user.
     pub fn entered(&self) -> broadcast::Receiver<Key> {
         self.inner.entered.subscribe()
+    }
+
+    /// Hears of each link that an agent asked a viewer to open, by its session and id.
+    pub fn announced(&self) -> broadcast::Receiver<(Key, String)> {
+        self.inner.announced.subscribe()
+    }
+
+    /// The sessions with links that wait for a viewer, and the links' ids. A gateway out of reach has none.
+    pub fn waiting_links(&self) -> Vec<(Key, Vec<String>)> {
+        self.entries().iter().flat_map(waiting_links).collect()
     }
 
     /// Every gateway as the notifications and the badge see it.
@@ -336,6 +351,7 @@ impl Gateways {
         let signals = Signals {
             changes: self.inner.changes.clone(),
             entered: self.inner.entered.clone(),
+            announced: self.inner.announced.clone(),
         };
         Entry {
             connection: Connection::open(&saved, token, self.inner.check, signals),
@@ -482,6 +498,23 @@ fn watched(entry: &Entry) -> Watched {
         stale,
         complete,
         nodes: known_nodes(sessions),
+    })
+}
+
+/// Each session of the gateway with the ids of its waiting links.
+fn waiting_links(entry: &Entry) -> Vec<(Key, Vec<String>)> {
+    let gateway = &entry.saved.id;
+    let of_session = |node: &Node| {
+        let session = Key {
+            gateway: gateway.clone(),
+            uid: node.uid.clone(),
+        };
+        (session, node.link_ids.clone())
+    };
+    let has_links = |node: &&Node| !node.uid.is_empty() && !node.link_ids.is_empty();
+    entry.connection.watched(|stale, _, sessions| {
+        let waiting = sessions.nodes().filter(|node| !stale && has_links(node));
+        waiting.map(of_session).collect()
     })
 }
 

@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use devbox_client::model;
+use devbox_client::model::{self, LinkEvent};
 use devbox_client::{Auth, Error, Event, Gateway, Info, Secret, State, StreamStatus};
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
@@ -122,6 +122,8 @@ pub struct Signals {
     pub changes: watch::Sender<()>,
     /// Hears of each session that the gateway says started to need the user.
     pub entered: broadcast::Sender<Key>,
+    /// Hears of each link that waits for a viewer, with its id.
+    pub announced: broadcast::Sender<(Key, String)>,
 }
 
 /// What a connection's task writes and everybody else reads. A new connection gets a new one, so that a task
@@ -145,12 +147,24 @@ impl Shared {
     }
 
     /// An event names its session, which the app knows by uid.
-    fn entered(&self, name: &str) {
+    fn key(&self, name: &str) -> Option<Key> {
         let uid = self.read().sessions.by_name(name).map(|n| n.uid.clone());
-        if let Some(uid) = uid.filter(|uid| !uid.is_empty()) {
-            let gateway = self.gateway.clone();
+        let uid = uid.filter(|uid| !uid.is_empty())?;
+        let gateway = self.gateway.clone();
+        Some(Key { gateway, uid })
+    }
+
+    fn entered(&self, name: &str) {
+        if let Some(session) = self.key(name) {
             // Nobody listens in the tests and under the CSP check.
-            let _ = self.signals.entered.send(Key { gateway, uid });
+            let _ = self.signals.entered.send(session);
+        }
+    }
+
+    /// A session that the app doesn't know yet lists the link in its node.
+    fn announced(&self, link: LinkEvent) {
+        if let Some(session) = self.key(&link.session) {
+            let _ = self.signals.announced.send((session, link.id));
         }
     }
 
@@ -344,6 +358,7 @@ async fn follow(client: &Gateway, check: Duration, shared: &Shared) -> End {
             Some(Event::Connection(StreamStatus::MissingFeature)) | None => return End::TooOld,
             Some(Event::Connection(_)) => {}
             Some(Event::Attention(entered)) => shared.entered(&entered.session),
+            Some(Event::Link(link)) => shared.announced(link),
             Some(event) => {
                 doubt.hear(&event);
                 shared.update(|live| {
