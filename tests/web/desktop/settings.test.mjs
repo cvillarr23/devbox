@@ -11,12 +11,17 @@ const {sections} = await load('sections.js');
 const {unreadableNotes} = await load('problems.js');
 const {SettingsPage} = await load('settings-page.js');
 const {TerminalSection} = await load('terminal-section.js');
+const {GeneralSection} = await load('general-section.js');
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 function stubCore() {
   const saves = [];
+  const startupSaves = [];
   let finishLoad;
   let failLoad;
+  let finishStartupLoad;
+  let failStartupLoad;
+  let startupSaveError = null;
   globalThis.window = {
     __TAURI__: {
       core: {
@@ -30,14 +35,28 @@ function stubCore() {
             saves.push(args.settings);
             return Promise.resolve({settings: args.settings, unreadable: {file: false, keys: []}});
           }
+          if (name === 'startup_settings')
+            return new Promise((resolve, reject) => {
+              finishStartupLoad = resolve;
+              failStartupLoad = reject;
+            });
+          if (name === 'startup_settings_save') {
+            if (startupSaveError) return Promise.reject(startupSaveError);
+            startupSaves.push(args.settings);
+            return Promise.resolve({settings: args.settings, unreadable: {file: false, keys: []}});
+          }
         },
       },
     },
   };
   return {
     saves,
+    startupSaves,
     finishLoad: (answer) => finishLoad(answer),
     failLoad: (error) => failLoad(error),
+    finishStartupLoad: (answer) => finishStartupLoad(answer),
+    failStartupLoad: (error) => failStartupLoad(error),
+    failStartupSave: (error) => (startupSaveError = error),
     restore: () => delete globalThis.window,
   };
 }
@@ -47,10 +66,17 @@ const freshSettings = async (tag) => {
   return (await import(`${path}?${tag}`)).settings;
 };
 
+const freshStartup = async (tag) => {
+  const path = new URL('../../../desktop/app/ui/settings/startup.js', import.meta.url).href;
+  return (await import(`${path}?${tag}`)).startup;
+};
+
 test('the settings sections are a list of unique ids, each with a title and a module', () => {
   const ids = sections.map((section) => section.id);
+  assert.ok(ids.includes('general'));
   assert.ok(ids.includes('terminal'));
   assert.ok(ids.includes('gateways'));
+  assert.equal(ids[0], 'general');
   assert.equal(new Set(ids).size, ids.length);
   for (const section of sections) {
     assert.equal(typeof section.title, 'string');
@@ -70,6 +96,8 @@ test('an unreadable key is named, and a whole broken file has its own note', () 
   assert.match(keys[0].text, /Font size/);
   assert.match(keys[1].text, /terminal\.option_as_meta/);
   assert.match(keys[1].text, /Option as Meta/);
+  const startup = unreadableNotes({file: false, keys: ['startup.open_on']});
+  assert.match(startup[0].text, /Open the app on/);
 });
 
 test('a readable file with usable values has nothing to say', () => {
@@ -172,6 +200,61 @@ test('a change made before a failed read saves over the defaults', async (t) => 
     assert.deepEqual(settings.get(), expected);
     assert.deepEqual(core.saves, [expected]);
     assert.equal(error, null);
+  } finally {
+    core.restore();
+  }
+});
+
+test('the general section picks what the app opens on', () => {
+  const out = render(html`
+    <${GeneralSection} />
+  `);
+  assert.match(out, /for="general-open-on"/);
+  assert.match(out, /Open the app on/);
+  assert.match(out, /value="overview"/);
+  assert.match(out, /value="last-session"/);
+  assert.match(out, /The last session/);
+});
+
+test('the startup store loads, saves and keeps a change made before the read', async () => {
+  const core = stubCore();
+  try {
+    const startup = await freshStartup('answer');
+    const loading = startup.load();
+    core.finishStartupLoad({settings: {openOn: 'last-session'}, unreadable: {file: false, keys: []}});
+    await loading;
+    assert.deepEqual(startup.get(), {openOn: 'last-session'});
+    let error = 'not saved yet';
+    startup.change({openOn: 'overview'}, (failed) => (error = failed));
+    await settle();
+    assert.equal(error, null);
+    assert.deepEqual(core.startupSaves.at(-1), {openOn: 'overview'});
+
+    const racing = await freshStartup('race');
+    const pending = racing.load();
+    racing.change({openOn: 'last-session'}, () => {});
+    core.finishStartupLoad({settings: {openOn: 'overview'}, unreadable: {file: false, keys: []}});
+    await pending;
+    await settle();
+    assert.deepEqual(core.startupSaves.at(-1), {openOn: 'last-session'});
+  } finally {
+    core.restore();
+  }
+});
+
+test('a failed startup save keeps the chosen value and reports the error', async () => {
+  const core = stubCore();
+  try {
+    const startup = await freshStartup('failed-save');
+    const loading = startup.load();
+    core.finishStartupLoad({settings: {openOn: 'overview'}, unreadable: {file: false, keys: []}});
+    await loading;
+    core.failStartupSave(new Error('disk full'));
+    let error = null;
+    startup.change({openOn: 'last-session'}, (failed) => (error = failed));
+    await settle();
+    assert.match(String(error), /disk full/);
+    assert.deepEqual(startup.get(), {openOn: 'last-session'});
   } finally {
     core.restore();
   }

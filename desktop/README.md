@@ -1,16 +1,23 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens a session's terminal and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens a session's terminal and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
 | `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
+| `app/ui/overview/` | The Overview page, its model, the sidebar row and the startup choice |
 | `app/ui/sidebar/` | Needs you, the session tree and their keys |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
 | `app/ui/layout/` | The window's layout as data: tabs, splits and panes, the operations on them and the file that keeps them. Only `core.js` talks to the Rust core |
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
+
+## The Overview
+
+The app opens on the Overview: every project (a top-level session with children) and every other top-level session, over all gateways. Shells are left out. A card shows its gateway, work item, attention reason and steps; a project also shows its roll-up counts. A card moves only when its level changes. A gateway that is out of reach keeps its cards, greyed, with the time it was last seen.
+
+A click or Enter opens the session. The Overview row at the top of the sidebar returns to the page without closing the open terminals. The page reads the session snapshots the core already sends and calls no gateway.
 
 ## The sidebar
 
@@ -76,17 +83,19 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 - An idle terminal can become view-only when the session is used elsewhere. It then shows the session at its own size, scaled to fit, until you type, click or scroll in it.
 - Terminals stay connected while you look at another one, at most 16 in the whole app: one more closes the one you looked at least recently. When somebody else opens the session of a hidden terminal, the terminal lets go, so that the session gets the other window's size. It connects again when you return or when nobody else uses the session.
 - While you type, devbox holds back what it would type into the session itself.
-- The settings button in the header opens Settings at Terminal: font, font size and Option as Meta. A change applies to every open terminal at once.
+- The settings button in the header opens Settings at General. The Terminal section has font, font size and Option as Meta; a change applies to every open terminal at once.
 - On macOS the app turns WebKit's limit of 60 frames a second off, so that typing stays fast when macOS draws at half rate. At the start it logs whether WebKit had that switch, and the time between frames.
 - Copy and paste are Cmd+C and Cmd+V on macOS, and Ctrl+Shift+C and Ctrl+Shift+V on Linux. A program in the terminal can copy text (OSC 52), but it can't read the clipboard.
 
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last session. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 
-`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. It holds the Terminal section's settings in the table `[terminal]`, as `font_family`, `font_size` and `option_as_meta`. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
+`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's setting is in `[startup]` as `open_on` (`overview`, the default, or `last-session`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
+
+The last opened session is in `last-session.json`, next to `settings.toml`, as its gateway id and uid. With **Open the app on** set to the last session, a launch opens it if the gateway still lists that uid, and the Overview otherwise, including when it has ended. The window waits for the gateway's first full list before deciding.
 
 ## Checks
 

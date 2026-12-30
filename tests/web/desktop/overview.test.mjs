@@ -183,3 +183,31 @@ test('the Overview row is current only while the Overview is shown', () => {
   assert.match(row(true), /aria-current="true"/);
   assert.doesNotMatch(row(false), /aria-current/);
 });
+
+const startup = await load('startup-model.js');
+const choice = (changes) => startup.startupChoice({openOn: 'last-session', last: null, gateways: [], ...changes});
+
+test('startup waits for the settings and the first session snapshot', () => {
+  assert.equal(choice({openOn: null}), 'wait');
+  assert.equal(choice({gateways: null, last: {gateway: 'g1', uid: 'u'}}), 'wait');
+});
+
+test('startup opens the Overview by default, or with no saved session', () => {
+  assert.equal(choice({openOn: 'overview'}), 'overview');
+  assert.equal(choice({last: null}), 'overview');
+});
+
+test('startup opens the saved session when its gateway has it, even offline', () => {
+  const last = {gateway: 'g1', uid: 'uid-a'};
+  assert.equal(choice({last, gateways: [gateway([node('a')])]}), 'session');
+  assert.equal(choice({last, gateways: [gateway([node('a')], {stale: true})]}), 'session');
+  assert.equal(choice({last, gateways: [gateway([node('a')], {gateway: 'g2'})]}), 'overview');
+});
+
+test('startup opens the Overview when the session ended, but waits while the list is incomplete', () => {
+  const last = {gateway: 'g1', uid: 'uid-gone'};
+  assert.equal(choice({last, gateways: [gateway([node('a')], {complete: false})]}), 'wait');
+  assert.equal(choice({last, gateways: [gateway([node('a')], {complete: true})]}), 'overview');
+  assert.equal(choice({last, gateways: [gateway([node('a')], {complete: false, stale: true})]}), 'overview');
+  assert.equal(choice({last, gateways: [gateway([node('a')], {gateway: 'g2'})]}), 'overview');
+});

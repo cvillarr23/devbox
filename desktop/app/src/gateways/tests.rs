@@ -388,6 +388,7 @@ async fn the_page_gets_the_sessions_of_every_gateway() {
     for (sessions, id) in shown.iter().zip(ids) {
         assert_eq!(sessions.gateway, id);
         assert_eq!((sessions.stale, sessions.last_seen), (false, None));
+        assert!(sessions.complete);
         let node = &sessions.nodes[0];
         assert_eq!((node.uid.as_str(), node.name.as_str()), ("u1", "api"));
     }
@@ -407,6 +408,7 @@ async fn a_gateway_that_goes_away_keeps_its_sessions_and_says_when_it_was_seen()
     wait(&app, &id, |status| status.is_stale()).await;
     let sessions = app.sessions().remove(0);
     assert!(sessions.stale);
+    assert!(!sessions.complete);
     assert!(sessions.last_seen.is_some());
     assert_eq!(sessions.nodes[0].uid, "u1");
 }

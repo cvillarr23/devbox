@@ -5,7 +5,7 @@ import {clock} from '../gateways/gateways-model.js';
 import {overviewOf} from './overview-model.js';
 
 const TICK = 30000;
-const NESTED = 'a, button, input, select, textarea, [role="button"]';
+const NESTED = 'a[href], button, input, select, textarea, [role="button"]';
 
 function useNow() {
   const [now, setNow] = useState(Date.now);
@@ -46,7 +46,12 @@ function Tile({card, onOpen}) {
     >
       <div class="overview-tile-hd">
         <span class="overview-gateway">${card.gatewayLabel}</span>
-        ${card.rollup && html`<${RollupBadge} rollup=${card.rollup} />`}
+        ${
+          card.rollup &&
+          html`
+            <${RollupBadge} rollup=${card.rollup} />
+          `
+        }
       </div>
       ${
         card.stale &&

@@ -1,8 +1,9 @@
 //! `settings.toml`: the app's own settings, next to `gateways.toml`. No secret goes in here.
 //!
 //! The terminal's are in the table `terminal`: `font_family` (text), `font_size` (pixels) and `option_as_meta`
-//! (true or false). A key that is unknown stays in the file, so an older app doesn't delete what a newer one
-//! saved. A value that can't be used counts as not set, and the answer names it.
+//! (true or false). Startup has the table `startup` with `open_on` (`overview` or `last-session`). A key that
+//! is unknown stays in the file, so an older app doesn't delete what a newer one saved. A value that can't be
+//! used counts as not set, and the answer names it.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -17,6 +18,7 @@ use toml::{Table, Value};
 use crate::gateways::replace;
 
 const TERMINAL: &str = "terminal";
+const STARTUP: &str = "startup";
 const FONT_SIZES: RangeInclusive<i64> = 6..=40;
 
 /// How every terminal is drawn, and what its Option key does.
@@ -40,6 +42,39 @@ impl Default for TerminalSettings {
     }
 }
 
+/// What the app opens on at launch.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpenOn {
+    #[default]
+    Overview,
+    LastSession,
+}
+
+impl OpenOn {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "overview" => Some(Self::Overview),
+            "last-session" => Some(Self::LastSession),
+            _ => None,
+        }
+    }
+
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::LastSession => "last-session",
+        }
+    }
+}
+
+/// What the app opens on.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupSettings {
+    open_on: OpenOn,
+}
+
 /// What in `settings.toml` could not be used: the whole file, or named keys such as `terminal.font_size`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Unreadable {
@@ -51,6 +86,13 @@ pub struct Unreadable {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SettingsAnswer {
     settings: TerminalSettings,
+    unreadable: Unreadable,
+}
+
+/// The startup settings as the core read them, with any value or file that could not be read.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StartupAnswer {
+    settings: StartupSettings,
     unreadable: Unreadable,
 }
 
@@ -75,6 +117,10 @@ fn key(name: &str) -> String {
     format!("{TERMINAL}.{name}")
 }
 
+fn startup_key(name: &str) -> String {
+    format!("{STARTUP}.{name}")
+}
+
 fn text(table: &Table, name: &str, default: String, unreadable: &mut Vec<String>) -> String {
     match table.get(name) {
         None => default,
@@ -94,6 +140,33 @@ fn font_size(table: &Table, default: i64, unreadable: &mut Vec<String>) -> i64 {
             unreadable.push(key("font_size"));
             default
         }
+    }
+}
+
+impl StartupSettings {
+    fn from_table(table: &Table, unreadable: &mut Vec<String>) -> Self {
+        let open_on = match table.get("open_on") {
+            None => OpenOn::default(),
+            Some(Value::String(text)) => match OpenOn::parse(text) {
+                Some(open_on) => open_on,
+                None => {
+                    unreadable.push(startup_key("open_on"));
+                    OpenOn::default()
+                }
+            },
+            Some(_) => {
+                unreadable.push(startup_key("open_on"));
+                OpenOn::default()
+            }
+        };
+        Self { open_on }
+    }
+
+    fn write_to(&self, table: &mut Table) {
+        table.insert(
+            "open_on".to_owned(),
+            self.open_on.as_str().to_owned().into(),
+        );
     }
 }
 
@@ -121,6 +194,11 @@ impl Settings {
         read_answer(&path)
     }
 
+    fn startup_answer(&self) -> StartupAnswer {
+        let path = self.0.lock().unwrap();
+        read_startup_answer(&path)
+    }
+
     fn save_terminal(&self, settings: TerminalSettings) -> Result<SettingsAnswer, String> {
         if !FONT_SIZES.contains(&settings.font_size) {
             let (least, most) = FONT_SIZES.into_inner();
@@ -137,6 +215,23 @@ impl Settings {
         let text = toml::to_string_pretty(&document).map_err(|error| error.to_string())?;
         replace(&path, &text).map_err(|error| error.to_string())?;
         Ok(SettingsAnswer {
+            settings,
+            unreadable: Unreadable::default(),
+        })
+    }
+
+    fn save_startup(&self, settings: StartupSettings) -> Result<StartupAnswer, String> {
+        let path = self.0.lock().unwrap();
+        let mut document = read(&path).document;
+        let mut table = match document.remove(STARTUP) {
+            Some(Value::Table(table)) => table,
+            _ => Table::new(),
+        };
+        settings.write_to(&mut table);
+        document.insert(STARTUP.to_owned(), table.into());
+        let text = toml::to_string_pretty(&document).map_err(|error| error.to_string())?;
+        replace(&path, &text).map_err(|error| error.to_string())?;
+        Ok(StartupAnswer {
             settings,
             unreadable: Unreadable::default(),
         })
@@ -179,6 +274,26 @@ fn read(path: &Path) -> Loaded {
     }
 }
 
+fn read_startup_answer(path: &Path) -> StartupAnswer {
+    let loaded = read(path);
+    let mut keys = Vec::new();
+    let settings = match loaded.document.get(STARTUP) {
+        Some(Value::Table(table)) => StartupSettings::from_table(table, &mut keys),
+        None => StartupSettings::default(),
+        Some(_) => {
+            keys.push(STARTUP.to_owned());
+            StartupSettings::default()
+        }
+    };
+    StartupAnswer {
+        settings,
+        unreadable: Unreadable {
+            file: loaded.unreadable,
+            keys,
+        },
+    }
+}
+
 fn read_answer(path: &Path) -> SettingsAnswer {
     let loaded = read(path);
     let mut keys = Vec::new();
@@ -210,6 +325,19 @@ pub async fn terminal_settings_save(
     settings: TerminalSettings,
 ) -> Result<SettingsAnswer, String> {
     store.save_terminal(settings)
+}
+
+#[tauri::command]
+pub async fn startup_settings(settings: State<'_, Settings>) -> Result<StartupAnswer, String> {
+    Ok(settings.startup_answer())
+}
+
+#[tauri::command]
+pub async fn startup_settings_save(
+    store: State<'_, Settings>,
+    settings: StartupSettings,
+) -> Result<StartupAnswer, String> {
+    store.save_startup(settings)
 }
 
 #[cfg(test)]
@@ -341,6 +469,57 @@ mod tests {
         };
         assert!(settings.save_terminal(tiny).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "");
+        remove(&path);
+    }
+
+    fn startup(open_on: OpenOn) -> StartupSettings {
+        StartupSettings { open_on }
+    }
+
+    #[test]
+    fn startup_defaults_to_overview_and_round_trips_without_losing_other_tables() {
+        let (settings, path) =
+            with_file("later = 1\n[startup]\nnote = \"keep\"\n[terminal]\nfont_size = 14\n");
+        assert_eq!(
+            settings.startup_answer().settings,
+            StartupSettings::default()
+        );
+        let wanted = startup(OpenOn::LastSession);
+        let saved = settings.save_startup(wanted.clone()).unwrap();
+        assert_eq!(saved.settings, wanted);
+        assert_eq!(saved.unreadable, Unreadable::default());
+        assert_eq!(
+            Settings::new(path.clone()).startup_answer().settings,
+            wanted
+        );
+        let document = read(&path).document;
+        assert_eq!(document["later"].as_integer(), Some(1));
+        assert_eq!(document[STARTUP]["note"].as_str(), Some("keep"));
+        assert_eq!(document[TERMINAL]["font_size"].as_integer(), Some(14));
+        settings.save_terminal(large()).unwrap();
+        assert_eq!(
+            Settings::new(path.clone()).startup_answer().settings,
+            wanted
+        );
+        remove(&path);
+    }
+
+    #[test]
+    fn an_open_on_value_that_cannot_be_used_is_named() {
+        let (settings, path) = with_file("[startup]\nopen_on = \"somewhere\"\n");
+        let answer = settings.startup_answer();
+        assert_eq!(answer.settings, StartupSettings::default());
+        assert!(!answer.unreadable.file);
+        assert_eq!(answer.unreadable.keys, vec!["startup.open_on".to_owned()]);
+        remove(&path);
+    }
+
+    #[test]
+    fn a_startup_table_that_is_not_a_table_is_named() {
+        let (settings, path) = with_file("startup = 3\n");
+        let answer = settings.startup_answer();
+        assert_eq!(answer.settings, StartupSettings::default());
+        assert_eq!(answer.unreadable.keys, vec!["startup".to_owned()]);
         remove(&path);
     }
 }
