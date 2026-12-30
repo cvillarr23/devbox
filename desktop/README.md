@@ -71,6 +71,12 @@ Packages are on the [releases page](https://github.com/cvillarr23/devbox/release
 | Arch | Download the release's `PKGBUILD` into an empty folder and run `makepkg -si` there |
 | Other Linux systems | `devbox-desktop_VERSION_x86_64.AppImage` (`aarch64` on ARM): `chmod +x` it and run it. Without FUSE 2, add `--appimage-extract-and-run` |
 
+On Arch, this finds the newest desktop release, then builds and installs its package:
+
+```sh
+mkdir -p ~/.cache/devbox-desktop && cd ~/.cache/devbox-desktop && curl -fsSL -o PKGBUILD "$(curl -fsSL 'https://api.github.com/repos/cvillarr23/devbox/releases?per_page=100' | grep -o 'https://[^"]*/desktop-v[^"/]*/PKGBUILD' | head -n1)" && makepkg -si
+```
+
 To check a download, put `SHA256SUMS` next to it and run `sha256sum --ignore-missing -c SHA256SUMS`, or on macOS `shasum -a 256 --ignore-missing -c SHA256SUMS`.
 
 **macOS refuses the app the first time,** because it is signed ad hoc and not notarized by Apple. Open it once, close the message, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Or take the download mark off:
