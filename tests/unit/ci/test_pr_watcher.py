@@ -149,6 +149,15 @@ def test_a_release_listing_the_merged_pr_adds_one_release_entry_to_its_session(e
     assert json.loads(pr_watcher._state_path().read_text())["o/r#5"]["released"] == "v1.1.0"
 
 
+def test_a_newer_desktop_app_release_does_not_hide_the_gateways(env):
+    rt, sent, prs = env
+    prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))
+    cycle(rt)
+    rt.releases = [release("desktop-v0.1.0", 7), release("v1.1.0", 5)]
+    releases(rt)
+    assert [e["text"] for e in widgets.read("c1", "journal")["items"] if e["type"] == "release"] == ["v1.1.0"]
+
+
 def test_a_pr_number_inside_a_title_is_not_a_shipped_pr(env):
     rt, sent, prs = env
     prs.append(make_pr("https://d.example/view/c1", merged=True, merged_at=NOW, created_at=NOW))

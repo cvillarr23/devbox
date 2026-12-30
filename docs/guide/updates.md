@@ -2,7 +2,7 @@
 
 ## Updates
 
-The gateway asks GitHub for the latest devbox release (`GET https://api.github.com/repos/cvillarr23/devbox/releases/latest`, or the newest releases on the `pre-release` channel) once per `updates.check_every` (default `6h`, at least `15m`). It sends the previous answer's ETag, so an unchanged release costs nothing against the rate limit. It sends nothing about the install and makes no other calls. The request goes through `HTTPS_PROXY` and the CA bundle from `DEVBOX_CA_CERTS` like the rest of devbox. Drafts are never offered, and pre-releases only on the `pre-release` channel. The last answer is kept in `<state>/updates.json`.
+The gateway asks GitHub for the latest devbox release (`GET https://api.github.com/repos/cvillarr23/devbox/releases/latest`, or the newest releases on the `pre-release` channel) once per `updates.check_every` (default `6h`, at least `15m`). It sends the previous answer's ETag, so an unchanged release costs nothing against the rate limit. It sends nothing about the install and makes no other calls. The request goes through `HTTPS_PROXY` and the CA bundle from `DEVBOX_CA_CERTS` like the rest of devbox. Releases of the desktop app (`desktop-v*` tags) are in the same repository and are never offered. Drafts are never offered, and pre-releases only on the `pre-release` channel. The last answer is kept in `<state>/updates.json`.
 
 `updates.mode` is `notify` by default: the dashboard shows "devbox vX.Y.Z is available" with the release notes, `devbox doctor` reports it under `update`, and `GET /api/updates` returns `{current, latest, available, kind, mode, channel, checked_at, error, instructions, helpers}`. What it offers depends on the install (`kind`):
 

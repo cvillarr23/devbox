@@ -207,6 +207,12 @@ def test_report_marks_releases_devbox_dev_skipped(app_env, monkeypatch):
     assert [c[1] for c in app_env.calls if c[0] == 'PR'][0]['skipped'] == ['v0.3.3', 'v0.3.4']
 
 
+def test_desktop_app_releases_are_not_gated(monkeypatch):
+    tags = ['desktop-v0.3.4', 'v0.3.4', 'desktop-v0.3.3', 'v0.3.3', 'v0.3.2']
+    monkeypatch.setattr(gate, 'github', lambda *args, **kw: [{'tag_name': tag} for tag in tags])
+    assert gate.skipped_releases('t', '0.3.2', 'v0.3.5') == ['v0.3.3', 'v0.3.4']
+
+
 def test_trial_body_names_the_skipped_releases():
     body = gate.trial_body('v0.3.5', {'body': 'x'}, {'version': '0.3.2', 'sessions': [], 'skipped': ['v0.3.3']})
     assert 'straight from 0.3.2 to v0.3.5, so v0.3.3 never ran there' in body
