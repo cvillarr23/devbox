@@ -2,9 +2,9 @@
 //!
 //! The table `notifications` belongs to `attention/quiet.rs`. The terminal's are in the table `terminal`:
 //! `font_family` (text), `font_size` (pixels) and `option_as_meta` (true or false). Startup has the table
-//! `startup` with `open_on` (`overview` or `last-session`). A key that is unknown stays in the file, so an
-//! older app doesn't delete what a newer one saved. A value that can't be used counts as not set, and the
-//! answer names it.
+//! `startup` with `open_on` (`overview` or `last-session`), and the cards above the terminals have the table
+//! `prompts` with `show_cards` (true or false). A key that is unknown stays in the file, so an older app
+//! doesn't delete what a newer one saved. A value that can't be used counts as not set, and the answer names it.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -20,6 +20,7 @@ use crate::gateways::replace;
 
 const TERMINAL: &str = "terminal";
 const STARTUP: &str = "startup";
+const PROMPTS: &str = "prompts";
 const FONT_SIZES: RangeInclusive<i64> = 6..=40;
 
 /// How every terminal is drawn, and what its Option key does.
@@ -76,6 +77,19 @@ pub struct StartupSettings {
     open_on: OpenOn,
 }
 
+/// Whether a prompt can be answered on a card above its terminal.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptSettings {
+    show_cards: bool,
+}
+
+impl Default for PromptSettings {
+    fn default() -> Self {
+        Self { show_cards: true }
+    }
+}
+
 /// What in `settings.toml` could not be used: the whole file, or named keys such as `terminal.font_size`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Unreadable {
@@ -103,13 +117,26 @@ pub struct StartupAnswer {
     unreadable: Unreadable,
 }
 
+/// The prompt settings as the core read them, with any value or file that could not be read.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PromptSettingsAnswer {
+    settings: PromptSettings,
+    unreadable: Unreadable,
+}
+
 impl TerminalSettings {
     fn from_table(table: &Table, unreadable: &mut Vec<String>) -> Self {
         let default = Self::default();
         Self {
             font_family: text(table, "font_family", default.font_family, unreadable),
             font_size: font_size(table, default.font_size, unreadable),
-            option_as_meta: boolean(table, "option_as_meta", default.option_as_meta, unreadable),
+            option_as_meta: boolean(
+                table,
+                TERMINAL,
+                "option_as_meta",
+                default.option_as_meta,
+                unreadable,
+            ),
         }
     }
 
@@ -177,12 +204,32 @@ impl StartupSettings {
     }
 }
 
-fn boolean(table: &Table, name: &str, default: bool, unreadable: &mut Vec<String>) -> bool {
+impl PromptSettings {
+    fn from_table(table: &Table, unreadable: &mut Vec<String>) -> Self {
+        let default = Self::default().show_cards;
+        Self {
+            show_cards: boolean(table, PROMPTS, "show_cards", default, unreadable),
+        }
+    }
+
+    fn write_to(&self, table: &mut Table) {
+        table.insert("show_cards".to_owned(), self.show_cards.into());
+    }
+}
+
+/// SECTION is the name of TABLE, for the key that can't be used.
+fn boolean(
+    table: &Table,
+    section: &str,
+    name: &str,
+    default: bool,
+    unreadable: &mut Vec<String>,
+) -> bool {
     match table.get(name) {
         None => default,
         Some(Value::Boolean(value)) => *value,
         Some(_) => {
-            unreadable.push(key(name));
+            unreadable.push(format!("{section}.{name}"));
             default
         }
     }
@@ -204,6 +251,11 @@ impl Settings {
     fn startup_answer(&self) -> StartupAnswer {
         let path = self.0.lock().unwrap();
         read_startup_answer(&path)
+    }
+
+    fn prompt_answer(&self) -> PromptSettingsAnswer {
+        let path = self.0.lock().unwrap();
+        read_prompt_answer(&path)
     }
 
     /// What the file has under NAME, and whether the whole file was unreadable.
@@ -242,6 +294,14 @@ impl Settings {
     fn save_startup(&self, settings: StartupSettings) -> Result<StartupAnswer, String> {
         self.change_table(STARTUP, |table| settings.write_to(table))?;
         Ok(StartupAnswer {
+            settings,
+            unreadable: Unreadable::default(),
+        })
+    }
+
+    fn save_prompts(&self, settings: PromptSettings) -> Result<PromptSettingsAnswer, String> {
+        self.change_table(PROMPTS, |table| settings.write_to(table))?;
+        Ok(PromptSettingsAnswer {
             settings,
             unreadable: Unreadable::default(),
         })
@@ -304,6 +364,26 @@ fn read_startup_answer(path: &Path) -> StartupAnswer {
     }
 }
 
+fn read_prompt_answer(path: &Path) -> PromptSettingsAnswer {
+    let loaded = read(path);
+    let mut keys = Vec::new();
+    let settings = match loaded.document.get(PROMPTS) {
+        Some(Value::Table(table)) => PromptSettings::from_table(table, &mut keys),
+        None => PromptSettings::default(),
+        Some(_) => {
+            keys.push(PROMPTS.to_owned());
+            PromptSettings::default()
+        }
+    };
+    PromptSettingsAnswer {
+        settings,
+        unreadable: Unreadable {
+            file: loaded.unreadable,
+            keys,
+        },
+    }
+}
+
 fn read_answer(path: &Path) -> SettingsAnswer {
     let loaded = read(path);
     let mut keys = Vec::new();
@@ -348,6 +428,21 @@ pub async fn startup_settings_save(
     settings: StartupSettings,
 ) -> Result<StartupAnswer, String> {
     store.save_startup(settings)
+}
+
+#[tauri::command]
+pub async fn prompt_settings(
+    settings: State<'_, Settings>,
+) -> Result<PromptSettingsAnswer, String> {
+    Ok(settings.prompt_answer())
+}
+
+#[tauri::command]
+pub async fn prompt_settings_save(
+    store: State<'_, Settings>,
+    settings: PromptSettings,
+) -> Result<PromptSettingsAnswer, String> {
+    store.save_prompts(settings)
 }
 
 #[cfg(test)]
@@ -522,6 +617,39 @@ mod tests {
         assert!(!answer.unreadable.file);
         assert_eq!(answer.unreadable.keys, vec!["startup.open_on".to_owned()]);
         remove(&path);
+    }
+
+    #[test]
+    fn prompt_cards_show_until_turned_off_and_the_rest_of_the_file_stays() {
+        let (settings, path) =
+            with_file("[prompts]\nnote = \"keep\"\n[terminal]\nfont_size = 14\n");
+        assert_eq!(
+            settings.prompt_answer().settings,
+            PromptSettings { show_cards: true }
+        );
+        let off = PromptSettings { show_cards: false };
+        settings.save_prompts(off.clone()).unwrap();
+        let answer = Settings::new(path.clone()).prompt_answer();
+        assert_eq!(answer.settings, off);
+        assert_eq!(answer.unreadable, Unreadable::default());
+        let document = read(&path).document;
+        assert_eq!(document[PROMPTS]["note"].as_str(), Some("keep"));
+        assert_eq!(document[TERMINAL]["font_size"].as_integer(), Some(14));
+        remove(&path);
+    }
+
+    #[test]
+    fn a_show_cards_value_that_cannot_be_used_is_named() {
+        for (text, key) in [
+            ("[prompts]\nshow_cards = \"yes\"\n", "prompts.show_cards"),
+            ("prompts = 3\n", "prompts"),
+        ] {
+            let (settings, path) = with_file(text);
+            let answer = settings.prompt_answer();
+            assert_eq!(answer.settings, PromptSettings::default());
+            assert_eq!(answer.unreadable.keys, vec![key.to_owned()]);
+            remove(&path);
+        }
     }
 
     #[test]

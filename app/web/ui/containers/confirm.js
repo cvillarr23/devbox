@@ -1,6 +1,8 @@
-// The workspace's confirmation dialog: a Modal on the scrim in place of confirm(). While its host
-// (.ws-dialog) is in the page, Esc closes the dialog and leaves a maximized terminal alone.
-import {html, openOverlay, Overlay, Modal, Button} from 'devbox/ui';
+// The confirmation dialog: a Modal on the scrim in place of confirm(). While its host (.dx-confirm) is
+// in the page, Esc belongs to the dialog.
+import {html} from '../base/html.js';
+import {Button} from '../base/button.js';
+import {openOverlay, Overlay, Modal} from './overlay.js';
 
 // Resolves true on Confirm, false on Cancel, Escape or a click on the scrim.
 export function confirmModal(text, {confirm = 'Confirm', danger = false} = {}) {
@@ -22,6 +24,6 @@ export function confirmModal(text, {confirm = 'Confirm', danger = false} = {}) {
           />
         <//>
       `;
-    }, 'ws-dialog');
+    }, 'dx-confirm');
   });
 }

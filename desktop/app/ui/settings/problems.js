@@ -3,6 +3,8 @@
 const KEY_NAMES = {
   startup: 'Startup settings',
   'startup.open_on': 'Open the app on',
+  prompts: 'Prompt settings',
+  'prompts.show_cards': 'Answer prompts on cards',
   terminal: 'Terminal settings',
   'terminal.font_family': 'Font',
   'terminal.font_size': 'Font size',

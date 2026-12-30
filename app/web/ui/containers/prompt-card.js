@@ -10,17 +10,31 @@ import {atScrollEnd} from '../session/workspace-model.js';
 
 // m: cardModel(prompt), its choices each with the tier's {needsText, needsScrollEnd}.
 // meta: who, agent and age. locked: '' or why the buttons wait (typing in another view).
+// readOnly: '' or why this page can't answer at all; the card shows it.
 // draft: {picks, text, active, review, scrolled}, kept by the page so a re-render or a move
 // between views keeps it. status: {sending?, sent?, error?}. full/onFull: the phone's
 // full-screen plan. focus: the card a push link pointed at. open: {label, run} for the queue.
-export function PromptCard({m, meta, locked, draft, status = {}, full, onFull, focus, open, onChoose, onAnswers}) {
+export function PromptCard({
+  m,
+  meta,
+  locked,
+  readOnly,
+  draft,
+  status = {},
+  full,
+  onFull,
+  focus,
+  open,
+  onChoose,
+  onAnswers,
+}) {
   const [, redraw] = useState(0);
   const root = useRef(null);
   const update = () => redraw((n) => n + 1);
   useEffect(() => {
     if (focus && root.current) root.current.scrollIntoView({block: 'nearest'});
   }, [focus]);
-  const off = !!locked || !!status.sending || !!status.sent;
+  const off = !!locked || !!readOnly || !!status.sending || !!status.sent;
   return html`
     <section
       ref=${root}
@@ -32,6 +46,12 @@ export function PromptCard({m, meta, locked, draft, status = {}, full, onFull, f
         status.sent &&
         html`
           <div class="note">Sent. Waiting for the agent to move on…</div>
+        `
+      }
+      ${
+        readOnly &&
+        html`
+          <div class="note">${readOnly}</div>
         `
       }
       ${
@@ -104,6 +124,7 @@ export function PromptCard({m, meta, locked, draft, status = {}, full, onFull, f
             draft=${draft}
             off=${off}
             locked=${locked}
+            readOnly=${readOnly}
             onChoose=${onChoose}
             update=${update}
           />
@@ -161,7 +182,7 @@ function Plan({text, draft, full, onFull, onSeen}) {
 }
 
 // One button per choice; a choice that takes text has its box beside it, and Enter sends it.
-function Choices({choices, draft, off, locked, onChoose, update}) {
+function Choices({choices, draft, off, locked, readOnly, onChoose, update}) {
   return html`
     <div class="choices">
       ${choices.map((c) => {
@@ -179,7 +200,7 @@ function Choices({choices, draft, off, locked, onChoose, update}) {
             <${Button}
               disabled=${off || wait}
               data-off=${wait ? '1' : undefined}
-              title=${locked || (wait ? 'Scroll the plan to its end first' : undefined)}
+              title=${locked || readOnly || (wait ? 'Scroll the plan to its end first' : undefined)}
               onClick=${send}
             >
               ${c.digit}${'  '}${c.label}${boxed ? ' — Send' : ''}
@@ -192,6 +213,7 @@ function Choices({choices, draft, off, locked, onChoose, update}) {
                   rows="2"
                   placeholder=${c.text ? 'Your note' : 'Text to send'}
                   aria-label=${c.label}
+                  disabled=${!!readOnly}
                   value=${draft.text[c.id] || ''}
                   onInput=${(e) => {
                     draft.text[c.id] = e.target.value;
@@ -368,7 +390,7 @@ function FreeText({n, draft, i, off, onSend, update}) {
         onKeyDown=${(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
-            send();
+            if (!off) send();
           }
         }}
       ></textarea>

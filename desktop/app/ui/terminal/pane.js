@@ -2,6 +2,7 @@
 import {html, cx, useEffect, useLayoutEffect, useRef, useState, Badge, Button, IconButton, LevelDot} from 'devbox/ui';
 import {problemText} from '../gateways/gateways-model.js';
 import {PaneChoices} from '../layout/placeholder.js';
+import {PromptStack} from '../prompts/prompt-stack.js';
 import {core} from './core.js';
 import {isGone, isOver, overlayOf} from './pane-model.js';
 import {connectTerminal} from './session-terminal.js';
@@ -71,6 +72,9 @@ function mountTerminal(host, session, onScreen, {onState, onViewOnly}) {
   return {setOnScreen, focus: () => surface.focus(), unmount};
 }
 
+/** The user works in a card above HOST. A click into a pane that had no focus must not take the keyboard away. */
+const usesPrompts = (host) => !!document.activeElement?.closest('.prompt-stack')?.parentElement.contains(host);
+
 /** The terminal's state and whether it is view-only, drawn into the element of HOST. */
 function useTerminal(host, {gateway, uid}, onScreen, focused) {
   const [state, setState] = useState({kind: 'connecting', live: false});
@@ -83,7 +87,7 @@ function useTerminal(host, {gateway, uid}, onScreen, focused) {
       if (gone) return;
       const handlers = {onState: setState, onViewOnly: setViewOnly};
       mounted.current = mountTerminal(host.current, {gateway, uid}, wanted.current.onScreen, handlers);
-      if (wanted.current.focused) mounted.current.focus();
+      if (wanted.current.focused && !usesPrompts(host.current)) mounted.current.focus();
     });
     return () => {
       gone = true;
@@ -98,7 +102,7 @@ function useTerminal(host, {gateway, uid}, onScreen, focused) {
   // The user picked this pane to type into. Apart from this the focus never moves by itself. A pane without a
   // terminal any more gives the keyboard to its buttons.
   useEffect(() => {
-    if (focused && onScreen && !isGone(state)) mounted.current?.focus();
+    if (focused && onScreen && !isGone(state) && !usesPrompts(host.current)) mounted.current?.focus();
   }, [focused, onScreen]);
   return {state, viewOnly};
 }
@@ -205,7 +209,7 @@ export function PaneOverlay({state, session, focused, actions}) {
 }
 
 /**
- * SESSION is {gateway, gatewayLabel, uid, name, title, needs}. Give it a key: another session is another terminal.
+ * SESSION is findSession's; a pane whose session is gone has no `prompts`. Give it a key: another session is another terminal.
  * ONSCREEN says whether it is drawn, and FOCUSED whether its pane is the one with the keyboard. One that isn't
  * ONSCREEN stays connected. INLAYOUT says whether a pane holds it; ONOVER is called when it can be taken away.
  */
@@ -223,6 +227,12 @@ export function TerminalPane({session, onScreen, focused, inLayout, actions, onO
       hidden=${!onScreen}
     >
       <${PaneHeader} session=${session} viewOnly=${viewOnly} actions=${actions} onOpenSettings=${onOpenSettings} />
+      ${
+        session.prompts &&
+        html`
+          <${PromptStack} session=${session} />
+        `
+      }
       <div class=${cx('terminal-body', !state.live && 'waiting')}>
         <div class="terminal-host" ref=${host}></div>
         <${PaneOverlay} state=${state} session=${session} focused=${focused && onScreen} actions=${actions} />

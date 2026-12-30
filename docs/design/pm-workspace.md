@@ -209,7 +209,7 @@ A terminal that is shown but not used goes **view-only**, so a narrow window lef
 
 A smaller window that is in use, such as the child's full page in a narrow tab or a phone showing the terminal, still shrinks the child until it has been idle.
 
-**Code.** The page is `app/web/pm-workspace/`, ES modules that `view.html` imports. `index.js` holds the stream, the selection and the phone tabs. `rail.js`, `child.js` (header, links, shell view, New child form), `needs.js`, `board.js`, `messages.js` and `prompt-cards.js` each draw one view. `frames.js` and `typing.js` hold the kept terminals and the typing lease. `state.js` holds the state they share. The pure, tested logic stays in `ui/session/workspace-model.js`.
+**Code.** The page is `app/web/pm-workspace/`, ES modules that `view.html` imports. `index.js` holds the stream, the selection and the phone tabs. `rail.js`, `child.js` (header, links, shell view, New child form), `needs.js`, `board.js`, `messages.js` and `prompt-cards.js` each draw one view. `frames.js` and `typing.js` hold the kept terminals and the typing lease. `state.js` holds the state they share. The pure, tested logic stays in `ui/session/workspace-model.js`. How a card is answered (section 7) is in `ui/session/prompt-answers.js`, which the desktop app uses too.
 
 ## 4. Data model
 

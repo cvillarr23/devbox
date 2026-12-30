@@ -45,6 +45,7 @@ export {Field, Input, Textarea, Select, Switch, Seg} from './base/fields.js';
 export {Combobox} from './base/combobox.js';
 export {Menu} from './containers/menu.js';
 export {Modal, Sheet, Overlay, openOverlay} from './containers/overlay.js';
+export {confirmModal} from './containers/confirm.js';
 export {SessionActions, KillDialog, KillBody} from './session/session-actions.js';
 export {SessionSettings} from './session/session-settings.js';
 export {gatewayCalls} from './session/gateway-calls.js';

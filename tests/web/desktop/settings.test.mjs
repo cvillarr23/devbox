@@ -22,6 +22,8 @@ function stubCore() {
   let finishStartupLoad;
   let failStartupLoad;
   let startupSaveError = null;
+  let finishPromptLoad;
+  const promptSaves = [];
   globalThis.window = {
     __TAURI__: {
       core: {
@@ -33,6 +35,11 @@ function stubCore() {
             });
           if (name === 'terminal_settings_save') {
             saves.push(args.settings);
+            return Promise.resolve({settings: args.settings, unreadable: {file: false, keys: []}});
+          }
+          if (name === 'prompt_settings') return new Promise((resolve) => (finishPromptLoad = resolve));
+          if (name === 'prompt_settings_save') {
+            promptSaves.push(args.settings);
             return Promise.resolve({settings: args.settings, unreadable: {file: false, keys: []}});
           }
           if (name === 'startup_settings')
@@ -52,6 +59,8 @@ function stubCore() {
   return {
     saves,
     startupSaves,
+    promptSaves,
+    finishPromptLoad: (answer) => finishPromptLoad(answer),
     finishLoad: (answer) => finishLoad(answer),
     failLoad: (error) => failLoad(error),
     finishStartupLoad: (answer) => finishStartupLoad(answer),
@@ -98,6 +107,8 @@ test('an unreadable key is named, and a whole broken file has its own note', () 
   assert.match(keys[1].text, /Option as Meta/);
   const startup = unreadableNotes({file: false, keys: ['startup.open_on']});
   assert.match(startup[0].text, /Open the app on/);
+  const cards = unreadableNotes({file: false, keys: ['prompts.show_cards']});
+  assert.match(cards[0].text, /Answer prompts on cards/);
 });
 
 test('a readable file with usable values has nothing to say', () => {
@@ -214,6 +225,28 @@ test('the general section picks what the app opens on', () => {
   assert.match(out, /value="overview"/);
   assert.match(out, /value="last-session"/);
   assert.match(out, /The last layout/);
+});
+
+test('the general section has the switch for prompt cards, on until it is turned off', async () => {
+  const section = () =>
+    render(html`
+      <${GeneralSection} />
+    `);
+  assert.match(section(), /for="general-prompt-cards"/);
+  assert.match(section(), /<input[^>]*id="general-prompt-cards"[^>]*checked/);
+  const core = stubCore();
+  try {
+    const path = new URL('../../../desktop/app/ui/prompts/settings.js', import.meta.url).href;
+    const {promptSettings} = await import(`${path}?switch`);
+    const loading = promptSettings.load();
+    core.finishPromptLoad({settings: {showCards: true}, unreadable: {file: false, keys: []}});
+    await loading;
+    promptSettings.change({showCards: false});
+    await settle();
+    assert.deepEqual(core.promptSaves, [{showCards: false}]);
+  } finally {
+    core.restore();
+  }
 });
 
 test('the startup store loads, saves and keeps a change made before the read', async () => {

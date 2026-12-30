@@ -104,6 +104,9 @@ export const promptCard = {
     'locked by typing': () => html`
       <${Demo} m=${permission} locked="Someone is typing in this child's terminal" />
     `,
+    'read only': () => html`
+      <${Demo} m=${permission} readOnly="This gateway takes answers only from people who sign in." />
+    `,
     sending: () => html`
       <${Demo} m=${permission} status=${{sending: true}} />
     `,

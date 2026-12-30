@@ -1,11 +1,11 @@
 //! What the page may ask. A token comes in once, and never goes back out.
 
-use devbox_client::Session;
+use devbox_client::{PromptAnswer, Session};
 use serde_json::Value;
 use tauri::State;
 use tauri::ipc::Channel;
 
-use super::actions::AttentionRequest;
+use super::actions::{Answered, AttentionRequest};
 use super::file::AuthKind;
 use super::problem::Problem;
 use super::start::{Created, Spawned, StartRequest};
@@ -68,6 +68,19 @@ pub async fn session_attention(
     request: AttentionRequest,
 ) -> Result<(), Problem> {
     gateways.set_attention(&gateway, &uid, request).await
+}
+
+#[tauri::command]
+pub async fn prompt_answer(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+    prompt_id: String,
+    answer: PromptAnswer,
+) -> Result<Answered, Problem> {
+    gateways
+        .answer_prompt(&gateway, &uid, &prompt_id, answer)
+        .await
 }
 
 #[tauri::command]

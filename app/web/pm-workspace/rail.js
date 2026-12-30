@@ -25,6 +25,7 @@ import {
   LifecycleStrip,
   RollupBadge,
   Tip,
+  confirmModal,
 } from 'devbox/ui';
 import {describe as describeUsage} from '../ui/session/usage-model.js';
 import * as membership from '../ui/session/membership.js';
@@ -33,7 +34,6 @@ import {rollupView} from '../ui/session/attention-model.js';
 import {M, ws} from './state.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
 import {post} from './dom.js';
-import {confirmModal} from './confirm.js';
 import {select, setUrl, showQueue, showBoard, showMessages, showGraph, render as renderWorkspace} from './index.js';
 import {openShell} from './child.js';
 import {boardDecisions} from './board.js';

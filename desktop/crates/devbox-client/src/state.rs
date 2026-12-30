@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::events::Event;
-use crate::model::Node;
+use crate::model::{ActionEvent, Node};
 
 /// A session is known by its uid, because a name can come back as another session. An older gateway may send
 /// a node without one: that is known by its name, so that two of them don't replace each other.
@@ -35,8 +35,8 @@ impl State {
         Self::default()
     }
 
-    /// Takes the sessions of a snapshot or a patch. Every other event changes nothing, so what was known stays
-    /// while the stream reconnects.
+    /// Takes the sessions of a snapshot or a patch, and takes a prompt away that somebody answered. Every other
+    /// event changes nothing, so what was known stays while the stream reconnects.
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::Snapshot { nodes, .. } => {
@@ -53,6 +53,7 @@ impl State {
                     }
                 }
             }
+            Event::Action(action) => self.drop_answered(action),
             _ => {}
         }
     }
@@ -80,6 +81,19 @@ impl State {
         self.nodes.insert(key, node.clone());
     }
 
+    /// The gateway's next patch says the same later. Until then nobody should answer the prompt again.
+    fn drop_answered(&mut self, action: &ActionEvent) {
+        let Some((name, _pane)) = action.target.rsplit_once(':') else {
+            return;
+        };
+        let key = self.names.get(name);
+        if action.result == "delivered"
+            && let Some(node) = key.and_then(|key| self.nodes.get_mut(key))
+        {
+            node.prompts.retain(|prompt| prompt.id != action.prompt_id);
+        }
+    }
+
     fn remove(&mut self, name: &str) {
         if let Some(key) = self.names.remove(name) {
             self.nodes.remove(&key);
@@ -90,6 +104,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Prompt;
 
     fn node(name: &str, uid: &str, title: &str) -> Node {
         Node {
@@ -133,6 +148,45 @@ mod tests {
         assert_eq!(state.get("u1"), None);
         assert_eq!(state.by_name("a").unwrap().uid, "u9");
         assert_eq!(state.nodes().count(), 1);
+    }
+
+    fn asking(name: &str, uid: &str, ids: &[&str]) -> Node {
+        let prompt = |id: &&str| Prompt {
+            id: (*id).to_owned(),
+            ..Prompt::default()
+        };
+        Node {
+            prompts: ids.iter().map(prompt).collect(),
+            ..node(name, uid, "")
+        }
+    }
+
+    fn answered(target: &str, result: &str) -> Event {
+        Event::Action(ActionEvent {
+            target: target.to_owned(),
+            prompt_id: "0-1".to_owned(),
+            result: result.to_owned(),
+            ..ActionEvent::default()
+        })
+    }
+
+    #[test]
+    fn an_answered_prompt_leaves_its_session_only() {
+        let mut state = state(&[
+            asking("a", "u1", &["0-1", "0-2"]),
+            asking("b", "u2", &["0-1"]),
+        ]);
+        let ids = |state: &State, uid: &str| -> Vec<String> {
+            let prompts = &state.get(uid).unwrap().prompts;
+            prompts.iter().map(|prompt| prompt.id.clone()).collect()
+        };
+        for ignored in [answered("a:0", "stale"), answered("gone:0", "delivered")] {
+            state.apply(&ignored);
+        }
+        assert_eq!(ids(&state, "u1"), ["0-1", "0-2"]);
+        state.apply(&answered("a:0", "delivered"));
+        assert_eq!(ids(&state, "u1"), ["0-2"]);
+        assert_eq!(ids(&state, "u2"), ["0-1"]);
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! What the sidebar does to a session. The page names it by gateway id and uid; the gateway knows it by name,
 //! so each request goes to the name the uid has now, never to another session that took an old one.
 
-use devbox_client::{AttentionAction, Gateway, Session, Snooze};
-use serde::Deserialize;
-use serde_json::Value;
+use devbox_client::{AttentionAction, Error, Gateway, PromptAnswer, Session, Snooze};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use super::Gateways;
 use super::problem::Problem;
@@ -59,6 +59,37 @@ fn snooze(time: Option<Time>, next_event: bool) -> Result<Snooze, Problem> {
     }
 }
 
+/// What the gateway said to an answer, as an HTTP status and body. The page words these with the code it
+/// shares with the dashboard.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Answered {
+    status: u16,
+    data: Value,
+}
+
+impl Answered {
+    /// Every failure that is about the answer itself. The others are a [`Problem`] like any call's.
+    fn from_error(error: Error) -> Result<Self, Problem> {
+        let (status, data) = match error {
+            Error::Stale { body } => (409, body),
+            Error::Busy { reason } => (423, json!({"reason": reason})),
+            Error::HelperTooOld { reason } => (501, json!({"error": reason})),
+            Error::Unavailable { reason, typed } => (503, unavailable(reason, typed)),
+            other => return Err(other.into()),
+        };
+        Ok(Self { status, data })
+    }
+}
+
+/// Leaves `typed` out when the gateway didn't say, because an empty list means that nothing was typed.
+fn unavailable(reason: String, typed: Option<Vec<String>>) -> Value {
+    let mut data = json!({"error": reason});
+    if let Some(typed) = typed {
+        data["typed"] = json!(typed);
+    }
+    data
+}
+
 impl Gateways {
     pub(super) fn connected(&self, id: &str) -> Result<Gateway, Problem> {
         self.client(id).ok_or_else(|| Problem::Network {
@@ -96,6 +127,23 @@ impl Gateways {
             .attention(&name, &request.action()?, base_rev)
             .await?;
         Ok(())
+    }
+
+    pub async fn answer_prompt(
+        &self,
+        id: &str,
+        uid: &str,
+        prompt_id: &str,
+        answer: PromptAnswer,
+    ) -> Result<Answered, Problem> {
+        let (client, name) = self.named(id, uid)?;
+        match client.answer(&name, prompt_id, &answer, None).await {
+            Ok(()) => Ok(Answered {
+                status: 200,
+                data: json!({}),
+            }),
+            Err(error) => Answered::from_error(error),
+        }
     }
 
     /// The session's Needs-me widget, for the dialog that ends it.
