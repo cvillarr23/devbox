@@ -133,9 +133,7 @@ fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .tooltip("Devbox Desktop")
         .on_menu_event(on_menu_event);
     #[cfg(target_os = "macos")]
-    let tray = tray
-        .icon(tauri::include_image!("icons/tray-template.png"))
-        .icon_as_template(true);
+    let tray = tray.icon_templated(tauri::include_image!("icons/tray-template.png"));
     #[cfg(target_os = "linux")]
     let tray = tray.icon(tauri::include_image!("icons/32x32.png"));
     tray.build(app)
