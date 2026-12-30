@@ -1,0 +1,50 @@
+/* In a low pane the whole view scrolls, so that Send stays reachable. */
+.messages-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.messages-view > * {
+  flex: none;
+}
+.messages-thread {
+  flex: 1 0 6rem;
+  height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.messages-write {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.messages-write:disabled {
+  opacity: 0.6;
+}
+.messages-note {
+  margin: 0;
+  padding: var(--s-3) var(--pad-x);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.messages-note.err {
+  color: var(--bad);
+}
+.messages-input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--pad-x);
+  border-top: 1px solid var(--line);
+}
+.messages-input .dx-input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.messages-input .messages-note {
+  flex-basis: 100%;
+  padding: 0;
+}

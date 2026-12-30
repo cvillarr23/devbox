@@ -5,6 +5,12 @@ import {attentionOf, LEVELS} from '/static/ui/session/attention-model.js';
 /** A name can pass to another session, so a session is known by its gateway and uid. */
 export const keyOf = ({gateway, uid}) => `${gateway}/${uid}`;
 
+/** The children of NODE that have an agent, for the threads of its messages. */
+const talkingChildren = (node, nodes) =>
+  nodes
+    .filter((other) => (node.children || []).includes(other.name) && other.kind !== 'shell' && !other.parent_gone)
+    .map(({uid, name, title, unread}) => ({uid, title: title || name, unread: unread || 0}));
+
 /** The session with KEY's gateway and uid, as the terminal pane wants it, or null. */
 export function findSession(gateways, {gateway, uid}) {
   const own = gateways.find((g) => g.gateway === gateway);
@@ -18,6 +24,10 @@ export function findSession(gateways, {gateway, uid}) {
     name: node.name,
     title: node.title,
     needs,
+    kind: node.kind,
+    state: node.state,
+    unread: node.unread || 0,
+    children: talkingChildren(node, own.nodes),
     prompts: node.prompts || [],
     typingBy: node.typing_by || [],
     stale: !!own.stale,

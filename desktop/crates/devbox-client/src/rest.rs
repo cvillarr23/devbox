@@ -141,7 +141,7 @@ pub enum QuestionAnswer {
 }
 
 /// A message from the user to a session's agent.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct NewMessage {
     pub kind: MessageKind,
     pub body: String,

@@ -1,6 +1,6 @@
 //! What the page may ask. A token comes in once, and never goes back out.
 
-use devbox_client::{PromptAnswer, Session};
+use devbox_client::{Message, NewMessage, PromptAnswer, Session};
 use serde_json::Value;
 use tauri::State;
 use tauri::ipc::Channel;
@@ -80,6 +80,39 @@ pub async fn prompt_answer(
 ) -> Result<Answered, Problem> {
     gateways
         .answer_prompt(&gateway, &uid, &prompt_id, answer)
+        .await
+}
+
+#[tauri::command]
+pub async fn agent_input(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+    text: String,
+) -> Result<Answered, Problem> {
+    gateways.type_into_agent(&gateway, &uid, &text).await
+}
+
+#[tauri::command]
+pub async fn messages_read(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+    child: Option<String>,
+) -> Result<Vec<Message>, Problem> {
+    gateways.messages_of(&gateway, &uid, child.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn message_send(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    uid: String,
+    child: Option<String>,
+    message: NewMessage,
+) -> Result<(), Problem> {
+    gateways
+        .send_message(&gateway, &uid, child.as_deref(), message)
         .await
 }
 

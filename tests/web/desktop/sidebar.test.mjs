@@ -259,7 +259,7 @@ test('a row offers the attention actions, restart and kill, and nothing the app 
     'kill',
   ]);
   const idle = node('b', {attention: at('idle', 1)});
-  assert.deepEqual(ids(actionItems(idle, {hide: actions.HIDDEN})), ['restart', '-', 'kill']);
+  assert.deepEqual(ids(actionItems(idle, {hide: actions.HIDDEN})), ['nudge', '-', 'restart', '-', 'kill']);
 });
 
 test('marking as seen is offered for what has not been seen and asks for attention', () => {
@@ -281,7 +281,7 @@ const core = (outcome) => {
     };
   return {
     asked,
-    ...Object.fromEntries(['attention', 'reconnect', 'end', 'needs', 'sessions'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['attention', 'message', 'reconnect', 'end', 'needs', 'sessions'].map((n) => [n, call(n)])),
   };
 };
 
@@ -301,6 +301,20 @@ test('actions name the session by gateway and uid, and a dismiss carries the rev
     ['end', at1],
     ['sessions', 'g1'],
   ]);
+});
+
+test('Nudge writes to the session, and Tell PM to its parent', async () => {
+  const fake = core(async () => ({}));
+  const calls = actions.callsFor(fake, 'g1');
+  await attentionCommand('nudge', node('a'), {calls});
+  await attentionCommand('tellPm', node('a'), {calls, pm: node('pm')});
+  const sent = fake.asked.map(([name, at, message]) => [name, at.uid, message.kind]);
+  assert.deepEqual(sent, [
+    ['message', 'uid-a', 'question'],
+    ['message', 'uid-pm', 'update'],
+  ]);
+  const stalled = node('a', {attention: at('soon', 1, {reason: 'stalled'})});
+  assert.ok(ids(actionItems(stalled, {hide: actions.HIDDEN})).includes('nudge'));
 });
 
 test('a refused action says why, and a change made meanwhile is a 409', async () => {

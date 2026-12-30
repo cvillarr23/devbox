@@ -1,6 +1,6 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits, answers their prompts on cards and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits, answers their prompts on cards, shows and sends their messages and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
@@ -9,6 +9,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/sidebar/` | Needs you, the session tree and their keys |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
 | `app/ui/prompts/` | The cards that answer prompts, above a session's terminal. The rules and confirmations are the dashboard's (`app/web/ui/session/prompt-answers.js`). Only `core.js` talks to the Rust core |
+| `app/ui/messages/` | A session's messages, in the place of its terminal, and the line for an idle agent. Only `core.js` talks to the Rust core. |
 | `app/ui/layout/` | The window's tabs, splits and panes: the layout as data and the operations on it, the file that keeps it, its keys and what draws it. Only `core.js` talks to the Rust core |
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
@@ -154,6 +155,17 @@ A session that asks something shows a card between its header and its terminal, 
 - The card says why it can only be read: the gateway takes answers only from people who sign in through Cloudflare Access (`DEVBOX_USER_ACTIONS=access-only`), or it is out of reach.
 - A session on a target with an old helper needs `devbox env bootstrap` there first.
 - **Answer prompts on cards** in Settings, under General, turns the cards off.
+
+## Messages
+
+The message button in a pane's header shows the session's messages in the place of its terminal. The terminal stays connected behind them, and the same button goes back to it. The number beside the button counts the messages that the agent hasn't read.
+
+- You write as yourself: the message is in the agent's inbox (`devbox msg inbox`) from `user`. A session with children has a thread for each child as well, and there you can write to all children at once.
+- The thread is read again every 5 seconds while it is on screen.
+- A message that couldn't be sent stays in the box with the reason. Text you haven't sent also stays when you go back to the terminal, until you quit the app.
+- **Type into the agent** types one line into the terminal, only while the agent is idle or done.
+- A gateway with `DEVBOX_USER_ACTIONS=access-only` lets you read here, and not write.
+- **Nudge** and **Tell PM** in a session's menu send the same messages as in the dashboard.
 
 ## Notifications and the badge
 

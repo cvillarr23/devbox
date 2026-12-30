@@ -1,7 +1,9 @@
 //! What the sidebar does to a session. The page names it by gateway id and uid; the gateway knows it by name,
 //! so each request goes to the name the uid has now, never to another session that took an old one.
 
-use devbox_client::{AttentionAction, Error, Gateway, PromptAnswer, Session, Snooze};
+use devbox_client::{
+    AttentionAction, Error, Gateway, Message, NewMessage, PromptAnswer, Session, Snooze,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -68,6 +70,16 @@ pub struct Answered {
 }
 
 impl Answered {
+    fn from_result(result: Result<(), Error>) -> Result<Self, Problem> {
+        match result {
+            Ok(()) => Ok(Self {
+                status: 200,
+                data: json!({}),
+            }),
+            Err(error) => Self::from_error(error),
+        }
+    }
+
     /// Every failure that is about the answer itself. The others are a [`Problem`] like any call's.
     fn from_error(error: Error) -> Result<Self, Problem> {
         let (status, data) = match error {
@@ -137,13 +149,53 @@ impl Gateways {
         answer: PromptAnswer,
     ) -> Result<Answered, Problem> {
         let (client, name) = self.named(id, uid)?;
-        match client.answer(&name, prompt_id, &answer, None).await {
-            Ok(()) => Ok(Answered {
-                status: 200,
-                data: json!({}),
-            }),
-            Err(error) => Answered::from_error(error),
+        Answered::from_result(client.answer(&name, prompt_id, &answer, None).await)
+    }
+
+    /// Types a line into the session's idle agent.
+    pub async fn type_into_agent(
+        &self,
+        id: &str,
+        uid: &str,
+        text: &str,
+    ) -> Result<Answered, Problem> {
+        let (client, name) = self.named(id, uid)?;
+        Answered::from_result(client.input(&name, text, None, None).await)
+    }
+
+    /// The session's messages with the user, or with its child of the uid `child`.
+    pub async fn messages_of(
+        &self,
+        id: &str,
+        uid: &str,
+        child: Option<&str>,
+    ) -> Result<Vec<Message>, Problem> {
+        let (client, name) = self.named(id, uid)?;
+        let with = self.child_name(id, child)?;
+        let with = with.as_deref().unwrap_or("user");
+        Ok(client.messages(&name, Some(with)).await?)
+    }
+
+    /// Sends `message` as the user, to the session's child of the uid `child` when there is one.
+    pub async fn send_message(
+        &self,
+        id: &str,
+        uid: &str,
+        child: Option<&str>,
+        mut message: NewMessage,
+    ) -> Result<(), Problem> {
+        let (client, name) = self.named(id, uid)?;
+        if let Some(child) = self.child_name(id, child)? {
+            message.to = Some(child);
         }
+        client.send_message(&name, &message).await?;
+        Ok(())
+    }
+
+    fn child_name(&self, id: &str, child: Option<&str>) -> Result<Option<String>, Problem> {
+        child
+            .map(|uid| self.named(id, uid).map(|(_, name)| name))
+            .transpose()
     }
 
     /// The session's Needs-me widget, for the dialog that ends it.

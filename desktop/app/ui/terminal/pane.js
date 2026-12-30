@@ -2,6 +2,8 @@
 import {html, cx, useEffect, useLayoutEffect, useRef, useState, Badge, Button, IconButton, LevelDot} from 'devbox/ui';
 import {problemText} from '../gateways/gateways-model.js';
 import {PaneChoices} from '../layout/placeholder.js';
+import {messagesLabel} from '../messages/messages-model.js';
+import {MessagesView} from '../messages/messages-view.js';
 import {PromptStack} from '../prompts/prompt-stack.js';
 import {core} from './core.js';
 import {isGone, isOver, overlayOf} from './pane-model.js';
@@ -135,11 +137,36 @@ function grabHeader(event, label, actions) {
   actions.grab?.(event, label);
 }
 
+/** MESSAGES is {open, unread, toggle}. */
+function MessagesButton({messages: {open, unread, toggle}}) {
+  return html`
+    <${IconButton}
+      icon=${open ? 'terminal' : 'message'}
+      label=${messagesLabel(open, unread)}
+      data-messages
+      onClick=${toggle}
+    />
+    ${
+      !open &&
+      unread > 0 &&
+      html`
+        <span class="terminal-unread" aria-hidden="true">${unread}</span>
+      `
+    }
+  `;
+}
+
 /** ACTIONS is {zoomed, splitRight, splitDown, zoom, close} of the pane the terminal is in. */
-function PaneActions({actions, onOpenSettings}) {
+function PaneActions({actions, messages, onOpenSettings}) {
   const {zoomed, splitRight, splitDown, zoom, close} = actions;
   return html`
     <span class="terminal-actions" onMouseDown=${keepFocus}>
+      ${
+        messages &&
+        html`
+          <${MessagesButton} messages=${messages} />
+        `
+      }
       <${IconButton} icon="splitRight" label="Split right" data-split onClick=${splitRight} />
       <${IconButton} icon="splitDown" label="Split down" data-split onClick=${splitDown} />
       <${IconButton}
@@ -157,7 +184,7 @@ function PaneActions({actions, onOpenSettings}) {
   `;
 }
 
-export function PaneHeader({session, viewOnly, actions, onOpenSettings}) {
+export function PaneHeader({session, viewOnly, actions, messages, onOpenSettings}) {
   const title = session.title || session.name;
   return html`
     <header class="terminal-header grabbable" onPointerDown=${(event) => grabHeader(event, title, actions)}>
@@ -175,7 +202,7 @@ export function PaneHeader({session, viewOnly, actions, onOpenSettings}) {
           <${Badge} tone="waiting" title="Used elsewhere. Type or click to use it here.">View only<//>
         `
       }
-      <${PaneActions} actions=${actions} onOpenSettings=${onOpenSettings} />
+      <${PaneActions} actions=${actions} messages=${messages} onOpenSettings=${onOpenSettings} />
     </header>
   `;
 }
@@ -208,6 +235,17 @@ export function PaneOverlay({state, session, focused, actions}) {
   `;
 }
 
+/** Whether SESSION has an agent to write to. One that is gone has no kind, and a scratch shell no agent. */
+const hasMessages = (session) => !!session.prompts && session.kind !== 'shell';
+
+/** Whether the messages take the terminal's place, and the header button that changes it. */
+function useMessages(session) {
+  const [wanted, setWanted] = useState(false);
+  const possible = hasMessages(session);
+  const open = wanted && possible;
+  return possible ? {open, unread: session.unread, toggle: () => setWanted(!open)} : null;
+}
+
 /**
  * SESSION is findSession's; a pane whose session is gone has no `prompts`. Give it a key: another session is another terminal.
  * ONSCREEN says whether it is drawn, and FOCUSED whether its pane is the one with the keyboard. One that isn't
@@ -215,7 +253,9 @@ export function PaneOverlay({state, session, focused, actions}) {
  */
 export function TerminalPane({session, onScreen, focused, inLayout, actions, onOver, onOpenSettings}) {
   const host = useRef(null);
-  const {state, viewOnly} = useTerminal(host, session, onScreen, focused);
+  const messages = useMessages(session);
+  const reading = !!messages?.open;
+  const {state, viewOnly} = useTerminal(host, session, onScreen && !reading, focused);
   const over = isOver(state, inLayout);
   useEffect(() => {
     if (over) onOver();
@@ -226,16 +266,33 @@ export function TerminalPane({session, onScreen, focused, inLayout, actions, onO
       aria-label=${`Terminal of ${session.name}`}
       hidden=${!onScreen}
     >
-      <${PaneHeader} session=${session} viewOnly=${viewOnly} actions=${actions} onOpenSettings=${onOpenSettings} />
+      <${PaneHeader}
+        session=${session}
+        viewOnly=${viewOnly}
+        actions=${actions}
+        messages=${messages}
+        onOpenSettings=${onOpenSettings}
+      />
       ${
         session.prompts &&
         html`
           <${PromptStack} session=${session} />
         `
       }
-      <div class=${cx('terminal-body', !state.live && 'waiting')}>
+      ${
+        reading &&
+        html`
+          <${MessagesView} session=${session} polls=${onScreen} focused=${focused} />
+        `
+      }
+      <div class=${cx('terminal-body', !state.live && 'waiting')} hidden=${reading}>
         <div class="terminal-host" ref=${host}></div>
-        <${PaneOverlay} state=${state} session=${session} focused=${focused && onScreen} actions=${actions} />
+        <${PaneOverlay}
+          state=${state}
+          session=${session}
+          focused=${focused && onScreen && !reading}
+          actions=${actions}
+        />
       </div>
     </section>
   `;
