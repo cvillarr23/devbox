@@ -155,8 +155,9 @@ jobs:
         with:
           name: release
           path: dist
-      # Without WebKitGTK, so that the AppImage has to bring its own.
-      - run: pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xwininfo imagemagick mesa ttf-dejavu which
+      # Without WebKitGTK, so that the AppImage has to bring its own. The MIME database is on every desktop, and
+      # GTK needs it to read the menu bar item's PNG.
+      - run: pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xwininfo imagemagick mesa ttf-dejavu which shared-mime-info
       - name: Install the AppImage
         if: matrix.package == 'AppImage'
         run: |
