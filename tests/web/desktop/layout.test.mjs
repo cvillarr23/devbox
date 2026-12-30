@@ -142,17 +142,41 @@ test('split puts the new pane on the asked side, half the size, with the focus',
   assert.equal(bottom.second.session.uid, 'b');
 });
 
-test('a split moves a session that is open elsewhere and ends the zoom', () => {
+test('a split moves a session that is open elsewhere and closes its old pane', () => {
   const base = open(fresh(), session('a'));
-  const id = paneOf(base.tabs[0]).id;
-  const withTwo = split(base, id, 'right', session('b'));
-  const other = walkPanes(withTwo.tabs[0].root).find((pane) => pane.session?.uid === 'b').id;
-  const zoomed = toggleZoom(withTwo, id);
-  const moved = split(zoomed, other, 'bottom', session('a'));
-  assert.equal(sessionAt(moved, id), null);
-  assert.equal(moved.tabs.length, 1);
+  const a = base.tabs[0].focus;
+  let layout = split(base, a, 'right', session('b'));
+  const b = walkPanes(layout.tabs[0].root).find((pane) => pane.session?.uid === 'b').id;
+  layout = split(layout, b, 'right', session('c'));
+  const c = walkPanes(layout.tabs[0].root).find((pane) => pane.session?.uid === 'c').id;
+  layout = toggleZoom(layout, a);
+  const moved = split(layout, c, 'bottom', session('a'));
+  const panes = walkPanes(moved.tabs[0].root);
+  assert.equal(panes.length, 3);
+  assert.equal(
+    panes.some((pane) => pane.id === a),
+    false,
+  );
+  assert.equal(panes.filter((pane) => pane.session?.uid === 'a').length, 1);
+  assert.equal(
+    panes.some((pane) => pane.session === null),
+    false,
+  );
   assert.equal(moved.tabs[0].zoomed, null);
-  assert.equal(walkPanes(moved.tabs[0].root).filter((pane) => pane.session?.uid === 'a').length, 1);
+
+  const same = split(layout, c, 'right', session('c'));
+  assert.equal(same, layout);
+});
+
+test('a split with a session from another tab closes that tab when it was its only pane', () => {
+  let layout = open(fresh(), session('a'));
+  layout = newTab(layout, session('b'));
+  const b = layout.tabs[1].focus;
+  const moved = split(layout, b, 'right', session('a'));
+  assert.equal(moved.tabs.length, 1);
+  assert.equal(moved.tabs[0].id, layout.tabs[1].id);
+  assert.equal(moved.tabs[0].root.first.id, b);
+  assert.equal(sessionAt(moved, moved.tabs[0].root.second.id).uid, 'a');
 });
 
 test('a split refuses a 17th pane in a tab', () => {
@@ -360,6 +384,28 @@ test('neighbour finds the pane that shares the longest edge, first on a tie', ()
   assert.equal(neighbour(layout, 'missing', 'left'), null);
 });
 
+test('neighbour compares edges with tolerance at three levels of splits', () => {
+  let layout = open(fresh(), session('a'));
+  const a = layout.tabs[0].focus;
+  layout = split(layout, a, 'right', session('b'));
+  const b = walkPanes(layout.tabs[0].root).find((pane) => pane.session?.uid === 'b').id;
+  layout = split(layout, b, 'bottom', session('c'));
+  const c = walkPanes(layout.tabs[0].root).find((pane) => pane.session?.uid === 'c').id;
+  layout = split(layout, c, 'left', session('d'));
+  const d = walkPanes(layout.tabs[0].root).find((pane) => pane.session?.uid === 'd').id;
+  const root = layout.tabs[0].root;
+  const column = root.second;
+  layout = resize(layout, root.id, 0.1);
+  layout = resize(layout, column.id, 0.3);
+  layout = resize(layout, column.second.id, 0.3);
+
+  assert.equal(neighbour(layout, a, 'right'), d);
+  assert.equal(neighbour(layout, b, 'down'), c);
+  assert.equal(neighbour(layout, d, 'right'), c);
+  assert.equal(neighbour(layout, d, 'up'), b);
+  assert.equal(neighbour(layout, c, 'up'), b);
+});
+
 test('toggleZoom shows a pane alone and onScreen and rects follow it', () => {
   let layout = open(fresh(), session('a'));
   const a = layout.tabs[0].focus;
@@ -510,10 +556,13 @@ test('openTree puts the PM on the left and the first 15 children in an equal col
   assert.equal(walkPanes(noKids.tabs[1].root)[0].session.uid, 'p');
 });
 
-test('openTree moves sessions that are open elsewhere and makes duplicates empty', () => {
-  const base = open(fresh(), session('pm'));
+test('openTree closes old panes of listed sessions and makes duplicates empty', () => {
+  let base = open(fresh(), session('pm'));
+  base = split(base, base.tabs[0].focus, 'right', session('a'));
   const layout = openTree(base, session('pm'), [session('pm'), session('a'), session('a')]);
-  assert.equal(sessionAt(layout, base.tabs[0].focus), null);
+  assert.equal(layout.tabs[0].root.kind, 'pane');
+  assert.equal(layout.tabs[0].root.session, null);
+  assert.equal(walkPanes(layout.tabs[0].root).length, 1);
   const panes = walkPanes(layout.tabs[1].root);
   assert.equal(panes.filter((pane) => pane.session?.uid === 'pm').length, 1);
   assert.equal(panes.filter((pane) => pane.session?.uid === 'a').length, 1);

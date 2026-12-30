@@ -146,7 +146,7 @@ mod tests {
         let root = folder();
         let path = root.join("layout.json");
         Layout::new(path.clone()).save(sample()).unwrap();
-        let loaded = Layout::new(path).load();
+        let loaded = Layout::new(path.clone()).load();
         assert_eq!(loaded.layout, Some(sample()));
         assert_eq!(loaded.problem, None);
         remove(&path);

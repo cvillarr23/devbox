@@ -121,12 +121,13 @@ export function split(layout, paneId, side, session = null) {
   const place = SIDES[side];
   const original = findPaneInLayout(layout, paneId);
   if (!place || !original) return layout;
-  if (panesOf(original.tab.root).length >= MAX_PANES) return layout;
 
   const wanted = session == null ? null : copySession(session);
-  const base = wanted ? withoutSession(layout, sessionKey(wanted)) : layout;
+  const existing = wanted ? findSessionInLayout(layout, sessionKey(wanted)) : null;
+  if (existing?.pane.id === paneId) return layout;
+  const base = existing ? closePane(layout, existing.pane.id) : layout;
   const found = findPaneInLayout(base, paneId);
-  if (!found) return layout;
+  if (!found || panesOf(found.tab.root).length >= MAX_PANES) return layout;
   const used = usedIdsOf(base);
   const newPane = {kind: 'pane', id: newId(used), session: wanted};
   const splitId = newId(used);
@@ -326,7 +327,7 @@ export function moveTab(layout, tabId, toIndex) {
 export function openTree(layout, pm, children = []) {
   const list = Array.isArray(children) ? children.slice(0, MAX_PANES - 1) : [];
   const sessions = [copySession(pm), ...list.map(copySession)];
-  const base = removeListedSessions(layout, sessions);
+  const base = closeListedSessions(layout, sessions);
   const unique = uniqueSessions(sessions);
   const used = usedIdsOf(base);
   const pmPane = {kind: 'pane', id: newId(used), session: unique[0]};
@@ -338,15 +339,16 @@ export function openTree(layout, pm, children = []) {
   return {...base, tabs: [...base.tabs, tab], current: tab.id};
 }
 
-function removeListedSessions(layout, sessions) {
+function closeListedSessions(layout, sessions) {
   let base = layout;
-  const cleared = new Set();
+  const closed = new Set();
   for (const session of sessions) {
     if (!session) continue;
     const key = sessionKey(session);
-    if (cleared.has(key)) continue;
-    cleared.add(key);
-    base = withoutSession(base, key);
+    if (closed.has(key)) continue;
+    closed.add(key);
+    const existing = findSessionInLayout(base, key);
+    if (existing) base = closePane(base, existing.pane.id);
   }
   return base;
 }
