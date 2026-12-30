@@ -1,6 +1,8 @@
 // Sentences for the settings that the core could not read. The core names each key (such as
 // `terminal.font_size`) and says whether the whole file was unreadable.
 const KEY_NAMES = {
+  startup: 'Startup settings',
+  'startup.open_on': 'Open the app on',
   terminal: 'Terminal settings',
   'terminal.font_family': 'Font',
   'terminal.font_size': 'Font size',

@@ -191,6 +191,11 @@ impl Connection {
         self.shared.read().last_seen
     }
 
+    /// Whether the gateway has sent a full list, so a session missing from it has ended.
+    pub fn is_complete(&self) -> bool {
+        self.shared.read().is_complete
+    }
+
     pub fn info(&self) -> Option<Info> {
         self.shared.read().info.clone()
     }

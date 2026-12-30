@@ -3,6 +3,7 @@ mod clipboard;
 mod csp_check;
 mod frame_time;
 mod gateways;
+mod last_session;
 mod layout;
 mod settings;
 mod terminal;
@@ -12,6 +13,7 @@ mod webkit;
 use std::path::PathBuf;
 
 use gateways::{Gateways, commands};
+use last_session::LastSessionStore;
 use layout::Layout;
 use settings::Settings;
 use tauri::webview::PageLoadEvent;
@@ -57,6 +59,10 @@ fn main() {
             terminals::typing_release,
             settings::terminal_settings,
             settings::terminal_settings_save,
+            settings::startup_settings,
+            settings::startup_settings_save,
+            last_session::last_session,
+            last_session::last_session_save,
             layout::layout,
             layout::layout_save,
             clipboard::clipboard_read,
@@ -76,6 +82,7 @@ fn main() {
         .setup(|app| {
             let config = config_dir(app)?;
             app.manage(Settings::new(config.join("settings.toml")));
+            app.manage(LastSessionStore::new(config.join("last-session.json")));
             app.manage(Layout::new(config.join("layout.json")));
             app.manage(open_gateways(config));
             #[cfg(target_os = "macos")]

@@ -119,6 +119,8 @@ pub struct GatewaySessions {
     stale: bool,
     /// When a gateway that was connected stopped telling about them, in epoch seconds.
     last_seen: Option<f64>,
+    /// Whether the list is everything the gateway has now, so a missing session has ended.
+    complete: bool,
     /// The nodes as the gateway sends them, by name.
     nodes: Vec<Node>,
 }
@@ -441,6 +443,7 @@ fn gateway_sessions(entry: &Entry) -> GatewaySessions {
         label: saved.label.clone(),
         stale: connection.status().is_stale(),
         last_seen: connection.last_seen(),
+        complete: connection.is_complete(),
         nodes: connection.with_sessions(known_nodes),
     }
 }

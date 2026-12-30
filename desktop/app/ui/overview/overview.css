@@ -1,0 +1,66 @@
+/* The Overview inside the app's main pane: a grid of cards, one column when the pane is narrow. */
+.overview-page {
+  height: 100%;
+  overflow: auto;
+  padding: var(--s-6);
+  min-width: 0;
+}
+.overview-page h1 {
+  margin: 0 0 var(--s-5);
+  font-size: var(--fs-lg);
+}
+.overview-section + .overview-section {
+  margin-top: var(--s-6);
+}
+.overview-section h2 {
+  margin: 0 0 var(--s-3);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  font-weight: 600;
+}
+.overview-grid {
+  display: grid;
+  gap: var(--s-4);
+  align-items: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+.overview-grid.others {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+.overview-tile {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  cursor: pointer;
+  border-radius: var(--r-panel);
+}
+.overview-tile:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.overview-tile.offline {
+  opacity: 0.58;
+  filter: grayscale(0.5);
+}
+.overview-tile-hd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.overview-gateway {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.overview-offline {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.overview-tile .dx-card {
+  min-width: 0;
+}

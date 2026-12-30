@@ -3,6 +3,7 @@ import {html, useEffect, useMemo, useRef, useState} from 'devbox/ui';
 import {core} from './core.js';
 import {ActionError, EndDialog} from './actions.js';
 import {focusTerminal, useKeptFocus, useKeys} from './keyboard.js';
+import {OverviewRow} from '../overview/overview-row.js';
 import {NeedsYou} from './needs-you.js';
 import {GatewayTree} from './session-tree.js';
 import {keyOf, needsYou, nextWaiting, remember, rowsOf} from './sidebar-model.js';
@@ -12,11 +13,14 @@ const TICK = 30000;
 
 /** What the core knows of the sessions, one entry per gateway. */
 export function useSessions() {
-  const [gateways, setGateways] = useState([]);
+  const [gateways, setGateways] = useState(null);
   useEffect(() => {
     // An async function, so that a page without the core stays usable too.
     const watch = async () => core.watch(setGateways);
-    watch().catch((error) => console.error('The sessions can’t be read:', error));
+    watch().catch((error) => {
+      console.error('The sessions can’t be read:', error);
+      setGateways([]);
+    });
   }, []);
   return gateways;
 }
@@ -60,7 +64,17 @@ const opener = (openKey, onOpen) => (session) => {
   if (keyOf(session) === openKey) focusTerminal();
 };
 
-export function Sidebar({gateways, openKey, onOpen, onStart, onNew, notice, onDismissNotice}) {
+export function Sidebar({
+  gateways,
+  openKey,
+  showingOverview,
+  onOverview,
+  onOpen,
+  onStart,
+  onNew,
+  notice,
+  onDismissNotice,
+}) {
   const memory = useMemory(gateways);
   const [folded, toggle] = useFolded();
   const now = useNow();
@@ -97,6 +111,7 @@ export function Sidebar({gateways, openKey, onOpen, onStart, onNew, notice, onDi
   return html`
     <${ActionError} key="failed" text=${failed} onDismiss=${() => setFailed('')} />
     <${ActionError} key="notice" text=${notice} onDismiss=${onDismissNotice} />
+    <${OverviewRow} key="overview" current=${showingOverview} onClick=${onOverview} />
     <${NeedsYou} key="needs-you" waiting=${waiting} openKey=${openKey} now=${now} onOpen=${open} />
     ${trees}
     <${EndDialog} key="ending" gateways=${gateways} ending=${ending} onClose=${() => setEnding(null)} />
