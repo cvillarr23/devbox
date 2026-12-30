@@ -125,6 +125,32 @@ fn tell(app: &AppHandle, tracker: &mut Tracker, gateways: &[Watched]) {
     }
 }
 
+/// Shows a script's notice unless the user wants quiet or the system refuses, and says why it didn't.
+pub async fn show_notice(app: &AppHandle, title: String, body: String) -> Result<(), String> {
+    let settings = read(&app.state::<Settings>()).settings;
+    if settings.is_quiet(local_minute()) {
+        return Err("quiet hours".to_owned());
+    }
+    let notifications = app.state::<Notifications>();
+    allowed(notifications.system.permission().await)?;
+    notifications.show(&Note {
+        opens: None,
+        title,
+        body,
+    });
+    Ok(())
+}
+
+/// Why the system shows nothing.
+fn allowed(permission: Permission) -> Result<(), String> {
+    match permission {
+        Permission::Granted => Ok(()),
+        Permission::Denied => Err("the system doesn't allow the app's notifications".to_owned()),
+        Permission::Undecided => Err("the user has not allowed notifications yet".to_owned()),
+        Permission::Unavailable { reason } => Err(reason),
+    }
+}
+
 impl Notifications {
     /// The session the user looks at now: the focused pane's, while the window has the focus.
     fn on_screen(&self, app: &AppHandle) -> Option<Key> {

@@ -67,7 +67,8 @@ flowchart LR
 ```
 
 - **The Rust core owns every connection and every secret.** The page never sees a token, and its CSP lets it reach no remote address.
-- **`devbox-client`** has no GUI code. It speaks [the HTTP API](../api.md), and the app, the command line and the tests share it.
+- **`devbox-client`** has no GUI code. It speaks [the HTTP API](../api.md), and the app and the tests share it.
+- **Scripts ask the running app,** over a [local socket](../../desktop/docs/control.md) that only the user can reach. An agent can reach it too, so it has no method that acts as the user: no answer to a prompt, no input for an agent and no message.
 - **One failure stays small.** Each gateway has its own connections, and each fails and recovers on its own. Sessions are keyed by gateway and session uid, so equal names never mix.
 - **Terminal bytes go through Tauri's messages.** A local socket between the core and the page was tried and made no useful difference.
 - **`TerminalSurface`** is the only thing the rest of the app knows about a terminal: open, write bytes, resize, focus, send input and copy. A native renderer can replace xterm.js behind it.

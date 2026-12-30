@@ -71,6 +71,11 @@ jobs:
           WRAPPER: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
         run: $WRAPPER target/debug/devbox-desktop
         timeout-minutes: 3
+      - name: The control socket answers this user and no other
+        env:
+          WRAPPER: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+        run: $WRAPPER scripts/check-control.sh
+        timeout-minutes: 3
       - name: Picture of the window (Linux, light and dark)
         if: runner.os == 'Linux'
         run: |
