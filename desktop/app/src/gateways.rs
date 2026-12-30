@@ -134,6 +134,10 @@ pub struct GatewaySessions {
     complete: bool,
     /// Whether the gateway takes this app's answers to prompts.
     can_act: bool,
+    /// Whether the gateway has a browser of its own to show.
+    browser: bool,
+    /// Whether that browser can show the ports of a session.
+    ports: bool,
     /// The nodes as the gateway sends them, by name.
     nodes: Vec<Node>,
 }
@@ -198,7 +202,6 @@ impl Gateways {
         self.with_entry(id, |entry| entry.connection.with_sessions(read))
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the terminals"))]
     pub fn status(&self, id: &str) -> Option<Status> {
         self.with_entry(id, |entry| entry.connection.status())
     }
@@ -280,6 +283,13 @@ impl Gateways {
             Err(reason) if has_token => Err(Problem::TokenLeft { reason }),
             _ => Ok(()),
         }
+    }
+
+    /// Removes a gateway that has no token, so that a test elsewhere never reaches the user's keychain.
+    #[cfg(test)]
+    pub fn forget(&self, id: &str) {
+        let has_token = self.take(id).unwrap();
+        assert!(!has_token);
     }
 
     /// Gives `show` the gateways now and after every change, until it returns false. Only the last one that
@@ -477,13 +487,17 @@ fn gateway_sessions(entry: &Entry) -> GatewaySessions {
     let Entry {
         saved, connection, ..
     } = entry;
+    let info = connection.info();
+    let has = |feature| info.as_ref().is_some_and(|info| info.has(feature));
     GatewaySessions {
         gateway: saved.id.clone(),
         label: saved.label.clone(),
         stale: connection.status().is_stale(),
         last_seen: connection.last_seen(),
         complete: connection.is_complete(),
-        can_act: can_act(saved, connection.info().as_ref()),
+        can_act: can_act(saved, info.as_ref()),
+        browser: has("browser"),
+        ports: has("browser") && has("ports"),
         nodes: connection.with_sessions(known_nodes),
     }
 }

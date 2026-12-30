@@ -1,4 +1,5 @@
 mod attention;
+mod browser;
 mod clipboard;
 mod control;
 #[cfg(debug_assertions)]
@@ -71,6 +72,12 @@ fn main() -> ExitCode {
             terminals::terminal_close,
             terminals::typing_take,
             terminals::typing_release,
+            browser::commands::browser_open,
+            browser::commands::browser_send,
+            browser::commands::browser_close,
+            browser::commands::browser_start,
+            browser::commands::browser_stop,
+            browser::commands::port_open,
             settings::terminal_settings,
             settings::terminal_settings_save,
             settings::startup_settings,
@@ -98,11 +105,13 @@ fn main() -> ExitCode {
             csp_check::csp_check_report,
         ])
         .manage(Terminals::default())
+        .manage(browser::Screens::default())
         .manage(control::page::Page::default())
         // `csp_check` has a hook of its own, which replaces this one: its page opens no terminal.
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Started {
                 webview.state::<Terminals>().close_all();
+                webview.state::<browser::Screens>().close_all();
             }
         })
         .on_menu_event(on_menu_event)
