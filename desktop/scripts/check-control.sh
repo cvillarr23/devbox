@@ -17,6 +17,18 @@ fail() {
   exit 1
 }
 
+# Asks the socket at $1 for a method that the app doesn't have, which the command can't send.
+send_unknown() {
+  python3 - "$1" <<'PYTHON'
+import socket, sys
+with socket.socket(socket.AF_UNIX) as app:
+    app.settimeout(10)
+    app.connect(sys.argv[1])
+    app.sendall(b'{"id": 1, "method": "prompt.answer"}\n')
+    print(app.makefile().readline())
+PYTHON
+}
+
 # Open to everybody, so that only the socket's own folder can keep another user out. The name is short,
 # because a socket's path has room for about 100 bytes.
 home=$(mktemp -d /tmp/dbx.XXXXXX)
@@ -50,20 +62,12 @@ done
 "$command" pane split --to right
 panes=$("$command" pane list --json)
 echo "$panes"
-[ "$(grep -o '"on_screen"' <<<"$panes" | wc -l)" = 2 ] || fail "a split didn't make two panes"
+# As numbers, because macOS pads what wc prints.
+[ "$(grep -o '"on_screen"' <<<"$panes" | wc -l)" -eq 2 ] || fail "a split didn't make two panes"
 refused=$("$command" pane close --pane none 2>&1) && fail "a pane that isn't there was closed"
 [[ $refused == *"no pane has the id"* ]] || fail "the wrong refusal: $refused"
 
-# A method that the app doesn't have, which the command can't send.
-unknown=$(python3 - "$(find "$home" -name control.sock)" <<'PYTHON'
-import socket, sys
-with socket.socket(socket.AF_UNIX) as app:
-    app.settimeout(10)
-    app.connect(sys.argv[1])
-    app.sendall(b'{"id": 1, "method": "prompt.answer"}\n')
-    print(app.makefile().readline())
-PYTHON
-)
+unknown=$(send_unknown "$(find "$home" -name control.sock)")
 [[ $unknown == *'"ok":false'*unknown-method* ]] || fail "an unknown method got: $unknown"
 
 # `sudo` clears the environment, so it is given again.
