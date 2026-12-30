@@ -24,6 +24,7 @@ import {findSession, keyOf} from './sidebar/sidebar-model.js';
 import {Sidebar, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
+import {OverviewPage} from './overview/overview-page.js';
 import {SettingsPage} from './settings/settings-page.js';
 import {TerminalPanes, useTerminals} from './terminal/panes.js';
 
@@ -66,27 +67,8 @@ function useOpened(gateways) {
   return {terminals: {...terminals, sessions: terminals.sessions.map(now)}, openSession};
 }
 
-/** The main area until a session is opened. */
-function Welcome({overview, onAdd}) {
-  if (!overview || overview.problem) return null;
-  if (overview.gateways.length)
-    return html`
-      <${Empty} big title="Devbox Desktop" hint="Open a session to see its terminal." />
-    `;
-  return html`
-    <${Empty}
-      big
-      title="Add your first gateway"
-      hint="A gateway is the devbox server whose dashboard you open in the browser."
-      action=${html`
-        <${Button} variant="primary" onClick=${onAdd}>Add gateway<//>
-      `}
-    />
-  `;
-}
-
-/** The main area under the terminals: the settings page, or the welcome until a session is open. */
-function MainContent({settingsSection, onSection, onClose, overview, onOpenGateway, onAdd, hasCurrent}) {
+/** The main area under the terminals: the settings page, the Overview, or a session's terminal. */
+function MainContent({settingsSection, onSection, onClose, overview, gateways, showingSession, onOpen, onAdd}) {
   if (settingsSection !== null)
     return html`
       <${SettingsPage}
@@ -94,12 +76,12 @@ function MainContent({settingsSection, onSection, onClose, overview, onOpenGatew
         onSection=${onSection}
         onClose=${onClose}
         overview=${overview}
-        onOpenGateway=${onOpenGateway}
+        onOpenGateway=${onOpen}
       />
     `;
-  if (hasCurrent) return null;
+  if (showingSession) return null;
   return html`
-    <${Welcome} overview=${overview} onAdd=${onAdd} />
+    <${OverviewPage} gateways=${gateways} onOpen=${onOpen} onAdd=${onAdd} />
   `;
 }
 
@@ -126,10 +108,13 @@ function Window() {
   const [width, setWidth] = useState(SIDEBAR.initial);
   const overview = useOverview();
   const gateways = useSessions();
-  const {terminals, openSession} = useOpened(gateways);
+  const list = gateways || [];
+  const {terminals, openSession} = useOpened(list);
   const {section: settingsSection, open: openSettings, close: closeSettings, setSection} = useSettings();
   const {current} = terminals;
-  const openKey = current ? keyOf(current) : null;
+  const [view, setView] = useState('overview');
+  const showingSession = view === 'session' && !!current;
+  const openKey = showingSession ? keyOf(current) : null;
   const [dialog, setDialog] = useState(null);
   const [start, setStart] = useState(null);
   const [notice, setNotice] = useState('');
@@ -137,8 +122,14 @@ function Window() {
   const settingsWasClosed = useRef(true);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
   const showSession = (key) => {
+    if (!findSession(list, key)) return;
     closeSettings();
     openSession(key);
+    setView('session');
+  };
+  const showOverview = () => {
+    closeSettings();
+    setView('overview');
   };
   const openStart = (gateway, parent = null) => setStart({gateway, parent});
   const onNew = () => {
@@ -183,6 +174,8 @@ function Window() {
         <${Sidebar}
           gateways=${gateways}
           openKey=${openKey}
+          showingOverview=${settingsSection === null && !showingSession}
+          onOverview=${showOverview}
           onOpen=${showSession}
           onStart=${(gateway, node) => openStart(gateway, node)}
           notice=${notice}
@@ -210,7 +203,11 @@ function Window() {
         ${
           terminals.sessions.length > 0 &&
           html`
-            <${TerminalPanes} terminals=${terminals} shown=${settingsSection === null} onOpenSettings=${openSettings} />
+            <${TerminalPanes}
+              terminals=${terminals}
+              shown=${settingsSection === null && showingSession}
+              onOpenSettings=${openSettings}
+            />
           `
         }
         <${MainContent}
@@ -218,9 +215,10 @@ function Window() {
           onSection=${setSection}
           onClose=${closeSettings}
           overview=${overview}
-          onOpenGateway=${open}
+          gateways=${gateways}
+          showingSession=${showingSession}
+          onOpen=${showSession}
           onAdd=${() => open('add')}
-          hasCurrent=${!!current}
         />
       </main>
       ${

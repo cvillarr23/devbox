@@ -35,6 +35,11 @@ function treeOf(nodes) {
   return tree.concat(nodes.map(grow).filter(Boolean));
 }
 
+/** The top-level sessions of NODES, each once: no live parent, or the first of a cycle. */
+export function topLevelOf(nodes) {
+  return treeOf(nodes).map((branch) => branch.node);
+}
+
 const rank = (level) => LEVELS.indexOf(level);
 const moreUrgent = (level, other) => (rank(other) < rank(level) ? other : level);
 
