@@ -1,6 +1,7 @@
 //! What the page may ask. A token comes in once, and never goes back out.
 
-use devbox_client::{Message, NewMessage, PromptAnswer, Session};
+use devbox_client::model::Message;
+use devbox_client::{NewMessage, PromptAnswer, Session};
 use serde_json::Value;
 use tauri::State;
 use tauri::ipc::Channel;

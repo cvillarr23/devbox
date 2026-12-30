@@ -1,9 +1,8 @@
 //! What the sidebar does to a session. The page names it by gateway id and uid; the gateway knows it by name,
 //! so each request goes to the name the uid has now, never to another session that took an old one.
 
-use devbox_client::{
-    AttentionAction, Error, Gateway, Message, NewMessage, PromptAnswer, Session, Snooze,
-};
+use devbox_client::model::Message;
+use devbox_client::{AttentionAction, Error, Gateway, NewMessage, PromptAnswer, Session, Snooze};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
