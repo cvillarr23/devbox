@@ -1,0 +1,238 @@
+name: Desktop release
+# A desktop-vX.Y.Z tag builds Devbox Desktop's packages, opens each of them on a clean machine and
+# publishes them (docs/operations/README.md, "Releasing the desktop app"). A pull request that
+# changes the packaging does the same without publishing, and so does a run by hand.
+on:
+  push:
+    tags: ['desktop-v*']
+  pull_request:
+    paths:
+      - 'desktop/packaging/**'
+      - 'desktop/scripts/release.sh'
+      - 'desktop/scripts/capture-window.sh'
+      - 'desktop/app/tauri.conf.json'
+      - 'desktop/app/Info.plist'
+      - 'desktop/Cargo.toml'
+      - 'desktop/package.json'
+      - '.github/workflows/desktop-release.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+defaults:
+  run:
+    shell: bash
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: github.ref_type == 'tag'
+        run: desktop/scripts/release.sh check "$GITHUB_REF_NAME"
+      - id: version
+        run: |
+          version=$(desktop/scripts/release.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          # The oldest Linux with WebKitGTK 4.1, so that the packages run on newer ones.
+          - { os: ubuntu-22.04, bundles: 'deb,appimage' }
+          - { os: ubuntu-22.04-arm, bundles: 'deb,appimage' }
+          - { os: macos-15, bundles: dmg }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libayatana-appindicator3-dev \
+            build-essential libssl-dev curl wget file xdg-utils
+      - run: rustup toolchain install  # the version in rust-toolchain.toml
+      - run: npm ci
+      - run: npx tauri build --bundles ${{ matrix.bundles }} -- --locked
+      - run: scripts/release.sh collect target/release/bundle dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: desktop/dist
+          retention-days: 14
+
+  # What the jobs below try is what gets published, byte for byte.
+  assets:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - run: desktop/scripts/release.sh assets "${{ needs.check.outputs.version }}" dist
+      - run: cat dist/SHA256SUMS dist/PKGBUILD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist
+          retention-days: 14
+
+  try-ubuntu:
+    needs: assets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, package: amd64.deb }
+          - { os: ubuntu-24.04, package: amd64.deb }
+          - { os: ubuntu-26.04, package: amd64.deb }
+          - { os: ubuntu-24.04-arm, package: arm64.deb }
+          - { os: ubuntu-24.04, package: x86_64.AppImage }
+          - { os: ubuntu-24.04-arm, package: aarch64.AppImage }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'  # the runners have no FUSE 2
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - run: cd dist && sha256sum -c SHA256SUMS
+      - name: Install
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb imagemagick x11-utils
+          case $PACKAGE in
+            *.deb) sudo apt-get install -yq ./dist/*_"$PACKAGE"; app=/usr/bin/devbox-desktop ;;
+            *) chmod +x dist/*_"$PACKAGE"; app=$(echo "$PWD"/dist/*_"$PACKAGE") ;;
+          esac
+          echo "APP=$app" >> "$GITHUB_ENV"
+      - name: Open it
+        working-directory: desktop
+        run: xvfb-run -a -s '-screen 0 1280x860x24' scripts/capture-window.sh light "$APP" '${{ matrix.os }}-${{ matrix.package }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-${{ matrix.os }}-${{ matrix.package }}
+          path: desktop/pictures
+          retention-days: 14
+
+  try-arch:
+    needs: assets
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [AppImage, PKGBUILD]
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 15
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'  # a container has no FUSE
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      # Without WebKitGTK, so that the AppImage has to bring its own.
+      - run: pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth xorg-xwininfo imagemagick mesa ttf-dejavu which
+      - name: Install the AppImage
+        if: matrix.package == 'AppImage'
+        run: |
+          chmod +x dist/*_x86_64.AppImage
+          echo "APP=$(echo "$PWD"/dist/*_x86_64.AppImage)" >> "$GITHUB_ENV"
+      - name: Build and install the PKGBUILD
+        if: matrix.package == 'PKGBUILD'
+        run: |
+          pacman -S --noconfirm --needed base-devel webkit2gtk-4.1 gtk3
+          useradd -m builder
+          # makepkg takes a source that lies beside the PKGBUILD instead of downloading it.
+          install -o builder -d /tmp/package
+          install -o builder dist/PKGBUILD dist/*_amd64.deb /tmp/package
+          su builder -c 'cd /tmp/package && makepkg'
+          pacman -U --noconfirm /tmp/package/*.pkg.tar.zst
+          echo "APP=/usr/bin/devbox-desktop" >> "$GITHUB_ENV"
+      - name: Open it
+        working-directory: desktop
+        run: xvfb-run -a -s '-screen 0 1280x860x24' scripts/capture-window.sh light "$APP" 'arch-${{ matrix.package }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-arch-${{ matrix.package }}
+          path: desktop/pictures
+          retention-days: 14
+
+  try-macos:
+    needs: assets
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      INSTALLED: /Applications/Devbox Desktop.app
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Install
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
+          ditto "$RUNNER_TEMP/dmg/Devbox Desktop.app" "$INSTALLED"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+      - name: The signature, the architecture and the oldest macOS
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$INSTALLED"
+          [ "$(lipo -archs "$INSTALLED/Contents/MacOS/devbox-desktop")" = arm64 ]
+          [ "$(plutil -extract LSMinimumSystemVersion raw "$INSTALLED/Contents/Info.plist")" = 15.0 ]
+      - name: Open it
+        run: |
+          mkdir -p pictures
+          open "$INSTALLED"
+          sleep 15
+          screencapture -x 'pictures/${{ matrix.os }}.png'
+          pgrep -x devbox-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-${{ matrix.os }}
+          path: pictures
+          retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [assets, try-ubuntu, try-arch, try-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: desktop/scripts/release.sh publish "$GITHUB_REF_NAME" dist

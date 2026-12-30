@@ -238,6 +238,19 @@ The signing key is an Ed25519 minisign key with no password. The private key is 
 
 An auto-update runs the installed release's installer, which trusts only the key it pins. The release in step 2 carries the new key to every install while they still trust the old one. If the old key is lost or leaked, installs have to be upgraded by hand once, with an installer that pins the new key.
 
+## Releasing the desktop app
+
+[Devbox Desktop](../../desktop/README.md) has versions and releases of its own, and only by hand:
+
+1. Set the new version in `desktop/Cargo.toml`, run `cargo update --workspace` in `desktop/` for `Cargo.lock`, and merge that (`release:skip`).
+2. Tag the merged commit: `git tag desktop-vX.Y.Z origin/main && git push origin desktop-vX.Y.Z`. **The tag publishes:** nothing asks again.
+
+`.github/workflows/desktop-release.yaml` refuses a tag that isn't the version in `desktop/Cargo.toml` or isn't on `main`. It builds the packages, installs and opens each of them on a clean Ubuntu, Arch or macOS, and only then publishes the same files with `SHA256SUMS`. If a step fails, use **Re-run failed jobs**; nothing is public before the last step. A pull request that changes the packaging runs everything but the publishing, and so does a run started by hand. The pictures of the window are in the run's artifacts.
+
+A desktop release is never GitHub's "latest" one, because gateways read `releases/latest` for their updates. The workflow checks that at the end. If it fails there, or somebody marked one as the latest, run `gh release edit vX.Y.Z --latest` with the newest gateway release.
+
+The checksums are not signed. The macOS app is signed ad hoc, so macOS asks once per saved sign-in after each update ([Keychain and updates](../design/desktop-app.md#keychain-and-updates)). The `PKGBUILD` is an asset of the release; nothing publishes it to the AUR.
+
 ## Bumping the agent versions
 
 The image pins the agent CLIs (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`). `.github/workflows/bump-agents.yaml` runs every Monday, and by hand from the Actions tab, and compares both with npm's `latest`. When one is behind, it opens a draft PR on `bump/agents-<agent>-<version>` that changes only the Dockerfile pin. The PR body lists the release dates, the hook events the old and new binaries name, and the steps a person still does: re-record the hook fixtures, update `docs/reference/hooks.md`, check the prompt templates. `tests/repo/test_hooks_doc.py` fails on the PR until then. Nothing merges it automatically.

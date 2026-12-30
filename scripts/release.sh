@@ -57,11 +57,11 @@ bump_pins() {
   done
 }
 
-# release_prs RANGE: one "- title (#N)" line per merged PR, from the commit subjects in RANGE.
+# release_prs RANGE [-- PATH...]: one "- title (#N)" line per merged PR, from the commit subjects in RANGE.
 # Squash subjects end in "(#N)", possibly more than once; the last one is the PR. Merge commits
 # and the release commits themselves are left out.
 release_prs() {
-  git log --reverse --format=%s "$1" | awk '
+  git log --reverse --format=%s "$@" | awk '
     /^Merge / || /^Bump devbox release pins/ || /^Release v/ { next }
     match($0, /\(#[0-9]+\)$/) {
       n = substr($0, RSTART + 2, RLENGTH - 3)

@@ -13,6 +13,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
+| `packaging/`, `scripts/release.sh` | The Arch package, and the steps of a [release](../docs/operations/README.md#releasing-the-desktop-app) |
 
 ## The Overview
 
@@ -59,6 +60,27 @@ A terminal never gets these keys.
 
 The tabs, splits and sessions come back after a quit, from `layout.json` next to `gateways.toml`. A pane connects when it is first shown. A pane whose session has ended or is gone says so and offers to choose another; a new session with the same name doesn't take its place. A layout file that can't be read starts an empty window, is named above the tabs and stays untouched until you change the layout.
 
+## Install
+
+Packages are on the [releases page](https://github.com/cvillarr23/devbox/releases?q=desktop-v&expanded=true), under the tags that start with `desktop-v`. The app has no update check yet: install a newer package over the old one.
+
+| System | Package |
+|---|---|
+| macOS 15 or later, Apple Silicon | `devbox-desktop_VERSION_aarch64.dmg`: open it and drag the app to Applications |
+| Ubuntu 22.04 or later, Mint and others based on them | `sudo apt install ./devbox-desktop_VERSION_amd64.deb` (`arm64` on ARM) |
+| Arch | Download the release's `PKGBUILD` into an empty folder and run `makepkg -si` there |
+| Other Linux systems | `devbox-desktop_VERSION_x86_64.AppImage` (`aarch64` on ARM): `chmod +x` it and run it. Without FUSE 2, add `--appimage-extract-and-run` |
+
+To check a download, put `SHA256SUMS` next to it and run `sha256sum --ignore-missing -c SHA256SUMS`, or on macOS `shasum -a 256 --ignore-missing -c SHA256SUMS`.
+
+**macOS refuses the app the first time,** because it is signed ad hoc and not notarized by Apple. Open it once, close the message, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Or take the download mark off:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Devbox Desktop.app"
+```
+
+An app you build yourself has no such mark and opens at once.
+
 ## Build and run
 
 You need Node 24 and [rustup](https://rustup.rs), which installs the toolchain `rust-toolchain.toml` names.
@@ -80,6 +102,8 @@ npm ci
 npx tauri dev                          # build and open the window
 npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-desktop
 ```
+
+To build an app to install: `npx tauri build --bundles app` on macOS (`target/release/bundle/macos/Devbox Desktop.app`), or `--bundles deb` on Linux.
 
 `app/dist` is made when `tauri dev` or `tauri build` starts. After a change to the page or to `app/web`, start it again. Before plain `cargo` commands run `npm run build-ui` once, because Tauri reads `app/dist` while it compiles.
 
