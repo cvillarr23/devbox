@@ -126,6 +126,9 @@ export function nextWaiting(waiting, openKey) {
   return waiting[(at + 1) % waiting.length];
 }
 
+/** The entry that waited least, which is last because needsYou sorts the longest waiting first. */
+export const newestWaiting = (waiting) => (waiting.length ? waiting[waiting.length - 1] : null);
+
 /** As the PM rail orders: level, then the oldest attention, then the name. */
 function inOrder(tree, gateway, memory) {
   const place = ({node}) => memory.get(keyOf({gateway, uid: node.uid})).tree;

@@ -1,8 +1,6 @@
-// What the sidebar's keys do to the page.
-import {useEffect, useLayoutEffect, useRef} from 'devbox/ui';
-import {folds, rowAfter, shortcutOf} from './keys.js';
-
-const isMac = navigator.platform.startsWith('Mac');
+// What the sidebar's own keys do: arrows move and fold rows. Global shortcuts are in the keymap.
+import {useEffect, useLayoutEffect} from 'devbox/ui';
+import {folds, rowAfter} from './keys.js';
 
 const rowButtons = (sidebar) => [...sidebar.querySelectorAll('.dx-rr .nm')];
 
@@ -39,27 +37,13 @@ export function focusTerminal() {
   document.querySelector('.pane-cell.focused:not([hidden]) .terminal-host textarea')?.focus();
 }
 
-/**
- * Calls the handler of 'next' or 'new', or `focusSidebar`, for their keys, before the terminal sees them,
- * and works the arrows. A dialog keeps its keys, also when the focus has left it.
- */
-export function useKeys(handlers) {
-  const latest = useRef(handlers);
-  latest.current = handlers;
+/** Arrows on a row move or fold it. A dialog keeps its keys, also when the focus has left it. */
+export function useKeys() {
   useEffect(() => {
-    const act = {
-      next: () => latest.current.next?.(),
-      new: () => latest.current.new?.(),
-      sidebar: focusSidebar,
-    };
     const onKey = (event) => {
       if (event.target.closest?.('dialog, [role="dialog"]')) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      const shortcut = shortcutOf(event, isMac);
-      if (!shortcut) return onArrow(event);
-      event.preventDefault();
-      event.stopPropagation();
-      act[shortcut]();
+      onArrow(event);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);

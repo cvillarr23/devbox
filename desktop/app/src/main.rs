@@ -4,6 +4,7 @@ mod clipboard;
 mod csp_check;
 mod frame_time;
 mod gateways;
+mod keymap;
 mod layout;
 mod settings;
 mod terminal;
@@ -13,6 +14,7 @@ mod webkit;
 use std::path::PathBuf;
 
 use gateways::{Gateways, commands};
+use keymap::Keymap;
 use layout::Layout;
 use settings::Settings;
 use tauri::webview::PageLoadEvent;
@@ -66,6 +68,7 @@ fn main() {
             settings::startup_settings_save,
             settings::prompt_settings,
             settings::prompt_settings_save,
+            keymap::keymap_read,
             layout::layout,
             layout::layout_save,
             attention::attention_focus,
@@ -89,6 +92,7 @@ fn main() {
         .setup(|app| {
             let config = config_dir(app)?;
             app.manage(Settings::new(config.join("settings.toml")));
+            app.manage(Keymap::new(config.join("keymap.toml")));
             app.manage(Layout::new(config.join("layout.json")));
             app.manage(open_gateways(config));
             start_attention(app);

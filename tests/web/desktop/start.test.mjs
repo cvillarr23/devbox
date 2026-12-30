@@ -5,7 +5,9 @@ import '../ui/_load.mjs';
 
 const load = (name) => import(new URL(`../../../desktop/app/ui/sidebar/${name}`, import.meta.url).href);
 const model = await load('start-model.js');
-const keys = await load('keys.js');
+const palette = (name) => import(new URL(`../../../desktop/app/ui/palette/${name}`, import.meta.url).href);
+const {COMMANDS} = await palette('commands.js');
+const {resolveKeymap, commandForEvent} = await palette('keymap.js');
 
 const calls = (results = {}) => {
   const made = [];
@@ -125,8 +127,9 @@ test('Cmd+N on macOS and Ctrl+Shift+N elsewhere start a session', () => {
     shiftKey: held.includes('shift'),
     altKey: held.includes('alt'),
   });
-  assert.equal(keys.shortcutOf(press('n', 'meta'), true), 'new');
-  assert.equal(keys.shortcutOf(press('n', 'ctrl shift'), false), 'new');
-  assert.equal(keys.shortcutOf(press('n', 'ctrl'), false), null);
-  assert.equal(keys.shortcutOf(press('n', 'meta shift'), true), null);
+  const commandOf = (event, isMac) => commandForEvent(resolveKeymap(COMMANDS, {}, isMac), event);
+  assert.equal(commandOf(press('n', 'meta'), true), 'session.new');
+  assert.equal(commandOf(press('n', 'ctrl shift'), false), 'session.new');
+  assert.equal(commandOf(press('n', 'ctrl'), false), null);
+  assert.equal(commandOf(press('n', 'meta shift'), true), null);
 });

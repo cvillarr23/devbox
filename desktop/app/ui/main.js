@@ -22,8 +22,9 @@ import {core} from './gateways/core.js';
 import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
 import {GatewayList} from './gateways/gateway-list.js';
 import {core as sessions} from './sidebar/core.js';
-import {findSession, keyOf} from './sidebar/sidebar-model.js';
-import {Sidebar, useSessions} from './sidebar/sidebar.js';
+import {focusSidebar, focusTerminal} from './sidebar/keyboard.js';
+import {findSession, keyOf, needsYou, newestWaiting, nextWaiting} from './sidebar/sidebar-model.js';
+import {Sidebar, useMemory, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
 import {OverviewPage} from './overview/overview-page.js';
@@ -32,6 +33,10 @@ import {SettingsPage} from './settings/settings-page.js';
 import {LayoutView} from './layout/layout-view.js';
 import {useWindowLayout} from './layout/use-window-layout.js';
 import {panesShown} from './layout/view-model.js';
+import {COMMAND_BY_ID} from './palette/commands.js';
+import {HelpSheet} from './palette/help.js';
+import {platform, useKeymap} from './palette/keymap-store.js';
+import {useKeymapKeys} from './palette/use-keymap.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
 const STEP = {ArrowLeft: -16, ArrowRight: 16};
@@ -113,9 +118,15 @@ function StartDialog({core, gateway, label, parent, onClose, onCreated}) {
 
 function Window() {
   const [width, setWidth] = useState(SIDEBAR.initial);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const focusSidebarPending = useRef(false);
   const overview = useOverview();
   const gateways = useSessions();
   const list = gateways || [];
+  const memory = useMemory(list);
+  const waiting = useMemo(() => needsYou(list, memory), [list, memory]);
+  const keymap = useKeymap();
   const {section: settingsSection, open: openSettings, close: closeSettings, setSection} = useSettings();
   const overviewMemory = useRef(new Map());
   const view = useView();
@@ -186,11 +197,56 @@ function Window() {
     if (next !== null) setWidth(next);
     return next !== null;
   };
+  const toggleSidebar = () => {
+    if (sidebarOpen && document.getElementById('sidebar')?.contains(document.activeElement)) focusTerminal();
+    setSidebarOpen((open) => !open);
+  };
+  useEffect(() => {
+    if (!sidebarOpen || !focusSidebarPending.current) return;
+    focusSidebarPending.current = false;
+    focusSidebar();
+  }, [sidebarOpen]);
+  const commandContext = {
+    panesVisible: uncovered && !panes.welcome,
+    layout: (command) => {
+      if (!uncovered || panes.welcome) return;
+      panes.runLayout(command);
+    },
+    newSession: onNew,
+    nextAttention: () => {
+      const next = nextWaiting(waiting, openKey);
+      if (next) showSession({gateway: next.gateway, uid: next.node.uid});
+    },
+    newestAttention: () => {
+      const next = newestWaiting(waiting);
+      if (next) showSession({gateway: next.gateway, uid: next.node.uid});
+    },
+    focusSidebar: () => {
+      if (!sidebarOpen) {
+        focusSidebarPending.current = true;
+        setSidebarOpen(true);
+      } else focusSidebar();
+    },
+    toggleSidebar,
+    openShortcuts: () => setHelpOpen(true),
+    openOverview: showOverview,
+    openSettings: () => openSettings(),
+  };
+  const runCommand = (id) => COMMAND_BY_ID.get(id)?.run?.(commandContext);
+  useKeymapKeys(keymap.keymap, runCommand);
   return html`
-    <div class="dx-panes app-window" style=${{'--rail-w': `${width}px`}}>
-      <nav id="sidebar" class="dx-pane-rail" aria-label="Sessions and gateways">
+    <div class=${`dx-panes app-window${sidebarOpen ? '' : ' sidebar-hidden'}`} style=${{'--rail-w': `${width}px`}}>
+      <nav
+        id="sidebar"
+        class="dx-pane-rail"
+        aria-label="Sessions and gateways"
+        hidden=${!sidebarOpen}
+        inert=${!sidebarOpen}
+      >
         <${Sidebar}
           gateways=${list}
+          memory=${memory}
+          waiting=${waiting}
           openKey=${openKey}
           showingOverview=${!starting && settingsSection === null && !showingPanes}
           onOverview=${showOverview}
@@ -199,7 +255,6 @@ function Window() {
           onStart=${(gateway, node) => openStart(gateway, node)}
           notice=${notice}
           onDismissNotice=${() => setNotice('')}
-          onNew=${onNew}
         />
         <${RailGroup} label="Gateways">
           <${GatewayList} overview=${overview} onOpen=${open} onStart=${(gateway) => openStart(gateway)} />
@@ -208,16 +263,21 @@ function Window() {
           <${Button} size="sm" icon="sliders" onClick=${() => openSettings()}>Settings<//>
         <//>
       </nav>
-      <${Splitter}
-        label="Resize sidebar"
-        controls="sidebar"
-        value=${width}
-        min=${SIDEBAR.min}
-        max=${SIDEBAR.max}
-        onDrag=${(x) => setWidth(clamp(x))}
-        onKey=${onKey}
-        onReset=${() => setWidth(SIDEBAR.initial)}
-      />
+      ${
+        sidebarOpen &&
+        html`
+          <${Splitter}
+            label="Resize sidebar"
+            controls="sidebar"
+            value=${width}
+            min=${SIDEBAR.min}
+            max=${SIDEBAR.max}
+            onDrag=${(x) => setWidth(clamp(x))}
+            onKey=${onKey}
+            onReset=${() => setWidth(SIDEBAR.initial)}
+          />
+        `
+      }
       <main class="dx-pane-main">
         <${LayoutView} panes=${panes} gateways=${gateways} onOpenSettings=${openSettings} />
         <${MainContent}
@@ -252,6 +312,12 @@ function Window() {
             onClose=${() => setStart(null)}
             onCreated=${(result) => created(start.gateway, result)}
           />
+        `
+      }
+      ${
+        helpOpen &&
+        html`
+          <${HelpSheet} keymap=${keymap.keymap} isMac=${platform} onClose=${() => setHelpOpen(false)} />
         `
       }
     </div>

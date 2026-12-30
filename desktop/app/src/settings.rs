@@ -93,8 +93,8 @@ impl Default for PromptSettings {
 /// What in `settings.toml` could not be used: the whole file, or named keys such as `terminal.font_size`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Unreadable {
-    file: bool,
-    keys: Vec<String>,
+    pub(crate) file: bool,
+    pub(crate) keys: Vec<String>,
 }
 
 impl Unreadable {
