@@ -7,7 +7,7 @@ import '../ui/_load.mjs';
 const load = (name) => import(new URL(`../../../desktop/app/ui/terminal/${name}`, import.meta.url).href);
 const {createFlow} = await load('flow-model.js');
 const {oneAtATime} = await load('one-at-a-time.js');
-const {fitGrid, isOnlyMark, isOver, overlayOf, withoutTerminal} = await load('pane-model.js');
+const {fitGrid, isOnlyMark, isOver, overlayOf} = await load('pane-model.js');
 const {clipboardAction, copiedText} = await load('clipboard-model.js');
 const {connectTerminal} = await load('session-terminal.js');
 const {medianStep} = await load('../frame-time.js');
@@ -100,23 +100,12 @@ test('a terminal that can’t be opened says why', () => {
   assert.match(overlayOf({kind: 'failed', problem: 'refused'}, 'Work').text, /refused/);
 });
 
-test('an ended pane stays while it is the current one, even behind Settings, and a left-out one always goes', () => {
+test('a gone terminal stays while a pane holds it, and a left-out one always goes', () => {
   assert.equal(isOver({kind: 'ended'}, true), false);
   assert.equal(isOver({kind: 'ended'}, false), true);
   assert.equal(isOver({kind: 'let-go'}, false), false);
   assert.equal(isOver({kind: 'left-out'}, true), true);
   assert.equal(isOver({kind: 'left-out'}, false), true);
-});
-
-test('taking away the current pane clears current, so the welcome can show', () => {
-  const a = {gateway: 'one', uid: 'a'};
-  const b = {gateway: 'two', uid: 'b'};
-  const closedCurrent = withoutTerminal({sessions: [a, b], current: a}, 'one/a');
-  assert.equal(closedCurrent.current, null);
-  assert.deepEqual(closedCurrent.sessions, [b]);
-  const closedOther = withoutTerminal({sessions: [a, b], current: b}, 'one/a');
-  assert.equal(closedOther.current, b);
-  assert.deepEqual(closedOther.sessions, [b]);
 });
 
 test('the core hears only when the terminal is shown or hidden', async () => {

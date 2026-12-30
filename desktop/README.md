@@ -1,6 +1,6 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens a session's terminal and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits and has a Settings page; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
@@ -8,7 +8,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/overview/` | The Overview page, its model, the sidebar row and the startup choice |
 | `app/ui/sidebar/` | Needs you, the session tree and their keys |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
-| `app/ui/layout/` | The window's layout as data: tabs, splits and panes, the operations on them and the file that keeps them. Only `core.js` talks to the Rust core |
+| `app/ui/layout/` | The window's tabs, splits and panes: the layout as data and the operations on it, the file that keeps it, its keys and what draws it. Only `core.js` talks to the Rust core |
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
@@ -33,6 +33,28 @@ The ⋯ on a row in the tree marks the session as seen, snoozes or dismisses its
 | Up, Down | Up, Down | Moves between rows |
 | Left, Right | Left, Right | Folds and unfolds a PM |
 | Enter | Enter | Opens the session and goes to its terminal |
+
+The ⋯ also opens a session in a new tab, and for a PM opens a new tab with the PM on the left and its children on the right.
+
+## Tabs and panes
+
+A session opens in the focused pane, and it is in at most one pane: opening it again goes there. The buttons in a pane's header split it, zoom it and close it; a narrow pane has no split buttons. Drag the line between two panes to resize them, and double-click it for halves.
+
+| Keys on macOS | Keys on Linux | Does |
+|---|---|---|
+| Cmd+D, Cmd+Shift+D | Ctrl+Shift+D, Ctrl+Shift+S | Splits to the right, or down |
+| Cmd+Shift+W | Ctrl+Shift+W | Closes the pane (Cmd+W closes the window) |
+| Cmd+T | Ctrl+Shift+T | Opens a new tab |
+| Cmd+Shift+[, Cmd+Shift+] | Ctrl+PageUp, Ctrl+PageDown | Goes to the previous or next tab |
+| Cmd+Option+arrows | Ctrl+Shift+arrows | Goes to the pane in that direction |
+| Cmd+Option+Shift+arrows | Ctrl+Shift+Alt+arrows | Swaps with the pane in that direction |
+| Cmd+Ctrl+arrows | Alt+Shift+arrows | Moves the pane's border that way |
+| Cmd+Shift+Enter | Ctrl+Shift+Enter | Zooms the pane, or shows all again |
+| Cmd+Shift+T | Ctrl+Shift+M | Moves the pane to a new tab |
+
+A terminal never gets these keys.
+
+The tabs, splits and sessions come back after a quit, from `layout.json` next to `gateways.toml`. A pane connects when it is first shown. A pane whose session has ended or is gone says so and offers to choose another; a new session with the same name doesn't take its place. A layout file that can't be read starts an empty window, is named above the tabs and stays untouched until you change the layout.
 
 ## Build and run
 
@@ -78,7 +100,7 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 
 ## The terminal
 
-- Closing a pane, or the app, only detaches. The session goes on.
+- Closing a pane, a tab or the app only detaches. The session goes on.
 - When the connection drops, the last screen stays, dimmed and without typing, until the new one arrives.
 - An idle terminal can become view-only when the session is used elsewhere. It then shows the session at its own size, scaled to fit, until you type, click or scroll in it.
 - Terminals stay connected while you look at another one, at most 16 in the whole app: one more closes the one you looked at least recently. When somebody else opens the session of a hidden terminal, the terminal lets go, so that the session gets the other window's size. It connects again when you return or when nobody else uses the session.
@@ -89,13 +111,13 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last session. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 
 `settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's setting is in `[startup]` as `open_on` (`overview`, the default, or `last-session`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
 
-The last opened session is in `last-session.json`, next to `settings.toml`, as its gateway id and uid. With **Open the app on** set to the last session, a launch opens it if the gateway still lists that uid, and the Overview otherwise, including when it has ended. The window waits for the gateway's first full list before deciding.
+With **Open the app on** set to the last layout (`last-session` in the file), a launch shows the saved tabs and panes, and the Overview when there is nothing in them. It waits for no gateway: each pane says how its session is.
 
 ## Checks
 

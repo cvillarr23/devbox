@@ -1,16 +1,17 @@
 // One session's terminal with its header, and what to know while it isn't live.
 import {html, cx, useEffect, useLayoutEffect, useRef, useState, Badge, Button, IconButton} from 'devbox/ui';
 import {problemText} from '../gateways/gateways-model.js';
+import {PaneChoices} from '../layout/placeholder.js';
 import {core} from './core.js';
-import {isOver, overlayOf} from './pane-model.js';
+import {isGone, isOver, overlayOf} from './pane-model.js';
 import {connectTerminal} from './session-terminal.js';
 import {settings} from './settings.js';
 import {TerminalSurface, loadFont} from './surface.js';
 import {watchTyping} from './typing.js';
 
 /**
- * Draws SESSION into HOST and keeps its size right. ONSCREEN says whether its pane is the one on screen. Gives
- * {setOnScreen, unmount}. The host has no size while it is hidden, so the terminal opens with the first size
+ * Draws SESSION into HOST and keeps its size right. ONSCREEN says whether its pane is on screen. Gives
+ * {setOnScreen, focus, unmount}. The host has no size while it is hidden, so the terminal opens with the first size
  * there is.
  */
 function mountTerminal(host, session, onScreen, {onState, onViewOnly}) {
@@ -41,11 +42,9 @@ function mountTerminal(host, session, onScreen, {onState, onViewOnly}) {
     surface.setShown(shown);
     terminal?.setShown(shown);
   };
-  /** The user opened it to type. Apart from this the focus never moves by itself. */
   const setOnScreen = (on) => {
     onScreen = on;
     tellShown();
-    if (on) surface.focus();
   };
   document.addEventListener('visibilitychange', tellShown);
   const observer = new ResizeObserver(fit);
@@ -69,21 +68,22 @@ function mountTerminal(host, session, onScreen, {onState, onViewOnly}) {
     terminal?.close();
     surface.dispose();
   };
-  return {setOnScreen, unmount};
+  return {setOnScreen, focus: () => surface.focus(), unmount};
 }
 
 /** The terminal's state and whether it is view-only, drawn into the element of HOST. */
-function useTerminal(host, {gateway, uid}, onScreen) {
+function useTerminal(host, {gateway, uid}, onScreen, focused) {
   const [state, setState] = useState({kind: 'connecting', live: false});
   const [viewOnly, setViewOnly] = useState(false);
   const mounted = useRef(null);
-  const wanted = useRef(onScreen); // for a font that loads after the user went on
+  const wanted = useRef({onScreen, focused}); // for a font that loads after the user went on
   useEffect(() => {
     let gone = false;
     Promise.all([loadFont(), settings.load()]).then(() => {
       if (gone) return;
       const handlers = {onState: setState, onViewOnly: setViewOnly};
-      mounted.current = mountTerminal(host.current, {gateway, uid}, wanted.current, handlers);
+      mounted.current = mountTerminal(host.current, {gateway, uid}, wanted.current.onScreen, handlers);
+      if (wanted.current.focused) mounted.current.focus();
     });
     return () => {
       gone = true;
@@ -92,9 +92,14 @@ function useTerminal(host, {gateway, uid}, onScreen) {
   }, []);
   // Before the size is measured: WebGL's cells are not as wide as the ones a hidden terminal is drawn with.
   useLayoutEffect(() => {
-    wanted.current = onScreen;
+    wanted.current = {onScreen, focused};
     mounted.current?.setOnScreen(onScreen);
-  }, [onScreen]);
+  }, [onScreen, focused]);
+  // The user picked this pane to type into. Apart from this the focus never moves by itself. A pane without a
+  // terminal any more gives the keyboard to its buttons.
+  useEffect(() => {
+    if (focused && onScreen && !isGone(state)) mounted.current?.focus();
+  }, [focused, onScreen]);
   return {state, viewOnly};
 }
 
@@ -117,7 +122,32 @@ function Reconnect({session}) {
   `;
 }
 
-export function PaneHeader({session, viewOnly, onOpenSettings}) {
+/** A header button must not take the focus from the terminal. */
+const keepFocus = (event) => event.preventDefault();
+
+/** ACTIONS is {zoomed, splitRight, splitDown, zoom, close} of the pane the terminal is in. */
+function PaneActions({actions, onOpenSettings}) {
+  const {zoomed, splitRight, splitDown, zoom, close} = actions;
+  return html`
+    <span class="terminal-actions" onMouseDown=${keepFocus}>
+      <${IconButton} icon="splitRight" label="Split right" data-split onClick=${splitRight} />
+      <${IconButton} icon="splitDown" label="Split down" data-split onClick=${splitDown} />
+      <${IconButton}
+        icon=${zoomed ? 'unzoom' : 'zoom'}
+        label=${zoomed ? 'Show all panes' : 'Zoom pane'}
+        onClick=${zoom}
+      />
+      <${IconButton}
+        icon="sliders"
+        label="Terminal settings"
+        onClick=${() => onOpenSettings && onOpenSettings('terminal')}
+      />
+      <${IconButton} icon="x" label="Close pane" onClick=${close} />
+    </span>
+  `;
+}
+
+export function PaneHeader({session, viewOnly, actions, onOpenSettings}) {
   return html`
     <header class="terminal-header">
       <b>${session.title || session.name}</b>
@@ -128,16 +158,12 @@ export function PaneHeader({session, viewOnly, onOpenSettings}) {
           <${Badge} tone="waiting" title="Used elsewhere. Type or click to use it here.">View only<//>
         `
       }
-      <${IconButton}
-        icon="sliders"
-        label="Terminal settings"
-        onClick=${() => onOpenSettings && onOpenSettings('terminal')}
-      />
+      <${PaneActions} actions=${actions} onOpenSettings=${onOpenSettings} />
     </header>
   `;
 }
 
-export function PaneOverlay({state, session}) {
+export function PaneOverlay({state, session, focused, actions}) {
   const overlay = overlayOf(state, session.gatewayLabel);
   return html`
     <div class="terminal-overlay" role="status">
@@ -152,6 +178,12 @@ export function PaneOverlay({state, session}) {
                 <${Reconnect} session=${session} />
               `
             }
+            ${
+              isGone(state) &&
+              html`
+                <${PaneChoices} focused=${focused} onChoose=${actions.choose} onClose=${actions.close} />
+              `
+            }
           </div>
         `
       }
@@ -160,24 +192,23 @@ export function PaneOverlay({state, session}) {
 }
 
 /**
- * SESSION is {gateway, gatewayLabel, uid, name, title}. Give it a key: another session is another pane.
- * ISCURRENT says whether it is the session the user opened, which stays current while Settings hides it;
- * ONSCREEN says whether it is drawn. One that isn't ONSCREEN stays connected. ONOVER is called when it
- * can be taken away.
+ * SESSION is {gateway, gatewayLabel, uid, name, title}. Give it a key: another session is another terminal.
+ * ONSCREEN says whether it is drawn, and FOCUSED whether its pane is the one with the keyboard. One that isn't
+ * ONSCREEN stays connected. INLAYOUT says whether a pane holds it; ONOVER is called when it can be taken away.
  */
-export function TerminalPane({session, onScreen, isCurrent, onOver, onOpenSettings}) {
+export function TerminalPane({session, onScreen, focused, inLayout, actions, onOver, onOpenSettings}) {
   const host = useRef(null);
-  const {state, viewOnly} = useTerminal(host, session, onScreen);
-  const over = isOver(state, isCurrent);
+  const {state, viewOnly} = useTerminal(host, session, onScreen, focused);
+  const over = isOver(state, inLayout);
   useEffect(() => {
     if (over) onOver();
   }, [over]);
   return html`
     <section class="terminal-pane" aria-label=${`Terminal of ${session.name}`} hidden=${!onScreen}>
-      <${PaneHeader} session=${session} viewOnly=${viewOnly} onOpenSettings=${onOpenSettings} />
+      <${PaneHeader} session=${session} viewOnly=${viewOnly} actions=${actions} onOpenSettings=${onOpenSettings} />
       <div class=${cx('terminal-body', !state.live && 'waiting')}>
         <div class="terminal-host" ref=${host}></div>
-        <${PaneOverlay} state=${state} session=${session} />
+        <${PaneOverlay} state=${state} session=${session} focused=${focused && onScreen} actions=${actions} />
       </div>
     </section>
   `;

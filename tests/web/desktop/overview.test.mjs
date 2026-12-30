@@ -211,29 +211,23 @@ test('the Overview row is current only while the Overview is shown', () => {
 });
 
 const startup = await load('startup-model.js');
-const choice = (changes) => startup.startupChoice({openOn: 'last-session', last: null, gateways: [], ...changes});
+const {newTab, open, parseLayout} = await import('../../../desktop/app/ui/layout/layout-model.js');
+const saved = open(parseLayout(null), {gateway: 'g1', uid: 'uid-a', title: 'a'});
+const choice = (changes) => startup.startupChoice({openOn: 'last-session', layout: saved, ...changes});
 
-test('startup waits for the settings and the first session snapshot', () => {
+test('startup waits for the settings, and then for the layout when it is to be restored', () => {
   assert.equal(choice({openOn: null}), 'wait');
-  assert.equal(choice({gateways: null, last: {gateway: 'g1', uid: 'u'}}), 'wait');
+  assert.equal(choice({layout: null}), 'wait');
 });
 
-test('startup opens the Overview by default, or with no saved session', () => {
+test('startup opens the Overview by default, or when the saved layout holds nothing', () => {
   assert.equal(choice({openOn: 'overview'}), 'overview');
-  assert.equal(choice({last: null}), 'overview');
+  assert.equal(choice({openOn: 'overview', layout: null}), 'overview');
+  assert.equal(choice({layout: parseLayout(null)}), 'overview');
 });
 
-test('startup opens the saved session when its gateway has it, even offline', () => {
-  const last = {gateway: 'g1', uid: 'uid-a'};
-  assert.equal(choice({last, gateways: [gateway([node('a')])]}), 'session');
-  assert.equal(choice({last, gateways: [gateway([node('a')], {stale: true})]}), 'session');
-  assert.equal(choice({last, gateways: [gateway([node('a')], {gateway: 'g2'})]}), 'overview');
-});
-
-test('startup opens the Overview when the session ended, but waits while the list is incomplete', () => {
-  const last = {gateway: 'g1', uid: 'uid-gone'};
-  assert.equal(choice({last, gateways: [gateway([node('a')], {complete: false})]}), 'wait');
-  assert.equal(choice({last, gateways: [gateway([node('a')], {complete: true})]}), 'overview');
-  assert.equal(choice({last, gateways: [gateway([node('a')], {complete: false, stale: true})]}), 'overview');
-  assert.equal(choice({last, gateways: [gateway([node('a')], {gateway: 'g2'})]}), 'overview');
+test('startup opens the saved layout, without waiting for any gateway', () => {
+  assert.equal(choice({}), 'layout');
+  // An empty tab beside another is a layout too.
+  assert.equal(choice({layout: newTab(saved)}), 'layout');
 });

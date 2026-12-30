@@ -1,6 +1,5 @@
 // What a pane says about its terminal. The core sends the kinds (desktop/app/src/terminal/step.rs).
 import {problemText} from '../gateways/gateways-model.js';
-import {keyOf} from '../sidebar/sidebar-model.js';
 
 const OVERLAYS = {
   connecting: () => ({text: 'Connecting…'}),
@@ -26,20 +25,15 @@ export function overlayOf({kind, live, problem}, gatewayLabel) {
 
 const FINAL = ['ended', 'removed', 'failed'];
 
-/**
- * Whether a pane has nothing left to show. One that ended stays while it is the current one, even when
- * Settings hides it, so the user can read why; one that was left out goes at once.
- */
-export function isOver({kind}, isCurrent) {
-  return kind === 'left-out' || (!isCurrent && FINAL.includes(kind));
-}
+/** Whether there will be no more terminal here. */
+export const isGone = ({kind}) => FINAL.includes(kind);
 
-/** TERMINALS after KEY is taken away: its session leaves, and none is current if it was the current one. */
-export function withoutTerminal({sessions, current}, key) {
-  return {
-    current: current && keyOf(current) === key ? null : current,
-    sessions: sessions.filter((session) => keyOf(session) !== key),
-  };
+/**
+ * Whether a terminal has nothing left to show. One that is gone stays while a pane holds it, so the user can
+ * read why and pick another; one that was left out goes at once, and comes back when its pane is shown.
+ */
+export function isOver(state, inLayout) {
+  return state.kind === 'left-out' || (!inLayout && isGone(state));
 }
 
 const MARK = /^\x1b\]7075;[^\x07]*\x07$/;

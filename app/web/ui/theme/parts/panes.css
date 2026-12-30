@@ -90,6 +90,20 @@
 .dx-splitter:focus-visible::after {
   background: var(--focus);
 }
+.dx-splitter[aria-orientation="horizontal"] {
+  width: auto;
+  height: 8px;
+  margin: -4px 0;
+  cursor: row-resize;
+}
+.dx-splitter[aria-orientation="horizontal"]::after {
+  top: 3px;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 2px;
+}
 body.resizing {
   cursor: col-resize;
   user-select: none;

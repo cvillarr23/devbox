@@ -1,0 +1,72 @@
+/* The tabs and the panes. Colours, type and controls come from the dashboard's stylesheets. */
+.layout {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.layout[hidden] {
+  display: none;
+}
+.layout-problem {
+  padding: var(--s-2) var(--s-4);
+  color: var(--bad);
+}
+.tab-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.tab-name {
+  display: block;
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.pane-cell {
+  position: absolute;
+  box-sizing: border-box;
+  container-type: inline-size;
+  overflow: hidden;
+  /* A line between neighbours, so that two never touch. */
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.pane-cell[hidden] {
+  display: none;
+}
+/* Over the terminal, so that it takes no room from it. One pane alone needs no mark. */
+.pane-grid.several .pane-cell.focused::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+}
+.pane-border {
+  position: absolute;
+  display: flex;
+}
+.pane-border.column {
+  flex-direction: column;
+}
+.pane-choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-3);
+}

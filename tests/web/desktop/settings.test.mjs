@@ -213,7 +213,7 @@ test('the general section picks what the app opens on', () => {
   assert.match(out, /Open the app on/);
   assert.match(out, /value="overview"/);
   assert.match(out, /value="last-session"/);
-  assert.match(out, /The last session/);
+  assert.match(out, /The last layout/);
 });
 
 test('the startup store loads, saves and keeps a change made before the read', async () => {

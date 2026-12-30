@@ -1,4 +1,4 @@
-// The app's window: the sessions and gateways in the sidebar and one session's terminal in the main area,
+// The app's window: the sessions and gateways in the sidebar and the sessions' terminals in the main area,
 // built from the dashboard's components. The page never calls a gateway; see desktop/README.md.
 import {
   html,
@@ -25,12 +25,11 @@ import {findSession, keyOf} from './sidebar/sidebar-model.js';
 import {Sidebar, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
-import {core as startupCore} from './overview/core.js';
 import {OverviewPage} from './overview/overview-page.js';
-import {startupChoice} from './overview/startup-model.js';
+import {useOpenOn, useView} from './overview/use-view.js';
 import {SettingsPage} from './settings/settings-page.js';
-import {startup} from './settings/startup.js';
-import {TerminalPanes, useTerminals} from './terminal/panes.js';
+import {LayoutView} from './layout/layout-view.js';
+import {useWindowLayout} from './layout/use-window-layout.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
 const STEP = {ArrowLeft: -16, ArrowRight: 16};
@@ -57,21 +56,7 @@ function useOverview() {
   return overview;
 }
 
-/**
- * The open terminals, each with what its gateway says of the session now, or what it said when it was opened,
- * once it has ended. OPENSESSION also marks the session as seen.
- */
-function useOpened(gateways) {
-  const terminals = useTerminals();
-  const now = (session) => findSession(gateways, session) || session;
-  const openSession = (key) => {
-    terminals.open(findSession(gateways, key));
-    sessions.ack(key).catch((problem) => console.error('The session isn’t marked as seen:', problem));
-  };
-  return {terminals: {...terminals, sessions: terminals.sessions.map(now)}, openSession};
-}
-
-/** The main area under the terminals: the settings page, the Overview, or a session's terminal. */
+/** The main area besides the panes: the settings page, or the Overview. */
 function MainContent({
   settingsSection,
   onSection,
@@ -80,7 +65,7 @@ function MainContent({
   gateways,
   memory,
   starting,
-  showingSession,
+  showingPanes,
   onOpen,
   onOpenGateway,
   onAdd,
@@ -99,7 +84,7 @@ function MainContent({
     return html`
       <${Loading} />
     `;
-  if (showingSession) return null;
+  if (showingPanes) return null;
   return html`
     <${OverviewPage} gateways=${gateways} memory=${memory} onOpen=${onOpen} onAdd=${onAdd} />
   `;
@@ -129,73 +114,40 @@ function Window() {
   const overview = useOverview();
   const gateways = useSessions();
   const list = gateways || [];
-  const {terminals, openSession} = useOpened(list);
   const {section: settingsSection, open: openSettings, close: closeSettings, setSection} = useSettings();
-  const {current} = terminals;
   const overviewMemory = useRef(new Map());
-  const [view, setView] = useState('overview');
-  const [starting, setStarting] = useState(true);
-  const [settingsReady, setSettingsReady] = useState(false);
-  const [last, setLast] = useState(null);
-  const decided = useRef(false);
-  const showingSession = !starting && view === 'session' && !!current;
-  const openKey = showingSession ? keyOf(current) : null;
+  const view = useView();
+  const {starting} = view;
+  const inPanes = !starting && view.view === 'panes';
+  // Opening a session from anywhere goes to the panes.
+  const reveal = () => {
+    closeSettings();
+    view.show('panes');
+  };
+  const panes = useWindowLayout(gateways, inPanes && settingsSection === null, reveal);
+  useOpenOn(view, panes.layout);
+  // With nothing in the panes the Overview stands in for them.
+  const showingPanes = inPanes && panes.welcome === false;
+  const current = showingPanes ? panes.current : null;
+  const openKey = current ? keyOf(current) : null;
   const [dialog, setDialog] = useState(null);
   const [start, setStart] = useState(null);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(null);
   const settingsWasClosed = useRef(true);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
-  useEffect(() => {
-    let alive = true;
-    const saved = Promise.resolve()
-      .then(() => startupCore.lastSession())
-      .catch(() => null);
-    Promise.all([
-      startup.load().catch(() => {}),
-      saved.then((session) => {
-        if (alive) setLast(session);
-      }),
-    ]).then(() => {
-      if (alive) setSettingsReady(true);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const choice = startupChoice({openOn: settingsReady ? startup.get().openOn : null, last, gateways});
-  useEffect(() => {
-    if (decided.current || choice === 'wait') return;
-    decided.current = true;
-    if (choice === 'session') {
-      const key = {gateway: last.gateway, uid: last.uid};
-      if (findSession(list, key)) {
-        openSession(key);
-        setView('session');
-      }
-    }
-    setStarting(false);
-  }, [choice, last, list]);
   const showSession = (key) => {
     if (!findSession(list, key)) return;
-    decided.current = true;
-    setStarting(false);
-    closeSettings();
-    openSession(key);
-    setView('session');
-    Promise.resolve()
-      .then(() => startupCore.saveLastSession({gateway: key.gateway, uid: key.uid}))
-      .catch((problem) => console.error('The last session can’t be saved:', problem));
+    reveal();
+    panes.openSession(key);
   };
   const showOverview = () => {
-    decided.current = true;
-    setStarting(false);
     closeSettings();
-    setView('overview');
+    view.show('overview');
   };
   const openStart = (gateway, parent = null) => setStart({gateway, parent});
   const onNew = () => {
-    const gateway = newSessionGateway(overview, showingSession ? current : null);
+    const gateway = newSessionGateway(overview, current);
     if (gateway) openStart(gateway);
   };
   const created = (gateway, result) => {
@@ -236,8 +188,9 @@ function Window() {
         <${Sidebar}
           gateways=${list}
           openKey=${openKey}
-          showingOverview=${!starting && settingsSection === null && !showingSession}
+          showingOverview=${!starting && settingsSection === null && !showingPanes}
           onOverview=${showOverview}
+          rowActions=${panes.rowActions}
           onOpen=${showSession}
           onStart=${(gateway, node) => openStart(gateway, node)}
           notice=${notice}
@@ -262,16 +215,7 @@ function Window() {
         onReset=${() => setWidth(SIDEBAR.initial)}
       />
       <main class="dx-pane-main">
-        ${
-          terminals.sessions.length > 0 &&
-          html`
-            <${TerminalPanes}
-              terminals=${terminals}
-              shown=${!starting && settingsSection === null && showingSession}
-              onOpenSettings=${openSettings}
-            />
-          `
-        }
+        <${LayoutView} panes=${panes} gateways=${gateways} onOpenSettings=${openSettings} />
         <${MainContent}
           settingsSection=${settingsSection}
           onSection=${setSection}
@@ -280,7 +224,7 @@ function Window() {
           gateways=${gateways}
           memory=${overviewMemory}
           starting=${starting}
-          showingSession=${showingSession}
+          showingPanes=${showingPanes}
           onOpen=${showSession}
           onOpenGateway=${open}
           onAdd=${() => open('add')}
