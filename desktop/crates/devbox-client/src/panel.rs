@@ -118,8 +118,8 @@ impl Gateway {
         let url = self.url(&["api", "settings"])?;
         let answer = passed_on(self.send(Method::GET, url, None, TIMEOUT).await?)?;
         let mut settings = succeeded(answer)?;
-        let layouts = settings["hidden"]
-            .get_mut("widgets.layout")
+        let layouts = settings
+            .pointer_mut("/hidden/widgets.layout")
             .map(Value::take);
         Ok(layouts.unwrap_or_else(|| Value::Object(Default::default())))
     }
@@ -279,6 +279,8 @@ mod tests {
         let server = serve(vec![
             (200, settings.to_string()),
             (200, "{}".to_owned()),
+            (200, "[]".to_owned()),
+            (200, json!({"hidden": 3}).to_string()),
             (200, json!(["05-needs.js"]).to_string()),
         ])
         .await;
@@ -287,7 +289,9 @@ mod tests {
             gateway.default_widget_layouts().await.unwrap(),
             json!({"pm": 1})
         );
-        assert_eq!(gateway.default_widget_layouts().await.unwrap(), json!({}));
+        for _ in ["nothing saved", "not an object", "no object under hidden"] {
+            assert_eq!(gateway.default_widget_layouts().await.unwrap(), json!({}));
+        }
         assert_eq!(gateway.widget_scripts().await.unwrap(), ["05-needs.js"]);
     }
 }
