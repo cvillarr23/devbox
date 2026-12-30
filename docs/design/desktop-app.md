@@ -118,7 +118,7 @@ Levels and reasons come from the `attention` block of `GET /api/events` ([Attent
 - **Notifications:** one each time a session enters `needs`, with fixed text (session, reason, gateway). A click opens the prompt. A notification never approves or denies anything. `check` stays inside the app.
 - **Offline gateways:** the rows stay, greyed, with the time they were last seen. They do not count.
 - **Focus** never moves by itself, also not after a reconnect.
-- **Links from agents** (`devbox-open`) open in the user's own browser, never in a web view of the app. The core claims a link on the gateway before it opens it, so it opens once also with the dashboard on the same session. It checks the address itself, and the page asks for a link by id, never by address.
+- **Links from agents** (`devbox-open`) open in the user's own browser, never in a web view of the app. The core claims a link on the gateway before it opens it, so it opens once also with the dashboard on the same session. While the app's window doesn't have the focus, it leaves a new link to a dashboard that does for a moment, because the link belongs where the user is. It checks the address itself, and the page asks for a link by id, never by address.
 - **Closing the window** keeps the app running with a menu bar item. GNOME has none by default, so it gets notifications only.
 
 ### Sign-in

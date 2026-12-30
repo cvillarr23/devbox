@@ -17,6 +17,8 @@ const LIMIT: Duration = Duration::from_secs(20);
 /// Long enough for a wrong step to show.
 const QUIET: Duration = Duration::from_millis(300);
 const FAST: Duration = Duration::from_millis(50);
+/// Longer than a test takes, so that a wait which shouldn't be there shows.
+const HEAD_START: Duration = Duration::from_secs(3);
 const INFO: &str = r#"{"version": "0.32.92", "features": ["events-stream", "terminal-uid"]}"#;
 const URL: &str = "https://example.com/";
 
@@ -240,6 +242,10 @@ struct App {
 impl App {
     /// The app when it has read the gateway's first list.
     async fn start(server: &Server, claim_for: ClaimFor) -> Self {
+        Self::with_window(server, claim_for, true).await
+    }
+
+    async fn with_window(server: &Server, claim_for: ClaimFor, in_use: bool) -> Self {
         let folder = std::env::temp_dir().join(format!("devbox-desktop-{}", Uuid::new_v4()));
         std::fs::create_dir(&folder).unwrap();
         let file = folder.join("gateways.toml");
@@ -260,7 +266,20 @@ impl App {
             let _ = sender.send(note);
         };
         let viewer = "viewer-1".to_owned();
-        let links = Links::new(gateways, viewer, claim_for, browser.clone(), tell, FAST);
+        let pace = Pace {
+            retry: FAST,
+            head_start: HEAD_START,
+        };
+        let opener = browser.clone();
+        let links = Links::new(
+            gateways,
+            viewer,
+            claim_for,
+            opener,
+            tell,
+            move || in_use,
+            pace,
+        );
         let task = tokio::spawn(links.clone().follow());
         Self {
             folder,
@@ -375,6 +394,42 @@ async fn a_change_of_the_setting_counts_at_once() {
     app.tells_nothing().await;
     app.links.claim_for(ClaimFor::All);
     assert_eq!(app.note().await.outcome, Outcome::Opened);
+}
+
+#[tokio::test]
+async fn no_session_gets_its_links_opened_when_the_user_wants_none() {
+    let server = Server::start().await;
+    let mut app = App::start(&server, ClaimFor::None).await;
+    app.links.show(vec![session()]);
+    server.add("l1", URL);
+    server.announce("l1");
+    app.tells_nothing().await;
+    assert_eq!(server.queue().lists, 0);
+}
+
+#[tokio::test]
+async fn a_window_in_use_opens_a_link_at_once() {
+    let server = Server::start().await;
+    let mut app = App::with_window(&server, ClaimFor::All, true).await;
+    server.add("l1", URL);
+    server.announce("l1");
+    let note = timeout(HEAD_START / 2, app.note()).await.unwrap();
+    assert_eq!(note.outcome, Outcome::Opened);
+}
+
+#[tokio::test]
+async fn a_window_that_is_not_in_use_leaves_a_link_to_a_dashboard_that_is() {
+    let server = Server::start().await;
+    let mut app = App::with_window(&server, ClaimFor::All, false).await;
+    server.add("l1", URL);
+    server.add("l2", URL);
+    server.announce("l1");
+    server.announce("l2");
+    app.tells_nothing().await;
+    server.queue().links[0]["status"] = "opened".into();
+    assert_eq!(app.note().await.id, "l2");
+    app.tells_nothing().await;
+    assert_eq!(app.opened(), [URL]);
 }
 
 #[tokio::test]

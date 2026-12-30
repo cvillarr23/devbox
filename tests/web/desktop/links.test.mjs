@@ -181,6 +181,7 @@ test('General has the setting for whose links are opened', () => {
   assert.match(out, /for="general-links"/);
   assert.match(out, /Sessions in a pane/);
   assert.match(out, /All sessions/);
+  assert.match(out, /No sessions/);
 });
 
 test('only a toast for a link that opened goes away by itself', () => {

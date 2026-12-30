@@ -205,7 +205,8 @@ The message button in a pane's header shows the session's messages in the place 
 When an agent runs `devbox-open` with a link for you, the app opens it in your default browser and shows a toast with the session, the address and **Copy**.
 
 - A link opens in one place. The gateway gives it to the first viewer that claims it, so with the dashboard open on the same session either the dashboard or the app opens it, never both.
-- The app claims links for the sessions in a pane of any tab. **Open links from agents** in Settings → General makes that all sessions.
+- The app claims links for the sessions in a pane of any tab. **Open links from agents** in Settings → General makes that all sessions, or none.
+- A link opens at once while the app's window has the focus. Otherwise the app waits 2.5 seconds, so that a dashboard you are using on another computer or phone gets it first.
 - Only `http` and `https` addresses without a name or password open. The app checks that itself, whatever the gateway sent.
 - Links open for as long as the app runs, also with its window closed.
 - When the browser doesn't start, the toast says why and has **Open**. A toast never takes the focus, and one for a link that opened goes away after 12 seconds.
@@ -251,7 +252,7 @@ Settings opens in the main window from the sidebar button, Cmd+, on macOS (in th
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 
-`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's settings are in `[startup]` as `open_on` (`overview`, the default, or `last-session`) in `[prompts]` as `show_cards` (`true` by default) and in `[links]` as `claim_for` (`panes`, the default, or `all`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`; the Notifications section's are in `[notifications]`, as `quiet_from`, `quiet_to` (`HH:MM` local time, both or no quiet hours) and `muted` (gateway ids). `[links]` also has `viewer`, the id that the app claims links with, made on the first start. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
+`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's settings are in `[startup]` as `open_on` (`overview`, the default, or `last-session`), in `[prompts]` as `show_cards` (`true` by default), and in `[links]` as `claim_for` (`panes`, the default, `all` or `none`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`; the Notifications section's are in `[notifications]`, as `quiet_from`, `quiet_to` (`HH:MM` local time, both or no quiet hours) and `muted` (gateway ids). `[links]` also has `viewer`, the id that the app claims links with, made on the first start. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
 
 With **Open the app on** set to the last layout (`last-session` in the file), a launch shows the saved tabs and panes, and the Overview when there is nothing in them. It waits for no gateway: each pane says how its session is.
 

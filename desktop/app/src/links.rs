@@ -3,6 +3,8 @@
 //! address again and gives it to the user's browser. The page only shows what happened.
 
 mod check;
+#[cfg(not(target_os = "macos"))]
+mod host_env;
 mod opener;
 mod settings;
 #[cfg(test)]
@@ -33,6 +35,9 @@ use settings::{ClaimFor, LinkSettings};
 const NOTE_EVENT: &str = "agent-link";
 /// How long to wait before a request that failed is sent again.
 const RETRY: Duration = Duration::from_secs(5);
+/// How long a link is left to the dashboard while the app's window isn't in use. A dashboard with the focus
+/// looks every 1.5 seconds.
+const HEAD_START: Duration = Duration::from_millis(2500);
 /// How often the gateway is told what became of a link. It keeps a link for an hour.
 const ACK_ATTEMPTS: usize = 6;
 /// A browser that takes longer to start is reported as not opened.
@@ -81,8 +86,18 @@ struct Wanted {
 
 impl Wanted {
     fn has(&self, session: &Key) -> bool {
-        self.claim_for == ClaimFor::All || self.in_panes.contains(session)
+        match self.claim_for {
+            ClaimFor::Panes => self.in_panes.contains(session),
+            ClaimFor::All => true,
+            ClaimFor::None => false,
+        }
     }
+}
+
+/// How long the app waits, which is shorter in tests.
+struct Pace {
+    retry: Duration,
+    head_start: Duration,
 }
 
 /// Cheap to clone; the clones are the same links.
@@ -97,7 +112,8 @@ struct Inner {
     viewer: String,
     opener: Arc<dyn Opener>,
     tell: Box<dyn Fn(Note) + Send + Sync>,
-    retry: Duration,
+    in_use: Box<dyn Fn() -> bool + Send + Sync>,
+    pace: Pace,
     wanted: watch::Sender<Wanted>,
     /// The gateway and id of each link that was looked at, so that a node which still lists it opens nothing.
     seen: Mutex<HashSet<(String, String)>>,
@@ -109,6 +125,7 @@ struct Inner {
 pub fn start(app: &AppHandle) {
     let store = app.state::<Settings>();
     let handle = app.clone();
+    let window = app.clone();
     let links = Links::new(
         app.state::<Gateways>().inner().clone(),
         settings::viewer(&store),
@@ -117,20 +134,31 @@ pub fn start(app: &AppHandle) {
         move |note| {
             let _ = handle.emit(NOTE_EVENT, note);
         },
-        RETRY,
+        move || has_focus(&window),
+        Pace {
+            retry: RETRY,
+            head_start: HEAD_START,
+        },
     );
     app.manage(links.clone());
     tauri::async_runtime::spawn(links.follow());
 }
 
+fn has_focus(app: &AppHandle) -> bool {
+    let window = app.get_webview_window("main");
+    window.is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
 impl Links {
+    /// IN_USE says whether the app's window has the focus.
     fn new(
         gateways: Gateways,
         viewer: String,
         claim_for: ClaimFor,
         opener: Arc<dyn Opener>,
         tell: impl Fn(Note) + Send + Sync + 'static,
-        retry: Duration,
+        in_use: impl Fn() -> bool + Send + Sync + 'static,
+        pace: Pace,
     ) -> Self {
         let wanted = Wanted {
             claim_for,
@@ -142,7 +170,8 @@ impl Links {
                 viewer,
                 opener,
                 tell: Box::new(tell),
-                retry,
+                in_use: Box::new(in_use),
+                pace,
                 wanted: watch::Sender::new(wanted),
                 seen: Mutex::default(),
                 released: Notify::new(),
@@ -208,6 +237,7 @@ impl Links {
     }
 
     async fn open_all(self, session: Key, ids: Vec<String>) {
+        self.let_others_first().await;
         let Ok(waiting) = self.waiting(&session).await else {
             return self.release(&session, ids).await;
         };
@@ -217,6 +247,14 @@ impl Links {
             {
                 (self.inner.tell)(note);
             }
+        }
+    }
+
+    /// The user may be at a dashboard on another computer, and a link belongs where they are. A dashboard claims
+    /// only while it has the focus, so without one the app opens the link after the wait.
+    async fn let_others_first(&self) {
+        if !(self.inner.in_use)() {
+            sleep(self.inner.pace.head_start).await;
         }
     }
 
@@ -231,7 +269,7 @@ impl Links {
 
     /// Lets the links be looked at again after a while, when their session still lists them.
     async fn release(&self, session: &Key, ids: Vec<String>) {
-        sleep(self.inner.retry).await;
+        sleep(self.inner.pace.retry).await;
         let mut seen = self.seen();
         for id in ids {
             seen.remove(&(session.gateway.clone(), id));
@@ -297,7 +335,7 @@ impl Links {
     /// was opened, and the user should see that now.
     async fn tell_gateway(&self, gateway: Gateway, name: String, id: String, outcome: LinkOutcome) {
         let viewer = self.inner.viewer.clone();
-        let retry = self.inner.retry;
+        let retry = self.inner.pace.retry;
         let first = gateway.ack_link(&name, &id, &viewer, outcome).await;
         if !is_worth_a_retry(&first) {
             return;

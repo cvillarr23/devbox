@@ -14,6 +14,7 @@ const OPTIONS = [
 const CLAIM_FOR = [
   {value: 'panes', label: 'Sessions in a pane'},
   {value: 'all', label: 'All sessions'},
+  {value: 'none', label: 'No sessions'},
 ];
 
 /** STORE's {values, problems, loadFailure}, with {failed, change, retry} for saving. */

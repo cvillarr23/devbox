@@ -18,6 +18,8 @@ pub enum ClaimFor {
     #[default]
     Panes,
     All,
+    /// Nobody's: the links stay for the dashboard.
+    None,
 }
 
 impl ClaimFor {
@@ -25,6 +27,7 @@ impl ClaimFor {
         match value.as_str()? {
             "panes" => Some(Self::Panes),
             "all" => Some(Self::All),
+            "none" => Some(Self::None),
             _ => None,
         }
     }
@@ -33,6 +36,7 @@ impl ClaimFor {
         match self {
             Self::Panes => "panes",
             Self::All => "all",
+            Self::None => "none",
         }
     }
 }
@@ -143,12 +147,12 @@ mod tests {
 
     #[test]
     fn a_setting_comes_back_and_one_that_cannot_be_used_is_named() {
-        let all = LinkSettings {
-            claim_for: ClaimFor::All,
-        };
-        let mut table = Table::new();
-        all.write_to(&mut table);
-        assert_eq!(read(&format!("[links]\n{table}")), (all, Vec::new()));
+        for claim_for in [ClaimFor::All, ClaimFor::None] {
+            let chosen = LinkSettings { claim_for };
+            let mut table = Table::new();
+            chosen.write_to(&mut table);
+            assert_eq!(read(&format!("[links]\n{table}")), (chosen, Vec::new()));
+        }
         let panes = LinkSettings::default();
         assert_eq!(read(""), (panes.clone(), Vec::new()));
         let named = |key: &str| (panes.clone(), vec![key.to_owned()]);
