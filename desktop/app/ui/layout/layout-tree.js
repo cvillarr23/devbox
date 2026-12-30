@@ -19,6 +19,16 @@ export function copySession(value) {
   return {gateway, uid, title: typeof title === 'string' ? title : ''};
 }
 
+/** A browser from the page, keeping only the field the file holds; null when it can't be used. */
+export function copyBrowser(value) {
+  if (!isObject(value)) return null;
+  const {gateway} = value;
+  return typeof gateway === 'string' && gateway !== '' ? {gateway} : null;
+}
+
+/** A pane without a session and without a browser: whatever opens may fill it. */
+export const isEmptyPane = (pane) => !pane.session && !pane.browser;
+
 /** A random id, added to USED, so ids never say what they are and are never reused while in the layout. */
 export function newId(used) {
   for (;;) {

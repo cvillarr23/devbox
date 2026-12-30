@@ -122,6 +122,25 @@ impl Gateways {
         Ok(())
     }
 
+    /// Starts the gateway's own browser. One that runs is left alone.
+    pub async fn start_browser(&self, id: &str) -> Result<(), Problem> {
+        self.connected(id)?.start_browser().await?;
+        Ok(())
+    }
+
+    /// Stops the gateway's own browser for everybody who uses it.
+    pub async fn stop_browser(&self, id: &str) -> Result<(), Problem> {
+        self.connected(id)?.stop_browser().await?;
+        Ok(())
+    }
+
+    /// Shows a port of the session in the gateway's own browser.
+    pub async fn open_port(&self, id: &str, uid: &str, port: u16) -> Result<(), Problem> {
+        let (client, name) = self.named(id, uid)?;
+        client.open_port(&name, port).await?;
+        Ok(())
+    }
+
     pub async fn end_session(&self, id: &str, uid: &str) -> Result<(), Problem> {
         let (client, name) = self.named(id, uid)?;
         Ok(client.kill(&name).await?)

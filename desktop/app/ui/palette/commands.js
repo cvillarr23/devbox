@@ -302,6 +302,15 @@ export const COMMANDS = [
     run: (ctx) => ctx?.openOverview?.(),
   },
   {
+    id: 'view.browser',
+    title: 'Open the browser',
+    group: 'App',
+    keywords: ['browser', 'chrome', 'web', 'page', 'pane'],
+    defaults: {},
+    available: (ctx) => !!ctx?.browser,
+    run: (ctx) => ctx?.browser && ctx.openBrowser?.(ctx.browser),
+  },
+  {
     id: 'view.settings',
     title: 'Open settings',
     group: 'App',

@@ -50,6 +50,7 @@ flowchart LR
     subgraph view[Web view: draws only]
       ui[Sidebar, cards, widgets]
       term[TerminalSurface: xterm.js]
+      screen[Browser pane: noVNC]
     end
     subgraph core[Rust core: network and secrets]
       client[devbox-client crate]
@@ -58,6 +59,7 @@ flowchart LR
     end
     ui <--> state
     term <-->|terminal bytes| client
+    screen <-->|screen bytes| client
     client --> state
     state --> os
     client --> keychain[(OS keychain)]
@@ -71,6 +73,7 @@ flowchart LR
 - **Scripts ask the running app,** over a [local socket](../../desktop/docs/control.md) that only the user can reach. An agent can reach it too, so it has no method that acts as the user: no answer to a prompt, no input for an agent and no message.
 - **One failure stays small.** Each gateway has its own connections, and each fails and recovers on its own. Sessions are keyed by gateway and session uid, so equal names never mix.
 - **Terminal bytes go through Tauri's messages.** A local socket between the core and the page was tried and made no useful difference.
+- **The Browser pane's bytes take the same way.** The page draws the gateway's browser with a noVNC of its own, and the core relays the VNC bytes. The gateway's noVNC page in a second web view was not chosen: that view would need the token or a cookie, would call the gateway itself, and would draw over the app's dialogs. noVNC draws images and cursors from `data:` addresses, so the CSP allows those for images. They reach no remote address.
 - **`TerminalSurface`** is the only thing the rest of the app knows about a terminal: open, write bytes, resize, focus, send input and copy. A native renderer can replace xterm.js behind it.
 
 ### Rules for the terminal
@@ -119,6 +122,7 @@ Levels and reasons come from the `attention` block of `GET /api/events` ([Attent
 - **Offline gateways:** the rows stay, greyed, with the time they were last seen. They do not count.
 - **Focus** never moves by itself, also not after a reconnect.
 - **Links from agents** (`devbox-open`) open in the user's own browser, never in a web view of the app. The core claims a link on the gateway before it opens it, so it opens once also with the dashboard on the same session. While the app's window doesn't have the focus, it leaves a new link to a dashboard that does for a moment, because the link belongs where the user is. It checks the address itself, and the page asks for a link by id, never by address.
+- **The gateway's browser** is one screen for everybody who uses that gateway, so a gateway has at most one Browser pane, and only the user starts or stops it there. A hidden pane keeps its connection. Its clipboard is not joined to the user's, because any page in it could then read or replace what the user copied.
 - **Closing the window** keeps the app running with a menu bar item. GNOME has none by default, so it gets notifications only.
 
 ### Sign-in

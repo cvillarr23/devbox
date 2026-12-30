@@ -1,6 +1,6 @@
 # Devbox Desktop
 
-The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits, answers their prompts on cards, shows and sends their messages, has a Settings page and stays in the menu bar with its window closed; [the design record](../docs/design/desktop-app.md) says what it is for.
+The desktop client for devbox gateways: Tauri 2, the system's web view, and the dashboard's components from `app/web/ui`. No TypeScript and no bundler. So far it adds gateways, signs in to them, shows their sessions as a live tree (gateway, PM, children), opens on an Overview of every gateway, opens their terminals in tabs and splits, answers their prompts on cards, shows and sends their messages, shows each gateway's browser in a pane, has a Settings page and stays in the menu bar with its window closed; [the design record](../docs/design/desktop-app.md) says what it is for.
 
 | Path | Holds |
 |---|---|
@@ -15,6 +15,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
 | `app/ui/links/`, `app/src/links*` | The links that agents open. The Rust side claims, checks and opens them; the page reports which sessions are in a pane and shows the toasts |
+| `app/ui/browser/`, `app/src/browser*` | The Browser pane, and **Open port**. The Rust side holds the connection to the gateway and passes the screen's bytes on. Only `surface.js` knows noVNC, which comes from npm, and only `core.js` and `channel.js` talk to the Rust core |
 | `app/src/control*`, `crates/cli/` | The [control socket](docs/control.md) for scripts, and the `devbox-desktop` command that uses it. The crate holds the protocol that both share |
 | `app/src/menu_bar*` | The menu bar item, the closed window and the single instance. The page has no part in it |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
@@ -211,6 +212,20 @@ When an agent runs `devbox-open` with a link for you, the app opens it in your d
 - Links open for as long as the app runs, also with its window closed.
 - When the browser doesn't start, the toast says why and has **Open**. A toast never takes the focus, and one for a link that opened goes away after 12 seconds.
 - A script can't open a link through the app: the control socket has no method for it.
+
+## The Browser pane
+
+A gateway can have a browser of its own, a Chrome that runs beside the sessions. Agents open pages in it with `devbox-open --target remote`, and the pane shows its screen. You click and type in it as in any window.
+
+- Open it with **Open the browser** in the command palette or in a gateway's ⋯ menu. It is a pane like the others, at most one for each gateway, and it comes back after a quit.
+- **Open port N** in a session's ⋯ menu opens a port that the session listens on, in that browser, and shows the pane.
+- When an agent opens a page and no Browser pane is open for that gateway, a toast offers **Show**. With one open, its header names the session. Nothing opens or takes the focus by itself.
+- There is one browser for everyone who uses the gateway. **Stop** ends it for all of them, and **Start the browser** starts it again.
+- The pane stays connected while another tab is on screen, and closing it disconnects. When the connection is lost, it says so and offers **Reconnect**. It also connects again when the gateway comes back or an agent opens a page.
+- The clipboards stay apart: text copied in that browser doesn't reach yours, and yours doesn't reach it.
+- The app's own keys, such as those for tabs and panes, stay with the app. Every other key goes to the browser.
+- A gateway without a browser has no menu item for it.
+- A script can't reach the browser or open a port through the app: the control socket has no method for either.
 
 ## Scripts
 

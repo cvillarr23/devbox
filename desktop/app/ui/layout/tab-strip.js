@@ -3,8 +3,11 @@ import {html, Button, IconButton} from 'devbox/ui';
 import {paneById} from './layout-tree.js';
 import {closeTab, newTab, showTab} from './layout-model.js';
 
-/** A tab is called after the session of its focused pane. */
-const nameOf = (tab) => paneById(tab.root, tab.focus)?.session?.title || 'Empty';
+/** A tab is called after what its focused pane shows. */
+function nameOf(tab) {
+  const pane = paneById(tab.root, tab.focus);
+  return pane?.browser ? 'Browser' : pane?.session?.title || 'Empty';
+}
 
 export function TabStrip({layout, apply}) {
   return html`

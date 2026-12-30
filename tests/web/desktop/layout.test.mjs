@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const {
+  browserPane,
   open,
+  openBrowser,
   split,
   closePane,
   movePane,
@@ -849,4 +851,76 @@ test('the layout core calls the two Rust commands', async () => {
   } finally {
     delete globalThis.window;
   }
+});
+
+const browserOf = (layout, gateway = 'g1') => browserPane(layout, gateway)?.pane;
+const focusOf = (layout) => layout.tabs.find((tab) => tab.id === layout.current).focus;
+
+test('a browser fills the empty pane, or opens beside the focused session', () => {
+  const alone = openBrowser(fresh(), 'g1');
+  assert.deepEqual(paneOf(alone.tabs[0]).browser, {gateway: 'g1'});
+  assert.equal(paneOf(alone.tabs[0]).session, null);
+
+  const beside = openBrowser(open(fresh(), session('a')), 'g1');
+  const panes = walkPanes(beside.tabs[0].root);
+  assert.deepEqual(
+    panes.map((pane) => pane.session?.uid ?? pane.browser.gateway),
+    ['a', 'g1'],
+  );
+  assert.equal(focusOf(beside), panes[1].id);
+});
+
+test('a gateway has one browser pane, and opening it again goes there', () => {
+  const first = openBrowser(fresh(), 'g1');
+  const pane = browserOf(first);
+  const elsewhere = newTab(first, session('a'));
+  const back = openBrowser(elsewhere, 'g1');
+  assert.equal(back.current, first.tabs[0].id);
+  assert.equal(browserOf(back), pane);
+  const both = openBrowser(back, 'g2');
+  assert.notEqual(browserOf(both, 'g2').id, pane.id);
+  assert.equal(openBrowser(both, ''), both);
+});
+
+test('a browser that finds no room in the tab gets a tab of its own', () => {
+  let layout = open(fresh(), session('s0'));
+  for (let at = 1; at < 16; at += 1) layout = split(layout, focusOf(layout), 'right', session(`s${at}`));
+  const next = openBrowser(layout, 'g1');
+  assert.equal(next.tabs.length, 2);
+  assert.equal(focusOf(next), browserOf(next).id);
+});
+
+test('a session never takes the place of a browser', () => {
+  const layout = openBrowser(fresh(), 'g1');
+  const pane = browserOf(layout);
+  const next = open(layout, session('a'));
+  assert.equal(browserOf(next), pane);
+  assert.ok(containsSession(next, session('a')));
+  assert.equal(next.tabs.length, 1);
+});
+
+test('a session finds room also when a full tab has the focus on its browser', () => {
+  let layout = openBrowser(fresh(), 'g1');
+  for (let at = 1; at < 16; at += 1) layout = split(layout, browserOf(layout).id, 'right', session(`s${at}`));
+  const next = open(focusPane(layout, browserOf(layout).id), session('a'));
+  assert.ok(browserOf(next));
+  assert.equal(next.tabs.length, 2);
+  assert.ok(containsSession(next, session('a')));
+});
+
+test('the file keeps browsers, one for each gateway', () => {
+  const pane = (id, browser) => ({kind: 'pane', id, session: null, browser});
+  const splitOf = (id, first, second) => ({kind: 'split', id, axis: 'row', ratio: 0.5, first, second});
+  const root = splitOf(
+    's',
+    pane('p1', {gateway: 'g1', other: 1}),
+    splitOf('t', pane('p2', {gateway: 'g1'}), pane('p3', {})),
+  );
+  const parsed = parseLayout({version: 1, current: 't1', tabs: [{id: 't1', root, focus: 'p1', zoomed: null}]});
+  assert.deepEqual(walkPanes(parsed.tabs[0].root), [
+    {kind: 'pane', id: 'p1', session: null, browser: {gateway: 'g1'}},
+    {kind: 'pane', id: 'p2', session: null},
+    {kind: 'pane', id: 'p3', session: null},
+  ]);
+  assert.deepEqual(parseLayout(JSON.parse(JSON.stringify(parsed))), parsed);
 });

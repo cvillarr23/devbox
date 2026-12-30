@@ -4,7 +4,7 @@ import '../ui/_load.mjs';
 
 const load = (name) => import(new URL(`../../../desktop/app/ui/layout/${name}`, import.meta.url).href);
 const {applyDrop, areaOf, zoneOf} = await load('drop-model.js');
-const {newTab, open, parseLayout, split} = await load('layout-model.js');
+const {browserPane, newTab, open, openBrowser, parseLayout, split} = await load('layout-model.js');
 const {panesOf} = await load('layout-tree.js');
 
 const session = (uid) => ({gateway: 'g', uid, title: uid});
@@ -99,4 +99,16 @@ test('a drop on something that is gone changes nothing', () => {
   assert.equal(applyDrop(layout, row('c'), onto('gone', 'left')), layout);
   assert.equal(applyDrop(layout, pane('gone'), onto(ids(layout.tabs[0])[0], 'left')), layout);
   assert.equal(applyDrop(layout, row('c'), {kind: 'tab', tabId: 'gone'}), layout);
+});
+
+test('what is dropped on a browser goes beside it', () => {
+  const layout = openBrowser(open(parseLayout(null), session('a')), 'g');
+  const browser = browserPane(layout, 'g').pane;
+  const onMiddle = applyDrop(layout, row('c'), onto(browser.id, 'center'));
+  assert.equal(browserPane(onMiddle, 'g').pane, browser);
+  assert.deepEqual(uids(onMiddle.tabs[0]), ['a', '-', 'c']);
+
+  const tab = newTab(openBrowser(parseLayout(null), 'g'), session('a'));
+  const onTab = applyDrop(tab, row('c'), {kind: 'tab', tabId: tab.tabs[0].id});
+  assert.deepEqual(uids(onTab.tabs[0]), ['-', 'c']);
 });

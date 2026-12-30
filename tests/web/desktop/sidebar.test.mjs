@@ -437,3 +437,27 @@ test('a row offers New child session except for a scratch shell', () => {
   assert.deepEqual(asked, ['g1', 'uid-pm']);
   assert.deepEqual(rowActions.rowExtra({node: node('sh', {kind: 'shell'}), gateway: 'g1', calls: {}, onStart}), []);
 });
+
+test('a session offers each port it listens on, once, when the gateway can open them', () => {
+  const asked = [];
+  const ports = [
+    {port: 5173, address: '127.0.0.1', command: 'vite'},
+    {port: 5173, address: '::1', command: 'vite'},
+    {port: 8000, address: '0.0.0.0', command: ''},
+  ];
+  const items = rowActions.portItems(node('api', {ports}), {ports: true}, (port) => asked.push(port));
+  assert.deepEqual(
+    items.map((item) => item.label),
+    ['Open port 5173', 'Open port 8000'],
+  );
+  items[1].run();
+  assert.deepEqual(asked, [8000]);
+  assert.deepEqual(
+    rowActions.portItems(node('api', {ports}), {ports: false}, () => {}),
+    [],
+  );
+  assert.deepEqual(
+    rowActions.portItems(node('api', {ports: null}), {ports: true}, () => {}),
+    [],
+  );
+});

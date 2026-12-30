@@ -768,7 +768,26 @@ async fn the_page_hears_what_a_gateway_can_not_do() {
     };
     let read = tokio::time::timeout(LIMIT, read).await;
     assert_eq!(read, Ok((false, Some("0.32.89"))));
-    assert!(!app.sessions()[0].can_act);
+    let sessions = &app.sessions()[0];
+    assert!(!sessions.can_act && !sessions.browser && !sessions.ports);
+}
+
+#[tokio::test]
+async fn the_page_hears_which_gateway_has_a_browser_and_can_show_ports_in_it() {
+    let (home, server) = (Home::new(), Server::start().await);
+    server.set(|settings| {
+        settings.info = r#"{"version": "0.33.0", "features": ["events-stream", "terminal-uid", "browser", "ports"]}"#;
+    });
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    let told = async {
+        while !(app.sessions()[0].browser && app.sessions()[0].ports) {
+            changes.changed().await.unwrap();
+        }
+    };
+    tokio::time::timeout(LIMIT, told).await.unwrap();
+    assert!(app.status(&id).is_some_and(|status| !status.is_stale()));
 }
 
 #[tokio::test]

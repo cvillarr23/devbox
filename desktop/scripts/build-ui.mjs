@@ -23,6 +23,12 @@ const XTERM_FILES = [
   'addon-webgl/lib/addon-webgl.mjs',
 ];
 const XTERM_PACKAGES = ['xterm', 'addon-unicode11', 'addon-webgl'];
+// noVNC draws the gateway's browser. Its modules import each other by path, so they keep their folders.
+const NOVNC = join(ROOT, 'desktop/node_modules/@novnc/novnc');
+const NOVNC_LICENCES = ['LICENSE.MPL-2.0', 'LICENSE.BSD-2-Clause', 'LICENSE.BSD-3-Clause'].map(
+  (name) => `docs/${name}`,
+);
+const NOVNC_PARTS = ['core', 'vendor', 'LICENSE.txt', 'AUTHORS', ...NOVNC_LICENCES];
 const IMPORT_MAP_MARKER = '<!--devbox-importmap-->';
 
 async function copyPage(dist) {
@@ -53,6 +59,11 @@ async function copyXterm(dist) {
   for (const name of XTERM_PACKAGES) await cp(join(XTERM, name, 'LICENSE'), join(target, `LICENSE-${name}`));
 }
 
+async function copyNovnc(dist) {
+  for (const part of NOVNC_PARTS)
+    await cp(join(NOVNC, part), join(dist, 'static/vendor/novnc', part), {recursive: true});
+}
+
 async function readThemes() {
   return JSON.parse(await readFile(join(THEMES, 'themes.json'), 'utf8')).themes;
 }
@@ -77,6 +88,7 @@ export async function buildUi(dist = DIST) {
   await copyPage(dist);
   await copyDashboard(dist);
   await copyXterm(dist);
+  await copyNovnc(dist);
   await writeThemes(dist);
 }
 

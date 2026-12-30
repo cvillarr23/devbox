@@ -10,7 +10,7 @@ const {resolveKeymap, commandForEvent} = await palette('keymap.js');
 const {focusedPane, run} = await load('commands.js');
 const {keptWith, keptWithout, onScreenSessions, removedKeys, retitled} = await load('view-model.js');
 const {inNewTab, inSplit, withChildren} = await load('open-model.js');
-const {borders, newTab, parseLayout, rects, sessionKey, split, toggleZoom, focusPane, open} =
+const {borders, browserPane, newTab, openBrowser, parseLayout, rects, sessionKey, split, toggleZoom, focusPane, open} =
   await load('layout-model.js');
 
 const session = (uid, title = uid) => ({gateway: 'g1', uid, title});
@@ -244,4 +244,17 @@ test('a PM that is the only thing open leaves no empty tab behind', () => {
   // An empty tab the user made stays.
   const kept = newTab(holding('p'));
   assert.deepEqual(tabUids(inNewTab(kept, TREE, key)), [[], ['p']]);
+});
+
+test('a browser moves to a tab of its own, and an app that shows one was used', () => {
+  const layout = openBrowser(fresh(), 'g1');
+  const moved = run(layout, {name: 'to-new-tab'});
+  assert.equal(moved.tabs.length, 2);
+  assert.equal(moved.current, moved.tabs[1].id);
+  assert.equal(browserPane(moved, 'g1').tab.id, moved.current);
+  assert.equal(run(moved, {name: 'to-new-tab'}), moved);
+
+  const gateways = [{gateway: 'g1', nodes: [{uid: 'b', name: 'b', title: 'b'}]}];
+  const opened = inNewTab(openBrowser(parseLayout(null), 'g1'), gateways, {gateway: 'g1', uid: 'b'});
+  assert.ok(browserPane(opened, 'g1'));
 });

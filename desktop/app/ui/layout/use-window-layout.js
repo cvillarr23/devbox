@@ -5,7 +5,7 @@ import {focusSidebar} from '../sidebar/keyboard.js';
 import {focusedPane, run} from './commands.js';
 import {startDrag} from './drag.js';
 import {applyDrop} from './drop-model.js';
-import {open} from './layout-model.js';
+import {open, openBrowser} from './layout-model.js';
 import {inNewTab, inSplit, isUntouched, savedOf, withChildren} from './open-model.js';
 import {useLayout} from './use-layout.js';
 
@@ -49,6 +49,10 @@ export function useWindowLayout(gateways, shown, reveal) {
     newTab: revealing(inNewTab),
     withChildren: revealing(withChildren),
   };
+  const showBrowser = (gateway) => {
+    reveal();
+    panes.apply((before) => openBrowser(before, gateway));
+  };
   const runLayout = (command) => panes.apply((before) => run(before, command));
   return {
     ...panes,
@@ -57,6 +61,7 @@ export function useWindowLayout(gateways, shown, reveal) {
     shown,
     openSession,
     openSessionInSplit,
+    showBrowser,
     runLayout,
     choose: focusSidebar,
     current: layout ? focusedPane(layout).session : null,

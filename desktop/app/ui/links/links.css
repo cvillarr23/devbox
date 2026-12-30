@@ -1,4 +1,4 @@
-/* The toasts for links that agents open, in the window's corner with its other notices. */
+/* The toasts for links that agents open, and for pages in a gateway's browser, in the window's corner with its other notices. */
 .link-toasts {
   display: grid;
   gap: var(--s-3);

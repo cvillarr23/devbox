@@ -97,7 +97,11 @@ function Lead({level, stale}) {
 }
 
 /** ACTIONS takes a session's {gateway, uid}; the row's menu takes none. */
-const menuOpen = (actions, key) => ({newTab: () => actions.newTab(key), withChildren: () => actions.withChildren(key)});
+const menuOpen = (actions, key) => ({
+  newTab: () => actions.newTab(key),
+  withChildren: () => actions.withChildren(key),
+  port: (port) => actions.openPort(key, port),
+});
 
 function SessionRow({row, gateway, current, now, rowActions, onOpen, onToggle, onEnd, onError, onStart}) {
   const {node, open, childCount} = row;

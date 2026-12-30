@@ -4,8 +4,10 @@ import {
   MAX_PANES,
   MAX_RATIO,
   MIN_RATIO,
+  copyBrowser,
   copySession,
   firstPaneId,
+  isEmptyPane,
   isObject,
   neighbourOf,
   newId,
@@ -65,6 +67,15 @@ function findSessionInLayout(layout, key) {
   return null;
 }
 
+/** The {tab, pane} that shows the browser of GATEWAY, or null. */
+export function browserPane(layout, gateway) {
+  for (const tab of layout.tabs) {
+    const pane = panesOf(tab.root).find((each) => each.browser?.gateway === gateway);
+    if (pane) return {tab, pane};
+  }
+  return null;
+}
+
 function withTab(layout, tab) {
   const tabs = layout.tabs.map((each) => (each.id === tab.id ? tab : each));
   return {...layout, tabs};
@@ -83,7 +94,10 @@ function emptyLayout() {
 
 const zoomedPane = (tab) => (tab.zoomed ? paneById(tab.root, tab.zoomed) : null);
 
-/** Goes to the session's tab and pane if it has one; else puts it in the current tab's focused pane. */
+/**
+ * Goes to the session's tab and pane if it has one; else puts it in the current tab's focused pane. A browser
+ * in that pane stays, and the session goes beside it.
+ */
 export function open(layout, session) {
   const wanted = copySession(session);
   if (!wanted) return layout;
@@ -93,8 +107,42 @@ export function open(layout, session) {
   if (!tab) return layout;
   const focused = paneById(tab.root, tab.focus) ?? panesOf(tab.root)[0];
   if (!focused) return layout;
+  if (focused.browser) return beside(layout, focused.id, {session: wanted});
   const root = updatePane(tab.root, focused.id, (pane) => ({...pane, session: wanted})).node;
   return withTab(layout, {...tab, root});
+}
+
+/** Goes to the browser of GATEWAY if a pane shows it; else it fills the focused pane or goes beside it. */
+export function openBrowser(layout, gateway) {
+  const browser = copyBrowser({gateway});
+  if (!browser) return layout;
+  const existing = browserPane(layout, gateway);
+  if (existing) return focusPane(layout, existing.pane.id);
+  const tab = currentTab(layout);
+  const focused = tab && paneById(tab.root, tab.focus);
+  if (!focused) return layout;
+  if (!isEmptyPane(focused)) return beside(layout, focused.id, {browser});
+  const root = updatePane(tab.root, focused.id, (pane) => ({...pane, browser})).node;
+  return withTab(layout, {...tab, root});
+}
+
+/** A pane that shows a session or a browser, or nothing. Only a browser's has the field `browser`. */
+const paneWith = (id, {session = null, browser = null}) =>
+  browser ? {kind: 'pane', id, session: null, browser} : {kind: 'pane', id, session};
+
+/** CONTENT, which no pane has yet, to the right of PANEID, or in a new tab when this one is full. */
+function beside(layout, paneId, content) {
+  const {tab} = findPaneInLayout(layout, paneId);
+  if (panesOf(tab.root).length >= MAX_PANES) return inOwnTab(layout, content);
+  const used = usedIdsOf(layout);
+  return placePane(layout, paneId, 'right', paneWith(newId(used), content), used);
+}
+
+function inOwnTab(layout, content) {
+  const used = usedIdsOf(layout);
+  const pane = paneWith(newId(used), content);
+  const tab = {id: newId(used), root: pane, focus: pane.id, zoomed: null};
+  return {...layout, tabs: [...layout.tabs, tab], current: tab.id};
 }
 
 /** A new pane at SIDE of PANEID, half its size, holding SESSION and the focus. */
@@ -235,11 +283,14 @@ export function toggleZoom(layout, paneId) {
 export function newTab(layout, session = null) {
   const wanted = session == null ? null : copySession(session);
   const existing = wanted ? findSessionInLayout(layout, sessionKey(wanted)) : null;
-  const base = existing ? closePane(layout, existing.pane.id) : layout;
-  const used = usedIdsOf(base);
-  const pane = {kind: 'pane', id: newId(used), session: wanted};
-  const tab = {id: newId(used), root: pane, focus: pane.id, zoomed: null};
-  return {...base, tabs: [...base.tabs, tab], current: tab.id};
+  return inOwnTab(existing ? closePane(layout, existing.pane.id) : layout, {session: wanted});
+}
+
+/** Moves the browser of GATEWAY from its pane to a new tab. */
+export function browserToNewTab(layout, gateway) {
+  const existing = browserPane(layout, gateway);
+  if (!existing) return layout;
+  return inOwnTab(closePane(layout, existing.pane.id), {browser: existing.pane.browser});
 }
 
 /** Closes the tab; the current tab becomes the one after it, else the one before. */
@@ -375,10 +426,10 @@ export function toConnect(layout, limit = 16) {
 export function parseLayout(value) {
   if (!isObject(value) || value.version !== 1 || !Array.isArray(value.tabs)) return emptyLayout();
   const usedIds = new Set();
-  const seenSessions = new Set();
+  const seen = new Set();
   const tabs = [];
   for (const raw of value.tabs) {
-    const tab = parseTab(raw, usedIds, seenSessions);
+    const tab = parseTab(raw, usedIds, seen);
     if (tab) tabs.push(tab);
   }
   if (!tabs.length) return emptyLayout();
@@ -386,14 +437,14 @@ export function parseLayout(value) {
   return {version: 1, tabs, current};
 }
 
-function parseTab(raw, usedIds, seenSessions) {
+function parseTab(raw, usedIds, seen) {
   if (!isObject(raw) || !isFreshId(raw.id, usedIds)) return null;
   const ids = new Set(usedIds);
   ids.add(raw.id);
   const state = {ids, panes: 0};
   const root = parseNode(raw.root, state);
   if (!root) return null;
-  const tree = dedupeSessions(root, seenSessions);
+  const tree = dedupe(root, seen);
   const panes = panesOf(tree);
   const paneIds = new Set(panes.map((pane) => pane.id));
   const focus = paneIds.has(raw.focus) ? raw.focus : panes[0].id;
@@ -415,7 +466,8 @@ function parseNode(raw, state) {
 function parsePane(raw, state) {
   state.panes += 1;
   if (state.panes > MAX_PANES) return null;
-  return {kind: 'pane', id: raw.id, session: parseSession(raw.session)};
+  const session = parseSession(raw.session);
+  return paneWith(raw.id, {session, browser: session ? null : copyBrowser(raw.browser)});
 }
 
 function parseSplit(raw, state) {
@@ -432,17 +484,20 @@ function parseSession(raw) {
   return copySession(raw);
 }
 
-/** The first pane with a session keeps it; later panes with the same one become empty. */
-function dedupeSessions(node, seen) {
+/** What the pane shows, as a key for each session and browser. */
+const contentKey = ({session, browser}) => (session ? sessionKey(session) : JSON.stringify([browser.gateway]));
+
+/** The first pane with a session or a browser keeps it; later panes with the same one become empty. */
+function dedupe(node, seen) {
   if (node.kind === 'pane') {
-    if (!node.session) return node;
-    const key = sessionKey(node.session);
-    if (seen.has(key)) return {...node, session: null};
+    if (isEmptyPane(node)) return node;
+    const key = contentKey(node);
+    if (seen.has(key)) return paneWith(node.id, {});
     seen.add(key);
     return node;
   }
-  const first = dedupeSessions(node.first, seen);
-  const second = dedupeSessions(node.second, seen);
+  const first = dedupe(node.first, seen);
+  const second = dedupe(node.second, seen);
   if (first === node.first && second === node.second) return node;
   return {...node, first, second};
 }
