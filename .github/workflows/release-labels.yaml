@@ -1,17 +1,18 @@
 name: Release label
-# A PR picks its release's bump with at most one release:* label (docs/operations/README.md, "Releasing").
+# A ready PR carries exactly one release:* label (docs/operations/README.md, "Releasing").
 on:
   pull_request:
-    types: [opened, reopened, labeled, unlabeled, synchronize]
+    types: [opened, reopened, labeled, unlabeled, synchronize, ready_for_review, converted_to_draft]
 permissions:
   contents: read
 jobs:
   one-bump:
     runs-on: ubuntu-latest
     steps:
-      - env:
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-        run: |
-          bumps=$(jq -r '.[] | select(startswith("release:"))' <<<"$LABELS" | paste -sd' ' -)
-          [ "$(wc -w <<<"$bumps")" -le 1 ] || { echo "::error::pick one release label, not: $bumps"; exit 1; }
-          echo "release bump: ${bumps:-release:patch (default)}"
+      - uses: actions/checkout@v4
+      - name: Check the release label
+        env:
+          DRAFT: ${{ github.event.pull_request.draft }}
+          RELEASE_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/release-label.sh
