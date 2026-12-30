@@ -1,28 +1,38 @@
 // The terminals that are open. All stay in the page, and one is on screen.
 import {html, useState} from 'devbox/ui';
 import {keyOf} from '../sidebar/sidebar-model.js';
+import {withoutTerminal} from './pane-model.js';
 import {TerminalPane} from './pane.js';
 
-const without = (sessions, key) => sessions.filter((session) => keyOf(session) !== key);
 const has = (sessions, key) => sessions.some((session) => keyOf(session) === key);
 
 /** {current, sessions, open(session), close(key)}: the session on screen, and all that have a terminal. */
 export function useTerminals() {
-  const [sessions, setSessions] = useState([]);
-  const [current, setCurrent] = useState(null);
-  const open = (session) => {
-    setSessions((all) => (has(all, keyOf(session)) ? all : [...all, session]));
-    setCurrent(session);
-  };
-  const close = (key) => setSessions((all) => without(all, key));
-  return {current, sessions, open, close};
+  const [terminals, setTerminals] = useState({current: null, sessions: []});
+  const open = (session) =>
+    setTerminals((before) => ({
+      current: session,
+      sessions: has(before.sessions, keyOf(session)) ? before.sessions : [...before.sessions, session],
+    }));
+  const close = (key) => setTerminals((before) => withoutTerminal(before, key));
+  return {...terminals, open, close};
 }
 
-export function TerminalPanes({terminals: {current, sessions, close}}) {
+/** SHOWN false keeps every pane mounted but off screen, so each stays connected until it returns. */
+export function TerminalPanes({terminals: {current, sessions, close}, shown = true, onOpenSettings}) {
   return sessions.map((session) => {
     const key = keyOf(session);
+    const isCurrent = !!current && key === keyOf(current);
+    const onScreen = shown && isCurrent;
     return html`
-      <${TerminalPane} key=${key} session=${session} onScreen=${key === keyOf(current)} onOver=${() => close(key)} />
+      <${TerminalPane}
+        key=${key}
+        session=${session}
+        isCurrent=${isCurrent}
+        onScreen=${onScreen}
+        onOver=${() => close(key)}
+        onOpenSettings=${onOpenSettings}
+      />
     `;
   });
 }

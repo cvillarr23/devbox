@@ -1,0 +1,178 @@
+// The desktop app's settings page: its section list and what it says about settings it couldn't read.
+// The Rust core has its own tests.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {vendor} from '../ui/_load.mjs';
+
+const load = (name) => import(new URL(`../../../desktop/app/ui/settings/${name}`, import.meta.url).href);
+const {html} = await import('devbox/ui');
+const {render} = await vendor('preact/render-to-string.module.js');
+const {sections} = await load('sections.js');
+const {unreadableNotes} = await load('problems.js');
+const {SettingsPage} = await load('settings-page.js');
+const {TerminalSection} = await load('terminal-section.js');
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+function stubCore() {
+  const saves = [];
+  let finishLoad;
+  let failLoad;
+  globalThis.window = {
+    __TAURI__: {
+      core: {
+        invoke(name, args) {
+          if (name === 'terminal_settings')
+            return new Promise((resolve, reject) => {
+              finishLoad = resolve;
+              failLoad = reject;
+            });
+          if (name === 'terminal_settings_save') {
+            saves.push(args.settings);
+            return Promise.resolve({settings: args.settings, unreadable: {file: false, keys: []}});
+          }
+        },
+      },
+    },
+  };
+  return {
+    saves,
+    finishLoad: (answer) => finishLoad(answer),
+    failLoad: (error) => failLoad(error),
+    restore: () => delete globalThis.window,
+  };
+}
+
+const freshSettings = async (tag) => {
+  const path = new URL('../../../desktop/app/ui/terminal/settings.js', import.meta.url).href;
+  return (await import(`${path}?${tag}`)).settings;
+};
+
+test('the settings sections are a list of unique ids, each with a title and a module', () => {
+  const ids = sections.map((section) => section.id);
+  assert.ok(ids.includes('terminal'));
+  assert.ok(ids.includes('gateways'));
+  assert.equal(new Set(ids).size, ids.length);
+  for (const section of sections) {
+    assert.equal(typeof section.title, 'string');
+    assert.ok(section.title.length > 0);
+    assert.equal(typeof section.Section, 'function');
+  }
+});
+
+test('an unreadable key is named, and a whole broken file has its own note', () => {
+  const file = unreadableNotes({file: true, keys: []});
+  assert.equal(file.length, 1);
+  assert.match(file[0].text, /file couldn’t be read/);
+  assert.match(file[0].text, /defaults/);
+  const keys = unreadableNotes({file: false, keys: ['terminal.font_size', 'terminal.option_as_meta']});
+  assert.equal(keys.length, 2);
+  assert.match(keys[0].text, /terminal\.font_size/);
+  assert.match(keys[0].text, /Font size/);
+  assert.match(keys[1].text, /terminal\.option_as_meta/);
+  assert.match(keys[1].text, /Option as Meta/);
+});
+
+test('a readable file with usable values has nothing to say', () => {
+  assert.deepEqual(unreadableNotes({file: false, keys: []}), []);
+});
+
+test('the terminal section shows the three fields and the font size range', () => {
+  const out = render(html`
+    <${TerminalSection} />
+  `);
+  assert.match(out, /for="terminal-font"/);
+  assert.match(out, /for="terminal-font-size"/);
+  assert.match(out, /for="terminal-option"/);
+  assert.match(out, /id="terminal-font-size"[^>]*type="number"|type="number"[^>]*id="terminal-font-size"/);
+  assert.match(out, /min="6"/);
+  assert.match(out, /max="40"/);
+  assert.match(out, /role="switch"/);
+});
+
+test('the settings page lists its sections and shows the picked one', () => {
+  const overview = {gateways: [], problem: null};
+  const page = (section) =>
+    render(html`
+      <${SettingsPage}
+        section=${section}
+        onSection=${() => {}}
+        onClose=${() => {}}
+        overview=${overview}
+        onOpenGateway=${() => {}}
+      />
+    `);
+  const terminal = page('terminal');
+  assert.match(terminal, /aria-label="Settings sections"/);
+  assert.match(terminal, /aria-current="page"/);
+  assert.match(terminal, /for="terminal-font"/);
+  assert.doesNotMatch(terminal, /Add gateway/);
+  const gateways = page('gateways');
+  assert.match(gateways, /Add gateway/);
+  assert.doesNotMatch(gateways, /for="terminal-font"/);
+});
+
+test('the settings store keeps the core’s answer and clears its warnings after a save', async () => {
+  const core = stubCore();
+  try {
+    const settings = await freshSettings('answer');
+    const loading = settings.load();
+    core.finishLoad({
+      settings: {fontFamily: 'Menlo', fontSize: 18, optionAsMeta: true},
+      unreadable: {file: true, keys: ['terminal.font_size']},
+    });
+    await loading;
+    assert.deepEqual(settings.get(), {fontFamily: 'Menlo', fontSize: 18, optionAsMeta: true});
+    assert.deepEqual(settings.problems(), {file: true, keys: ['terminal.font_size']});
+    let error = 'not saved yet';
+    settings.change({fontSize: 20}, (failed) => (error = failed));
+    await settle();
+    assert.equal(error, null);
+    assert.deepEqual(core.saves.at(-1), {fontFamily: 'Menlo', fontSize: 20, optionAsMeta: true});
+    assert.deepEqual(settings.problems(), {file: false, keys: []});
+  } finally {
+    core.restore();
+  }
+});
+
+test('a change made before the read finishes is applied over the saved settings and saved', async () => {
+  const core = stubCore();
+  try {
+    const settings = await freshSettings('race');
+    const loading = settings.load();
+    let error = 'not saved yet';
+    settings.change({fontSize: 20}, (failed) => (error = failed));
+    core.finishLoad({
+      settings: {fontFamily: 'Menlo', fontSize: 11, optionAsMeta: true},
+      unreadable: {file: true, keys: []},
+    });
+    await loading;
+    await settle();
+    const expected = {fontFamily: 'Menlo', fontSize: 20, optionAsMeta: true};
+    assert.deepEqual(settings.get(), expected);
+    assert.deepEqual(core.saves, [expected]);
+    assert.equal(error, null);
+    assert.deepEqual(settings.problems(), {file: false, keys: []});
+  } finally {
+    core.restore();
+  }
+});
+
+test('a change made before a failed read saves over the defaults', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const core = stubCore();
+  try {
+    const settings = await freshSettings('race-failed');
+    const loading = settings.load();
+    let error = 'not saved yet';
+    settings.change({fontSize: 20}, (failed) => (error = failed));
+    core.failLoad(new Error('core down'));
+    await loading;
+    await settle();
+    const expected = {fontFamily: '', fontSize: 20, optionAsMeta: false};
+    assert.deepEqual(settings.get(), expected);
+    assert.deepEqual(core.saves, [expected]);
+    assert.equal(error, null);
+  } finally {
+    core.restore();
+  }
+});

@@ -25,7 +25,7 @@ function usePhone() {
 
 // nav: the CategoryNav. detail: the phone shows the pane rather than the list (the desktop shows both).
 // title heads the pane; header is a line under it; banner sticks to the top of the pane as it scrolls;
-// backHref is where the phone's Back link goes.
+// backHref is where the phone's Back link goes, or null for a page with a Back button of its own.
 export function SettingsShell({nav, title, header, banner, detail, backHref = '#', children}) {
   const phone = usePhone();
   return html`
@@ -39,10 +39,15 @@ export function SettingsShell({nav, title, header, banner, detail, backHref = '#
           `
         }
         <div class="ph">
-          <a class="back" href=${backHref}>
-            <${Icon} n="left" />
-            Settings
-          </a>
+          ${
+            backHref &&
+            html`
+              <a class="back" href=${backHref}>
+                <${Icon} n="left" />
+                Settings
+              </a>
+            `
+          }
           ${
             title &&
             html`
