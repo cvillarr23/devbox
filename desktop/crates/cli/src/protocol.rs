@@ -298,7 +298,7 @@ pub struct Panes {
 pub struct Pane {
     pub id: String,
     pub tab: String,
-    /// `null` for an empty pane.
+    /// `null` for an empty pane or a Browser pane.
     pub session: Option<PaneSession>,
     /// Whether it is the one that keys go to when the user is in the window.
     pub focused: bool,
