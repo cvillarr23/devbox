@@ -4,8 +4,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use devbox_desktop_cli::protocol::{Gateway, METHODS, Session};
+use devbox_desktop_cli::protocol::{Code, Failure, Gateway, METHODS, Session};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -63,9 +64,32 @@ impl Notifier for Notices {
     }
 }
 
+/// A window that answers with the call it got, but for the session `gone`.
+#[derive(Default)]
+struct Echo {
+    raised: AtomicUsize,
+}
+
+impl Window for Echo {
+    fn ask(&self, call: &Call) -> Replied {
+        let call = json!(call);
+        Box::pin(async move {
+            match call["params"]["uid"] == "gone" {
+                true => Err(Failure::new(Code::NotFound, "No")),
+                false => Ok(call),
+            }
+        })
+    }
+
+    fn raise(&self) {
+        self.raised.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// A running socket, which goes away with its folder.
 pub struct Socket {
     folder: PathBuf,
+    window: Arc<Echo>,
     task: JoinHandle<()>,
 }
 
@@ -79,9 +103,14 @@ impl Socket {
         let name = Uuid::new_v4().simple().to_string();
         let folder = std::env::temp_dir().join(format!("dbx-{}", &name[..12]));
         let server = Server::open(&folder.join("control.sock")).unwrap();
-        let methods = Methods::new(Arc::new(catalog), notices);
+        let window = Arc::new(Echo::default());
+        let methods = Methods::new(Arc::new(catalog), notices, window.clone());
         let task = tokio::spawn(server.run(Arc::new(methods)));
-        Self { folder, task }
+        Self {
+            folder,
+            window,
+            task,
+        }
     }
 
     fn path(&self) -> PathBuf {
@@ -258,4 +287,27 @@ async fn a_notice_that_is_not_shown_says_why() {
         let answer = client.ask("notify", json!({"title": title})).await;
         assert_eq!(answer["error"]["code"], "bad-request");
     }
+}
+
+#[tokio::test]
+async fn the_page_gets_the_calls_about_panes_and_only_a_focus_raises_the_window() {
+    let socket = Socket::open(Fixed);
+    let mut client = socket.connect().await;
+    let raised = || socket.window.raised.load(Ordering::Relaxed);
+    let key = json!({"gateway": "g1", "uid": "u1"});
+    let answer = client.ask("session.open", key.clone()).await;
+    let params = json!({"gateway": "g1", "uid": "u1", "split": "tab", "focus": false});
+    assert_eq!(answer["result"]["params"], params);
+    client.ask("pane.list", json!({})).await;
+    client.ask("pane.split", json!({"to": "down"})).await;
+    let gone = json!({"gateway": "g1", "uid": "gone"});
+    let answer = client.ask("session.focus", gone).await;
+    assert_eq!(answer["error"]["code"], "not-found");
+    assert_eq!(raised(), 0);
+    client.ask("session.focus", key).await;
+    let params = json!({"gateway": "g1", "uid": "u1", "focus": true});
+    client.ask("session.open", params).await;
+    assert_eq!(raised(), 2);
+    let sideways = client.ask("pane.split", json!({"to": "left"})).await;
+    assert_eq!(sideways["error"]["code"], "bad-request");
 }

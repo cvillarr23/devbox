@@ -19,12 +19,28 @@ An agent that needs to write to another session uses `devbox msg`, which says wh
 | `devbox-desktop system capabilities` | Lists the methods it answers |
 | `devbox-desktop gateway list` | Lists the gateways |
 | `devbox-desktop session list [--gateway NAME]` | Lists the sessions, of one gateway or of all |
+| `devbox-desktop session open --gateway NAME --name NAME [--split right\|down\|tab] [--focus]` | Opens a session in a new tab, or beside or below the focused pane |
+| `devbox-desktop session focus --gateway NAME --name NAME` | Goes to a session, in a new tab if it has no pane, and brings the window forward |
+| `devbox-desktop pane list` | Lists the panes of every tab |
+| `devbox-desktop pane split --to right\|down [--pane ID]` | Adds an empty pane beside or below the focused one, or the one with this id |
+| `devbox-desktop pane close --pane ID` | Closes a pane. Its session goes on |
 | `devbox-desktop notify --title TEXT [--body TEXT]` | Shows a notification |
 
 - `--gateway` takes the gateway's name in the app or its id. When two have the same name, it asks for an id.
+- `--name` takes the session's name or its uid. The command looks the name up once and sends the uid, so a later session with the same name is never meant.
 - `--json` prints the result as one line of JSON, or `{"error": …}` when the app refuses. Without it you get text, which can change: don't parse it.
 - The exit code is 0 when it worked, 1 when the app refused or isn't running, and 2 when the command was written wrong.
 - The command never starts the app.
+
+### The keyboard stays where it is
+
+You may be typing while a script works. `session open`, `pane split` and `pane close` leave the current tab, the focused pane and a zoomed pane as they are. So `session open` without `--split` opens a tab in the background, and a split of a zoomed pane stays behind it. While the Overview or Settings is in front, it stays there.
+
+- `session focus` and `session open --focus` do go to the session, uncover the panes and bring the window forward. A desktop can refuse the last part.
+- Closing the focused pane gives the keyboard to the one beside it.
+- A session has one pane. When it is open already it stays there, and the text says "Already open".
+- In a window where nothing was opened yet, the first session takes the empty pane, also with `--split`.
+- Opening a session this way doesn't mark it as seen, as a click does, so a script can't hide news from you.
 
 ## The socket
 
@@ -56,11 +72,18 @@ This is version 1. A request is one line of JSON, and so is its answer. A connec
 | `system.capabilities` | | `app`, `protocol`, `methods` |
 | `gateway.list` | | `gateways`: `id`, `label`, `status`, `version` |
 | `session.list` | `gateway`: an id, or none for all | `sessions`, as below |
+| `session.open` | `gateway`, `uid`, `split`: `right`, `down` or `tab` (the default), `focus`: `false` by default | `pane`, and `existing`: it had this pane already |
+| `session.focus` | `gateway`, `uid` | The same |
+| `pane.list` | | `panes` |
+| `pane.split` | `to`: `right` or `down`, `pane`: an id, or none for the focused one | `pane`: the new one |
+| `pane.close` | `pane`: an id | Nothing |
 | `notify` | `title`, `body` | `shown`, and `reason` when it wasn't |
 
 **A session** has `gateway`, `uid`, `name`, `title`, `state`, `level` and `reason` (how much it needs you, and why), `branch`, `prs` (`ref`, `url`, `title`, `state`, `draft`), `prompts` and `stale`. `gateway` and `uid` together name it: a later session can have the same name. `stale` means that the gateway is out of reach, and this is what it said last.
 
 **A prompt** has `id`, `type`, `agent` and `created_at`, and not what it asks.
+
+**A pane** has `id`, `tab`, `session` (`gateway`, `uid`, `title`, or `null` when it is empty), `focused` and `on_screen`. `on_screen` is false in another tab, behind a zoomed pane, and while the Overview or Settings is in front. An id stays the same for the life of the pane.
 
 **`notify`** follows your quiet hours and what the system allows; `reason` then says why nothing was shown. The notification ends with "Sent by a script". A title has at most 100 characters and a body 500.
 
@@ -68,7 +91,10 @@ This is version 1. A request is one line of JSON, and so is its answer. A connec
 |---|---|
 | `bad-request` | The line is not a request, a param is wrong, or the line is longer than 64 KiB. After a line that is too long, the app closes the connection |
 | `unknown-method` | This app has no such method |
-| `not-found` | No gateway has this id |
+| `not-found` | No gateway, session or pane has this id |
+| `full` | The tab has 16 panes already |
+| `not-ready` | The window has not loaded yet. Try again |
+| `timeout` | The window didn't answer in 5 seconds. The request may still be carried out |
 | `busy` | 32 connections are open already |
 
 The command adds `not-running` when it can't reach the app. New methods, fields and error codes can come within version 1, so ignore the ones you don't know.

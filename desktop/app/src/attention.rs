@@ -166,14 +166,18 @@ impl Notifications {
 
 /// A click on a notification: the window comes forward, on SESSION when the note was about one.
 fn open(app: &AppHandle, session: Option<Key>) {
+    raise(app);
+    if let Some(session) = session {
+        let _ = app.emit(OPEN_EVENT, session);
+    }
+}
+
+/// Brings the window forward. Each step is best effort: a desktop may refuse to move the focus.
+pub fn raise(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        // Each is best effort: a desktop may refuse to move the focus.
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
-    }
-    if let Some(session) = session {
-        let _ = app.emit(OPEN_EVENT, session);
     }
 }
 

@@ -18,6 +18,11 @@ pub const METHODS: &[&str] = &[
     "system.capabilities",
     "gateway.list",
     "session.list",
+    "session.open",
+    "session.focus",
+    "pane.list",
+    "pane.split",
+    "pane.close",
     "notify",
 ];
 
@@ -43,6 +48,16 @@ pub enum Call {
     Gateways(Nothing),
     #[serde(rename = "session.list")]
     Sessions(SessionFilter),
+    #[serde(rename = "session.open")]
+    Open(Open),
+    #[serde(rename = "session.focus")]
+    Focus(SessionKey),
+    #[serde(rename = "pane.list")]
+    Panes(Nothing),
+    #[serde(rename = "pane.split")]
+    Split(Split),
+    #[serde(rename = "pane.close")]
+    Close(PaneId),
     #[serde(rename = "notify")]
     Notify(Notice),
 }
@@ -58,6 +73,59 @@ pub struct SessionFilter {
     /// A gateway's id. Every gateway without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gateway: Option<String>,
+}
+
+/// A session, by what no later session gets again.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionKey {
+    /// The gateway's id.
+    pub gateway: String,
+    pub uid: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Open {
+    pub gateway: String,
+    pub uid: String,
+    #[serde(default)]
+    pub split: Place,
+    /// Also goes to the session and brings the window forward.
+    #[serde(default)]
+    pub focus: bool,
+}
+
+/// Where a session opens: beside or below the focused pane, or in a new tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    Right,
+    Down,
+    #[default]
+    Tab,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Right,
+    Down,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Split {
+    /// The focused pane without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
+    pub to: Side,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaneId {
+    pub pane: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -131,8 +199,14 @@ pub enum Code {
     /// The line is no request, or its params are wrong.
     BadRequest,
     UnknownMethod,
-    /// No such gateway or session.
+    /// No such gateway, session or pane.
     NotFound,
+    /// The tab has as many panes as it can.
+    Full,
+    /// The window has not loaded yet.
+    NotReady,
+    /// The window didn't answer.
+    Timeout,
     /// Too many connections are open.
     Busy,
     /// The command says this one itself: no app listens, or it can't be reached.
@@ -216,6 +290,43 @@ pub struct Prompt {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Panes {
+    pub panes: Vec<Pane>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Pane {
+    pub id: String,
+    pub tab: String,
+    /// `null` for an empty pane.
+    pub session: Option<PaneSession>,
+    /// Whether it is the one that keys go to when the user is in the window.
+    pub focused: bool,
+    /// False in another tab, behind a zoomed pane, and while the Overview or Settings covers the panes.
+    pub on_screen: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct PaneSession {
+    pub gateway: String,
+    pub uid: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Opened {
+    pub pane: Pane,
+    /// The session had this pane already, and stayed in it.
+    pub existing: bool,
+}
+
+/// The new pane of a split.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Added {
+    pub pane: Pane,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Notified {
     /// Whether it went to the system's notifications.
     pub shown: bool,
@@ -236,6 +347,11 @@ mod tests {
             "system.capabilities",
             "gateway.list",
             "session.list",
+            "session.open",
+            "session.focus",
+            "pane.list",
+            "pane.split",
+            "pane.close",
             "notify",
         ];
         assert_eq!(METHODS, known);
@@ -243,9 +359,18 @@ mod tests {
 
     #[test]
     fn every_method_in_the_list_is_a_call() {
+        let params = [
+            json!({}),
+            json!({"title": "Built"}),
+            json!({"gateway": "g1", "uid": "u1"}),
+            json!({"to": "right"}),
+            json!({"pane": "p1"}),
+        ];
         for method in METHODS {
-            let read = Call::read(method, json!({"title": "Built"}));
-            let read = read.or_else(|_| Call::read(method, Value::Null)).unwrap();
+            let mut reads = params
+                .iter()
+                .map(|params| Call::read(method, params.clone()));
+            let read = reads.find_map(Result::ok).expect(method);
             assert_eq!(serde_json::to_value(read).unwrap()["method"], *method);
         }
     }

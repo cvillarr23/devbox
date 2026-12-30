@@ -8,7 +8,9 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::protocol::{Answer, Call, Code, Failure, Gateway, Gateways, Nothing};
+use crate::protocol::{
+    Answer, Call, Code, Failure, Gateway, Gateways, Nothing, Session, SessionFilter, Sessions,
+};
 
 /// Longer than the app takes for its slowest answer.
 const WAIT: Duration = Duration::from_secs(10);
@@ -42,6 +44,13 @@ impl App {
     pub fn gateways(&mut self) -> Result<Vec<Gateway>, Failure> {
         let answer: Gateways = self.read(&Call::Gateways(Nothing {}))?;
         Ok(answer.gateways)
+    }
+
+    /// Those of the gateway with this id.
+    pub fn sessions(&mut self, gateway: &str) -> Result<Vec<Session>, Failure> {
+        let gateway = Some(gateway.to_owned());
+        let answer: Sessions = self.read(&Call::Sessions(SessionFilter { gateway }))?;
+        Ok(answer.sessions)
     }
 
     fn read<T: DeserializeOwned>(&mut self, call: &Call) -> Result<T, Failure> {

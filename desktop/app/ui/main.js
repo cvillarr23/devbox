@@ -16,6 +16,7 @@ import {
   Splitter,
 } from 'devbox/ui';
 import {useAttention} from './attention/use-attention.js';
+import {useControl} from './control/use-control.js';
 import {logFrameTime} from './frame-time.js';
 import {AddGateway} from './gateways/add-gateway.js';
 import {core} from './gateways/core.js';
@@ -154,6 +155,7 @@ function Window() {
     view.show('panes');
   };
   const panes = useWindowLayout(gateways, uncovered, reveal);
+  useControl({panes, gateways, reveal});
   useOpenOn(view, panes.layout);
   // With nothing in the panes the Overview stands in for them.
   const showingPanes = inPanes && panes.welcome === false;
