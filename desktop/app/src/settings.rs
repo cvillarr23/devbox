@@ -1,9 +1,10 @@
 //! `settings.toml`: the app's own settings, next to `gateways.toml`. No secret goes in here.
 //!
-//! The terminal's are in the table `terminal`: `font_family` (text), `font_size` (pixels) and `option_as_meta`
-//! (true or false). Startup has the table `startup` with `open_on` (`overview` or `last-session`). A key that
-//! is unknown stays in the file, so an older app doesn't delete what a newer one saved. A value that can't be
-//! used counts as not set, and the answer names it.
+//! The table `notifications` belongs to `attention/quiet.rs`. The terminal's are in the table `terminal`:
+//! `font_family` (text), `font_size` (pixels) and `option_as_meta` (true or false). Startup has the table
+//! `startup` with `open_on` (`overview` or `last-session`). A key that is unknown stays in the file, so an
+//! older app doesn't delete what a newer one saved. A value that can't be used counts as not set, and the
+//! answer names it.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -80,6 +81,12 @@ pub struct StartupSettings {
 pub struct Unreadable {
     file: bool,
     keys: Vec<String>,
+}
+
+impl Unreadable {
+    pub fn new(file: bool, keys: Vec<String>) -> Self {
+        Self { file, keys }
+    }
 }
 
 /// The settings as the core read them, with any value or file that could not be read.
@@ -199,21 +206,33 @@ impl Settings {
         read_startup_answer(&path)
     }
 
+    /// What the file has under NAME, and whether the whole file was unreadable.
+    pub fn table(&self, name: &str) -> (Option<Value>, bool) {
+        let path = self.0.lock().unwrap();
+        let mut loaded = read(&path);
+        (loaded.document.remove(name), loaded.unreadable)
+    }
+
+    /// Changes the table NAME and keeps the rest of the file, including the keys CHANGE leaves alone.
+    pub fn change_table(&self, name: &str, change: impl FnOnce(&mut Table)) -> Result<(), String> {
+        let path = self.0.lock().unwrap();
+        let mut document = read(&path).document;
+        let mut table = match document.remove(name) {
+            Some(Value::Table(table)) => table,
+            _ => Table::new(),
+        };
+        change(&mut table);
+        document.insert(name.to_owned(), table.into());
+        let text = toml::to_string_pretty(&document).map_err(|error| error.to_string())?;
+        replace(&path, &text).map_err(|error| error.to_string())
+    }
+
     fn save_terminal(&self, settings: TerminalSettings) -> Result<SettingsAnswer, String> {
         if !FONT_SIZES.contains(&settings.font_size) {
             let (least, most) = FONT_SIZES.into_inner();
             return Err(format!("the font size must be {least} to {most}"));
         }
-        let path = self.0.lock().unwrap();
-        let mut document = read(&path).document;
-        let mut table = match document.remove(TERMINAL) {
-            Some(Value::Table(table)) => table,
-            _ => Table::new(),
-        };
-        settings.write_to(&mut table);
-        document.insert(TERMINAL.to_owned(), table.into());
-        let text = toml::to_string_pretty(&document).map_err(|error| error.to_string())?;
-        replace(&path, &text).map_err(|error| error.to_string())?;
+        self.change_table(TERMINAL, |table| settings.write_to(table))?;
         Ok(SettingsAnswer {
             settings,
             unreadable: Unreadable::default(),
@@ -221,16 +240,7 @@ impl Settings {
     }
 
     fn save_startup(&self, settings: StartupSettings) -> Result<StartupAnswer, String> {
-        let path = self.0.lock().unwrap();
-        let mut document = read(&path).document;
-        let mut table = match document.remove(STARTUP) {
-            Some(Value::Table(table)) => table,
-            _ => Table::new(),
-        };
-        settings.write_to(&mut table);
-        document.insert(STARTUP.to_owned(), table.into());
-        let text = toml::to_string_pretty(&document).map_err(|error| error.to_string())?;
-        replace(&path, &text).map_err(|error| error.to_string())?;
+        self.change_table(STARTUP, |table| settings.write_to(table))?;
         Ok(StartupAnswer {
             settings,
             unreadable: Unreadable::default(),

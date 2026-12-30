@@ -7,10 +7,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use devbox_client::model;
 use devbox_client::{Auth, Error, Event, Gateway, Info, Secret, State, StreamStatus};
 use serde::Serialize;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until};
 use url::Url;
+
+use crate::attention::Key;
 
 use super::file::{AuthKind, Saved};
 use super::keychain::Keychain;
@@ -113,12 +115,23 @@ pub enum Listed {
     Unknown,
 }
 
+/// Where a connection tells the rest of the app.
+#[derive(Clone)]
+pub struct Signals {
+    /// Hears of every change.
+    pub changes: watch::Sender<()>,
+    /// Hears of each session that the gateway says started to need the user.
+    pub entered: broadcast::Sender<Key>,
+}
+
 /// What a connection's task writes and everybody else reads. A new connection gets a new one, so that a task
 /// which was replaced can't change what the new one says.
 #[derive(Clone)]
 struct Shared {
     live: Arc<Mutex<Live>>,
-    changes: watch::Sender<()>,
+    /// The gateway's id.
+    gateway: String,
+    signals: Signals,
 }
 
 impl Shared {
@@ -128,7 +141,17 @@ impl Shared {
 
     fn update(&self, change: impl FnOnce(&mut Live)) {
         change(&mut self.read());
-        self.changes.send_replace(());
+        self.signals.changes.send_replace(());
+    }
+
+    /// An event names its session, which the app knows by uid.
+    fn entered(&self, name: &str) {
+        let uid = self.read().sessions.by_name(name).map(|n| n.uid.clone());
+        if let Some(uid) = uid.filter(|uid| !uid.is_empty()) {
+            let gateway = self.gateway.clone();
+            // Nobody listens in the tests and under the CSP check.
+            let _ = self.signals.entered.send(Key { gateway, uid });
+        }
     }
 
     fn set_status(&self, status: Status) {
@@ -160,9 +183,9 @@ impl Drop for Connection {
 }
 
 impl Connection {
-    /// Connects in the background, so it must be called in a tokio runtime. `changes` hears of every change.
+    /// Connects in the background, so it must be called in a tokio runtime.
     /// The token is checked every `check`, because a stream that is open outlives its token.
-    pub fn open(saved: &Saved, token: Token, check: Duration, changes: watch::Sender<()>) -> Self {
+    pub fn open(saved: &Saved, token: Token, check: Duration, signals: Signals) -> Self {
         let live = Live {
             status: first_status(saved.auth, &token),
             client: None,
@@ -173,7 +196,8 @@ impl Connection {
         };
         let shared = Shared {
             live: Arc::new(Mutex::new(live)),
-            changes,
+            gateway: saved.id.clone(),
+            signals,
         };
         let task = tokio::spawn(run(saved.clone(), token, check, shared.clone()));
         Self { shared, task }
@@ -202,6 +226,13 @@ impl Connection {
 
     pub fn with_sessions<T>(&self, read: impl FnOnce(&State) -> T) -> T {
         read(&self.shared.read().sessions)
+    }
+
+    /// Reads, at one moment, whether the sessions are old news, whether they are all there is, and the
+    /// sessions themselves.
+    pub fn watched<T>(&self, read: impl FnOnce(bool, bool, &State) -> T) -> T {
+        let live = self.shared.read();
+        read(live.status.is_stale(), live.is_complete, &live.sessions)
     }
 
     pub fn listed(&self, uid: &str) -> Listed {
@@ -312,6 +343,7 @@ async fn follow(client: &Gateway, check: Duration, shared: &Shared) -> End {
             Some(Event::Connection(StreamStatus::Unauthorized)) => return End::Unauthorized,
             Some(Event::Connection(StreamStatus::MissingFeature)) | None => return End::TooOld,
             Some(Event::Connection(_)) => {}
+            Some(Event::Attention(entered)) => shared.entered(&entered.session),
             Some(event) => {
                 doubt.hear(&event);
                 shared.update(|live| {

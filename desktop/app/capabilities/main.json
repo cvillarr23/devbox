@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window. It draws only, and listens for the settings menu event from the core.",
+  "description": "The main window. It draws only, and listens for the core's events: the settings menu and a clicked notification.",
   "windows": ["main"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }
