@@ -301,3 +301,12 @@ test('palette commands call the window actions they name', () => {
     ['toggleMessages'],
   ]);
 });
+
+test('Open the browser is offered when a gateway has one', () => {
+  const offered = (browser) => availableCommands({browser}).some((item) => item.id === 'view.browser');
+  assert.equal(offered(null), false);
+  assert.equal(offered('g1'), true);
+  let opened = null;
+  COMMAND_BY_ID.get('view.browser').run({browser: 'g1', openBrowser: (gateway) => (opened = gateway)});
+  assert.equal(opened, 'g1');
+});

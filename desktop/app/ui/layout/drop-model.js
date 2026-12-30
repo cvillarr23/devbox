@@ -1,6 +1,6 @@
 // Where a dragged pane or session lands, and what that does to the layout. No DOM, so node tests cover it.
 import {closePane, focusPane, movePane, open, split} from './layout-model.js';
-import {paneById, panesOf, sessionKey} from './layout-tree.js';
+import {isEmptyPane, paneById, panesOf, sessionKey} from './layout-tree.js';
 
 /** The share of a pane's width or height that counts as its side. */
 const EDGE = 0.25;
@@ -47,7 +47,7 @@ function sourcePane(layout, source) {
   return findPane(layout, (pane) => pane.session && sessionKey(pane.session) === key)?.pane ?? null;
 }
 
-/** A session without a pane: it splits TARGET at a side, or takes its place. */
+/** A session without a pane: it splits TARGET at a side, or takes its place, but never a browser's. */
 function dropSession(layout, session, targetId, zone) {
   if (zone !== 'center') return split(layout, targetId, zone, session);
   return open(focusPane(layout, targetId), session);
@@ -79,7 +79,7 @@ function dropOnTab(layout, source, tabId) {
   if (moving && paneById(tab.root, moving.id)) return layout;
   const target = paneById(tab.root, tab.focus);
   const next = dropOnPane(layout, source, target.id, 'right');
-  return next === layout || target.session ? next : closePane(next, target.id);
+  return next === layout || !isEmptyPane(target) ? next : closePane(next, target.id);
 }
 
 /**
@@ -90,6 +90,6 @@ export function applyDrop(layout, source, target) {
   if (target.kind === 'tab') return dropOnTab(layout, source, target.tabId);
   const pane = findPane(layout, (each) => each.id === target.paneId)?.pane;
   // An empty pane has no sides worth keeping: whatever lands on it fills it.
-  if (pane && !pane.session) return fill(layout, source, pane.id);
+  if (pane && isEmptyPane(pane)) return fill(layout, source, pane.id);
   return dropOnPane(layout, source, target.paneId, target.zone);
 }

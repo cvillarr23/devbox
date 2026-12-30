@@ -1,0 +1,22 @@
+/* The gateway's browser in a pane. Its header and notes are the terminal's. */
+.browser-pane:focus {
+  outline: none;
+}
+.browser-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: var(--surface-2);
+}
+.browser-host,
+.browser-screen {
+  position: absolute;
+  inset: 0;
+}
+/* In a narrow pane the other words give way first. */
+.browser-pane > .terminal-header > b {
+  flex: none;
+}
+.terminal-header > .browser-failed {
+  color: var(--bad);
+}

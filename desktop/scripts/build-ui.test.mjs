@@ -12,6 +12,15 @@ const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]|@
 
 const XTERM_LICENCES = ['xterm', 'addon-unicode11', 'addon-webgl'].map((name) => `xterm/LICENSE-${name}`);
 
+const NOVNC_LICENCES = [
+  'LICENSE.txt',
+  'AUTHORS',
+  'vendor/pako/LICENSE',
+  'docs/LICENSE.MPL-2.0',
+  'docs/LICENSE.BSD-2-Clause',
+  'docs/LICENSE.BSD-3-Clause',
+].map((name) => `novnc/${name}`);
+
 let dist;
 
 before(async () => {
@@ -93,8 +102,19 @@ test('themes.css and page-config.js follow themes.json', async () => {
   assert.equal(config, `window.devboxThemes = ${JSON.stringify(themes)};\nwindow.devboxAppearance = {};\n`);
 });
 
+test('every import of noVNC resolves inside dist', async () => {
+  const missing = [];
+  const files = (await textFiles()).filter(([path]) => path.startsWith('static/vendor/novnc/'));
+  assert.ok(files.length > 0);
+  for (const [path, text] of files)
+    for (const [, script] of text.matchAll(RELATIVE_IMPORT))
+      if (script && !existsSync(join(dist, posix.join(dirname(path), script)))) missing.push(`${path}: ${script}`);
+  assert.deepEqual(missing, []);
+});
+
 test('leaves the fixtures out and keeps the licences', () => {
   assert.equal(existsSync(join(dist, 'static/ui/fixtures')), false);
-  for (const licence of ['preact/LICENSE', 'fonts/OFL.txt', 'dagre/LICENSE', 'lucide/LICENSE', ...XTERM_LICENCES])
+  const vendored = ['preact/LICENSE', 'fonts/OFL.txt', 'dagre/LICENSE', 'lucide/LICENSE'];
+  for (const licence of [...vendored, ...XTERM_LICENCES, ...NOVNC_LICENCES])
     assert.equal(existsSync(join(dist, 'static/vendor', licence)), true, licence);
 });

@@ -1,5 +1,15 @@
 // What each of the layout's commands does, on the focused pane. No DOM, so node tests cover it.
-import {closePane, focusPane, movePane, newTab, resize, showTab, split, toggleZoom} from './layout-model.js';
+import {
+  browserToNewTab,
+  closePane,
+  focusPane,
+  movePane,
+  newTab,
+  resize,
+  showTab,
+  split,
+  toggleZoom,
+} from './layout-model.js';
 import {neighbourOf, paneById, panesOf, treeRects} from './layout-tree.js';
 
 const RESIZE_STEP = 0.05;
@@ -58,11 +68,12 @@ function tabAt(layout, index) {
   return tab ? showTab(layout, tab.id) : layout;
 }
 
-/** Only a session that shares its tab has somewhere to go. */
+/** Only a session or a browser that shares its tab has somewhere to go. */
 function toNewTab(layout) {
-  const {session} = focusedPane(layout);
-  if (!session || panesOf(currentTab(layout).root).length === 1) return layout;
-  return newTab(layout, session);
+  const {session, browser} = focusedPane(layout);
+  if (panesOf(currentTab(layout).root).length === 1) return layout;
+  if (browser) return browserToNewTab(layout, browser.gateway);
+  return session ? newTab(layout, session) : layout;
 }
 
 const COMMANDS = {

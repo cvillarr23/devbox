@@ -2,13 +2,21 @@
 import {html, Button, Dot, Empty, Loading, Menu, RailActions, RailRow} from 'devbox/ui';
 import {noticesOf, problemText, statusOf} from './gateways-model.js';
 
-export const menuItems = (gateway) => [
-  ...(gateway.status.kind === 'connected' ? [{id: 'new-session', icon: 'plus', label: 'New session…'}] : []),
+const isConnected = (gateway) => gateway.status.kind === 'connected';
+
+export const menuItems = (gateway, hasBrowser) => [
+  ...(isConnected(gateway) ? [{id: 'new-session', icon: 'plus', label: 'New session…'}] : []),
+  ...(isConnected(gateway) && hasBrowser ? [{id: 'browser', icon: 'globe', label: 'Open the browser'}] : []),
   ...(gateway.auth === 'token' ? [{id: 'sign-in', label: 'Enter a new token…'}, '-'] : []),
   {id: 'remove', icon: 'trash', label: 'Remove…', danger: true},
 ];
 
-function GatewayRow({gateway, onOpen, onStart}) {
+function GatewayRow({gateway, hasBrowser, onOpen, onStart, onBrowser}) {
+  const pick = (action) => {
+    if (action === 'new-session') onStart(gateway.id);
+    else if (action === 'browser') onBrowser(gateway.id);
+    else onOpen(action, gateway);
+  };
   const status = statusOf(gateway);
   const detail = html`
     ${
@@ -41,11 +49,7 @@ function GatewayRow({gateway, onOpen, onStart}) {
       `}
       detail=${detail}
       menu=${html`
-        <${Menu}
-          label=${`Actions for ${gateway.label}`}
-          items=${menuItems(gateway)}
-          onPick=${(action) => (action === 'new-session' ? onStart(gateway.id) : onOpen(action, gateway))}
-        />
+        <${Menu} label=${`Actions for ${gateway.label}`} items=${menuItems(gateway, hasBrowser)} onPick=${pick} />
       `}
     />
   `;
@@ -53,9 +57,10 @@ function GatewayRow({gateway, onOpen, onStart}) {
 
 /**
  * OVERVIEW is what the core sent last, or null before the first. ONOPEN(dialog, gateway) opens a dialog;
- * ONSTART(gateway id) starts a session on a connected gateway.
+ * ONSTART(gateway id) starts a session on a connected gateway, and ONBROWSER(gateway id) shows its browser,
+ * which those in BROWSERS have.
  */
-export function GatewayList({overview, onOpen, onStart = () => {}}) {
+export function GatewayList({overview, browsers = [], onOpen, onStart = () => {}, onBrowser = () => {}}) {
   if (!overview)
     return html`
       <${Loading} />
@@ -70,7 +75,14 @@ export function GatewayList({overview, onOpen, onStart = () => {}}) {
     }
     ${gateways.map(
       (gateway) => html`
-        <${GatewayRow} key=${gateway.id} gateway=${gateway} onOpen=${onOpen} onStart=${onStart} />
+        <${GatewayRow}
+          key=${gateway.id}
+          gateway=${gateway}
+          hasBrowser=${browsers.includes(gateway.id)}
+          onOpen=${onOpen}
+          onStart=${onStart}
+          onBrowser=${onBrowser}
+        />
       `,
     )}
     ${

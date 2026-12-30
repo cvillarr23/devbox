@@ -9,7 +9,19 @@ function seenItem(calls, onError) {
   return {id: 'seen', icon: 'check', label: 'Mark as seen', run};
 }
 
-/** OPEN is {newTab(), withChildren()}; a session with children gets the second too. */
+/** One per port that NODE listens on, also when it does on several addresses. ONPORT(port) opens it. */
+export function portItems(node, gateway, onPort) {
+  if (!gateway.ports || !node.ports) return [];
+  const ports = [...new Set(node.ports.map(({port}) => port))];
+  return ports.map((port) => ({
+    id: `port-${port}`,
+    icon: 'globe',
+    label: `Open port ${port}`,
+    run: () => onPort(port),
+  }));
+}
+
+/** OPEN is {newTab(), withChildren(), port(port)}; a session with children gets the second too. */
 function openItems(node, open) {
   const inTab = {id: 'new-tab', icon: 'panelOpen', label: 'Open in new tab', run: open.newTab};
   if (!node.children?.length) return [inTab];
@@ -40,7 +52,7 @@ export function RowMenu({node, gateway, open, onEnd, onError, onStart}) {
       sessions=${gateway.nodes}
       calls=${calls}
       hide=${HIDDEN}
-      extra=${[...openItems(node, open), ...extra]}
+      extra=${[...openItems(node, open), ...portItems(node, gateway, open.port), ...extra]}
       onKill=${onEnd}
       onError=${onError}
     />

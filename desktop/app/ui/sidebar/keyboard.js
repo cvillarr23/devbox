@@ -33,8 +33,10 @@ export function focusSidebar() {
   (current || document.querySelector('#sidebar .dx-rr .nm'))?.focus();
 }
 
+/** To what the user types into in the focused pane: a terminal or the browser's screen. */
 export function focusTerminal() {
-  document.querySelector('.pane-cell.focused:not([hidden]) .terminal-host textarea')?.focus();
+  const pane = '.pane-cell.focused:not([hidden])';
+  document.querySelector(`${pane} .terminal-host textarea, ${pane} .browser-host canvas`)?.focus();
 }
 
 /** Arrows on a row move or fold it. A dialog keeps its keys, also when the focus has left it. */

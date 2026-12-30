@@ -2,6 +2,7 @@
 import {findSession} from '../sidebar/sidebar-model.js';
 import {currentTab} from './commands.js';
 import {closeTab, newTab, openTree, split} from './layout-model.js';
+import {isEmptyPane} from './layout-tree.js';
 
 /** The layout's copy of what a gateway lists, or null when it doesn't list it. */
 export function savedOf(gateways, key) {
@@ -9,7 +10,7 @@ export function savedOf(gateways, key) {
   return found && {gateway: found.gateway, uid: found.uid, title: found.title || found.name};
 }
 
-const isEmptyTab = ({root}) => root.kind === 'pane' && !root.session;
+const isEmptyTab = ({root}) => root.kind === 'pane' && isEmptyPane(root);
 
 /** Nothing was opened yet: one tab with one empty pane. */
 export const isUntouched = ({tabs}) => tabs.length === 1 && isEmptyTab(tabs[0]);

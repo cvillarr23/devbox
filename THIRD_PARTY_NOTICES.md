@@ -11,7 +11,7 @@ Devbox's MIT license applies to its own code. Included tools retain their respec
 - **Zellij**: https://github.com/zellij-org/zellij, version 0.46.2, MIT.
 - **Oh My Zsh**: https://github.com/ohmyzsh/ohmyzsh, commit `60c9a7a839b790cd905d0fd4419435124fd1bdc0`, MIT; source and license are retained under `/opt/oh-my-zsh`.
 - **uv**: https://github.com/astral-sh/uv, version 0.12.23, MIT or Apache-2.0; licenses are preserved in `config/UV-LICENSE-*` and `/opt/devbox/config` in the image.
-- **noVNC**: https://github.com/novnc/noVNC, Debian package; component licenses are preserved under `/usr/share/novnc` and `/usr/share/doc/novnc` in the image.
+- **noVNC**: https://github.com/novnc/noVNC, Debian package; component licenses are preserved under `/usr/share/novnc` and `/usr/share/doc/novnc` in the image. The desktop app has its own copy of the core library from the npm package `@novnc/novnc`, version in `desktop/package-lock.json`, unmodified. MPL-2.0, with parts under BSD and MIT licenses; its license files are in the app beside it, under `static/vendor/novnc`.
 - **websockify, x11vnc, Xvfb, Openbox**, and other Debian packages: original package copyright and license files are retained under `/usr/share/doc` in the image.
 - **Codex CLI** and **Claude Code**: pinned npm packages, with their upstream license notices retained in their installed packages.
 - **Google Chrome**: distributed under its original Google Chrome terms and bundled third-party notices. Devbox's MIT license does not apply to Chrome.

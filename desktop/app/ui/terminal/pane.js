@@ -1,6 +1,7 @@
 // One session's terminal with its header, and what to know while it isn't live.
 import {html, cx, useEffect, useLayoutEffect, useRef, useState, Badge, Button, IconButton, LevelDot} from 'devbox/ui';
 import {problemText} from '../gateways/gateways-model.js';
+import {grabHeader, PaneButtons} from '../layout/pane-buttons.js';
 import {PaneChoices} from '../layout/placeholder.js';
 import {messagesLabel} from '../messages/messages-model.js';
 import {MessagesView} from '../messages/messages-view.js';
@@ -128,15 +129,6 @@ function Reconnect({session}) {
   `;
 }
 
-/** A header button must not take the focus from the terminal. */
-const keepFocus = (event) => event.preventDefault();
-
-/** The header is what a pane is moved by. Pressing it selects no text. */
-function grabHeader(event, label, actions) {
-  event.preventDefault();
-  actions.grab?.(event, label);
-}
-
 /** MESSAGES is {open, unread, toggle}. */
 function MessagesButton({messages: {open, unread, toggle}}) {
   return html`
@@ -156,31 +148,23 @@ function MessagesButton({messages: {open, unread, toggle}}) {
   `;
 }
 
-/** ACTIONS is {zoomed, splitRight, splitDown, zoom, close} of the pane the terminal is in. */
 function PaneActions({actions, messages, onOpenSettings}) {
-  const {zoomed, splitRight, splitDown, zoom, close} = actions;
+  const settingsButton = html`
+    <${IconButton}
+      icon="sliders"
+      label="Terminal settings"
+      onClick=${() => onOpenSettings && onOpenSettings('terminal')}
+    />
+  `;
   return html`
-    <span class="terminal-actions" onMouseDown=${keepFocus}>
+    <${PaneButtons} actions=${actions} more=${settingsButton}>
       ${
         messages &&
         html`
           <${MessagesButton} messages=${messages} />
         `
       }
-      <${IconButton} icon="splitRight" label="Split right" data-split onClick=${splitRight} />
-      <${IconButton} icon="splitDown" label="Split down" data-split onClick=${splitDown} />
-      <${IconButton}
-        icon=${zoomed ? 'unzoom' : 'zoom'}
-        label=${zoomed ? 'Show all panes' : 'Zoom pane'}
-        onClick=${zoom}
-      />
-      <${IconButton}
-        icon="sliders"
-        label="Terminal settings"
-        onClick=${() => onOpenSettings && onOpenSettings('terminal')}
-      />
-      <${IconButton} icon="x" label="Close pane" onClick=${close} />
-    </span>
+    <//>
   `;
 }
 

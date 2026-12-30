@@ -4,7 +4,7 @@ import {PaneGrid} from './pane-grid.js';
 import {TabStrip} from './tab-strip.js';
 
 /** PANES is `useWindowLayout`'s. It stays in the page while hidden, so that its terminals stay connected. */
-export function LayoutView({panes, gateways, messages, onToggleMessages, onOpenSettings}) {
+export function LayoutView({panes, gateways, opened, messages, onToggleMessages, onOpenSettings}) {
   const {layout, kept, problem, shown, welcome, apply, drop, choose, grab} = panes;
   if (!layout) return null;
   const visible = shown && !welcome;
@@ -26,6 +26,7 @@ export function LayoutView({panes, gateways, messages, onToggleMessages, onOpenS
         drop=${drop}
         onChoose=${choose}
         grab=${grab}
+        opened=${opened}
         messages=${messages}
         onToggleMessages=${onToggleMessages}
         onOpenSettings=${onOpenSettings}

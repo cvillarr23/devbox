@@ -120,3 +120,11 @@ test('only a connected gateway offers New session, as the first entry', () => {
     false,
   );
 });
+
+test('a gateway with a browser offers to open it', () => {
+  const ids = (hasBrowser, more) => menuItems(gateway(more), hasBrowser).map((item) => item.id ?? item);
+  assert.deepEqual(ids(true), ['new-session', 'browser', 'sign-in', '-', 'remove']);
+  assert.ok(!ids(false).includes('browser'));
+  const offline = {status: {kind: 'offline', since: 1, problem: {kind: 'network', reason: 'x'}}};
+  assert.ok(!ids(true, offline).includes('browser'));
+});

@@ -3,8 +3,11 @@
 import {html, cx, useRef, Splitter} from 'devbox/ui';
 import {findSession} from '../sidebar/sidebar-model.js';
 import {TerminalPane} from '../terminal/pane.js';
+import {BrowserPane} from '../browser/pane.js';
+import {gatewayNow} from '../browser/browser-model.js';
+import {cellsOf} from './cells.js';
 import {currentTab} from './commands.js';
-import {MAX_RATIO, MIN_RATIO, panesOf} from './layout-tree.js';
+import {MAX_RATIO, MIN_RATIO} from './layout-tree.js';
 import {borders, closePane, focusPane, rects, resize, sessionKey, split, toggleZoom} from './layout-model.js';
 import {EmptyPane} from './placeholder.js';
 
@@ -34,36 +37,44 @@ function actionsOf(tab, paneId, {apply, onChoose, grab}) {
   };
 }
 
-/** One per kept session and one per pane in view without one, in an order that no change of the layout moves. */
-function cellsOf(layout, kept) {
-  const tab = currentTab(layout);
-  const boxes = new Map(rects(tab).map((box) => [box.id, box]));
-  const panes = layout.tabs.flatMap((each) => panesOf(each.root).map((pane) => ({tab: each, pane})));
-  const bySession = new Map(
-    panes.filter(({pane}) => pane.session).map((entry) => [sessionKey(entry.pane.session), entry]),
-  );
-  const cell = (key, entry, session) => ({
-    key,
-    session,
-    entry,
-    box: boxes.get(entry?.pane.id),
-    focused: entry?.tab === tab && tab.focus === entry.pane.id,
-  });
-  const terminals = kept.map((session) => {
-    const entry = bySession.get(sessionKey(session));
-    return cell(`s:${sessionKey(session)}`, entry, entry?.pane.session ?? session);
-  });
-  const empty = panes
-    .filter(({pane}) => boxes.has(pane.id) && !pane.session)
-    .map((entry) => cell(`p:${entry.pane.id}`, entry, null));
-  return [...terminals, ...empty].sort((a, b) => a.key.localeCompare(b.key));
-}
-
 /** A parked session has no pane, and so nothing to ask for. */
 const NO_ACTIONS = {};
 
-function Cell({cell, gateways, shown, apply, drop, grab, onChoose, messages, onToggleMessages, onOpenSettings}) {
-  const {session, entry, box, focused} = cell;
+/** What a cell shows: a session's terminal, a gateway's browser or nothing yet. */
+function Content({cell, gateways, onScreen, actions, drop, opened, messages, onToggleMessages, onOpenSettings}) {
+  const {session, browser, entry, focused} = cell;
+  if (browser)
+    return html`
+      <${BrowserPane}
+        gateway=${gatewayNow(gateways, browser.gateway)}
+        opened=${opened?.get(browser.gateway) ?? null}
+        onScreen=${onScreen}
+        focused=${focused}
+        actions=${actions}
+      />
+    `;
+  if (!session)
+    return html`
+      <${EmptyPane} focused=${focused && onScreen} actions=${actions} />
+    `;
+  return html`
+    <${TerminalPane}
+      session=${sessionNow(gateways, session)}
+      onScreen=${onScreen}
+      focused=${focused}
+      inLayout=${!!entry}
+      actions=${actions}
+      onOver=${() => drop(session)}
+      messagesOpen=${messages?.has(sessionKey(session)) ?? false}
+      onToggleMessages=${() => onToggleMessages?.(sessionKey(session))}
+      onOpenSettings=${onOpenSettings}
+    />
+  `;
+}
+
+/** CONTENT is what `Content` needs besides the cell. */
+function Cell({cell, gateways, shown, apply, grab, onChoose, content}) {
+  const {entry, box, focused} = cell;
   const onScreen = shown && !!box;
   const actions = entry ? actionsOf(entry.tab, entry.pane.id, {apply, onChoose, grab}) : NO_ACTIONS;
   const focus = () => entry && apply((layout) => focusPane(layout, entry.pane.id));
@@ -82,25 +93,7 @@ function Cell({cell, gateways, shown, apply, drop, grab, onChoose, messages, onT
       onFocusIn=${focus}
       onPointerDown=${focus}
     >
-      ${
-        session
-          ? html`
-              <${TerminalPane}
-                session=${sessionNow(gateways, session)}
-                onScreen=${onScreen}
-                focused=${focused}
-                inLayout=${!!entry}
-                actions=${actions}
-                onOver=${() => drop(session)}
-                messagesOpen=${messages?.has(sessionKey(session)) ?? false}
-                onToggleMessages=${() => onToggleMessages?.(sessionKey(session))}
-                onOpenSettings=${onOpenSettings}
-              />
-            `
-          : html`
-              <${EmptyPane} focused=${focused && onScreen} actions=${actions} />
-            `
-      }
+      <${Content} cell=${cell} gateways=${gateways} onScreen=${onScreen} actions=${actions} ...${content} />
     </div>
   `;
 }
@@ -149,19 +142,7 @@ function ratioOf(node, splitId) {
 }
 
 /** SHOWN false keeps every terminal mounted but off screen, so each stays connected until it returns. */
-export function PaneGrid({
-  layout,
-  kept,
-  gateways,
-  shown,
-  apply,
-  drop,
-  grab,
-  onChoose,
-  messages,
-  onToggleMessages,
-  onOpenSettings,
-}) {
+export function PaneGrid({layout, kept, gateways, shown, apply, grab, onChoose, ...content}) {
   const grid = useRef(null);
   const tab = currentTab(layout);
   return html`
@@ -174,12 +155,9 @@ export function PaneGrid({
             gateways=${gateways}
             shown=${shown}
             apply=${apply}
-            drop=${drop}
             grab=${grab}
             onChoose=${onChoose}
-            messages=${messages}
-            onToggleMessages=${onToggleMessages}
-            onOpenSettings=${onOpenSettings}
+            content=${content}
           />
         `,
       )}

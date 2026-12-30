@@ -40,6 +40,9 @@ import {actionBody, nudgeMessage, tellPmMessage} from '/static/ui/session/attent
 import {Sidebar, useMemory, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
+import {browserGateway} from './browser/browser-model.js';
+import {BrowserToasts} from './browser/browser-toasts.js';
+import {useBrowser} from './browser/use-browser.js';
 import {LinkToasts} from './links/link-toasts.js';
 import {useLinks} from './links/use-links.js';
 import {OverviewPage} from './overview/overview-page.js';
@@ -173,6 +176,8 @@ function Window() {
   const [actionError, setActionError] = useState('');
   const [pending, setPending] = useState(null);
   const settingsWasClosed = useRef(true);
+  const browser = useBrowser({gateways, layout: panes.layout, openPane: panes.showBrowser, onError: setActionError});
+  const rowActions = {...panes.rowActions, openPort: browser.openPort};
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
   const showSession = (key) => {
     if (!findSession(list, key)) return;
@@ -336,6 +341,8 @@ function Window() {
     toggleSidebar,
     openShortcuts: () => setHelpOpen(true),
     openOverview: showOverview,
+    browser: browserGateway(list, current),
+    openBrowser: browser.show,
     openSettings: () => openSettings(),
   };
   const runCommand = (id) => COMMAND_BY_ID.get(id)?.run?.(commandContext);
@@ -357,7 +364,7 @@ function Window() {
           openKey=${openKey}
           showingOverview=${!starting && settingsSection === null && !showingPanes}
           onOverview=${showOverview}
-          rowActions=${panes.rowActions}
+          rowActions=${rowActions}
           onOpen=${showSession}
           onStart=${(gateway, node) => openStart(gateway, node)}
           onEnd=${setEnding}
@@ -365,7 +372,13 @@ function Window() {
           onDismissNotice=${() => setNotice('')}
         />
         <${RailGroup} label="Gateways">
-          <${GatewayList} overview=${overview} onOpen=${open} onStart=${(gateway) => openStart(gateway)} />
+          <${GatewayList}
+            overview=${overview}
+            browsers=${list.filter((gateway) => gateway.browser).map((gateway) => gateway.gateway)}
+            onOpen=${open}
+            onStart=${(gateway) => openStart(gateway)}
+            onBrowser=${browser.show}
+          />
         <//>
         <${RailActions}>
           <${Button} size="sm" icon="sliders" onClick=${() => openSettings()}>Settings<//>
@@ -390,6 +403,7 @@ function Window() {
         <${LayoutView}
           panes=${panes}
           gateways=${gateways}
+          opened=${browser.opened}
           messages=${messages}
           onToggleMessages=${toggleMessage}
           onOpenSettings=${openSettings}
@@ -410,6 +424,7 @@ function Window() {
       </main>
       <div class="window-notices">
         <${LinkToasts} ...${links} />
+        <${BrowserToasts} toasts=${browser.toasts} onShow=${browser.show} onDismiss=${browser.dismiss} />
         <div class="window-action-error">
           <${ActionError} text=${actionError} onDismiss=${() => setActionError('')} />
         </div>
