@@ -13,6 +13,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/layout/` | The window's tabs, splits and panes: the layout as data and the operations on it, the file that keeps it, its keys and what draws it. Only `core.js` talks to the Rust core |
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
+| `app/src/control*`, `crates/cli/` | The [control socket](docs/control.md) for scripts, and the `devbox-desktop` command that uses it. The crate holds the protocol that both share |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
 | `packaging/`, `scripts/release.sh` | The Arch package, and the steps of a [release](../docs/operations/README.md#releasing-the-desktop-app) |
@@ -180,6 +181,24 @@ The message button in a pane's header shows the session's messages in the place 
 |---|---|---|
 | Notifications | Only from an `.app` bundle (`npx tauri build --debug --bundles app`), which is signed ad hoc. macOS asks once whether to allow them | Through the desktop's notification service (`org.freedesktop.Notifications`). A click needs a service that supports actions |
 | Badge | On the Dock icon | Only on launchers with the Unity launcher API, with `libunity` installed |
+
+## Scripts
+
+`devbox-desktop` without a command opens the app. With one it asks the app that is running:
+
+```sh
+devbox-desktop gateway list
+devbox-desktop session list --gateway home --json
+devbox-desktop notify --title "Build done" --body "All tests passed"
+```
+
+[docs/control.md](docs/control.md) has every command, the socket behind them and why a script can't answer a prompt or write to an agent.
+
+The Linux packages put the command on `PATH`; an AppImage takes the same commands after its file name. On macOS, link it once:
+
+```sh
+sudo ln -s "/Applications/Devbox Desktop.app/Contents/MacOS/devbox-desktop" /usr/local/bin/devbox-desktop
+```
 
 ## Settings
 

@@ -7,6 +7,7 @@ pub mod commands;
 mod connection;
 mod file;
 mod keychain;
+mod listing;
 mod problem;
 mod start;
 #[cfg(test)]

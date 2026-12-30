@@ -13,6 +13,9 @@ use serde_json::json;
 
 use super::connection::SignInReason;
 use super::*;
+use crate::control::Catalog;
+use crate::control::tests::Socket;
+use devbox_desktop_cli::protocol::METHODS;
 
 const TOKEN: &str = "token-that-stays-secret";
 const FAST: Duration = Duration::from_millis(50);
@@ -907,4 +910,74 @@ async fn an_attention_event_names_its_session_by_uid() {
         uid: "u1".to_owned(),
     };
     assert_eq!(key, expected);
+}
+
+/// The session of `SNAPSHOT` with a prompt that has an answer route.
+const ASKS: &str = "event: snapshot\ndata: {\"rev\": 2, \"nodes\": {\"api\": {\"name\": \"api\", \"uid\": \"u1\", \"state\": \"waiting\", \"prompts\": [{\"id\": \"0-1\", \"type\": \"input\", \"agent\": \"claude\", \"context\": \"a private plan\"}]}}}\n\n";
+
+/// Whether it is a request that acts as the user.
+fn acts(request: &str) -> bool {
+    !request.starts_with("GET ") || request.contains("/messages")
+}
+
+#[tokio::test]
+async fn a_script_on_the_control_socket_can_read_and_never_act_as_the_user() {
+    let (home, server) = (Home::new(), Server::start().await);
+    server.set(|settings| settings.then = ASKS);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while Catalog::sessions(&app).iter().all(|s| s.prompts.is_empty()) {
+        changes.changed().await.unwrap();
+    }
+    let socket = Socket::open(app.clone());
+    let mut script = socket.connect().await;
+
+    let params = json!({
+        "gateway": id, "uid": "u1", "name": "api", "prompt_id": "0-1", "id": "0-1",
+        "text": "yes", "title": "yes", "body": "yes", "to": "right", "pane": "p1",
+    });
+    let refused = [
+        "prompt.answer",
+        "session.answer",
+        "agent.input",
+        "session.input",
+        "message.send",
+        "session.message",
+        "session.ack",
+        "session.end",
+    ];
+    for method in METHODS.iter().chain(&refused) {
+        for params in [params.clone(), json!({}), json!({"title": "yes"})] {
+            script.ask(method, params).await;
+        }
+    }
+    for method in refused {
+        let answer = script.ask(method, params.clone()).await;
+        assert_eq!(answer["error"]["code"], "unknown-method", "{method}");
+    }
+
+    let listed = script.ask("session.list", json!({"gateway": id})).await;
+    let prompt = &listed["result"]["sessions"][0]["prompts"][0];
+    assert_eq!(
+        (&prompt["id"], &prompt["type"]),
+        (&json!("0-1"), &json!("input"))
+    );
+    let gateways = script.ask("gateway.list", json!({})).await;
+    assert_eq!(gateways["result"]["gateways"][0]["status"], "connected");
+    for private in ["a private plan", TOKEN, "127.0.0.1/"] {
+        assert!(
+            !format!("{listed}{gateways}").contains(private),
+            "{private}"
+        );
+    }
+
+    // The route works, so the list below would show such a request.
+    let seen = || server.seen.lock().unwrap().clone();
+    assert_eq!(
+        seen().into_iter().filter(|r| acts(r)).collect::<Vec<_>>(),
+        [""; 0]
+    );
+    app.type_into_agent(&id, "u1", "yes").await.unwrap();
+    assert!(seen().iter().any(|r| acts(r)));
 }

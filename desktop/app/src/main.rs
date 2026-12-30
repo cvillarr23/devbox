@@ -1,5 +1,6 @@
 mod attention;
 mod clipboard;
+mod control;
 #[cfg(debug_assertions)]
 mod csp_check;
 mod frame_time;
@@ -11,6 +12,7 @@ mod terminal;
 mod webkit;
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use gateways::{Gateways, commands};
 use layout::Layout;
@@ -24,7 +26,11 @@ const SETTINGS_MENU_ID: &str = "settings";
 #[cfg(target_os = "macos")]
 const SETTINGS_EVENT: &str = "settings-open";
 
-fn main() {
+fn main() -> ExitCode {
+    // Before anything of the window, so that a command also works without a display.
+    if let Some(code) = devbox_desktop_cli::run(std::env::args_os()) {
+        return code;
+    }
     // Tauri keeps only the last `invoke_handler`, so every command of the app is in this one list.
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -92,6 +98,7 @@ fn main() {
             app.manage(Layout::new(config.join("layout.json")));
             app.manage(open_gateways(config));
             start_attention(app);
+            start_control(app);
             #[cfg(target_os = "macos")]
             install_menu(app)?;
             #[cfg(target_os = "macos")]
@@ -105,6 +112,7 @@ fn main() {
     builder
         .run(tauri::generate_context!())
         .expect("the app failed to start");
+    ExitCode::SUCCESS
 }
 
 /// The macOS app menu's Settings… item tells the page to open the Settings page.
@@ -149,6 +157,15 @@ fn start_attention(app: &App) {
         return;
     }
     attention::start(app.handle());
+}
+
+/// The CSP check leaves the socket to the user's own app.
+fn start_control(app: &App) {
+    #[cfg(debug_assertions)]
+    if csp_check::is_on() {
+        return;
+    }
+    control::start(app.handle());
 }
 
 /// The CSP check gets a folder that doesn't exist, so it never opens the user's keychain.
