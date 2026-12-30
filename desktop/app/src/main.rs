@@ -18,6 +18,11 @@ use tauri::webview::PageLoadEvent;
 use tauri::{App, Manager};
 use terminal::{Terminals, commands as terminals};
 
+#[cfg(target_os = "macos")]
+const SETTINGS_MENU_ID: &str = "settings";
+#[cfg(target_os = "macos")]
+const SETTINGS_EVENT: &str = "settings-open";
+
 fn main() {
     // Tauri keeps only the last `invoke_handler`, so every command of the app is in this one list.
     let builder = tauri::Builder::default()
@@ -61,11 +66,14 @@ fn main() {
                 webview.state::<Terminals>().close_all();
             }
         })
+        .on_menu_event(on_menu_event)
         .setup(|app| {
             let config = config_dir(app)?;
             app.manage(Settings::new(config.join("settings.toml")));
             app.manage(Layout::new(config.join("layout.json")));
             app.manage(open_gateways(config));
+            #[cfg(target_os = "macos")]
+            install_menu(app)?;
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
                 webkit::draw_at_full_rate(&window)?;
@@ -77,6 +85,36 @@ fn main() {
     builder
         .run(tauri::generate_context!())
         .expect("the app failed to start");
+}
+
+/// The macOS app menu's Settings… item tells the page to open the Settings page.
+#[cfg(target_os = "macos")]
+fn on_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
+    use tauri::Emitter;
+
+    if event.id() == SETTINGS_MENU_ID {
+        let _ = app.emit(SETTINGS_EVENT, ());
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn on_menu_event(_: &tauri::AppHandle, _: tauri::menu::MenuEvent) {}
+
+#[cfg(target_os = "macos")]
+fn install_menu(app: &App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
+
+    let menu = Menu::default(app.handle())?;
+    let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() else {
+        return Ok(());
+    };
+    let settings = MenuItem::with_id(app, SETTINGS_MENU_ID, "Settings…", true, Some("Cmd+,"))?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    // In the application menu, after About and its separator and before Services.
+    app_menu.insert(&settings, 2)?;
+    app_menu.insert(&separator, 3)?;
+    let _ = app.set_menu(menu)?;
+    Ok(())
 }
 
 /// Connects in the background, so the window doesn't wait for a gateway or the keychain.

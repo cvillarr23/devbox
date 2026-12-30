@@ -2,9 +2,10 @@
 //!
 //! The terminal's are in the table `terminal`: `font_family` (text), `font_size` (pixels) and `option_as_meta`
 //! (true or false). A key that is unknown stays in the file, so an older app doesn't delete what a newer one
-//! saved. A value that can't be used counts as not set.
+//! saved. A value that can't be used counts as not set, and the answer names it.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -39,25 +40,71 @@ impl Default for TerminalSettings {
     }
 }
 
+/// What in `settings.toml` could not be used: the whole file, or named keys such as `terminal.font_size`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Unreadable {
+    file: bool,
+    keys: Vec<String>,
+}
+
+/// The settings as the core read them, with any value or file that could not be read.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SettingsAnswer {
+    settings: TerminalSettings,
+    unreadable: Unreadable,
+}
+
 impl TerminalSettings {
-    fn from_table(table: &Table) -> Self {
+    fn from_table(table: &Table, unreadable: &mut Vec<String>) -> Self {
         let default = Self::default();
-        let text = |key| table.get(key).and_then(Value::as_str).map(str::to_owned);
-        let size = table.get("font_size").and_then(Value::as_integer);
-        let meta = table.get("option_as_meta").and_then(Value::as_bool);
         Self {
-            font_family: text("font_family").unwrap_or(default.font_family),
-            font_size: size
-                .filter(|size| FONT_SIZES.contains(size))
-                .unwrap_or(default.font_size),
-            option_as_meta: meta.unwrap_or(default.option_as_meta),
+            font_family: text(table, "font_family", default.font_family, unreadable),
+            font_size: font_size(table, default.font_size, unreadable),
+            option_as_meta: boolean(table, "option_as_meta", default.option_as_meta, unreadable),
         }
     }
 
-    fn write_to(self, table: &mut Table) {
-        table.insert("font_family".to_owned(), self.font_family.into());
+    fn write_to(&self, table: &mut Table) {
+        table.insert("font_family".to_owned(), self.font_family.clone().into());
         table.insert("font_size".to_owned(), self.font_size.into());
         table.insert("option_as_meta".to_owned(), self.option_as_meta.into());
+    }
+}
+
+fn key(name: &str) -> String {
+    format!("{TERMINAL}.{name}")
+}
+
+fn text(table: &Table, name: &str, default: String, unreadable: &mut Vec<String>) -> String {
+    match table.get(name) {
+        None => default,
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => {
+            unreadable.push(key(name));
+            default
+        }
+    }
+}
+
+fn font_size(table: &Table, default: i64, unreadable: &mut Vec<String>) -> i64 {
+    match table.get("font_size") {
+        None => default,
+        Some(Value::Integer(size)) if FONT_SIZES.contains(size) => *size,
+        Some(_) => {
+            unreadable.push(key("font_size"));
+            default
+        }
+    }
+}
+
+fn boolean(table: &Table, name: &str, default: bool, unreadable: &mut Vec<String>) -> bool {
+    match table.get(name) {
+        None => default,
+        Some(Value::Boolean(value)) => *value,
+        Some(_) => {
+            unreadable.push(key(name));
+            default
+        }
     }
 }
 
@@ -69,21 +116,18 @@ impl Settings {
         Self(Mutex::new(path))
     }
 
-    fn terminal(&self) -> TerminalSettings {
+    fn answer(&self) -> SettingsAnswer {
         let path = self.0.lock().unwrap();
-        match read(&path).get(TERMINAL) {
-            Some(Value::Table(table)) => TerminalSettings::from_table(table),
-            _ => TerminalSettings::default(),
-        }
+        read_answer(&path)
     }
 
-    fn save_terminal(&self, settings: TerminalSettings) -> Result<(), String> {
+    fn save_terminal(&self, settings: TerminalSettings) -> Result<SettingsAnswer, String> {
         if !FONT_SIZES.contains(&settings.font_size) {
             let (least, most) = FONT_SIZES.into_inner();
             return Err(format!("the font size must be {least} to {most}"));
         }
         let path = self.0.lock().unwrap();
-        let mut document = read(&path);
+        let mut document = read(&path).document;
         let mut table = match document.remove(TERMINAL) {
             Some(Value::Table(table)) => table,
             _ => Table::new(),
@@ -91,26 +135,80 @@ impl Settings {
         settings.write_to(&mut table);
         document.insert(TERMINAL.to_owned(), table.into());
         let text = toml::to_string_pretty(&document).map_err(|error| error.to_string())?;
-        replace(&path, &text).map_err(|error| error.to_string())
+        replace(&path, &text).map_err(|error| error.to_string())?;
+        Ok(SettingsAnswer {
+            settings,
+            unreadable: Unreadable::default(),
+        })
     }
 }
 
-/// A file that is missing or can't be read has no settings. It is replaced only when the user changes one.
-fn read(path: &Path) -> Table {
-    let text = fs::read_to_string(path).unwrap_or_default();
-    toml::from_str(&text).unwrap_or_default()
+/// The document as it was read, and whether the whole file was unreadable. Reading never changes it.
+struct Loaded {
+    document: Table,
+    unreadable: bool,
+}
+
+/// A file that is missing has no settings and is not an error. One that can't be read or parsed has no
+/// settings either, and is replaced only when the user changes one.
+fn read(path: &Path) -> Loaded {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Loaded {
+                document: Table::new(),
+                unreadable: false,
+            };
+        }
+        Err(_) => {
+            return Loaded {
+                document: Table::new(),
+                unreadable: true,
+            };
+        }
+    };
+    match toml::from_str(&text) {
+        Ok(document) => Loaded {
+            document,
+            unreadable: false,
+        },
+        Err(_) => Loaded {
+            document: Table::new(),
+            unreadable: true,
+        },
+    }
+}
+
+fn read_answer(path: &Path) -> SettingsAnswer {
+    let loaded = read(path);
+    let mut keys = Vec::new();
+    let settings = match loaded.document.get(TERMINAL) {
+        Some(Value::Table(table)) => TerminalSettings::from_table(table, &mut keys),
+        None => TerminalSettings::default(),
+        Some(_) => {
+            keys.push(TERMINAL.to_owned());
+            TerminalSettings::default()
+        }
+    };
+    SettingsAnswer {
+        settings,
+        unreadable: Unreadable {
+            file: loaded.unreadable,
+            keys,
+        },
+    }
 }
 
 #[tauri::command]
-pub async fn terminal_settings(settings: State<'_, Settings>) -> Result<TerminalSettings, String> {
-    Ok(settings.terminal())
+pub async fn terminal_settings(settings: State<'_, Settings>) -> Result<SettingsAnswer, String> {
+    Ok(settings.answer())
 }
 
 #[tauri::command]
 pub async fn terminal_settings_save(
     store: State<'_, Settings>,
     settings: TerminalSettings,
-) -> Result<(), String> {
+) -> Result<SettingsAnswer, String> {
     store.save_terminal(settings)
 }
 
@@ -129,6 +227,13 @@ mod tests {
         (Settings::new(path.clone()), path)
     }
 
+    fn with_folder() -> (Settings, PathBuf) {
+        let folder = std::env::temp_dir().join(format!("devbox-desktop-{}", Uuid::new_v4()));
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("settings.toml");
+        (Settings::new(path.clone()), path)
+    }
+
     fn remove(path: &Path) {
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
@@ -144,34 +249,86 @@ mod tests {
     #[test]
     fn a_change_is_there_afterwards_and_unknown_keys_stay() {
         let (settings, path) = with_file("later = 1\n[terminal]\nfont_size = 14\nbell = \"off\"\n");
-        assert_eq!(settings.terminal().font_size, 14);
-        settings.save_terminal(large()).unwrap();
-        assert_eq!(Settings::new(path.clone()).terminal(), large());
-        let document = read(&path);
+        assert_eq!(settings.answer().settings.font_size, 14);
+        let saved = settings.save_terminal(large()).unwrap();
+        assert_eq!(saved.settings, large());
+        assert_eq!(saved.unreadable, Unreadable::default());
+        assert_eq!(Settings::new(path.clone()).answer().settings, large());
+        let document = read(&path).document;
         assert_eq!(document["later"].as_integer(), Some(1));
         assert_eq!(document[TERMINAL]["bell"].as_str(), Some("off"));
         remove(&path);
     }
 
     #[test]
-    fn a_value_that_cannot_be_used_is_the_default() {
+    fn a_value_that_cannot_be_used_is_named_and_the_others_stay() {
         let (settings, path) =
             with_file("[terminal]\nfont_size = 900\nfont_family = 3\noption_as_meta = true\n");
+        let answer = settings.answer();
         let expected = TerminalSettings {
             option_as_meta: true,
             ..TerminalSettings::default()
         };
-        assert_eq!(settings.terminal(), expected);
+        assert_eq!(answer.settings, expected);
+        assert!(!answer.unreadable.file);
+        assert_eq!(
+            answer.unreadable.keys,
+            vec![
+                "terminal.font_family".to_owned(),
+                "terminal.font_size".to_owned()
+            ]
+        );
         remove(&path);
     }
 
     #[test]
-    fn a_broken_file_is_kept_until_a_setting_changes() {
-        let (settings, path) = with_file("[terminal");
-        assert_eq!(settings.terminal(), TerminalSettings::default());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "[terminal");
-        settings.save_terminal(large()).unwrap();
-        assert_eq!(settings.terminal(), large());
+    fn a_non_boolean_option_is_named() {
+        let (settings, path) = with_file("[terminal]\noption_as_meta = \"yes\"\n");
+        let answer = settings.answer();
+        assert_eq!(answer.settings, TerminalSettings::default());
+        assert!(!answer.unreadable.file);
+        assert_eq!(
+            answer.unreadable.keys,
+            vec!["terminal.option_as_meta".to_owned()]
+        );
+        remove(&path);
+    }
+
+    #[test]
+    fn a_terminal_table_that_is_not_a_table_is_named() {
+        let (settings, path) = with_file("terminal = 3\n");
+        let answer = settings.answer();
+        assert_eq!(answer.settings, TerminalSettings::default());
+        assert!(!answer.unreadable.file);
+        assert_eq!(answer.unreadable.keys, vec!["terminal".to_owned()]);
+        remove(&path);
+    }
+
+    #[test]
+    fn a_broken_file_is_reported_and_kept_until_a_setting_changes() {
+        let (settings, path) = with_file("[terminal\nfont_size = 14\n");
+        let answer = settings.answer();
+        assert_eq!(answer.settings, TerminalSettings::default());
+        assert!(answer.unreadable.file);
+        assert!(answer.unreadable.keys.is_empty());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[terminal\nfont_size = 14\n"
+        );
+        let saved = settings.save_terminal(large()).unwrap();
+        assert_eq!(saved.settings, large());
+        assert_eq!(saved.unreadable, Unreadable::default());
+        assert_eq!(settings.answer().settings, large());
+        remove(&path);
+    }
+
+    #[test]
+    fn a_missing_file_has_defaults_and_no_warning() {
+        let (settings, path) = with_folder();
+        let answer = settings.answer();
+        assert_eq!(answer.settings, TerminalSettings::default());
+        assert_eq!(answer.unreadable, Unreadable::default());
+        assert!(!path.exists());
         remove(&path);
     }
 

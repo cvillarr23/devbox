@@ -4,7 +4,6 @@ import {problemText} from '../gateways/gateways-model.js';
 import {core} from './core.js';
 import {isOver, overlayOf} from './pane-model.js';
 import {connectTerminal} from './session-terminal.js';
-import {openSettings} from './settings-dialog.js';
 import {settings} from './settings.js';
 import {TerminalSurface, loadFont} from './surface.js';
 import {watchTyping} from './typing.js';
@@ -118,10 +117,7 @@ function Reconnect({session}) {
   `;
 }
 
-/** A click leaves the focus in the terminal, so that typing goes on there once the dialog closes. */
-const keepFocus = (event) => event.preventDefault();
-
-export function PaneHeader({session, viewOnly}) {
+export function PaneHeader({session, viewOnly, onOpenSettings}) {
   return html`
     <header class="terminal-header">
       <b>${session.title || session.name}</b>
@@ -132,7 +128,11 @@ export function PaneHeader({session, viewOnly}) {
           <${Badge} tone="waiting" title="Used elsewhere. Type or click to use it here.">View only<//>
         `
       }
-      <${IconButton} icon="sliders" label="Terminal settings" onMouseDown=${keepFocus} onClick=${openSettings} />
+      <${IconButton}
+        icon="sliders"
+        label="Terminal settings"
+        onClick=${() => onOpenSettings && onOpenSettings('terminal')}
+      />
     </header>
   `;
 }
@@ -160,19 +160,21 @@ export function PaneOverlay({state, session}) {
 }
 
 /**
- * SESSION is {gateway, gatewayLabel, uid, name, title}. Give it a key: another session is another pane. One
- * that isn't ONSCREEN stays connected. ONOVER is called when it can be taken away.
+ * SESSION is {gateway, gatewayLabel, uid, name, title}. Give it a key: another session is another pane.
+ * ISCURRENT says whether it is the session the user opened, which stays current while Settings hides it;
+ * ONSCREEN says whether it is drawn. One that isn't ONSCREEN stays connected. ONOVER is called when it
+ * can be taken away.
  */
-export function TerminalPane({session, onScreen, onOver}) {
+export function TerminalPane({session, onScreen, isCurrent, onOver, onOpenSettings}) {
   const host = useRef(null);
   const {state, viewOnly} = useTerminal(host, session, onScreen);
-  const over = isOver(state, onScreen);
+  const over = isOver(state, isCurrent);
   useEffect(() => {
     if (over) onOver();
   }, [over]);
   return html`
     <section class="terminal-pane" aria-label=${`Terminal of ${session.name}`} hidden=${!onScreen}>
-      <${PaneHeader} session=${session} viewOnly=${viewOnly} />
+      <${PaneHeader} session=${session} viewOnly=${viewOnly} onOpenSettings=${onOpenSettings} />
       <div class=${cx('terminal-body', !state.live && 'waiting')}>
         <div class="terminal-host" ref=${host}></div>
         <${PaneOverlay} state=${state} session=${session} />
