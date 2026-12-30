@@ -102,6 +102,7 @@ export function installDom(url, rootId) {
   const root = body.appendChild(new Element('div'));
   globalThis.document = {
     body,
+    head: new Element('head'),
     documentElement: new Element('html'),
     activeElement: body,
     visibilityState: 'visible',
@@ -114,6 +115,11 @@ export function installDom(url, rootId) {
     addEventListener() {},
     removeEventListener() {},
   };
+  // the page chrome's needs-you count: a worker that never answers
+  globalThis.SharedWorker = class {
+    port = {postMessage() {}, start() {}};
+  };
+  globalThis.addEventListener = () => {};
   globalThis.location = new URL(url);
   globalThis.history = {
     replaceState: (state, title, next) => {

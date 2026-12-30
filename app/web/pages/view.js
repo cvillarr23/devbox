@@ -3,13 +3,15 @@ import {resolveMode} from '../ui/terminal/client-mode.js';
 import {createTerminalViewer} from '../ui/terminal/terminal-viewer.js';
 import {mount as mountBrowserPanel} from '../ui/terminal/browser-panel.js';
 import {onAttention} from '../ui/app/attention-feed.js';
-import {titleWith} from '../ui/app/attention-feed-model.js';
+import {titleWith, sessionIconSvg} from '../ui/app/attention-feed-model.js';
+import {mascotSvg, MOVING_POSES} from '../ui/app/mascot.js';
 import {h, render} from 'preact';
 import {LifecycleStrip} from '../ui/base/attention.js';
 import {ExternalLinks} from '../ui/base/links.js';
 import {cardPr} from '../ui/session/home-model.js';
 import {startErrorReports} from '../ui/app/error-reports.js';
 startErrorReports();
+document.getElementById('home-logo').innerHTML = mascotSvg();
 
 // The release-tagged /static/ prefix this script was served under, so its imports share the page's modules.
 const ASSET = new URL('../', import.meta.url).pathname;
@@ -267,41 +269,14 @@ const STATUS_PREFIX = {working: '⏳ ', waiting: '❗ ', done: '✓ '};
 const statusListeners = new Set();
 let status = {state: 'idle', agents: []};
 let statusLoaded = false;
-let spinFrame = 0;
+let frame = 0;
 let doneTimer = null;
 let needsCount = 0;
 const tabActive = () => document.visibilityState === 'visible' && document.hasFocus();
 
-// SVG favicons don't animate, so "working" is redrawn frame by frame. NEEDS (sessions that need you,
-// anywhere) adds an amber dot at the top left, unless this session's own badge already says waiting.
-function iconSvg(color, state, frame, needs) {
-  let dot = `<circle cx="16" cy="16" r="14" fill="${color}"/>`;
-  let badge = '';
-  if (state === 'working') {
-    dot = `<circle cx="16" cy="16" r="9" fill="${color}"/>`;
-    badge =
-      `<circle cx="16" cy="16" r="13" fill="none" stroke="${color}" stroke-opacity=".35" stroke-width="4"/>` +
-      `<circle cx="16" cy="16" r="13" fill="none" stroke="#e5e7eb" stroke-width="4" stroke-linecap="round"` +
-      ` stroke-dasharray="22 60" transform="rotate(${frame * 45} 16 16)"/>`;
-  } else if (state === 'waiting') {
-    badge =
-      '<circle cx="23" cy="23" r="9" fill="#f59e0b" stroke="#111" stroke-width="2"/>' +
-      '<rect x="21.6" y="17" width="2.8" height="7.5" rx="1.2" fill="#111"/><circle cx="23" cy="27.6" r="1.6" fill="#111"/>';
-  } else if (state === 'done') {
-    badge =
-      '<circle cx="23" cy="23" r="9" fill="#22c55e" stroke="#111" stroke-width="2"/>' +
-      '<path d="M18.5 23.2l3 3 5.5-6" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>';
-  }
-  const elsewhere =
-    needs > 0 && state !== 'waiting'
-      ? '<circle cx="7" cy="7" r="6" fill="#f59e0b" stroke="#111" stroke-width="2"/>'
-      : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${dot}${badge}${elsewhere}</svg>`;
-}
-
 function renderChrome() {
   document.title = titleWith((STATUS_PREFIX[status.state] || '') + (meta.title || NAME), needsCount);
-  const svg = iconSvg(meta.color || '#4b5563', status.state, spinFrame, needsCount);
+  const svg = sessionIconSvg({color: meta.color, state: status.state, frame, needs: needsCount});
   document.getElementById('favicon').href = 'data:image/svg+xml,' + encodeURIComponent(svg);
 }
 onAttention((msg) => {
@@ -310,11 +285,13 @@ onAttention((msg) => {
     renderChrome();
   }
 });
+// SVG favicons don't animate, so a moving pose is redrawn frame by frame. Two frames still read when a
+// hidden tab's timers are throttled to one a second.
 setInterval(() => {
-  if (status.state !== 'working') return;
-  spinFrame = (spinFrame + 1) % 8;
+  if (!MOVING_POSES.has(status.state)) return;
+  frame = (frame + 1) % 2;
   renderChrome();
-}, 250);
+}, 500);
 
 // --- observability links of a session on a Kubernetes target, under the header ----------------
 function drawLinks(entry) {

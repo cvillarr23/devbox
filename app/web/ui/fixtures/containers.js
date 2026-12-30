@@ -190,9 +190,6 @@ export const topbar = {
     session: () => html`
       <${TopBar}
         crumb=${html`
-          <${Icon} n="left" />
-          <span>Sessions</span>
-          <${Icon} n="right" />
           <span>pm-ui</span>
           <${Icon} n="right" />
           <b>Needs-me widget and card badge</b>
