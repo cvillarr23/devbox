@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use devbox_client::{Auth, Error, Gateway, Node, Secret, SignIn, State};
+use devbox_client::{Auth, Error, Gateway, Info, Node, Secret, SignIn, State};
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 use tokio::task::{JoinHandle, spawn_blocking};
@@ -127,6 +127,8 @@ pub struct GatewaySessions {
     last_seen: Option<f64>,
     /// Whether the list is everything the gateway has now, so a missing session has ended.
     complete: bool,
+    /// Whether the gateway takes this app's answers to prompts.
+    can_act: bool,
     /// The nodes as the gateway sends them, by name.
     nodes: Vec<Node>,
 }
@@ -464,6 +466,7 @@ fn gateway_sessions(entry: &Entry) -> GatewaySessions {
         stale: connection.status().is_stale(),
         last_seen: connection.last_seen(),
         complete: connection.is_complete(),
+        can_act: can_act(saved, connection.info().as_ref()),
         nodes: connection.with_sessions(known_nodes),
     }
 }
@@ -489,6 +492,11 @@ fn known_nodes(sessions: &State) -> Vec<Node> {
     nodes
 }
 
+/// False when the gateway takes answers only from people who sign in, and the app has a token.
+fn can_act(saved: &Saved, info: Option<&Info>) -> bool {
+    saved.auth == AuthKind::Proxy || info.is_none_or(|info| info.user_actions != "access-only")
+}
+
 fn view(entry: &Entry) -> View {
     let Entry {
         saved, connection, ..
@@ -502,10 +510,7 @@ fn view(entry: &Entry) -> View {
         insecure: saved.auth == AuthKind::Token && address::is_insecure(&saved.base_url),
         remembered: entry.remembered,
         status: connection.status(),
-        can_act: saved.auth == AuthKind::Proxy
-            || info
-                .as_ref()
-                .is_none_or(|i| i.user_actions != "access-only"),
+        can_act: can_act(saved, info.as_ref()),
         needs_update: info.as_ref().and_then(connection::missing_for_terminals),
         version: info.map(|i| i.version),
         sessions: connection.with_sessions(|sessions| sessions.nodes().count()),

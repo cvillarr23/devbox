@@ -36,7 +36,7 @@ export function focusSidebar() {
 }
 
 export function focusTerminal() {
-  document.querySelector('.pane-cell.focused:not([hidden]) textarea')?.focus();
+  document.querySelector('.pane-cell.focused:not([hidden]) .terminal-host textarea')?.focus();
 }
 
 /**

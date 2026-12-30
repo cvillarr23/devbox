@@ -11,7 +11,18 @@ export function findSession(gateways, {gateway, uid}) {
   const node = own?.nodes.find((n) => n.uid === uid);
   if (!node) return null;
   const needs = !own.stale && attentionOf(node).level === 'needs';
-  return {gateway, gatewayLabel: own.label, uid, name: node.name, title: node.title, needs};
+  return {
+    gateway,
+    gatewayLabel: own.label,
+    uid,
+    name: node.name,
+    title: node.title,
+    needs,
+    prompts: node.prompts || [],
+    typingBy: node.typing_by || [],
+    stale: !!own.stale,
+    canAct: own.canAct !== false,
+  };
 }
 
 /** The nodes by name, with the names of those that sit under no other one. */

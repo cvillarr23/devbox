@@ -36,6 +36,8 @@ struct Settings {
     spawn_warning: Option<&'static str>,
     /// What the event stream sends after the snapshot.
     then: &'static str,
+    /// The status and body for an answer to a prompt.
+    answered: (u16, &'static str),
 }
 
 const INFO: &str = r#"{"version": "0.32.92", "features": ["events-stream", "terminal-uid"], "user_actions": "all"}"#;
@@ -51,6 +53,7 @@ impl Server {
             has_events: true,
             spawn_warning: None,
             then: "",
+            answered: (200, r#"{"result": "delivered"}"#),
         }));
         let seen = Arc::new(Mutex::default());
         let bodies = Arc::new(Mutex::default());
@@ -205,6 +208,10 @@ fn reply(request: &str, settings: &Settings) -> String {
         (_, "/api/sessions/api") if method == "DELETE" => body(204, ""),
         (_, "/api/sessions/api/reconnect") => body(200, "{}"),
         (_, "/api/sessions/api/attention") => body(409, "{}"),
+        (_, "/api/sessions/api/prompts/0-1/answer") => {
+            let (status, text) = settings.answered;
+            body(status, text)
+        }
         (_, "/api/sessions/api/widgets/needs") => body(200, r#"{"items":[]}"#),
         ("GET", "/api/sessions/api") => body(200, r#"{"name":"api","uid":"u1"}"#),
         ("GET", path) if path.starts_with("/api/sessions/") => {
@@ -393,6 +400,7 @@ async fn the_page_gets_the_sessions_of_every_gateway() {
         assert_eq!(sessions.gateway, id);
         assert_eq!((sessions.stale, sessions.last_seen), (false, None));
         assert!(sessions.complete);
+        assert!(sessions.can_act);
         let node = &sessions.nodes[0];
         assert_eq!((node.uid.as_str(), node.name.as_str()), ("u1", "api"));
     }
@@ -463,6 +471,55 @@ async fn the_sidebar_acts_on_the_session_that_has_the_uid() {
             "DELETE /api/sessions/api",
         ]
     );
+}
+
+#[tokio::test]
+async fn an_answer_goes_to_the_session_with_the_uid_and_the_page_gets_what_the_gateway_said() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    let yes = || serde_json::from_value(json!({"choice": "yes"})).unwrap();
+    for (status, text, data) in [
+        (200, r#"{"result": "delivered"}"#, json!({})),
+        (
+            409,
+            r#"{"error": "stale", "prompt": {"id": "0-2"}, "reason": "prompt changed"}"#,
+            json!({"error": "stale", "prompt": {"id": "0-2"}, "reason": "prompt changed"}),
+        ),
+        (
+            423,
+            r#"{"error": "busy", "reason": "user typing"}"#,
+            json!({"reason": "user typing"}),
+        ),
+        (501, r#"{"error": "too old"}"#, json!({"error": "too old"})),
+        (
+            503,
+            r#"{"error": "target offline"}"#,
+            json!({"error": "target offline"}),
+        ),
+        (
+            503,
+            r#"{"error": "no such pane", "typed": ["1"]}"#,
+            json!({"error": "no such pane", "typed": ["1"]}),
+        ),
+    ] {
+        server.set(|settings| settings.answered = (status, text));
+        let answered = app.answer_prompt(&id, "u1", "0-1", yes()).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(answered).unwrap(),
+            json!({"status": status, "data": data})
+        );
+    }
+    server.set(|settings| settings.answered = (403, r#"{"error": "sign in"}"#));
+    let refused = app.answer_prompt(&id, "u1", "0-1", yes()).await;
+    assert!(matches!(refused, Err(Problem::Gateway { .. })));
+    let ended = app.answer_prompt(&id, "gone", "0-1", yes()).await;
+    assert_eq!(ended, Err(Problem::Ended));
+    assert_eq!(server.bodies.lock().unwrap()[0], json!({"choice": "yes"}));
 }
 
 #[tokio::test]
@@ -619,6 +676,7 @@ async fn the_page_hears_what_a_gateway_can_not_do() {
     };
     let read = tokio::time::timeout(LIMIT, read).await;
     assert_eq!(read, Ok((false, Some("0.32.89"))));
+    assert!(!app.sessions()[0].can_act);
 }
 
 #[tokio::test]

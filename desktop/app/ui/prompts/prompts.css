@@ -1,0 +1,11 @@
+/* The terminal below keeps at least half of the pane, and long prompts scroll in here. */
+.prompt-stack {
+  flex: none;
+  max-height: 50%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-bottom: 1px solid var(--line);
+}

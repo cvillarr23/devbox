@@ -18,6 +18,7 @@ import {
   LifecycleStrip,
   ProviderFields,
   useSpawnChoices,
+  confirmModal,
   registry,
 } from 'devbox/ui';
 import {withField, onceLoaded} from '../ui/session/provider-model.js';
@@ -28,7 +29,6 @@ import {select, showMessages} from './index.js';
 import {holding} from './typing.js';
 import {Prompt, takeFocus, shownPrompt} from './prompt-cards.js';
 import {PrPills, WorkItemPill, SessionMenu} from './pills.js';
-import {confirmModal} from './confirm.js';
 import {showRailError} from './rail.js';
 
 let shellShown = null,

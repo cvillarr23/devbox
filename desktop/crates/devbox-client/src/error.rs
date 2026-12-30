@@ -29,7 +29,11 @@ pub enum Error {
     HelperTooOld { reason: String },
     /// 503: `target offline`, a session that is not connected, or too many streams.
     #[error("unavailable: {reason}")]
-    Unavailable { reason: String },
+    Unavailable {
+        reason: String,
+        /// What an answer had typed before it stopped. `None` when the gateway doesn't say.
+        typed: Option<Vec<String>>,
+    },
     /// Every other 4xx and 5xx.
     #[error("the gateway answered {status}: {error}")]
     Api { status: u16, error: String },
@@ -83,7 +87,10 @@ impl Error {
             },
             423 => Self::Busy { reason: reason() },
             501 => Self::HelperTooOld { reason: reason() },
-            503 => Self::Unavailable { reason: reason() },
+            503 => Self::Unavailable {
+                reason: reason(),
+                typed: json.as_ref().and_then(typed),
+            },
             _ => Self::Api {
                 status,
                 error: reason(),
@@ -95,6 +102,10 @@ impl Error {
 fn successor(body: &Value) -> Option<String> {
     let name = body.get("successor")?.as_str()?;
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+fn typed(body: &Value) -> Option<Vec<String>> {
+    serde_json::from_value(body.get("typed")?.clone()).ok()
 }
 
 /// What the gateway said, from a JSON body or a plain one. `reason` comes before `error`, because a busy
@@ -167,7 +178,15 @@ mod tests {
         assert_eq!(
             answer(503, json!({"error": "target offline"})),
             Error::Unavailable {
-                reason: text("target offline")
+                reason: text("target offline"),
+                typed: None,
+            }
+        );
+        assert_eq!(
+            answer(503, json!({"error": "no such pane", "typed": ["1"]})),
+            Error::Unavailable {
+                reason: text("no such pane"),
+                typed: Some(vec![text("1")]),
             }
         );
         for status in [400, 415, 500, 502] {
@@ -203,7 +222,8 @@ mod tests {
         assert_eq!(
             Error::from_answer(503, ""),
             Error::Unavailable {
-                reason: text("HTTP 503")
+                reason: text("HTTP 503"),
+                typed: None,
             }
         );
     }

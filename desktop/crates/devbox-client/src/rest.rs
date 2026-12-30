@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use reqwest::Method;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -111,7 +111,7 @@ impl AttentionAction {
 }
 
 /// The user's answer to a prompt.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum PromptAnswer {
     /// One of the prompt's `choices`, by id, with a note when it takes one.
@@ -128,7 +128,7 @@ pub enum PromptAnswer {
     Text { text: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum QuestionAnswer {
     Label(String),
@@ -478,8 +478,27 @@ mod tests {
         let server = serve(vec![(503, r#"{"error": "target offline"}"#.to_owned())]).await;
         let reason = "target offline".to_owned();
         let answer = server.gateway.input("a", "go on", None, None).await;
-        assert_eq!(answer, Err(Error::Unavailable { reason }));
+        assert_eq!(
+            answer,
+            Err(Error::Unavailable {
+                reason,
+                typed: None
+            })
+        );
         assert_eq!(server.requests().await.len(), 1);
+    }
+
+    #[test]
+    fn an_answer_reads_back_as_it_was_written() {
+        for body in [
+            json!({"choice": "yes"}),
+            json!({"choice": "no_note", "text": "Smaller steps"}),
+            json!({"answers": {"Accent?": "Blue", "Sizes?": ["S", "M"], "Name?": {"text": "api"}}}),
+            json!({"text": "go on"}),
+        ] {
+            let answer: PromptAnswer = serde_json::from_value(body.clone()).unwrap();
+            assert_eq!(json!(answer), body);
+        }
     }
 
     #[tokio::test]

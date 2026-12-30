@@ -250,7 +250,11 @@ function answerOutcome(status, data) {
   if (status === 503 && data.error && data.error !== 'target offline')
     return {kind: 'error', message: 'The answer failed (' + data.error + ')' + typedSoFar(data.typed)};
   if (status === 503) return {kind: 'offline', message: 'The child’s target is offline.'};
-  if (status === 501) return {kind: 'old', message: 'The target’s helper is too old to answer prompts; upgrade it.'};
+  if (status === 501)
+    return {
+      kind: 'old',
+      message: 'The target’s helper is too old to answer prompts. Update it with `devbox env bootstrap`.',
+    };
   return {kind: 'error', message: data.error || 'Could not send the answer (HTTP ' + status + ').'};
 }
 
