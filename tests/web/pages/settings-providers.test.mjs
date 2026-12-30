@@ -12,6 +12,7 @@ const PRESETS = {
     label: 'OpenRouter',
     anthropic_url: 'https://openrouter.ai/api',
     models: 'openrouter',
+    autocompact: '500k',
     env: 'OPENROUTER_API_KEY',
   },
   'opencode-go': {
@@ -51,6 +52,7 @@ test('the body carries the key as its mode says, and a pasted key only as api_ke
     model: 'z-ai/glm-5',
     models: 'openrouter',
     context: 200000,
+    autocompact: '500k',
     api_key: 'sk-x',
   });
   assert.equal(M.configFrom({...v, mode: 'Reference', ref: 'MY_KEY'}, '', 'v1').key, 'env:MY_KEY');
@@ -103,6 +105,20 @@ test('the editor says what is missing before it saves', () => {
   assert.equal(M.problem({...v, api_key: 'k'}, true, []), '');
 });
 
+test('the autocompact value comes from the preset or saved row, saves trimmed and checks the session format', () => {
+  const preset = M.fromPreset('openrouter', PRESETS, true);
+  assert.equal(preset.autocompact, '500k');
+  const saved = M.editorValues('or', {anthropic_url: 'https://openrouter.ai/api', autocompact: 'off'}, false);
+  assert.equal(saved.autocompact, 'off');
+  const body = M.configFrom({...preset, api_key: 'k', autocompact: ' 1m '}, '', 'v1');
+  assert.equal(body.autocompact, '1m');
+  assert.equal('autocompact' in M.configFrom({...preset, api_key: 'k', autocompact: '  '}, '', 'v1'), false);
+  for (const good of ['', 'off', 'auto', '100k', '500K', '1000000', '1m'])
+    assert.equal(M.problem({...preset, api_key: 'k', autocompact: good}, true, []), '', good);
+  for (const bad of ['5k', '2m', '0', '500.5k', 'lots'])
+    assert.match(M.problem({...preset, api_key: 'k', autocompact: bad}, true, []), /Auto-compact is off/, bad);
+});
+
 test('badges say whether the key resolves, and rows never need the key', () => {
   assert.deepEqual(M.keyBadge({key_state: {state: 'found', detail: ''}}), ['done', 'Key found', '']);
   assert.deepEqual(M.keyBadge({key_state: {state: 'none', detail: 'No key needed'}}), ['', 'No key needed', '']);
@@ -118,13 +134,20 @@ test('badges say whether the key resolves, and rows never need the key', () => {
   ]);
   assert.deepEqual(M.keyBadge({error: 'anthropic_url: bad'}), ['bad', 'Invalid', 'anthropic_url: bad']);
   const row = {
-    config: {anthropic_url: 'https://openrouter.ai/api', key: 'env:OPENROUTER_API_KEY', model: 'm', context: 1000},
+    config: {
+      anthropic_url: 'https://openrouter.ai/api',
+      key: 'env:OPENROUTER_API_KEY',
+      model: 'm',
+      context: 1000,
+      autocompact: '500k',
+    },
   };
   assert.deepEqual(M.rows(row), [
     ['anthropic_url', 'https://openrouter.ai/api'],
     ['key', 'env:OPENROUTER_API_KEY'],
     ['model', 'm'],
     ['context', '1000'],
+    ['autocompact', '500k'],
   ]);
 });
 

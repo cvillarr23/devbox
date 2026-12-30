@@ -80,6 +80,7 @@ export function rows(row) {
     ['model', c.model === 'auto' ? AUTOMATIC : c.model],
     ['small_model', c.small_model],
     ['context', c.context && String(c.context)],
+    ['autocompact', c.autocompact && String(c.autocompact)],
   ];
   return out.filter(([, value]) => value);
 }
@@ -148,6 +149,7 @@ export function editorValues(id, config, secretsAvailable, keychain = false) {
     id: id || '',
     models: c.models || '',
     context: c.context ? String(c.context) : '',
+    autocompact: c.autocompact ? String(c.autocompact) : '',
     ref: '',
     api_key: '',
     limit_usd: c.limit_usd ? String(c.limit_usd) : '',
@@ -206,6 +208,7 @@ export function configFrom(values, current, baseVersion) {
   for (const key of TEXT) if ((values[key] || '').trim()) body[key] = values[key].trim();
   if (values.models) body.models = values.models;
   if ((values.context || '').trim()) body.context = Number(values.context.trim());
+  if ((values.autocompact || '').trim()) body.autocompact = values.autocompact.trim();
   if (canLimit(values) && values.limit_usd.trim())
     Object.assign(body, {limit_usd: Number(values.limit_usd.trim()), limit_period: values.limit_period});
   if (canChoose(values)) Object.assign(body, choiceConfig(values));
@@ -226,6 +229,8 @@ export function problem(values, adding, taken) {
   if (PASTE_MODES.includes(values.mode) && !values.api_key.trim()) return 'Paste the key, or pick another key option.';
   if (values.context.trim() && !/^[1-9][0-9]*$/.test(values.context.trim()))
     return 'Context is a whole number of tokens.';
+  const badAutocompact = autocompactProblem(values.autocompact);
+  if (badAutocompact) return badAutocompact;
   if (canLimit(values) && values.limit_usd.trim() && !amount(values.limit_usd))
     return 'The spending limit is an amount in USD above 0, such as 15.';
   return canChoose(values) ? choiceProblem(values) : '';
@@ -237,6 +242,17 @@ function choiceProblem(values) {
   if (score.trim() && !points(score)) return 'The lowest score is a number, 0 or more.';
   if (gain.trim() && !points(gain)) return 'How much better a dearer model must be is a number of points, 0 or more.';
   return '';
+}
+
+// Same forms as devbox.usage.parse_autocompact: empty, off or auto, or 100k to 1M with a k or m suffix.
+function autocompactProblem(text) {
+  const value = (text || '').trim().toLowerCase();
+  if (!value || value === 'off' || value === 'auto') return '';
+  const scale = value.endsWith('m') ? 1000000 : value.endsWith('k') ? 1000 : 1;
+  const digits = scale > 1 ? value.slice(0, -1) : value;
+  const count = /^[0-9]+$/.test(digits) ? Number(digits) * scale : 0;
+  if (count >= 100000 && count <= 1000000) return '';
+  return 'Auto-compact is off, or tokens from 100k to 1M, like 500k.';
 }
 
 const points = (text) => /^[0-9]*\.?[0-9]+$/.test(text.trim());

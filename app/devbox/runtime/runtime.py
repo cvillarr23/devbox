@@ -1408,7 +1408,8 @@ class Runtime:
             provider, spend_warning = await asyncio.gather(
                 self._with_model_context(provider, spec['model'], environment),
                 self._check_spending_limit(provider, environment, refuse=check_limit))
-        spec['autocompact'] = child_session.provider_window(child_session.autocompact_for(spec['workflow']), provider)
+        spec['autocompact'] = child_session.provider_window(
+            child_session.autocompact_for(spec['workflow'], provider), provider)
         link = self._parent_link(parent, args.get('pane'))
         if check_limit:
             self._check_spawn_limit(parent)

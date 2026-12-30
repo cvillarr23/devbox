@@ -136,8 +136,22 @@ def test_validate_refuses(ident, config, match):
 
 def test_validate_drops_blanks_and_unknown_fields():
     assert providers.validate('x', {'anthropic_url': 'https://a.example.com/', 'responses_url': '', 'key': '',
-                                    'api_key': 'sk-pasted', 'extra': 1, 'context': 128000}) == {
+                                    'api_key': 'sk-pasted', 'extra': 1, 'context': 128000, 'autocompact': ''}) == {
         'anthropic_url': 'https://a.example.com', 'context': 128000}
+
+
+def test_a_provider_autocompact_uses_the_session_setting_format():
+    for value in ('500k', '500000', '1m', 'off', 'auto'):
+        config = providers.validate('x', {'anthropic_url': 'https://a.example.com', 'autocompact': value})
+        assert config['autocompact'] == value
+    with pytest.raises(ValueError, match=r'x: autocompact is off, or a number of tokens from 100000 to 1000000'):
+        providers.validate('x', {'anthropic_url': 'https://a.example.com', 'autocompact': '5k'})
+
+
+def test_the_openrouter_preset_suggests_autocompact_without_changing_an_existing_provider():
+    assert providers.PRESETS['openrouter']['autocompact'] == '500k'
+    providers.save('old', {'anthropic_url': 'https://a.example.com', 'key': 'none'})
+    assert 'autocompact' not in providers.load()['old']
 
 
 def openrouter(**fields):

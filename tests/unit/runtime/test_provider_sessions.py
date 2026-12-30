@@ -13,7 +13,7 @@ from devbox.runtime import spawn
 from devbox.runtime import succession
 from devbox.agents import agent_state
 from devbox.store import devbox_store as store
-from devbox.store import providers
+from devbox.store import providers, settings_registry
 
 KEY = 'sk-test-provider-key-0123456789'
 URL = 'https://llm.example.com/anthropic'
@@ -322,7 +322,8 @@ def test_a_record_without_a_key_is_not_on_a_key_saved_since(home, monkeypatch, p
 
 def test_a_record_takes_the_url_key_reference_and_context_from_settings(home):
     assert spawn.provider_of(record()) == {'provider': 'glm', 'base_url': URL, 'key_ref': 'env:TEST_PROVIDER_KEY',
-                                           'model': 'z-ai/glm-5', 'small_model': 'z-ai/glm-5-air', 'context': 200_000}
+                                           'model': 'z-ai/glm-5', 'small_model': 'z-ai/glm-5-air', 'context': 200_000,
+                                           'autocompact': None}
 
 
 @pytest.fixture
@@ -502,6 +503,66 @@ async def test_the_model_lists_context_narrows_the_compaction_window(rt, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_a_providers_autocompact_replaces_the_session_setting_and_is_capped_by_context(rt):
+    providers.save('wide', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'autocompact': '500k'})
+    for workflow in (None, 'pm'):
+        _, spec, _ = await spawned(rt, provider='wide', workflow=workflow)
+        assert spec['autocompact'] == 500_000
+    providers.save('capped', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'context': 300_000,
+                              'autocompact': '500k'})
+    _, spec, _ = await spawned(rt, provider='capped')
+    assert spec['autocompact'] == 300_000
+
+
+@pytest.mark.asyncio
+async def test_an_empty_provider_value_falls_back_and_off_keeps_only_a_known_context(rt):
+    settings_registry.update({'sessions.autocompact': '400k'})
+    providers.save('fallback', {'anthropic_url': URL, 'key': 'none', 'model': 'm'})
+    _, spec, _ = await spawned(rt, provider='fallback')
+    assert spec['autocompact'] == 400_000
+    providers.save('off', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'context': 300_000,
+                           'autocompact': 'off'})
+    _, spec, _ = await spawned(rt, provider='off')
+    assert spec['autocompact'] == 300_000
+    providers.save('open', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'autocompact': 'off'})
+    result, spec, _ = await spawned(rt, provider='open')
+    assert spec['autocompact'] is None and 'sets no context' in result['warning']
+
+
+@pytest.mark.asyncio
+async def test_a_providers_autocompact_is_capped_by_the_chosen_models_listed_context(rt, monkeypatch):
+    from devbox.runtime import provider_models
+    asked = []
+
+    async def context_of(ident, model, timeout, login_remote=None, target=None):
+        asked.append(model)
+        return 400_000
+    monkeypatch.setattr(provider_models, 'context_of', context_of)
+    providers.save('wide', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'autocompact': '500k'})
+    _, spec, _ = await spawned(rt, provider='wide', model='picked')
+    assert asked == ['picked'] and spec['autocompact'] == 400_000
+
+
+@pytest.mark.asyncio
+async def test_a_plan_session_ignores_a_providers_autocompact(rt):
+    providers.save('wide', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'autocompact': '500k'})
+    _, spec, _ = await spawned(rt, provider='plan', model='sonnet')
+    assert spec['autocompact'] == 250_000
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_provider_session_keeps_the_window_recorded_at_spawn(rt):
+    providers.save('wide', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'autocompact': '500k'})
+    _, spec, _ = await spawned(rt, provider='wide')
+    assert spec['autocompact'] == 500_000
+    agent_state.write_spawn('saved', spec)
+    providers.save('wide', {'anthropic_url': URL, 'key': 'none', 'model': 'm', 'autocompact': 'off'})
+    env = {}
+    assert spawn.recreate_env(env, 'saved') is None
+    assert env['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] == '500000'
+
+
+@pytest.mark.asyncio
 async def test_a_spawn_tells_the_model_list_where_a_remote_login_lives(rt, monkeypatch):
     from devbox.runtime import provider_models
     asked = []
@@ -593,6 +654,20 @@ async def test_auto_starts_on_the_picked_model_and_records_its_real_id(rt, mock)
     assert rt.started[-1][1]['model'] == 'acme/better'
     await succeed(rt, 'pm', {'model': 'auto'})
     assert (rt.started[-1][1]['model'], rt.started[-1][1]['small_model']) == ('acme/small', 'acme/small')
+
+
+@pytest.mark.asyncio
+async def test_an_auto_pick_caps_the_providers_autocompact_at_the_picked_models_context(rt, mock, monkeypatch):
+    from devbox.runtime import provider_models
+    asked = []
+
+    async def context_of(ident, model, timeout, login_remote=None, target=None):
+        asked.append(model)
+        return 400_000
+    monkeypatch.setattr(provider_models, 'context_of', context_of)
+    save_auto(mock, autocompact='500k')
+    result, spec, _ = await spawned(rt, provider='or', model='auto')
+    assert (result['model'], asked, spec['autocompact']) == ('acme/better', ['acme/better'], 400_000)
 
 
 @pytest.mark.asyncio

@@ -572,6 +572,7 @@ function ProviderEditor({row, preset, listing, onSave, onCancel}) {
       <//>
       ${modelFields}${text('small_model', 'Small model', smallModelHint)}
       ${text('context', 'Context window', 'Tokens; empty leaves it to the agent')}
+      ${text('autocompact', 'Auto-compact at', "Tokens (100k to 1M, like 500k) or off; overrides the session setting, capped at the model's context. Empty follows the session setting")}
       ${
         canLimit(values) &&
         html`

@@ -94,7 +94,7 @@ def registry_provider(ident):
         raise ValueError("Provider %s has no anthropic_url, so it can't run Claude Code" % ident)
     return {"provider": ident, "base_url": config["anthropic_url"], "key_ref": config.get("key") or "",
             "model": config.get("model") or "", "small_model": config.get("small_model") or "",
-            "context": config.get("context")}
+            "context": config.get("context"), "autocompact": config.get("autocompact")}
 
 
 def provider_of(spawned):
@@ -117,7 +117,7 @@ def provider_of(spawned):
     if not _matches_entry(spawned, config):
         raise ValueError("the URL or key reference recorded for provider %s is not the one in Settings, Providers" % ident)
     return {"provider": ident, "base_url": config["anthropic_url"], "key_ref": config.get("key") or "", "model": model,
-            "small_model": small, "context": config.get("context")}
+            "small_model": small, "context": config.get("context"), "autocompact": config.get("autocompact")}
 
 
 def given_provider(record):
@@ -493,10 +493,13 @@ def resume_script(resume):
     return '%s || echo %s; exec "${SHELL:-sh}"' % (" ".join(command), _sh_quote(RESUME_HINT % picker))
 
 
-def autocompact_for(workflow):
+def autocompact_for(workflow, provider=None):
     """The token count a session spawned with WORKFLOW auto-compacts at, or None to leave Claude's own window.
 
-    A PM has its own setting: it hands off instead of compacting."""
+    A provider's own value, when set, replaces the role setting; "off" is a set value too. A PM otherwise has
+    its own setting: it hands off instead of compacting."""
+    if provider and provider.get("autocompact"):
+        return usage.parse_autocompact(provider["autocompact"])
     key = "sessions.autocompact_pm" if workflow == "pm" else "sessions.autocompact"
     return usage.parse_autocompact(settings_registry.get(key))
 

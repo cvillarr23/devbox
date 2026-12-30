@@ -13,13 +13,15 @@ import math
 import re
 import threading
 
+from devbox import usage
 from devbox.store import settings_registry, user_config
 
 ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 # Not a provider id: `--provider plan` starts a session on the Claude plan, over an environment's default_provider.
 PLAN = 'plan'
 FIELDS = ('label', 'anthropic_url', 'responses_url', 'key', 'models', 'model', 'small_model', 'context',
-          'limit_usd', 'limit_period', 'auto_max_cost', 'auto_min_score', 'auto_min_gain', 'auto_never', 'auto_claude')
+          'autocompact', 'limit_usd', 'limit_period', 'auto_max_cost', 'auto_min_score', 'auto_min_gain',
+          'auto_never', 'auto_claude')
 URL_FIELDS = ('anthropic_url', 'responses_url')
 TEXT_FIELDS = ('label', 'model', 'small_model')
 # Where a provider's model list comes from; empty means the Model field is free text.
@@ -40,7 +42,7 @@ PRESETS = {
                  'responses_url': 'https://opencode.ai/inference/openai/v1', 'models': 'opencode',
                  'env': 'OPENCODE_API_KEY'},
     'openrouter': {'label': 'OpenRouter', 'anthropic_url': 'https://openrouter.ai/api', 'models': 'openrouter',
-                   'env': 'OPENROUTER_API_KEY'},
+                   'autocompact': '500k', 'env': 'OPENROUTER_API_KEY'},
     'ollama': {'label': 'Ollama', 'anthropic_url': 'http://localhost:11434', 'key': 'none', 'models': 'ollama'},
     'generic': {'label': 'Other compatible URL', 'models': 'generic'},
 }
@@ -146,8 +148,19 @@ def validate(ident, config):
     context = kept.get('context', 1)
     if isinstance(context, bool) or not isinstance(context, int) or context < 1:
         raise ValueError('%s: context is a positive number of tokens' % ident)
+    _check_autocompact(ident, kept)
     _check_limit(ident, kept)
     return _checked_choice(ident, kept)
+
+
+def _check_autocompact(ident, kept):
+    """A provider's auto-compact value uses the session setting's format and parser."""
+    if 'autocompact' not in kept:
+        return
+    try:
+        usage.parse_autocompact(kept['autocompact'])
+    except ValueError as exc:
+        raise ValueError('%s: autocompact is %s' % (ident, exc)) from None
 
 
 def _check_limit(ident, kept):
