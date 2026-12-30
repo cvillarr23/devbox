@@ -2,8 +2,8 @@
 import {attentionOf} from '/static/ui/session/attention-model.js';
 import {problemText} from '../gateways/gateways-model.js';
 
-/** What the menu leaves out: the app has no page, message or settings for these yet. */
-export const HIDDEN = ['open', 'terminal', 'handoff', 'succeed', 'workflow', 'nudge', 'tellPm', 'copy'];
+/** What the menu leaves out: the app has no page or settings for these yet. */
+export const HIDDEN = ['open', 'terminal', 'handoff', 'succeed', 'workflow', 'copy'];
 
 /** The dashboard's components read an error's message, and tell a change made meanwhile by status 409. */
 export function errorOf(problem) {
@@ -27,6 +27,7 @@ export function callsFor(core, gateway) {
   const at = ({uid}) => ({gateway, uid});
   return {
     attention: (session, request) => rethrow(core.attention(at(session), request)),
+    message: (session, message) => rethrow(core.message(at(session), message)),
     // The menu only ever forces it.
     reconnect: (session) => rethrow(core.reconnect(at(session))),
     kill: (session) => rethrow(core.end(at(session))),

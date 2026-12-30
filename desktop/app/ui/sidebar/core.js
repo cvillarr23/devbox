@@ -12,6 +12,7 @@ export const core = {
   reconnect: ({gateway, uid}) => tauri().invoke('session_reconnect', {gateway, uid}),
   end: ({gateway, uid}) => tauri().invoke('session_end', {gateway, uid}),
   attention: ({gateway, uid}, request) => tauri().invoke('session_attention', {gateway, uid, request}),
+  message: ({gateway, uid}, message) => tauri().invoke('message_send', {gateway, uid, child: null, message}),
   needs: ({gateway, uid}) => tauri().invoke('session_needs', {gateway, uid}),
   sessions: (gateway) => tauri().invoke('session_list', {gateway}),
   sessionCreate: (gateway, request) => tauri().invoke('session_create', {gateway, request}),

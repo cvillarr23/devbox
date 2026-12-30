@@ -212,6 +212,17 @@ fn reply(request: &str, settings: &Settings) -> String {
             let (status, text) = settings.answered;
             body(status, text)
         }
+        (_, "/api/sessions/api/input") => {
+            let (status, text) = settings.answered;
+            body(status, text)
+        }
+        ("POST", "/api/sessions/api/messages") => {
+            body(200, r#"{"delivered": [{"to": "api:0", "id": 7}]}"#)
+        }
+        ("GET", path) if path.starts_with("/api/sessions/api/messages") => body(
+            200,
+            r#"{"messages": [{"id": 7, "at": 5, "kind": "update", "body": "hi", "from": {"session": "user"}}]}"#,
+        ),
         (_, "/api/sessions/api/widgets/needs") => body(200, r#"{"items":[]}"#),
         ("GET", "/api/sessions/api") => body(200, r#"{"name":"api","uid":"u1"}"#),
         ("GET", path) if path.starts_with("/api/sessions/") => {
@@ -520,6 +531,84 @@ async fn an_answer_goes_to_the_session_with_the_uid_and_the_page_gets_what_the_g
     let ended = app.answer_prompt(&id, "gone", "0-1", yes()).await;
     assert_eq!(ended, Err(Problem::Ended));
     assert_eq!(server.bodies.lock().unwrap()[0], json!({"choice": "yes"}));
+}
+
+/// Waits until the gateway's session `uid` is known.
+async fn knows(app: &Gateways, id: &str, uid: &str) {
+    let mut changes = app.changes();
+    while app.with_state(id, |s| s.get(uid).is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn messages_and_input_go_to_the_session_that_has_the_uid() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    knows(&app, &id, "u1").await;
+    let message = |to: &str| {
+        let body = json!({"to": to, "kind": "update", "body": "hi"});
+        serde_json::from_value(body).unwrap()
+    };
+
+    let own = app.messages_of(&id, "u1", None).await.unwrap();
+    assert_eq!((own[0].id, own[0].from.session.as_str()), (Some(7), "user"));
+    app.messages_of(&id, "u1", Some("u1")).await.unwrap();
+    app.send_message(&id, "u1", None, message("children"))
+        .await
+        .unwrap();
+    app.send_message(&id, "u1", Some("u1"), message("pm"))
+        .await
+        .unwrap();
+    app.type_into_agent(&id, "u1", "go on").await.unwrap();
+    assert_eq!(
+        *server.seen.lock().unwrap(),
+        [
+            "GET /api/sessions/api/messages?with=user",
+            "GET /api/sessions/api/messages?with=api",
+            "POST /api/sessions/api/messages",
+            "POST /api/sessions/api/messages",
+            "POST /api/sessions/api/input",
+        ]
+    );
+    assert_eq!(
+        *server.bodies.lock().unwrap(),
+        [
+            json!({"to": "children", "kind": "update", "body": "hi"}),
+            json!({"to": "api", "kind": "update", "body": "hi"}),
+            json!({"text": "go on"}),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_message_about_a_child_that_ended_is_sent_to_nobody() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    knows(&app, &id, "u1").await;
+    let message = serde_json::from_value(json!({"kind": "update", "body": "hi"})).unwrap();
+    let sent = app.send_message(&id, "u1", Some("gone"), message).await;
+    assert_eq!(sent, Err(Problem::Ended));
+    let read = app.messages_of(&id, "u1", Some("gone")).await;
+    assert_eq!(read, Err(Problem::Ended));
+    assert!(server.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn input_for_a_busy_agent_says_what_the_gateway_said() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    knows(&app, &id, "u1").await;
+    let stale = r#"{"error": "stale", "reason": "agent is not idle"}"#;
+    server.set(|settings| settings.answered = (409, stale));
+    let answered = app.type_into_agent(&id, "u1", "go on").await.unwrap();
+    assert_eq!(
+        serde_json::to_value(answered).unwrap(),
+        json!({"status": 409, "data": {"error": "stale", "reason": "agent is not idle"}})
+    );
 }
 
 #[tokio::test]
