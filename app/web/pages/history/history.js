@@ -27,6 +27,7 @@ import {
 } from 'devbox/ui';
 import {RANGES, row, pmHead, graphUrl} from '../../ui/session/history-model.js';
 import {age} from '../../ui/session/home-model.js';
+import {mountChrome} from '../../ui/app/attention-feed.js';
 
 const QUERY = new URLSearchParams(location.search);
 // Typing waits this long for a pause before it searches.
@@ -232,8 +233,6 @@ function History() {
   return html`
     <${TopBar}
       crumb=${html`
-        <a class="history-crumb" href="/">Sessions</a>
-        <${Icon} n="right" />
         <b>History</b>
       `}
     >
@@ -280,3 +279,4 @@ render(
   `,
   document.getElementById('history'),
 );
+mountChrome();

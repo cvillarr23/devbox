@@ -37,6 +37,8 @@ body{display:flex;flex-direction:column;height:100dvh}
 #client-bar label{margin:0;color:var(--fg)}
 #client-mode{width:auto;min-height:36px}
 #client-bar a{color:var(--fg);padding:.5rem}
+#client-bar #home-logo{flex:none;display:flex;padding:0;border-radius:4px}
+#home-logo svg{width:32px;height:32px}
 #client-status{color:var(--muted)}
 #term{display:block;flex:1;min-width:0;min-height:0;height:100%;border:0;background:var(--term-bg)}
 #rail{display:none;width:18px;background:var(--panel);border-left:3px solid var(--session-color)}
@@ -123,7 +125,7 @@ body.ws-max .ws-frame-host{z-index:7}
 </head>
 <body>
 <nav id="client-bar" aria-label="Terminal display">
-  <a href="/" aria-label="All sessions">←</a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button>
+  <a href="/" id="home-logo" aria-label="devbox, all sessions" title="All sessions"></a><a id="back-chip" hidden></a><button class="btn" id="ws-toggle">Workspace</button><button class="btn" id="pm-view-btn" title="Manage child sessions from this page" hidden>PM view</button>
   <label for="client-mode">Display</label>
   <select id="client-mode"><option value="auto">Auto</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option></select>
   <span id="client-status" aria-live="polite"></span><button class="btn" id="browser-toggle">Browser</button><button class="btn" id="widgets-btn" aria-controls="sidebar" aria-expanded="false" hidden>Widgets<span id="widgets-count"></span></button><span id="unread-status" hidden></span><span id="context-status" role="status" hidden></span><span id="ci-wait-status" role="status" hidden></span><span id="connection-status" role="status"></span><button class="btn" id="reconnect-btn" hidden>Reconnect</button><span id="session-menu-error" role="alert"></span><span id="session-menu"></span>
@@ -138,7 +140,6 @@ body.ws-max .ws-frame-host{z-index:7}
   <div id="side-split" class="dx-split-host" hidden></div>
   <aside id="sidebar" class="dx-pane-side">
     <header>
-      <a href="/" title="All sessions">←</a>
       <div class="titles"><div id="h-title"></div><div id="h-name"></div></div>
       <button id="close-btn" title="Hide sidebar">▸</button>
     </header>

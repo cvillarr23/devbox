@@ -411,7 +411,11 @@ function App() {
           <${CategoryPane} category=${current} route=${route} ctx=${ctx} />
         `;
   return html`
-    <${TopBar} crumb="Settings"><a href="/">Sessions</a><//>
+    <${TopBar}
+      crumb=${html`
+        <b>Settings</b>
+      `}
+    />
     <${SettingsShell}
       nav=${nav}
       detail=${!!route.category}

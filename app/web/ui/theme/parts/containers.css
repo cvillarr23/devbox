@@ -245,6 +245,16 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--r-ctl);
+}
+.dx-topbar .brand:hover {
+  color: var(--accent);
+}
+.dx-topbar .brand .mark {
+  width: 32px;
+  height: 32px;
 }
 .dx-topbar .crumb {
   display: flex;

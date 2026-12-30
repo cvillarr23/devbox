@@ -380,8 +380,6 @@ function CardActions({entry, entries, refresh, onError}) {
 // On a phone the needs badge shows only its count, so the crumb keeps room for the page name.
 function Crumb({needing, phone}) {
   return html`
-    <a class="graph-crumb" href="/">Sessions</a>
-    <${Icon} n="right" />
     <b>${ROOT ? ROOT + ' tree' : 'Graph'}</b>
     ${
       needing > 0 &&

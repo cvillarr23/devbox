@@ -51,10 +51,10 @@ test('every fixture state renders untrusted text as text', () => {
       assert.doesNotMatch(out, /<(img|script)\b/i, `${key} / ${name} rendered markup from text`);
       assert.deepEqual(handlerAttributes(out), [], `${key} / ${name} rendered an inline handler`);
       // A same-page fragment (#category/card) and a preview's stable path have no scheme, so neither can
-      // carry javascript: or data:.
+      // carry javascript: or data:, and nor can "/", the top bar's way home.
       assert.doesNotMatch(
         out,
-        /href="(?!https?:|#[\w/-]*"|\/preview\/[\w-]+\/\d+")/i,
+        /href="(?!https?:|\/"|#[\w/-]*"|\/preview\/[\w-]+\/\d+")/i,
         `${key} / ${name} rendered a non-http(s) link`,
       );
     }

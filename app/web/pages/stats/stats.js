@@ -24,6 +24,7 @@ import {
   registry,
 } from 'devbox/ui';
 import * as M from '../../ui/session/stats-model.js';
+import {mountChrome} from '../../ui/app/attention-feed.js';
 
 const QUERY = new URLSearchParams(location.search);
 
@@ -259,8 +260,6 @@ function Stats() {
   return html`
     <${TopBar}
       crumb=${html`
-        <a class="stats-crumb" href="/">Sessions</a>
-        <${Icon} n="right" />
         <b>Stats</b>
       `}
     >
@@ -300,3 +299,4 @@ render(
   `,
   document.getElementById('stats'),
 );
+mountChrome();

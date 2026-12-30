@@ -2,6 +2,8 @@
 // count, the title and favicon that carry it, and the browser notification for an `attention` event (one
 // per entry into needs). No DOM and relative imports only, so the shared worker can load it too.
 
+import {mascotArt} from './mascot.js';
+
 // A snapshot replaces every node; a patch replaces whole nodes, and null removes one. An older patch is ignored.
 export function reduce(state, kind, data) {
   if (kind === 'snapshot') return {rev: data.rev, nodes: {...(data.nodes || {})}};
@@ -52,13 +54,38 @@ export function notification(event) {
   };
 }
 
+const amberDot = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f59e0b" stroke="#111" stroke-width="2"/>`;
+
+const icon = (art, badges) =>
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+  `<g transform="scale(2)" shape-rendering="crispEdges">${art}</g>${badges}</svg>`;
+
 // A plain favicon for pages without their own: the devbox mark, with an amber dot while sessions need you.
-export function faviconSvg(n) {
-  const dot = n > 0 ? '<circle cx="25" cy="7" r="6.5" fill="#f59e0b" stroke="#111" stroke-width="2"/>' : '';
+export const faviconSvg = (n) => icon(mascotArt(), n > 0 ? amberDot(27, 5, 4) : '');
+
+// The bottom-right badge of a session's state; drawn small enough to leave the cursor in view.
+function stateBadge(state) {
+  const glyphs = {
+    waiting: [
+      '#f59e0b',
+      '<rect x="21.6" y="17" width="2.8" height="7.5" rx="1.2" fill="#111"/><circle cx="23" cy="27.6" r="1.6" fill="#111"/>',
+    ],
+    done: [
+      '#22c55e',
+      '<path d="M18.5 23.2l3 3 5.5-6" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    ],
+  };
+  if (!glyphs[state]) return '';
+  const [fill, glyph] = glyphs[state];
   return (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="4" width="26" height="26" rx="6" fill="#1b1e22"/>' +
-    '<path d="M9 13l5 4-5 4M16 23h7" fill="none" stroke="#e7e9ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-    dot +
-    '</svg>'
+    '<g transform="translate(6.75 6.75) scale(.75)">' +
+    `<circle cx="23" cy="23" r="9" fill="${fill}" stroke="#111" stroke-width="2"/>${glyph}</g>`
   );
+}
+
+// A session page's favicon: the mark posed for STATE, in the session's colour. NEEDS (sessions that need
+// you, anywhere) adds an amber dot at the top left, unless this session's own badge already says waiting.
+export function sessionIconSvg({color, state, frame, needs}) {
+  const elsewhere = needs > 0 && state !== 'waiting' ? amberDot(4.5, 4.5, 3.5) : '';
+  return icon(mascotArt({hoodie: color, pose: state, frame}), stateBadge(state) + elsewhere);
 }
