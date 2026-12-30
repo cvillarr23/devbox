@@ -5,6 +5,7 @@ import {
   render,
   useEffect,
   useMemo,
+  useRef,
   useState,
   Button,
   Empty,
@@ -133,6 +134,7 @@ function Window() {
   const [start, setStart] = useState(null);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(null);
+  const settingsWasClosed = useRef(true);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
   const showSession = (key) => {
     closeSettings();
@@ -148,6 +150,11 @@ function Window() {
     if (result?.warning) setNotice(result.warning);
     setPending({gateway, uid: result?.uid ?? null, openedKey: openKey, at: Date.now()});
   };
+  useEffect(() => {
+    const opened = settingsSection !== null && settingsWasClosed.current;
+    settingsWasClosed.current = settingsSection === null;
+    if (opened) setPending(null);
+  }, [settingsSection]);
   useEffect(() => {
     if (!pending) return undefined;
     const now = Date.now();
