@@ -104,7 +104,10 @@ pub async fn layout(state: State<'_, Layout>) -> Result<Loaded, String> {
 }
 
 #[tauri::command]
-pub async fn layout_save(state: State<'_, Layout>, layout: serde_json::Value) -> Result<(), String> {
+pub async fn layout_save(
+    state: State<'_, Layout>,
+    layout: serde_json::Value,
+) -> Result<(), String> {
     state.save(layout)
 }
 
