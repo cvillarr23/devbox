@@ -23,6 +23,7 @@ models = "openrouter"                         # where the model list comes from
 model = "z-ai/glm-5"                          # the model sessions start with
 small_model = ""                              # quick background work; default: model
 context = 200000                              # context window in tokens; default: the agent's own
+autocompact = "500k"                          # auto-compact size; empty follows the session setting
 limit_usd = 15                                # spending limit in USD; default: none
 limit_period = "monthly"                      # daily, weekly or monthly
 auto_max_cost = 0.5                           # automatic model: highest cost per ticket in USD
@@ -40,6 +41,7 @@ auto_claude = false                           # whether Claude models can be pic
 | `models` | One of `openrouter`, `opencode`, `ollama` or `generic` (`GET /v1/models`). Leave it empty to type model names. |
 | `label`, `model`, `small_model` | One line, up to 200 characters. `model = "auto"` makes the [automatic model](#automatic-model) the default. `small_model` is always a model id. |
 | `context` | A positive whole number. |
+| `autocompact` | `off`, or a token count from 100k to 1M (`500k`, `500000`). Overrides the session auto-compact setting for sessions on this provider; empty follows it. See [Compaction](#compaction). |
 | `limit_usd`, `limit_period` | A [spending limit](#spending-limit): an amount above 0, and `daily`, `weekly` or `monthly`. Both or neither, and only with `models = "openrouter"`. |
 | `auto_max_cost`, `auto_min_score`, `auto_min_gain`, `auto_never`, `auto_claude` | What the [automatic model](#automatic-model) is picked from: an amount above 0, two numbers of points from 0, a list of model ids, and `true` or `false`. The values above are the defaults. Only with `models = "openrouter"`. |
 
@@ -56,6 +58,8 @@ Blank values and unknown keys are dropped. A `local.toml` entry replaces the `co
 | OpenRouter (`openrouter`) | `https://openrouter.ai/api` | | `env:OPENROUTER_API_KEY` suggested | `openrouter` |
 | Ollama (`ollama`) | `http://localhost:11434` | | `none` | `ollama` |
 | Other compatible URL (`generic`) | you enter it | you enter it | | `generic` |
+
+The OpenRouter preset suggests `autocompact = "500k"`. Existing providers without the field keep following the session setting until you set it.
 
 ## Key references
 
@@ -297,10 +301,10 @@ A session in a remote environment (ssh, or the workers pod) runs on a provider t
 
 ### Compaction
 
-Claude Code doesn't know a provider model's context and assumes 1M tokens. The model's context is therefore the smaller of the one its [model list](#model-lists) gives and the provider's `context`, or whichever of the two is set. The spawn waits up to 5 seconds for the list, which is usually cached. The session's window is the smaller of the role's setting (`sessions.autocompact`, `sessions.autocompact_pm`) and that context. Claude Code keeps its own autocompact buffer inside that window, so devbox adds no headroom. Claude Code also raises a window under 100k tokens to 100k. A resumed session keeps the window it was spawned with.
+Claude Code doesn't know a provider model's context and assumes 1M tokens. The model's context is therefore the smaller of the one its [model list](#model-lists) gives and the provider's `context`, or whichever of the two is set. The spawn waits up to 5 seconds for the list, which is usually cached. A provider's `autocompact` value, when set, replaces the role setting (`sessions.autocompact` for a worker, `sessions.autocompact_pm` for a PM); empty follows the role setting as before. The result is then capped at the model's context, so an `auto` or low-cost pick with a smaller window narrows it. `off` leaves Claude Code's own window, still capped at a known context. Claude Code keeps its own autocompact buffer inside that window, so devbox adds no headroom. Claude Code also raises a window under 100k tokens to 100k. The value is read at spawn and kept with the session: a change reaches new sessions only, and a resumed session keeps the window it was spawned with. Existing providers without `autocompact` keep following the session setting.
 
 - With a context under 100k, the spawn warns that the session will run past it before compacting.
-- With no context from either source and no window for the role (a PM with `sessions.autocompact_pm` off), the spawn warns that the session won't compact before the provider refuses a long conversation.
+- With no context from either source and no window (the role setting off, or the provider set to `off`), the spawn warns that the session won't compact before the provider refuses a long conversation.
 
 ### Usage and billing
 

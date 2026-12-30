@@ -656,6 +656,16 @@ def test_autocompact_for_follows_the_role_and_the_setting(home):
     assert spawn.autocompact_for('ticket') is None and spawn.autocompact_for('pm') == 400_000
 
 
+def test_a_providers_autocompact_replaces_the_role_setting_when_set(home):
+    settings_registry.update({'sessions.autocompact': '250k', 'sessions.autocompact_pm': 'off'})
+    provider = {'autocompact': '500k'}
+    assert spawn.autocompact_for('ticket', provider) == 500_000
+    assert spawn.autocompact_for('pm', provider) == 500_000  # even a PM gets the provider's value
+    assert spawn.autocompact_for('ticket', {'autocompact': 'off'}) is None
+    assert spawn.autocompact_for('ticket', {'autocompact': None}) == 250_000
+    assert spawn.autocompact_for('ticket', {}) == 250_000
+
+
 def test_autocompact_env_sets_claude_only_and_never_overrides():
     assert spawn.autocompact_env({}, {'agent': 'claude', 'autocompact': 250_000}) == {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '250000'}
     assert spawn.autocompact_env({}, {'autocompact': 250_000}) == {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '250000'}

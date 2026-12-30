@@ -102,6 +102,20 @@ async def test_add_edit_and_remove_from_presets(dashboard, home, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_provider_autocompact_saves_and_a_bad_value_is_refused(dashboard):
+    client, _ = dashboard
+    body = {'anthropic_url': 'https://a.example.com', 'autocompact': '500k'}
+    response = await put(client, 'p', body, create=True)
+    assert response.status == 200
+    data = await response.json()
+    assert by_id(data)['p']['config']['autocompact'] == '500k'
+    response = await put(client, 'p', {**body, 'autocompact': '5k', 'base_version': data['version']})
+    assert response.status == 400
+    assert 'p: autocompact is off, or a number of tokens from 100000 to 1000000' in (await response.json())['error']
+    assert by_id(await listing(client))['p']['config']['autocompact'] == '500k'
+
+
+@pytest.mark.asyncio
 async def test_add_never_replaces_and_a_stale_version_is_refused(dashboard):
     client, _ = dashboard
     version = (await listing(client))['version']
