@@ -127,11 +127,15 @@ fn tell(app: &AppHandle, tracker: &mut Tracker, gateways: &[Watched]) {
     }
 }
 
-/// Shows a script's notice unless the user wants quiet or the system refuses, and says why it didn't.
+/// Shows a script's notice unless the user wants quiet or a pause, or the system refuses, and says why it
+/// didn't.
 pub async fn show_notice(app: &AppHandle, title: String, body: String) -> Result<(), String> {
     let settings = read(&app.state::<Settings>()).settings;
     if settings.is_quiet(local_minute()) {
         return Err("quiet hours".to_owned());
+    }
+    if menu_bar::is_paused(app) {
+        return Err("notifications are paused".to_owned());
     }
     let notifications = app.state::<Notifications>();
     allowed(notifications.system.permission().await)?;
@@ -172,15 +176,6 @@ pub(crate) fn open(app: &AppHandle, session: Option<Key>) {
     menu_bar::show_window(app);
     if let Some(session) = session {
         let _ = app.emit(OPEN_EVENT, session);
-    }
-}
-
-/// Brings the window forward. Each step is best effort: a desktop may refuse to move the focus.
-pub fn raise(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
     }
 }
 

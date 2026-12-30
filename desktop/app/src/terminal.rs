@@ -88,6 +88,10 @@ impl Terminals {
         self.views.show(id, shown);
     }
 
+    pub fn is_window_closed(&self) -> bool {
+        self.views.is_window_closed()
+    }
+
     pub fn set_window_closed(&self, closed: bool) {
         self.views.set_window_closed(closed);
     }

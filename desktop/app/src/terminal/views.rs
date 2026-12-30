@@ -105,6 +105,10 @@ impl Views {
         self.0.subscribe()
     }
 
+    pub fn is_window_closed(&self) -> bool {
+        self.0.borrow().window_closed
+    }
+
     pub fn set_window_closed(&self, closed: bool) {
         self.0.send_if_modified(|board| {
             let changed = board.window_closed != closed;
@@ -292,6 +296,7 @@ mod tests {
         views.add(2, session());
         views.show(2, false);
         views.set_window_closed(true);
+        assert!(views.is_window_closed());
         let hidden = ("u".to_owned(), false);
         assert_eq!(views.views_of("g"), [hidden.clone(), hidden.clone()]);
         assert!(!views.is_shown(1));

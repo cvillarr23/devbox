@@ -33,7 +33,7 @@ pub enum Command {
     /// The panes of its window
     #[command(subcommand)]
     Pane(Pane),
-    /// Show a notification, unless it is in quiet hours
+    /// Show a notification, unless it is in quiet hours or notifications are paused
     Notify {
         #[arg(long)]
         title: String,

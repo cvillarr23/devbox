@@ -124,8 +124,16 @@ fn hide_after_full_screen(window: Window) {
     let _ = window.set_fullscreen(false);
     tauri::async_runtime::spawn(async move {
         sleep(Duration::from_secs(1)).await;
-        hide(&window);
+        hide_if_still_closed(&window);
     });
+}
+
+/// The user may have brought the window back while it was leaving full screen.
+#[cfg(target_os = "macos")]
+fn hide_if_still_closed(window: &Window) {
+    if window.state::<Terminals>().is_window_closed() {
+        hide(window);
+    }
 }
 
 fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
