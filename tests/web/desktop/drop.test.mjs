@@ -51,6 +51,24 @@ test('an empty pane takes what is dropped anywhere on it', () => {
   assert.deepEqual(uids(applyDrop(empty, row('c'), onto(hole, 'left')).tabs[0]), ['a', 'c', 'b']);
 });
 
+test('a pane or session that has a place fills an empty pane and leaves no hole', () => {
+  const layout = two();
+  const [a, b] = ids(layout.tabs[0]);
+  const empty = split(layout, a, 'bottom');
+  const [, hole] = ids(empty.tabs[0]);
+  for (const source of [pane(b), row('b')])
+    for (const zone of ['left', 'top', 'center']) {
+      const dropped = applyDrop(empty, source, onto(hole, zone));
+      assert.deepEqual(uids(dropped.tabs[0]), ['a', 'b']);
+      assert.equal(dropped.tabs[0].focus, b);
+    }
+  // From another tab, the tab that it leaves with nothing closes.
+  const spare = newTab(open(parseLayout(null), session('a')));
+  const [only] = ids(spare.tabs[0]);
+  const [other] = ids(spare.tabs[1]);
+  assert.deepEqual(applyDrop(spare, pane(only), onto(other, 'left')).tabs.map(uids), [['a']]);
+});
+
 test('a pane dropped on a side moves there, and on the middle swaps', () => {
   const layout = two();
   const [a, b] = ids(layout.tabs[0]);

@@ -60,6 +60,17 @@ function dropOnPane(layout, source, targetId, zone) {
   return source.kind === 'session' ? dropSession(layout, source.session, targetId, zone) : layout;
 }
 
+/**
+ * What fills an empty pane takes its place: a pane swaps with it and the empty one, now where the pane was,
+ * closes. Swapping can't hit a tab's pane limit, as splitting the empty one first could.
+ */
+function fill(layout, source, holeId) {
+  const moving = sourcePane(layout, source);
+  if (!moving) return source.kind === 'session' ? dropSession(layout, source.session, holeId, 'center') : layout;
+  const swapped = movePane(layout, moving.id, holeId, 'center');
+  return swapped === layout ? layout : closePane(swapped, holeId);
+}
+
 /** The tab's empty focused pane goes away, so that what is dropped on the tab fills its place. */
 function dropOnTab(layout, source, tabId) {
   const tab = layout.tabs.find((each) => each.id === tabId);
@@ -79,11 +90,6 @@ export function applyDrop(layout, source, target) {
   if (target.kind === 'tab') return dropOnTab(layout, source, target.tabId);
   const pane = findPane(layout, (each) => each.id === target.paneId)?.pane;
   // An empty pane has no sides worth keeping: whatever lands on it fills it.
-  if (pane && !pane.session && source.kind === 'session') {
-    const moving = sourcePane(layout, source);
-    return moving
-      ? dropOnPane(layout, source, pane.id, 'center')
-      : dropSession(layout, source.session, pane.id, 'center');
-  }
+  if (pane && !pane.session) return fill(layout, source, pane.id);
   return dropOnPane(layout, source, target.paneId, target.zone);
 }
