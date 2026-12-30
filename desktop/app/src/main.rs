@@ -3,6 +3,7 @@ mod clipboard;
 mod csp_check;
 mod frame_time;
 mod gateways;
+mod layout;
 mod settings;
 mod terminal;
 #[cfg(target_os = "macos")]
@@ -11,6 +12,7 @@ mod webkit;
 use std::path::PathBuf;
 
 use gateways::{Gateways, commands};
+use layout::Layout;
 use settings::Settings;
 use tauri::webview::PageLoadEvent;
 use tauri::{App, Manager};
@@ -44,6 +46,8 @@ fn main() {
             terminals::typing_release,
             settings::terminal_settings,
             settings::terminal_settings_save,
+            layout::layout,
+            layout::layout_save,
             clipboard::clipboard_read,
             clipboard::clipboard_write,
             frame_time::frame_time,
@@ -60,6 +64,7 @@ fn main() {
         .setup(|app| {
             let config = config_dir(app)?;
             app.manage(Settings::new(config.join("settings.toml")));
+            app.manage(Layout::new(config.join("layout.json")));
             app.manage(open_gateways(config));
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
