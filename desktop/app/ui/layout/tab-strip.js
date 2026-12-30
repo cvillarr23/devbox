@@ -11,7 +11,7 @@ export function TabStrip({layout, apply}) {
     <div class="tab-strip" role="group" aria-label="Tabs">
       ${layout.tabs.map(
         (tab) => html`
-          <span class="tab" key=${tab.id}>
+          <span class="tab" key=${tab.id} data-drop-tab=${tab.id}>
             <${Button}
               size="sm"
               variant=${tab.id === layout.current ? 'primary' : 'ghost'}

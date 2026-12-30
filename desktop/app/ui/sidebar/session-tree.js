@@ -136,6 +136,7 @@ function SessionRow({row, gateway, current, now, rowActions, onOpen, onToggle, o
       meta=${html`
         <${Meta} row=${row} now=${now} />
       `}
+      onPointerDown=${(event) => rowActions.grab(event, {gateway: gateway.gateway, uid: node.uid})}
       onClick=${() => onOpen({gateway: gateway.gateway, uid: node.uid})}
     />
   `;

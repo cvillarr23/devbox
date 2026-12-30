@@ -40,6 +40,8 @@ The ⋯ also opens a session in a new tab, and for a PM opens a new tab with the
 
 A session opens in the focused pane, and it is in at most one pane: opening it again goes there. The buttons in a pane's header split it, zoom it and close it; a narrow pane has no split buttons. Drag the line between two panes to resize them, and double-click it for halves.
 
+Drag a session from the sidebar, or a pane by its header, onto a side of a pane to split it, onto its middle to take its place or swap, or onto a tab to move it there. An empty pane takes it wherever it is dropped. Escape gives the drag up.
+
 | Keys on macOS | Keys on Linux | Does |
 |---|---|---|
 | Cmd+D, Cmd+Shift+D | Ctrl+Shift+D, Ctrl+Shift+S | Splits to the right, or down |

@@ -70,3 +70,33 @@
   justify-content: center;
   gap: var(--s-3);
 }
+/* A drag: what is carried, and where it would land. */
+.terminal-header.grabbable {
+  cursor: grab;
+}
+body.dragging,
+body.dragging * {
+  cursor: grabbing;
+  user-select: none;
+}
+.drop-mark,
+.drag-label {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+}
+.drop-mark {
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.drop-mark[hidden] {
+  display: none;
+}
+.drag-label {
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--s-2);
+  background: var(--bg);
+  white-space: nowrap;
+}
