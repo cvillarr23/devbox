@@ -1,0 +1,23 @@
+# Devbox Desktop from the release's .deb, with Arch's own WebKitGTK.
+# Take this file from a desktop-v* release: `desktop/scripts/release.sh assets` fills in the version
+# and the checksums there. The ones below are placeholders.
+pkgname=devbox-desktop-bin
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='Desktop client for devbox gateways'
+arch=('x86_64' 'aarch64')
+url='https://github.com/cvillarr23/devbox'
+license=('MIT')
+depends=('webkit2gtk-4.1>=2.50' 'gtk3')
+optdepends=('org.freedesktop.secrets: keep access tokens after the app quits')
+provides=('devbox-desktop')
+conflicts=('devbox-desktop')
+source_x86_64=("$url/releases/download/desktop-v$pkgver/devbox-desktop_${pkgver}_amd64.deb")
+source_aarch64=("$url/releases/download/desktop-v$pkgver/devbox-desktop_${pkgver}_arm64.deb")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  bsdtar -xf data.tar.* -C "$pkgdir"
+  install -Dm644 "$pkgdir/usr/share/doc/devbox-desktop/copyright" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

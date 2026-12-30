@@ -14,7 +14,7 @@ Status: accepted (2026-12-29). This is the decision record for the desktop app e
 | UI | The dashboard's components and tokens from `app/web/ui`, with no build step |
 | Code | This repository, a Cargo workspace in `desktop/`, released with `desktop-v*` tags |
 | Names | App "Devbox Desktop", command `devbox-desktop` |
-| Systems | macOS 13 or later on Apple Silicon. Linux x86_64 with WebKitGTK 4.1, as an AppImage and a `.deb`. Linux aarch64 if the CI runners allow. No Windows |
+| Systems | macOS 15 or later on Apple Silicon. Linux x86_64 and aarch64 with WebKitGTK 4.1 (2.50 or later), as an AppImage, a `.deb` and an Arch `PKGBUILD`. No Windows |
 | Sign-in | The access token on private networks, Cloudflare Access on public ones. No login of devbox's own |
 | Signing | Local builds at first. A paid Apple Developer ID only when other people should install the app |
 
@@ -34,7 +34,7 @@ An API change and its client change land in one pull request, and the app can us
 
 ### Minimum versions
 
-macOS 13 and WebKitGTK 4.1 are the oldest versions the app aims for, not versions that were tested. The prototype ran on macOS 26.7, on macOS 15 in CI, and on Linux with WebKitGTK 2.52 and 2.54. #269 and #280 check the older ones or raise the minimum.
+macOS 15 and WebKitGTK 2.50 are the oldest versions the app was run on, in CI. The first aim was macOS 13 and any WebKitGTK 4.1, but GitHub has no Apple Silicon runner older than macOS 15, and Ubuntu 22.04 updates WebKitGTK to 2.50. To support an older version, run the app on it first, then lower `minimumSystemVersion` or the `.deb`'s dependency in `desktop/app/tauri.conf.json`.
 
 ### What was not chosen
 
