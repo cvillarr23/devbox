@@ -201,4 +201,6 @@ On a Retina display `devicePixelRatio` is 2: in `npx tauri dev`, open the web in
 | macOS, Apple Silicon | 15.8.3 | Built, opened, the remote-address check, a picture in light mode (CI) |
 | Ubuntu 22.04 | WebKitGTK 2.50.4 | Built, opened under a virtual display, the remote-address check, pictures in light and dark (CI, with GPU compositing off) |
 
-Not run yet: `tauri dev` on a desktop, a Retina display, and the oldest versions the app aims for (macOS 13, WebKitGTK 4.1's first releases).
+Every release also installs and opens its packages, in CI and without a GPU: the `.deb` on Ubuntu 22.04, 24.04 and 26.04, the AppImage on Ubuntu 24.04 and Arch, the `PKGBUILD` on Arch (WebKitGTK 2.50 to 2.54), and the `.dmg` on macOS 15 and 26. That is why macOS 15 and WebKitGTK 2.50 are the oldest versions the packages accept.
+
+Not run yet: `tauri dev` on a desktop, a Retina display, the packages on a desktop with a GPU, and Mint.

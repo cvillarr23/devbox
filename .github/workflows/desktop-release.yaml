@@ -125,7 +125,8 @@ jobs:
           sudo apt-get install -yq xvfb imagemagick x11-utils
           case $PACKAGE in
             *.deb) sudo apt-get install -yq ./dist/*_"$PACKAGE"; app=/usr/bin/devbox-desktop ;;
-            *) chmod +x dist/*_"$PACKAGE"; app=$(echo "$PWD"/dist/*_"$PACKAGE") ;;
+            # An AppImage takes the graphics driver's libraries from the system; a server has none.
+            *) sudo apt-get install -yq libegl1 libgl1 libgles2; chmod +x dist/*_"$PACKAGE"; app=$(echo "$PWD"/dist/*_"$PACKAGE") ;;
           esac
           echo "APP=$app" >> "$GITHUB_ENV"
       - name: Open it
