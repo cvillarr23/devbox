@@ -58,4 +58,5 @@ jobs:
           git commit -a -m "$TITLE"
           # bump/agents-* is this workflow's own namespace; a branch left by a closed PR is replaced.
           git push --force origin "HEAD:refs/heads/$BRANCH"
-          gh pr create --draft --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          gh pr create --draft --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md" \
+            --label release:patch

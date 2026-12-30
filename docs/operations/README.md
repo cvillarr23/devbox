@@ -203,7 +203,16 @@ Every upgrade or rollback replaces the pod (`Recreate`):
 
 Every PR merged to `main` is released on its own, by `.github/workflows/release.yaml`. It starts when "Test and publish" passes on the merge commit (the macOS workflow is not waited for) and runs one release at a time:
 
-1. **Bump.** Every PR merged since the last `v*` tag counts. Its label picks its bump: none or `release:patch` is a patch (0.3.1 → 0.3.2), `release:minor` gives 0.4.0, `release:major` gives 1.0.0, and `release:skip` (docs or CI only) none. The highest bump wins. If every PR is `release:skip`, there is no release; the next unskipped PR's release lists them too. A PR carries at most one `release:*` label; the "Release label" check fails otherwise. A commit pushed without a PR counts as a patch.
+1. **Bump.** Every PR merged since the last `v*` tag counts. Its label picks its bump, and every ready PR needs exactly one label — the "Release label" check fails when it is missing, when there is more than one, or when it is an unknown `release:*` label:
+
+   | Change | Label |
+   |---|---|
+   | A new feature, setting, command, or API route or field that a user can see | `release:minor` |
+   | A bug fix, a speed-up, or an internal change that ships | `release:patch` |
+   | Breaks an existing config, command or API | `release:minor` while the version is 0.x, and the PR says what breaks and what to do. `release:major` from 1.0 |
+   | Only docs, tests, CI, or `desktop/` | `release:skip` |
+
+   A PR that does several of these takes the highest. A PR that changes `desktop/` and also something that ships with the gateway (`app/`, `plugins/`, the image) is judged by the second part. The bump a label gives is `release:major` 1.0.0, `release:minor` 0.4.0 (from 0.3.x), `release:patch` 0.3.2 (from 0.3.1), and `release:skip` none. The highest bump wins. If every PR is `release:skip`, there is no release; the next unskipped PR's release lists them too. A commit pushed without a PR, or a merge that got past the check without a label, counts as a patch. A draft PR without a label passes with a warning.
 2. **Release commit.** `scripts/release-ci.sh` bumps the pins (`compose.yaml`, `compose.work.yaml`, `deploy/kubernetes/deployment.yaml`, both `kustomization.yaml`, the plugin manifest version and `DEVBOX_VERSION` in `scripts/install-macos.sh`) in a commit "Release vX.Y.Z" pushed straight to `main`. If `main` moved on meanwhile, the run stops, and the newer commit's run releases both.
 3. **Image**, built and smoke-tested from the release commit by `.github/workflows/image.yaml` and pushed as `ghcr.io/cvillarr23/devbox:X.Y.Z`.
 4. **Tag** `vX.Y.Z`, only once its image exists: devbox-dev follows tags.

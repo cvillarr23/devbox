@@ -46,4 +46,5 @@ Read this before you write code, and again before `gh pr ready`. Each item below
 - **Partial failures.** Every failure path leaves state you can explain. A partial multi-session write names what committed.
 - **Docs and skills.** Docs, skills and user-facing strings match what the code does.
 - **GitHub refs.** Compare GitHub refs case-insensitively. Bind to session UIDs, not names, wherever a name can be reused.
+- **Release label.** Give the PR one of `release:minor` (a new feature, setting, command or API field; a breaking change in 0.x), `release:patch` (a fix or internal change that ships), `release:major` (a breaking change from 1.0), or `release:skip` (only docs, tests, CI, or `desktop/`). The "Release label" check requires it once the PR is ready; see [`docs/operations/README.md`](docs/operations/README.md), "Releasing".
 - **Copilot replies.** Answer each Copilot comment: fix it, or reply with the trade-off. An answered trade-off doesn't need a second reply.

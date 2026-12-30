@@ -206,7 +206,7 @@ main() {
   git commit -qam "Bump devbox release pins to $version"
   git push -u origin "$branch"
   pr=$(gh pr create -R "$REPO" --base main --head "$branch" --title "Bump devbox release pins to $version" \
-    --body "$(pr_body "$version" "$prev" "$range")" | tail -n1)
+    --label release:skip --body "$(pr_body "$version" "$prev" "$range")" | tail -n1)
   log "opened $pr"
   wait_for_checks "$pr"
   gh pr merge "$pr" -R "$REPO" --squash --delete-branch --subject "Bump devbox release pins to $version (#${pr##*/})" --body "Release pins to $version."
