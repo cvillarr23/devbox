@@ -125,6 +125,12 @@ function Reconnect({session}) {
 /** A header button must not take the focus from the terminal. */
 const keepFocus = (event) => event.preventDefault();
 
+/** The header is what a pane is moved by. Pressing it selects no text. */
+function grabHeader(event, label, actions) {
+  event.preventDefault();
+  actions.grab?.(event, label);
+}
+
 /** ACTIONS is {zoomed, splitRight, splitDown, zoom, close} of the pane the terminal is in. */
 function PaneActions({actions, onOpenSettings}) {
   const {zoomed, splitRight, splitDown, zoom, close} = actions;
@@ -148,9 +154,10 @@ function PaneActions({actions, onOpenSettings}) {
 }
 
 export function PaneHeader({session, viewOnly, actions, onOpenSettings}) {
+  const title = session.title || session.name;
   return html`
-    <header class="terminal-header">
-      <b>${session.title || session.name}</b>
+    <header class="terminal-header grabbable" onPointerDown=${(event) => grabHeader(event, title, actions)}>
+      <b>${title}</b>
       <span>${session.gatewayLabel}</span>
       ${
         viewOnly &&

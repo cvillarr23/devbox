@@ -59,7 +59,7 @@ function Twisty({open, count, onToggle}) {
 // badges in the meta line stay their own controls. depth indents a row of the session tree;
 // twisty: {open, count, onToggle} folds what is below it; menu is the row's ⋯ (SessionActions);
 // count sits before the time (a badge); hint is the title's tooltip; detail goes under the meta line
-// (the current row's lifecycle strip).
+// (the current row's lifecycle strip). onPointerDown is for a row that can be dragged.
 // dots draws the row folded: the lead with its count over it, the title for screen readers and as the tooltip.
 export function RailRow({
   lead,
@@ -75,6 +75,7 @@ export function RailRow({
   twisty,
   menu,
   onClick,
+  onPointerDown,
   label,
   hint,
   dots,
@@ -101,6 +102,7 @@ export function RailRow({
       class=${cx('dx-rr', ended && 'ended', current && 'current', onClick && 'clickable')}
       style=${depth ? {'--depth': depth} : undefined}
       onClick=${click}
+      onPointerDown=${onPointerDown}
     >
       <span class="tw">
         ${

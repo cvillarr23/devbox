@@ -18,10 +18,11 @@ function sessionNow(gateways, saved) {
 }
 
 /** What the header and the placeholder of the pane in TAB can ask for. */
-function actionsOf(tab, paneId, {apply, onChoose}) {
+function actionsOf(tab, paneId, {apply, onChoose, grab}) {
   const splitAt = (side) => () => apply((layout) => split(layout, paneId, side));
   return {
     zoomed: tab.zoomed === paneId,
+    grab: (event, label) => grab(event, label, {kind: 'pane', paneId}),
     splitRight: splitAt('right'),
     splitDown: splitAt('bottom'),
     zoom: () => apply((layout) => toggleZoom(layout, paneId)),
@@ -61,10 +62,10 @@ function cellsOf(layout, kept) {
 /** A parked session has no pane, and so nothing to ask for. */
 const NO_ACTIONS = {};
 
-function Cell({cell, gateways, shown, apply, drop, onChoose, onOpenSettings}) {
+function Cell({cell, gateways, shown, apply, drop, grab, onChoose, onOpenSettings}) {
   const {session, entry, box, focused} = cell;
   const onScreen = shown && !!box;
-  const actions = entry ? actionsOf(entry.tab, entry.pane.id, {apply, onChoose}) : NO_ACTIONS;
+  const actions = entry ? actionsOf(entry.tab, entry.pane.id, {apply, onChoose, grab}) : NO_ACTIONS;
   const focus = () => entry && apply((layout) => focusPane(layout, entry.pane.id));
   const place = box && {
     left: percent(box.x),
@@ -77,6 +78,7 @@ function Cell({cell, gateways, shown, apply, drop, onChoose, onOpenSettings}) {
       class=${cx('pane-cell', focused && 'focused')}
       style=${place}
       hidden=${!box}
+      data-drop-pane=${entry?.pane.id}
       onFocusIn=${focus}
       onPointerDown=${focus}
     >
@@ -145,7 +147,7 @@ function ratioOf(node, splitId) {
 }
 
 /** SHOWN false keeps every terminal mounted but off screen, so each stays connected until it returns. */
-export function PaneGrid({layout, kept, gateways, shown, apply, drop, onChoose, onOpenSettings}) {
+export function PaneGrid({layout, kept, gateways, shown, apply, drop, grab, onChoose, onOpenSettings}) {
   const grid = useRef(null);
   const tab = currentTab(layout);
   return html`
@@ -159,6 +161,7 @@ export function PaneGrid({layout, kept, gateways, shown, apply, drop, onChoose, 
             shown=${shown}
             apply=${apply}
             drop=${drop}
+            grab=${grab}
             onChoose=${onChoose}
             onOpenSettings=${onOpenSettings}
           />
