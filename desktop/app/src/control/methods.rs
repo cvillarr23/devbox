@@ -4,11 +4,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use devbox_desktop_cli::protocol::{
-    Answer, Call, Capabilities, Code, Failure, Gateway, Gateways, METHODS, Notice, Notified,
+    Answer, Call, Capabilities, Code, Failure, Gateway, Gateways, METHODS, Notice, Notified, Open,
     Request, Session, SessionFilter, Sessions, System, VERSION,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
+
+use super::page::Replied;
 
 const APP: &str = env!("CARGO_PKG_VERSION");
 
@@ -32,14 +34,30 @@ pub trait Notifier: Send + Sync {
     fn show(&self, title: String, body: String) -> Shown<'_>;
 }
 
+/// The page has the layout, so it answers what is about panes.
+pub trait Window: Send + Sync {
+    fn ask(&self, call: &Call) -> Replied;
+    /// Brings the window forward.
+    fn raise(&self);
+}
+
 pub struct Methods {
     catalog: Arc<dyn Catalog>,
     notifier: Arc<dyn Notifier>,
+    window: Arc<dyn Window>,
 }
 
 impl Methods {
-    pub fn new(catalog: Arc<dyn Catalog>, notifier: Arc<dyn Notifier>) -> Self {
-        Self { catalog, notifier }
+    pub fn new(
+        catalog: Arc<dyn Catalog>,
+        notifier: Arc<dyn Notifier>,
+        window: Arc<dyn Window>,
+    ) -> Self {
+        Self {
+            catalog,
+            notifier,
+            window,
+        }
     }
 
     /// The answer to one line of the socket.
@@ -68,7 +86,19 @@ impl Methods {
             })),
             Call::Sessions(filter) => self.sessions(filter),
             Call::Notify(notice) => self.notify(notice).await,
+            Call::Open(_) | Call::Focus(_) | Call::Panes(_) | Call::Split(_) | Call::Close(_) => {
+                self.ask_window(&call).await
+            }
         }
+    }
+
+    /// The window comes forward only for a session that is there.
+    async fn ask_window(&self, call: &Call) -> Result<Value, Failure> {
+        let result = self.window.ask(call).await?;
+        if matches!(call, Call::Focus(_) | Call::Open(Open { focus: true, .. })) {
+            self.window.raise();
+        }
+        Ok(result)
     }
 
     fn sessions(&self, filter: SessionFilter) -> Result<Value, Failure> {

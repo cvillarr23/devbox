@@ -42,6 +42,30 @@ done
 [ "$("$command" gateway list --json)" = '{"gateways":[]}' ] || fail "the gateway list is wrong"
 [ "$("$command" session list --json)" = '{"sessions":[]}' ] || fail "the session list is wrong"
 
+# The page answers these, and it loads after the socket is there.
+for _ in $(seq 60); do
+  "$command" pane list 2>/dev/null && break
+  sleep 1
+done
+"$command" pane split --to right
+panes=$("$command" pane list --json)
+echo "$panes"
+[ "$(grep -o '"on_screen"' <<<"$panes" | wc -l)" = 2 ] || fail "a split didn't make two panes"
+refused=$("$command" pane close --pane none 2>&1) && fail "a pane that isn't there was closed"
+[[ $refused == *"no pane has the id"* ]] || fail "the wrong refusal: $refused"
+
+# A method that the app doesn't have, which the command can't send.
+unknown=$(python3 - "$(find "$home" -name control.sock)" <<'PYTHON'
+import socket, sys
+with socket.socket(socket.AF_UNIX) as app:
+    app.settimeout(10)
+    app.connect(sys.argv[1])
+    app.sendall(b'{"id": 1, "method": "prompt.answer"}\n')
+    print(app.makefile().readline())
+PYTHON
+)
+[[ $unknown == *'"ok":false'*unknown-method* ]] || fail "an unknown method got: $unknown"
+
 # `sudo` clears the environment, so it is given again.
 denied=$(sudo -u nobody env HOME="$HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$command" system ping 2>&1) &&
   fail "another user reached the socket: $denied"

@@ -204,6 +204,7 @@ The message button in a pane's header shows the session's messages in the place 
 ```sh
 devbox-desktop gateway list
 devbox-desktop session list --gateway home --json
+devbox-desktop session open --gateway home --name billing --split right
 devbox-desktop notify --title "Build done" --body "All tests passed"
 ```
 

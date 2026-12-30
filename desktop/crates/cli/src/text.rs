@@ -3,7 +3,7 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::args::{Command, Gateway, Session, System};
+use crate::args::{Command, Gateway, Pane, Session, System};
 use crate::protocol;
 
 /// The answer to COMMAND. One that this command can't read, from a newer app, stays JSON.
@@ -13,6 +13,10 @@ pub fn text(command: &Command, result: &Value) -> String {
         Command::System(System::Capabilities) => with(result, capabilities),
         Command::Gateway(Gateway::List) => with(result, gateways),
         Command::Session(Session::List { .. }) => with(result, sessions),
+        Command::Session(Session::Open { .. } | Session::Focus { .. }) => with(result, opened),
+        Command::Pane(Pane::List) => with(result, panes),
+        Command::Pane(Pane::Split { .. }) => with(result, added),
+        Command::Pane(Pane::Close { .. }) => Some("Closed".to_owned()),
         Command::Notify { .. } => with(result, notified),
     };
     shown.unwrap_or_else(|| result.to_string())
@@ -63,6 +67,43 @@ fn session_row(session: &protocol::Session) -> Vec<String> {
         kinds.collect::<Vec<_>>().join(" "),
         session.uid.clone(),
     ]
+}
+
+fn opened(opened: protocol::Opened) -> String {
+    let what = match opened.existing {
+        true => "Already open",
+        false => "Opened",
+    };
+    format!("{what} in {}", place(&opened.pane))
+}
+
+fn added(added: protocol::Added) -> String {
+    format!("Added {}", place(&added.pane))
+}
+
+fn place(pane: &protocol::Pane) -> String {
+    let hidden = if pane.on_screen {
+        ""
+    } else {
+        ", which is not on screen"
+    };
+    format!("pane {}{hidden}", plain(&pane.id))
+}
+
+fn panes(answer: protocol::Panes) -> String {
+    let yes = |is: bool| if is { "yes" } else { "" }.to_owned();
+    let row = |pane: &protocol::Pane| {
+        let title = pane.session.as_ref().map(|session| session.title.clone());
+        vec![
+            pane.id.clone(),
+            pane.tab.clone(),
+            yes(pane.focused),
+            yes(pane.on_screen),
+            title.unwrap_or_default(),
+        ]
+    };
+    let rows = answer.panes.iter().map(row).collect();
+    table(&["PANE", "TAB", "FOCUSED", "ON SCREEN", "SESSION"], rows)
 }
 
 fn notified(notified: protocol::Notified) -> String {
