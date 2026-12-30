@@ -52,10 +52,7 @@ function load() {
       },
       (error) => {
         if (mine !== generation) return state;
-        const keymap = withNotes(defaults, [
-          {kind: 'error', text: `The keymap file couldn’t be read: ${String(error)}`},
-        ]);
-        setState({keymap, failure: error, loaded: true});
+        setState({keymap: defaults, failure: error, loaded: true});
         return state;
       },
     )

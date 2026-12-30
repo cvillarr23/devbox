@@ -24,7 +24,7 @@ pub struct KeymapAnswer {
     unreadable: Unreadable,
 }
 
-/// The path to `keymap.toml`. Only the page changes bindings, so there is no writer here.
+/// The path to `keymap.toml`. The user edits the file; this module only reads it.
 pub struct Keymap {
     path: PathBuf,
 }

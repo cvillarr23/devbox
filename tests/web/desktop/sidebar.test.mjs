@@ -204,6 +204,19 @@ test('the next one that waits comes after the open one, around to the first', ()
   assert.equal(model.newestWaiting([]), null);
 });
 
+test('a waiting key focuses the terminal when the only waiting session is already open', () => {
+  const waiting = [{key: 'g1/a', gateway: 'g1', node: {uid: 'a'}}];
+  const opened = [];
+  let focused = 0;
+  const options = (openKey) => ({openKey, onOpen: (session) => opened.push(session), onFocus: () => focused++});
+  assert.equal(model.followWaiting(waiting, options('g1/a')), true);
+  assert.deepEqual(opened, [{gateway: 'g1', uid: 'a'}]);
+  assert.equal(focused, 1);
+  assert.equal(model.followWaiting(waiting, {...options('g1/b'), newest: true}), true);
+  assert.equal(focused, 1);
+  assert.equal(model.followWaiting([], options('g1/a')), false);
+});
+
 test('a pinned row says its gateway and why', () => {
   const shown = [gateway([node('api', {attention: at('needs', 990000, {reason: 'question'})})])];
   const waiting = model.needsYou(shown, model.remember(new Map(), shown));

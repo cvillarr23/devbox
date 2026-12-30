@@ -120,8 +120,11 @@ export function matchesChord(chord, event) {
     if (!!event[flag] !== wanted.has(mod)) return false;
   }
   const key = (event.key || '').toLowerCase();
+  const wantedKey = chord.key.toLowerCase();
+  // A plain letter is the user's layout; its physical code belongs to another key on Dvorak and Colemak.
+  if (/^[a-z]$/.test(key)) return key === wantedKey;
   const code = (event.code || '').toLowerCase();
-  return key === chord.key.toLowerCase() || (!!code && code === chord.code.toLowerCase());
+  return key === wantedKey || (!!code && code === chord.code.toLowerCase());
 }
 
 /** The same chord is one key, whatever order its modifiers were written in. */

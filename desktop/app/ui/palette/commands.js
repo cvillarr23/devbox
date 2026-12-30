@@ -178,5 +178,14 @@ export const COMMANDS = [
 
 export const COMMAND_BY_ID = new Map(COMMANDS.map((command) => [command.id, command]));
 
+/** The layout part of the window's command context: fresh windows still have layout keys. */
+export const layoutContext = (uncovered, panes) => ({
+  panesVisible: !!uncovered,
+  layout: (command) => {
+    if (!uncovered) return;
+    panes.runLayout(command);
+  },
+});
+
 /** The commands the palette can run in CTX. */
 export const availableCommands = (ctx) => COMMANDS.filter((command) => !command.available || command.available(ctx));

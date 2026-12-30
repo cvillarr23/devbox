@@ -5,7 +5,7 @@ import '../ui/_load.mjs';
 
 const load = (name) => import(new URL(`../../../desktop/app/ui/layout/${name}`, import.meta.url).href);
 const palette = (name) => import(new URL(`../../../desktop/app/ui/palette/${name}`, import.meta.url).href);
-const {COMMANDS} = await palette('commands.js');
+const {availableCommands, COMMAND_BY_ID, COMMANDS, layoutContext} = await palette('commands.js');
 const {resolveKeymap, commandForEvent} = await palette('keymap.js');
 const {focusedPane, run} = await load('commands.js');
 const {keptWith, keptWithout, onScreenSessions, removedKeys, retitled} = await load('view-model.js');
@@ -33,6 +33,18 @@ const press = (key, mods = '', code = '') => ({
   shiftKey: mods.includes('shift'),
 });
 const commandOf = (event, isMac) => commandForEvent(resolveKeymap(COMMANDS, {}, isMac), event);
+
+test('layout commands still work before the first session opens the panes', () => {
+  const ran = [];
+  const fresh = layoutContext(true, {welcome: true, runLayout: (command) => ran.push(command)});
+  assert.ok(availableCommands(fresh).some((command) => command.id === 'layout.split-right'));
+  COMMAND_BY_ID.get('layout.new-tab').run(fresh);
+  assert.deepEqual(ran, [{name: 'new-tab'}]);
+
+  const hidden = layoutContext(false, {runLayout: () => assert.fail('the layout is covered')});
+  assert.ok(!availableCommands(hidden).some((command) => command.id === 'layout.split-right'));
+  COMMAND_BY_ID.get('layout.new-tab').run(hidden);
+});
 
 test('the macOS keys', () => {
   const of = (...args) => commandOf(press(...args), true);

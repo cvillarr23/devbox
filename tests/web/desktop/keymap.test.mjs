@@ -59,6 +59,36 @@ test('chords read modifiers and keys, including shifted punctuation', () => {
   assert.equal(matchesChord(digit, event('1', 'meta', 'Digit1')), false);
 });
 
+test('letter chords follow the layout key, while punctuation still uses the physical code', () => {
+  assert.equal(matchesChord(parseChord('meta+w'), event('w', 'meta', 'Comma')), true);
+  assert.equal(matchesChord(parseChord('meta+comma'), event('w', 'meta', 'Comma')), false);
+  assert.equal(matchesChord(parseChord('meta+d'), event('s', 'meta', 'KeyD')), false);
+  assert.equal(matchesChord(parseChord('meta+s'), event('s', 'meta', 'KeyD')), true);
+  assert.equal(matchesChord(parseChord('meta+c'), event('с', 'meta', 'KeyC')), true);
+  assert.equal(matchesChord(parseChord('meta+shift+bracketleft'), event('{', 'meta shift', 'BracketLeft')), true);
+});
+
+test('a failed keymap read is shown once in Settings', async () => {
+  const {keymapStore} = await load('keymap-store.js');
+  const {KeymapSection} = await import(
+    new URL('../../../desktop/app/ui/settings/keymap-section.js', import.meta.url).href
+  );
+  const previous = globalThis.window;
+  globalThis.window = {__TAURI__: {core: {invoke: () => Promise.reject(new Error('gateway down'))}}};
+  try {
+    keymapStore.reset();
+    await keymapStore.reload();
+    const out = render(html`
+      <${KeymapSection} />
+    `);
+    assert.equal((out.match(/couldn’t be read/g) || []).length, 1);
+    assert.match(out, /gateway down/);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});
+
 test('a chord that cannot be read is refused', () => {
   assert.equal(parseChord('ctrl+'), null);
   assert.equal(parseChord('hyper+a'), null);

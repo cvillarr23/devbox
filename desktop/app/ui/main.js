@@ -23,7 +23,7 @@ import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
 import {GatewayList} from './gateways/gateway-list.js';
 import {core as sessions} from './sidebar/core.js';
 import {focusSidebar, focusTerminal} from './sidebar/keyboard.js';
-import {findSession, keyOf, needsYou, newestWaiting, nextWaiting} from './sidebar/sidebar-model.js';
+import {findSession, followWaiting, keyOf, needsYou} from './sidebar/sidebar-model.js';
 import {Sidebar, useMemory, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
@@ -33,7 +33,7 @@ import {SettingsPage} from './settings/settings-page.js';
 import {LayoutView} from './layout/layout-view.js';
 import {useWindowLayout} from './layout/use-window-layout.js';
 import {panesShown} from './layout/view-model.js';
-import {COMMAND_BY_ID} from './palette/commands.js';
+import {COMMAND_BY_ID, layoutContext} from './palette/commands.js';
 import {HelpSheet} from './palette/help.js';
 import {platform, useKeymap} from './palette/keymap-store.js';
 import {useKeymapKeys} from './palette/use-keymap.js';
@@ -206,21 +206,13 @@ function Window() {
     focusSidebarPending.current = false;
     focusSidebar();
   }, [sidebarOpen]);
+  const openWaiting = (newest) =>
+    followWaiting(waiting, {openKey, newest, onOpen: showSession, onFocus: focusTerminal});
   const commandContext = {
-    panesVisible: uncovered && !panes.welcome,
-    layout: (command) => {
-      if (!uncovered || panes.welcome) return;
-      panes.runLayout(command);
-    },
+    ...layoutContext(uncovered, panes),
     newSession: onNew,
-    nextAttention: () => {
-      const next = nextWaiting(waiting, openKey);
-      if (next) showSession({gateway: next.gateway, uid: next.node.uid});
-    },
-    newestAttention: () => {
-      const next = newestWaiting(waiting);
-      if (next) showSession({gateway: next.gateway, uid: next.node.uid});
-    },
+    nextAttention: () => openWaiting(false),
+    newestAttention: () => openWaiting(true),
     focusSidebar: () => {
       if (!sidebarOpen) {
         focusSidebarPending.current = true;

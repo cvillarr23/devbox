@@ -129,6 +129,18 @@ export function nextWaiting(waiting, openKey) {
 /** The entry that waited least, which is last because needsYou sorts the longest waiting first. */
 export const newestWaiting = (waiting) => (waiting.length ? waiting[waiting.length - 1] : null);
 
+/**
+ * Opens the next waiting entry, or the newest one, and focuses its terminal when it is already the open session.
+ * The sidebar's opener did this for the row itself.
+ */
+export function followWaiting(waiting, {openKey, newest = false, onOpen, onFocus}) {
+  const entry = newest ? newestWaiting(waiting) : nextWaiting(waiting, openKey);
+  if (!entry) return false;
+  onOpen({gateway: entry.gateway, uid: entry.node.uid});
+  if (entry.key === openKey) onFocus();
+  return true;
+}
+
 /** As the PM rail orders: level, then the oldest attention, then the name. */
 function inOrder(tree, gateway, memory) {
   const place = ({node}) => memory.get(keyOf({gateway, uid: node.uid})).tree;
