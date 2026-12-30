@@ -441,6 +441,17 @@ def test_succeed_uses_an_existing_hand_off(monkeypatch, capsys):
     assert [op for _, op, _ in seen] == ['widget', 'succeed']
 
 
+def test_spawn_and_succeed_accept_pi(monkeypatch, capsys):
+    sent = []
+    monkeypatch.setattr(cli, 'spawn_session', lambda data: sent.append(data) or {'name': 'pi-1', 'url': 'u'})
+    monkeypatch.setattr('sys.argv', ['cli.py', 'devbox', 'spawn', '--agent', 'pi', '--model', 'openrouter/x', '--prompt', 'go'])
+    cli.main()
+    assert sent[0]['agent'] == 'pi'
+    seen, _ = run_succeed_cli(monkeypatch, capsys, '--agent', 'pi', status={'id': 'status', 'goal': 'g', 'state': '', 'next': ''})
+    [(_, _, request)] = [s for s in seen if s[1] == 'succeed']
+    assert request['agent'] == 'pi'
+
+
 def test_spawn_and_succeed_send_the_provider(monkeypatch, capsys):
     sent = []
     monkeypatch.setattr(cli, 'spawn_session', lambda data: sent.append(data) or {'name': 'boss-1', 'url': 'u'})

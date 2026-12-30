@@ -197,7 +197,7 @@ def test_protocol_errors(tmp_path):
 def test_session_spawn_schema_has_effort_enum(tmp_path):
     _, listed = run_server([rpc(1, 'initialize', protocolVersion='2025-03-26'), rpc(2, 'tools/list')], tmp_path)
     tool = next(t for t in listed['result']['tools'] if t['name'] == 'session_spawn')
-    assert tool['inputSchema']['properties']['effort']['enum'] == ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+    assert tool['inputSchema']['properties']['effort']['enum'] == ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 
 def test_spawn_and_succeed_take_a_provider(tmp_path):
@@ -206,6 +206,13 @@ def test_spawn_and_succeed_take_a_provider(tmp_path):
     assert 'provider' in tools['session_spawn']['inputSchema']['properties']
     assert 'provider' in tools['session_succeed']['inputSchema']['properties']
     assert 'provider' in mcp_server.SPAWN_FIELDS
+
+
+def test_spawn_and_succeed_offer_the_pi_agent(tmp_path):
+    _, listed = run_server([rpc(1, 'initialize', protocolVersion='2025-03-26'), rpc(2, 'tools/list')], tmp_path)
+    tools = {t['name']: t for t in listed['result']['tools']}
+    assert tools['session_spawn']['inputSchema']['properties']['agent']['enum'] == ['claude', 'codex', 'pi']
+    assert tools['session_succeed']['inputSchema']['properties']['agent']['enum'] == ['claude', 'codex', 'pi']
 
 
 def test_provider_models_asks_for_the_callers_candidates(tmp_path, control):
