@@ -1,10 +1,9 @@
 // The window's layout in the page: loaded once, changed by the model's operations and saved after each change.
 import {useEffect, useRef, useState} from 'devbox/ui';
 import {oneAtATime} from '../terminal/one-at-a-time.js';
-import {focusedPane} from './commands.js';
 import {core} from './core.js';
 import {parseLayout, sessionKey} from './layout-model.js';
-import {keptWith, keptWithout, onScreenSessions, removedKeys, retitled} from './view-model.js';
+import {focusedSession, keptWith, keptWithout, onScreenSessions, removedKeys, retitled} from './view-model.js';
 
 const BEFORE_LOAD = {layout: null, kept: [], problem: null};
 
@@ -74,6 +73,6 @@ export function useLayout(shown) {
     });
   const drop = (session) => setState((before) => ({...before, kept: keptWithout(before.kept, [sessionKey(session)])}));
   const retitle = (titleOf) => apply((layout) => retitled(layout, titleOf));
-  const focused = shown && state.layout ? focusedPane(state.layout).session : null;
+  const focused = focusedSession(state.layout, shown);
   return {...state, problem: unsaved ?? state.problem, focused, apply, park, drop, retitle};
 }

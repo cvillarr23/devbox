@@ -7,6 +7,10 @@ const KEY_NAMES = {
   'terminal.font_family': 'Font',
   'terminal.font_size': 'Font size',
   'terminal.option_as_meta': 'Option as Meta',
+  notifications: 'Notification settings',
+  'notifications.quiet_from': 'Quiet from',
+  'notifications.quiet_to': 'Quiet until',
+  'notifications.muted': 'Muted gateways',
 };
 
 function keyNote(key) {

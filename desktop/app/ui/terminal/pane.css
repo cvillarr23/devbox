@@ -3,6 +3,22 @@
   display: flex;
   flex-direction: column;
 }
+/* Over the terminal's own background, which would hide a border or an inset shadow. */
+.terminal-pane.needs {
+  position: relative;
+}
+.terminal-pane.needs::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 2px solid var(--waiting);
+  pointer-events: none;
+}
+/* Inside the mark of the focused pane, so that both show. */
+.pane-grid.several .pane-cell.focused .terminal-pane.needs::after {
+  inset: 2px;
+}
 .terminal-pane[hidden] {
   display: none;
 }
@@ -23,6 +39,7 @@
 .terminal-header > span:not(.dx-badge) {
   color: var(--muted);
 }
+.terminal-header > .dx-dot,
 .terminal-header > .dx-badge,
 .terminal-actions {
   flex: none;

@@ -15,6 +15,7 @@ import {
   RailGroup,
   Splitter,
 } from 'devbox/ui';
+import {useAttention} from './attention/use-attention.js';
 import {logFrameTime} from './frame-time.js';
 import {AddGateway} from './gateways/add-gateway.js';
 import {core} from './gateways/core.js';
@@ -30,6 +31,7 @@ import {useOpenOn, useView} from './overview/use-view.js';
 import {SettingsPage} from './settings/settings-page.js';
 import {LayoutView} from './layout/layout-view.js';
 import {useWindowLayout} from './layout/use-window-layout.js';
+import {panesShown} from './layout/view-model.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
 const STEP = {ArrowLeft: -16, ArrowRight: 16};
@@ -119,12 +121,13 @@ function Window() {
   const view = useView();
   const {starting} = view;
   const inPanes = !starting && view.view === 'panes';
+  const uncovered = panesShown({starting, view: view.view, settingsSection});
   // Opening a session from anywhere goes to the panes.
   const reveal = () => {
     closeSettings();
     view.show('panes');
   };
-  const panes = useWindowLayout(gateways, inPanes && settingsSection === null, reveal);
+  const panes = useWindowLayout(gateways, uncovered, reveal);
   useOpenOn(view, panes.layout);
   // With nothing in the panes the Overview stands in for them.
   const showingPanes = inPanes && panes.welcome === false;
@@ -145,6 +148,7 @@ function Window() {
     closeSettings();
     view.show('overview');
   };
+  useAttention({current: panes.focused, onOpen: showSession});
   const openStart = (gateway, parent = null) => setStart({gateway, parent});
   const onNew = () => {
     const gateway = newSessionGateway(overview, current);

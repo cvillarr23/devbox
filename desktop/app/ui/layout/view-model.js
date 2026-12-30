@@ -1,9 +1,17 @@
 // Which terminals the page keeps for a layout, and the titles the layout saves. No DOM, so node tests cover it.
+import {focusedPane} from './commands.js';
 import {onScreen, sessionKey} from './layout-model.js';
 import {panesOf} from './layout-tree.js';
 
 const panesIn = (layout) => layout.tabs.flatMap((tab) => panesOf(tab.root));
 const keysIn = (layout) => panesIn(layout).flatMap((pane) => (pane.session ? [sessionKey(pane.session)] : []));
+
+/** Whether the panes are drawn: not before the launch view is picked, nor under the Overview or Settings. */
+export const panesShown = ({starting, view, settingsSection}) =>
+  !starting && view === 'panes' && settingsSection === null;
+
+/** The session of the current tab's focused pane, or null while the panes are not SHOWN. */
+export const focusedSession = (layout, shown) => (shown && layout ? focusedPane(layout).session : null);
 
 /** The sessions of the panes in view. */
 export function onScreenSessions(layout) {
