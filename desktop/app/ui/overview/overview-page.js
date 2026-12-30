@@ -5,7 +5,7 @@ import {clock} from '../gateways/gateways-model.js';
 import {overviewOf} from './overview-model.js';
 
 const TICK = 30000;
-const NESTED = 'a[href], button, input, select, textarea, [role="button"]';
+const NESTED = 'a[href], button, input, select, textarea, [role="button"], [tabindex]';
 
 function useNow() {
   const [now, setNow] = useState(Date.now);
@@ -20,6 +20,15 @@ function offlineText(card) {
   return card.lastSeen == null ? 'Offline · not connected yet' : `Offline · last seen ${clock(card.lastSeen)}`;
 }
 
+/**
+ * Whether a click came from a control inside a card, such as a step's tooltip trigger, rather than the card
+ * itself. The tile is focusable too, so matching the tile does not count as nested.
+ */
+export function fromNestedControl(event) {
+  const nested = event.target.closest?.(NESTED);
+  return !!nested && nested !== event.currentTarget;
+}
+
 /** A card opens its session by click or key; a nested control of a card would keep its own click. */
 function activateOnKey(event, open) {
   if (event.target !== event.currentTarget) return;
@@ -32,7 +41,7 @@ function Tile({card, onOpen}) {
   const Card = registry.get('session-card');
   const open = () => onOpen({gateway: card.gateway, uid: card.node.uid});
   const click = (event) => {
-    if (event.target.closest?.(NESTED)) return;
+    if (fromNestedControl(event)) return;
     open();
   };
   return html`
@@ -99,16 +108,18 @@ function NoSessions() {
   `;
 }
 
-/** GATEWAYS is the core's latest session snapshot, or null before the first. */
-export function OverviewPage({gateways, onOpen, onAdd}) {
+/** GATEWAYS is the core's latest session snapshot, or null before the first. MEMORY, when given, is the
+ * window's ref so card places survive the page being unmounted while a session or Settings is open. */
+export function OverviewPage({gateways, onOpen, onAdd, memory}) {
   const now = useNow();
-  const memory = useRef(new Map());
+  const own = useRef(new Map());
+  const placed = memory || own;
   const view = useMemo(() => {
     if (!gateways) return {projects: [], others: []};
-    const next = overviewOf(gateways, memory.current, now);
-    memory.current = next.memory;
+    const next = overviewOf(gateways, placed.current, now);
+    placed.current = next.memory;
     return next;
-  }, [gateways, now]);
+  }, [gateways, now, placed]);
   if (!gateways)
     return html`
       <div class="overview-page"><${Loading} /></div>

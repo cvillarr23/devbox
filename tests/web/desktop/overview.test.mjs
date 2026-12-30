@@ -129,13 +129,39 @@ test('a gateway going offline keeps its cards in place and marks them stale', ()
 
 const {html} = await import('devbox/ui');
 const {render} = await vendor('preact/render-to-string.module.js');
-const {OverviewPage} = await load('overview-page.js');
+const overviewPage = await load('overview-page.js');
+const {OverviewPage} = overviewPage;
 const {OverviewRow} = await load('overview-row.js');
 
 const page = (gateways, onOpen = () => {}, onAdd = () => {}) =>
   render(html`
     <${OverviewPage} gateways=${gateways} onOpen=${onOpen} onAdd=${onAdd} />
   `);
+
+test('the page keeps a card’s place through an unmount when the window owns its memory', () => {
+  const memory = {current: new Map()};
+  const show = (nodes) =>
+    render(html`
+      <${OverviewPage} gateways=${[gateway(nodes)]} memory=${memory} onOpen=${() => {}} onAdd=${() => {}} />
+    `);
+  const first = [node('a', {attention: at('needs', 10)}), node('b', {attention: at('needs', 20)})];
+  assert.ok(show(first).indexOf('data-key="g1/uid-a"') < show(first).indexOf('data-key="g1/uid-b"'));
+  const later = [node('a', {attention: at('needs', 99, {reason: 'ci_red'})}), node('b', {attention: at('needs', 20)})];
+  const out = show(later);
+  assert.ok(out.indexOf('data-key="g1/uid-a"') < out.indexOf('data-key="g1/uid-b"'));
+});
+
+test('a click on a nested control stays inside the card', () => {
+  const tile = {closest: (selector) => (selector.includes('[tabindex]') ? tile : null)};
+  const tip = {closest: (selector) => (selector.includes('[tabindex]') ? tip : null)};
+  const link = {closest: (selector) => (selector.includes('a[href]') ? link : null)};
+  const child = {closest: () => tile};
+  const from = (target) => overviewPage.fromNestedControl({target, currentTarget: tile});
+  assert.equal(from(tile), false);
+  assert.equal(from(child), false);
+  assert.equal(from(tip), true);
+  assert.equal(from(link), true);
+});
 
 test('the page shows projects and other sessions with their gateways and offline time', () => {
   const pm = node('pm', {

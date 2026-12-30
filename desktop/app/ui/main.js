@@ -78,6 +78,7 @@ function MainContent({
   onClose,
   overview,
   gateways,
+  memory,
   starting,
   showingSession,
   onOpen,
@@ -100,7 +101,7 @@ function MainContent({
     `;
   if (showingSession) return null;
   return html`
-    <${OverviewPage} gateways=${gateways} onOpen=${onOpen} onAdd=${onAdd} />
+    <${OverviewPage} gateways=${gateways} memory=${memory} onOpen=${onOpen} onAdd=${onAdd} />
   `;
 }
 
@@ -131,6 +132,7 @@ function Window() {
   const {terminals, openSession} = useOpened(list);
   const {section: settingsSection, open: openSettings, close: closeSettings, setSection} = useSettings();
   const {current} = terminals;
+  const overviewMemory = useRef(new Map());
   const [view, setView] = useState('overview');
   const [starting, setStarting] = useState(true);
   const [settingsReady, setSettingsReady] = useState(false);
@@ -276,6 +278,7 @@ function Window() {
           onClose=${closeSettings}
           overview=${overview}
           gateways=${gateways}
+          memory=${overviewMemory}
           starting=${starting}
           showingSession=${showingSession}
           onOpen=${showSession}
