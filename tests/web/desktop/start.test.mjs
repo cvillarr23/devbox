@@ -104,6 +104,14 @@ test('a started session is dropped after another session was opened or 30 second
   assert.equal(model.pendingDecision(pending, {keys, openKey: 'g1/old', now: 1000 + 30000}), 'drop');
 });
 
+test('leaving a session for the Overview drops its pending start, while a start from the Overview keeps waiting', () => {
+  const keys = keysWith('g1/u-new');
+  assert.equal(model.pendingDecision(pending, {keys, openKey: null, now: 2000}), 'drop');
+  const fromOverview = {...pending, openedKey: null};
+  assert.equal(model.pendingDecision(fromOverview, {keys, openKey: null, now: 2000}), 'open');
+  assert.equal(model.pendingDecision(fromOverview, {keys, openKey: 'g1/other', now: 2000}), 'drop');
+});
+
 test('without a uid the new session is never matched by name', () => {
   const noUid = {...pending, uid: null};
   assert.equal(model.pendingDecision(noUid, {keys: keysWith('g1/u-new'), openKey: 'g1/old', now: 2000}), 'drop');

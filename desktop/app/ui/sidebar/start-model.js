@@ -77,7 +77,7 @@ export function sessionKeys(gateways) {
  */
 export function pendingDecision(pending, {keys, openKey, now}) {
   if (!pending || !pending.uid) return 'drop';
-  if (openKey && openKey !== pending.openedKey) return 'drop';
+  if (openKey !== pending.openedKey) return 'drop';
   if (now - pending.at >= PENDING_MS) return 'drop';
   return keys.has(`${pending.gateway}/${pending.uid}`) ? 'open' : 'wait';
 }
