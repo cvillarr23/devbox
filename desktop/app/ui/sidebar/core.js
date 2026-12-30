@@ -14,4 +14,11 @@ export const core = {
   attention: ({gateway, uid}, request) => tauri().invoke('session_attention', {gateway, uid, request}),
   needs: ({gateway, uid}) => tauri().invoke('session_needs', {gateway, uid}),
   sessions: (gateway) => tauri().invoke('session_list', {gateway}),
+  sessionCreate: (gateway, request) => tauri().invoke('session_create', {gateway, request}),
+  sessionSpawn: (gateway, parent, request) => tauri().invoke('session_spawn', {gateway, parent, request}),
+  environments: (gateway) => tauri().invoke('gateway_environments', {gateway}),
+  providers: (gateway) => tauri().invoke('gateway_providers', {gateway}),
+  providerModels: (gateway, provider, agent, environment) =>
+    tauri().invoke('provider_models', {gateway, provider, agent, environment}),
+  providerSpend: (gateway, provider, environment) => tauri().invoke('provider_spend', {gateway, provider, environment}),
 };

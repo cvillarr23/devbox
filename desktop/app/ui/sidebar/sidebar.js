@@ -60,15 +60,18 @@ const opener = (openKey, onOpen) => (session) => {
   if (keyOf(session) === openKey) focusTerminal();
 };
 
-export function Sidebar({gateways, openKey, onOpen}) {
+export function Sidebar({gateways, openKey, onOpen, onStart, onNew, notice, onDismissNotice}) {
   const memory = useMemory(gateways);
   const [folded, toggle] = useFolded();
   const now = useNow();
   const waiting = needsYou(gateways, memory);
   const open = opener(openKey, onOpen);
-  useKeys(() => {
-    const next = nextWaiting(waiting, openKey);
-    if (next) open({gateway: next.gateway, uid: next.node.uid});
+  useKeys({
+    next: () => {
+      const next = nextWaiting(waiting, openKey);
+      if (next) open({gateway: next.gateway, uid: next.node.uid});
+    },
+    new: onNew,
   });
   useKeptFocus();
   const [ending, setEnding] = useState(null);
@@ -87,11 +90,13 @@ export function Sidebar({gateways, openKey, onOpen}) {
           onToggle=${toggle}
           onEnd=${setEnding}
           onError=${setFailed}
+          onStart=${onStart}
         />
       `,
     );
   return html`
     <${ActionError} key="failed" text=${failed} onDismiss=${() => setFailed('')} />
+    <${ActionError} key="notice" text=${notice} onDismiss=${onDismissNotice} />
     <${NeedsYou} key="needs-you" waiting=${waiting} openKey=${openKey} now=${now} onOpen=${open} />
     ${trees}
     <${EndDialog} key="ending" gateways=${gateways} ending=${ending} onClose=${() => setEnding(null)} />

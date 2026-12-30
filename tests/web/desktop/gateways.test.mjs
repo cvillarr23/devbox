@@ -8,7 +8,7 @@ const {html} = await import('devbox/ui');
 const {render} = await vendor('preact/render-to-string.module.js');
 const model = await load('gateways-model.js');
 const {AddGatewayView} = await load('add-gateway.js');
-const {GatewayList} = await load('gateway-list.js');
+const {GatewayList, menuItems} = await load('gateway-list.js');
 
 const gateway = (changes) => ({
   id: 'one',
@@ -106,4 +106,17 @@ test('the list shows each gateway with its own state', () => {
 test('a list that can not be read is an error, without a way to add to it', () => {
   const page = list([], {kind: 'file', reason: 'expected a value'});
   assert.ok(page.includes('expected a value') && !page.includes('Add gateway'));
+});
+
+test('only a connected gateway offers New session, as the first entry', () => {
+  const connected = menuItems(gateway());
+  assert.deepEqual(
+    connected.map((item) => item.id ?? item),
+    ['new-session', 'sign-in', '-', 'remove'],
+  );
+  const offline = menuItems(gateway({status: {kind: 'offline', since: 1, problem: {kind: 'network', reason: 'x'}}}));
+  assert.equal(
+    offline.some((item) => item.id === 'new-session'),
+    false,
+  );
 });

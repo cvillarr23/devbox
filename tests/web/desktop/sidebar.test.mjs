@@ -12,6 +12,7 @@ const {GatewayTree} = await load('session-tree.js');
 const {NeedsYou} = await load('needs-you.js');
 const keys = await load('keys.js');
 const actions = await load('action-model.js');
+const rowActions = await load('actions.js');
 const {actionItems, attentionCommand} = await import('../../../app/web/ui/session/session-actions.js');
 
 const node = (name, changes) => ({name, uid: `uid-${name}`, children: [], kind: '', parent: '', ...changes});
@@ -336,4 +337,24 @@ test('a greyed row has no menu', () => {
   };
   assert.match(tree(false), /Session actions/);
   assert.doesNotMatch(tree(true), /Session actions/);
+});
+
+test('a row offers New child session except for a scratch shell', () => {
+  let asked = null;
+  const onStart = (gateway, node) => {
+    asked = [gateway, node.uid];
+  };
+  const withChild = rowActions.rowExtra({
+    node: node('pm'),
+    gateway: 'g1',
+    calls: {},
+    onStart,
+  });
+  assert.deepEqual(
+    withChild.map((item) => item.label),
+    ['New child session…'],
+  );
+  withChild[0].run();
+  assert.deepEqual(asked, ['g1', 'uid-pm']);
+  assert.deepEqual(rowActions.rowExtra({node: node('sh', {kind: 'shell'}), gateway: 'g1', calls: {}, onStart}), []);
 });

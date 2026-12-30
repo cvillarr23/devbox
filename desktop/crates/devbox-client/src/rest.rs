@@ -301,6 +301,40 @@ impl Gateway {
         self.get(self.url(&["api", "environments"])?).await
     }
 
+    /// `GET /api/environments`, as the gateway sends it.
+    pub async fn environments_json(&self) -> Result<Value, Error> {
+        self.get(self.url(&["api", "environments"])?).await
+    }
+
+    /// `GET /api/providers?keys=0`, as the gateway sends it.
+    pub async fn providers_json(&self) -> Result<Value, Error> {
+        let mut url = self.url(&["api", "providers"])?;
+        url.query_pairs_mut().append_pair("keys", "0");
+        self.get(url).await
+    }
+
+    /// `GET /api/providers/{provider}/models`, as the gateway sends it.
+    pub async fn provider_models(
+        &self,
+        provider: &str,
+        agent: &str,
+        environment: &str,
+    ) -> Result<Value, Error> {
+        let mut url = self.url(&["api", "providers", provider, "models"])?;
+        url.query_pairs_mut()
+            .append_pair("agent", agent)
+            .append_pair("environment", environment);
+        self.get(url).await
+    }
+
+    /// `GET /api/providers/{provider}/spend`, as the gateway sends it.
+    pub async fn provider_spend(&self, provider: &str, environment: &str) -> Result<Value, Error> {
+        let mut url = self.url(&["api", "providers", provider, "spend"])?;
+        url.query_pairs_mut()
+            .append_pair("environment", environment);
+        self.get(url).await
+    }
+
     /// Claims a link for 30 seconds and gives its address, or `None` when another viewer has it. `viewer`
     /// is an id that the caller picks and keeps.
     pub async fn claim_link(

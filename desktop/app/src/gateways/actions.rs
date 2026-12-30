@@ -60,13 +60,13 @@ fn snooze(time: Option<Time>, next_event: bool) -> Result<Snooze, Problem> {
 }
 
 impl Gateways {
-    fn connected(&self, id: &str) -> Result<Gateway, Problem> {
+    pub(super) fn connected(&self, id: &str) -> Result<Gateway, Problem> {
         self.client(id).ok_or_else(|| Problem::Network {
             reason: "not connected".to_owned(),
         })
     }
 
-    fn named(&self, id: &str, uid: &str) -> Result<(Gateway, String), Problem> {
+    pub(super) fn named(&self, id: &str, uid: &str) -> Result<(Gateway, String), Problem> {
         let name = self.with_state(id, |state| state.get(uid).map(|node| node.name.clone()));
         let name = name.ok_or(Problem::Removed)?.ok_or(Problem::Ended)?;
         Ok((self.connected(id)?, name))

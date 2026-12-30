@@ -8,6 +8,7 @@ use tauri::ipc::Channel;
 use super::actions::AttentionRequest;
 use super::file::AuthKind;
 use super::problem::Problem;
+use super::start::{Created, Spawned, StartRequest};
 use super::{Found, GatewaySessions, Gateways, NewGateway, Overview};
 
 /// Sends every gateway now, and again after each change. A page that loads again replaces the one before.
@@ -84,6 +85,70 @@ pub async fn session_list(
     gateway: String,
 ) -> Result<Vec<Session>, Problem> {
     gateways.session_list(&gateway).await
+}
+
+/// Creates a session without an agent.
+#[tauri::command]
+pub async fn session_create(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    request: StartRequest,
+) -> Result<Created, Problem> {
+    gateways.session_create(&gateway, request).await
+}
+
+/// Starts a session with an agent, under PARENT when it is set.
+#[tauri::command]
+pub async fn session_spawn(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    parent: Option<String>,
+    request: StartRequest,
+) -> Result<Spawned, Problem> {
+    gateways
+        .session_spawn(&gateway, parent.as_deref(), request)
+        .await
+}
+
+#[tauri::command]
+pub async fn gateway_environments(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+) -> Result<Value, Problem> {
+    gateways.gateway_environments(&gateway).await
+}
+
+#[tauri::command]
+pub async fn gateway_providers(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+) -> Result<Value, Problem> {
+    gateways.gateway_providers(&gateway).await
+}
+
+#[tauri::command]
+pub async fn provider_models(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    provider: String,
+    agent: String,
+    environment: String,
+) -> Result<Value, Problem> {
+    gateways
+        .provider_models(&gateway, &provider, &agent, &environment)
+        .await
+}
+
+#[tauri::command]
+pub async fn provider_spend(
+    gateways: State<'_, Gateways>,
+    gateway: String,
+    provider: String,
+    environment: String,
+) -> Result<Value, Problem> {
+    gateways
+        .provider_spend(&gateway, &provider, &environment)
+        .await
 }
 
 /// What is at an address, before anything is added.

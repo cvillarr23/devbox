@@ -112,6 +112,16 @@ test('the request is a shell or a top-level spawn on the picked provider', () =>
   assert.throws(() => P.sessionRequest({...f, name: ' '}), /Name the session/);
   assert.equal(P.sessionSubtitle(''), 'Opens a shell in a fresh session.');
   assert.equal(P.sessionSubtitle('claude'), 'Starts Claude Code in a fresh session.');
+  assert.equal('parent' in P.sessionRequest(f).body, false);
+});
+
+test('a child is always a spawn that names its parent', () => {
+  const f = {name: 'kid', environment: 'local', agent: 'claude', provider: 'plan', model: '', effort: '', cwd: ''};
+  assert.deepEqual(P.sessionRequest({...f, parent: 'pm'}), {
+    path: '/api/spawn',
+    body: {name: 'kid', environment: 'local', agent: 'claude', provider: 'plan', parent: 'pm'},
+  });
+  assert.throws(() => P.sessionRequest({...f, agent: '', parent: 'pm'}), /child session needs an agent/);
 });
 
 function deferred() {
