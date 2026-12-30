@@ -81,6 +81,7 @@ function MainContent({
   starting,
   showingSession,
   onOpen,
+  onOpenGateway,
   onAdd,
 }) {
   if (settingsSection !== null)
@@ -90,7 +91,7 @@ function MainContent({
         onSection=${onSection}
         onClose=${onClose}
         overview=${overview}
-        onOpenGateway=${onOpen}
+        onOpenGateway=${onOpenGateway}
       />
     `;
   if (starting)
@@ -208,7 +209,7 @@ function Window() {
   useEffect(() => {
     if (!pending) return undefined;
     const now = Date.now();
-    const decision = pendingDecision(pending, {keys: sessionKeys(gateways), openKey, now});
+    const decision = pendingDecision(pending, {keys: sessionKeys(list), openKey, now});
     if (decision === 'open') {
       setPending(null);
       showSession({gateway: pending.gateway, uid: pending.uid});
@@ -278,6 +279,7 @@ function Window() {
           starting=${starting}
           showingSession=${showingSession}
           onOpen=${showSession}
+          onOpenGateway=${open}
           onAdd=${() => open('add')}
         />
       </main>
