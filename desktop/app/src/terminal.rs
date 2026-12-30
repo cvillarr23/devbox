@@ -88,6 +88,7 @@ impl Terminals {
         self.views.show(id, shown);
     }
 
+    #[cfg(target_os = "macos")]
     pub fn is_window_closed(&self) -> bool {
         self.views.is_window_closed()
     }

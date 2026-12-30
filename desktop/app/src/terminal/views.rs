@@ -105,6 +105,7 @@ impl Views {
         self.0.subscribe()
     }
 
+    #[cfg(any(target_os = "macos", test))]
     pub fn is_window_closed(&self) -> bool {
         self.0.borrow().window_closed
     }
