@@ -286,6 +286,15 @@ export const COMMANDS = [
     run: (ctx) => ctx?.toggleSidebar?.(),
   },
   {
+    id: 'window.toggle-widgets',
+    title: 'Fold or unfold the widgets',
+    group: 'App',
+    keywords: ['widgets', 'panel', 'toggle', 'fold', 'needs', 'todo', 'notes'],
+    defaults: {mac: 'meta+alt+b', linux: 'ctrl+alt+b'},
+    available: (ctx) => !!ctx?.toggleWidgets,
+    run: (ctx) => ctx?.toggleWidgets?.(),
+  },
+  {
     id: 'window.shortcuts',
     title: 'Keyboard shortcuts',
     group: 'App',

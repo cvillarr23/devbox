@@ -5,11 +5,13 @@
 import {cp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {basename, dirname, join, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {BUNDLED} from '../app/ui/widgets/bundled.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PAGE = join(ROOT, 'desktop/app/ui');
 const DIST = join(ROOT, 'desktop/app/dist');
-const UI = join(ROOT, 'app/web/ui');
+const WEB = join(ROOT, 'app/web');
+const UI = join(WEB, 'ui');
 const VENDOR = join(ROOT, 'app/web/vendor');
 const THEMES = join(UI, 'theme/themes');
 // dagre is named by the import map; the icons in ui/ are drawn from Lucide, so its licence ships too.
@@ -50,6 +52,13 @@ async function copyDashboard(dist) {
   const shipped = (source) => source !== fixtures && !source.startsWith(fixtures + sep);
   await cp(UI, join(dist, 'static/ui'), {recursive: true, filter: shipped});
   for (const name of VENDORED) await cp(join(VENDOR, name), join(dist, 'static/vendor', name), {recursive: true});
+  await copyWidgets(dist);
+}
+
+/** The widgets panel's: the dashboard's widget slot and the widgets the app runs, never one from a gateway. */
+async function copyWidgets(dist) {
+  for (const file of ['pages/widget-host.js', ...BUNDLED.map((name) => `widgets/${name}`)])
+    await cp(join(WEB, file), join(dist, 'static', file));
 }
 
 /** The files side by side, each package's licence under the package's name. */

@@ -9,6 +9,21 @@ import {setTask} from '../ui/base/markdown-model.js';
 const POLL_MS = 3000;
 const SAVE_MS = 800;
 
+// Text that isn't saved yet, kept for a host that unmounts the widget whenever the user looks at another
+// session. Only a host that gives `ctx.scope`, an id that no other session ever has, gets this.
+function draftsOf(ctx) {
+  const key = ctx.scope && 'notesDraft.' + ctx.scope;
+  const read = () => (key ? ctx.prefs.get(key, null) : null);
+  const write = (draft) => key && ctx.prefs.set(key, draft);
+  return {
+    read,
+    keep: (text, version) => write({text, version}),
+    drop: () => read() && write(null),
+    // Drops the draft that a save of TEXT made safe. A newer one stays.
+    saved: (text) => read()?.text === text && write(null),
+  };
+}
+
 // The file's text and version with the save, poll and conflict rules. `dirty` and `pendingTick`
 // live in a ref because the debounce timer and the unmount save must see the latest values.
 function useNotes(ctx) {
@@ -28,6 +43,8 @@ function useNotes(ctx) {
     conflict: null,
   });
   const st = s.current;
+  const drafts = draftsOf(ctx);
+  const keep = () => drafts.keep(st.text, st.version);
   const show = (t) => {
     st.text = t;
     setTextState(t);
@@ -44,28 +61,46 @@ function useNotes(ctx) {
     st.pendingTick = null;
   };
 
+  function savedAs(content, version) {
+    st.version = version;
+    drafts.saved(content);
+    if (st.text !== content) return keep();
+    st.dirty = false;
+    st.pendingTick = null;
+    setStatus('Saved ' + new Date().toLocaleTimeString());
+  }
+  function refused(content, held) {
+    // A save sent before an earlier one of the same text was answered: it is saved.
+    if (held.content === content) return savedAs(content, held.version);
+    const merged = mergeTick(setTask, held.content, st.pendingTick);
+    if (merged === null) return showConflict(held);
+    show(merged);
+    st.version = held.version;
+    st.dirty = true;
+    keep();
+  }
+  // Brings back text that was never saved. If the file moved since it was typed, the user chooses.
+  function restore(content, version) {
+    const draft = drafts.read();
+    if (!draft) return;
+    if (draft.text === content) return drafts.drop();
+    show(draft.text);
+    st.dirty = true;
+    st.version = draft.version;
+    if (draft.version !== version) return showConflict({content, version});
+    setStatus('Editing...');
+    schedule();
+  }
+
   async function save() {
     if (st.saving || st.conflict) return;
     st.saving = true;
     const content = st.text;
     try {
       const r = await ctx.api('/notes', {method: 'PUT', body: {content, base_version: st.version}});
-      if (r.ok) {
-        st.version = r.data.version;
-        if (st.text === content) {
-          st.dirty = false;
-          st.pendingTick = null;
-          setStatus('Saved ' + new Date().toLocaleTimeString());
-        }
-      } else if (r.status === 409) {
-        const merged = mergeTick(setTask, r.data.content, st.pendingTick);
-        if (merged === null) showConflict(r.data);
-        else {
-          show(merged);
-          st.version = r.data.version;
-          st.dirty = true;
-        }
-      } else setStatus('Save failed: ' + ((r.data && r.data.error) || r.status));
+      if (r.ok) savedAs(content, r.data.version);
+      else if (r.status === 409) refused(content, r.data);
+      else setStatus('Save failed: ' + ((r.data && r.data.error) || r.status));
     } finally {
       st.saving = false;
     }
@@ -102,6 +137,7 @@ function useNotes(ctx) {
       const r = await ctx.api('/notes');
       if (!r.ok) throw new Error('could not load notes (' + r.status + ')');
       load(r.data.content, r.data.version);
+      restore(r.data.content, r.data.version);
       return () => {
         st.gone = true;
         clearTimeout(st.timer);
@@ -113,6 +149,7 @@ function useNotes(ctx) {
       show(t);
       st.dirty = true;
       st.pendingTick = null;
+      keep();
       setStatus('Editing...');
       schedule();
     },
@@ -128,6 +165,7 @@ function useNotes(ctx) {
       st.pendingTick = st.dirty ? null : {line: task.line, label: task.label, checked};
       show(next);
       st.dirty = true;
+      keep();
       clearTimeout(st.timer);
       await save();
     },
@@ -135,6 +173,7 @@ function useNotes(ctx) {
       const r = st.conflict;
       st.conflict = null;
       setConflict(null);
+      drafts.drop();
       load(r.content, r.version);
       setStatus('Loaded the newer version.');
     },
@@ -144,6 +183,7 @@ function useNotes(ctx) {
       setConflict(null);
       st.version = r.version;
       st.dirty = true;
+      keep();
       save();
     },
   };
@@ -199,6 +239,7 @@ function Notes({ctx}) {
       folds=${folds}
       onFold=${fold}
       conflict=${notes.conflict}
+      theirs=${ctx.scope ? notes.conflict?.content : undefined}
       onTheirs=${notes.theirs}
       onMine=${notes.mine}
       status=${notes.status}

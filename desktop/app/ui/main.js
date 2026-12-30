@@ -40,6 +40,9 @@ import {actionBody, nudgeMessage, tellPmMessage} from '/static/ui/session/attent
 import {Sidebar, useMemory, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
+import {WidgetPanel} from './widgets/panel.js';
+import {panelShown} from './widgets/panel-model.js';
+import {panelSettings, usePanelSettings} from './widgets/settings.js';
 import {browserGateway} from './browser/browser-model.js';
 import {BrowserToasts} from './browser/browser-toasts.js';
 import {useBrowser} from './browser/use-browser.js';
@@ -225,6 +228,13 @@ function Window() {
     const timer = setTimeout(() => setPending((old) => (old === pending ? null : old)), wait);
     return () => clearTimeout(timer);
   }, [pending, gateways, openKey]);
+  const panel = usePanelSettings();
+  // The column stays while the panes show, so that a focus change doesn't resize the terminals.
+  const showPanel = panelShown({showingPanes, settingsSection, settings: panel});
+  const foldPanel = (folded) => {
+    if (folded && document.querySelector('.widgets-panel')?.contains(document.activeElement)) focusTerminal();
+    panelSettings.change({folded});
+  };
   const onKey = (key) => {
     const next = widthForKey(key, width);
     if (next !== null) setWidth(next);
@@ -339,6 +349,7 @@ function Window() {
       } else focusSidebar();
     },
     toggleSidebar,
+    toggleWidgets: showPanel ? () => foldPanel(!panel.folded) : undefined,
     openShortcuts: () => setHelpOpen(true),
     openOverview: showOverview,
     browser: browserGateway(list, current),
@@ -422,6 +433,18 @@ function Window() {
           onAdd=${() => open('add')}
         />
       </main>
+      ${
+        showPanel &&
+        html`
+          <${WidgetPanel}
+            info=${currentInfo}
+            nodes=${currentGateway?.nodes ?? []}
+            folded=${panel.folded}
+            onFold=${foldPanel}
+            focusTerminal=${focusTerminal}
+          />
+        `
+      }
       <div class="window-notices">
         <${LinkToasts} ...${links} />
         <${BrowserToasts} toasts=${browser.toasts} onShow=${browser.show} onDismiss=${browser.dismiss} />
