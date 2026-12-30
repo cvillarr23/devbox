@@ -1,4 +1,4 @@
-// The app's window: the sessions and gateways in the sidebar and one session's terminal in the main area,
+// The app's window: the sessions and gateways in the sidebar and the sessions' terminals in the main area,
 // built from the dashboard's components. The page never calls a gateway; see desktop/README.md.
 import {
   html,

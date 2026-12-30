@@ -34,6 +34,28 @@ The ⋯ on a row in the tree marks the session as seen, snoozes or dismisses its
 | Left, Right | Left, Right | Folds and unfolds a PM |
 | Enter | Enter | Opens the session and goes to its terminal |
 
+The ⋯ also opens a session in a new tab, and for a PM opens a new tab with the PM on the left and its children on the right.
+
+## Tabs and panes
+
+A session opens in the focused pane, and it is in at most one pane: opening it again goes there. The buttons in a pane's header split it, zoom it and close it; a narrow pane has no split buttons. Drag the line between two panes to resize them, and double-click it for halves.
+
+| Keys on macOS | Keys on Linux | Does |
+|---|---|---|
+| Cmd+D, Cmd+Shift+D | Ctrl+Shift+D, Ctrl+Shift+S | Splits to the right, or down |
+| Cmd+Shift+W | Ctrl+Shift+W | Closes the pane (Cmd+W closes the window) |
+| Cmd+T | Ctrl+Shift+T | Opens a new tab |
+| Cmd+Shift+[, Cmd+Shift+] | Ctrl+PageUp, Ctrl+PageDown | Goes to the previous or next tab |
+| Cmd+Option+arrows | Ctrl+Shift+arrows | Goes to the pane in that direction |
+| Cmd+Option+Shift+arrows | Ctrl+Shift+Alt+arrows | Swaps with the pane in that direction |
+| Cmd+Ctrl+arrows | Alt+Shift+arrows | Moves the pane's border that way |
+| Cmd+Shift+Enter | Ctrl+Shift+Enter | Zooms the pane, or shows all again |
+| Cmd+Shift+T | Ctrl+Shift+M | Moves the pane to a new tab |
+
+A terminal never gets these keys.
+
+The tabs, splits and sessions come back after a quit, from `layout.json` next to `gateways.toml`. A pane connects when it is first shown. A pane whose session has ended or is gone says so and offers to choose another; a new session with the same name doesn't take its place. A layout file that can't be read starts an empty window, is named above the tabs and stays untouched until you change the layout.
+
 ## Build and run
 
 You need Node 24 and [rustup](https://rustup.rs), which installs the toolchain `rust-toolchain.toml` names.
@@ -78,7 +100,7 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 
 ## The terminal
 
-- Closing a pane, or the app, only detaches. The session goes on.
+- Closing a pane, a tab or the app only detaches. The session goes on.
 - When the connection drops, the last screen stays, dimmed and without typing, until the new one arrives.
 - An idle terminal can become view-only when the session is used elsewhere. It then shows the session at its own size, scaled to fit, until you type, click or scroll in it.
 - Terminals stay connected while you look at another one, at most 16 in the whole app: one more closes the one you looked at least recently. When somebody else opens the session of a hidden terminal, the terminal lets go, so that the session gets the other window's size. It connects again when you return or when nobody else uses the session.
