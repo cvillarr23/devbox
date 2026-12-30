@@ -7,7 +7,6 @@ import {startDrag} from './drag.js';
 import {applyDrop} from './drop-model.js';
 import {open} from './layout-model.js';
 import {inNewTab, isUntouched, savedOf, withChildren} from './open-model.js';
-import {useLayoutKeys} from './use-layout-keys.js';
 import {useLayout} from './use-layout.js';
 
 /**
@@ -20,7 +19,6 @@ export function useWindowLayout(gateways, shown, reveal) {
   useEffect(() => {
     panes.retitle((saved) => savedOf(gateways, saved)?.title);
   }, [gateways, !!layout]);
-  useLayoutKeys(shown, (command) => panes.apply((before) => run(before, command)));
   const openSession = (key) => {
     const session = savedOf(gateways, key);
     if (!session) return;
@@ -43,12 +41,14 @@ export function useWindowLayout(gateways, shown, reveal) {
     newTab: revealing(inNewTab),
     withChildren: revealing(withChildren),
   };
+  const runLayout = (command) => panes.apply((before) => run(before, command));
   return {
     ...panes,
     rowActions,
     grab,
     shown,
     openSession,
+    runLayout,
     choose: focusSidebar,
     current: layout ? focusedPane(layout).session : null,
     welcome: !!layout && isUntouched(layout),

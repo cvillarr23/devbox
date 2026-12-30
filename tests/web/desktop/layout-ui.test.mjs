@@ -4,7 +4,9 @@ import test from 'node:test';
 import '../ui/_load.mjs';
 
 const load = (name) => import(new URL(`../../../desktop/app/ui/layout/${name}`, import.meta.url).href);
-const {commandOf} = await load('keys.js');
+const palette = (name) => import(new URL(`../../../desktop/app/ui/palette/${name}`, import.meta.url).href);
+const {availableCommands, COMMAND_BY_ID, COMMANDS, layoutContext} = await palette('commands.js');
+const {resolveKeymap, commandForEvent} = await palette('keymap.js');
 const {focusedPane, run} = await load('commands.js');
 const {keptWith, keptWithout, onScreenSessions, removedKeys, retitled} = await load('view-model.js');
 const {inNewTab, withChildren} = await load('open-model.js');
@@ -30,46 +32,69 @@ const press = (key, mods = '', code = '') => ({
   altKey: mods.includes('alt'),
   shiftKey: mods.includes('shift'),
 });
+const commandOf = (event, isMac) => commandForEvent(resolveKeymap(COMMANDS, {}, isMac), event);
+
+test('layout commands still work before the first session opens the panes', () => {
+  const ran = [];
+  const fresh = layoutContext(true, {welcome: true, runLayout: (command) => ran.push(command)});
+  assert.ok(availableCommands(fresh).some((command) => command.id === 'layout.split-right'));
+  COMMAND_BY_ID.get('layout.new-tab').run(fresh);
+  assert.deepEqual(ran, [{name: 'new-tab'}]);
+
+  const hidden = layoutContext(false, {runLayout: () => assert.fail('the layout is covered')});
+  assert.ok(!availableCommands(hidden).some((command) => command.id === 'layout.split-right'));
+  COMMAND_BY_ID.get('layout.new-tab').run(hidden);
+});
 
 test('the macOS keys', () => {
   const of = (...args) => commandOf(press(...args), true);
-  assert.deepEqual(of('d', 'meta'), {name: 'split', to: 'right'});
-  assert.deepEqual(of('D', 'meta shift'), {name: 'split', to: 'bottom'});
-  assert.deepEqual(of('W', 'meta shift'), {name: 'close'});
-  assert.deepEqual(of('t', 'meta'), {name: 'new-tab'});
-  assert.deepEqual(of('T', 'meta shift'), {name: 'to-new-tab'});
-  assert.deepEqual(of('{', 'meta shift', 'BracketLeft'), {name: 'tab', to: -1});
-  assert.deepEqual(of('}', 'meta shift', 'BracketRight'), {name: 'tab', to: 1});
-  assert.deepEqual(of('ArrowLeft', 'meta alt'), {name: 'focus', to: 'left'});
-  assert.deepEqual(of('ArrowUp', 'meta alt shift'), {name: 'swap', to: 'up'});
-  assert.deepEqual(of('ArrowDown', 'meta ctrl'), {name: 'resize', to: 'down'});
-  assert.deepEqual(of('Enter', 'meta shift'), {name: 'zoom'});
+  assert.equal(of('d', 'meta'), 'layout.split-right');
+  assert.equal(of('D', 'meta shift'), 'layout.split-down');
+  assert.equal(of('W', 'meta shift'), 'layout.close');
+  assert.equal(of('t', 'meta'), 'layout.new-tab');
+  assert.equal(of('T', 'meta shift'), 'layout.move-to-new-tab');
+  assert.equal(of('{', 'meta shift', 'BracketLeft'), 'layout.tab-prev');
+  assert.equal(of('}', 'meta shift', 'BracketRight'), 'layout.tab-next');
+  assert.equal(of('ArrowLeft', 'meta alt'), 'layout.focus-left');
+  assert.equal(of('ArrowUp', 'meta alt shift'), 'layout.swap-up');
+  assert.equal(of('ArrowDown', 'meta ctrl'), 'layout.resize-down');
+  assert.equal(of('Enter', 'meta shift'), 'layout.zoom');
+  assert.equal(of('1', 'meta'), 'layout.tab-1');
+  assert.equal(of('9', 'meta'), 'layout.tab-9');
 });
 
 test('the Linux keys', () => {
   const of = (...args) => commandOf(press(...args), false);
-  assert.deepEqual(of('D', 'ctrl shift'), {name: 'split', to: 'right'});
-  assert.deepEqual(of('S', 'ctrl shift'), {name: 'split', to: 'bottom'});
-  assert.deepEqual(of('W', 'ctrl shift'), {name: 'close'});
-  assert.deepEqual(of('T', 'ctrl shift'), {name: 'new-tab'});
-  assert.deepEqual(of('M', 'ctrl shift'), {name: 'to-new-tab'});
-  assert.deepEqual(of('PageUp', 'ctrl'), {name: 'tab', to: -1});
-  assert.deepEqual(of('PageDown', 'ctrl'), {name: 'tab', to: 1});
-  assert.deepEqual(of('ArrowRight', 'ctrl shift'), {name: 'focus', to: 'right'});
-  assert.deepEqual(of('ArrowRight', 'ctrl shift alt'), {name: 'swap', to: 'right'});
-  assert.deepEqual(of('ArrowLeft', 'alt shift'), {name: 'resize', to: 'left'});
-  assert.deepEqual(of('Enter', 'ctrl shift'), {name: 'zoom'});
+  assert.equal(of('D', 'ctrl shift'), 'layout.split-right');
+  assert.equal(of('S', 'ctrl shift'), 'layout.split-down');
+  assert.equal(of('W', 'ctrl shift'), 'layout.close');
+  assert.equal(of('T', 'ctrl shift'), 'layout.new-tab');
+  assert.equal(of('M', 'ctrl shift'), 'layout.move-to-new-tab');
+  assert.equal(of('PageUp', 'ctrl'), 'layout.tab-prev');
+  assert.equal(of('PageDown', 'ctrl'), 'layout.tab-next');
+  assert.equal(of('ArrowRight', 'ctrl shift'), 'layout.focus-right');
+  assert.equal(of('ArrowRight', 'ctrl shift alt'), 'layout.swap-right');
+  assert.equal(of('ArrowLeft', 'alt shift'), 'layout.resize-left');
+  assert.equal(of('Enter', 'ctrl shift'), 'layout.zoom');
+  assert.equal(of('1', 'alt'), 'layout.tab-1');
 });
 
-test('keys the terminal, the sidebar and the clipboard need are not taken', () => {
+test('keys the terminal and the clipboard need are not taken', () => {
   for (const isMac of [true, false]) {
-    for (const event of [press('d', 'ctrl'), press('c', 'ctrl'), press('Escape'), press('ArrowUp'), press('Enter')])
+    for (const event of [
+      press('d', 'ctrl'),
+      press('c', 'ctrl'),
+      press('r', 'ctrl'),
+      press('Escape'),
+      press('ArrowUp'),
+      press('Enter'),
+    ])
       assert.equal(commandOf(event, isMac), null);
   }
-  for (const letter of ['c', 'v', 'j', 'e']) {
-    assert.equal(commandOf(press(letter, 'meta'), true), null);
-    assert.equal(commandOf(press(letter.toUpperCase(), 'ctrl shift'), false), null);
-  }
+  assert.equal(commandOf(press('c', 'meta'), true), null);
+  assert.equal(commandOf(press('v', 'meta'), true), null);
+  assert.equal(commandOf(press('C', 'ctrl shift'), false), null);
+  assert.equal(commandOf(press('V', 'ctrl shift'), false), null);
   assert.equal(commandOf(press('w', 'meta'), true), null);
 });
 
@@ -114,6 +139,9 @@ test('new tab, next tab and move to a new tab', () => {
   assert.equal(layout.current, layout.tabs[0].id);
   layout = run(layout, {name: 'tab', to: -1});
   assert.equal(layout.current, layout.tabs[1].id);
+  layout = run(layout, {name: 'tab-to', to: 0});
+  assert.equal(layout.current, layout.tabs[0].id);
+  assert.equal(run(layout, {name: 'tab-to', to: 9}), layout);
 
   const moved = run(two(), {name: 'to-new-tab'});
   assert.equal(moved.tabs.length, 2);

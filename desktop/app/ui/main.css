@@ -32,3 +32,6 @@ body {
 .gateway-form > * {
   min-width: 0;
 }
+.app-window.sidebar-hidden > .dx-pane-rail {
+  display: none;
+}

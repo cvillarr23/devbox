@@ -6,7 +6,7 @@ import {focusTerminal, useKeptFocus, useKeys} from './keyboard.js';
 import {OverviewRow} from '../overview/overview-row.js';
 import {NeedsYou} from './needs-you.js';
 import {GatewayTree} from './session-tree.js';
-import {keyOf, needsYou, nextWaiting, remember, rowsOf} from './sidebar-model.js';
+import {keyOf, remember, rowsOf} from './sidebar-model.js';
 
 /** How often the ages in the rows count on while nothing changes. */
 const TICK = 30000;
@@ -47,7 +47,7 @@ function useFolded() {
 }
 
 /** `remember` over every list the core sends, from the one before. */
-function useMemory(gateways) {
+export function useMemory(gateways) {
   const memory = useRef(new Map());
   return useMemo(() => {
     memory.current = remember(memory.current, gateways);
@@ -66,28 +66,21 @@ const opener = (openKey, onOpen) => (session) => {
 
 export function Sidebar({
   gateways,
+  memory,
+  waiting,
   openKey,
   showingOverview,
   onOverview,
   rowActions,
   onOpen,
   onStart,
-  onNew,
   notice,
   onDismissNotice,
 }) {
-  const memory = useMemory(gateways);
   const [folded, toggle] = useFolded();
   const now = useNow();
-  const waiting = needsYou(gateways, memory);
   const open = opener(openKey, onOpen);
-  useKeys({
-    next: () => {
-      const next = nextWaiting(waiting, openKey);
-      if (next) open({gateway: next.gateway, uid: next.node.uid});
-    },
-    new: onNew,
-  });
+  useKeys();
   useKeptFocus();
   const [ending, setEnding] = useState(null);
   const [failed, setFailed] = useState('');

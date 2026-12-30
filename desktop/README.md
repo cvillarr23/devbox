@@ -7,6 +7,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
 | `app/ui/overview/` | The Overview page, its model, the sidebar row and the startup choice |
 | `app/ui/sidebar/` | Needs you, the session tree and their keys |
+| `app/ui/palette/` | The command table, keymap, dispatcher and shortcuts help |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
 | `app/ui/prompts/` | The cards that answer prompts, above a session's terminal. The rules and confirmations are the dashboard's (`app/web/ui/session/prompt-answers.js`). Only `core.js` talks to the Rust core |
 | `app/ui/messages/` | A session's messages, in the place of its terminal, and the line for an idle agent. Only `core.js` talks to the Rust core. |
@@ -33,7 +34,10 @@ The ⋯ on a row in the tree marks the session as seen, snoozes or dismisses its
 |---|---|---|
 | Cmd+N | Ctrl+Shift+N | Starts a session on the open session's gateway, else the first connected one |
 | Cmd+J | Ctrl+Shift+J | Opens the next session that needs you |
+| Cmd+Shift+J | Ctrl+Shift+Alt+J | Opens the newest session that needs you |
 | Cmd+Shift+E | Ctrl+Shift+E | Goes to the sidebar, also from a terminal |
+| Cmd+Shift+B | Ctrl+Shift+B | Shows or hides the sidebar |
+| Cmd+Shift+/ | Ctrl+Shift+/ | Opens the keyboard shortcuts help |
 | Up, Down | Up, Down | Moves between rows |
 | Left, Right | Left, Right | Folds and unfolds a PM |
 | Enter | Enter | Opens the session and goes to its terminal |
@@ -52,13 +56,14 @@ Drag a session from the sidebar, or a pane by its header, onto a side of a pane 
 | Cmd+Shift+W | Ctrl+Shift+W | Closes the pane (Cmd+W closes the window) |
 | Cmd+T | Ctrl+Shift+T | Opens a new tab |
 | Cmd+Shift+[, Cmd+Shift+] | Ctrl+PageUp, Ctrl+PageDown | Goes to the previous or next tab |
+| Cmd+1–9 | Alt+1–9 | Goes to that tab |
 | Cmd+Option+arrows | Ctrl+Shift+arrows | Goes to the pane in that direction |
 | Cmd+Option+Shift+arrows | Ctrl+Shift+Alt+arrows | Swaps with the pane in that direction |
 | Cmd+Ctrl+arrows | Alt+Shift+arrows | Moves the pane's border that way |
 | Cmd+Shift+Enter | Ctrl+Shift+Enter | Zooms the pane, or shows all again |
 | Cmd+Shift+T | Ctrl+Shift+M | Moves the pane to a new tab |
 
-A terminal never gets these keys.
+A terminal never gets these keys. Unbound keys go through to the terminal; no default binding takes Ctrl+R, Ctrl+C or Escape.
 
 The tabs, splits and sessions come back after a quit, from `layout.json` next to `gateways.toml`. A pane connects when it is first shown. A pane whose session has ended or is gone says so and offers to choose another; a new session with the same name doesn't take its place. A layout file that can't be read starts an empty window, is named above the tabs and stays untouched until you change the layout.
 
@@ -183,13 +188,22 @@ The message button in a pane's header shows the session's messages in the place 
 
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout, and **Answer prompts on cards**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout, and **Answer prompts on cards**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows; the Keymap section lists the active bindings and the file's problems and has Reload and Keyboard shortcuts. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 
 `settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's settings are in `[startup]` as `open_on` (`overview`, the default, or `last-session`) and in `[prompts]` as `show_cards` (`true` by default); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`; the Notifications section's are in `[notifications]`, as `quiet_from`, `quiet_to` (`HH:MM` local time, both or no quiet hours) and `muted` (gateway ids). A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
 
 With **Open the app on** set to the last layout (`last-session` in the file), a launch shows the saved tabs and panes, and the Overview when there is nothing in them. It waits for no gateway: each pane says how its session is.
+
+The Keymap section and the shortcuts help use `keymap.toml`, next to `gateways.toml`. It is read-only to the app: the app never writes it. Its `[bindings]` table maps a command id to a chord:
+
+```toml
+[bindings]
+"layout.split-right" = "meta+alt+x"
+```
+
+Chords name modifiers (`meta`, `ctrl`, `alt`, `shift`; aliases `cmd`, `command`, `super`, `control`, `opt`, `option`) and a key, separated by `+`. The key can be a letter, a digit, a name such as `arrowleft`, `pageup`, `escape`, `enter` or `bracketleft`, or punctuation such as `[`, `]`, `,`, `.`, `/`. Shifted punctuation is matched by its physical key too, so `meta+shift+bracketleft` works for `{` on a US layout. A user entry replaces that command's default. An unknown command id or an unreadable chord is named in Settings and the default stays. A chord that collides with another command's default is refused (and both commands keep their defaults) unless the other command is rebound in the same file; a chord the terminal normally needs, such as `ctrl+c`, is accepted with a warning. Missing file means all defaults; a malformed file is named and left untouched. Choose **Reload** after editing to re-read it without restarting.
 
 ## Checks
 

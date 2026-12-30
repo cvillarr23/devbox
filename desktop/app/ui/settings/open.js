@@ -8,27 +8,10 @@ const first = sections[0].id;
 /** A dialog or an open menu that keeps its own keys, Escape included, while it is open. */
 export const POPUP_SELECTOR = 'dialog, [role="dialog"], [aria-modal="true"], [role="menu"]';
 
-const isMac = () => navigator.platform.startsWith('Mac');
 const known = (id) => sections.some((section) => section.id === id);
 
 function requestedSection(id) {
   return known(id) ? id : first;
-}
-
-/** Ctrl+, on Linux and other non-macOS systems; macOS uses the app menu's item. */
-function useShortcut(open) {
-  useEffect(() => {
-    if (isMac()) return undefined;
-    const onKey = (event) => {
-      if (event.target.closest?.(POPUP_SELECTOR)) return;
-      const plain = !event.metaKey && !event.altKey && !event.shiftKey;
-      if (event.key !== ',' || !event.ctrlKey || !plain || event.defaultPrevented) return;
-      event.preventDefault();
-      open();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
 }
 
 /** The macOS app menu's Settings… item (desktop/app/src/main.rs) tells the page through this event. */
@@ -56,7 +39,6 @@ export function useSettings() {
   const [section, setSection] = useState(null);
   const open = (id) => setSection(requestedSection(id));
   const close = () => setSection(null);
-  useShortcut(open);
   useMenuEvent(open);
   return {section, open, close, setSection};
 }

@@ -11,6 +11,9 @@ const model = await load('sidebar-model.js');
 const {GatewayTree} = await load('session-tree.js');
 const {NeedsYou} = await load('needs-you.js');
 const keys = await load('keys.js');
+const palette = (name) => import(new URL(`../../../desktop/app/ui/palette/${name}`, import.meta.url).href);
+const {COMMANDS} = await palette('commands.js');
+const {resolveKeymap, commandForEvent} = await palette('keymap.js');
 const actions = await load('action-model.js');
 const rowActions = await load('actions.js');
 const {actionItems, attentionCommand} = await import('../../../app/web/ui/session/session-actions.js');
@@ -197,6 +200,21 @@ test('the next one that waits comes after the open one, around to the first', ()
   assert.equal(model.nextWaiting(waiting, 'y').key, 'x');
   assert.equal(model.nextWaiting(waiting, undefined).key, 'x');
   assert.equal(model.nextWaiting([], 'x'), null);
+  assert.equal(model.newestWaiting(waiting).key, 'y');
+  assert.equal(model.newestWaiting([]), null);
+});
+
+test('a waiting key focuses the terminal when the only waiting session is already open', () => {
+  const waiting = [{key: 'g1/a', gateway: 'g1', node: {uid: 'a'}}];
+  const opened = [];
+  let focused = 0;
+  const options = (openKey) => ({openKey, onOpen: (session) => opened.push(session), onFocus: () => focused++});
+  assert.equal(model.followWaiting(waiting, options('g1/a')), true);
+  assert.deepEqual(opened, [{gateway: 'g1', uid: 'a'}]);
+  assert.equal(focused, 1);
+  assert.equal(model.followWaiting(waiting, {...options('g1/b'), newest: true}), true);
+  assert.equal(focused, 1);
+  assert.equal(model.followWaiting([], options('g1/a')), false);
 });
 
 test('a pinned row says its gateway and why', () => {
@@ -217,16 +235,17 @@ const press = (key, held = '') => ({
   shiftKey: held.includes('shift'),
   altKey: held.includes('alt'),
 });
+const commandOf = (event, isMac) => commandForEvent(resolveKeymap(COMMANDS, {}, isMac), event);
 
-test('the shortcuts leave Ctrl and a letter to the terminal', () => {
-  assert.equal(keys.shortcutOf(press('j', 'meta'), true), 'next');
-  assert.equal(keys.shortcutOf(press('J', 'ctrl shift'), false), 'next');
-  assert.equal(keys.shortcutOf(press('e', 'meta shift'), true), 'sidebar');
-  assert.equal(keys.shortcutOf(press('E', 'ctrl shift'), false), 'sidebar');
-  for (const held of ['', 'ctrl', 'meta', 'ctrl shift alt'])
-    assert.equal(keys.shortcutOf(press('j', held), false), null);
-  assert.equal(keys.shortcutOf(press('j', 'ctrl'), true), null);
-  assert.equal(keys.shortcutOf(press('e', 'meta'), true), null);
+test('the sidebar shortcuts leave Ctrl and a letter to the terminal', () => {
+  assert.equal(commandOf(press('j', 'meta'), true), 'session.next-attention');
+  assert.equal(commandOf(press('J', 'ctrl shift'), false), 'session.next-attention');
+  assert.equal(commandOf(press('e', 'meta shift'), true), 'sidebar.focus');
+  assert.equal(commandOf(press('E', 'ctrl shift'), false), 'sidebar.focus');
+  for (const held of ['', 'ctrl', 'meta']) assert.equal(commandOf(press('j', held), false), null);
+  assert.equal(commandOf(press('j', 'ctrl shift alt'), false), 'session.newest-attention');
+  assert.equal(commandOf(press('j', 'ctrl'), true), null);
+  assert.equal(commandOf(press('e', 'meta'), true), null);
 });
 
 test('arrows step through the rows and fold what is open', () => {

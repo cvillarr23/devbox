@@ -136,6 +136,12 @@ macOS ties a keychain item to the exact build that stored it, unless the build h
 
 Don't store the item through `/usr/bin/security` to avoid the question: any program of the user could then read it the same way.
 
+### Keyboard and commands
+
+One table in `desktop/app/ui/palette/commands.js` names every command, its default chord on macOS and Linux, and the action the window runs. The layout, sidebar and settings modules keep only keys local to their widget (arrows on a focused row, Escape in a dialog). A window-level capture listener matches the effective keymap; when nothing matches, it leaves the event untouched so the terminal keeps it. Ctrl+C, Ctrl+R and Escape have no default binding. A bound command still consumes its key when it cannot act in the current context.
+
+`keymap.toml` sits next to `gateways.toml`. The Rust core reads its `bindings` table as strings and reports a missing file, unreadable file or non-string entry; the page knows the command ids and chord grammar and validates them there. `keymap.toml` is read-only to the app. A command id or chord that cannot be used is named in Settings and the default stays; a chord that collides with another command's default is refused unless that command is rebound in the same file; a chord the terminal normally needs is accepted with a warning. Settings has a Reload button that re-reads the file, and the shortcuts help sheet and Settings list the active bindings.
+
 ## Measurements
 
 The limits were fixed before the first run, and stayed the same for the repeats. A miss on macOS ruled the toolkit out; a miss only on Linux would pick a fallback for Linux. "Not measured" means just that.

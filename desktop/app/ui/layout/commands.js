@@ -52,6 +52,12 @@ function stepTab(layout, step) {
   return showTab(layout, tabs[(at + step + tabs.length) % tabs.length].id);
 }
 
+/** The tab at INDEX from the left, if there is one. */
+function tabAt(layout, index) {
+  const tab = layout.tabs[index];
+  return tab ? showTab(layout, tab.id) : layout;
+}
+
 /** Only a session that shares its tab has somewhere to go. */
 function toNewTab(layout) {
   const {session} = focusedPane(layout);
@@ -67,9 +73,10 @@ const COMMANDS = {
   swap: swapTowards,
   resize: resizeTowards,
   tab: stepTab,
+  'tab-to': tabAt,
   'new-tab': (layout) => newTab(layout),
   'to-new-tab': toNewTab,
 };
 
 /** The layout after COMMAND {name, to?}, or the same one when it can't be done. */
-export const run = (layout, {name, to}) => COMMANDS[name](layout, to);
+export const run = (layout, {name, to}) => (COMMANDS[name] ? COMMANDS[name](layout, to) : layout);
