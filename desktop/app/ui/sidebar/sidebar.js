@@ -1,8 +1,10 @@
 // Every session of every gateway, live from the core.
 import {html, useEffect, useMemo, useRef, useState} from 'devbox/ui';
 import {core} from './core.js';
+import {focusTerminal, useKeptFocus, useKeys} from './keyboard.js';
+import {NeedsYou} from './needs-you.js';
 import {GatewayTree} from './session-tree.js';
-import {remember, rowsOf} from './sidebar-model.js';
+import {keyOf, needsYou, nextWaiting, remember, rowsOf} from './sidebar-model.js';
 
 /** How often the ages in the rows count on while nothing changes. */
 const TICK = 30000;
@@ -48,11 +50,27 @@ function useMemory(gateways) {
   }, [gateways]);
 }
 
+/**
+ * Opens a session by {gateway, uid}. The one in the pane already doesn't come on screen again, so its terminal
+ * takes the focus here.
+ */
+const opener = (openKey, onOpen) => (session) => {
+  onOpen(session);
+  if (keyOf(session) === openKey) focusTerminal();
+};
+
 export function Sidebar({gateways, openKey, onOpen}) {
   const memory = useMemory(gateways);
   const [folded, toggle] = useFolded();
   const now = useNow();
-  return gateways
+  const waiting = needsYou(gateways, memory);
+  const open = opener(openKey, onOpen);
+  useKeys(() => {
+    const next = nextWaiting(waiting, openKey);
+    if (next) open({gateway: next.gateway, uid: next.node.uid});
+  });
+  useKeptFocus();
+  const trees = gateways
     .filter((gateway) => gateway.nodes.length > 0)
     .map(
       (gateway) => html`
@@ -62,9 +80,13 @@ export function Sidebar({gateways, openKey, onOpen}) {
           rows=${rowsOf(gateway, memory, folded)}
           openKey=${openKey}
           now=${now}
-          onOpen=${onOpen}
+          onOpen=${open}
           onToggle=${toggle}
         />
       `,
     );
+  return html`
+    <${NeedsYou} key="needs-you" waiting=${waiting} openKey=${openKey} now=${now} onOpen=${open} />
+    ${trees}
+  `;
 }

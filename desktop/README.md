@@ -5,9 +5,22 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | Path | Holds |
 |---|---|
 | `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
+| `app/ui/sidebar/` | Needs you, the session tree and their keys |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
+
+## The sidebar
+
+**Needs you** lists the sessions at level `needs` on every gateway, the longest waiting first. Under it is the tree of each gateway. A gateway that is out of reach keeps its rows, greyed, and none of them are in Needs you.
+
+| Keys on macOS | Keys on Linux | Does |
+|---|---|---|
+| Cmd+J | Ctrl+Shift+J | Opens the next session that needs you |
+| Cmd+Shift+E | Ctrl+Shift+E | Goes to the sidebar, also from a terminal |
+| Up, Down | Up, Down | Moves between rows |
+| Left, Right | Left, Right | Folds and unfolds a PM |
+| Enter | Enter | Opens the session and goes to its terminal |
 
 ## Build and run
 
