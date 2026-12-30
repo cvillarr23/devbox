@@ -25,6 +25,10 @@ pub enum Problem {
     Gateway {
         reason: String,
     },
+    /// The session changed since the page read it.
+    Stale,
+    /// The session ended before the request reached it.
+    Ended,
     /// The address or the token can't be used.
     Invalid {
         reason: String,
@@ -54,6 +58,7 @@ impl From<Error> for Problem {
         match error {
             Error::Unauthorized => Self::Unauthorized,
             Error::NotAGateway => Self::NotAGateway,
+            Error::Stale { .. } => Self::Stale,
             Error::Redirected { host } => Self::Redirected { host },
             Error::Network { reason } => Self::Network { reason },
             Error::Invalid { reason } => Self::Invalid { reason },

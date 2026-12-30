@@ -11,6 +11,8 @@ const model = await load('sidebar-model.js');
 const {GatewayTree} = await load('session-tree.js');
 const {NeedsYou} = await load('needs-you.js');
 const keys = await load('keys.js');
+const actions = await load('action-model.js');
+const {actionItems, attentionCommand} = await import('../../../app/web/ui/session/session-actions.js');
 
 const node = (name, changes) => ({name, uid: `uid-${name}`, children: [], kind: '', parent: '', ...changes});
 const at = (level, since, changes) => ({level, since, reason: 'working', steps: [], ...changes});
@@ -237,4 +239,101 @@ test('arrows step through the rows and fold what is open', () => {
       [false, true],
     ],
   );
+});
+
+const ids = (items) => items.map((item) => (item === '-' ? '-' : item.id));
+const seen = {id: 'seen', icon: 'check', label: 'Mark as seen'};
+
+test('a row offers the attention actions, restart and kill, and nothing the app can’t do', () => {
+  const needs = node('a', {attention: at('needs', 1, {reason: 'question', rev: 4})});
+  assert.deepEqual(ids(actionItems(needs, {hide: actions.HIDDEN, extra: [seen]})), [
+    'snooze-1h',
+    'snooze-tomorrow',
+    'snooze-next',
+    'dismiss',
+    '-',
+    'restart',
+    'seen',
+    '-',
+    'kill',
+  ]);
+  const idle = node('b', {attention: at('idle', 1)});
+  assert.deepEqual(ids(actionItems(idle, {hide: actions.HIDDEN})), ['restart', '-', 'kill']);
+});
+
+test('marking as seen is offered for what has not been seen and asks for attention', () => {
+  const unseen = node('a', {attention: at('needs', 1, {rev: 4})});
+  assert.equal(actions.isUnseen(unseen), true);
+  assert.deepEqual(actions.markSeen(unseen), {action: 'seen', base_rev: 4});
+  assert.equal(actions.isUnseen(node('a', {attention: at('needs', 1, {seen_at: 9})})), false);
+  assert.equal(actions.isUnseen(node('a', {attention: at('idle', 1)})), false);
+  assert.equal(actions.isUnseen(node('a')), false);
+});
+
+const core = (outcome) => {
+  const asked = [];
+  const call =
+    (name) =>
+    (...args) => {
+      asked.push([name, ...args]);
+      return outcome(name);
+    };
+  return {
+    asked,
+    ...Object.fromEntries(['attention', 'reconnect', 'end', 'needs', 'sessions'].map((n) => [n, call(n)])),
+  };
+};
+
+test('actions name the session by gateway and uid, and a dismiss carries the rev it saw', async () => {
+  const fake = core(async (name) => (name === 'sessions' ? [node('a', {pr_list: [{ref: 'o/r#1', url: 'u'}]})] : {}));
+  const calls = actions.callsFor(fake, 'g1');
+  const target = node('a', {attention: at('needs', 1, {rev: 4})});
+  await attentionCommand('dismiss', target, {calls});
+  await calls.reconnect(target, {force: true});
+  await calls.kill(target);
+  const [listed] = await calls.listSessions();
+  assert.equal(listed.pr_list[0].url, undefined);
+  const at1 = {gateway: 'g1', uid: 'uid-a'};
+  assert.deepEqual(fake.asked, [
+    ['attention', at1, {action: 'dismiss', base_rev: 4}],
+    ['reconnect', at1],
+    ['end', at1],
+    ['sessions', 'g1'],
+  ]);
+});
+
+test('a refused action says why, and a change made meanwhile is a 409', async () => {
+  const refused = (problem) =>
+    actions
+      .callsFor(
+        core(() => Promise.reject(problem)),
+        'g1',
+      )
+      .kill(node('a'));
+  await assert.rejects(refused({kind: 'stale'}), {status: 409});
+  await assert.rejects(refused({kind: 'ended'}), {message: 'This session has ended.'});
+});
+
+test('the end dialog names the gateway and counts the children that keep running', () => {
+  const nodes = [
+    node('pm', {children: ['one', 'two', 'shell']}),
+    node('one'),
+    node('two'),
+    node('shell', {kind: 'shell'}),
+  ];
+  const shown = gateway(nodes);
+  assert.equal(actions.endNote(nodes[0], shown), 'It is on the gateway Work. Its 2 child sessions keep running.');
+  assert.equal(actions.endNote(nodes[1], shown), 'It is on the gateway Work.');
+});
+
+test('a greyed row has no menu', () => {
+  const tree = (stale) => {
+    const shown = gateway([node('api')], {stale});
+    const rows = model.rowsOf(shown, model.remember(new Map(), [shown]), new Set());
+    return render(html`
+      <${GatewayTree} gateway=${shown} rows=${rows} openKey=${null} now=${0} />
+    `);
+  };
+  assert.match(tree(false), /Session actions/);
+  assert.doesNotMatch(tree(true), /Session actions/);
 });

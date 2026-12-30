@@ -1,6 +1,7 @@
 // Every session of every gateway, live from the core.
 import {html, useEffect, useMemo, useRef, useState} from 'devbox/ui';
 import {core} from './core.js';
+import {ActionError, EndDialog} from './actions.js';
 import {focusTerminal, useKeptFocus, useKeys} from './keyboard.js';
 import {NeedsYou} from './needs-you.js';
 import {GatewayTree} from './session-tree.js';
@@ -70,6 +71,8 @@ export function Sidebar({gateways, openKey, onOpen}) {
     if (next) open({gateway: next.gateway, uid: next.node.uid});
   });
   useKeptFocus();
+  const [ending, setEnding] = useState(null);
+  const [failed, setFailed] = useState('');
   const trees = gateways
     .filter((gateway) => gateway.nodes.length > 0)
     .map(
@@ -82,11 +85,15 @@ export function Sidebar({gateways, openKey, onOpen}) {
           now=${now}
           onOpen=${open}
           onToggle=${toggle}
+          onEnd=${setEnding}
+          onError=${setFailed}
         />
       `,
     );
   return html`
+    <${ActionError} key="failed" text=${failed} onDismiss=${() => setFailed('')} />
     <${NeedsYou} key="needs-you" waiting=${waiting} openKey=${openKey} now=${now} onOpen=${open} />
     ${trees}
+    <${EndDialog} key="ending" gateways=${gateways} ending=${ending} onClose=${() => setEnding(null)} />
   `;
 }

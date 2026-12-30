@@ -235,6 +235,11 @@ impl Gateway {
         field(answer, "attention")
     }
 
+    /// One widget of the session, such as `needs`, as the gateway sends it.
+    pub async fn widget(&self, name: &str, id: &str) -> Result<Value, Error> {
+        self.get(self.session_url(name, &["widgets", id])?).await
+    }
+
     /// Marks the session as viewed.
     pub async fn ack(&self, name: &str) -> Result<Status, Error> {
         let url = self.session_url(name, &["status", "ack"])?;

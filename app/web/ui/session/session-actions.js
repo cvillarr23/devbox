@@ -49,7 +49,10 @@ export function actionItems(s, {hide = [], extra = [], pm} = {}) {
     s.kind !== 'shell' && s.handoff !== 'off' && {id: 'handoff', icon: 'handoff', label: 'Hand off'},
     s.kind !== 'shell' && succeedItem(s),
     {id: 'restart', icon: 'refresh', label: 'Restart'},
-  ].filter((it) => it && (it === '-' || !hide.includes(it.id)));
+  ]
+    .filter((it) => it && (it === '-' || !hide.includes(it.id)))
+    // With every attention entry hidden, its divider would start the menu.
+    .filter((it, at, all) => it !== '-' || at > 0);
   const copy = hide.includes('copy') ? [] : [{id: 'copy', icon: 'copy', label: 'Copy name'}];
   return [
     ...items,
@@ -280,7 +283,8 @@ export function KillBody({session, impact, sessions, onRetry}) {
   `;
 }
 
-export function KillDialog({session, sessions, onClose, onKilled, calls = gatewayCalls}) {
+// NOTE is the page's own line about what ends, over the lists.
+export function KillDialog({session, sessions, note, onClose, onKilled, calls = gatewayCalls}) {
   const [impact, reload] = useKillImpact(session, calls);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -316,6 +320,12 @@ export function KillDialog({session, sessions, onClose, onKilled, calls = gatewa
             <//>
           `}
         >
+          ${
+            note &&
+            html`
+              <p>${note}</p>
+            `
+          }
           <${KillBody} session=${session} impact=${impact} sessions=${sessions} onRetry=${reload} />
           ${
             error &&
