@@ -9,3 +9,7 @@
   padding: var(--s-3);
   border-bottom: 1px solid var(--line);
 }
+/* Lower than in the dashboard, so that the choices under a long plan show without scrolling the cards. */
+.prompt-stack .dx-prompt .plan {
+  max-height: 11rem;
+}
