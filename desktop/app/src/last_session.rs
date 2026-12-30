@@ -2,7 +2,6 @@
 //! uid, never a name. A missing or broken file means no saved session.
 
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
