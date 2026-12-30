@@ -41,6 +41,8 @@ pub struct Quiet<'a> {
     pub muted: &'a [String],
     /// Whether it is quiet hours.
     pub hours: bool,
+    /// Whether the user paused notifications in the menu bar item.
+    pub paused: bool,
 }
 
 /// One notification.
@@ -125,7 +127,7 @@ impl Tracker {
         let queued = std::mem::take(&mut self.pending);
         let worth: Vec<_> = queued
             .iter()
-            .filter(|key| !quiet.hours && quiet.focused != Some(*key))
+            .filter(|key| !quiet.hours && !quiet.paused && quiet.focused != Some(*key))
             .filter(|key| !quiet.muted.contains(&key.gateway))
             .filter_map(|key| still_waiting(key, gateways))
             .collect();
@@ -342,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_for_the_focused_a_muted_gateway_or_quiet_hours() {
+    fn nothing_for_the_focused_a_muted_gateway_quiet_hours_or_a_pause() {
         let gateways = [gateway("g", &[waiting("a")])];
         let focused = key("g", "a");
         let muted = ["g".to_owned()];
@@ -357,6 +359,10 @@ mod tests {
             },
             Quiet {
                 hours: true,
+                ..Quiet::default()
+            },
+            Quiet {
+                paused: true,
                 ..Quiet::default()
             },
         ];

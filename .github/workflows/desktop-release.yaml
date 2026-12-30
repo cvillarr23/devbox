@@ -165,7 +165,7 @@ jobs:
       - name: Build and install the PKGBUILD
         if: matrix.package == 'PKGBUILD'
         run: |
-          pacman -S --noconfirm --needed base-devel webkit2gtk-4.1 gtk3
+          pacman -S --noconfirm --needed base-devel webkit2gtk-4.1 gtk3 libayatana-appindicator
           useradd -m builder
           # makepkg takes a source that lies beside the PKGBUILD instead of downloading it.
           install -o builder -d /tmp/package

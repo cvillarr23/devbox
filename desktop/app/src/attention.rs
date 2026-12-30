@@ -6,8 +6,8 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod quiet;
-mod tracker;
-mod words;
+pub(crate) mod tracker;
+pub(crate) mod words;
 
 use std::sync::Mutex;
 use std::time::Instant;
@@ -18,6 +18,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::sleep_until;
 
 use crate::gateways::Gateways;
+use crate::menu_bar;
 use crate::settings::{Settings, Unreadable};
 
 #[cfg(target_os = "linux")]
@@ -119,6 +120,7 @@ fn tell(app: &AppHandle, tracker: &mut Tracker, gateways: &[Watched]) {
         focused: focused.as_ref(),
         muted: &settings.muted,
         hours: settings.is_quiet(local_minute()),
+        paused: menu_bar::is_paused(app),
     };
     if let Some(note) = tracker.flush(Instant::now(), gateways, &quiet) {
         notifications.show(&note);
@@ -164,9 +166,10 @@ impl Notifications {
     }
 }
 
-/// A click on a notification: the window comes forward, on SESSION when the note was about one.
-fn open(app: &AppHandle, session: Option<Key>) {
-    raise(app);
+/// A click on a notification or on a row of the menu bar item: the window comes forward, on SESSION when
+/// there is one.
+pub(crate) fn open(app: &AppHandle, session: Option<Key>) {
+    menu_bar::show_window(app);
     if let Some(session) = session {
         let _ = app.emit(OPEN_EVENT, session);
     }

@@ -88,6 +88,10 @@ impl Terminals {
         self.views.show(id, shown);
     }
 
+    pub fn set_window_closed(&self, closed: bool) {
+        self.views.set_window_closed(closed);
+    }
+
     fn close(&self, id: u32) {
         self.panes.lock().unwrap().remove(&id);
         self.views.remove(id);

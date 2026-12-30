@@ -21,6 +21,8 @@ pub struct Board {
     windows: HashMap<String, Window>,
     /// Counts the times that a pane was shown or hidden, to know which was seen last.
     clock: u64,
+    /// The user can see no pane while the window is closed, whatever the page says.
+    window_closed: bool,
 }
 
 struct View {
@@ -103,8 +105,18 @@ impl Views {
         self.0.subscribe()
     }
 
+    pub fn set_window_closed(&self, closed: bool) {
+        self.0.send_if_modified(|board| {
+            let changed = board.window_closed != closed;
+            board.window_closed = closed;
+            changed
+        });
+    }
+
+    /// Whether the user can see the pane now.
     pub fn is_shown(&self, pane: u32) -> bool {
-        self.0.borrow().panes.get(&pane).is_some_and(|v| v.shown)
+        let board = self.0.borrow();
+        !board.window_closed && board.panes.get(&pane).is_some_and(|v| v.shown)
     }
 
     /// A hidden terminal must not take the session's size from another viewer, so it connects only when the
@@ -173,12 +185,7 @@ impl Views {
     /// The gateway's sessions by the name they have now, and whether the user can see one. One that ended has
     /// no name any more. `None` when the gateway was removed.
     fn report(&self, gateways: &Gateways, gateway: &str) -> Option<BTreeMap<String, bool>> {
-        let views: Vec<(String, bool)> = {
-            let board = self.0.borrow();
-            let views = board.panes.values();
-            let own = views.filter(|v| v.session.gateway == gateway);
-            own.map(|v| (v.session.uid.clone(), v.shown)).collect()
-        };
+        let views = self.views_of(gateway);
         gateways.with_state(gateway, |state| {
             let mut report = BTreeMap::new();
             for (uid, shown) in &views {
@@ -188,6 +195,15 @@ impl Views {
             }
             report
         })
+    }
+
+    /// The uid of each pane's session on this gateway, and whether the user can see the pane.
+    fn views_of(&self, gateway: &str) -> Vec<(String, bool)> {
+        let board = self.0.borrow();
+        let views = board.panes.values();
+        let own = views.filter(|v| v.session.gateway == gateway);
+        let shown = |v: &View| v.shown && !board.window_closed;
+        own.map(|v| (v.session.uid.clone(), shown(v))).collect()
     }
 
     fn set_free(&self, gateway: &str, free: BTreeSet<String>) {
@@ -267,6 +283,21 @@ mod tests {
         assert_eq!(views.add(18, session()), Some(3));
         views.remove(5);
         assert_eq!(views.add(19, session()), None);
+    }
+
+    #[test]
+    fn a_closed_window_shows_no_terminal_and_one_that_returns_shows_them_again() {
+        let views = Views::default();
+        views.add(1, session());
+        views.add(2, session());
+        views.show(2, false);
+        views.set_window_closed(true);
+        let hidden = ("u".to_owned(), false);
+        assert_eq!(views.views_of("g"), [hidden.clone(), hidden.clone()]);
+        assert!(!views.is_shown(1));
+        views.set_window_closed(false);
+        assert_eq!(views.views_of("g"), [("u".to_owned(), true), hidden]);
+        assert!(views.is_shown(1));
     }
 
     #[test]

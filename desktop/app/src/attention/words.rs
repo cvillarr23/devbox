@@ -57,7 +57,7 @@ pub fn several<'a>(count: usize, gateways: impl Iterator<Item = &'a str>) -> Not
 
 /// As the dashboard's name line reads, with the PR's number where the cause is a PR. A node without an
 /// attention block is at needs because its agent waits, which is a prompt.
-fn reason(node: &Node) -> String {
+pub(crate) fn reason(node: &Node) -> String {
     let attention = node.attention.as_ref();
     let name = attention.map_or("prompt", |a| a.reason.as_str());
     let found = REASONS.iter().find(|(reason, _)| *reason == name);
