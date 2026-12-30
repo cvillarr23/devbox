@@ -4,7 +4,7 @@
   // The left bar, in order. icon names an Icon; summary is the second line of the phone's list.
   const CATEGORIES = [
     {id: 'general', label: 'General', icon: 'sliders', summary: 'Workspace, sessions, child sessions'},
-    {id: 'agents', label: 'Agents', icon: 'bot', summary: 'Claude, Codex'},
+    {id: 'agents', label: 'Agents', icon: 'bot', summary: 'Claude, Codex, Pi'},
     {id: 'attention', label: 'Attention', icon: 'alert', summary: 'Stalls, levels, clearing done'},
     {id: 'messages', label: 'Messages', icon: 'message', summary: 'Nudges, PM wake-ups, agent notices'},
     {id: 'appearance', label: 'Appearance', icon: 'palette', summary: 'Theme, mode, density'},

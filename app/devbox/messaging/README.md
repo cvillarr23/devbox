@@ -3,7 +3,7 @@
 How sessions and agents talk to each other:
 
 - `messages`: messages between sessions (`devbox msg`), the message envelope, urgency and delivery into panes.
-- `adapters`: one delivery adapter per harness (Claude, Codex, CLI only): the channels it has and the envelope rendered for each ([Delivery](../../../docs/reference/hooks.md#delivery)).
+- `adapters`: one delivery adapter per harness (Claude, Codex, Pi, CLI only): the channels it has, its boundaries, and the envelope rendered for each ([Delivery](../../../docs/reference/hooks.md#delivery)).
 - `message_router`: routes messages and events to the sessions that should see them.
 - `hook_context`: what `devbox-status hook` injects about a session's state (hand-off status, Needs-me items).
 

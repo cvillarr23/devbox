@@ -101,9 +101,9 @@ def test_codex_fixtures_fit_the_binarys_schemas(flow):
 
 def test_delivery_table_matches_the_adapters():
     header, rows = _delivery_table()
-    columns = [adapters.ADAPTERS[name] for name in ('claude', 'codex', adapters.CLI_ONLY)]
+    columns = [adapters.ADAPTERS[name] for name in ('claude', 'codex', 'pi', adapters.CLI_ONLY)]
     assert header[1:] == ['Claude ' + _dockerfile_pin('CLAUDE_VERSION'),
-                          'Codex ' + _dockerfile_pin('CODEX_VERSION').rsplit('.', 1)[0], 'CLI only']
+                          'Codex ' + _dockerfile_pin('CODEX_VERSION').rsplit('.', 1)[0], 'Pi 1.12+', 'CLI only']
     assert list(rows) == [adapters.CHANNEL_LABELS[c] for c in adapters.CHANNELS]
     for channel in adapters.CHANNELS:
         cells = rows[adapters.CHANNEL_LABELS[channel]]

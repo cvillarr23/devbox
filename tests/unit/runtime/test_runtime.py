@@ -510,8 +510,10 @@ def test_helper_reports_release_version():
     import shutil
     if not (shutil.which('zellij') and shutil.which('python3')):
         pytest.skip('hello needs zellij')
+    from devbox.agents import pi_install
     assert remote.rpc({'operation': 'hello'}) == {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL,
-                                                  'features': [f for f in release.FEATURES if f != 'watch' or spawn.can_watch()]}
+                                                  'features': [f for f in release.FEATURES if f != 'watch' or spawn.can_watch()],
+                                                  'pi_extension': pi_install.EXTENSION_VERSION, 'pi_bridge': pi_install.BRIDGE_VERSION}
 
 
 def test_mismatch_without_auto_bootstrap_warns_and_connects(monkeypatch, capsys):

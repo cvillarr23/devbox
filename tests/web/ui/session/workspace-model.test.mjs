@@ -491,3 +491,16 @@ test('a frame is replaced once another session has its name', () => {
   assert.equal(M.frameReplaced(undefined, {uid: 'new'}), false);
   assert.equal(M.frameReplaced('old', undefined), false);
 });
+
+test('a Pi child sends no devbox provider and rejects permission modes', () => {
+  assert.deepEqual(M.spawnBody('pm', {agent: 'pi', provider: 'pi', model: 'openrouter/model-a', effort: 'off'}), {
+    parent: 'pm',
+    agent: 'pi',
+    model: 'openrouter/model-a',
+    effort: 'off',
+  });
+  assert.deepEqual(M.spawnBody('pm', {agent: 'pi', prompt: 'go'}), {parent: 'pm', agent: 'pi', prompt: 'go'});
+  assert.throws(() => M.spawnBody('pm', {agent: 'pi', provider: 'ogo'}), /only for claude/);
+  assert.throws(() => M.spawnBody('pm', {agent: 'pi', permission_mode: 'plan'}), /only for claude/);
+  assert.throws(() => M.spawnBody('pm', {agent: 'claude', permission_mode: 'bogus'}), /only for claude/);
+});

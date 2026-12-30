@@ -12,6 +12,8 @@ import traceback
 
 from devbox.agents import agent_process
 from devbox.agents import codex_daemon
+from devbox.agents import harnesses
+from devbox.agents import lifecycle
 from devbox import hook_signals
 from devbox.agents import proc_info
 from devbox.agents import prompt_templates
@@ -23,7 +25,7 @@ from devbox.store import pane_layouts
 # Written by devbox-status from Claude Code / Codex hooks (one file per zellij
 # pane), read by the dashboard for the favicon/title/notifications.
 
-AGENTS = ("claude", "codex")
+AGENTS = harnesses.AGENTS
 # What spawn.json and resume.json record of a provider session: references and URLs, never a key.
 PROVIDER_KEYS = ("provider", "base_url", "key_ref", "small_model")
 PANE_RE = re.compile(r"^[0-9]{1,6}$")
@@ -192,6 +194,59 @@ def record_agent_event(name, pane, agent, payload, pid):
         _write_resume(name, entry, payload)
     if entry["session_id"]:
         _drop_elsewhere(entry["session_id"], path)
+
+
+def record_lifecycle_event(name, pane, agent, event, pid):
+    """Record one normalized lifecycle EVENT from AGENT's managed extension. The pane record,
+    resume record and state names are the same ones the hooks write."""
+    if not PANE_RE.match(str(pane)):
+        raise ValueError("invalid pane id: %r" % (pane,))
+    if agent not in AGENTS:
+        raise ValueError("unknown agent: %r" % (agent,))
+    state = lifecycle.state(event)
+    with store._locked(name, create=False):
+        adir = _agents_dir(name)
+        path = os.path.join(adir, "%s.json" % pane)
+        now = time.time()
+        store._atomic_write(os.path.join(store.session_dir(name), "activity.json"), json.dumps({"at": now}) + "\n")
+        _ensure_agents_dir(adir)
+        if state == "end":
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+            return
+        prev = json.loads(store._read(path) or "{}")
+        if state is None:
+            _update_lifecycle_model(name, prev, event, now)
+            return
+        same = prev.get("state") == state and prev.get("agent") == agent
+        entry = {
+            "agent": agent,
+            "state": state,
+            "since": prev.get("since", now) if same else now,
+            "pid": int(pid),
+            "pid_start": agent_process.identity(pid),
+            "source": "extension",
+            "acked": prev.get("acked", False) if same else False,
+            "session_id": event.get("session_id", ""),
+            "updated_at": now,
+            "cwd": event.get("cwd", ""),
+            "transcript_path": event.get("transcript_path", ""),
+            "version": prev.get("version", "") if prev.get("session_id") == event.get("session_id") else "",
+        }
+        store._atomic_write(path, json.dumps(entry) + "\n")
+        _write_resume(name, entry, event)
+    if entry["session_id"]:
+        _drop_elsewhere(entry["session_id"], path)
+
+
+def _update_lifecycle_model(name, prev, event, now):
+    """A model change leaves the pane state alone but keeps the conversation's resume model current."""
+    if not prev or prev.get("agent") != "pi" or not event.get("session_id"):
+        return
+    if prev.get("session_id") and prev["session_id"] != event["session_id"]:
+        return
+    updated = {**prev, "updated_at": now, "model": event.get("model", prev.get("model", ""))}
+    _write_resume(name, updated, event)
 
 
 def _ensure_agents_dir(adir):
@@ -547,9 +602,10 @@ def _write_resume(name, entry, payload):
     spawned = json.loads(store._read(os.path.join(store.session_dir(name), "spawn.json")) or "{}")
     if spawned.get("agent") and spawned["agent"] != entry["agent"]:
         return
+    model = store._text(payload.get("model")) if entry["agent"] == "pi" else ""
     store._atomic_write(os.path.join(store.session_dir(name), "resume.json"), json.dumps({
         "agent": entry["agent"], "session_id": entry["session_id"],
-        "model": store._text(spawned.get("model")) or store._text(payload.get("model")),
+        "model": model or store._text(spawned.get("model")) or store._text(payload.get("model")),
         "effort": store._text(spawned.get("effort")), "autocompact": spawned.get("autocompact"),
         "permission_mode": _resume_permission_mode(name, entry, payload, spawned),
         **{k: store._text(spawned.get(k)) for k in PROVIDER_KEYS},

@@ -50,7 +50,7 @@ Claims about agent hook payloads and terminal behaviour are marked **verified** 
 
 | Piece | What it gives this design |
 |---|---|
-| Status hooks (`devbox-status hook`) | Claude Code and Codex hooks write `sessions/<s>/agents/<pane>.json` with `state` (idle, working, waiting, done), `since`, `session_id` and `cwd`. Claude is wired for SessionStart, UserPromptSubmit, Pre/PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure, SubagentStart/Stop, PreCompact, SessionEnd and Notification (`permission_prompt`, `elicitation_dialog`). Codex is wired for SessionStart, UserPromptSubmit, Pre/PostToolUse, PermissionRequest, Stop, SubagentStart/Stop, PreCompact, SessionEnd and Interrupt. Every event and what it does is in [the hook index](../reference/hooks.md). The record says *that* an agent waits, not *what* it waits for. |
+| Status hooks and Pi extension bridge (`devbox-status hook`, `pi-event`, `pi-boundary`) | Claude Code and Codex hooks, and the managed Pi extension through the lifecycle bridge, write `sessions/<s>/agents/<pane>.json` with `state` (idle, working, waiting, done), `since`, `session_id` and `cwd`. Claude is wired for SessionStart, UserPromptSubmit, Pre/PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure, SubagentStart/Stop, PreCompact, SessionEnd and Notification (`permission_prompt`, `elicitation_dialog`). Codex is wired for SessionStart, UserPromptSubmit, Pre/PostToolUse, PermissionRequest, Stop, SubagentStart/Stop, PreCompact, SessionEnd and Interrupt. Every event and what it does is in [the hook index](../reference/hooks.md). The record says *that* an agent waits, not *what* it waits for. |
 | Codex daemon status (`devbox/agents/codex_daemon.py`) | Codex threads report `waitingOnApproval` or `waitingOnUserInput` through the local app-server socket, read only. |
 | Parent links | The session meta `parent` is `"session"` or `"session:pane"`. `devbox_store.child_links()` lists children. Spawn writes the link, and `--to parent/children/siblings` addressing, `kill` and `wait` restrictions all use it. |
 | Messaging | A durable per-session inbox. The sender comes from the connection, never from a field. Urgency is configurable. Idle agents get a one-line nudge typed into their pane (`pane_input.type_line`), never while the agent is working or waiting. |
@@ -261,9 +261,9 @@ Only files named `<pane>.json` in `agents/` are pane status records. The prompt 
   "prompts": [/* Prompt records above, one per waiting pane */],
   "unread": 1, "last_activity_at": 1764460100,
   "branch": "feat/invoice-retry",
-  "model": {"id": "claude-opus-5-5", "via": "Claude plan"},  // latest usage, else the launch model; via: the provider's label, "Claude plan" or "Codex plan"; null when unknown or no agent
+  "model": {"id": "claude-opus-5-5", "via": "Claude plan"},  // latest usage, else the launch model; via: the provider's label, "Claude plan", "Codex plan" or "Pi login"; null when unknown or no agent
   "ports": [{"port": 3000, "address": "127.0.0.1", "pid": 4123, "command": "node server.js"}],  // null when unknown, see below
-  "usage": {"context": 123456, "ttl": 300, "last_at": "2026-01-01T00:00:00Z"},  // null until a Claude or Codex agent has replied; Codex adds agent and window; see docs/guide/usage.md
+  "usage": {"context": 123456, "ttl": 300, "last_at": "2026-01-01T00:00:00Z"},  // null until a Claude, Codex or Pi agent has replied; Codex adds agent and window; Pi adds agent, recorded cost and billing; see docs/guide/usage.md
   "pr": {"ref": "acme/billing#41", "url": "…", "state": "OPEN", "draft": false,
          "review": "REVIEW_REQUIRED", "checks": "PENDING", "failed": [], "mergeable": "MERGEABLE",
          "issue": {"ref": "acme/billing#12", "url": "…"}, "updated_at": 1764460050,

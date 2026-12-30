@@ -56,6 +56,7 @@ from devbox.store import stats_pairing
 from devbox.store import push_body, telemetry_catalog
 from devbox.runtime import spawn as child_session
 from devbox.runtime import provider_models
+from devbox.agents import harnesses, pi_install
 from devbox.runtime import provider_spend
 from devbox.runtime import stats_push as pusher  # server.stats_push is the collector's route
 from devbox.runtime import status_hub
@@ -66,7 +67,7 @@ from devbox.store import stylesheet, themes, work_items
 from devbox.install import updates
 from devbox.install import dotfiles
 from devbox.widgets import widgets
-from devbox.runtime.runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target
+from devbox.runtime.runtime import HelperTooOld, Refused, Runtime, TargetOffline, _same_target, pi_helper_problem
 from devbox.paths import APP_ROOT
 
 ROOT = APP_ROOT
@@ -2097,19 +2098,77 @@ async def providers_view(request):
     return web.json_response(await _providers_listing(request.app['runtime'], request.query.get('keys') != '0'))
 
 
+def _harness_entries(target, environment, sessions, remotes):
+    """Each harness description with whether ENVIRONMENT can start it and why not. TARGET, SESSIONS and
+    REMOTES are the snapshot taken on the event loop for the worker thread."""
+    if target and target.get('type') != 'local':
+        remote = _harness_remote(environment, target, sessions, remotes)
+        problem = ('Connect to %s to start Pi there' % environment if remote is None
+                   else pi_helper_problem(remote, environment, 'start Pi'))
+        available = not problem
+    else:
+        checked = pi_install.check()
+        available, problem = checked['supported'], checked['problem']
+    items = []
+    for item in harnesses.public():
+        entry = dict(item)
+        if entry['id'] == 'pi':
+            entry['available'], entry['problem'] = available, problem
+        items.append(entry)
+    return items
+
+
+def _harness_remote(environment, target, sessions, remotes):
+    """A connected helper bound to ENVIRONMENT's current TARGET, for its Pi capabilities."""
+    for name, session_environment, session_target in sessions:
+        remote = remotes.get(name)
+        if remote is not None and session_environment == environment:
+            if _same_target(session_target, target):
+                return remote
+    return None
+
+
+def _harness_snapshot(runtime, environment):
+    """What the harness worker may read: the target, session bindings and connected helpers as of now."""
+    target = runtime.targets.get(environment)
+    sessions = [(name, entry.get('environment'), entry.get('target') or {})
+                for name, entry in list(runtime.sessions.items())]
+    return target, sessions, dict(runtime.remotes.items())
+
+
+async def harnesses_view(request):
+    """GET /api/harnesses?environment=NAME: agent choices and controls for the New session forms."""
+    _dashboard_only(request)
+    runtime = request.app['runtime']
+    environment = request.query.get('environment') or runtime.default_environment
+    if environment not in runtime.targets:
+        raise web.HTTPNotFound(text='Unknown environment %s' % environment)
+    target, sessions, remotes = _harness_snapshot(runtime, environment)
+    items = await asyncio.to_thread(_harness_entries, target, environment, sessions, remotes)
+    return web.json_response({'environment': environment, 'harnesses': items})
+
+
 async def provider_models_view(request):
-    """GET /api/providers/{id}/models?agent=claude|codex&environment=NAME: the provider's tool-capable models
-    that AGENT can run, cached for ten minutes. A list that can't be read is an answer with `error` and
-    `free_text`, so the form keeps a free-text Model field and offers Retry. A provider on a loopback URL is
-    read by the helper of a remote ENVIRONMENT: its sessions don't share the gateway's localhost. For Claude
-    Code on a provider devbox can pick a model on, `auto` is what `--model auto` picks now (Runtime.model_choice)."""
+    """GET /api/providers/{id}/models?agent=claude|codex|pi&environment=NAME: the provider's tool-capable models
+    that AGENT can run, cached for ten minutes. For Pi (`id=pi`, `agent=pi`) it is Pi's own configured model
+    list, never a devbox provider; another provider named pi still works for Claude and Codex. A list that
+    can't be read is an answer with `error` and `free_text`, so the form keeps a free-text Model field and
+    offers Retry. A provider on a loopback URL is read by the helper of a remote ENVIRONMENT: its sessions
+    don't share the gateway's localhost. For Claude Code on a provider devbox can pick a model on, `auto` is
+    what `--model auto` picks now (Runtime.model_choice)."""
     _dashboard_only(request)
     rt, ident = request.app['runtime'], request.match_info['id']
+    agent = request.query.get('agent') or 'claude'
+    if ident == 'pi' and agent == 'pi':
+        try:
+            answer = await rt.list_pi_models(request.query.get('environment'))
+        except (HelperTooOld, TargetOffline, RuntimeError, ValueError) as exc:
+            answer = {'models': [], 'billing': 'per_token', 'source': 'pi', 'free_text': True, 'error': str(exc)}
+        return web.json_response(answer)
     config = providers.load().get(ident)
     if config is None:
         raise web.HTTPNotFound(text='Unknown provider %s' % ident)
     target = rt.model_target(config, request.query.get('environment'))
-    agent = request.query.get('agent') or 'claude'
     listing = provider_models.list_models(ident, login_remote=rt.login_remote(), target=target)
     if agent != 'claude' or not providers.can_choose(config):
         return web.json_response(provider_models.for_agent(await listing, agent))
@@ -2783,6 +2842,7 @@ def create_app(runtime=None):
     app.router.add_get('/api/environments/{name}/doctor', target_doctor)
     app.router.add_route('PUT', '/api/environments/{name}', edit_target)
     app.router.add_route('DELETE', '/api/environments/{name}', edit_target)
+    app.router.add_get('/api/harnesses', harnesses_view)
     app.router.add_get('/api/providers', providers_view)
     app.router.add_get('/api/providers/{id}/models', provider_models_view)
     app.router.add_get('/api/providers/{id}/spend', provider_spend_view)

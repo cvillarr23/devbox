@@ -208,3 +208,12 @@ test('a model id shortens to a Claude name, else to its last path segment', () =
     'trailing/': 'trailing/',
   });
 });
+
+test('a Pi session shows its usage like Codex, and a provider still keeps its own badge', () => {
+  const usage = {agent: 'pi', context: 92000, window: null, cost: 0.41, billing: 'per_token'};
+  assert.equal(M.cardSession(entry({usage}), [], NOW).usage, '92k · $0.41');
+  assert.equal(
+    M.cardSession(entry({usage, provider: {id: 'pi', label: 'Pi', model: 'openrouter/x'}}), [], NOW).usage,
+    undefined,
+  );
+});

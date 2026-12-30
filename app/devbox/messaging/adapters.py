@@ -33,9 +33,10 @@ CLI_ONLY = "cli-only"
 class Adapter:
     """One harness: the channels it has, and the envelope rendered for each."""
 
-    def __init__(self, name, channels):
+    def __init__(self, name, channels, boundaries=()):
         self.name = name
         self.channels = frozenset(channels)
+        self.boundaries = frozenset(boundaries)
 
     def best(self, offered=CHANNELS):
         """The first channel, in order of preference, that this harness has and OFFERED includes."""
@@ -55,34 +56,65 @@ class Adapter:
             return None, []
         return _stop_block([e for e in envelopes if e["urgency"] == "wake"], reminder)
 
+    def boundary_output(self, boundary, envelopes, state=None, reminder=None):
+        """(text, envelopes it delivers, hold) for a managed extension asking at BOUNDARY.
+
+        A start or prompt boundary injects with the turn; a settle boundary asks to continue instead of
+        going idle. The text is the same rendering the hooks use."""
+        if boundary not in self.boundaries:
+            return None, [], False
+        if boundary in ("start", "prompt"):
+            text = _injection_text(envelopes, state)
+            return text, (envelopes if text else []), False
+        urgent = [e for e in envelopes if e["urgency"] == "wake"]
+        text = _stop_text(urgent, reminder)
+        return text, (urgent if text else []), bool(text)
+
+
+def _injection_text(envelopes, state):
+    """ENVELOPES and STATE as the text injected into a start or prompt, or None when there is neither."""
+    if not (envelopes or state):
+        return None
+    return "\n".join(([state] if state else []) + ([messages.context_text(envelopes)] if envelopes else []))
+
 
 def _injected(event, envelopes, state):
     """ENVELOPES and STATE as the event's `additionalContext`, or nothing when there is neither."""
-    if not (envelopes or state):
+    text = _injection_text(envelopes, state)
+    if text is None:
         return None, []
-    text = "\n".join(([state] if state else []) + ([messages.context_text(envelopes)] if envelopes else []))
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}, envelopes
+
+
+def _stop_text(urgent, reminder):
+    """The Stop block's text for the URGENT envelopes and the journal REMINDER, or None when there is neither."""
+    if not (urgent or reminder):
+        return None
+    text = (STOP_REASON + messages.context_text(urgent)) if urgent else ""
+    text += ("\n" if text and reminder else "") + (reminder or "")
+    return text
 
 
 def _stop_block(urgent, reminder):
     """A Stop block for the URGENT envelopes and the journal REMINDER, or nothing when there is neither."""
-    if not (urgent or reminder):
+    text = _stop_text(urgent, reminder)
+    if text is None:
         return None, []
-    text = (STOP_REASON + messages.context_text(urgent)) if urgent else ""
-    text += ("\n" if text and reminder else "") + (reminder or "")
     return {"decision": "block", "reason": text}, urgent
 
 
 HOOKS = ("prompt", "start", "stop")
+BOUNDARIES = ("start", "prompt", "settle")
 ADAPTERS = {
     "claude": Adapter("claude", HOOKS + ("mcp", "cli", "type")),
     "codex": Adapter("codex", HOOKS + ("mcp", "cli", "type")),
+    "pi": Adapter("pi", HOOKS + ("cli", "type"), BOUNDARIES),
     CLI_ONLY: Adapter(CLI_ONLY, ("cli", "type")),
 }
 
 
 def for_agent(agent):
-    """The adapter for a pane's AGENT: Claude and Codex by name, anything else (or no agent) CLI only."""
+    """The adapter for a pane's AGENT: Claude, Codex and Pi by name, anything else (or no agent) CLI only."""
     return ADAPTERS.get(agent) or ADAPTERS[CLI_ONLY]
 
 

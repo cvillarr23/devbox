@@ -1,8 +1,8 @@
 # Agent hooks
 
-devbox learns what an agent is doing from its hooks. Claude Code and Codex run a command on each lifecycle event and pass it a JSON payload on stdin. This page lists every event each harness offers at the pinned versions, which ones devbox registers, what the payload carries and what devbox does with it.
+devbox learns what an agent is doing from its hooks. Claude Code and Codex run a command on each lifecycle event and pass it a JSON payload on stdin. Pi loads a managed devbox extension, which reports normalized lifecycle events to the devbox bridge and asks for messages at turn boundaries; it is loaded with `--extension` from devbox's own tree and is never copied into `~/.pi`, so standalone Pi and Pi's own extension directory stay untouched. This page lists every event each harness offers at the pinned versions, which ones devbox registers, what the payload carries and what devbox does with it.
 
-The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.358 and Codex 0.180. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `agents.agent_state` and against the recorded fixtures.
+The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` in the `Dockerfile`): Claude Code 2.1.358 and Codex 0.180. Pi needs at least 1.12.0, the first release with the extension events devbox uses; devbox neither installs nor upgrades Pi. `tests/repo/test_hooks_doc.py` checks the table below against the hooks bootstrap actually writes, against the event-to-state map in `agents.agent_state` and against the recorded fixtures.
 
 ## How hooks are registered
 
@@ -20,7 +20,7 @@ The versions are the ones the image pins (`CLAUDE_VERSION` and `CODEX_VERSION` i
 
 ## Events
 
-Status: **registered** means devbox installs a hook for the event; offered means the harness fires it but devbox doesn't listen; — means the harness doesn't have it.
+Status: **registered** means devbox installs a hook for the event; offered means the harness fires it but devbox doesn't listen; — means the harness doesn't have it. Pi's events are the normalized lifecycle events in `agents.lifecycle` (session start, turn start, tool start/end, turn end, compaction, model change and session end); devbox installs no hook for them, and [Managed Pi extension](#managed-pi-extension) lists how they map to Pi's extension API.
 
 | Event | Claude 2.1.358 | Codex 0.180 | Fields devbox reads | What devbox does |
 |---|---|---|---|---|
@@ -67,22 +67,22 @@ Claude 2.1.358 adds fields to most payloads: `scratchpad_dir` on every event, `p
 
 Every devbox message waits in its recipient's inbox until the agent reads it. Each harness has a delivery adapter (`devbox.messaging.adapters`) that says which channels can put a message in front of its agent, and renders the message for each. `tests/repo/test_hooks_doc.py` checks this table against `adapters.ADAPTERS`.
 
-| Channel | Claude 2.1.358 | Codex 0.180 | CLI only |
-|---|---|---|---|
-| Inject on prompt | yes | yes | — |
-| Inject at session start | yes | yes | — |
-| Block stop | yes | yes | — |
-| MCP tool | yes | yes | — |
-| CLI | yes | yes | yes |
-| Type into an idle pane | yes | yes | yes |
+| Channel | Claude 2.1.358 | Codex 0.180 | Pi 1.12+ | CLI only |
+|---|---|---|---|---|
+| Inject on prompt | yes | yes | yes | — |
+| Inject at session start | yes | yes | yes | — |
+| Block stop | yes | yes | yes | — |
+| MCP tool | yes | yes | — | — |
+| CLI | yes | yes | yes | yes |
+| Type into an idle pane | yes | yes | yes | yes |
 
-- **Inject on prompt** and **Inject at session start:** the `UserPromptSubmit` and `SessionStart` hooks return unread messages as `additionalContext` and mark them read.
-- **Block stop:** the `Stop` hook blocks once (`decision: block`) while urgent messages are unread. The `reason` carries them, and the agent goes on with its turn.
-- **MCP tool:** the agent calls the devbox MCP server's `msg_inbox` tool. bootstrap registers the server for both harnesses.
+- **Inject on prompt** and **Inject at session start:** the `UserPromptSubmit` and `SessionStart` hooks return unread messages as `additionalContext` and mark them read. Pi's extension asks the bridge before a turn starts and at session start, and injects the returned text as a hidden custom message.
+- **Block stop:** the `Stop` hook blocks once (`decision: block`) while urgent messages are unread. The `reason` carries them, and the agent goes on with its turn. For Pi, the settle boundary holds only for urgent unread messages or the journal reminder, asking Pi to continue the turn with that text as a follow-up message; quiet messages do not hold.
+- **MCP tool:** the agent calls the devbox MCP server's `msg_inbox` tool. bootstrap registers the server for Claude and Codex, not Pi.
 - **CLI:** the agent runs `devbox-msg inbox --unread`. Any agent that can run a shell has it.
 - **Type into an idle pane:** devbox types one line into a pane whose agent sits idle at its prompt. Typing only wakes the agent and never carries the message. The line is the count, the senders (up to 3, then `+N more`) and the kinds, never a body: `1 devbox message from devbox-638 (done)`. When every agent on the pane has inject-on-prompt, nothing follows. Otherwise the line ends with the best pickup channel they all have: `2 devbox messages from devbox-638 (done): run devbox-msg inbox --unread`.
 
-Any agent other than Claude or Codex, or a pane with no detected agent, gets the CLI-only adapter. The hooks and the CLI render the same message line, `[#12 09:58 from=pm:2 kind=review] …`, from the message envelope (`devbox.messaging.messages.envelope`). The MCP tool returns the stored records as JSON.
+Any agent other than Claude, Codex or Pi, or a pane with no detected agent, gets the CLI-only adapter. The hooks and the CLI render the same message line, `[#12 09:58 from=pm:2 kind=review] …`, from the message envelope (`devbox.messaging.messages.envelope`). The MCP tool returns the stored records as JSON.
 
 The envelope's fields:
 
@@ -100,6 +100,27 @@ The envelope's fields:
 A remote target's helper stores `refs` and `rollup` only when it announces the `envelope` feature. For an older helper the gateway leaves them out. Nothing renders `refs` or `rollup` yet.
 
 The Codex column comes from the `*.command.output` schemas in the 0.180 binary (`tests/fixtures/hooks/codex-0.180/schemas/`). The live run recorded in `codex-0.180/deliver.jsonl` confirms it: Codex passed `additionalContext` to the model as a developer message, and after a blocked stop it passed the `reason` back as a user message and continued the turn.
+
+## Managed Pi extension
+
+`devbox.agents.pi_extension` is a single self-contained JavaScript file in devbox's tree. Devbox passes it to Pi with `--extension` at launch and on resume; Pi's own extension directory, settings and `auth.json` are never written. The extension activates only when all three devbox markers are present: `DEVBOX_SESSION`, a numeric `ZELLIJ_PANE_ID`, and `DEVBOX_PI_BRIDGE` (the JSON argv of the bridge). It also checks that the process's own argv names the extension file, so nested Pi sessions and subagents stay inert. Without those markers, such as a standalone Pi run, it does nothing.
+
+The extension reports normalized v1 events (`kind`, `session_id`, `cwd`, `transcript_path`, `model`, `provider` and per-kind fields) to `devbox-status pi-event`. That bridge validates the envelope with `agents.lifecycle`, rejects malformed events, and writes the same pane record, `signals.json` and `resume.json` the hooks write. Free text in `error` and `summary` is redacted and bounded like hook signals. Events map to pane state as follows:
+
+| Pi extension event | Lifecycle kind | Pane state | Signals |
+|---|---|---|---|
+| `session_start` | `session_start` | `idle` | `SessionStart` |
+| `agent_start` | `turn_start` | `working` | `UserPromptSubmit` (counts the prompt and idle clock) |
+| `tool_execution_start` / `tool_execution_end` | `tool_start` / `tool_end` | `working` | `PostToolUseFailure` when the tool failed, with tool name and error |
+| `turn_end` | records the first line of the last assistant message as the summary | — | — |
+| `agent_settled` | `turn_end` | `done` (`idle` when aborted) | `Stop` with the summary, unless aborted |
+| `session_compact` | `compact` | — | `PreCompact` with the reason |
+| `model_select` | `model` | — | updates the resume model |
+| `session_shutdown` with reason `quit` | `session_end` | removes the pane record | `SessionEnd` |
+
+The bridge commands are `devbox-status pi-event` and `devbox-status pi-boundary --boundary start|prompt|settle`. A boundary request asks for unread messages for the pane, renders them through Pi's delivery adapter, and acknowledges what it returns before returning it, matching the hooks' ack-before-inject contract. The extension treats any bridge failure or timeout as empty output and never blocks a Pi turn or exit. Pi has no permission prompt, so it never writes a pending prompt record.
+
+Removing the extension is removing the `--extension` argument: devbox has written nothing into Pi's configuration. A Pi process launched without devbox (or without the extension) is ordinary Pi and reports nothing to devbox.
 
 ## Common payload fields
 

@@ -74,7 +74,7 @@ function cardSession(s, sessions, nowMs) {
   const model = cardModel(s.model);
   if (model) out.model = model;
   if (s.provider) out.provider = cardProvider(s);
-  else if (s.usage && s.usage.agent === 'codex') out.usage = amount(s.usage);
+  else if (s.usage && s.usage.agent && s.usage.agent !== 'claude') out.usage = amount(s.usage);
   if (s.attention) out.attention = s.attention;
   const pm = livePm(s, sessions);
   if (pm) out.pm = pm;

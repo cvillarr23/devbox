@@ -1,4 +1,4 @@
-// Context size, prompt-cache warmth and token totals of a Claude or Codex session, from its usage summary
+// Context size, prompt-cache warmth and token totals of a Claude, Codex or Pi session, from its usage summary
 // ({context, ttl, last_at, ...}). Pure: the PM rail and the Usage widget render it.
 const tokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
 const span = (s) =>
@@ -50,7 +50,7 @@ function describe(usage, nowMs) {
 }
 
 // [label, value] rows of the session's token totals and cost. Codex records no cache writes on its own
-// plan, and has a cost only on a provider that bills per token.
+// plan, and has a cost only on a provider that bills per token. Pi records its own per-turn cost.
 function totalRows(usage) {
   const t = usage.totals;
   const codex = usage.agent === 'codex';
@@ -61,7 +61,10 @@ function totalRows(usage) {
   ];
   if (!codex) rows.push(['Cache write', tokens(t.write_5m + t.write_1h)]);
   if (!codex || usage.billing === 'per_token')
-    rows.push(['Cost (estimate)', typeof usage.cost === 'number' ? '$' + usage.cost.toFixed(2) : 'unknown model']);
+    rows.push([
+      usage.agent === 'pi' ? 'Cost' : 'Cost (estimate)',
+      typeof usage.cost === 'number' ? '$' + usage.cost.toFixed(2) : 'unknown model',
+    ]);
   return rows;
 }
 

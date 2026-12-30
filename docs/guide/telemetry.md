@@ -55,7 +55,7 @@ This install's own [`devbox stats`](usage.md#devbox-stats-usage-cost-and-reliabi
 
 A model id can name a private deployment, so none is ever sent. This install's own `devbox stats` and Stats page list each model of a model provider, and every other model that isn't Claude, by its id, also to `devbox stats` in a session on a remote target. A push, **View next push**, the download and the Grafana export count them as `other`, or as the Claude family when the id names one.
 
-For a provider session, the cost that is sent is the provider's price for the model, not Claude's list price.
+For a provider session, the cost that is sent is the provider's price for the model, not Claude's list price. For a Pi session it is Pi's recorded per-turn cost when Pi records one, else the list-price fallback. The provider kind is one of a closed set (`openrouter`, `claude_bridge`, `anthropic`, `openai`, `other`, `unknown`), derived from the configured provider, never a raw provider id or URL.
 
 ## Agent fields
 
@@ -63,7 +63,8 @@ For a provider session, the cost that is sent is the provider's price for the mo
 - **`error.stop_failure`** and **`error.tool_failure`** split `error.event{kind=stop_failure}` and `agent.tool_failures` by API error type, and by tool and cause. They hold names from fixed lists only, never error text. Update the collector before its senders: an older one rejects every day that holds them, and the sender tries a rejected day again for 14 days.
 - **`agent.session`** is counted once, on the day a session ended.
   - `family` is the model family the session spent the most tokens with. With no spend, it is the family of the model the session was launched with (the model the hooks recorded, else `launch.json` or `spawn.json`). [Model families](usage.md#model-families) lists the values. A session no agent ran in is sent without `family` and `effort`.
-  - `effort` is the effort it was launched with, or `default` when none was named.
+  - `effort` is the effort it was launched with, or `default` when none was named. Pi may report `off`.
+  - `provider` is the closed provider kind above, when known.
 - **`agent.skill`** is counted each time Claude calls its Skill tool (the `PreToolUse` hook).
   - The hook leaves only the skill's name in the session's spool. The gateway keeps it in this install's rollup, and names a private skill `other` in anything that is sent ([skill names](#skill-names)).
   - A bundled skill counts by its plain name, also when Claude names it through the devbox plugin (`devbox:devbox-msg` is `devbox-msg`).
@@ -80,6 +81,9 @@ For a provider session, the cost that is sent is the provider's price for the mo
   - They get no `agent.skill`: Codex has no Skill tool for its hooks to see.
   - Waiting time can end only on a `PostToolUse`, a prompt or a `Stop`, since Codex has no `PostToolUseFailure`.
   - `agent.mcp` counts a Codex MCP call only if Codex reports it to `PreToolUse` as `mcp__<server>__<tool>`. No recorded Codex payload shows one yet.
+- **Pi** sessions get `agent.session` with agent `pi`, family, effort and provider kind, plus the turn counts from the managed extension's lifecycle events (prompt, answer, idle, tool failures and compaction).
+  - They get no `agent.skill` or `agent.mcp`, and no waiting time: Pi has no skill or MCP hook, and no permission prompt.
+  - Cost is Pi's recorded per-turn cost, falling back to the list price for a model that records none; model ids stay local as above.
 
 ## The catalog
 
@@ -106,16 +110,16 @@ Schema version: 1.
 | `agent.answers` | 1 | histogram | counts over edges 0, 1, 2, 5, 10, 20, 50, 100, 200 | `role`: pm, worker | Answers the agent finished, per ended session. |
 | `agent.compact` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Context compactions. |
 | `agent.context_high` | 1 | counter | int from 0 to 1000000000 | none | Times a session's context ran high. |
-| `agent.cost_usd` | 2 | counter | number from 0 to 1000000 | `family`: one of 20 values, listed below<br>`role`: pm, worker | Estimated cost in US dollars, by model family and role. |
+| `agent.cost_usd` | 3 | counter | number from 0 to 1000000 | `family`: one of 20 values, listed below<br>`role`: pm, worker<br>`provider` (optional): openrouter, claude_bridge, anthropic, openai, other, unknown | Estimated cost in US dollars, by model family, role and provider kind. |
 | `agent.idle_seconds` | 1 | histogram | counts over edges 60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400 | `role`: pm, worker | Seconds finished answers waited for the next prompt, per ended session. |
 | `agent.lifetime_seconds` | 1 | histogram | counts over edges 300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800 | `role`: pm, worker | How long sessions lived, from start to end. |
 | `agent.mcp` | 1 | counter | int from 0 to 1000000000 | `server`: devbox, other<br>`role`: pm, worker | MCP tool calls, by server: devbox's own, any other as other. |
 | `agent.prompts` | 1 | histogram | counts over edges 0, 1, 2, 5, 10, 20, 50, 100, 200 | `role`: pm, worker | Prompts the user sent, per ended session. |
-| `agent.session` | 3 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): one of 20 values, listed below<br>`effort` (optional): minimal, low, medium, high, xhigh, max, default | Sessions that ended, by role, agent, env type, model family and effort. |
+| `agent.session` | 4 | counter | int from 0 to 1000000000 | `role`: pm, worker<br>`agent`: claude, codex, pi, unknown<br>`env_type`: local, ssh, kubernetes, other, unknown<br>`family` (optional): one of 20 values, listed below<br>`effort` (optional): off, minimal, low, medium, high, xhigh, max, default<br>`provider` (optional): openrouter, claude_bridge, anthropic, openai, other, unknown | Sessions that ended, by role, agent, env type, model family, effort and provider kind. |
 | `agent.skill` | 3 | counter | int from 0 to 1000000000 | `skill`: one of 60 values, listed below<br>`family`: one of 20 values, listed below<br>`role`: pm, worker | Skill uses: a bundled, built-in or public skill by name, any other skill as other. |
 | `agent.subagent_seconds` | 1 | counter | number from 0 to 100000000 | `role`: pm, worker | Seconds subagents ran. |
 | `agent.subagents` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Subagents that finished. |
-| `agent.tokens` | 2 | counter | number from 0 to 1000000000000 | `family`: one of 20 values, listed below<br>`role`: pm, worker<br>`kind`: input, output, read, write | Tokens spent, by model family, role and token kind. |
+| `agent.tokens` | 3 | counter | number from 0 to 1000000000000 | `family`: one of 20 values, listed below<br>`role`: pm, worker<br>`kind`: input, output, read, write<br>`provider` (optional): openrouter, claude_bridge, anthropic, openai, other, unknown | Tokens spent, by model family, role, provider kind and token kind. |
 | `agent.tool_failures` | 1 | counter | int from 0 to 1000000000 | `role`: pm, worker | Tool calls that failed. |
 | `agent.waiting_seconds` | 1 | histogram | counts over edges 60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400 | `role`: pm, worker | Seconds permission requests waited for the user, per ended session. |
 | `cli.command` | 2 | counter | int from 0 to 1000000000 | `command`: one of 66 values, listed below<br>`result`: ok, error, refused | devbox CLI commands that reached the gateway, by command and result. |
@@ -129,7 +133,7 @@ Schema version: 1.
 | `error.user_action` | 1 | counter | int from 0 to 1000000000 | `result`: failed, refused | Dashboard actions that failed or were refused. |
 | `mcp.tool` | 2 | counter | int from 0 to 1000000000 | `tool`: one of 37 values, listed below<br>`result`: ok, error, refused | MCP tool calls that reached the gateway, by tool and result. |
 | `perf.remote_snapshot_age_seconds` | 1 | histogram | counts over edges 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown | Age of the remote helper snapshot at each status tick. |
-| `perf.spawn_seconds` | 1 | histogram | counts over edges 0.5, 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown<br>`agent`: claude, codex, unknown | From a spawn request to the agent's first SessionStart. |
+| `perf.spawn_seconds` | 1 | histogram | counts over edges 0.5, 1, 2, 5, 10, 30, 60, 120 | `env_type`: local, ssh, kubernetes, other, unknown<br>`agent`: claude, codex, pi, unknown | From a spawn request to the agent's first SessionStart. |
 | `perf.status_tick_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | none | How long status-hub ticks took. |
 | `perf.terminal_switch_seconds` | 1 | histogram | counts over edges 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5 | `env_type`: local, ssh, kubernetes, other, unknown | From a click on a session to its terminal loading. |
 | `perf.ws_reconnect` | 1 | counter | int from 0 to 1000000000 | `env_type`: local, ssh, kubernetes, other, unknown<br>`side`: server, tree_stream | Terminal relays that ended without a client close, and tree stream reconnects. |

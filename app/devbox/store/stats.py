@@ -52,10 +52,11 @@ TICK_EDGES = (0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5)  # seconds
 SPAWN_EDGES = telemetry_catalog.SPAWN_EDGES
 TERMINAL_SWITCH_EDGES = telemetry_catalog.TERMINAL_SWITCH_EDGES
 ROLES = ("pm", "worker")
-AGENTS = ("claude", "codex")
+AGENTS = ("claude", "codex", "pi")
 ENV_TYPES = ("local", "ssh", "kubernetes")
 FAMILIES = usage.FAMILIES + ("other",)
-EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "default")  # spawn.EFFORTS, then default
+EFFORTS = ("off", "minimal", "low", "medium", "high", "xhigh", "max", "default")  # spawn.EFFORTS, then default
+PROVIDERS = ("openrouter", "claude_bridge", "anthropic", "openai", "other", "unknown")
 TOKEN_KINDS = ("input", "output", "read", "write")
 ERROR_EVENTS = ("stop_failure", "stuck", "stalled", "ci_gave_up")
 OPENED_ONLY = ("stuck", "stalled")  # logged again when cleared
@@ -91,8 +92,27 @@ def observation(status):
         conversation = convs.setdefault(_usage_conversation(agents), {})
         conversation["models"] = spent
         conversation.update(_pricing_seen(status, agents))
+        costs = _recorded_costs(status)
+        if costs:
+            conversation["costs"] = costs
     newest = max(agents, key=lambda a: a.get("updated_at") or 0)
     return {"agent": _enum(newest.get("agent"), AGENTS, "unknown"), "convs": convs}
+
+
+def _recorded_costs(status):
+    """Pi's recorded cost per model in STATUS's usage summary; other harnesses price from lists or plans."""
+    summary = status.get("usage")
+    if not isinstance(summary, dict) or summary.get("agent") != "pi":
+        return {}
+    models = summary.get("models")
+    if not isinstance(models, dict):
+        return {}
+    found = {}
+    for model, entry in models.items():
+        value = entry.get("cost") if isinstance(entry, dict) else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            found[str(model)] = float(value)
+    return found
 
 
 def _pricing_seen(status, agents):
@@ -103,6 +123,8 @@ def _pricing_seen(status, agents):
         models = (status.get("usage") or {}).get("models") or {}
         return {"billing": str(provider.get("billing") or "none"),
                 "prices": {m: u.get("price") for m, u in models.items() if isinstance(u, dict)}}
+    if (status.get("usage") or {}).get("agent") == "pi":
+        return {"billing": "recorded"}
     newest = _usage_agent(agents)
     return {"billing": "codex"} if newest.get("agent") == "codex" else {}
 
@@ -187,7 +209,9 @@ def record(name, seen, env_type, now=None):
     for sid, counts in seen["convs"].items():
         before = car["convs"].get(sid) or {}
         if counts.get("models") is not None:
-            _add_spend(day, before.get("models") or {}, counts["models"], counts.get("billing"), counts.get("prices"))
+            after_costs = counts.get("costs") if "costs" in counts else before.get("costs")
+            _add_spend(day, before.get("models") or {}, counts["models"], counts.get("billing"),
+                       counts.get("prices"), before_costs=before.get("costs") or {}, costs=after_costs or {})
             _price_backlog(car, counts.get("prices") or {})
         _add_breakdown(day, before, counts, "failures", "failures_by")
         _add_breakdown(day, before, counts, "refusals", "refusals_by")
@@ -197,22 +221,36 @@ def record(name, seen, env_type, now=None):
     store._atomic_write(path, json.dumps(car, sort_keys=True, separators=(",", ":")), 0o600)
 
 
-def _add_spend(day, before, after, billing=None, prices=None):
+def _add_spend(day, before, after, billing=None, prices=None, before_costs=None, costs=None):
     """Add what the model totals AFTER gained over BEFORE to DAY. BILLING is None for Claude's own list prices,
-    "codex" for a Codex plan, else how the provider bills, with its PRICES by model."""
+    "codex" for a Codex plan, "recorded" for Pi's own per-message cost in COSTS, else how the provider bills,
+    with its PRICES by model."""
     for model, tokens in after.items():
         delta = _delta(before.get(model) or {}, tokens)
-        if not any(delta.values()):
+        recorded = _cost_delta(model, before_costs or {}, costs or {}) if billing == "recorded" else None
+        if not any(delta.values()) and not recorded:
             continue
         family = usage.family(model)
         spent = day.setdefault("tokens", {}).setdefault(family, dict.fromkeys(TOKEN_KINDS, 0))
         _add_kinds(spent, delta)
         price = (prices or {}).get(model)
-        cost = _cost_of(model, delta, billing, price)
+        cost = recorded if billing == "recorded" else _cost_of(model, delta, billing, price)
         if cost:
             _add_cost(day.setdefault("cost", {}), family, cost)
         if billing not in (None, "codex") or family == "other":
             _add_named(day, model, family, delta, cost, billing, price)
+
+
+def _cost_delta(model, before, after):
+    """Pi's recorded cost AFTER less BEFORE for MODEL, all of AFTER when it went down (a new transcript)."""
+    if model not in after:
+        return None
+    old, new = before.get(model), after.get(model)
+    if not isinstance(new, (int, float)) or isinstance(new, bool):
+        return None
+    if isinstance(old, (int, float)) and not isinstance(old, bool) and new >= old:
+        return round(new - old, 6)
+    return round(float(new), 6)
 
 
 def _cost_of(model, delta, billing, price):
@@ -235,8 +273,11 @@ def _add_named(day, model, family, delta, cost, billing, price):
     _add_kinds(entry["tokens"], delta)
     if cost:
         _add_cost(entry, "cost", cost)
-    if billing in ("codex", "subscription", "none"):
+    if billing in ("codex", "subscription", "none") or (billing == "recorded" and cost == 0):
         entry["none"] = True
+    elif billing == "recorded":
+        if cost is None:
+            entry.setdefault("unpriced", {})
     elif billing == "per_token" and not price:
         waiting = entry.setdefault("unpriced", {}).setdefault(model, {})
         for field, tokens in delta.items():
@@ -458,10 +499,12 @@ def _observe_turns(row, car, role):
 
 
 def _model_fields(agent, car, launched):
-    """The family and effort a session counts under. A session no agent ran in used no model, so it has neither."""
+    """The family, effort and provider kind a session counts under. A session no agent ran in used no model,
+    so it has none of them."""
     if agent == "unknown":
         return {}
-    return {"family": _session_family(agent, car, launched), "effort": _enum(launched["effort"], EFFORTS, "default")}
+    return {"family": _session_family(agent, car, launched), "effort": _enum(launched["effort"], EFFORTS, "default"),
+            "provider": _enum(launched.get("provider_kind"), PROVIDERS, "unknown")}
 
 
 def _session_family(agent, car, launched):
@@ -495,16 +538,17 @@ def _backfill(folder, day):
 
 
 def _count_folder(rows, folder, name, role, car):
-    _count_spend(rows, car, role)
+    provider = _enum(store.read_launch(folder).get("provider_kind"), PROVIDERS, "unknown")
+    _count_spend(rows, car, role, provider)
     _count_events(rows, history._archived_events(folder), name, role)
 
 
-def _count_spend(rows, car, role):
+def _count_spend(rows, car, role, provider="unknown"):
     for day, spent in (car.get("days") or {}).items():
         row = rows.get(day)
         if not (row and isinstance(spent, dict)):
             continue
-        _count_models(row, spent, role)
+        _count_models(row, spent, role, provider)
         for key, metric in SIGNAL_COUNTS:
             row.add(metric, _number(spent.get(key)), role=role)
         for key, count in _failures_by(spent.get("failures_by")).items():
@@ -514,24 +558,27 @@ def _count_spend(rows, car, role):
             row.add("error.tool_refusal", count, tool=tool)
 
 
-def _count_models(row, spent, role):
+def _count_models(row, spent, role, provider="unknown"):
     """A day's tokens and cost into ROW: each named model's under its id, the rest of its family's without one."""
     named = spent.get("models") or {}
     for family, tokens in (spent.get("tokens") or {}).items():
         mine = [e["tokens"] for e in named.values() if e.get("family") == family]
         for kind in TOKEN_KINDS:
             rest = _number(tokens.get(kind)) - sum(_number(t.get(kind)) for t in mine)
-            row.add("agent.tokens", rest, family=_enum(family, FAMILIES, "other"), role=role, kind=kind)
+            row.add("agent.tokens", rest, family=_enum(family, FAMILIES, "other"), role=role, kind=kind,
+                    provider=_enum(provider, PROVIDERS, "unknown"))
     for family, cost in (spent.get("cost") or {}).items():
         mine = sum(_number(e.get("cost")) for e in named.values() if e.get("family") == family)
         rest = round(_number(cost) - mine, 6)
-        row.add("agent.cost_usd", max(rest, 0), family=_enum(family, FAMILIES, "other"), role=role)
+        row.add("agent.cost_usd", max(rest, 0), family=_enum(family, FAMILIES, "other"), role=role,
+                provider=_enum(provider, PROVIDERS, "unknown"))
     for name, entry in named.items():
-        _count_model(row, name, entry, role)
+        _count_model(row, name, entry, role, provider)
 
 
-def _count_model(row, name, entry, role):
-    fields = {"family": _enum(entry.get("family"), FAMILIES, "other"), "role": role, **row.model_field(name)}
+def _count_model(row, name, entry, role, provider="unknown"):
+    fields = {"family": _enum(entry.get("family"), FAMILIES, "other"), "role": role,
+              "provider": _enum(provider, PROVIDERS, "unknown"), **row.model_field(name)}
     state = "unknown" if "unpriced" in entry else "none" if entry.get("none") else None
     for kind in TOKEN_KINDS:
         row.add("agent.tokens", _number(entry["tokens"].get(kind)), kind=kind, **fields, **({"price": state} if state else {}))

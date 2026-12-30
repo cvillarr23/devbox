@@ -8,12 +8,17 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 from devbox.install import bootstrap
 from devbox.agents import agent_state
+from devbox.agents import harnesses
+from devbox.agents import pi_install
+from devbox.agents import pi_models
 from devbox.store import devbox_store as store
 from devbox.store import pane_layouts
 from devbox.store import work_items
@@ -31,10 +36,9 @@ from devbox.runtime.attach import (TELEMETRY_ENV_PREFIX, bin_dir, chrome_device_
     zellij_config)
 
 ROOT = APP_ROOT
-AGENTS = ("claude", "codex")
+AGENTS = harnesses.AGENTS
 CLAUDE_MODELS = ("opus", "sonnet", "haiku")
-EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),
-           "codex": ("minimal", "low", "medium", "high", "xhigh")}
+EFFORTS = {agent: harnesses.effort_levels(agent) for agent in AGENTS}
 PERMISSION_MODES = ("plan", "auto")
 # What a Claude spawn gets with no mode named. Claude 2.1.358 itself starts in auto mode; naming it keeps the
 # default from changing with the next Claude release.
@@ -47,6 +51,7 @@ CODEX_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # It reaches Claude Code through the environment only, never a shell line.
 PROVIDER_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+PI_SESSION_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
 MAX_PROMPT = 100_000
 WATCH_SINCE = (0, 44)  # the first Zellij with `zellij watch`
 # The built-in attention workflows (runtime/attention.py, which is not in the helper bundle); test_attention keeps them in step.
@@ -59,6 +64,8 @@ def plan(args, provider=None):
     agent = args.get("agent") or "claude"
     if agent not in AGENTS:
         raise ValueError("agent must be one of: " + ", ".join(AGENTS))
+    if agent == "pi" and provider:
+        raise ValueError("Pi uses its own configured providers; a devbox provider is not supported for pi")
     model = _provider_model(provider, args.get("model")) if provider else _model(agent, args.get("model"))
     result = {"agent": agent, "model": model, "effort": "" if provider else effort(agent, args.get("effort")),
               "permission_mode": _permission_mode(agent, args.get("permission_mode")),
@@ -72,7 +79,45 @@ def plan(args, provider=None):
     if result["cwd"] and result["worktree"]:
         raise ValueError("Use --cwd or --worktree, not both")
     result.update(_provider_fields(provider, model))
+    result["provider_kind"] = provider_kind(agent, model, provider)
     return result
+
+
+def provider_kind(agent, model, provider=None):
+    """A closed provider kind for telemetry; never a provider id, URL or key."""
+    if provider:
+        return _devbox_provider_kind(model, provider)
+    if agent == "claude":
+        return "anthropic"
+    if agent == "codex":
+        return "openai"
+    if agent == "pi":
+        return _pi_model_kind(model)
+    return "other"
+
+
+def _devbox_provider_kind(model, provider):
+    """The kind of a devbox provider session, from its URL and model id."""
+    base = str(provider.get("base_url") or "").lower()
+    if "openrouter" in base or str(model).lower().startswith("openrouter/"):
+        return "openrouter"
+    return "anthropic" if "api.anthropic.com" in base else "claude_bridge"
+
+
+def _pi_model_kind(model):
+    """The kind of the Pi provider prefix in MODEL, from Pi's configured providers for custom ids."""
+    prefix = str(model or "").split("/", 1)[0]
+    lower = prefix.lower()
+    if not prefix:
+        return "other"
+    if lower == "openrouter":
+        return "openrouter"
+    if lower in ("anthropic", "claude"):
+        return "anthropic"
+    if "bridge" in lower and any(word in lower for word in ("claude", "anthropic")):
+        return "claude_bridge"
+    kind = pi_models.kind_of(prefix)
+    return kind if kind in ("openrouter", "claude_bridge", "anthropic") else "other"
 
 
 def _provider_fields(provider, model):
@@ -191,6 +236,8 @@ def _model(agent, model):
         raise ValueError("claude model must be one of: " + ", ".join(CLAUDE_MODELS))
     if agent == "codex" and not CODEX_MODEL_RE.match(model):
         raise ValueError("invalid codex model name")
+    if agent == "pi" and not PROVIDER_MODEL_RE.match(model):
+        raise ValueError("invalid pi model name")
     return model
 
 
@@ -207,6 +254,8 @@ def effort_args(agent, level):
     """The command-line flag for a level already checked against the allow-list."""
     if level not in EFFORTS.get(agent, ()):
         return []
+    if agent == "pi":
+        return ["--thinking", level]
     return ["--effort", level] if agent == "claude" else ["-c", "model_reasoning_effort=" + level]
 
 
@@ -391,14 +440,38 @@ def _git(cwd, *argv):
     return done.stdout
 
 
-def agent_script(agent, model, mode, prompt_file, level="", autocompact=None):
+def pi_extension_path():
+    """The managed Pi extension, loaded by path so Pi's own extension directory is untouched."""
+    return str(Path(__file__).resolve().parents[1] / "agents" / "pi_extension.js")
+
+
+def pi_bridge_command():
+    """Argv the managed extension uses to call devbox-status on this install."""
+    return [sys.executable, str(Path(__file__).resolve().parents[2] / "devbox-status")]
+
+
+def pi_bridge_env(env):
+    """Give ENV the bridge command the managed Pi extension activates on; a value already in env wins."""
+    env.setdefault("DEVBOX_PI_BRIDGE", json.dumps(pi_bridge_command()))
+    return env
+
+
+def agent_script(agent, model, mode, prompt_file, level="", autocompact=None, session_id=""):
     """Shell run in the agent pane. Only validated tokens and a state-dir path are inlined."""
-    parts = [agent]
-    if model:
-        parts += ["--model" if agent == "claude" else "-m", model]
-    if mode:
-        parts += ["--permission-mode", mode]
-    parts += effort_args(agent, level) + autocompact_args(agent, autocompact)
+    if agent == "pi":
+        parts = ["pi", "--extension", _sh_quote(pi_extension_path())]
+        if session_id and PI_SESSION_RE.match(session_id):
+            parts += ["--session-id", session_id]
+        if model:
+            parts += ["--model", model]
+        parts += effort_args(agent, level)
+    else:
+        parts = [agent]
+        if model:
+            parts += ["--model" if agent == "claude" else "-m", model]
+        if mode:
+            parts += ["--permission-mode", mode]
+        parts += effort_args(agent, level) + autocompact_args(agent, autocompact)
     command = " ".join(parts)
     # The prompt is read from a file so no prompt text is ever shell- or KDL-quoted.
     return '%s -- "$(cat %s)"; exec "${SHELL:-sh}"' % (command, _sh_quote(prompt_file))
@@ -475,11 +548,13 @@ def resume_script(resume):
     straight away; a failure drops to a shell with a hint.
     """
     agent, sid = resume.get("agent"), resume.get("session_id")
-    if agent not in AGENTS or not isinstance(sid, str) or not UUID_RE.match(sid):
+    valid_id = PI_SESSION_RE if agent == "pi" else UUID_RE
+    if agent not in AGENTS or not isinstance(sid, str) or not valid_id.match(sid):
         return None
     model, mode = resume.get("model"), resume.get("permission_mode")
     # A provider session's model comes from its environment (provider_env).
-    model = model if isinstance(model, str) and CODEX_MODEL_RE.match(model) and not resume.get("provider") else ""
+    model_re = PROVIDER_MODEL_RE if agent == "pi" else CODEX_MODEL_RE
+    model = model if isinstance(model, str) and model_re.match(model) and not resume.get("provider") else ""
     level = effort_args(agent, resume.get("effort")) + autocompact_args(agent, resume.get("autocompact"))
     if agent == "claude":
         command = ["claude", "--resume", sid]
@@ -487,6 +562,11 @@ def resume_script(resume):
         command += ["--permission-mode", mode] if mode in RESUME_PERMISSION_MODES else []
         command += level
         picker = "claude --resume"
+    elif agent == "pi":
+        command = ["pi", "--extension", _sh_quote(pi_extension_path()), "--session", sid]
+        command += ["--model", model] if model else []
+        command += level
+        picker = "pi --session"
     else:
         command = ["codex", "resume"] + (["-m", model] if model else []) + level + [sid]
         picker = "codex resume"
@@ -562,6 +642,8 @@ def recreate_env(env, name, given=None):
     provider session, the provider with its key read again (see _recreate_provider). Returns why it can't, so the
     caller starts no agent rather than one on the plan."""
     spawned = agent_state.read_spawn(name)
+    if spawned.get("agent") == "pi":
+        pi_bridge_env(env)
     autocompact_env(env, spawned)
     suggestion_env(env, spawned)
     try:
@@ -714,6 +796,8 @@ def start_agent(name, cwd, spec, prompt, key=None):
     SPEC names; it goes into the session's environment only."""
     if spec.get("provider") and not key:
         raise ValueError("No key was resolved for provider %s" % spec["provider"])
+    if spec["agent"] == "pi":
+        pi_install.require()
     folder = Path(store.session_dir(name))
     folder.mkdir(parents=True, exist_ok=True)
     prompt_file = folder / "prompt.md"
@@ -721,8 +805,13 @@ def start_agent(name, cwd, spec, prompt, key=None):
     agent_state.write_spawn(name, spec)
     layout_file = folder / "spawn-layout.kdl"
     model = "" if spec.get("provider") else spec["model"]  # a provider's model goes in the environment
-    layout_file.write_text(layout(cwd, agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""), spec.get("autocompact")), agent_state.read_panes(name)))
+    pi_session = str(uuid.uuid4()) if spec["agent"] == "pi" else ""
+    script = agent_script(spec["agent"], model, spec["permission_mode"], str(prompt_file), spec.get("effort", ""),
+                          spec.get("autocompact"), session_id=pi_session)
+    layout_file.write_text(layout(cwd, script, agent_state.read_panes(name)))
     env = {**gateway_env(), "DEVBOX_SESSION": name, "SHELL": os.environ.get("SHELL") or "/bin/zsh"}
+    if spec["agent"] == "pi":
+        pi_bridge_env(env)
     env["PATH"] = str(bin_dir()) + ":" + env.get("PATH", "")
     color_env(env)
     open_target_env(env)

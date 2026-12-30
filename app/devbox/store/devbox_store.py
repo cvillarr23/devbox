@@ -564,7 +564,7 @@ def append_notes(name, text):
     return _version(new)
 
 
-LAUNCH_KEYS = ("agent", "model", "effort")
+LAUNCH_KEYS = ("agent", "model", "effort", "provider_kind")
 
 
 def write_launch(name, spec):
@@ -576,7 +576,7 @@ def write_launch(name, spec):
 
 
 def read_launch(folder):
-    """{agent, model, effort} of the session in FOLDER, live or archived, each "" when nothing recorded it. What
+    """{agent, model, effort, provider_kind} of the session in FOLDER, live or archived, each "" when nothing recorded it. What
     the hooks saw (resume.json) goes before what the spawn asked for."""
     records = [_load(os.path.join(folder, f), {}) for f in ("resume.json", "launch.json", "spawn.json")]
     return {k: next((r[k] for r in records if _text(r.get(k))), "") for k in LAUNCH_KEYS}

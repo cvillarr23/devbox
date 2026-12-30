@@ -734,3 +734,68 @@ def test_the_row_that_leaves_holds_no_model_id():
     assert counter(sent, 'agent.cost_usd', family='sonnet-4') == 5.0
     with pytest.raises(Exception):
         telemetry_catalog.validate_row(row)
+
+
+def pi_status(costs, sid='p1', tokens=None):
+    full = dict.fromkeys(('input', 'output', 'read', 'write_5m', 'write_1h'), 0)
+    full.update(tokens or {'input': 100, 'output': 10})
+    models = {model: {'totals': dict(full), 'cost': cost} for model, cost in costs.items()}
+    return {'agents': [{'agent': 'pi', 'session_id': sid, 'updated_at': 1}],
+            'usage': {'agent': 'pi', 'model': next(iter(costs)), 'models': models, 'totals': dict(full)}}
+
+
+def test_pi_observation_records_its_own_costs_and_billing_kind():
+    obs = stats.observation(pi_status({'openrouter/model-a': 0.25}))
+    assert obs['agent'] == 'pi'
+    conv = obs['convs']['p1']
+    assert conv['billing'] == 'recorded' and conv['costs'] == {'openrouter/model-a': 0.25}
+    assert conv['models']['openrouter/model-a']['input'] == 100
+
+
+def test_pi_recorded_cost_is_deltaed_and_resets_when_a_transcript_restarts():
+    recorded('pi', pi_status({'openrouter/model-a': 0.10}, tokens={'input': 100, 'output': 10}))
+    recorded('pi', pi_status({'openrouter/model-a': 0.25}, tokens={'input': 300, 'output': 30}), now=NOW + 1)
+    day = sidecar('pi')['days'][TODAY]
+    assert day['cost']['other'] == pytest.approx(0.25)
+    assert day['tokens']['other']['input'] == 300 and day['tokens']['other']['write'] == 0
+    recorded('pi', pi_status({'openrouter/model-a': 0.05}, tokens={'input': 20, 'output': 2}), now=NOW + 2)
+    day = sidecar('pi')['days'][TODAY]
+    assert day['cost']['other'] == pytest.approx(0.30)
+    assert day['tokens']['other']['input'] == 320 and day['tokens']['other']['output'] == 32
+    assert sidecar('pi')['convs']['p1']['costs'] == {'openrouter/model-a': 0.05}
+
+
+def test_pi_zero_recorded_cost_is_none_and_missing_cost_is_unpriced():
+    recorded('free', pi_status({'openrouter/free': 0.0}))
+    cost = stats.report(1, now=NOW)['summary']['cost']
+    assert cost['usd'] == 0 and cost['by_family'] == {}
+    assert cost['unpriced'] == {'openrouter/free': 'none'}
+    assert cost['tokens']['openrouter/free']['input'] == 100
+
+    recorded('unknown', pi_status({'openrouter/mystery': None}))
+    cost = stats.report(1, now=NOW)['summary']['cost']
+    assert cost['usd'] == 0 and cost['unpriced'] == {'openrouter/free': 'none', 'openrouter/mystery': 'unknown'}
+    assert cost['tokens']['openrouter/mystery']['output'] == 10
+
+
+def test_a_pi_session_counts_under_its_agent_effort_and_provider_kind():
+    launch = {'agent': 'pi', 'model': 'openrouter/model-a', 'effort': 'off', 'provider_kind': 'openrouter'}
+    tokens = {'input': 100, 'output': 10, 'read': 0, 'write': 0}
+    sidecar = {'agent': 'pi', 'env_type': 'local', 'days': {YESTERDAY: {
+        'tokens': {'other': tokens},
+        'cost': {'other': 1.25},
+        'models': {'openrouter/model-a': {'family': 'other', 'tokens': tokens, 'cost': 1.25}}}}}
+    archived('pi-session', NOW - DAY, 600, resume={'agent': 'pi', 'session_id': 'p9', 'model': 'openrouter/model-a'},
+             launch=launch, sidecar=sidecar)
+    found = stats.report(2, now=NOW)
+    row = found['days'][0]
+    assert counter(row, 'agent.session', role='worker', agent='pi', env_type='local', family='other',
+                   effort='off', provider='openrouter') == 1
+    assert counter(row, 'agent.cost_usd', family='other', role='worker', provider='openrouter') == 1.25
+    assert counter(row, 'agent.tokens', family='other', role='worker', kind='input', provider='openrouter') == 100
+    assert found['summary']['sessions']['by_agent'] == {'pi': 1}
+    sent = telemetry_scrub.public_row(row)
+    assert telemetry_catalog.validate_row(sent) == sent
+    assert 'openrouter/model-a' not in json.dumps(sent)
+    assert counter(sent, 'agent.session', agent='pi', provider='openrouter') == 1
+    assert counter(sent, 'agent.cost_usd', family='other', provider='openrouter') == 1.25

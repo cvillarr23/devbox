@@ -189,6 +189,34 @@ def test_an_unknown_agent_that_is_idle_is_typed_the_cli_hint(tmp_path, monkeypat
 
 def test_an_agent_maps_to_its_adapter_and_anything_else_to_cli_only():
     assert adapters.for_agent('claude').name == 'claude' and adapters.for_agent('codex').name == 'codex'
+    assert adapters.for_agent('pi').name == 'pi'
     assert adapters.for_agent('aider') is adapters.for_agent(None) is adapters.ADAPTERS[adapters.CLI_ONLY]
     assert adapters.for_agent('codex').best() == 'prompt' and adapters.for_agent('aider').best() == 'cli'
     assert adapters.for_agent('aider').best(('mcp', 'type')) == 'type'
+
+
+def test_pi_uses_boundary_delivery_with_the_same_rendering_as_hooks(utc):
+    pi = adapters.for_agent('pi')
+    assert pi.boundaries == frozenset(('start', 'prompt', 'settle'))
+    assert pi.best() == 'prompt' and pi.best(('mcp',)) is None and pi.best(('cli', 'type')) == 'cli'
+    assert adapters.pickup(['pi']) == 'prompt' and adapters.wake_line(wakes(('pm', 'question')), ['pi']) == (
+        '1 devbox message from pm (question)')
+    envelopes = [messages.envelope({'id': 1, 'at': 0, 'kind': 'question', 'body': 'A or B?', 'from': SENDER}),
+                 messages.envelope({'id': 2, 'at': 0, 'kind': 'update', 'body': 'fyi', 'from': SENDER})]
+    text, delivered, hold = pi.boundary_output('start', envelopes, 'state text')
+    assert text.startswith('state text\n') and delivered == envelopes and hold is False
+    assert pi.boundary_output('prompt', []) == (None, [], False)
+    text, delivered, hold = pi.boundary_output('settle', envelopes, None, 'journal reminder')
+    assert delivered == [envelopes[0]] and hold is True
+    assert text.startswith(adapters.STOP_REASON) and 'journal reminder' in text and 'fyi' not in text
+    text, delivered, hold = pi.boundary_output('settle', envelopes[1:], None, None)
+    assert (text, delivered, hold) == (None, [], False)
+    text, delivered, hold = pi.boundary_output('settle', [], None, 'journal reminder')
+    assert text == 'journal reminder' and delivered == [] and hold is True
+    assert pi.boundary_output('other', envelopes) == (None, [], False)
+
+
+def test_pi_hook_channels_still_render_for_documentation_and_cli_pickup():
+    assert adapters.for_agent('pi').channels == frozenset(('prompt', 'start', 'stop', 'cli', 'type'))
+    assert adapters.pickup(['pi', 'aider']) == 'cli'
+    assert adapters.wake_line(wakes(('pm', 'question')), ['pi', 'aider']).endswith(': run devbox-msg inbox --unread')
