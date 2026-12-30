@@ -35,7 +35,8 @@ GATEWAY = ('deploy/devbox', 'devbox')
 WORKERS = ('deploy/devbox-workers', 'workers')
 SNAPSHOT = 'release-gate-snapshot'
 CANARIES = {'gate-claude': {'agent': 'claude', 'model': 'haiku', 'prompt': 'Reply with OK and nothing else.'},
-            'gate-shell': None}
+            'gate-shell': None,
+            'gate-pi': {'agent': 'pi', 'prompt': 'Reply with OK and nothing else.'}}
 API = 'https://api.github.com'
 DEVBOX = 'cvillarr23/devbox'
 HOMELAB = 'cvillarr23/homelab-deployment'
@@ -44,10 +45,11 @@ TRIAL_APP = 'argo-controllers/devbox-trial.yaml'
 TRIAL_BACKUP = 'apps/devbox-trial-backup/cronjobs.yaml'
 VERSION_RE = re.compile(r'^v?\d+\.\d+\.\d+$')
 
-# Runs in the workers pod: each session's remembered Claude conversation, and the conversation
-# each running claude process resumed, by the zellij session it runs in.
+# Runs in the workers pod: each session's remembered Claude or Pi conversation, the conversation
+# each running agent process resumed, by the zellij session it runs in, and whether Pi exists.
 PROBE = r'''
-import json, os
+import json, os, shutil
+from pathlib import Path
 root = os.path.join(os.environ.get("DEVBOX_STATE_DIR", "/data"), "sessions")
 remembered, running = {}, {}
 for name in os.listdir(root):
@@ -55,19 +57,47 @@ for name in os.listdir(root):
         r = json.load(open(os.path.join(root, name, "resume.json")))
     except (OSError, ValueError):
         continue
-    if r.get("agent") == "claude" and r.get("session_id"):
+    if r.get("agent") in ("claude", "pi") and r.get("session_id"):
         remembered[name] = r["session_id"]
+def agent_of(argv):
+    base = os.path.basename(argv[0]) if argv else ""
+    if base in ("claude", "pi"):
+        return base
+    if base in ("node", "nodejs") and len(argv) > 1:
+        script = argv[1]
+        if "/@anthropic-ai/claude-code/" in script:
+            return "claude"
+        if ("/@earendil-works/pi-coding-agent/" in script or script.endswith("/node_modules/.bin/pi")
+                or "/pi/agent/install/" in script):
+            return "pi"
+    return ""
+def resumed_of(argv, agent):
+    if agent == "claude":
+        return argv[argv.index("--resume") + 1] if "--resume" in argv[:-1] else ""
+    for flag in ("--session", "--session-id"):
+        if flag in argv:
+            following = argv[argv.index(flag) + 1:]
+            if following and not following[0].startswith("-"):
+                return following[0]
+        for arg in argv[1:]:
+            if arg.startswith(flag + "="):
+                return arg.split("=", 1)[1]
+    return ""
 for pid in filter(str.isdigit, os.listdir("/proc")):
     try:
         argv = open("/proc/%s/cmdline" % pid, "rb").read().decode().split("\0")
         env = dict(e.split("=", 1) for e in open("/proc/%s/environ" % pid, "rb").read().decode().split("\0") if "=" in e)
     except (OSError, UnicodeDecodeError):
         continue
-    if os.path.basename(argv[0]) != "claude" or "ZELLIJ_SESSION_NAME" not in env:
+    agent = agent_of(argv)
+    if not agent or "ZELLIJ_SESSION_NAME" not in env:
         continue
-    resumed = argv[argv.index("--resume") + 1] if "--resume" in argv[:-1] else ""
-    running.setdefault(env["ZELLIJ_SESSION_NAME"], []).append(resumed)
-print(json.dumps({"remembered": remembered, "running": running}))
+    running.setdefault(env["ZELLIJ_SESSION_NAME"], []).append(resumed_of(argv, agent))
+pi = shutil.which("pi")
+if not pi:
+    local = Path(os.path.expanduser("~/.pi/agent/bin/pi"))
+    pi = str(local) if local.is_file() and os.access(local, os.X_OK) else ""
+print(json.dumps({"remembered": remembered, "running": running, "pi": bool(pi)}))
 '''
 
 
@@ -102,10 +132,16 @@ def probe():
 
 # ---- snapshot ----
 
-def ensure_canaries(live):
-    """Start the canary sessions that are missing: one Claude conversation and one plain shell, so
-    the gate never passes on a devbox-dev that happens to have no sessions."""
-    for name, spawn in CANARIES.items():
+def canaries_for(found):
+    """The canaries to run: Claude, a shell, and Pi when the workers pod has Pi installed."""
+    return {name: spawn for name, spawn in CANARIES.items() if name != 'gate-pi' or found.get('pi')}
+
+
+def ensure_canaries(live, canaries=None):
+    """Start the canary sessions that are missing: one Claude conversation, one plain shell and,
+    when Pi is installed, one Pi conversation, so the gate never passes on a devbox-dev that
+    happens to have no sessions."""
+    for name, spawn in (CANARIES if canaries is None else canaries).items():
         if name in live:
             continue
         if spawn:
@@ -127,14 +163,16 @@ def recorded(live, found):
 
 
 def take_snapshot(wait=120):
-    """Record the sessions once each canary is connected and the Claude canary has a conversation."""
-    ensure_canaries(live_sessions())
+    """Record the sessions once each canary is connected and its agent has a conversation."""
+    canaries = canaries_for(probe())
+    ensure_canaries(live_sessions(), canaries)
     deadline = time.time() + wait
     while True:
         live, found = live_sessions(), probe()
         sessions = recorded(live, found)
         ready = {s['name']: s for s in sessions}
-        if all(n in ready for n in CANARIES) and ready['gate-claude']['conversation']:
+        if (all(n in ready for n in canaries) and ready['gate-claude']['conversation']
+                and ('gate-pi' not in canaries or ready['gate-pi']['conversation'])):
             return {'taken_at': int(time.time()), 'version': about_version(), 'sessions': sessions}
         if time.time() > deadline:
             raise SystemExit('release-gate: the canary sessions did not come up: %s' % sorted(ready))
@@ -277,7 +315,7 @@ def trial_body(tag, release, snapshot):
     note = ('\n\ndevbox-dev went straight from %s to %s, so %s never ran there on its own; this gate covers '
             'their changes together.' % (snapshot.get('version'), tag, ', '.join(skipped))) if skipped else ''
     return ('Rolls devbox-trial to devbox %s. The release gate passed on devbox-dev: %d sessions (%s) came back '
-            'connected after the restart from %s, and every Claude session resumed its conversation.%s\n\n'
+            'connected after the restart from %s, and every Claude or Pi session resumed its conversation.%s\n\n'
             '## Release notes\n\n%s\n\nOpened by the devbox-dev release gate (devbox `app/devbox/install/release_gate.py`). '
             'Merging it restarts devbox-trial.' % (tag, len(snapshot['sessions']), names,
                                                    snapshot.get('version') or 'the previous release', note,

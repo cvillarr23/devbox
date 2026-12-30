@@ -955,9 +955,9 @@ async def session(request):
         configured = rt.targets.get(entry['environment'])
         if entry['connection'] == 'connected' and (configured is None or not _same_target(entry['target'], configured)):
             raise ValueError('Its environment was retargeted; kill the session and start a new one')  # ensure() would record the new host
-        rt.cancel_restore(name)  # the manual reconnect replaces any automatic retry
         await rt.disconnect(name)
         await rt.ensure(name, entry['environment'], entry['cwd'], expect_target=entry['target'])
+        rt.cancel_restore(name)  # a successful manual reconnect replaces any automatic retry
         return web.json_response(public_entry(rt, name))
     if action == 'meta':
         if method == 'GET':

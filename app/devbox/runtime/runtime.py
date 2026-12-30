@@ -553,8 +553,8 @@ class Runtime:
                     await self.sync_hook_state(name, remote)  # before the agent resumes, so its SessionStart has it
                 await self._send_panes(name, remote, panes)  # before anything there creates the session
                 recorded = (old or {}).get('provider')
-                if restoring or recorded:  # attach alone would resume it from the target's own record
-                    await self._ensure_remote_session(name, remote, cwd, recorded, target)
+                if old or restoring:  # a new spawn makes its zellij itself; reconnect and restore resume it first
+                    await self._ensure_remote_session(name, remote, cwd, recorded, target, strict=restoring)
             recorded = old['port'] if old else None
             if recorded:
                 await terminal_ports.wait_free(recorded)
@@ -628,13 +628,14 @@ class Runtime:
         except Exception as exc:
             print('Could not send the pane layout of %s to its target: %s' % (name, exc), flush=True)
 
-    async def _ensure_remote_session(self, name, remote, cwd, recorded=None, environment=None):
+    async def _ensure_remote_session(self, name, remote, cwd, recorded=None, environment=None, strict=False):
         """Recreate NAME's zellij on its target without a viewer, resuming its agent, on RECORDED, the provider
         in the gateway's entry, when the helper can take it (see _provider_session).
 
         A helper from before the ensure-session operation answers 'Unknown remote
         operation'; then the viewer's attach creates the session, as it always did.
-        A failed create is logged only, so the terminal still connects.
+        Outside a restore a failed create is logged only, so the terminal still connects;
+        STRICT raises instead, so automatic restore retries rather than leaving no zellij.
         """
         request = {'operation': 'ensure-session', 'session': name, 'cwd': cwd}
         try:
@@ -642,8 +643,11 @@ class Runtime:
                 request['provider_session'] = await self._provider_session(recorded, environment, remote)
             await remote.call(request, timeout=45)
         except Exception as exc:
-            if 'Unknown remote operation' not in str(exc):
-                print('Could not recreate remote session %s on its target: %s' % (name, exc), flush=True)
+            if 'Unknown remote operation' in str(exc):
+                return
+            if strict:
+                raise
+            print('Could not recreate remote session %s on its target: %s' % (name, exc), flush=True)
 
     async def restore(self):
         """Bring back every session that was connected before the restart.
