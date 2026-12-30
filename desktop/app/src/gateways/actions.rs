@@ -108,7 +108,8 @@ impl Gateways {
         })
     }
 
-    pub(super) fn named(&self, id: &str, uid: &str) -> Result<(Gateway, String), Problem> {
+    /// The client of a session's gateway, and the name that the session has now.
+    pub fn named(&self, id: &str, uid: &str) -> Result<(Gateway, String), Problem> {
         let name = self.with_state(id, |state| state.get(uid).map(|node| node.name.clone()));
         let name = name.ok_or(Problem::Removed)?.ok_or(Problem::Ended)?;
         Ok((self.connected(id)?, name))

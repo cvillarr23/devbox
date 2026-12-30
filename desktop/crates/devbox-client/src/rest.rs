@@ -12,8 +12,8 @@ use url::Url;
 use crate::error::Error;
 use crate::gateway::{Answer, Gateway};
 use crate::model::{
-    Attention, Delivery, Environment, Info, Lease, Message, MessageKind, Session, Spawned, Status,
-    Workflow,
+    Attention, Delivery, Environment, Info, Lease, Link, Message, MessageKind, Session, Spawned,
+    Status, Workflow,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -335,6 +335,16 @@ impl Gateway {
         self.get(url).await
     }
 
+    /// The links that wait in a session. Only an `active` viewer can claim one, and being active takes nothing
+    /// from the others.
+    pub async fn links(&self, name: &str, viewer: &str, active: bool) -> Result<Vec<Link>, Error> {
+        let mut url = self.session_url(name, &["links"])?;
+        url.query_pairs_mut()
+            .append_pair("viewer", viewer)
+            .append_pair("active", if active { "1" } else { "0" });
+        field(self.get(url).await?, "links")
+    }
+
     /// Claims a link for 30 seconds and gives its address, or `None` when another viewer has it. `viewer`
     /// is an id that the caller picks and keeps.
     pub async fn claim_link(
@@ -421,6 +431,7 @@ fn set(body: &mut Value, key: &str, value: Option<impl Into<Value>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::LinkStatus;
     use crate::testing::{TOKEN, serve};
 
     fn ok(body: Value) -> (u16, String) {
@@ -556,6 +567,26 @@ mod tests {
         assert_eq!(opened.await, Ok(()));
         let expected = json!({"id": "l1", "viewer": "v", "status": "opened"});
         assert_eq!(sent(&server.requests().await[2]), expected);
+    }
+
+    #[tokio::test]
+    async fn the_links_of_a_session_say_which_can_be_claimed() {
+        let server = serve(vec![ok(json!({
+            "links": [
+                {"id": "l1", "session": "a", "url": "https://example.com", "status": "pending", "can_claim": true},
+                {"id": "l2", "session": "a", "url": "https://example.org", "status": "blocked", "can_claim": false},
+            ],
+            "browser": {"running": false, "available": true},
+        }))])
+        .await;
+        let links = server.gateway.links("a", "v 1", true).await.unwrap();
+        let first = &links[0];
+        assert_eq!((first.id.as_str(), first.can_claim), ("l1", true));
+        assert_eq!(first.status, LinkStatus::Pending);
+        assert_eq!(links[1].status, LinkStatus::Blocked);
+        let request = &server.requests().await[0];
+        let path = "GET /api/sessions/a/links?viewer=v+1&active=1 ";
+        assert!(request.starts_with(path), "{request}");
     }
 
     #[test]

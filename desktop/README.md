@@ -14,6 +14,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/layout/` | The window's tabs, splits and panes: the layout as data and the operations on it, the file that keeps it, its keys and what draws it. Only `core.js` talks to the Rust core |
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
+| `app/ui/links/`, `app/src/links*` | The links that agents open. The Rust side claims, checks and opens them; the page reports which sessions are in a pane and shows the toasts |
 | `app/src/control*`, `crates/cli/` | The [control socket](docs/control.md) for scripts, and the `devbox-desktop` command that uses it. The crate holds the protocol that both share |
 | `app/src/menu_bar*` | The menu bar item, the closed window and the single instance. The page has no part in it |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
@@ -199,6 +200,17 @@ The message button in a pane's header shows the session's messages in the place 
 | Notifications | Only from an `.app` bundle (`npx tauri build --debug --bundles app`), which is signed ad hoc. macOS asks once whether to allow them | Through the desktop's notification service (`org.freedesktop.Notifications`). A click needs a service that supports actions |
 | Badge | On the Dock icon | Only on launchers with the Unity launcher API, with `libunity` installed |
 
+## Links from agents
+
+When an agent runs `devbox-open` with a link for you, the app opens it in your default browser and shows a toast with the session, the address and **Copy**.
+
+- A link opens in one place. The gateway gives it to the first viewer that claims it, so with the dashboard open on the same session either the dashboard or the app opens it, never both.
+- The app claims links for the sessions in a pane of any tab. **Open links from agents** in Settings → General makes that all sessions.
+- Only `http` and `https` addresses without a name or password open. The app checks that itself, whatever the gateway sent.
+- Links open for as long as the app runs, also with its window closed.
+- When the browser doesn't start, the toast says why and has **Open**. A toast never takes the focus, and one for a link that opened goes away after 12 seconds.
+- A script can't open a link through the app: the control socket has no method for it.
+
 ## Scripts
 
 `devbox-desktop` without a command opens the app. With one it asks the app that is running:
@@ -235,11 +247,11 @@ Linux shows the item through `libayatana-appindicator3`, which the `.deb` and th
 
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout, and **Answer prompts on cards**, and has **Quit Devbox Desktop**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows; the Keymap section lists the active bindings and the file's problems and has Reload and Keyboard shortcuts. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on** (Overview or the last layout), **Answer prompts on cards**, and **Open links from agents**, and has **Quit Devbox Desktop**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows; the Keymap section lists the active bindings and the file's problems and has Reload and Keyboard shortcuts. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 
-`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's settings are in `[startup]` as `open_on` (`overview`, the default, or `last-session`) and in `[prompts]` as `show_cards` (`true` by default); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`; the Notifications section's are in `[notifications]`, as `quiet_from`, `quiet_to` (`HH:MM` local time, both or no quiet hours) and `muted` (gateway ids). A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
+`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's settings are in `[startup]` as `open_on` (`overview`, the default, or `last-session`) in `[prompts]` as `show_cards` (`true` by default) and in `[links]` as `claim_for` (`panes`, the default, or `all`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`; the Notifications section's are in `[notifications]`, as `quiet_from`, `quiet_to` (`HH:MM` local time, both or no quiet hours) and `muted` (gateway ids). `[links]` also has `viewer`, the id that the app claims links with, made on the first start. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
 
 With **Open the app on** set to the last layout (`last-session` in the file), a launch shows the saved tabs and panes, and the Overview when there is nothing in them. It waits for no gateway: each pane says how its session is.
 

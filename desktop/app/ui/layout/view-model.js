@@ -4,7 +4,7 @@ import {onScreen, sessionKey} from './layout-model.js';
 import {panesOf} from './layout-tree.js';
 
 const panesIn = (layout) => layout.tabs.flatMap((tab) => panesOf(tab.root));
-const keysIn = (layout) => panesIn(layout).flatMap((pane) => (pane.session ? [sessionKey(pane.session)] : []));
+const keysIn = (layout) => sessionsIn(layout).map(sessionKey);
 
 /** Whether the panes are drawn: not before the launch view is picked, nor under the Overview or Settings. */
 export const panesShown = ({starting, view, settingsSection}) =>
@@ -12,6 +12,9 @@ export const panesShown = ({starting, view, settingsSection}) =>
 
 /** The session of the current tab's focused pane, or null while the panes are not SHOWN. */
 export const focusedSession = (layout, shown) => (shown && layout ? focusedPane(layout).session : null);
+
+/** The sessions in a pane of any tab. */
+export const sessionsIn = (layout) => panesIn(layout).flatMap((pane) => (pane.session ? [pane.session] : []));
 
 /** The sessions of the panes in view. */
 export function onScreenSessions(layout) {

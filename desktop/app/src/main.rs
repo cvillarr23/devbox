@@ -7,6 +7,7 @@ mod frame_time;
 mod gateways;
 mod keymap;
 mod layout;
+mod links;
 mod menu_bar;
 mod settings;
 mod terminal;
@@ -85,6 +86,10 @@ fn main() -> ExitCode {
             attention::notification_permission,
             control::page::control_watch,
             control::page::control_reply,
+            links::links_shown,
+            links::link_open,
+            links::link_settings,
+            links::link_settings_save,
             clipboard::clipboard_read,
             clipboard::clipboard_write,
             frame_time::frame_time,
@@ -172,13 +177,14 @@ fn open_gateways(config: PathBuf) -> Gateways {
     tauri::async_runtime::block_on(async { Gateways::open(config.join("gateways.toml")) })
 }
 
-/// The CSP check notifies nobody: it must not ask the user for a permission.
+/// The CSP check notifies nobody and opens no link: it must not ask the user for a permission.
 fn start_attention(app: &App) {
     #[cfg(debug_assertions)]
     if csp_check::is_on() {
         return;
     }
     attention::start(app.handle());
+    links::start(app.handle());
     menu_bar::start(app.handle());
 }
 

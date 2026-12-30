@@ -22,6 +22,7 @@
 //! | [`Gateway::send_message`] | `POST /api/sessions/{name}/messages` |
 //! | [`Gateway::messages`] | `GET /api/sessions/{name}/messages` |
 //! | [`Gateway::environments`] | `GET /api/environments` |
+//! | [`Gateway::links`] | `GET /api/sessions/{name}/links` |
 //! | [`Gateway::claim_link`] | `POST /api/sessions/{name}/links/claim` |
 //! | [`Gateway::ack_link`] | `POST /api/sessions/{name}/links/ack` |
 //! | [`Gateway::typing`] | `POST /api/sessions/{name}/typing` |
