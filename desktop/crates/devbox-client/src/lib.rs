@@ -32,6 +32,9 @@
 //! | [`Gateway::stop_browser`] | `DELETE /api/browser` |
 //! | [`Gateway::open_port`] | `POST /api/sessions/{name}/ports/{port}/open` |
 //! | [`Gateway::events`] | `GET /api/events` |
+//! | [`Gateway::panel`] | the routes of [`PanelRequest`] below `/api/sessions/{name}` |
+//! | [`Gateway::widget_scripts`] | `GET /api/widgets` |
+//! | [`Gateway::default_widget_layouts`] | `GET /api/settings` |
 //! | [`Gateway::viewers`] | `GET /api/viewers`, a websocket |
 //! | [`Gateway::terminal`] | `/s/{uid}/ws`, a websocket |
 //! | [`Gateway::screen`] | `/browser/websockify`, a websocket |
@@ -50,6 +53,7 @@ mod error;
 mod events;
 mod gateway;
 pub mod model;
+mod panel;
 mod probe;
 mod relay;
 mod rest;
@@ -67,6 +71,7 @@ pub use error::Error;
 pub use events::{Event, Events, StreamStatus};
 pub use gateway::{Auth, Gateway, Secret};
 pub use model::{Info, Node, Session, ViewerStates, Viewing};
+pub use panel::{PanelAnswer, PanelRequest};
 pub use probe::{SignIn, probe};
 pub use rest::{
     AttentionAction, LinkOutcome, NewMessage, NewSession, PromptAnswer, QuestionAnswer, Snooze,

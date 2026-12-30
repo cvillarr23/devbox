@@ -5,6 +5,7 @@ import {mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, extname, join, posix, relative, sep} from 'node:path';
 import {buildUi} from './build-ui.mjs';
+import {BUNDLED} from '../app/ui/widgets/bundled.mjs';
 
 const TEXT = new Set(['.html', '.js', '.css', '.json']);
 const STATIC_PATH = /(?<![\w\\.])\/static\/[\w./-]*[\w-]/g;
@@ -110,6 +111,12 @@ test('every import of noVNC resolves inside dist', async () => {
     for (const [, script] of text.matchAll(RELATIVE_IMPORT))
       if (script && !existsSync(join(dist, posix.join(dirname(path), script)))) missing.push(`${path}: ${script}`);
   assert.deepEqual(missing, []);
+});
+
+test('the widgets panel has its slot and every widget it runs', async () => {
+  for (const file of ['pages/widget-host.js', ...BUNDLED.map((name) => `widgets/${name}`)])
+    assert.equal(existsSync(join(dist, 'static', file)), true, file);
+  assert.deepEqual((await readdir(join(dist, 'static/widgets'))).sort(), [...BUNDLED].sort());
 });
 
 test('leaves the fixtures out and keeps the licences', () => {

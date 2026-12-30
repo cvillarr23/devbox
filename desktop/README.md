@@ -15,6 +15,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
 | `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
 | `app/ui/links/`, `app/src/links*` | The links that agents open. The Rust side claims, checks and opens them; the page reports which sessions are in a pane and shows the toasts |
+| `app/ui/widgets/`, `app/src/widgets_panel*` | The widgets panel. The Rust side passes a widget's request to the panel's own gateway and session, and only for the routes it lists. Only `core.js` talks to it |
 | `app/ui/browser/`, `app/src/browser*` | The Browser pane, and **Open port**. The Rust side holds the connection to the gateway and passes the screen's bytes on. Only `surface.js` knows noVNC, which comes from npm, and only `core.js` and `channel.js` talk to the Rust core |
 | `app/src/control*`, `crates/cli/` | The [control socket](docs/control.md) for scripts, and the `devbox-desktop` command that uses it. The crate holds the protocol that both share |
 | `app/src/menu_bar*` | The menu bar item, the closed window and the single instance. The page has no part in it |
@@ -41,6 +42,7 @@ The ⋯ on a row in the tree marks the session as seen, snoozes or dismisses its
 | Cmd+Shift+J | Ctrl+Shift+Alt+J | Opens the newest session that needs you |
 | Cmd+Shift+E | Ctrl+Shift+E | Goes to the sidebar, also from a terminal |
 | Cmd+Shift+B | Ctrl+Shift+B | Shows or hides the sidebar |
+| Cmd+Option+B | Ctrl+Alt+B | Folds or unfolds the widgets panel |
 | Cmd+K | Ctrl+Shift+K | Opens the session switcher |
 | Cmd+Shift+P | Ctrl+Shift+P | Opens the command palette |
 | Cmd+Shift+/ | Ctrl+Shift+/ | Opens the keyboard shortcuts help |
@@ -201,6 +203,12 @@ The message button in a pane's header shows the session's messages in the place 
 | Notifications | Only from an `.app` bundle (`npx tauri build --debug --bundles app`), which is signed ad hoc. macOS asks once whether to allow them | Through the desktop's notification service (`org.freedesktop.Notifications`). A click needs a service that supports actions |
 | Badge | On the Dock icon | Only on launchers with the Unity launcher API, with `libunity` installed |
 
+## The widgets panel
+
+A panel on the right shows the widgets of the session in the pane that has the keyboard, and follows the focus between panes. It is there beside the panes only, not on the Overview or in Settings; a pane with no session says so. **Show the widgets panel** in Settings turns it off (`show` in `[widgets_panel]` of `settings.toml`, `true` by default), and folding it to a strip is remembered (`folded`). A folded panel makes no requests.
+
+The panel shows **Needs me**, **Agent todo**, **Activity**, **Notes**, **Work** and **Git**: the dashboard's own widgets, from copies that the build puts in the app. Which of them show, and in what order, comes from the gateway's settings and the session's layout. The app never runs a script from a gateway, so the panel names the gateway's other widgets and leaves them to the dashboard. Folding one widget lasts until the app is reloaded and is not saved on the gateway. A link clicked in the panel is copied, not opened. A note that isn't saved yet is kept for its session, and if the file changed in the meantime the panel shows the newer text above what you typed.
+
 ## Links from agents
 
 When an agent runs `devbox-open` with a link for you, the app opens it in your default browser and shows a toast with the session, the address and **Copy**.
@@ -263,7 +271,7 @@ Linux shows the item through `libayatana-appindicator3`, which the `.deb` and th
 
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on** (Overview or the last layout), **Answer prompts on cards**, and **Open links from agents**, and has **Quit Devbox Desktop**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows; the Keymap section lists the active bindings and the file's problems and has Reload and Keyboard shortcuts. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on** (Overview or the last layout), **Answer prompts on cards**, and **Open links from agents** and **Show the widgets panel**, and has **Quit Devbox Desktop**. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows; the Keymap section lists the active bindings and the file's problems and has Reload and Keyboard shortcuts. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 

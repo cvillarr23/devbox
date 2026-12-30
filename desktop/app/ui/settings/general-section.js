@@ -1,7 +1,9 @@
-// The General section: what the app opens on at launch, whether prompts show as cards, whose links open, and Quit.
+// The General section: what the app opens on at launch, whether prompts show as cards, whether the widgets panel
+// shows, whose links open, and Quit.
 import {html, useEffect, useState, Button, Field, Select, Switch} from 'devbox/ui';
 import {linkSettings} from '../links/settings.js';
 import {promptSettings} from '../prompts/settings.js';
+import {panelSettings} from '../widgets/settings.js';
 import {startup} from './startup.js';
 import {unreadableNotes} from './problems.js';
 import {core as app} from './app-core.js';
@@ -100,8 +102,9 @@ export function GeneralSection() {
   const start = useStore(startup);
   const cards = useStore(promptSettings);
   const links = useStore(linkSettings);
+  const panel = useStore(panelSettings);
   return html`
-    <${Notes} notes=${notesOf([start, cards, links])} />
+    <${Notes} notes=${notesOf([start, cards, panel, links])} />
     <${Field} id="general-open-on" label="Open the app on" hint="The app opens here when it starts.">
       <${Select}
         id="general-open-on"
@@ -123,6 +126,14 @@ export function GeneralSection() {
       />
     <//>
     <${StoreErrors} ...${cards} />
+    <${Field}
+      id="general-widgets"
+      label="Show the widgets panel"
+      hint="The widgets of the session in the pane with the keyboard, on the right."
+    >
+      <${Switch} id="general-widgets" checked=${panel.values.show} onChange=${(show) => panel.change({show})} />
+    <//>
+    <${StoreErrors} ...${panel} />
     <${Field}
       id="general-links"
       label="Open links from agents"

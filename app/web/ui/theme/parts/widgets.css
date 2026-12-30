@@ -61,6 +61,15 @@
   border-radius: var(--r-ctl);
   font-size: var(--fs-sm);
 }
+.dx-notes .dx-banner .theirs {
+  margin: 0;
+  max-height: 12rem;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .dx-notes .dx-banner .acts {
   display: flex;
   gap: var(--s-3);

@@ -1,0 +1,53 @@
+/* Only the panel's place in the window. The widgets keep the dashboard's styles. */
+.widgets-panel,
+.widgets-strip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-2);
+  border-left: 1px solid var(--line);
+}
+.widgets-panel {
+  width: clamp(260px, 28vw, 360px);
+}
+.widgets-strip {
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-1);
+}
+.widgets-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--line);
+}
+.widgets-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.widgets-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--s-3);
+}
+.widgets-notice {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  overflow-wrap: anywhere;
+}
+.widgets-notice:empty {
+  display: none;
+}
+.widgets-waiting {
+  color: var(--waiting);
+  font-weight: 600;
+}

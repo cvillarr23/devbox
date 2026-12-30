@@ -13,8 +13,10 @@ use serde_json::json;
 
 use super::connection::SignInReason;
 use super::*;
+use crate::attention::Key;
 use crate::control::Catalog;
 use crate::control::tests::Socket;
+use crate::widgets_panel::{self, Panels};
 use devbox_desktop_cli::protocol::METHODS;
 
 const TOKEN: &str = "token-that-stays-secret";
@@ -227,6 +229,8 @@ fn reply(request: &str, settings: &Settings) -> String {
             r#"{"messages": [{"id": 7, "at": 5, "kind": "update", "body": "hi", "from": {"session": "user"}}]}"#,
         ),
         (_, "/api/sessions/api/widgets/needs") => body(200, r#"{"items":[]}"#),
+        ("GET", "/api/widgets") => body(200, r#"["05-needs.js"]"#),
+        ("GET", "/api/settings") => body(200, r#"{"hidden": {}}"#),
         ("GET", "/api/sessions/api") => body(200, r#"{"name":"api","uid":"u1"}"#),
         ("GET", path) if path.starts_with("/api/sessions/") => {
             let name = &path["/api/sessions/".len()..];
@@ -1027,4 +1031,37 @@ async fn a_script_on_the_control_socket_can_read_and_never_act_as_the_user() {
     );
     app.type_into_agent(&id, "u1", "yes").await.unwrap();
     assert!(seen().iter().any(|r| acts(r)));
+}
+
+/// The page names a panel, never a gateway or a session, and only the routes of a panel pass.
+#[tokio::test]
+async fn a_panel_reaches_only_the_listed_routes_of_its_own_session() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    let panels = Panels::default();
+    let session = Key {
+        gateway: id,
+        uid: "u1".to_owned(),
+    };
+    let opened = widgets_panel::open(&app, &panels, session).await.unwrap();
+    server.seen.lock().unwrap().clear();
+    let panel = opened.panel;
+    let ask =
+        |panel, method, path| widgets_panel::forward(&app, &panels, panel, method, path, None);
+
+    let answer = ask(panel, "GET", "/widgets/needs").await.unwrap();
+    assert_eq!(answer.status, 200);
+    for path in ["/../other/notes", "/api/sessions/other/notes", "/input"] {
+        let refused = ask(panel, "GET", path).await;
+        assert!(matches!(refused, Err(Problem::Invalid { .. })), "{path}");
+    }
+    let unknown = ask(panel + 1, "GET", "/notes").await;
+    assert!(matches!(unknown, Err(Problem::Invalid { .. })));
+    let seen = server.seen.lock().unwrap().clone();
+    assert_eq!(seen, ["GET /api/sessions/api/widgets/needs"]);
 }

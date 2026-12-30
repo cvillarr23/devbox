@@ -14,6 +14,7 @@ mod settings;
 mod terminal;
 #[cfg(target_os = "macos")]
 mod webkit;
+mod widgets_panel;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -93,6 +94,10 @@ fn main() -> ExitCode {
             attention::notification_permission,
             control::page::control_watch,
             control::page::control_reply,
+            widgets_panel::panel_open,
+            widgets_panel::panel_request,
+            widgets_panel::panel_settings,
+            widgets_panel::panel_settings_save,
             links::links_shown,
             links::link_open,
             links::link_settings,
@@ -107,11 +112,13 @@ fn main() -> ExitCode {
         .manage(Terminals::default())
         .manage(browser::Screens::default())
         .manage(control::page::Page::default())
+        .manage(widgets_panel::Panels::default())
         // `csp_check` has a hook of its own, which replaces this one: its page opens no terminal.
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Started {
                 webview.state::<Terminals>().close_all();
                 webview.state::<browser::Screens>().close_all();
+                webview.state::<widgets_panel::Panels>().close_all();
             }
         })
         .on_menu_event(on_menu_event)

@@ -10,10 +10,16 @@ import {Empty} from '../../base/states.js';
 
 const PLACEHOLDER = 'Notes for this session. Agents can add to them with: devbox-notes append "..."';
 
-function Conflict({onTheirs, onMine}) {
+function Conflict({theirs, onTheirs, onMine}) {
   return html`
     <div class="dx-banner" role="alert">
       Notes changed outside this page (probably an agent).
+      ${
+        theirs !== undefined &&
+        html`
+          <pre class="theirs" aria-label="The newer text" tabindex="0">${theirs}</pre>
+        `
+      }
       <div class="acts">
         <${Button} size="sm" onClick=${onTheirs}>Load theirs<//>
         <${Button} size="sm" onClick=${onMine}>Keep mine<//>
@@ -31,6 +37,7 @@ export function NotesPad({
   folds,
   onFold,
   conflict,
+  theirs,
   onTheirs,
   onMine,
   status,
@@ -74,7 +81,7 @@ export function NotesPad({
       ${
         conflict &&
         html`
-          <${Conflict} onTheirs=${onTheirs} onMine=${onMine} />
+          <${Conflict} theirs=${theirs} onTheirs=${onTheirs} onMine=${onMine} />
         `
       }
       <div class="bar">
