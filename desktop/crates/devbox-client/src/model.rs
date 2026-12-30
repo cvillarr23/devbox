@@ -602,6 +602,15 @@ open_enum! {
 }
 
 model! {
+    /// The gateway's own browser.
+    Browser {
+        running: bool,
+        /// Whether the gateway has what it takes to run one.
+        available: bool,
+    }
+}
+
+model! {
     /// What the gateway tells a window about its terminals, by session name.
     ViewerStates {
         terminals: BTreeMap<String, Viewing>,

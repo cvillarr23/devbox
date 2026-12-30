@@ -1,15 +1,15 @@
 //! `/s/{uid}/ws`: the terminal of one session.
 
 use bytes::Bytes;
-use futures_util::stream::{SplitSink, SplitStream};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::SinkExt;
 use serde_json::{Value, json};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::error::Error;
 use crate::gateway::Gateway;
-use crate::socket::{self, MAX_MESSAGE, Socket};
+use crate::relay::{self, End, Incoming};
+use crate::socket::MAX_MESSAGE;
 use crate::viewers::check_viewer_id;
 
 const INPUT: u8 = b'0';
@@ -122,18 +122,9 @@ impl Gateway {
         let mut socket = self.open_socket(url, Some("tty")).await?;
         let sent = socket.send(Message::binary(size.into_bytes())).await;
         sent.map_err(|e| self.broken(e))?;
-        Ok(self.attach(socket))
-    }
-
-    /// Hands the socket to a task of its own, so that pings are answered however slow the caller is.
-    fn attach(&self, socket: Socket) -> Terminal {
-        let (messages, to_send) = unbounded_channel();
-        let (received, events) = unbounded_channel();
-        tokio::spawn(run(self.clone(), socket, to_send, received));
-        Terminal {
-            events,
-            sender: TerminalSender { messages },
-        }
+        let (events, messages) = relay::attach(self, socket);
+        let sender = TerminalSender { messages };
+        Ok(Terminal { events, sender })
     }
 }
 
@@ -146,80 +137,17 @@ fn size(columns: u16, rows: u16) -> Result<String, Error> {
     Ok(json!({"columns": columns, "rows": rows}).to_string())
 }
 
-/// Moves messages both ways until the terminal ends or the caller drops it. The two ways don't wait for each
-/// other: a program that reads no input must not stop its output.
-async fn run(
-    gateway: Gateway,
-    socket: Socket,
-    mut to_send: UnboundedReceiver<Message>,
-    received: UnboundedSender<TerminalEvent>,
-) {
-    let (mut sink, mut stream) = socket.split();
-    let end = tokio::select! {
-        end = receive(&gateway, &mut stream, &received) => Some(end),
-        error = transmit(&gateway, &mut sink, &mut to_send) => Some(TerminalEvent::Failed(error)),
-        () = received.closed() => None,
-    };
-    match end {
-        Some(end) => {
-            to_send.close();
-            let _ = received.send(end);
-        }
-        None => send_the_rest(&mut sink, &mut to_send).await,
+impl Incoming for TerminalEvent {
+    fn read(message: Bytes) -> Option<Self> {
+        decode(message)
     }
-    socket::close(&mut sink).await;
-}
 
-/// Passes on what the terminal prints, and gives its last event.
-async fn receive(
-    gateway: &Gateway,
-    stream: &mut SplitStream<Socket>,
-    received: &UnboundedSender<TerminalEvent>,
-) -> TerminalEvent {
-    loop {
-        let event = match gateway.next_message(stream).await {
-            Ok(Message::Binary(message)) => decode(message),
-            Ok(Message::Close(frame)) => {
-                let code = frame.map(|f| f.code.into());
-                return TerminalEvent::Closed { code };
-            }
-            Ok(_) => None,
-            Err(error) => return TerminalEvent::Failed(error),
-        };
-        if let Some(event) = event {
-            // Nobody listens any more: `run` sees that by itself.
-            let _ = received.send(event);
+    fn end(end: End) -> Self {
+        match end {
+            End::Closed { code } => Self::Closed { code },
+            End::Failed(error) => Self::Failed(error),
         }
     }
-}
-
-/// Sends what the caller types, and gives the error that ends it.
-async fn transmit(
-    gateway: &Gateway,
-    sink: &mut SplitSink<Socket, Message>,
-    to_send: &mut UnboundedReceiver<Message>,
-) -> Error {
-    while let Some(message) = to_send.recv().await {
-        if let Err(error) = sink.send(message).await {
-            return gateway.broken(error);
-        }
-    }
-    // Every sender is gone, and with them the terminal.
-    std::future::pending().await
-}
-
-/// What was typed just before the terminal was dropped.
-async fn send_the_rest(
-    sink: &mut SplitSink<Socket, Message>,
-    to_send: &mut UnboundedReceiver<Message>,
-) {
-    let rest = async {
-        while let Ok(message) = to_send.try_recv() {
-            sink.send(message).await?;
-        }
-        Ok::<_, tokio_tungstenite::tungstenite::Error>(())
-    };
-    let _ = tokio::time::timeout(socket::CLOSE_TIMEOUT, rest).await;
 }
 
 /// `None` for a command that this crate doesn't know or can't read.

@@ -12,8 +12,8 @@ use url::Url;
 use crate::error::Error;
 use crate::gateway::{Answer, Gateway};
 use crate::model::{
-    Attention, Delivery, Environment, Info, Lease, Link, Message, MessageKind, Session, Spawned,
-    Status, Workflow,
+    Attention, Browser, Delivery, Environment, Info, Lease, Link, Message, MessageKind, Session,
+    Spawned, Status, Workflow,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -376,6 +376,31 @@ impl Gateway {
         Ok(())
     }
 
+    /// Whether the gateway's own browser runs.
+    pub async fn browser(&self) -> Result<Browser, Error> {
+        self.get(self.url(&["api", "browser"])?).await
+    }
+
+    /// Starts the gateway's browser. One that runs is left alone.
+    pub async fn start_browser(&self) -> Result<Browser, Error> {
+        let url = self.url(&["api", "browser"])?;
+        self.post(url, &json!({}), SESSION_TIMEOUT).await
+    }
+
+    /// Stops the gateway's browser for everybody who uses it.
+    pub async fn stop_browser(&self) -> Result<Browser, Error> {
+        let url = self.url(&["api", "browser"])?;
+        read(self.send(Method::DELETE, url, None, TIMEOUT).await?)
+    }
+
+    /// Shows a port that the session listens on in the gateway's browser, and starts that when needed. The
+    /// gateway refuses a port that isn't the session's.
+    pub async fn open_port(&self, name: &str, port: u16) -> Result<(), Error> {
+        let url = self.session_url(name, &["ports", &port.to_string(), "open"])?;
+        let _: Value = self.post(url, &json!({}), SESSION_TIMEOUT).await?;
+        Ok(())
+    }
+
     /// Keeps devbox from typing into the session for 15 seconds. Call it at most every 5 seconds while the
     /// user types. `holder` is an id that the caller picks for each terminal.
     pub async fn typing(&self, name: &str, holder: &str) -> Result<Lease, Error> {
@@ -587,6 +612,30 @@ mod tests {
         let request = &server.requests().await[0];
         let path = "GET /api/sessions/a/links?viewer=v+1&active=1 ";
         assert!(request.starts_with(path), "{request}");
+    }
+
+    #[tokio::test]
+    async fn the_browser_is_asked_started_and_stopped() {
+        let status = |running: bool| ok(json!({"running": running, "available": true}));
+        let server = serve(vec![status(false), status(true), status(false)]).await;
+        let gateway = &server.gateway;
+        assert!(!gateway.browser().await.unwrap().running);
+        assert!(gateway.start_browser().await.unwrap().running);
+        assert!(!gateway.stop_browser().await.unwrap().running);
+        let requests = server.requests().await;
+        for (request, method) in requests.iter().zip(["GET", "POST", "DELETE"]) {
+            let start = format!("{method} /api/browser ");
+            assert!(request.starts_with(&start), "{request}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_port_opens_in_the_gateways_browser() {
+        let server = serve(vec![ok(json!({"status": "opened", "target": "remote"}))]).await;
+        assert_eq!(server.gateway.open_port("a b", 5173).await, Ok(()));
+        let request = &server.requests().await[0];
+        let start = "POST /api/sessions/a%20b/ports/5173/open ";
+        assert!(request.starts_with(start), "{request}");
     }
 
     #[test]
