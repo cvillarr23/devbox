@@ -19,6 +19,7 @@ pub struct StartRequest {
     provider: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    prompt: Option<String>,
 }
 
 impl StartRequest {
@@ -58,6 +59,7 @@ impl StartRequest {
             provider: Self::filled(&self.provider),
             model: Self::filled(&self.model),
             effort: Self::filled(&self.effort),
+            prompt: Self::filled(&self.prompt),
             parent,
             ..SpawnRequest::default()
         })

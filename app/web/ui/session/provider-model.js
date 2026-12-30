@@ -133,6 +133,8 @@ function sessionRequest(f) {
   body.provider = f.agent === 'codex' ? PLAN : f.provider || PLAN;
   const model = String(f.model || '').trim();
   if (model) body.model = model;
+  const prompt = String(f.prompt || '').trim();
+  if (prompt) body.prompt = prompt;
   if (f.effort && effortShown(f.agent, body.provider)) body.effort = f.effort;
   if (f.parent) body.parent = f.parent;
   return {path: '/api/spawn', body};

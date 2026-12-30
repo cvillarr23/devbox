@@ -809,13 +809,20 @@ fn the_file_gives_back_what_was_written() {
 }
 
 fn start(name: &str) -> super::start::StartRequest {
-    serde_json::from_value(json!({
+    start_with_prompt(name, None)
+}
+
+fn start_with_prompt(name: &str, prompt: Option<&str>) -> super::start::StartRequest {
+    let mut value = json!({
         "name": name,
         "environment": "local",
         "agent": "claude",
         "provider": "plan",
-    }))
-    .unwrap()
+    });
+    if let Some(prompt) = prompt {
+        value["prompt"] = json!(prompt);
+    }
+    serde_json::from_value(value).unwrap()
 }
 
 #[tokio::test]
@@ -848,6 +855,27 @@ async fn starting_a_session_creates_and_spawns_on_the_right_paths() {
         app.session_create("missing", start("fresh")).await,
         Err(Problem::Removed)
     ));
+}
+
+#[tokio::test]
+async fn a_spawn_prompt_reaches_the_gateway() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    app.session_spawn(&id, None, start_with_prompt("agent", Some("fix the tests")))
+        .await
+        .unwrap();
+    assert_eq!(server.bodies.lock().unwrap()[0]["prompt"], "fix the tests");
+    let blank = app
+        .session_spawn(&id, None, start_with_prompt("blank", Some("   ")))
+        .await
+        .unwrap();
+    assert!(serde_json::to_value(blank).is_ok());
+    assert!(server.bodies.lock().unwrap()[1].get("prompt").is_none());
 }
 
 #[tokio::test]

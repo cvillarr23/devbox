@@ -1,7 +1,7 @@
 // Every session of every gateway, live from the core.
 import {html, useEffect, useMemo, useRef, useState} from 'devbox/ui';
 import {core} from './core.js';
-import {ActionError, EndDialog} from './actions.js';
+import {ActionError} from './actions.js';
 import {focusTerminal, useKeptFocus, useKeys} from './keyboard.js';
 import {OverviewRow} from '../overview/overview-row.js';
 import {NeedsYou} from './needs-you.js';
@@ -74,6 +74,7 @@ export function Sidebar({
   rowActions,
   onOpen,
   onStart,
+  onEnd,
   notice,
   onDismissNotice,
 }) {
@@ -82,7 +83,6 @@ export function Sidebar({
   const open = opener(openKey, onOpen);
   useKeys();
   useKeptFocus();
-  const [ending, setEnding] = useState(null);
   const [failed, setFailed] = useState('');
   const trees = gateways
     .filter((gateway) => gateway.nodes.length > 0)
@@ -97,7 +97,7 @@ export function Sidebar({
           rowActions=${rowActions}
           onOpen=${open}
           onToggle=${toggle}
-          onEnd=${setEnding}
+          onEnd=${onEnd}
           onError=${setFailed}
           onStart=${onStart}
         />
@@ -109,6 +109,5 @@ export function Sidebar({
     <${OverviewRow} key="overview" current=${showingOverview} onClick=${onOverview} />
     <${NeedsYou} key="needs-you" waiting=${waiting} openKey=${openKey} now=${now} onOpen=${open} />
     ${trees}
-    <${EndDialog} key="ending" gateways=${gateways} ending=${ending} onClose=${() => setEnding(null)} />
   `;
 }

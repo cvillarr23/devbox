@@ -7,7 +7,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
 | `app/ui/overview/` | The Overview page, its model, the sidebar row and the startup choice |
 | `app/ui/sidebar/` | Needs you, the session tree and their keys |
-| `app/ui/palette/` | The command table, keymap, dispatcher and shortcuts help |
+| `app/ui/palette/` | The command table, keymap, dispatcher, command palette, session switcher and shortcuts help |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
 | `app/ui/prompts/` | The cards that answer prompts, above a session's terminal. The rules and confirmations are the dashboard's (`app/web/ui/session/prompt-answers.js`). Only `core.js` talks to the Rust core |
 | `app/ui/messages/` | A session's messages, in the place of its terminal, and the line for an idle agent. Only `core.js` talks to the Rust core. |
@@ -37,12 +37,22 @@ The ⋯ on a row in the tree marks the session as seen, snoozes or dismisses its
 | Cmd+Shift+J | Ctrl+Shift+Alt+J | Opens the newest session that needs you |
 | Cmd+Shift+E | Ctrl+Shift+E | Goes to the sidebar, also from a terminal |
 | Cmd+Shift+B | Ctrl+Shift+B | Shows or hides the sidebar |
+| Cmd+K | Ctrl+Shift+K | Opens the session switcher |
+| Cmd+Shift+P | Ctrl+Shift+P | Opens the command palette |
 | Cmd+Shift+/ | Ctrl+Shift+/ | Opens the keyboard shortcuts help |
 | Up, Down | Up, Down | Moves between rows |
 | Left, Right | Left, Right | Folds and unfolds a PM |
 | Enter | Enter | Opens the session and goes to its terminal |
 
 The ⋯ also opens a session in a new tab, and for a PM opens a new tab with the PM on the left and its children on the right.
+
+## Commands and sessions
+
+The command palette searches every command and every session with fuzzy matching. The sessions in the list are the sessions across all gateways. Enter runs the selected command or opens the selected session in the focused pane. It includes the session actions from a row's menu: new session, spawn with a prompt, add a child, kill, restart, open in a new tab, open with children, mark as seen or unseen, dismiss and snooze, Nudge, Tell PM and the messages toggle, as well as the pane and tab commands. A session is matched by its title, name and gateway; its random uid is not searched.
+
+The session switcher lists all gateways' sessions with those that need you first, then the most recent activity. Once you type a query, the best match comes first, with waiting and then recent activity breaking ties. Enter opens the selected session in the focused pane; Cmd+Enter on macOS, or Ctrl+Enter elsewhere, opens it in a split to the right.
+
+Both are modal listboxes: type to search, use the arrow keys, Escape to close. The palette and switcher only capture the keys they use; otherwise the terminal keeps its input, including Ctrl+C, Ctrl+R and Escape. **Keyboard shortcuts** in the palette or Settings shows the active bindings, grouped by command, and changes after reloading the keymap file.
 
 ## Tabs and panes
 

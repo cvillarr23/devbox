@@ -62,7 +62,7 @@ function cellsOf(layout, kept) {
 /** A parked session has no pane, and so nothing to ask for. */
 const NO_ACTIONS = {};
 
-function Cell({cell, gateways, shown, apply, drop, grab, onChoose, onOpenSettings}) {
+function Cell({cell, gateways, shown, apply, drop, grab, onChoose, messages, onToggleMessages, onOpenSettings}) {
   const {session, entry, box, focused} = cell;
   const onScreen = shown && !!box;
   const actions = entry ? actionsOf(entry.tab, entry.pane.id, {apply, onChoose, grab}) : NO_ACTIONS;
@@ -92,6 +92,8 @@ function Cell({cell, gateways, shown, apply, drop, grab, onChoose, onOpenSetting
                 inLayout=${!!entry}
                 actions=${actions}
                 onOver=${() => drop(session)}
+                messagesOpen=${messages?.has(sessionKey(session)) ?? false}
+                onToggleMessages=${() => onToggleMessages?.(sessionKey(session))}
                 onOpenSettings=${onOpenSettings}
               />
             `
@@ -147,7 +149,19 @@ function ratioOf(node, splitId) {
 }
 
 /** SHOWN false keeps every terminal mounted but off screen, so each stays connected until it returns. */
-export function PaneGrid({layout, kept, gateways, shown, apply, drop, grab, onChoose, onOpenSettings}) {
+export function PaneGrid({
+  layout,
+  kept,
+  gateways,
+  shown,
+  apply,
+  drop,
+  grab,
+  onChoose,
+  messages,
+  onToggleMessages,
+  onOpenSettings,
+}) {
   const grid = useRef(null);
   const tab = currentTab(layout);
   return html`
@@ -163,6 +177,8 @@ export function PaneGrid({layout, kept, gateways, shown, apply, drop, grab, onCh
             drop=${drop}
             grab=${grab}
             onChoose=${onChoose}
+            messages=${messages}
+            onToggleMessages=${onToggleMessages}
             onOpenSettings=${onOpenSettings}
           />
         `,

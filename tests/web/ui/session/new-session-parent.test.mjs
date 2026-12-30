@@ -49,5 +49,49 @@ test('a child offers no shell and starts in the parent’s environment', async (
 
   const byId = (id) => root.all((e) => e.getAttribute('id') === id)[0];
   assert.equal(byId('new-environment').value, 'other');
+  assert.equal(byId('new-prompt'), undefined);
+  render(null, root);
+});
+
+test('a shell hides the prompt field', async () => {
+  const root = installDom('https://devbox.example.com/', 'app');
+  const calls = {
+    fetchJson: async (url) => (url.startsWith('/api/environments') ? ENVS : PROVIDERS),
+    createSession: async () => ({gateway: 'g1', uid: 'u-new'}),
+  };
+  render(
+    html`
+      <${NewSessionModal} showPrompt=${true} calls=${calls} onClose=${() => {}} onCreated=${() => {}} />
+    `,
+    root,
+  );
+  await settled();
+  const prompt = () => root.all((e) => e.getAttribute('id') === 'new-prompt')[0];
+  assert.ok(prompt());
+  const button = (name) => root.all((e) => e.localName === 'button' && e.textContent.trim() === name)[0];
+  button('None').emit('click');
+  await settled();
+  assert.equal(prompt(), undefined);
+  button('Claude').emit('click');
+  await settled();
+  assert.ok(prompt());
+  render(null, root);
+});
+
+test('the prompt field is off unless the dialog asks for it', async () => {
+  const root = installDom('https://devbox.example.com/', 'app');
+  const calls = {
+    fetchJson: async (url) => (url.startsWith('/api/environments') ? ENVS : PROVIDERS),
+    createSession: async () => ({gateway: 'g1', uid: 'u-new'}),
+  };
+  render(
+    html`
+      <${NewSessionModal} showPrompt=${true} calls=${calls} onClose=${() => {}} onCreated=${() => {}} />
+    `,
+    root,
+  );
+  await settled();
+  const prompt = root.all((e) => e.getAttribute('id') === 'new-prompt')[0];
+  assert.ok(prompt);
   render(null, root);
 });
