@@ -24,6 +24,8 @@ struct Server {
     settings: Arc<Mutex<Settings>>,
     /// The requests about sessions, by method and path.
     seen: Arc<Mutex<Vec<String>>>,
+    /// The JSON bodies of the POST requests about sessions and spawns.
+    bodies: Arc<Mutex<Vec<serde_json::Value>>>,
     task: JoinHandle<()>,
 }
 
@@ -31,6 +33,7 @@ struct Settings {
     token: String,
     info: &'static str,
     has_events: bool,
+    spawn_warning: Option<&'static str>,
 }
 
 const INFO: &str = r#"{"version": "0.32.92", "features": ["events-stream", "terminal-uid"], "user_actions": "all"}"#;
@@ -44,13 +47,21 @@ impl Server {
             token: TOKEN.to_owned(),
             info: INFO,
             has_events: true,
+            spawn_warning: None,
         }));
         let seen = Arc::new(Mutex::default());
-        let task = tokio::spawn(accept(listener, settings.clone(), seen.clone()));
+        let bodies = Arc::new(Mutex::default());
+        let task = tokio::spawn(accept(
+            listener,
+            settings.clone(),
+            seen.clone(),
+            bodies.clone(),
+        ));
         Self {
             port,
             settings,
             seen,
+            bodies,
             task,
         }
     }
@@ -84,60 +95,122 @@ async fn accept(
     listener: TcpListener,
     settings: Arc<Mutex<Settings>>,
     seen: Arc<Mutex<Vec<String>>>,
+    bodies: Arc<Mutex<Vec<serde_json::Value>>>,
 ) {
     let mut connections = JoinSet::new();
     while let Ok((stream, _)) = listener.accept().await {
-        connections.spawn(answer(stream, settings.clone(), seen.clone()));
+        connections.spawn(answer(
+            stream,
+            settings.clone(),
+            seen.clone(),
+            bodies.clone(),
+        ));
     }
+}
+
+/// The length in bytes of the body that the head names.
+fn content_length(head: &str) -> usize {
+    head.lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse().ok())
+                .flatten()
+        })
+        .unwrap_or(0)
 }
 
 async fn answer(
     mut stream: TcpStream,
     settings: Arc<Mutex<Settings>>,
     seen: Arc<Mutex<Vec<String>>>,
+    bodies: Arc<Mutex<Vec<serde_json::Value>>>,
 ) {
-    let mut head = Vec::new();
-    // A POST's body may arrive along with its head.
-    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
-        if !matches!(stream.read_buf(&mut head).await, Ok(1..)) {
+    let mut buf = Vec::new();
+    loop {
+        if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buf[..at + 4]);
+            if buf.len() >= at + 4 + content_length(&head) {
+                break;
+            }
+        }
+        if !matches!(stream.read_buf(&mut buf).await, Ok(1..)) {
             return;
         }
     }
-    let head = String::from_utf8_lossy(&head);
-    note_seen(&head, &seen);
-    let reply = reply(&head, &settings.lock().unwrap());
+    let full = String::from_utf8_lossy(&buf);
+    note_seen(&full, &seen, &bodies);
+    let reply = reply(&full, &settings.lock().unwrap());
     let _ = stream.write_all(reply.as_bytes()).await;
     if reply.contains("text/event-stream") {
         std::future::pending::<()>().await;
     }
 }
 
-/// Keeps the method and path of each request about a session.
-fn note_seen(head: &str, seen: &Mutex<Vec<String>>) {
-    if let Some((request, _)) = head.split_once(" HTTP/")
-        && request.contains(" /api/sessions")
+/// Keeps the method and path of each request about a session, and the body of each POST.
+fn note_seen(request: &str, seen: &Mutex<Vec<String>>, bodies: &Mutex<Vec<serde_json::Value>>) {
+    if let Some((line, _)) = request.split_once(" HTTP/")
+        && (line.contains(" /api/sessions") || line.contains(" /api/spawn"))
     {
-        seen.lock().unwrap().push(request.to_owned());
+        seen.lock().unwrap().push(line.to_owned());
+        if line.starts_with("POST ")
+            && let Some((_, body)) = request.split_once("\r\n\r\n")
+            && let Ok(body) = serde_json::from_str(body)
+        {
+            bodies.lock().unwrap().push(body);
+        }
     }
 }
 
-fn reply(head: &str, settings: &Settings) -> String {
+/// What a POST body names the session, or `None`.
+fn body_name(request: &str) -> String {
+    request
+        .split_once("\r\n\r\n")
+        .and_then(|(_, body)| serde_json::from_str::<serde_json::Value>(body).ok())
+        .and_then(|body| body["name"].as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn reply(request: &str, settings: &Settings) -> String {
+    let head = request.split("\r\n\r\n").next().unwrap_or(request);
     let path = head.split(' ').nth(1).unwrap_or_default();
+    let method = head.split(' ').next().unwrap_or_default();
     let bearer = format!("authorization: bearer {}\r\n", settings.token);
     if !head.to_lowercase().contains(&bearer) {
         return body(401, "{}");
     }
-    match path {
-        "/api/info" => body(200, settings.info),
-        "/api/events" if settings.has_events => {
+    match (method, path) {
+        ("GET", "/api/info") => body(200, settings.info),
+        ("GET", "/api/events") if settings.has_events => {
             format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{SNAPSHOT}")
         }
-        path if path.ends_with("/status/ack") => body(200, "{}"),
-        "/api/sessions" => body(200, "[]"),
-        "/api/sessions/api" if head.starts_with("DELETE ") => body(204, ""),
-        "/api/sessions/api/reconnect" => body(200, "{}"),
-        "/api/sessions/api/attention" => body(409, "{}"),
-        "/api/sessions/api/widgets/needs" => body(200, r#"{"items":[]}"#),
+        (_, path) if path.ends_with("/status/ack") => body(200, "{}"),
+        ("GET", "/api/sessions") => body(200, "[]"),
+        ("POST", "/api/sessions") => {
+            let name = body_name(request);
+            body(200, &json!({"name": name, "uid": "u-new"}).to_string())
+        }
+        ("POST", "/api/spawn") => {
+            let name = body_name(request);
+            let mut answer = json!({"name": name});
+            if let Some(warning) = settings.spawn_warning {
+                answer["warning"] = json!(warning);
+            }
+            body(200, &answer.to_string())
+        }
+        (_, "/api/sessions/api") if method == "DELETE" => body(204, ""),
+        (_, "/api/sessions/api/reconnect") => body(200, "{}"),
+        (_, "/api/sessions/api/attention") => body(409, "{}"),
+        (_, "/api/sessions/api/widgets/needs") => body(200, r#"{"items":[]}"#),
+        ("GET", "/api/sessions/api") => body(200, r#"{"name":"api","uid":"u1"}"#),
+        ("GET", path) if path.starts_with("/api/sessions/") => {
+            let name = &path["/api/sessions/".len()..];
+            if name == "hidden" {
+                body(500, "{}")
+            } else {
+                body(200, &json!({"name": name, "uid": "u-new"}).to_string())
+            }
+        }
         _ => body(404, "no"),
     }
 }
@@ -580,4 +653,84 @@ fn the_file_gives_back_what_was_written() {
     let path: &Path = &home.folder.join("new/gateways.toml");
     file::write(path, &all).unwrap();
     assert_eq!(file::read(path), Ok(all.to_vec()));
+}
+
+fn start(name: &str) -> super::start::StartRequest {
+    serde_json::from_value(json!({
+        "name": name,
+        "environment": "local",
+        "agent": "claude",
+        "provider": "plan",
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn starting_a_session_creates_and_spawns_on_the_right_paths() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    let created =
+        serde_json::to_value(app.session_create(&id, start("fresh")).await.unwrap()).unwrap();
+    assert_eq!(created, json!({"gateway": id, "uid": "u-new"}));
+    let spawned =
+        serde_json::to_value(app.session_spawn(&id, None, start("agent")).await.unwrap()).unwrap();
+    assert_eq!(
+        spawned,
+        json!({"gateway": id, "uid": "u-new", "warning": null})
+    );
+    assert_eq!(
+        *server.seen.lock().unwrap(),
+        [
+            "POST /api/sessions",
+            "POST /api/spawn",
+            "GET /api/sessions/agent",
+        ]
+    );
+    assert!(matches!(
+        app.session_create("missing", start("fresh")).await,
+        Err(Problem::Removed)
+    ));
+}
+
+#[tokio::test]
+async fn a_child_is_sent_the_parents_present_name_and_an_ended_parent_starts_nothing() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    let mut changes = app.changes();
+    while app.with_state(&id, |s| s.get("u1").is_none()).unwrap() {
+        changes.changed().await.unwrap();
+    }
+    let spawned = app
+        .session_spawn(&id, Some("u1"), start("kid"))
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(spawned).unwrap()["uid"], "u-new");
+    assert_eq!(server.bodies.lock().unwrap()[0]["parent"], "api");
+    let before = server.seen.lock().unwrap().len();
+    assert!(matches!(
+        app.session_spawn(&id, Some("gone"), start("kid")).await,
+        Err(Problem::Ended)
+    ));
+    assert_eq!(server.seen.lock().unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn a_failed_uid_read_after_a_spawn_is_not_an_error() {
+    let (home, server) = (Home::new(), Server::start().await);
+    let app = home.open();
+    let id = app.add(server.with_token(TOKEN)).await.unwrap();
+    connected(&app, &id).await;
+    server.set(|settings| settings.spawn_warning = Some("The spending limit is close."));
+    let spawned =
+        serde_json::to_value(app.session_spawn(&id, None, start("hidden")).await.unwrap()).unwrap();
+    assert_eq!(
+        spawned,
+        json!({"gateway": id, "uid": null, "warning": "The spending limit is close."})
+    );
 }

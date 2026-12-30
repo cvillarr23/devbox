@@ -9,16 +9,30 @@ function seenItem(calls, onError) {
   return {id: 'seen', icon: 'check', label: 'Mark as seen', run};
 }
 
-/** The ⋯ of NODE's row. ONEND asks to end it; ONERROR gets what went wrong, in words. */
-export function RowMenu({node, gateway, onEnd, onError}) {
+/** A child starts an agent, so a scratch shell has no child of its own. */
+function childItem(gateway, node, onStart) {
+  return {id: 'child', icon: 'plus', label: 'New child session…', run: () => onStart(gateway, node)};
+}
+
+/** The items the app adds to NODE's menu: a child for every session that is not a scratch shell. */
+export function rowExtra({node, gateway, calls, onStart, onError}) {
+  return [
+    ...(node.kind !== 'shell' && onStart ? [childItem(gateway, node, onStart)] : []),
+    ...(isUnseen(node) ? [seenItem(calls, onError)] : []),
+  ];
+}
+
+/** The ⋯ of NODE's row. ONEND asks to end it; ONSTART asks for a child; ONERROR gets what went wrong. */
+export function RowMenu({node, gateway, onEnd, onError, onStart}) {
   const calls = callsFor(core, gateway.gateway);
+  const extra = rowExtra({node, gateway: gateway.gateway, calls, onStart, onError});
   return html`
     <${SessionActions}
       session=${node}
       sessions=${gateway.nodes}
       calls=${calls}
       hide=${HIDDEN}
-      extra=${isUnseen(node) ? [seenItem(calls, onError)] : []}
+      extra=${extra}
       onKill=${onEnd}
       onError=${onError}
     />

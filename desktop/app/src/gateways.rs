@@ -8,6 +8,7 @@ mod connection;
 mod file;
 mod keychain;
 mod problem;
+mod start;
 #[cfg(test)]
 mod tests;
 

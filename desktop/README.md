@@ -16,10 +16,11 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 
 **Needs you** lists the sessions at level `needs` on every gateway, the longest waiting first. Under it is the tree of each gateway. A gateway that is out of reach keeps its rows, greyed, and none of them are in Needs you.
 
-The ⋯ on a row in the tree marks the session as seen, snoozes or dismisses its attention, restarts it (a forced reconnect), or ends it after asking. A greyed row has no ⋯.
+The ⋯ on a row in the tree marks the session as seen, snoozes or dismisses its attention, restarts it (a forced reconnect), starts a child session, or ends it after asking. A greyed row has no ⋯. A connected gateway's ⋯ starts a new session, shell or agent, on that gateway; the dialog is the dashboard's, with every request going to the Rust core.
 
 | Keys on macOS | Keys on Linux | Does |
 |---|---|---|
+| Cmd+N | Ctrl+Shift+N | Starts a session on the open session's gateway, else the first connected one |
 | Cmd+J | Ctrl+Shift+J | Opens the next session that needs you |
 | Cmd+Shift+E | Ctrl+Shift+E | Goes to the sidebar, also from a terminal |
 | Up, Down | Up, Down | Moves between rows |

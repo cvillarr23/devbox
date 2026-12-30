@@ -3,6 +3,7 @@
 /** Cmd on macOS. Elsewhere Ctrl+Shift, since a program in the terminal may want Ctrl and a letter. */
 const chords = {
   next: {letter: 'j', macShift: false},
+  new: {letter: 'n', macShift: false},
   sidebar: {letter: 'e', macShift: true},
 };
 
@@ -12,7 +13,10 @@ const isHeld = ({macShift}, {metaKey, ctrlKey, shiftKey, altKey}, isMac) => {
   return ctrlKey && shiftKey && !metaKey;
 };
 
-/** 'next' opens the next session that needs the user, 'sidebar' goes to the sidebar; null is not ours. */
+/**
+ * 'next' opens the next session that needs the user, 'new' starts a session, 'sidebar' goes to the sidebar;
+ * null is not ours.
+ */
 export function shortcutOf(event, isMac) {
   const letter = event.key.toLowerCase();
   const found = Object.entries(chords).find(([, chord]) => chord.letter === letter && isHeld(chord, event, isMac));

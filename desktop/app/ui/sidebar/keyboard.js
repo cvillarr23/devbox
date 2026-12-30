@@ -40,16 +40,21 @@ export function focusTerminal() {
 }
 
 /**
- * Calls NEXT or `focusSidebar` for their keys, before the terminal sees them, and works the arrows. A dialog
- * keeps its keys.
+ * Calls the handler of 'next' or 'new', or `focusSidebar`, for their keys, before the terminal sees them,
+ * and works the arrows. A dialog keeps its keys, also when the focus has left it.
  */
-export function useKeys(next) {
-  const latest = useRef(next);
-  latest.current = next;
+export function useKeys(handlers) {
+  const latest = useRef(handlers);
+  latest.current = handlers;
   useEffect(() => {
-    const act = {next: () => latest.current(), sidebar: focusSidebar};
+    const act = {
+      next: () => latest.current.next?.(),
+      new: () => latest.current.new?.(),
+      sidebar: focusSidebar,
+    };
     const onKey = (event) => {
       if (event.target.closest?.('dialog, [role="dialog"]')) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const shortcut = shortcutOf(event, isMac);
       if (!shortcut) return onArrow(event);
       event.preventDefault();

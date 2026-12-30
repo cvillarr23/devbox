@@ -2,12 +2,13 @@
 import {html, Button, Dot, Empty, Loading, Menu, RailActions, RailRow} from 'devbox/ui';
 import {noticesOf, problemText, statusOf} from './gateways-model.js';
 
-const menuItems = (gateway) => [
+export const menuItems = (gateway) => [
+  ...(gateway.status.kind === 'connected' ? [{id: 'new-session', icon: 'plus', label: 'New session…'}] : []),
   ...(gateway.auth === 'token' ? [{id: 'sign-in', label: 'Enter a new token…'}, '-'] : []),
   {id: 'remove', icon: 'trash', label: 'Remove…', danger: true},
 ];
 
-function GatewayRow({gateway, onOpen}) {
+function GatewayRow({gateway, onOpen, onStart}) {
   const status = statusOf(gateway);
   const detail = html`
     ${
@@ -43,15 +44,18 @@ function GatewayRow({gateway, onOpen}) {
         <${Menu}
           label=${`Actions for ${gateway.label}`}
           items=${menuItems(gateway)}
-          onPick=${(action) => onOpen(action, gateway)}
+          onPick=${(action) => (action === 'new-session' ? onStart(gateway.id) : onOpen(action, gateway))}
         />
       `}
     />
   `;
 }
 
-/** OVERVIEW is what the core sent last, or null before the first. ONOPEN(dialog, gateway) opens a dialog. */
-export function GatewayList({overview, onOpen}) {
+/**
+ * OVERVIEW is what the core sent last, or null before the first. ONOPEN(dialog, gateway) opens a dialog;
+ * ONSTART(gateway id) starts a session on a connected gateway.
+ */
+export function GatewayList({overview, onOpen, onStart = () => {}}) {
   if (!overview)
     return html`
       <${Loading} />
@@ -66,7 +70,7 @@ export function GatewayList({overview, onOpen}) {
     }
     ${gateways.map(
       (gateway) => html`
-        <${GatewayRow} key=${gateway.id} gateway=${gateway} onOpen=${onOpen} />
+        <${GatewayRow} key=${gateway.id} gateway=${gateway} onOpen=${onOpen} onStart=${onStart} />
       `,
     )}
     ${

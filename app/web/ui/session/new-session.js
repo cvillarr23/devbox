@@ -65,10 +65,13 @@ export async function createFromForm(form, {calls = gatewayCalls, openSession = 
 }
 
 // The New session dialog both pages share. It opens a shell, or starts Claude Code or Codex on the
-// plan or a model provider, then opens the new session's view in a tab.
-export function NewSessionModal({onClose, onCreated, calls = gatewayCalls, openSession = openView}) {
+// plan or a model provider, then opens the new session's view in a tab. With PARENT it starts a
+// child of that session: an agent only, in the parent's environment to begin with.
+export function NewSessionModal({onClose, onCreated, sub, parent, calls = gatewayCalls, openSession = openView}) {
   const {envs, providers, error: loadError} = useSpawnChoices(calls.fetchJson);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(() =>
+    parent ? {...EMPTY_FORM, environment: parent.environment || '', parent: parent.name} : EMPTY_FORM,
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const envNamed = (name) => (envs || []).find((e) => e.name === name);
@@ -88,8 +91,8 @@ export function NewSessionModal({onClose, onCreated, calls = gatewayCalls, openS
     setError('');
     setBusy(true);
     try {
-      await createFromForm(form, {calls, openSession});
-      onCreated();
+      const created = await createFromForm(form, {calls, openSession});
+      onCreated(created);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -103,7 +106,7 @@ export function NewSessionModal({onClose, onCreated, calls = gatewayCalls, openS
   return html`
     <${Overlay} onClose=${onClose}>
       <form onSubmit=${create}>
-        <${Modal} title="New session" sub=${P.sessionSubtitle(form.agent)} onClose=${onClose} footer=${footer}>
+        <${Modal} title="New session" sub=${sub ?? P.sessionSubtitle(form.agent)} onClose=${onClose} footer=${footer}>
           <${Field} id="new-name" label="Name">
             <${Input} id="new-name" value=${form.name} onInput=${set('name')} placeholder="acme-web-fix" />
           <//>
@@ -119,7 +122,7 @@ export function NewSessionModal({onClose, onCreated, calls = gatewayCalls, openS
             <${Seg}
               id="new-agent"
               label="Agent"
-              options=${AGENT_LABELS}
+              options=${parent ? AGENT_LABELS.filter((label) => label !== 'None') : AGENT_LABELS}
               value=${agentLabel(form.agent)}
               onChange=${(l) => set('agent')(P.AGENTS[l])}
             />

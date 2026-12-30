@@ -1,6 +1,19 @@
 // The app's window: the sessions and gateways in the sidebar and one session's terminal in the main area,
 // built from the dashboard's components. The page never calls a gateway; see desktop/README.md.
-import {html, render, useEffect, useState, Button, Empty, RailActions, RailGroup, Splitter} from 'devbox/ui';
+import {
+  html,
+  render,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  Button,
+  Empty,
+  NewSessionModal,
+  RailActions,
+  RailGroup,
+  Splitter,
+} from 'devbox/ui';
 import {logFrameTime} from './frame-time.js';
 import {AddGateway} from './gateways/add-gateway.js';
 import {core} from './gateways/core.js';
@@ -9,6 +22,7 @@ import {GatewayList} from './gateways/gateway-list.js';
 import {core as sessions} from './sidebar/core.js';
 import {findSession, keyOf} from './sidebar/sidebar-model.js';
 import {Sidebar, useSessions} from './sidebar/sidebar.js';
+import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
 import {SettingsPage} from './settings/settings-page.js';
 import {TerminalPanes, useTerminals} from './terminal/panes.js';
@@ -89,6 +103,25 @@ function MainContent({settingsSection, onSection, onClose, overview, onOpenGatew
   `;
 }
 
+const labelOf = (overview, id) => overview?.gateways.find((gateway) => gateway.id === id)?.label || id;
+
+/** The New session dialog on GATEWAY, under PARENT for a child. `calls` keeps one identity for fetchJson. */
+function StartDialog({core, gateway, label, parent, onClose, onCreated}) {
+  const calls = useMemo(() => startCalls(core, gateway, parent), [core, gateway, parent?.uid]);
+  const sub = parent ? `On gateway ${label}, under ${parent.name}` : `On gateway ${label}`;
+  return html`
+    <${NewSessionModal}
+      key=${`${gateway}/${parent?.uid ?? ''}`}
+      sub=${sub}
+      parent=${parent}
+      calls=${calls}
+      openSession=${() => {}}
+      onClose=${onClose}
+      onCreated=${onCreated}
+    />
+  `;
+}
+
 function Window() {
   const [width, setWidth] = useState(SIDEBAR.initial);
   const overview = useOverview();
@@ -96,12 +129,49 @@ function Window() {
   const {terminals, openSession} = useOpened(gateways);
   const {section: settingsSection, open: openSettings, close: closeSettings, setSection} = useSettings();
   const {current} = terminals;
+  const openKey = current ? keyOf(current) : null;
   const [dialog, setDialog] = useState(null);
+  const [start, setStart] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [pending, setPending] = useState(null);
+  const settingsWasClosed = useRef(true);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
   const showSession = (key) => {
     closeSettings();
     openSession(key);
   };
+  const openStart = (gateway, parent = null) => setStart({gateway, parent});
+  const onNew = () => {
+    const gateway = newSessionGateway(overview, current);
+    if (gateway) openStart(gateway);
+  };
+  const created = (gateway, result) => {
+    setStart(null);
+    if (result?.warning) setNotice(result.warning);
+    setPending({gateway, uid: result?.uid ?? null, openedKey: openKey, at: Date.now()});
+  };
+  useEffect(() => {
+    const opened = settingsSection !== null && settingsWasClosed.current;
+    settingsWasClosed.current = settingsSection === null;
+    if (opened) setPending(null);
+  }, [settingsSection]);
+  useEffect(() => {
+    if (!pending) return undefined;
+    const now = Date.now();
+    const decision = pendingDecision(pending, {keys: sessionKeys(gateways), openKey, now});
+    if (decision === 'open') {
+      setPending(null);
+      showSession({gateway: pending.gateway, uid: pending.uid});
+      return undefined;
+    }
+    if (decision === 'drop') {
+      setPending(null);
+      return undefined;
+    }
+    const wait = Math.max(0, PENDING_MS - (now - pending.at));
+    const timer = setTimeout(() => setPending((old) => (old === pending ? null : old)), wait);
+    return () => clearTimeout(timer);
+  }, [pending, gateways, openKey]);
   const onKey = (key) => {
     const next = widthForKey(key, width);
     if (next !== null) setWidth(next);
@@ -110,9 +180,17 @@ function Window() {
   return html`
     <div class="dx-panes app-window" style=${{'--rail-w': `${width}px`}}>
       <nav id="sidebar" class="dx-pane-rail" aria-label="Sessions and gateways">
-        <${Sidebar} gateways=${gateways} openKey=${current && keyOf(current)} onOpen=${showSession} />
+        <${Sidebar}
+          gateways=${gateways}
+          openKey=${openKey}
+          onOpen=${showSession}
+          onStart=${(gateway, node) => openStart(gateway, node)}
+          notice=${notice}
+          onDismissNotice=${() => setNotice('')}
+          onNew=${onNew}
+        />
         <${RailGroup} label="Gateways">
-          <${GatewayList} overview=${overview} onOpen=${open} />
+          <${GatewayList} overview=${overview} onOpen=${open} onStart=${(gateway) => openStart(gateway)} />
         <//>
         <${RailActions}>
           <${Button} size="sm" icon="sliders" onClick=${() => openSettings()}>Settings<//>
@@ -149,6 +227,20 @@ function Window() {
         dialog &&
         html`
           <${dialog.view} core=${core} gateway=${dialog.gateway} onClose=${() => setDialog(null)} />
+        `
+      }
+      ${
+        start &&
+        html`
+          <${StartDialog}
+            key=${`${start.gateway}/${start.parent?.uid ?? ''}`}
+            core=${sessions}
+            gateway=${start.gateway}
+            label=${labelOf(overview, start.gateway)}
+            parent=${start.parent}
+            onClose=${() => setStart(null)}
+            onCreated=${(result) => created(start.gateway, result)}
+          />
         `
       }
     </div>

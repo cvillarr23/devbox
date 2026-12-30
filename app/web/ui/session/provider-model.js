@@ -118,18 +118,23 @@ const sessionSubtitle = (agent) => SUBTITLES[agent] || 'Opens a shell in a fresh
 
 // The request the New session form sends: a shell is POST /api/sessions; an agent is a top-level
 // POST /api/spawn with its provider (`plan` for the plan or Codex login), model and effort.
+// A child is always a spawn, with its parent's name in `parent`.
 function sessionRequest(f) {
   const name = String(f.name || '').trim();
   if (!name) throw new Error('Name the session');
   const body = {name, environment: f.environment};
   const cwd = String(f.cwd || '').trim();
   if (cwd) body.cwd = cwd;
-  if (!f.agent) return {path: '/api/sessions', body};
+  if (!f.agent) {
+    if (f.parent) throw new Error('A child session needs an agent');
+    return {path: '/api/sessions', body};
+  }
   body.agent = f.agent;
   body.provider = f.agent === 'codex' ? PLAN : f.provider || PLAN;
   const model = String(f.model || '').trim();
   if (model) body.model = model;
   if (f.effort && effortShown(f.agent, body.provider)) body.effort = f.effort;
+  if (f.parent) body.parent = f.parent;
   return {path: '/api/spawn', body};
 }
 

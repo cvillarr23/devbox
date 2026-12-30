@@ -6,7 +6,7 @@ import {problemText} from '../gateways/gateways-model.js';
 export const HIDDEN = ['open', 'terminal', 'handoff', 'succeed', 'workflow', 'nudge', 'tellPm', 'copy'];
 
 /** The dashboard's components read an error's message, and tell a change made meanwhile by status 409. */
-function errorOf(problem) {
+export function errorOf(problem) {
   const error = new Error(problemText(problem));
   return problem?.kind === 'stale' ? Object.assign(error, {status: 409}) : error;
 }
