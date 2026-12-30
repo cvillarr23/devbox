@@ -685,6 +685,7 @@ async def _terminal_page(request, entry, port):
     holder = 'tab-' + secrets.token_hex(8)
     snippet = (f'<link rel="stylesheet" href="{base}/ui/theme/tokens.css">'  # for the view-only label
                f'<script type="module" src="{base}/ui/terminal/view-only.js"></script>'
+               f'<script type="module" src="{base}/ui/terminal/terminal-copy.js"></script>'
                f'<script type="module">import {{create}} from "{base}/ui/terminal/typing-lease.js";'
                f'if (window.top === window) create({{holder: {json.dumps(holder)}, via: {json.dumps(name)}}}).watchSelf({json.dumps(name)});</script>')
     body = text.replace('</head>', snippet + '</head>', 1) if '</head>' in text else snippet + text

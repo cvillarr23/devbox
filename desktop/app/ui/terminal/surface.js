@@ -4,6 +4,7 @@ import {Unicode11Addon} from '/static/vendor/xterm/addon-unicode11.mjs';
 import {WebglAddon} from '/static/vendor/xterm/addon-webgl.mjs';
 import {Terminal} from '/static/vendor/xterm/xterm.mjs';
 import {currentTheme, onThemeChange} from '/static/ui/theme/terminal-theme.js';
+import {selectedText} from '/static/ui/terminal/selection-model.js';
 import {parseMode, placeGrid} from '/static/ui/terminal/view-only-model.js';
 import {clipboardAction, copiedText} from './clipboard-model.js';
 import {fitGrid} from './pane-model.js';
@@ -99,7 +100,7 @@ export class TerminalSurface {
   }
 
   #copySelection() {
-    if (this.#term.hasSelection()) this.#copy(this.#term.getSelection());
+    if (this.#term.hasSelection()) this.#copy(selectedText(this.#term));
   }
 
   async #paste() {

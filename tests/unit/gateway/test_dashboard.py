@@ -302,7 +302,9 @@ async def test_terminal_page_opened_as_a_tab_takes_the_typing_lease():
     assert server._is_terminal_page(request)
     response = await server._terminal_page(request, entry, 7697)
     assert 'ui/terminal/typing-lease.js' in response.text and 'create({holder: ' in response.text and '.watchSelf("one")' in response.text
+    assert 'ui/terminal/terminal-copy.js' in response.text
     assert response.text.index('typing-lease.js') < response.text.index('</head>')
+    assert response.text.index('terminal-copy.js') < response.text.index('</head>')
     framed = SimpleNamespace(path='/s/7/', method='GET', headers={'Sec-Fetch-Dest': 'iframe'})
     assert not server._is_terminal_page(framed)
     plain_http = SimpleNamespace(path='/s/7/', method='GET', headers={})  # browsers send no Sec-Fetch-Dest off localhost over http
