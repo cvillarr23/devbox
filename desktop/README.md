@@ -7,6 +7,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/` | The app: the Rust core, the Tauri configuration and the page in `ui/` |
 | `app/ui/sidebar/` | Needs you, the session tree and their keys |
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
+| `app/ui/layout/` | The window's layout as data: tabs, splits and panes, the operations on them and the file that keeps them. Only `core.js` talks to the Rust core |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
 
