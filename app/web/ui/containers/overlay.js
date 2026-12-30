@@ -1,5 +1,5 @@
 import {render} from 'preact';
-import {useEffect, useRef} from 'preact/hooks';
+import {useLayoutEffect, useRef} from 'preact/hooks';
 import {html, cx} from '../base/html.js';
 import {IconButton} from '../base/button.js';
 
@@ -86,7 +86,7 @@ function trapTab(e, root) {
 // on the scrim calls onClose.
 export function Overlay({sheet, onClose, children}) {
   const root = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = document.activeElement;
     const first = root.current.querySelector(FOCUSABLE);
     if (first) first.focus();

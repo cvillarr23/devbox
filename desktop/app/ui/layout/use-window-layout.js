@@ -6,7 +6,7 @@ import {focusedPane, run} from './commands.js';
 import {startDrag} from './drag.js';
 import {applyDrop} from './drop-model.js';
 import {open} from './layout-model.js';
-import {inNewTab, isUntouched, savedOf, withChildren} from './open-model.js';
+import {inNewTab, inSplit, isUntouched, savedOf, withChildren} from './open-model.js';
 import {useLayout} from './use-layout.js';
 
 /**
@@ -19,11 +19,19 @@ export function useWindowLayout(gateways, shown, reveal) {
   useEffect(() => {
     panes.retitle((saved) => savedOf(gateways, saved)?.title);
   }, [gateways, !!layout]);
+  const ack = (key) => {
+    sessions.ack(key).catch((problem) => console.error('The session isn’t marked as seen:', problem));
+  };
   const openSession = (key) => {
     const session = savedOf(gateways, key);
     if (!session) return;
     panes.park((before) => open(before, session));
-    sessions.ack(key).catch((problem) => console.error('The session isn’t marked as seen:', problem));
+    ack(key);
+  };
+  const openSessionInSplit = (key) => {
+    if (!savedOf(gateways, key)) return;
+    panes.park((before) => inSplit(before, gateways, key));
+    ack(key);
   };
   /** A drop keeps a replaced session connected, as opening another one does. */
   const grab = (event, label, source) =>
@@ -48,6 +56,7 @@ export function useWindowLayout(gateways, shown, reveal) {
     grab,
     shown,
     openSession,
+    openSessionInSplit,
     runLayout,
     choose: focusSidebar,
     current: layout ? focusedPane(layout).session : null,

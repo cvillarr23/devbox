@@ -2,7 +2,7 @@ import {html} from '../base/html.js';
 import {useState, useEffect} from 'preact/hooks';
 import {Button} from '../base/button.js';
 import {Modal, Overlay} from '../containers/overlay.js';
-import {Field, Input, Select, Seg} from '../base/fields.js';
+import {Field, Input, Select, Seg, Textarea} from '../base/fields.js';
 import {Empty} from '../base/states.js';
 import {ProviderFields, useSpawnChoices} from './provider-fields.js';
 import * as P from './provider-model.js';
@@ -13,7 +13,16 @@ const openView = (session) => open('/view/' + encodeURIComponent(session.name));
 const AGENT_LABELS = Object.keys(P.AGENTS);
 const agentLabel = (agent) => AGENT_LABELS.find((k) => P.AGENTS[k] === agent);
 
-const EMPTY_FORM = {name: '', environment: '', agent: 'claude', provider: P.PLAN, model: '', effort: '', cwd: ''};
+const EMPTY_FORM = {
+  name: '',
+  environment: '',
+  agent: 'claude',
+  provider: P.PLAN,
+  model: '',
+  effort: '',
+  cwd: '',
+  prompt: '',
+};
 const environmentOption = (env) => ({value: env.name, label: `${env.name} (${env.type})`});
 
 function defaultProviderHint(env) {
@@ -67,7 +76,15 @@ export async function createFromForm(form, {calls = gatewayCalls, openSession = 
 // The New session dialog both pages share. It opens a shell, or starts Claude Code or Codex on the
 // plan or a model provider, then opens the new session's view in a tab. With PARENT it starts a
 // child of that session: an agent only, in the parent's environment to begin with.
-export function NewSessionModal({onClose, onCreated, sub, parent, calls = gatewayCalls, openSession = openView}) {
+export function NewSessionModal({
+  onClose,
+  onCreated,
+  sub,
+  parent,
+  showPrompt = false,
+  calls = gatewayCalls,
+  openSession = openView,
+}) {
   const {envs, providers, error: loadError} = useSpawnChoices(calls.fetchJson);
   const [form, setForm] = useState(() =>
     parent ? {...EMPTY_FORM, environment: parent.environment || '', parent: parent.name} : EMPTY_FORM,
@@ -136,6 +153,15 @@ export function NewSessionModal({onClose, onCreated, sub, parent, calls = gatewa
           <${Field} id="new-cwd" label="Working directory" hint="Optional, such as /workspace/project">
             <${Input} id="new-cwd" value=${form.cwd} onInput=${set('cwd')} />
           <//>
+          ${
+            showPrompt &&
+            form.agent &&
+            html`
+              <${Field} id="new-prompt" label="Prompt" hint="Optional. What the agent should start on.">
+                <${Textarea} id="new-prompt" value=${form.prompt} onInput=${set('prompt')} rows=${4} />
+              <//>
+            `
+          }
           ${
             (error || loadError) &&
             html`

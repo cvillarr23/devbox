@@ -142,6 +142,8 @@ One table in `desktop/app/ui/palette/commands.js` names every command, its defau
 
 `keymap.toml` sits next to `gateways.toml`. The Rust core reads its `bindings` table as strings and reports a missing file, unreadable file or non-string entry; the page knows the command ids and chord grammar and validates them there. `keymap.toml` is read-only to the app. A command id or chord that cannot be used is named in Settings and the default stays; a chord that collides with another command's default is refused unless that command is rebound in the same file; a chord the terminal normally needs is accepted with a warning. Settings has a Reload button that re-reads the file, and the shortcuts help sheet and Settings list the active bindings.
 
+The command palette fuzzy-searches commands and sessions together, including the row actions that have no key of their own and the pane's messages toggle. A session is matched by its title, name and gateway, never its random uid. The session switcher searches all gateways and ranks sessions that need you first, then the most recent activity; with a query, match score comes first and waiting and recent activity break ties. Enter opens in the focused pane; Cmd+Enter (Ctrl+Enter off macOS) opens in a split to the right. Both are modal listboxes with arrow-key selection and return focus when they close.
+
 ## Measurements
 
 The limits were fixed before the first run, and stayed the same for the repeats. A miss on macOS ruled the toolkit out; a miss only on Linux would pick a fallback for Linux. "Not measured" means just that.

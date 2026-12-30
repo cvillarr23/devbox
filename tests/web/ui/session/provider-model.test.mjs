@@ -109,6 +109,8 @@ test('the request is a shell or a top-level spawn on the picked provider', () =>
     effort: 'high',
   });
   assert.equal(P.sessionRequest({...f, agent: 'codex'}).body.provider, 'plan');
+  assert.equal(P.sessionRequest({...f, agent: 'claude', prompt: '  fix the tests  '}).body.prompt, 'fix the tests');
+  assert.equal('prompt' in P.sessionRequest({...f, agent: 'claude', prompt: '   '}).body, false);
   assert.throws(() => P.sessionRequest({...f, name: ' '}), /Name the session/);
   assert.equal(P.sessionSubtitle(''), 'Opens a shell in a fresh session.');
   assert.equal(P.sessionSubtitle('claude'), 'Starts Claude Code in a fresh session.');

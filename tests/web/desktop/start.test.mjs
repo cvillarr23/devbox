@@ -59,12 +59,24 @@ test('a create picks the command by path, and a child sends the parent uid inste
   assert.deepEqual(shell, {gateway: 'g1', uid: 'u1'});
   const child = await createSession({
     path: '/api/spawn',
-    body: {name: 'kid', environment: 'local', agent: 'claude', provider: 'plan', parent: 'pm'},
+    body: {
+      name: 'kid',
+      environment: 'local',
+      agent: 'claude',
+      provider: 'plan',
+      parent: 'pm',
+      prompt: 'fix the tests',
+    },
   });
   assert.deepEqual(child, {gateway: 'g1', uid: 'u2'});
   assert.deepEqual(made, [
     ['sessionCreate', 'g1', {name: 'web', environment: 'local'}],
-    ['sessionSpawn', 'g1', 'uid-parent', {name: 'kid', environment: 'local', agent: 'claude', provider: 'plan'}],
+    [
+      'sessionSpawn',
+      'g1',
+      'uid-parent',
+      {name: 'kid', environment: 'local', agent: 'claude', provider: 'plan', prompt: 'fix the tests'},
+    ],
   ]);
 });
 

@@ -239,11 +239,13 @@ export function PaneOverlay({state, session, focused, actions}) {
 const hasMessages = (session) => !!session.prompts && session.kind !== 'shell';
 
 /** Whether the messages take the terminal's place, and the header button that changes it. */
-function useMessages(session) {
-  const [wanted, setWanted] = useState(false);
+function useMessages(session, wanted, onToggle) {
+  const [local, setLocal] = useState(false);
   const possible = hasMessages(session);
-  const open = wanted && possible;
-  return possible ? {open, unread: session.unread, toggle: () => setWanted(!open)} : null;
+  const controlled = onToggle !== undefined;
+  const open = (controlled ? wanted : local) && possible;
+  const toggle = () => (controlled ? onToggle() : setLocal(!open));
+  return possible ? {open, unread: session.unread, toggle} : null;
 }
 
 /**
@@ -251,9 +253,19 @@ function useMessages(session) {
  * ONSCREEN says whether it is drawn, and FOCUSED whether its pane is the one with the keyboard. One that isn't
  * ONSCREEN stays connected. INLAYOUT says whether a pane holds it; ONOVER is called when it can be taken away.
  */
-export function TerminalPane({session, onScreen, focused, inLayout, actions, onOver, onOpenSettings}) {
+export function TerminalPane({
+  session,
+  onScreen,
+  focused,
+  inLayout,
+  actions,
+  onOver,
+  onOpenSettings,
+  messagesOpen,
+  onToggleMessages,
+}) {
   const host = useRef(null);
-  const messages = useMessages(session);
+  const messages = useMessages(session, messagesOpen, onToggleMessages);
   const reading = !!messages?.open;
   const {state, viewOnly} = useTerminal(host, session, onScreen && !reading, focused);
   const over = isOver(state, inLayout);

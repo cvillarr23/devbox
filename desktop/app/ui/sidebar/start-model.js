@@ -5,7 +5,7 @@ import {errorOf} from './action-model.js';
 /** How long a new session may take to appear in the live tree before it is not opened by itself. */
 export const PENDING_MS = 30000;
 
-const FIELDS = ['name', 'environment', 'cwd', 'agent', 'provider', 'model', 'effort'];
+const FIELDS = ['name', 'environment', 'cwd', 'agent', 'provider', 'model', 'effort', 'prompt'];
 
 /** Keeps only the fields the core's request struct reads. */
 function requestOf(body) {

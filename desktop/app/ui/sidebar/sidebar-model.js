@@ -35,6 +35,13 @@ export function findSession(gateways, {gateway, uid}) {
   };
 }
 
+/** The live node behind KEY, with its gateway's label and stale flag, or null. */
+export function findNode(gateways, {gateway, uid}) {
+  const own = gateways.find((g) => g.gateway === gateway);
+  const node = own?.nodes.find((n) => n.uid === uid);
+  return node ? {gateway, gatewayLabel: own.label, node, stale: !!own.stale} : null;
+}
+
 /** The nodes by name, with the names of those that sit under no other one. */
 function forestOf(nodes) {
   const byName = new Map(nodes.map((node) => [node.name, node]));

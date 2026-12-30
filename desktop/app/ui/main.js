@@ -22,8 +22,20 @@ import {core} from './gateways/core.js';
 import {RemoveGateway, SignInAgain} from './gateways/gateway-dialogs.js';
 import {GatewayList} from './gateways/gateway-list.js';
 import {core as sessions} from './sidebar/core.js';
+import {ActionError, EndDialog} from './sidebar/actions.js';
+import {
+  callsFor,
+  errorOf,
+  isUnseen,
+  livePm,
+  markSeen as markSeenBody,
+  restartSessionFor,
+  rowMenuIds,
+} from './sidebar/action-model.js';
 import {focusSidebar, focusTerminal} from './sidebar/keyboard.js';
-import {findSession, followWaiting, keyOf, needsYou} from './sidebar/sidebar-model.js';
+import {findNode, findSession, followWaiting, keyOf, needsYou} from './sidebar/sidebar-model.js';
+import {attentionError} from '/static/ui/session/session-actions.js';
+import {actionBody, nudgeMessage, tellPmMessage} from '/static/ui/session/attention-model.js';
 import {Sidebar, useMemory, useSessions} from './sidebar/sidebar.js';
 import {newSessionGateway, PENDING_MS, pendingDecision, sessionKeys, startCalls} from './sidebar/start-model.js';
 import {useSettings} from './settings/open.js';
@@ -33,9 +45,11 @@ import {SettingsPage} from './settings/settings-page.js';
 import {LayoutView} from './layout/layout-view.js';
 import {useWindowLayout} from './layout/use-window-layout.js';
 import {panesShown} from './layout/view-model.js';
-import {COMMAND_BY_ID, layoutContext} from './palette/commands.js';
+import {availableCommands, COMMAND_BY_ID, layoutContext} from './palette/commands.js';
 import {HelpSheet} from './palette/help.js';
 import {platform, useKeymap} from './palette/keymap-store.js';
+import {CommandPalette, SessionSwitcher} from './palette/palette.js';
+import {rankSessions, sessionsOf} from './palette/palette-model.js';
 import {useKeymapKeys} from './palette/use-keymap.js';
 
 const SIDEBAR = {min: 200, initial: 290, max: 480};
@@ -100,14 +114,15 @@ function MainContent({
 const labelOf = (overview, id) => overview?.gateways.find((gateway) => gateway.id === id)?.label || id;
 
 /** The New session dialog on GATEWAY, under PARENT for a child. `calls` keeps one identity for fetchJson. */
-function StartDialog({core, gateway, label, parent, onClose, onCreated}) {
+function StartDialog({core, gateway, label, parent, showPrompt, onClose, onCreated}) {
   const calls = useMemo(() => startCalls(core, gateway, parent), [core, gateway, parent?.uid]);
   const sub = parent ? `On gateway ${label}, under ${parent.name}` : `On gateway ${label}`;
   return html`
     <${NewSessionModal}
-      key=${`${gateway}/${parent?.uid ?? ''}`}
+      key=${`${gateway}/${parent?.uid ?? ''}/${showPrompt ? 'prompt' : ''}`}
       sub=${sub}
       parent=${parent}
+      showPrompt=${showPrompt}
       calls=${calls}
       openSession=${() => {}}
       onClose=${onClose}
@@ -146,7 +161,11 @@ function Window() {
   const openKey = current ? keyOf(current) : null;
   const [dialog, setDialog] = useState(null);
   const [start, setStart] = useState(null);
+  const [ending, setEnding] = useState(null);
+  const [palette, setPalette] = useState(null);
+  const [messages, setMessages] = useState(() => new Set());
   const [notice, setNotice] = useState('');
+  const [actionError, setActionError] = useState('');
   const [pending, setPending] = useState(null);
   const settingsWasClosed = useRef(true);
   const open = (name, gateway) => setDialog({view: DIALOGS[name], gateway});
@@ -160,10 +179,14 @@ function Window() {
     view.show('overview');
   };
   useAttention({current: panes.focused, onOpen: showSession});
-  const openStart = (gateway, parent = null) => setStart({gateway, parent});
+  const openStart = (gateway, parent = null, prompt = false) => setStart({gateway, parent, prompt});
   const onNew = () => {
     const gateway = newSessionGateway(overview, current);
     if (gateway) openStart(gateway);
+  };
+  const promptSpawn = () => {
+    const gateway = newSessionGateway(overview, current);
+    if (gateway) openStart(gateway, null, true);
   };
   const created = (gateway, result) => {
     setStart(null);
@@ -208,9 +231,95 @@ function Window() {
   }, [sidebarOpen]);
   const openWaiting = (newest) =>
     followWaiting(waiting, {openKey, newest, onOpen: showSession, onFocus: focusTerminal});
+  const currentInfo = current ? findNode(list, current) : null;
+  const currentGateway = currentInfo ? list.find((gateway) => gateway.gateway === currentInfo.gateway) : null;
+  const currentPm = currentInfo ? livePm(currentInfo.node, currentGateway) : null;
+  const currentSession = currentInfo ? {...currentInfo, unseen: isUnseen(currentInfo.node)} : null;
+  const currentMenuIds = currentInfo ? rowMenuIds(currentInfo.node, currentPm) : [];
+  const paletteSessions = useMemo(() => rankSessions(sessionsOf(list), ''), [list]);
+  const openInSplit = (key) => {
+    if (!findSession(list, key)) return;
+    reveal();
+    panes.openSessionInSplit(key);
+  };
+  const showPicked = (session, split = false) => {
+    const key = {gateway: session.gateway, uid: session.uid};
+    if (split) openInSplit(key);
+    else showSession(key);
+  };
+  const runSession = (call) => {
+    setActionError('');
+    return Promise.resolve()
+      .then(call)
+      .catch((problem) => setActionError(attentionError(errorOf(problem))));
+  };
+  const runAttention = (command) => {
+    if (!currentInfo?.node.attention) return;
+    const body = actionBody(command, currentInfo.node.attention);
+    if (!body) return;
+    runSession(() => sessions.attention({gateway: currentInfo.gateway, uid: currentInfo.node.uid}, body));
+  };
+  const snoozeAttention = (which) => {
+    const command = which === '1h' ? 'snooze-1h' : which === 'tomorrow' ? 'snooze-tomorrow' : 'snooze-next';
+    runAttention(command);
+  };
+  const callSession = (call) => {
+    if (!currentInfo) return;
+    runSession(() => call(callsFor(sessions, currentInfo.gateway)));
+  };
+  const toggleMessage = (key) =>
+    setMessages((open) => {
+      const next = new Set(open);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const toggleMessages = () => {
+    if (!currentInfo || currentInfo.node.kind === 'shell') return;
+    toggleMessage(keyOf({gateway: currentInfo.gateway, uid: currentInfo.node.uid}));
+  };
   const commandContext = {
     ...layoutContext(uncovered, panes),
+    currentNode: currentInfo?.node ?? null,
+    currentSession,
+    currentMenuIds,
     newSession: onNew,
+    spawnPrompt: promptSpawn,
+    addChild: () => {
+      if (currentInfo && currentInfo.node.kind !== 'shell') openStart(currentInfo.gateway, currentInfo.node);
+    },
+    killSession: () => {
+      if (currentInfo) setEnding({gateway: currentInfo.gateway, uid: currentInfo.node.uid});
+    },
+    reconnectSession: () => {
+      if (currentInfo) {
+        runSession(() => restartSessionFor(sessions, currentInfo.gateway, currentInfo.node));
+      }
+    },
+    openInNewTab: () => {
+      if (current) panes.rowActions.newTab(current);
+    },
+    openWithChildren: () => {
+      if (current) panes.rowActions.withChildren(current);
+    },
+    markSeen: () => {
+      if (currentInfo?.node.attention) {
+        runSession(() =>
+          sessions.attention({gateway: currentInfo.gateway, uid: currentInfo.node.uid}, markSeenBody(currentInfo.node)),
+        );
+      }
+    },
+    dismissAttention: () => runAttention('dismiss'),
+    snoozeAttention,
+    markUnseen: () => runAttention('unseen'),
+    nudge: () => callSession((calls) => calls.message(currentInfo.node, nudgeMessage())),
+    tellPm: () => {
+      if (!currentPm) return;
+      callSession((calls) => calls.message(currentPm, tellPmMessage(currentInfo.node.name)));
+    },
+    toggleMessages,
+    openPalette: () => setPalette('commands'),
+    openSwitcher: () => setPalette('sessions'),
     nextAttention: () => openWaiting(false),
     newestAttention: () => openWaiting(true),
     focusSidebar: () => {
@@ -226,6 +335,7 @@ function Window() {
   };
   const runCommand = (id) => COMMAND_BY_ID.get(id)?.run?.(commandContext);
   useKeymapKeys(keymap.keymap, runCommand);
+  const paletteCommands = availableCommands(commandContext);
   return html`
     <div class=${`dx-panes app-window${sidebarOpen ? '' : ' sidebar-hidden'}`} style=${{'--rail-w': `${width}px`}}>
       <nav
@@ -245,6 +355,7 @@ function Window() {
           rowActions=${panes.rowActions}
           onOpen=${showSession}
           onStart=${(gateway, node) => openStart(gateway, node)}
+          onEnd=${setEnding}
           notice=${notice}
           onDismissNotice=${() => setNotice('')}
         />
@@ -271,7 +382,13 @@ function Window() {
         `
       }
       <main class="dx-pane-main">
-        <${LayoutView} panes=${panes} gateways=${gateways} onOpenSettings=${openSettings} />
+        <${LayoutView}
+          panes=${panes}
+          gateways=${gateways}
+          messages=${messages}
+          onToggleMessages=${toggleMessage}
+          onOpenSettings=${openSettings}
+        />
         <${MainContent}
           settingsSection=${settingsSection}
           onSection=${setSection}
@@ -286,6 +403,9 @@ function Window() {
           onAdd=${() => open('add')}
         />
       </main>
+      <div class="window-action-error">
+        <${ActionError} text=${actionError} onDismiss=${() => setActionError('')} />
+      </div>
       ${
         dialog &&
         html`
@@ -296,20 +416,52 @@ function Window() {
         start &&
         html`
           <${StartDialog}
-            key=${`${start.gateway}/${start.parent?.uid ?? ''}`}
+            key=${`${start.gateway}/${start.parent?.uid ?? ''}/${start.prompt ? 'prompt' : ''}`}
             core=${sessions}
             gateway=${start.gateway}
             label=${labelOf(overview, start.gateway)}
             parent=${start.parent}
+            showPrompt=${start.prompt}
             onClose=${() => setStart(null)}
             onCreated=${(result) => created(start.gateway, result)}
           />
         `
       }
       ${
+        ending &&
+        html`
+          <${EndDialog} gateways=${list} ending=${ending} onClose=${() => setEnding(null)} />
+        `
+      }
+      ${
         helpOpen &&
         html`
           <${HelpSheet} keymap=${keymap.keymap} isMac=${platform} onClose=${() => setHelpOpen(false)} />
+        `
+      }
+      ${
+        palette === 'commands' &&
+        html`
+          <${CommandPalette}
+            commands=${paletteCommands}
+            sessions=${paletteSessions}
+            onRun=${(id) => runCommand(id)}
+            onPickSession=${showPicked}
+            onClose=${() => setPalette(null)}
+            isMac=${platform}
+            keymap=${keymap.keymap}
+          />
+        `
+      }
+      ${
+        palette === 'sessions' &&
+        html`
+          <${SessionSwitcher}
+            sessions=${paletteSessions}
+            onPickSession=${showPicked}
+            onClose=${() => setPalette(null)}
+            isMac=${platform}
+          />
         `
       }
     </div>

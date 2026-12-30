@@ -9,7 +9,7 @@ const {availableCommands, COMMAND_BY_ID, COMMANDS, layoutContext} = await palett
 const {resolveKeymap, commandForEvent} = await palette('keymap.js');
 const {focusedPane, run} = await load('commands.js');
 const {keptWith, keptWithout, onScreenSessions, removedKeys, retitled} = await load('view-model.js');
-const {inNewTab, withChildren} = await load('open-model.js');
+const {inNewTab, inSplit, withChildren} = await load('open-model.js');
 const {borders, newTab, parseLayout, rects, sessionKey, split, toggleZoom, focusPane, open} =
   await load('layout-model.js');
 
@@ -217,6 +217,18 @@ test('a session opens in a new tab, and the first one needs no empty tab before 
   const key = {gateway: 'g1', uid: 'c1'};
   assert.equal(inNewTab(parseLayout(null), TREE, key).tabs.length, 1);
   assert.equal(inNewTab(fresh(), TREE, key).tabs.length, 2);
+});
+
+test('a session opens in a split to the right of the focused pane', () => {
+  const layout = fresh();
+  const after = inSplit(layout, TREE, {gateway: 'g1', uid: 'c1'});
+  assert.equal(after.tabs.length, 1);
+  assert.deepEqual(
+    onScreenSessions(after).map((s) => s.uid),
+    ['a', 'c1'],
+  );
+  assert.equal(uidFocused(after), 'c1');
+  assert.equal(inSplit(layout, TREE, {gateway: 'g1', uid: 'gone'}), layout);
 });
 
 const holding = (uid) => open(parseLayout(null), {gateway: 'g1', uid, title: uid});

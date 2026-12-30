@@ -1,5 +1,6 @@
 // The dashboard's session menu and dialog, pointed at the Rust core. No DOM, so node tests cover it.
-import {attentionOf} from '/static/ui/session/attention-model.js';
+import {attentionOf, menuItems} from '/static/ui/session/attention-model.js';
+import {handUpTarget, restartSession} from '/static/ui/session/session-actions.js';
 import {problemText} from '../gateways/gateways-model.js';
 
 /** What the menu leaves out: the app has no page or settings for these yet. */
@@ -40,6 +41,23 @@ export function callsFor(core, gateway) {
 export const isUnseen = (node) => !!node.attention && !node.attention.seen_at && attentionOf(node).level !== 'idle';
 
 export const markSeen = (node) => ({action: 'seen', base_rev: node.attention.rev});
+
+/** The attention entries the row menu offers for NODE, with PM for Tell PM. */
+export function rowMenuIds(node, pm) {
+  if (!node?.attention) return [];
+  return menuItems(node.attention, {pm, shell: node.kind === 'shell'}).map((item) => item.id);
+}
+
+/** The live parent of NODE on GATEWAY, as the row menu finds it, or null. */
+export function livePm(node, gateway) {
+  const nodes = gateway?.nodes || [];
+  const name = handUpTarget(node, nodes);
+  if (!name) return null;
+  return nodes.find((each) => each.name === name) || {name};
+}
+
+/** Restart through the dashboard's in-flight guard, so overlapping restarts cannot kill each other's terminal. */
+export const restartSessionFor = (core, gateway, node) => restartSession(node, callsFor(core, gateway));
 
 /** The line the dialog adds: which gateway, and what happens to the children. */
 export function endNote(node, {label, nodes}) {

@@ -106,6 +106,9 @@ test('equal names on two gateways are two sessions', () => {
   assert.equal(memory.size, 2);
   assert.equal(model.findSession(two, {gateway: 'g2', uid: 'uid-api'}).gatewayLabel, 'Home');
   assert.equal(model.findSession(two, {gateway: 'g3', uid: 'uid-api'}), null);
+  assert.equal(model.findNode(two, {gateway: 'g2', uid: 'uid-api'}).gatewayLabel, 'Home');
+  assert.equal(model.findNode(two, {gateway: 'g2', uid: 'uid-api'}).node.name, 'api');
+  assert.equal(model.findNode(two, {gateway: 'g3', uid: 'uid-api'}), null);
 });
 
 const tree = (nodes, changes, folded = new Set()) => {
@@ -334,6 +337,49 @@ test('Nudge writes to the session, and Tell PM to its parent', async () => {
   ]);
   const stalled = node('a', {attention: at('soon', 1, {reason: 'stalled'})});
   assert.ok(ids(actionItems(stalled, {hide: actions.HIDDEN})).includes('nudge'));
+});
+
+test('row menu ids follow the row menu rules, including idle and shell rows', () => {
+  const pm = node('pm');
+  const working = node('a', {attention: at('idle', 1)});
+  const workingIds = actions.rowMenuIds(working, pm);
+  assert.ok(workingIds.includes('nudge'));
+  assert.ok(!workingIds.includes('dismiss'));
+  assert.ok(!workingIds.includes('snooze-1h'));
+
+  const needs = node('a', {attention: at('needs', 1, {reason: 'question'})});
+  assert.ok(actions.rowMenuIds(needs, pm).includes('dismiss'));
+  const seen = node('a', {attention: at('needs', 1, {reason: 'question', seen_at: 2})});
+  assert.ok(actions.rowMenuIds(seen, pm).includes('unseen'));
+
+  const done = node('a', {attention: at('idle', 1, {reason: 'done'})});
+  assert.ok(actions.rowMenuIds(done, pm).includes('tellPm'));
+  const shell = node('a', {kind: 'shell', attention: at('idle', 1)});
+  assert.ok(!actions.rowMenuIds(shell, pm).includes('nudge'));
+});
+
+test('live PM lookup finds the parent on the gateway', () => {
+  const pm = node('pm');
+  const child = node('a', {parent: 'pm'});
+  assert.equal(actions.livePm(child, gateway([pm, child])), pm);
+  assert.equal(actions.livePm(child, gateway([child])), null);
+});
+
+test('restarting a session uses the shared in-flight guard', async () => {
+  const asked = [];
+  let resolve;
+  const fake = {
+    reconnect: (at) => {
+      asked.push(at);
+      return new Promise((done) => (resolve = done));
+    },
+  };
+  const first = actions.restartSessionFor(fake, 'g1', node('a'));
+  const second = actions.restartSessionFor(fake, 'g1', node('a'));
+  assert.equal(await second, false);
+  assert.deepEqual(asked, [{gateway: 'g1', uid: 'uid-a'}]);
+  resolve();
+  assert.equal(await first, true);
 });
 
 test('a refused action says why, and a change made meanwhile is a 409', async () => {

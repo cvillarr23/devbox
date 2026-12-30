@@ -1,6 +1,7 @@
 // Opening a listed session into the layout. No DOM, so node tests cover it.
 import {findSession} from '../sidebar/sidebar-model.js';
-import {closeTab, newTab, openTree} from './layout-model.js';
+import {currentTab} from './commands.js';
+import {closeTab, newTab, openTree, split} from './layout-model.js';
 
 /** The layout's copy of what a gateway lists, or null when it doesn't list it. */
 export function savedOf(gateways, key) {
@@ -27,6 +28,12 @@ function instead(before, after) {
 export function inNewTab(layout, gateways, key) {
   const session = savedOf(gateways, key);
   return session ? instead(layout, newTab(layout, session)) : layout;
+}
+
+/** KEY opens in a new pane to the right of the focused one. */
+export function inSplit(layout, gateways, key) {
+  const session = savedOf(gateways, key);
+  return session ? split(layout, currentTab(layout).focus, 'right', session) : layout;
 }
 
 /** The agents that sit under the session of KEY, as the sidebar shows them. */

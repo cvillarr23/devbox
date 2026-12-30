@@ -12,6 +12,20 @@ const layoutCommand = ({id, title, group = 'Panes', defaults, keywords = [], com
   run: (ctx) => ctx?.layout?.(command),
 });
 
+const hasSession = (ctx) => !!ctx?.currentSession;
+const hasNode = (ctx) => !!ctx?.currentSession?.node;
+const hasMenu = (id) => (ctx) => !!ctx?.currentMenuIds?.includes(id);
+
+const sessionCommand = ({id, title, group = 'Session', defaults = {}, keywords = [], available = hasSession, run}) => ({
+  id,
+  title,
+  group,
+  keywords,
+  defaults,
+  available,
+  run,
+});
+
 const arrows = (id, title, group, mac, linux, command) =>
   ARROWS.map((direction) =>
     layoutCommand({
@@ -111,12 +125,35 @@ export const COMMANDS = [
   }),
   ...tabs,
   {
+    id: 'app.palette',
+    title: 'Command palette',
+    group: 'App',
+    keywords: ['commands', 'search', 'actions'],
+    defaults: {mac: 'meta+shift+p', linux: 'ctrl+shift+p'},
+    run: (ctx) => ctx?.openPalette?.(),
+  },
+  {
+    id: 'app.session-switcher',
+    title: 'Session switcher',
+    group: 'Sessions',
+    keywords: ['switch', 'sessions', 'search', 'go to'],
+    defaults: {mac: 'meta+k', linux: 'ctrl+shift+k'},
+    run: (ctx) => ctx?.openSwitcher?.(),
+  },
+  {
     id: 'session.new',
     title: 'New session',
     group: 'Sessions',
     keywords: ['new', 'start', 'session'],
     defaults: {mac: 'meta+n', linux: 'ctrl+shift+n'},
     run: (ctx) => ctx?.newSession?.(),
+  },
+  {
+    id: 'session.spawn-prompt',
+    title: 'Spawn with a prompt',
+    group: 'Sessions',
+    keywords: ['new', 'start', 'prompt', 'agent', 'session'],
+    run: (ctx) => ctx?.spawnPrompt?.(),
   },
   {
     id: 'session.next-attention',
@@ -134,6 +171,104 @@ export const COMMANDS = [
     defaults: {mac: 'meta+shift+j', linux: 'ctrl+shift+alt+j'},
     run: (ctx) => ctx?.newestAttention?.(),
   },
+  sessionCommand({
+    id: 'session.add-child',
+    title: 'Add a child session',
+    keywords: ['new', 'child', 'pm', 'session'],
+    available: (ctx) => hasNode(ctx) && ctx.currentSession.node.kind !== 'shell',
+    run: (ctx) => ctx?.addChild?.(),
+  }),
+  sessionCommand({
+    id: 'session.kill',
+    title: 'Kill session',
+    keywords: ['kill', 'end', 'stop', 'close'],
+    available: hasSession,
+    run: (ctx) => ctx?.killSession?.(),
+  }),
+  sessionCommand({
+    id: 'session.reconnect',
+    title: 'Restart session',
+    keywords: ['restart', 'reconnect', 'reload'],
+    available: hasSession,
+    run: (ctx) => ctx?.reconnectSession?.(),
+  }),
+  sessionCommand({
+    id: 'session.open-new-tab',
+    title: 'Open in new tab',
+    keywords: ['open', 'tab', 'new'],
+    available: hasSession,
+    run: (ctx) => ctx?.openInNewTab?.(),
+  }),
+  sessionCommand({
+    id: 'session.open-with-children',
+    title: 'Open PM with its children',
+    keywords: ['open', 'children', 'tree', 'pm'],
+    available: (ctx) => hasNode(ctx) && !!ctx.currentSession.node.children?.length,
+    run: (ctx) => ctx?.openWithChildren?.(),
+  }),
+  sessionCommand({
+    id: 'session.mark-seen',
+    title: 'Mark session as seen',
+    keywords: ['seen', 'unread', 'attention'],
+    available: (ctx) => hasNode(ctx) && ctx.currentSession.unseen,
+    run: (ctx) => ctx?.markSeen?.(),
+  }),
+  sessionCommand({
+    id: 'session.mark-unseen',
+    title: 'Mark session as unseen',
+    keywords: ['unseen', 'seen', 'attention'],
+    available: hasMenu('unseen'),
+    run: (ctx) => ctx?.markUnseen?.(),
+  }),
+  sessionCommand({
+    id: 'session.dismiss',
+    title: 'Dismiss session attention',
+    keywords: ['dismiss', 'attention', 'clear'],
+    available: hasMenu('dismiss'),
+    run: (ctx) => ctx?.dismissAttention?.(),
+  }),
+  sessionCommand({
+    id: 'session.snooze-1h',
+    title: 'Snooze session for 1 hour',
+    keywords: ['snooze', 'attention', 'later', 'hour'],
+    available: hasMenu('snooze-1h'),
+    run: (ctx) => ctx?.snoozeAttention?.('1h'),
+  }),
+  sessionCommand({
+    id: 'session.snooze-tomorrow',
+    title: 'Snooze session until tomorrow',
+    keywords: ['snooze', 'attention', 'later', 'tomorrow'],
+    available: hasMenu('snooze-tomorrow'),
+    run: (ctx) => ctx?.snoozeAttention?.('tomorrow'),
+  }),
+  sessionCommand({
+    id: 'session.snooze-next',
+    title: 'Snooze session until next event',
+    keywords: ['snooze', 'attention', 'later', 'event'],
+    available: hasMenu('snooze-next'),
+    run: (ctx) => ctx?.snoozeAttention?.('next'),
+  }),
+  sessionCommand({
+    id: 'session.nudge',
+    title: 'Nudge session',
+    keywords: ['nudge', 'message', 'send', 'stuck'],
+    available: hasMenu('nudge'),
+    run: (ctx) => ctx?.nudge?.(),
+  }),
+  sessionCommand({
+    id: 'session.tell-pm',
+    title: 'Tell PM',
+    keywords: ['tell', 'pm', 'parent', 'message', 'done'],
+    available: hasMenu('tellPm'),
+    run: (ctx) => ctx?.tellPm?.(),
+  }),
+  sessionCommand({
+    id: 'session.messages',
+    title: 'Toggle messages',
+    keywords: ['messages', 'message', 'conversation', 'prompts', 'terminal'],
+    available: (ctx) => hasSession(ctx) && ctx.currentSession.node.kind !== 'shell',
+    run: (ctx) => ctx?.toggleMessages?.(),
+  }),
   {
     id: 'sidebar.focus',
     title: 'Focus the sidebar',
