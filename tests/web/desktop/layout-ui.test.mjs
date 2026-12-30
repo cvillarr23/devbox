@@ -190,3 +190,18 @@ test('a session opens in a new tab, and the first one needs no empty tab before 
   assert.equal(inNewTab(parseLayout(null), TREE, key).tabs.length, 1);
   assert.equal(inNewTab(fresh(), TREE, key).tabs.length, 2);
 });
+
+const holding = (uid) => open(parseLayout(null), {gateway: 'g1', uid, title: uid});
+const tabUids = (layout) => layout.tabs.map((tab) => onScreenSessions({...layout, current: tab.id}).map((s) => s.uid));
+
+test('a PM that is the only thing open leaves no empty tab behind', () => {
+  const key = {gateway: 'g1', uid: 'p'};
+  assert.deepEqual(tabUids(withChildren(holding('p'), TREE, key)), [['p', 'c1', 'c2']]);
+  assert.deepEqual(tabUids(inNewTab(holding('p'), TREE, key)), [['p']]);
+  // The tabs that the PM and its child leave empty go, also when the child's was the last one.
+  const spread = newTab(holding('p'), {gateway: 'g1', uid: 'c1', title: 'c1'});
+  assert.deepEqual(tabUids(withChildren(spread, TREE, key)), [['p', 'c1', 'c2']]);
+  // An empty tab the user made stays.
+  const kept = newTab(holding('p'));
+  assert.deepEqual(tabUids(inNewTab(kept, TREE, key)), [[], ['p']]);
+});

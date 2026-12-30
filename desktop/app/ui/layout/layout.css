@@ -50,7 +50,7 @@
   display: none;
 }
 /* Over the terminal, so that it takes no room from it. One pane alone needs no mark. */
-.pane-cell.focused:not(:only-child)::after {
+.pane-grid.several .pane-cell.focused::after {
   content: "";
   position: absolute;
   inset: 0;

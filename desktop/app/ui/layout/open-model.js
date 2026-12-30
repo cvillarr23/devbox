@@ -8,11 +8,21 @@ export function savedOf(gateways, key) {
   return found && {gateway: found.gateway, uid: found.uid, title: found.title || found.name};
 }
 
-/** Nothing was opened yet: one tab with one empty pane. */
-export const isUntouched = ({tabs}) => tabs.length === 1 && tabs[0].root.kind === 'pane' && !tabs[0].root.session;
+const isEmptyTab = ({root}) => root.kind === 'pane' && !root.session;
 
-/** AFTER without the empty tab that BEFORE started as. */
-const instead = (before, after) => (isUntouched(before) ? closeTab(after, before.tabs[0].id) : after);
+/** Nothing was opened yet: one tab with one empty pane. */
+export const isUntouched = ({tabs}) => tabs.length === 1 && isEmptyTab(tabs[0]);
+
+/**
+ * AFTER, which ends in a new tab, without the empty tab that BEFORE started as, or the one that taking a
+ * session into the new tab left empty. The model keeps a last tab, so it can't remove that one itself. An
+ * empty tab that the user made stays.
+ */
+function instead(before, after) {
+  const made = new Set(isUntouched(before) ? [] : before.tabs.filter(isEmptyTab).map((tab) => tab.id));
+  const leftovers = after.tabs.slice(0, -1).filter((tab) => isEmptyTab(tab) && !made.has(tab.id));
+  return leftovers.reduce((layout, tab) => closeTab(layout, tab.id), after);
+}
 
 export function inNewTab(layout, gateways, key) {
   const session = savedOf(gateways, key);

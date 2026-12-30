@@ -149,7 +149,7 @@ export function PaneGrid({layout, kept, gateways, shown, apply, drop, onChoose, 
   const grid = useRef(null);
   const tab = currentTab(layout);
   return html`
-    <div class="pane-grid" ref=${grid} hidden=${!shown}>
+    <div class=${cx('pane-grid', rects(tab).length > 1 && 'several')} ref=${grid} hidden=${!shown}>
       ${cellsOf(layout, kept).map(
         (cell) => html`
           <${Cell}
